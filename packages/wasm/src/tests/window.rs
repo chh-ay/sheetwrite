@@ -75,6 +75,7 @@ fn conditional_format_window_masks_cover_predicates_bounds_and_row_order() {
         &[0, 0, 0, 0, 0, 1],
         &[],
         Vec::new(),
+        &[],
     );
 
     let contiguous = decode_window(store.get_window(sheet, 0, 3, &[0, 1]));
@@ -110,6 +111,7 @@ fn conditional_range_rules_read_their_whole_range_and_pass_32_rules() {
         &flags,
         &[3.0, 0.0, 0.0, 6.0, 50.0, 1.0, 0.0],
         vec![String::new(); 3],
+        &[],
     );
 
     // The window shows only the last three rows: 1, 5 and 9.
@@ -133,6 +135,34 @@ fn conditional_range_rules_read_their_whole_range_and_pass_32_rules() {
 }
 
 #[test]
+fn conditional_rules_over_several_areas_read_them_together_and_anchor_at_the_first() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 6);
+    for (row, value) in [1.0, 2.0, 50.0, 60.0, 8.0, 9.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    // Both rules cover A5:A6 and then A1:A2, as an `sqref` of "A5:A6 A1:A2"
+    // lists them. The top 2 come from both areas, not from A3:A4 between
+    // them. The formula is written for A5, the first area's top-left, so
+    // each cell reads itself, in A1:A2 above the first area too.
+    let areas = [2, 4, 0, 5, 0, 0, 0, 1, 0];
+    store.set_conditional_rules(
+        sheet,
+        &[7, 6],
+        &[0, 0, 5, 0, 0, 0, 5, 0],
+        &[2.0, 0.0],
+        vec![String::new(), "=A5>1".to_owned()],
+        &[0, 0],
+        &[],
+        Vec::new(),
+        &[areas, areas].concat(),
+    );
+
+    let window = decode_window(store.get_window(sheet, 0, 6, &[0]));
+    assert_eq!(window.cond_matches, vec![0, 0b10, 0, 0, 0b11, 0b11]);
+}
+
+#[test]
 fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edits() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 3);
@@ -149,6 +179,7 @@ fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edit
         &[2, 0],
         &[],
         Vec::new(),
+        &[],
     );
 
     let initial = decode_window(store.get_window(sheet, 0, 3, &[2]));
@@ -182,6 +213,7 @@ fn conditional_formula_rules_read_computed_references_once() {
         &[0, 0, 0],
         &[],
         Vec::new(),
+        &[],
     );
 
     let window = decode_window(store.get_window(sheet, 0, 4, &[1]));
@@ -202,6 +234,7 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
         &[0],
         &[],
         Vec::new(),
+        &[],
     );
 
     // The second row moves A1048576 past the sheet: #REF!, as when the

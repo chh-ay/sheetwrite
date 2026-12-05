@@ -13,6 +13,8 @@ import {
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
+/** How far a submenu overlaps its parent menu, as the context menu's do. */
+const SUBMENU_OVERLAP_PX = 2;
 
 /** Elements arrow keys move between inside an open popup. */
 const NAVIGABLE =
@@ -36,6 +38,12 @@ export interface PopupOptions {
    * do, instead of stacking over it.
    */
   readonly drillIn?: boolean;
+  /**
+   * Beside the trigger instead of below it, its first row level with the
+   * trigger, as a submenu flies out beside its row; flipped to the other
+   * side when it does not fit.
+   */
+  readonly beside?: boolean;
 }
 
 interface OpenPopup {
@@ -136,11 +144,25 @@ export class RibbonPopup {
       onClose: options.onClose,
       covers,
     });
-    if (covers === undefined) this.place(anchor, surface);
-    else this.place_over(covers, surface);
+    if (covers !== undefined) this.place_over(covers, surface);
+    else if (options.beside === true && parent !== undefined) {
+      this.place_beside(parent, anchor, surface);
+    } else this.place(anchor, surface);
 
-    const first = options.focus ? surface.querySelector<HTMLElement>(NAVIGABLE) : null;
-    if (first !== null) focusInSurface(surface, first);
+    if (options.focus) this.focus_first(surface);
+  }
+
+  /** Focus the first row of the popup `trigger` opened. */
+  focusFirst(trigger: HTMLElement): void {
+    const popup = this.stack.find((candidate) => candidate.trigger === trigger);
+    if (popup !== undefined) this.focus_first(popup.surface);
+  }
+
+  /** The first row, not a drill-in popup's Back: the next press acts on the list. */
+  private focus_first(surface: HTMLElement): void {
+    const rows = [...surface.querySelectorAll<HTMLElement>(NAVIGABLE)];
+    const first = rows.find((row) => !row.matches(".sheetwrite-ribbon-back")) ?? rows[0];
+    if (first !== undefined) focusInSurface(surface, first);
   }
 
   /** A drill-in popup's first row: Back, which shows the popup it covers again. */
@@ -168,6 +190,30 @@ export class RibbonPopup {
     surface.style.top = covers.style.top;
     surface.style.minWidth = `${box.width}px`;
     covers.style.visibility = "hidden";
+  }
+
+  /**
+   * Beside `parent`, overlapping it a little so the pointer crosses without
+   * leaving both; flipped to the left when the right edge would clip it, as
+   * the context menu's submenus are (context-menu.ts).
+   */
+  private place_beside(parent: HTMLElement, anchor: DOMRect, surface: HTMLElement): void {
+    const box = parent.getBoundingClientRect();
+    const width = surface.offsetWidth;
+    let left = box.right - SUBMENU_OVERLAP_PX;
+    if (left + width > window.innerWidth) {
+      left = Math.max(0, box.left - width + SUBMENU_OVERLAP_PX);
+    }
+    // The first row lines up with the trigger row: up by the surface's inset.
+    const inset = Number.parseFloat(getComputedStyle(surface).paddingTop) || 0;
+    const top = Math.max(
+      0,
+      Math.min(anchor.top - inset, window.innerHeight - surface.offsetHeight),
+    );
+    // Where (0, 0) lands, for a transformed ancestor, as `place` measures it.
+    const origin = surface.getBoundingClientRect();
+    surface.style.left = `${left - origin.left}px`;
+    surface.style.top = `${top - origin.top}px`;
   }
 
   /** Close the popup `trigger` opened, and any popups opened from inside it. */

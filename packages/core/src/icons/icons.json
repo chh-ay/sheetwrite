@@ -405,6 +405,22 @@
       "column": 10,
       "row": 6
     },
+    "pivotExpand": {
+      "column": 11,
+      "row": 6
+    },
+    "pivotCollapse": {
+      "column": 12,
+      "row": 6
+    },
+    "pivotExpandField": {
+      "column": 13,
+      "row": 6
+    },
+    "pivotCollapseField": {
+      "column": 14,
+      "row": 6
+    },
     "chart": {
       "column": 0,
       "row": 7
@@ -485,6 +501,42 @@
       "column": 3,
       "row": 8
     },
+    "conditionalFormatting": {
+      "column": 4,
+      "row": 8
+    },
+    "highlightCellsRules": {
+      "column": 5,
+      "row": 8
+    },
+    "topBottomRules": {
+      "column": 6,
+      "row": 8
+    },
+    "dataBars": {
+      "column": 7,
+      "row": 8
+    },
+    "colorScales": {
+      "column": 8,
+      "row": 8
+    },
+    "iconSets": {
+      "column": 9,
+      "row": 8
+    },
+    "clearRules": {
+      "column": 10,
+      "row": 8
+    },
+    "newRule": {
+      "column": 11,
+      "row": 8
+    },
+    "manageRules": {
+      "column": 12,
+      "row": 8
+    },
     "getData": {
       "column": 0,
       "row": 9
@@ -523,6 +575,30 @@
     },
     "changeDataSource": {
       "column": 9,
+      "row": 9
+    },
+    "pivotOutlineForm": {
+      "column": 10,
+      "row": 9
+    },
+    "pivotRepeatLabels": {
+      "column": 11,
+      "row": 9
+    },
+    "pivotNoRepeatLabels": {
+      "column": 12,
+      "row": 9
+    },
+    "pivotBlankRows": {
+      "column": 13,
+      "row": 9
+    },
+    "pivotNoBlankRows": {
+      "column": 14,
+      "row": 9
+    },
+    "pivotFieldHeaders": {
+      "column": 15,
       "row": 9
     },
     "dashboard": {
@@ -747,6 +823,10 @@
     },
     "sheetRightToLeft": {
       "column": 13,
+      "row": 15
+    },
+    "split": {
+      "column": 14,
       "row": 15
     }
   }

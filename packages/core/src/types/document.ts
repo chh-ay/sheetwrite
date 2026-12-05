@@ -51,9 +51,16 @@ export type SheetVisibility = "visible" | "hidden" | "veryHidden";
  * split bar sits, and the first cell the pane right of and below them shows.
  */
 export interface SheetSplit {
-  /** Position of the vertical split bar (Excel's `xSplit`), in CSS pixels; 0 for none. */
+  /**
+   * Position of the vertical split bar (Excel's `xSplit`), in CSS pixels from
+   * the window's left edge, the row headers included, as Excel measures it;
+   * 0 for none.
+   */
   x: number;
-  /** Position of the horizontal split bar (Excel's `ySplit`), in CSS pixels; 0 for none. */
+  /**
+   * Position of the horizontal split bar (Excel's `ySplit`), in CSS pixels
+   * from the window's top edge, the column headers included; 0 for none.
+   */
   y: number;
   /** The first row and column of the pane right of and below the split bars. */
   topLeftCell?: { row: number; col: number };

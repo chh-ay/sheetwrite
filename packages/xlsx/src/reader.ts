@@ -5,12 +5,12 @@ import type {
   WorkbookSnapshot,
   XlsxFormulaEngine,
 } from "@sheetwrite/core";
-import { withXlsxFormulaEngine } from "@sheetwrite/core/codec";
+import { mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
 import { hasExcelDataModel, readExcelDataModel } from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
-import { convertFormulaSources, workbookFormulaSources } from "./formula.js";
+import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
@@ -71,7 +71,9 @@ function workbook_default_font(
  * Convert every formula source to editor spelling. A cell formula that the
  * file does not mark as a dynamic array is a legacy one, which Excel reads
  * with implicit intersection: it gains `@` where that applies, as Excel
- * shows it. A defined name is read as written.
+ * shows it. A defined name, and a conditional format's formulas, are read
+ * as written. Only spelling changes: a rule's relative references stay
+ * written for the top-left cell of its first area, as in the file.
  */
 function import_formula_sources(
   engine: XlsxFormulaEngine,
@@ -88,6 +90,12 @@ function import_formula_sources(
         (dynamic_arrays.has(cell) ? plain_sources : legacy_sources).add(cell.value.src);
       }
     }
+    for (const rule of sheet.conditionalFormats ?? []) {
+      mapPredicateFormulas(rule.when, (formula) => {
+        plain_sources.add(formula);
+        return formula;
+      });
+    }
   }
   for (const named of named_ranges) {
     if (named.formula !== undefined) plain_sources.add(named.formula);
@@ -103,6 +111,9 @@ function import_formula_sources(
         if (source === undefined) throw new Error("Missing imported cell formula");
         cell.value.src = source;
       }
+    }
+    for (const rule of sheet.conditionalFormats ?? []) {
+      rule.when = mapPredicateFormulas(rule.when, (formula) => ruleFormulaSpelling(plain, formula));
     }
   }
   for (const named of named_ranges) {

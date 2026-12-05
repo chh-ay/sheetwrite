@@ -20,7 +20,7 @@ import {
 } from "../pivot-labels.js";
 import type { StyleDictionary } from "../style-dictionary.js";
 import type { CellErrorCode, CellScalar, CellStyle, ConditionalFormatRule } from "../types/cell.js";
-import type { SheetId } from "../types/coordinates.js";
+import type { Range, SheetId } from "../types/coordinates.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import type { ResourceOwnerBytes, VisibleWindowView } from "../types/store.js";
 import { utf8ByteLength } from "../utf8.js";
@@ -251,6 +251,12 @@ export class StoreWindowReader {
   private readonly cond_rules_synced = new Map<SheetId, string>();
   private conditional_rule_input_bytes = 0;
   private conditional_rule_largest_input_bytes = 0;
+  /**
+   * A rule a dialog previews before it commits it: first in its sheet's
+   * list, so the new rule's top priority, and in the signature with the
+   * rest, so a change re-sends the rules. Null when no dialog previews one.
+   */
+  private preview_rule: ConditionalFormatRule | null = null;
 
   constructor(
     private wasm: CellStore,
@@ -686,6 +692,24 @@ export class StoreWindowReader {
     this.sync_conditional_rules(sheet, this.sheets.handleOf(sheet));
   }
 
+  /** Paint `rule` over its sheet as though it came first, until null clears it. */
+  setConditionalPreview(rule: ConditionalFormatRule | null): void {
+    const previous = this.preview_rule;
+    this.preview_rule = rule;
+    preloadConditionalModules(rule === null ? undefined : [rule]);
+    if (previous !== null) this.conditionalRulesChanged(previous.range.sheet);
+    if (rule !== null && rule.range.sheet !== previous?.range.sheet) {
+      this.conditionalRulesChanged(rule.range.sheet);
+    }
+  }
+
+  /** `sheet`'s rules, the previewed one first. */
+  private rules_of(sheet: SheetId): readonly ConditionalFormatRule[] {
+    const rules = this.sheets.sheetMeta(sheet).conditionalFormats ?? [];
+    const preview = this.preview_rule;
+    return preview === null || preview.range.sheet !== sheet ? rules : [preview, ...rules];
+  }
+
   /**
    * Previous values and styles of one rectangle, row-major, in one packed read.
    *
@@ -888,7 +912,7 @@ export class StoreWindowReader {
   }
 
   private sync_conditional_rules(sheet: SheetId, handle: number): number {
-    const rules = this.sheets.sheetMeta(sheet).conditionalFormats ?? [];
+    const rules = this.rules_of(sheet);
     const packable = rules
       .filter((rule) => rule.range.sheet === sheet)
       .slice(0, MAX_CONDITIONAL_FORMAT_RULES);
@@ -917,16 +941,32 @@ export class StoreWindowReader {
     const flags = new Uint8Array(packable.length);
     const thresholds: number[] = [];
     const threshold_formulas: string[] = [];
+    // Per rule: its area count, then each area; 0 for a rule over `range` alone.
+    const areas: number[] = [];
 
     for (let i = 0; i < packable.length; i++) {
       const rule = packable[i]!;
-      const r0 = Math.min(rule.range.start.row, rule.range.end.row);
-      const c0 = Math.min(rule.range.start.col, rule.range.end.col);
+      // Formulas are written for the first area's top-left; the engine
+      // gets the bounding box of every area.
+      const first = normalized_bounds(rule.range);
+      let [r0, c0, r1, c1] = first;
+      if (rule.ranges && rule.ranges.length > 0) {
+        areas.push(rule.ranges.length + 1, r0, c0, r1, c1);
+        for (const range of rule.ranges) {
+          const area = normalized_bounds(range);
+          areas.push(...area);
+          r0 = Math.min(r0, area[0]);
+          c0 = Math.min(c0, area[1]);
+          r1 = Math.max(r1, area[2]);
+          c1 = Math.max(c1, area[3]);
+        }
+      } else {
+        areas.push(0);
+      }
       bounds[i * 4] = r0;
       bounds[i * 4 + 1] = c0;
-      bounds[i * 4 + 2] = Math.max(rule.range.start.row, rule.range.end.row);
-      bounds[i * 4 + 3] = Math.max(rule.range.start.col, rule.range.end.col);
-
+      bounds[i * 4 + 2] = r1;
+      bounds[i * 4 + 3] = c1;
       const when = rule.when;
       if (when.kind === "greaterThan") {
         kinds[i] = CONDITIONAL_GREATER_THAN;
@@ -955,7 +995,7 @@ export class StoreWindowReader {
         const formulas = conditionalFormulas.loaded;
         if (!formulas) requestPaintModule(conditionalFormulas);
         kinds[i] = CONDITIONAL_FORMULA;
-        strs[i] = formulas?.predicateFormula(when, r0, c0) ?? NEVER_HOLDS;
+        strs[i] = formulas?.predicateFormula(when, first[0], first[1]) ?? NEVER_HOLDS;
       } else if (when.kind === "top") {
         kinds[i] = CONDITIONAL_TOP;
         nums[i] = when.rank;
@@ -984,12 +1024,14 @@ export class StoreWindowReader {
       (bytes, value) => bytes + utf8ByteLength(value),
       0,
     );
+    const area_values = Uint32Array.from(areas);
     this.conditional_rule_input_bytes =
       kinds.byteLength +
       bounds.byteLength +
       nums.byteLength +
       flags.byteLength +
       threshold_values.byteLength +
+      area_values.byteLength +
       string_bytes;
     this.conditional_rule_largest_input_bytes = Math.max(
       kinds.byteLength,
@@ -997,6 +1039,7 @@ export class StoreWindowReader {
       nums.byteLength,
       flags.byteLength,
       threshold_values.byteLength,
+      area_values.byteLength,
       string_bytes,
     );
     this.wasm.setConditionalRules(
@@ -1008,6 +1051,7 @@ export class StoreWindowReader {
       flags,
       threshold_values,
       threshold_formulas,
+      area_values,
     );
     return present | CONDITIONAL_RULES_UPDATED;
   }
@@ -1143,9 +1187,7 @@ export class StoreWindowReader {
     conditional_values: Float64Array,
     styles: ConditionalCellStyle[],
   ): void {
-    const rules = (this.sheets.sheetMeta(sheet).conditionalFormats ?? []).filter(
-      (rule) => rule.range.sheet === sheet,
-    );
+    const rules = this.rules_of(sheet).filter((rule) => rule.range.sheet === sheet);
     const { condActive: active, condMatches: matches, styleIds: style_ids, numbers } = window;
     const words = Math.ceil(active.length / 32);
     // Each active scale's resolved thresholds, by its place among the active rules.
@@ -1218,7 +1260,19 @@ function rule_contribution(
 
 /** What the engine reads of each rule, so a change re-sends the rules. */
 function conditional_rules_signature(rules: readonly ConditionalFormatRule[]): string {
-  return JSON.stringify(rules.map((rule) => [rule.range, rule.when, rule.stopIfTrue === true]));
+  return JSON.stringify(
+    rules.map((rule) => [rule.range, rule.ranges, rule.when, rule.stopIfTrue === true]),
+  );
+}
+
+/** `range` as `[r0, c0, r1, c1]`, lowest first. */
+function normalized_bounds(range: Range): [number, number, number, number] {
+  return [
+    Math.min(range.start.row, range.end.row),
+    Math.min(range.start.col, range.end.col),
+    Math.max(range.start.row, range.end.row),
+    Math.max(range.start.col, range.end.col),
+  ];
 }
 
 /** The cells of one window read that per-window style overlays restyle. */

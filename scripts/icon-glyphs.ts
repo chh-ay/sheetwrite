@@ -572,6 +572,20 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
     // Hide Selected Items: the funnel with a minus, the items it takes out.
     ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
+    // Expand and Collapse: Excel's +/- button, a box with a plus or a
+    // minus. The grid draws the same glyphs as a pivot item's button.
+    ["pivotExpand", [frame(4, 4, 16, 16), "M8 12h8M12 8v8"]],
+    ["pivotCollapse", [frame(4, 4, 16, 16), "M8 12h8"]],
+    // Expand and Collapse Entire Field: a button on each of the field's
+    // items, with the items' labels beside them.
+    [
+      "pivotExpandField",
+      [frame(3, 3, 8, 8), "M5 7h4M7 5v4", frame(3, 13, 8, 8), "M5 17h4M7 15v4", "M14 7h7M14 17h7"],
+    ],
+    [
+      "pivotCollapseField",
+      [frame(3, 3, 8, 8), "M5 7h4", frame(3, 13, 8, 8), "M5 17h4", "M14 7h7M14 17h7"],
+    ],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -718,6 +732,71 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         bold("M12 14.6h.01"),
       ],
     ],
+    // Conditional Formatting (the tables and styles row is full): a table
+    // whose cells a rule tinted. Its submenus: a tinted cell with Greater
+    // Than's sign, a list with its top row tinted and an arrow up, bars
+    // from an axis, a column of cells in shades, icons beside rows, and the
+    // tinted table with Delete's cross.
+    [
+      "conditionalFormatting",
+      [tint("M4 4h8v5.3H4ZM12 14.6h8V20h-8Z"), frame(4, 4, 16, 16), "M4 9.3h16M4 14.6h16M12 4v16"],
+    ],
+    [
+      "highlightCellsRules",
+      [tint(frame(3, 6, 18, 12)), frame(3, 6, 18, 12), "m10 9.5 4 2.5-4 2.5"],
+    ],
+    [
+      "topBottomRules",
+      [
+        tint("M3 4h11v4H3Z"),
+        "M3 4h11v4H3ZM3 12h11M3 16h11M3 20h11",
+        "M18.5 20V5m-2.5 2.5 2.5-2.5 2.5 2.5",
+      ],
+    ],
+    [
+      "dataBars",
+      [
+        tint("M4 5h14v3.5H4ZM4 10.25h9v3.5H4ZM4 15.5h5v3.5H4Z"),
+        "M4 3v18",
+        "M4 5h14v3.5H4ZM4 10.25h9v3.5H4ZM4 15.5h5v3.5H4Z",
+      ],
+    ],
+    [
+      "colorScales",
+      [tint("M7 3h10v12H7Z"), tint("M7 3h10v6H7Z"), frame(7, 3, 10, 18), "M7 9h10M7 15h10"],
+    ],
+    [
+      "iconSets",
+      [
+        "M6 8V3.5m-2 2 2-2 2 2",
+        "M8 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+        "M6 16v4.5m-2-2 2 2 2-2",
+        "M11 5.5h9M11 12h9M11 18.5h9",
+      ],
+    ],
+    [
+      "clearRules",
+      [tint(frame(3, 3, 13, 13)), frame(3, 3, 13, 13), "M3 9.5h13M9.5 3v13", "m15 15 6 6m0-6-6 6"],
+    ],
+    // New Rule: the tinted table with a plus; Manage Rules: rules listed
+    // beside the formats they draw.
+    [
+      "newRule",
+      [
+        tint(frame(3, 3, 13, 13)),
+        frame(3, 3, 13, 13),
+        "M3 9.5h13M9.5 3v13",
+        "M18 14v7M14.5 17.5h7",
+      ],
+    ],
+    [
+      "manageRules",
+      [
+        tint("M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z"),
+        "M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z",
+        "M10 6h11M10 12h11M10 18h11",
+      ],
+    ],
   ],
   // Data sources, links and the data model.
   [
@@ -808,6 +887,33 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M16 9h5.5m-2-2 2 2-2 2M21.5 16H16m2-2-2 2 2 2",
       ],
     ],
+    // Design › Report Layout, continued: outline form gives each field its
+    // own column and each item its own row; Repeat All Item Labels fills the
+    // outer column, Do Not Repeat leaves its repeats dotted.
+    ["pivotOutlineForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M15.5 14.5h3"]],
+    [
+      "pivotRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3M5.5 11h3M5.5 14.5h3",
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    [
+      "pivotNoRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3",
+        guide("M5.5 11h3M5.5 14.5h3"),
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    // Design › Blank Rows: Subtotals' two groups with a tinted blank line
+    // between them, or closed up with the removed line dotted below.
+    ["pivotBlankRows", [tint("M4 11h16v3H4Z"), "M4 4.5h16M8 8h12M4 17h16M8 20.5h12"]],
+    ["pivotNoBlankRows", ["M4 4.5h16M8 8h12M4 11.5h16M8 15h12", guide("M4 19h16")]],
+    // Analyze › Field Headers: the pivot with its header row tinted.
+    ["pivotFieldHeaders", [tint("M4 4h16v5H4Z"), PIVOT_GRID, "M6 6.5h6"]],
   ],
   // Dashboards and version history.
   [
@@ -1096,6 +1202,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         tint("M15.5 3H21v18h-5.5Z"),
         "M15.5 3v18",
         "M12.5 12h-7m2.5-2.5L5.5 12 8 14.5",
+      ],
+    ],
+    // View › Split: the window divided by its two split bars, tinted bands
+    // across the frame, where Freeze Panes draws heavy lines.
+    [
+      "split",
+      [
+        frame(3, 3, 18, 18),
+        tint("M3 10.5h18v3H3ZM10.5 3h3v18h-3Z"),
+        "M3 10.5h7.5m3 0H21M3 13.5h7.5m3 0H21M10.5 3v7.5m0 3V21M13.5 3v7.5m0 3V21",
       ],
     ],
   ],

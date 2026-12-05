@@ -142,11 +142,10 @@ each with a checkbox, above the **Filters**, **Columns**, **Rows** and
   Labels**, **Add to Column Labels**, **Add to Values**, **Field Settings…**)
   or of an area entry (**Move Up**, **Move Down**, **Move to Beginning**,
   **Move to End**, **Move to …**, **Remove Field**).
-- **Field Settings…** of a row or column field sets its sort order, and that
-  of a filter picks the values it shows. **Value Field Settings…** of a value
-  field sets its custom name, its aggregation and the number format of its
-  value cells: a category (Number, Currency, Percentage, Scientific) or a
-  custom format code. A new value field shows General, as in Excel.
+- **Field Settings…** of a row or column field in the panel sets its sort
+  order, and that of a filter picks the values it shows. **Value Field
+  Settings…** of a value field opens Excel's dialog; see
+  [The PivotTable Analyze and Design tabs](#the-pivottable-analyze-and-design-tabs).
 - Each change is one undo step. Select a cell in a pivot's output to open its
   PivotTable Fields panel again. Hosts can do the same with
   `grid.actions.showPivotFields()`.
@@ -191,8 +190,8 @@ commands instead of the cell commands
 - **Right-click** a pivot cell for the PivotTable menu: **Copy**, **Format
   Cells…**, **Number Format…** (on a value), **Refresh**, then on an item's
   label **Sort**, **Filter** (**Clear Filter From "Field"**, **Keep Only
-  Selected Items**, **Hide Selected Items**), **Subtotal "Field"** and
-  **Move**; **Remove "Field"**; on a value **Summarize Values By** and **Show
+  Selected Items**, **Hide Selected Items**), **Expand/Collapse**,
+  **Subtotal "Field"** and **Move**; **Remove "Field"**; on a value **Summarize Values By** and **Show
   Details**; **Field Settings…** or **Value Field Settings…**; and **Show
   Field List** or **Hide Field List**. Insert, Delete and Clear Contents are
   not offered. A read-only grid offers **Copy** only.
@@ -201,13 +200,28 @@ commands instead of the cell commands
   ([Expand, collapse, or show details](https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart)).
   A row is listed when its items are those of the value, it passes the
   pivot's filters, and the items it falls under are shown, so a label or
-  value filter leaves its rows out of a grand total's details too. Set
+  value filter leaves its rows out of a grand total's details too. A
+  collapsed item's value lists every row under it. Set
   `enableShowDetails: false` on the definition (Excel's **Enable show
   details**) to turn this off. Double-click a field's or a value's caption
-  for its settings. A double-click never opens the cell editor in a pivot.
-- **Type** over a value field's caption, such as **Sum of Revenue**, to give
-  it a custom name. As in Excel, a source field's name is refused. Other
-  output cells cannot be changed.
+  for its settings, and an outer item's label to expand or collapse it. A
+  double-click never opens the cell editor in a pivot.
+- **Expand and collapse** an item of a field that has inner fields with the
+  +/- button before its label, a double-click on the label, or
+  **Expand/Collapse** in its menu: **Expand**, **Collapse**, **Expand Entire
+  Field**, **Collapse Entire Field**, **Collapse to "Field"** for each outer
+  field and **Expand to "Field"** for each field past the next inner one. A
+  collapsed item shows one row (or column) with its totals. The choices are
+  saved as the definition's `collapsed` entries. Set `showExpandButtons:
+  false` (Excel's **+/- Buttons**, OOXML `showDrill`) to hide the buttons.
+- **Type** over a caption or a label to rename it in place, as Excel does
+  ([Rename a field or item](https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart)):
+  a value field's caption, such as **Sum of Revenue**, takes a custom name,
+  but not a source field's name; an item's label takes a name unique in its
+  field (`itemNames`), and empty text gives the item its value back; an
+  outline or tabular field caption renames the field; **Row Labels** and
+  **Column Labels** take `rowHeaderCaption` and `columnHeaderCaption`.
+  Values and totals cannot be changed.
 - While entering a formula, **point** at a pivot value to insert
   `GETPIVOTDATA(...)` for it, as Excel's **Generate GetPivotData** does. Set
   `generateGetPivotData: false` in the grid's config to insert the plain cell
@@ -217,9 +231,41 @@ commands instead of the cell commands
 current: it recomputes as its source changes. On a pivot that shows output a
 file saved, it replaces that output with the computed one.
 
+## The PivotTable Analyze and Design tabs
+
+While the active cell is in a pivot, the ribbon shows Excel's contextual
+**PivotTable Analyze** and **Design** tabs. Each command is one undo step
+([Design the layout and format of a PivotTable](https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80)).
+
+- **Analyze › Field Settings**, or a double-click on a caption, opens
+  **Value Field Settings** for a value field and **Field Settings** for a row
+  or column field.
+- **Value Field Settings** sets the **Custom Name**; **Summarize Values By**
+  (Sum, Count, Average, Max, Min, Product, Count Numbers, StdDev, StdDevp,
+  Var, Varp); **Show Values As**, with the **Base field** and **Base item**
+  that a calculation such as **% Of** or **Difference From** needs; and the
+  **Number Format**.
+- **Field Settings** sets the **Custom Name**, refusing another field's name
+  as Excel does; **Subtotals** (**Automatic** or **None**); and on **Layout &
+  Print**, outline form (with or without compact form, subtotals at the top
+  of each group or the bottom) or tabular form, **Repeat item labels**,
+  **Insert blank line after each item label** and **Insert page break after
+  each item**. These settings override the pivot-wide ones for that field.
+- **Analyze › Options** opens **PivotTable Options**: the name; on **Layout
+  & Format**, the compact form indent, **For error values show**, **For
+  empty cells show**, **Autofit column widths on update** and **Preserve
+  cell formatting on update**; the grand totals; **Display field captions
+  and filter drop downs**; and **Enable show details**.
+- **Analyze › Field Headers** shows or hides the **Row Labels** and field
+  captions over the labels.
+- **Design › Subtotals**, **Grand Totals**, **Report Layout** (compact,
+  outline or tabular form; **Repeat All Item Labels** or **Do Not Repeat
+  Item Labels**) and **Blank Rows** apply to every field, replacing what
+  Field Settings set for single fields, as in Excel.
+
 ## Styles
 
-The PivotTable Fields panel needs `@sheetwrite/core/styles/panels.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+The PivotTable Fields panel needs `@sheetwrite/core/styles/panels.css`, and the pivot dialogs `@sheetwrite/core/styles/pivot-dialogs.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Define a pivot
 
@@ -381,6 +427,13 @@ The header dropdowns differ too:
   periods such as This Month or Next Quarter.
 - A value filter is calculated again from the source on every edit of the
   source, where other pivots update only the groups of the edited rows.
+
+In-grid editing differs in two places:
+
+- Typing the name of another item of the same field over a label is
+  refused. Excel moves that item to the label's place instead.
+- **Expand** on an item of the innermost field is unavailable. Excel opens
+  **Show Detail** there to add an inner field.
 
 ## Snapshots and collaboration
 

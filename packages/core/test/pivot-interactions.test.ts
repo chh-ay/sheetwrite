@@ -8,9 +8,15 @@ import {
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
-import { pivotMenu } from "../src/panels/panel-controller.js";
+import {
+  pivotCellDoubleClick,
+  pivotMenu,
+  togglePivotItemAt,
+} from "../src/panels/panel-controller.js";
+import { loadPanels } from "../src/panels/panel-loader.js";
 import { editPivotCell, pivotDataFormula } from "../src/panels/pivot-actions.js";
 import { showPivotDetails } from "../src/panels/pivot-drill.js";
+import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {
@@ -207,6 +213,34 @@ describe("the PivotTable menu", () => {
       expect.arrayContaining(['Subtotal "Region"', 'Remove "Region"', "Field Settings…", "Move"]),
     );
   });
+
+  it("on a phone opens the field list only from Show Field List, not when a pivot cell is selected", async () => {
+    const real = globalThis.matchMedia;
+    const phone = (query: string): MediaQueryList => ({
+      matches: query.includes("max-width: 37.5em") || query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    });
+    globalThis.matchMedia = phone;
+    try {
+      const grid = mount();
+      await loadPanels(grid);
+      const panel = (): HTMLElement | null => document.querySelector(".sheetwrite-panel-host");
+      grid.setSelection({ kind: "cell", addr: at(2, 1) });
+      expect(panel()?.hidden).toBe(true);
+
+      const show = pivotMenu(grid, at(2, 1))?.find((item) => item.label === "Show Field List");
+      show?.onClick?.(grid, at(2, 1));
+      expect(panel()?.hidden).toBe(false);
+    } finally {
+      globalThis.matchMedia = real;
+    }
+  });
 });
 
 describe("typing over a pivot", () => {
@@ -216,6 +250,129 @@ describe("typing over a pivot", () => {
     expect(grid.getPivots("report")[0]?.values[0]?.name).toBe("Revenue");
     editPivotCell(grid, at(0, 0), "amount");
     expect(grid.getPivots("report")[0]?.values[0]?.name).toBe("Revenue");
+  });
+
+  it("names an item from its label, unique in its field, and gives it its value back for empty text", () => {
+    const grid = mount();
+    editPivotCell(grid, at(2, 0), "Eastern");
+    expect(grid.getPivots("report")[0]?.itemNames).toEqual([
+      { field: REGION, item: "East", name: "Eastern" },
+    ]);
+    expect(grid.getCellText(at(2, 0))).toBe("Eastern");
+    // West cannot take East's name.
+    editPivotCell(grid, at(4, 0), "eastern");
+    expect(grid.getCellText(at(4, 0))).toBe("West");
+
+    editPivotCell(grid, at(2, 0), "");
+    expect(grid.getPivots("report")[0]?.itemNames).toBeUndefined();
+    expect(grid.getCellText(at(2, 0))).toBe("East");
+
+    editPivotCell(grid, at(1, 0), "Regions");
+    expect(grid.getPivots("report")[0]?.rowHeaderCaption).toBe("Regions");
+    expect(grid.getCellText(at(1, 0))).toBe("Regions");
+  });
+});
+
+/** Sales by region and segment down, compact: East, Online, Retail, North, Retail, West, Online. */
+const by_segment = (changes: Partial<PivotDefinition> = {}) =>
+  sales_pivot({ rows: [REGION, SEGMENT], ...changes });
+
+function submenu(grid: Grid, row: number, col: number): readonly ContextMenuItem[] {
+  return (
+    pivotMenu(grid, at(row, col))?.find((item) => item.label === "Expand/Collapse")?.items ?? []
+  );
+}
+
+describe("Expand/Collapse", () => {
+  it("offers Excel's rows on an outer item, and collapses and expands it in one undo step each", () => {
+    const grid = mount(by_segment());
+    const rows = submenu(grid, 2, 0);
+    expect(labels(rows)).toEqual([
+      "Expand",
+      "Collapse",
+      "Expand Entire Field",
+      "Collapse Entire Field",
+    ]);
+    expect(rows.find((item) => item.label === "Expand")?.disabled).toBe(true);
+
+    rows.find((item) => item.label === "Collapse")?.onClick?.(grid, at(2, 0));
+    expect(grid.getPivots("report")[0]?.collapsed).toEqual([{ field: REGION, items: ["East"] }]);
+    expect(grid.getCellText(at(3, 0))).toBe("North");
+    expect(grid.getCellText(at(2, 3))).toBe("17");
+
+    // A double-click on the collapsed item's label expands it again.
+    pivotCellDoubleClick(grid, at(2, 0));
+    expect(grid.getPivots("report")[0]?.collapsed).toBeUndefined();
+    expect(grid.getCellText(at(3, 0))).toBe("Online");
+    grid.undo();
+    expect(grid.getCellText(at(3, 0))).toBe("North");
+  });
+
+  it("collapses an entire field, and from an inner item collapses to its outer field", () => {
+    const grid = mount(by_segment());
+    const inner = submenu(grid, 3, 0);
+    expect(labels(inner)).toContain('Collapse to "Region"');
+    expect(inner.find((item) => item.label === "Collapse")?.disabled).toBe(true);
+    inner.find((item) => item.label === 'Collapse to "Region"')?.onClick?.(grid, at(3, 0));
+    expect(grid.getPivots("report")[0]?.collapsed).toEqual([{ field: REGION, all: true }]);
+    expect([2, 3, 4, 5].map((row) => grid.getCellText(at(row, 0)))).toEqual([
+      "East",
+      "North",
+      "West",
+      "Grand Total",
+    ]);
+
+    submenu(grid, 3, 0)
+      .find((item) => item.label === "Expand Entire Field")
+      ?.onClick?.(grid, at(3, 0));
+    expect(grid.getPivots("report")[0]?.collapsed).toBeUndefined();
+  });
+
+  it("draws a +/- button on each outer item, which toggles it, unless the pivot hides them", () => {
+    const grid = mount(by_segment());
+    const buttons = () =>
+      storeEngine(grid.store)?.pivotExpandButtons("report", { start: 0, end: 20 }) ?? [];
+    expect(buttons().map(({ row, col, collapsed }) => [row, col, collapsed])).toEqual([
+      [2, 0, false],
+      [5, 0, false],
+      [7, 0, false],
+    ]);
+    togglePivotItemAt(grid, at(5, 0));
+    expect(grid.getPivots("report")[0]?.collapsed).toEqual([{ field: REGION, items: ["North"] }]);
+    expect(buttons().find((button) => button.row === 5)?.collapsed).toBe(true);
+
+    const hidden = mount(by_segment({ showExpandButtons: false }));
+    expect(storeEngine(hidden.store)?.pivotExpandButtons("report", { start: 0, end: 20 })).toEqual(
+      [],
+    );
+  });
+
+  it("lists a collapsed item's rows under it in Show Details", () => {
+    const grid = mount(by_segment({ collapsed: [{ field: REGION, items: ["East"] }] }));
+    showPivotDetails(grid, at(2, 1));
+    expect(details(grid).slice(1)).toEqual([
+      ["East", "Retail", "Q1", "10"],
+      ["East", "Retail", "Q1", "2"],
+    ]);
+  });
+});
+
+describe("report layouts", () => {
+  it("reads tabular rows, subtotals at the bottom and report filter rows alike", () => {
+    const grid = mount(
+      by_segment({
+        layout: "tabular",
+        subtotals: "bottom",
+        filters: [{ field: QUARTER, values: ["Q1", "Q2"] }],
+        columns: [],
+      }),
+    );
+    const formulas = Array.from({ length: 14 }, (_, row) =>
+      pivotDataFormula(grid, at(row, 2), "report"),
+    ).filter((formula) => formula !== null);
+    expect(formulas).toContain('GETPIVOTDATA("Amount",$A$1,"Region","East","Segment","Online")');
+    expect(formulas).toContain('GETPIVOTDATA("Amount",$A$1,"Region","East")');
+    expect(formulas).toContain('GETPIVOTDATA("Amount",$A$1)');
   });
 });
 

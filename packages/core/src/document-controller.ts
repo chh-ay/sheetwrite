@@ -398,6 +398,17 @@ export class DocumentController {
     this.history.clear();
   }
 
+  /**
+   * Undo the step `join` names (see {@link historyJoin}) and leave nothing
+   * to redo, as Excel's Cancel in "There's already data here" takes back the
+   * pivot change it asked about. Does nothing once another step came after it.
+   */
+  revert(join: object): void {
+    if (this.history.lastUndo !== join) return;
+    this.undo();
+    if (this.history.lastRedo === join) this.history.discardUndone();
+  }
+
   /** The state `patches` change, so that {@link rollBack} can put it back. */
   captureRollback(patches: readonly DocumentOp[]): RollbackCapture {
     return this.capture_inverses(patches);

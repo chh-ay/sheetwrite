@@ -6,7 +6,12 @@ import type { CellAddress, Range } from "./coordinates.js";
 import type { TableColumnRef } from "./data-model.js";
 import type { WorkbookTableId } from "./table.js";
 
-/** Aggregation applied to one value field. Semantics match PIVOTBY's aggregations. */
+/**
+ * Aggregation applied to one value field, as Excel's Summarize Values By
+ * offers it. `COUNT` is Excel's Count Numbers and `COUNTA` its Count;
+ * `STDEV`/`VAR` are the sample forms and `STDEVP`/`VARP` the population
+ * forms. Semantics match the worksheet functions of the same names.
+ */
 export type PivotAggregation =
   | "SUM"
   | "COUNT"
@@ -14,7 +19,12 @@ export type PivotAggregation =
   | "MIN"
   | "MAX"
   | "COUNTA"
-  | "DISTINCTCOUNT";
+  | "DISTINCTCOUNT"
+  | "PRODUCT"
+  | "STDEV"
+  | "STDEVP"
+  | "VAR"
+  | "VARP";
 
 /**
  * Data a pivot summarizes.
@@ -419,6 +429,12 @@ export interface PivotDefinition {
    * lists the source rows behind it on a new sheet. Default `true`.
    */
   enableShowDetails?: boolean;
+  /**
+   * PivotTable Analyze › Show › +/- Buttons (OOXML `showDrill`): the buttons
+   * beside the labels of items whose field has inner fields, which expand
+   * and collapse them. Default `true`.
+   */
+  showExpandButtons?: boolean;
   /**
    * Output cells a file saved for this pivot, row-major from `anchor`: for
    * example the cells Excel rendered. At most 1,000,000 cells, and

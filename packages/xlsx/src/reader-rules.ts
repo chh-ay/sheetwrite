@@ -12,6 +12,7 @@ import type {
   DataValidationCondition,
   DataValidationOperand,
   DataValidationRule,
+  Range,
   ValidationErrorStyle,
 } from "@sheetwrite/core";
 import {
@@ -19,6 +20,7 @@ import {
   iconSetSize,
   isVisualPredicate,
   mapPredicateFormulas,
+  MAX_CONDITIONAL_FORMAT_AREAS,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
   MAX_VALIDATION_FORMULA_LENGTH,
@@ -638,6 +640,12 @@ export function parseConditionalFormats(
       dropped(`Excel conditional-format rule type ${type} is unsupported and was dropped`);
       return;
     }
+    if (ranges.length > MAX_CONDITIONAL_FORMAT_AREAS) {
+      dropped(
+        `Excel conditional-format rule covers more than ${MAX_CONDITIONAL_FORMAT_AREAS} areas and was dropped`,
+      );
+      return;
+    }
     const formulas: string[] = [];
     mapPredicateFormulas(when, (formula) => {
       formulas.push(formula);
@@ -667,23 +675,27 @@ export function parseConditionalFormats(
     const style: CellStyle = isVisualPredicate(when) ? {} : (differential ?? {});
     const stop_if_true =
       !isVisualPredicate(when) && xmlBoolean(xmlAttribute(element, "stopIfTrue"));
-    for (const range_text of ranges) {
+    // One rule over every area of `sqref`, as Excel keeps it: its formulas
+    // are written for the first area's top-left cell.
+    const [first, ...rest] = ranges.map((range_text): Range => {
       const range = parseRange(range_text);
-      parsed.push({
-        priority,
-        order,
-        rule: {
-          range: {
-            sheet,
-            start: { row: range.r0, col: range.c0 },
-            end: { row: range.r1, col: range.c1 },
-          },
-          when: structuredClone(when),
-          style: structuredClone(style),
-          ...(stop_if_true ? { stopIfTrue: true } : {}),
-        },
-      });
-    }
+      return {
+        sheet,
+        start: { row: range.r0, col: range.c0 },
+        end: { row: range.r1, col: range.c1 },
+      };
+    });
+    parsed.push({
+      priority,
+      order,
+      rule: {
+        range: first!,
+        ...(rest.length > 0 ? { ranges: rest } : {}),
+        when,
+        style,
+        ...(stop_if_true ? { stopIfTrue: true } : {}),
+      },
+    });
   };
 
   for (const collection of xmlChildren(root, "conditionalFormatting")) {

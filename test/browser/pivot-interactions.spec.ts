@@ -109,3 +109,36 @@ test("shows a value's details on a new sheet, offers the PivotTable menu, and po
   await expect(page.locator("textarea.sheetwrite-editor")).toHaveValue(/^=GETPIVOTDATA\("/);
   await page.keyboard.press("Escape");
 });
+
+test("collapses and expands an outer item from its +/- button", async ({ page }) => {
+  await page.goto("/showcases/analysis/");
+  await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
+    timeout: 30_000,
+  });
+  await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
+  // Regions down with months inside them, so each region has a button.
+  await page.evaluate((sheet) => {
+    const grid = window.__sheetwriteAnalysisGrid;
+    const pivot = grid?.getPivots(sheet)[0];
+    if (!grid || !pivot) return;
+    grid.setPivot({ ...pivot, rows: [...pivot.columns, ...pivot.rows], columns: [] }, sheet);
+  }, SUMMARY);
+
+  const button = page.locator(".sheetwrite-pivot-expand-button").first();
+  await expect(button).toHaveAttribute("data-icon", "pivotCollapse");
+  const box = await button.boundingBox();
+  if (!box) throw new Error("the +/- button is not in view");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const collapsed = () =>
+    page.evaluate(
+      (sheet) => window.__sheetwriteAnalysisGrid?.getPivots(sheet)[0]?.collapsed?.length ?? 0,
+      SUMMARY,
+    );
+  await expect.poll(collapsed).toBe(1);
+  await expect(page.locator(".sheetwrite-pivot-expand-button").first()).toHaveAttribute(
+    "data-icon",
+    "pivotExpand",
+  );
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(collapsed).toBe(0);
+});

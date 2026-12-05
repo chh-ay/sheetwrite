@@ -3,6 +3,7 @@ import {
   cellAlign,
   cellPadding,
   filterButtonHitRect,
+  pivotExpandButtonHitRect,
   filterTextRight,
   fontFor,
 } from "./canvas-paint.js";
@@ -25,14 +26,14 @@ import { type AutoFillChoice, FillController, type FillTip } from "./fill-contro
 import { focusOutside } from "./focus-exit.js";
 import { storeFunctions } from "./functions/registry.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
-import type { GeometryLayoutController } from "./geometry-layout-controller.js";
+import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
 import type { LazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
-import type { PivotFieldButton } from "./pivot-buttons.js";
+import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, resizeTargetAt } from "./resize.js";
 import type { CellRef, SelectionModel, SelRect } from "./selection.js";
 import type { SheetKey } from "./sheet-commands.js";
@@ -144,6 +145,10 @@ interface InteractionDependencies {
   pivotButtonAt: (row: number, col: number) => PivotFieldButton | null;
   /** Open a pivot field button's dropdown. */
   openPivotDropdown: (button: PivotFieldButton) => void;
+  /** The +/- button of a pivot item's label at view `row`, `col`, or null. */
+  pivotExpandButtonAt: (row: number, col: number) => PivotExpandButton | null;
+  /** Expand or collapse the pivot item whose label is at `cell` (sheet coordinates). */
+  togglePivotItem: (cell: CellAddress) => void;
   /**
    * A double-click on `cell` (sheet coordinates): true when a pivot's output
    * holds it, which handles it instead of the editor.
@@ -1469,8 +1474,24 @@ export class InteractionSessions {
     if (!src) return null;
     const r = this.deps.screenRect(src.r1, src.c1, contentTop, scrollLeft);
     const y = r.y + r.h;
-    if (y < this.deps.theme().headerHeight) return null;
-    return { x: r.x + r.w, y };
+    const x = r.x + r.w;
+    const theme = this.deps.theme();
+    if (y < theme.headerHeight) return null;
+    // Under frozen panes or a split, the handle shows only while the corner
+    // shows in the pane its cell places in, as the selection's edges do.
+    const { geometry } = this.deps;
+    const shows =
+      corner_shows(
+        geometry.rowPanes(),
+        geometry.rowInLead(src.r1, contentTop),
+        y - theme.headerHeight,
+      ) &&
+      corner_shows(
+        geometry.columnPanes(),
+        geometry.columnInLead(src.c1, scrollLeft),
+        x - theme.rowHeaderWidth,
+      );
+    return shows ? { x, y } : null;
   }
 
   destroy(): void {
@@ -1612,6 +1633,10 @@ export class InteractionSessions {
 
     const cell = this.cellAtPointer(e.clientX, e.clientY);
     if (!cell) return;
+    if (this.press_expand_button(cell, e.clientX - viewport_rect.left, py)) {
+      e.preventDefault();
+      return;
+    }
     // An AutoFilter header and a pivot's field caption open their dropdown
     // from the button at the cell's right edge.
     const pivot_button = this.is_auto_filter_header(cell.row, cell.col)
@@ -2517,6 +2542,36 @@ export class InteractionSessions {
     this.deps.scheduleRender();
   }
 
+  /**
+   * A press at viewport `x`, `y` on the +/- button of a pivot item's label
+   * in view cell `cell`: the cell is selected and the item expands or
+   * collapses, as in Excel. False when the press misses the button.
+   */
+  private press_expand_button(cell: { row: number; col: number }, x: number, y: number): boolean {
+    const button = this.deps.pivotExpandButtonAt(cell.row, cell.col);
+    if (button === null) return false;
+    const hit = pivotExpandButtonHitRect(
+      this.deps.screenRect(
+        cell.row,
+        cell.col,
+        this.deps.contentTop(),
+        this.deps.scroller.scrollLeft,
+      ),
+      button.indent,
+      this.deps.zoom(),
+    );
+    if (x < hit.x || x > hit.x + hit.w || y < hit.y || y > hit.y + hit.h) return false;
+    this.deps.selection().selectCell(cell.row, cell.col);
+    this.deps.emitSelection();
+    this.deps.scheduleRender();
+    this.deps.togglePivotItem({
+      sheet: this.deps.activeSheet(),
+      row: this.deps.toDataRow(cell.row),
+      col: cell.col,
+    });
+    return true;
+  }
+
   /** Whether view `row`, `col` is a header cell of an AutoFilter: the worksheet's or a table's. */
   private is_auto_filter_header(row: number, col: number): boolean {
     return filterScopeAt(this.deps.sheet(), this.deps.toDataRow(row), col) !== undefined;
@@ -2804,4 +2859,14 @@ export class InteractionSessions {
       scroller.releasePointerCapture(pointer_id);
     }
   }
+}
+
+/**
+ * Whether a cell's far edge, `edge` past the headers on `axis`, shows in the
+ * pane the cell places in: inside a leading pane, or past the trailing
+ * pane's near edge.
+ */
+function corner_shows(axis: PaneAxis, in_lead: boolean, edge: number): boolean {
+  if (axis.lead <= 0) return true;
+  return in_lead ? edge <= axis.lead : edge > axis.start;
 }

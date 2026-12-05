@@ -1,9 +1,10 @@
-// Excel's pivot dialogs: Value Field Settings, PivotTable Options, Change
-// PivotTable Data Source, Move PivotTable and Recommended PivotTables, and
-// the Clear Filters command that reads the source. This module is a chunk of
-// its own: the Insert and PivotTable Analyze tabs, the PivotTable menu and a
-// double-click load it on first use. Every dialog commits one undo step
-// through the public Grid API, with Excel's update options (pivot-update.ts).
+// Excel's pivot dialogs: Value Field Settings, Field Settings, PivotTable
+// Options, Change PivotTable Data Source, Move PivotTable and Recommended
+// PivotTables, and the Clear Filters command that reads the source. This
+// module is a chunk of its own: the Insert and PivotTable Analyze tabs, the
+// PivotTable menu and a double-click load it on first use. Every dialog
+// commits one undo step through the public Grid API, with Excel's update
+// options (pivot-update.ts).
 
 import { scanColumnValues } from "../data-window-reads.js";
 import {
@@ -15,24 +16,36 @@ import {
   dialogTextBox,
 } from "../dialog-fields.js";
 import { alertDialog, type DialogHost, openDialog } from "../dialog.js";
+import { dropdown } from "../dropdown.js";
 import { formatCellsDialog } from "../format-cells.js";
 import { dialogHostOf } from "../grid-dialogs.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
+import { PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { checkStylePart } from "../style-parts.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DocumentOp, SheetSnapshot } from "../types/document.js";
 import type { Grid } from "../types/grid.js";
-import type { PivotAggregation, PivotDefinition, PivotSource } from "../types/pivot.js";
+import type {
+  PivotAggregation,
+  PivotDefinition,
+  PivotShowValues,
+  PivotSource,
+} from "../types/pivot.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 import {
   BAD_FIELD_NAME,
+  fieldNameProblem,
+  fieldSettingsOf,
   MAX_PIVOT_NAME,
+  pivotFieldName,
   pivotNameProblem,
+  SHOW_VALUES_AS,
   type ValueFieldSettings,
   valueCaption,
   valueNameProblem,
+  withFieldSettings,
   withoutFilters,
   withSource,
   withValueSettings,
@@ -117,9 +130,10 @@ const VALUE_FIELD_SETTINGS = "Value Field Settings";
 
 /**
  * Excel's Value Field Settings for value field `index`: its source, its
- * Custom Name, Summarize Values By (not for a measure, which has its own
- * formula) and Number Format. `draft` restores what the user set before
- * Number Format opened Format Cells, which replaces this dialog.
+ * Custom Name, and (not for a measure, which has its own formula) the
+ * Summarize Values By and Show Values As tabs, and Number Format. `draft`
+ * restores what the user set before Number Format opened Format Cells,
+ * which replaces this dialog.
  */
 export async function openValueFieldSettings(
   grid: Grid,
@@ -131,6 +145,7 @@ export async function openValueFieldSettings(
   const context = context_of(grid, sheet, id);
   const value = context?.pivot.values[index];
   if (context === null || value === undefined) return;
+  const { pivot, headers } = context;
   const measures = measure_name(grid);
   const { name: _custom, ...unnamed } = value;
   const default_of = (aggregation: PivotAggregation | undefined): string =>
@@ -138,16 +153,18 @@ export async function openValueFieldSettings(
       "field" in unnamed
         ? { ...unnamed, aggregation: aggregation ?? unnamed.aggregation }
         : unnamed,
-      context.headers,
+      headers,
       measures,
+      pivot,
     );
 
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-section";
-  const source = "field" in value ? (context.headers[value.field] ?? "") : measures(value.measure);
+  const source =
+    "field" in value ? pivotFieldName(pivot, headers, value.field) : measures(value.measure);
   body.append(source_line("Source Name", source));
   const name = dialogTextBox(
-    draft?.caption ?? valueCaption(value, context.headers, measures),
+    draft?.caption ?? valueCaption(value, headers, measures, pivot),
     MAX_PIVOT_NAME,
   ) as HTMLInputElement;
   name.spellcheck = false;
@@ -155,7 +172,9 @@ export async function openValueFieldSettings(
 
   let aggregation: PivotAggregation | undefined =
     draft?.aggregation ?? ("field" in value ? value.aggregation : undefined);
+  let show_values = (): PivotShowValues | null | undefined => undefined;
   if ("field" in value) {
+    const tabs = dialogTabs(`sheetwrite-value-field-${sheet}-${id}-${index}`, VALUE_FIELD_SETTINGS);
     const intro = document.createElement("p");
     intro.className = "sheetwrite-dialog-note";
     intro.textContent =
@@ -172,8 +191,11 @@ export async function openValueFieldSettings(
         aggregation = choice;
       },
     );
-    // Excel's first tab; Show Values As joins it as a second tab once pivots compute it.
-    body.append(group("Summarize Values By", [intro, list.element]));
+    tabs.add("Summarize Values By").append(intro, list.element);
+    const shown = draft?.showValuesAs === undefined ? value.showValuesAs : draft.showValuesAs;
+    show_values = show_values_tab(tabs.add("Show Values As"), grid, pivot, headers, shown ?? null);
+    body.append(tabs.list, ...tabs.panels);
+    tabs.show(0);
   }
   const status = status_line();
   body.append(status);
@@ -181,10 +203,12 @@ export async function openValueFieldSettings(
   let number_format = draft === undefined ? value.numberFormat : draft.numberFormat;
   const settings = (): ValueFieldSettings => {
     const custom = name.value === default_of(aggregation) ? undefined : name.value;
+    const show = show_values();
     return {
       ...(custom === undefined ? {} : { name: custom }),
       ...(number_format === undefined ? {} : { numberFormat: number_format }),
       ...(aggregation === undefined ? {} : { aggregation }),
+      ...(show === undefined ? {} : { showValuesAs: show }),
     };
   };
 
@@ -246,11 +270,243 @@ function sample_value(grid: Grid, sheet: SheetId, id: string): CellScalar {
   return first ?? 1234.5;
 }
 
-const PIVOT_OPTIONS = "PivotTable Options";
+/** Excel's (previous) and (next) base items, before the field's own items. */
+const RELATIVE_ITEMS: readonly (readonly [string, string])[] = [
+  ["previous", "(previous)"],
+  ["next", "(next)"],
+];
 
 /**
- * Excel's PivotTable Options: the name, and the Layout & Format and Totals &
- * Filters settings Sheetwrite has.
+ * Value Field Settings › Show Values As in `panel`: the calculation, and
+ * the Base field and Base item it needs, as Excel shows them, the lists
+ * enabled only for a calculation that reads them. Returns what OK sets:
+ * the calculation, or null for No Calculation.
+ */
+function show_values_tab(
+  panel: HTMLElement,
+  grid: Grid,
+  pivot: PivotDefinition,
+  headers: readonly string[],
+  shown: PivotShowValues | null,
+): () => PivotShowValues | null {
+  const calculation = dropdown(
+    SHOW_VALUES_AS.map(([key, label]) => [key, label] as const),
+    shown?.calculation ?? "none",
+  );
+  // Excel offers the row and column fields: a calculation reads its base along an axis.
+  const axis_fields = [...pivot.rows, ...pivot.columns];
+  const base_field = dropdown(
+    axis_fields.map((field) => [String(field), pivotFieldName(pivot, headers, field)] as const),
+    String(shown?.baseField ?? axis_fields[0] ?? ""),
+  );
+  const needs = () => SHOW_VALUES_AS.find(([key]) => key === calculation.value)?.[2] ?? "none";
+  // The base items are read from the source only when a calculation needs one.
+  let items: CellScalar[] = [];
+  let items_field: number | null = null;
+  const base_item = dropdown(RELATIVE_ITEMS, "previous");
+  const load_items = (): void => {
+    const field = Number(base_field.value);
+    if (needs() !== "fieldAndItem" || axis_fields.length === 0 || items_field === field) return;
+    const chosen = items_field === null ? shown?.baseItem : undefined;
+    items_field = field;
+    items = field < PIVOT_GROUP_FIELD_BASE ? pivotFieldItems(grid, pivot, field) : [];
+    const at =
+      chosen !== undefined && typeof chosen === "object"
+        ? items.findIndex((item) => item === chosen.item)
+        : -1;
+    base_item.setOptions(
+      [
+        ...RELATIVE_ITEMS,
+        ...items.map((item, index) => [`item-${index}`, scalarLabel(item)] as const),
+      ],
+      at >= 0 ? `item-${at}` : typeof chosen === "string" ? chosen : "previous",
+    );
+  };
+  if (shown?.baseItem === "next") base_item.value = "next";
+  const enable = (): void => {
+    base_field.disabled = needs() === "none" || axis_fields.length === 0;
+    base_item.disabled = needs() !== "fieldAndItem" || axis_fields.length === 0;
+    load_items();
+  };
+  base_field.addEventListener("change", enable);
+  calculation.addEventListener("change", enable);
+  enable();
+  panel.append(
+    dialogField("Show values as", calculation),
+    dialogField("Base field", base_field),
+    dialogField("Base item", base_item),
+  );
+
+  return () => {
+    const key = calculation.value;
+    if (key === "none" || key === "") return null;
+    const chosen = { calculation: key as PivotShowValues["calculation"] };
+    if (needs() === "none" || axis_fields.length === 0) return chosen;
+    const field = Number(base_field.value);
+    if (needs() === "field") return { ...chosen, baseField: field };
+    const item = base_item.value;
+    const value = items[Number(item.slice("item-".length))];
+    return {
+      ...chosen,
+      baseField: field,
+      baseItem:
+        item === "previous" || item === "next"
+          ? item
+          : { item: value === undefined ? null : value },
+    };
+  };
+}
+
+const FIELD_SETTINGS = "Field Settings";
+
+/**
+ * Excel's Field Settings for row, column or filter field `field`: its
+ * source and Custom Name; Subtotals & Filters (Automatic or None); and
+ * Layout & Print (compact, outline or tabular form, subtotals at the top,
+ * repeated labels, a blank line and a page break after each item).
+ */
+export async function openFieldSettings(
+  grid: Grid,
+  sheet: SheetId,
+  id: string,
+  field: number,
+): Promise<void> {
+  const context = context_of(grid, sheet, id);
+  if (context === null) return;
+  const { pivot, headers } = context;
+  const current = fieldSettingsOf(pivot, field);
+  const source = pivotFieldName(pivot, headers, field);
+  const key = `sheetwrite-field-settings-${sheet}-${id}-${field}`;
+
+  const body = document.createElement("div");
+  body.className = "sheetwrite-dialog-section";
+  body.append(source_line("Source Name", source));
+  const name = dialogTextBox(current.name ?? source, MAX_PIVOT_NAME) as HTMLInputElement;
+  name.spellcheck = false;
+  body.append(dialogField("Custom Name", name));
+
+  const tabs = dialogTabs(key, FIELD_SETTINGS);
+  const subtotals = dialogRadios(
+    `${key}-subtotals`,
+    "Subtotals",
+    [
+      ["automatic", "Automatic"],
+      ["none", "None"],
+    ],
+    current.subtotals,
+  );
+  tabs.add("Subtotals & Filters").append(subtotals.group);
+
+  const form = dialogRadios(
+    `${key}-form`,
+    "Layout",
+    [
+      ["outline", "Show item labels in outline form"],
+      ["tabular", "Show item labels in tabular form"],
+    ],
+    current.layout === "tabular" ? "tabular" : "outline",
+  );
+  const compact = dialogCheckbox(
+    "Display labels from the next field in the same column (compact form)",
+    current.layout === "compact",
+  );
+  const at_top = dialogCheckbox(
+    "Display subtotals at the top of each group",
+    current.subtotalsAtTop,
+  );
+  const repeat = dialogCheckbox("Repeat item labels", current.repeatLabels);
+  const blank = dialogCheckbox("Insert blank line after each item label", current.blankRowAfter);
+  const page_break = dialogCheckbox("Insert page break after each item", current.pageBreakAfter);
+  // As in Excel, compact form and subtotals at the top belong to outline form.
+  const enable = (): void => {
+    const outline = form.value() === "outline";
+    compact.input.disabled = !outline;
+    at_top.input.disabled = !outline;
+  };
+  for (const input of form.inputs) input.addEventListener("change", enable);
+  enable();
+  compact.wrapper.classList.add("sheetwrite-pivot-suboption");
+  at_top.wrapper.classList.add("sheetwrite-pivot-suboption");
+  form.inputs[0]?.parentElement?.after(compact.wrapper, at_top.wrapper);
+  tabs
+    .add("Layout & Print")
+    .append(form.group, repeat.wrapper, blank.wrapper, group("Print", [page_break.wrapper]));
+  body.append(tabs.list, ...tabs.panels);
+  tabs.show(0);
+  const status = status_line();
+  body.append(status);
+
+  const measures = measure_name(grid);
+  const dialog = openDialog(context.host, {
+    title: FIELD_SETTINGS,
+    size: "medium",
+    body,
+    buttons: OK_CANCEL,
+    cancel: "cancel",
+    initialFocus: name,
+    accept: () => {
+      const problem =
+        name.value === source || name.value === current.name
+          ? null
+          : fieldNameProblem(pivot, field, name.value, headers, measures);
+      status.textContent = problem ?? "";
+      if (problem !== null) name.focus();
+      return problem === null;
+    },
+  });
+  name.select();
+  if ((await dialog.result) !== "ok") return;
+  const layout =
+    form.value() === "tabular" ? "tabular" : compact.input.checked ? "compact" : "outline";
+  await commit(
+    context,
+    withFieldSettings(pivot, {
+      field,
+      ...(name.value === source ? {} : { name: name.value }),
+      subtotals: subtotals.value() === "none" ? "none" : "automatic",
+      layout,
+      subtotalsAtTop: at_top.input.checked,
+      repeatLabels: repeat.input.checked,
+      blankRowAfter: blank.input.checked,
+      pageBreakAfter: page_break.input.checked,
+    }),
+    FIELD_SETTINGS,
+  );
+}
+
+const PIVOT_OPTIONS = "PivotTable Options";
+
+/** Characters Excel lets compact form indent row labels by. */
+const MAX_COMPACT_INDENT = 127;
+
+/** A checkbox that turns a text box on, as Excel's "For empty cells show: [ ]". */
+function text_option(
+  label: string,
+  text: string | undefined,
+): {
+  readonly element: HTMLElement;
+  value(): string | undefined;
+} {
+  const box = dialogCheckbox(label, text !== undefined);
+  const field = dialogTextBox(text ?? "", MAX_PIVOT_NAME) as HTMLInputElement;
+  field.setAttribute("aria-label", label);
+  field.disabled = text === undefined;
+  box.input.addEventListener("change", () => {
+    field.disabled = !box.input.checked;
+  });
+  const row = document.createElement("div");
+  row.className = "sheetwrite-dialog-row";
+  row.append(box.wrapper, field);
+  return {
+    element: row,
+    value: () => (box.input.checked ? field.value : undefined),
+  };
+}
+
+/**
+ * Excel's PivotTable Options: the name; Layout & Format (compact indent,
+ * error and empty cell text, autofit and preserved formatting); Totals &
+ * Filters (grand totals); Display (field captions); and Data (Show Details).
  */
 export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): Promise<void> {
   const context = context_of(grid, sheet, id);
@@ -265,23 +521,42 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
 
   const tabs = dialogTabs(`sheetwrite-pivot-options-${sheet}-${id}`, PIVOT_OPTIONS);
   const layout = tabs.add("Layout & Format");
+  const indent = dialogTextBox(String(pivot.compactIndent ?? 1), 3) as HTMLInputElement;
+  indent.inputMode = "numeric";
+  const errors = text_option("For error values show:", pivot.errorText);
+  const empty = text_option("For empty cells show:", pivot.emptyCellText);
   const autofit = dialogCheckbox("Autofit column widths on update", pivot.autofitColumns !== false);
   const preserve = dialogCheckbox(
     "Preserve cell formatting on update",
     pivot.preserveFormatting !== false,
   );
-  layout.append(group("Format", [autofit.wrapper, preserve.wrapper]));
+  layout.append(
+    group("Layout", [dialogField("When in compact form indent row labels: character(s)", indent)]),
+    group("Format", [errors.element, empty.element, autofit.wrapper, preserve.wrapper]),
+  );
 
   const totals = tabs.add("Totals & Filters");
   // Excel's grand totals "for rows" are the total of each row: the Grand Total column.
   const for_rows = dialogCheckbox("Show grand totals for rows", pivot.columnTotals !== false);
   const for_columns = dialogCheckbox("Show grand totals for columns", pivot.rowTotals !== false);
   totals.append(group("Grand Totals", [for_rows.wrapper, for_columns.wrapper]));
+
+  const captions = dialogCheckbox(
+    "Display field captions and filter drop downs",
+    pivot.showFieldHeaders !== false,
+  );
+  tabs.add("Display").append(group("Display", [captions.wrapper]));
+  const details = dialogCheckbox("Enable show details", pivot.enableShowDetails !== false);
+  tabs.add("Data").append(group("PivotTable Data", [details.wrapper]));
   body.append(tabs.list, ...tabs.panels);
   tabs.show(0);
   const status = status_line();
   body.append(status);
 
+  const indent_value = (): number | null => {
+    const value = Number(indent.value.trim());
+    return Number.isInteger(value) && value >= 0 && value <= MAX_COMPACT_INDENT ? value : null;
+  };
   const dialog = openDialog(context.host, {
     title: PIVOT_OPTIONS,
     size: "medium",
@@ -290,23 +565,37 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
     cancel: "cancel",
     initialFocus: name,
     accept: () => {
-      const problem =
+      let problem =
         name.value === pivot.name ? null : pivotNameProblem(grid.getPivots(sheet), id, name.value);
+      let focus: HTMLElement = name;
+      if (problem === null && indent_value() === null) {
+        problem = `Enter a whole number from 0 to ${MAX_COMPACT_INDENT}.`;
+        tabs.show(0);
+        focus = indent;
+      }
       status.textContent = problem ?? "";
-      if (problem !== null) name.focus();
+      if (problem !== null) focus.focus();
       return problem === null;
     },
   });
   if ((await dialog.result) !== "ok") return;
+  const { errorText: _error, emptyCellText: _empty, ...rest } = pivot;
+  const error_text = errors.value();
+  const empty_text = empty.value();
   await commit(
     context,
     {
-      ...pivot,
+      ...rest,
       name: name.value,
+      compactIndent: indent_value() ?? 1,
+      ...(error_text === undefined ? {} : { errorText: error_text }),
+      ...(empty_text === undefined ? {} : { emptyCellText: empty_text }),
       autofitColumns: autofit.input.checked,
       preserveFormatting: preserve.input.checked,
       columnTotals: for_rows.input.checked,
       rowTotals: for_columns.input.checked,
+      showFieldHeaders: captions.input.checked,
+      enableShowDetails: details.input.checked,
     },
     PIVOT_OPTIONS,
   );

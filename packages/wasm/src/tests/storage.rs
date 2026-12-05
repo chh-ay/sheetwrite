@@ -65,7 +65,7 @@ fn public_api_bounds_checks_do_not_panic() {
         store.set_sheet_name(99, "missing", "Missing");
         store.mark_range_clean(99, 0, 1, 0, 1);
         store.set_bool(99, 0, 0, true, 0);
-        store.set_conditional_rules(99, &[], &[], &[], Vec::new(), &[], &[], Vec::new());
+        store.set_conditional_rules(99, &[], &[], &[], Vec::new(), &[], &[], Vec::new(), &[]);
         store.commit_sources();
 
         assert!(!store.is_paged(99));

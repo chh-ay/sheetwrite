@@ -1,5 +1,8 @@
-import type { DialogHost } from "./dialog.js";
+import type { dialogCheckbox, dialogField, dialogListbox, dialogTextBox } from "./dialog-fields.js";
+import type { DialogHost, openDialog } from "./dialog.js";
+import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
+import type { ConditionalFormatRule } from "./types/cell.js";
 import type { Grid } from "./types/grid.js";
 import type { WorkbookTable } from "./types/table.js";
 
@@ -49,6 +52,68 @@ export function dialogHostOf(grid: Grid): DialogHost | undefined {
  */
 export function gridAlert(grid: Grid, title: string, message: string): void {
   alerts.get(grid)?.(title, message);
+}
+
+/** What a lazy chunk's own dialogs use of the dialog code (`dialog.ts`). */
+export interface DialogCode {
+  readonly openDialog: typeof openDialog;
+}
+
+/** What they use of the controls dialogs share (`dialog-fields.ts`). */
+export interface DialogFieldsCode {
+  readonly dialogCheckbox: typeof dialogCheckbox;
+  readonly dialogField: typeof dialogField;
+  readonly dialogListbox: typeof dialogListbox;
+  readonly dialogTextBox: typeof dialogTextBox;
+}
+
+/** What they use of Format Cells (`format-cells.ts`), for a rule's format. */
+interface FormatCellsCode {
+  readonly formatCellsDialog: typeof formatCellsDialog;
+}
+
+/**
+ * How a grid loads the dialog code, for a lazy chunk that builds dialogs of
+ * its own (the conditional-format rule dialogs). The grid's loads keep the
+ * code in the chunks the grid's own dialogs use, in every bundler; a load
+ * from the lazy chunk would make bundlers copy it into every dialog's chunk.
+ */
+export interface DialogCodeLoads {
+  readonly dialogs: () => Promise<DialogCode>;
+  readonly fields: () => Promise<DialogFieldsCode>;
+  readonly formatCells: () => Promise<FormatCellsCode>;
+}
+
+/** Each grid's dialog code loads; see {@link DialogCodeLoads}. */
+const dialog_code = new WeakMap<Grid, DialogCodeLoads>();
+
+export function registerDialogCode(grid: Grid, loads: DialogCodeLoads): void {
+  dialog_code.set(grid, loads);
+}
+
+/** `grid`'s dialog code loads; undefined for a grid that registered none. */
+export function dialogCodeOf(grid: Grid): DialogCodeLoads | undefined {
+  return dialog_code.get(grid);
+}
+
+/**
+ * Paints a conditional-format rule over the sheet without committing it,
+ * as Excel previews a rule while its dialog is open; null stops.
+ */
+export type ConditionalPreview = (rule: ConditionalFormatRule | null) => void;
+
+const conditional_previews = new WeakMap<Grid, ConditionalPreview>();
+
+export function registerConditionalPreview(grid: Grid, preview: ConditionalPreview): void {
+  conditional_previews.set(grid, preview);
+}
+
+/**
+ * `grid`'s rule preview, for the lazy rule dialogs; undefined for a grid
+ * that registered none.
+ */
+export function conditionalPreviewOf(grid: Grid): ConditionalPreview | undefined {
+  return conditional_previews.get(grid);
 }
 
 export function registerTableCommands(grid: Grid, commands: GridTableCommands): void {

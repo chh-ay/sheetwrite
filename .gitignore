@@ -19,6 +19,7 @@ packages/wasm/pkg/
 packages/wasm/pkg-full/
 packages/wasm/pkg-split/
 packages/wasm/pkg-history/
+packages/wasm/target-analysis/
 packages/queries/pkg/
 
 # Generated from repository sources by the core build (scripts/function-metadata.ts)
@@ -70,3 +71,6 @@ bench/results/smoke/
 *.log
 .vercel
 .env*
+
+# PR screenshots go on the pr-assets branch, not here (scripts/check-local-paths.ts).
+/pr-assets/

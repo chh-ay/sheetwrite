@@ -119,6 +119,40 @@ export function filterButtonHitRect(cell: CellBox, zoom: number): CellBox {
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
+/** Edge of a pivot item's +/- button, in CSS pixels at zoom 1: one indent step less a gap. */
+const EXPAND_BUTTON_SIZE = INDENT_STEP - 1;
+
+/**
+ * A pivot item's +/- button in its label cell at `zoom`: at the text's left
+ * padding after `indent` levels, where the label would start, which the
+ * button moves one level in, as in Excel.
+ */
+export function pivotExpandButtonRect(cell: CellBox, indent: number, zoom: number): CellBox {
+  const size = Math.max(0, Math.min(EXPAND_BUTTON_SIZE * zoom, cell.h - 2 * zoom));
+  return {
+    x: cell.x + CELL_PAD * zoom + indent * INDENT_STEP * zoom,
+    y: cell.y + (cell.h - size) / 2,
+    w: size,
+    h: size,
+  };
+}
+
+/**
+ * Where a pointer presses a pivot item's +/- button: the button grown to at
+ * least `FILTER_BUTTON_HIT_WIDTH` square for touch, within the cell.
+ */
+export function pivotExpandButtonHitRect(cell: CellBox, indent: number, zoom: number): CellBox {
+  const button = pivotExpandButtonRect(cell, indent, zoom);
+  const half = Math.max(FILTER_BUTTON_HIT_WIDTH, button.w) / 2;
+  const middle_x = button.x + button.w / 2;
+  const middle_y = button.y + button.h / 2;
+  const left = Math.max(cell.x, middle_x - half);
+  const top = Math.max(cell.y, middle_y - half);
+  const right = Math.min(cell.x + cell.w, middle_x + half);
+  const bottom = Math.min(cell.y + cell.h, middle_y + half);
+  return { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
+}
+
 /**
  * Where an AutoFilter header cell's text box ends at `zoom`:
  * `FILTER_TEXT_GAP` before the filter button, as Excel keeps header text clear
@@ -764,7 +798,8 @@ export function sidewaysBlitSafe(view: VisibleWindowView, layout: RenderLayout):
  * strip the scroll exposed, which is all the frame then has to paint. A
  * vertical scroll moves the body below the header; a sideways scroll moves
  * the header and the body right of the row gutter, and only when
- * `sidewaysSafe` ({@link sidewaysBlitSafe}) holds for both frames.
+ * `sidewaysSafe` ({@link sidewaysBlitSafe}) holds for both frames. `pane`
+ * keeps the shift inside one pane's clip, for a pane that scrolls on its own.
  * `undefined` when nothing can be reused: the first frame, changed content or
  * size, a scroll on both axes, or a shift of a fraction of a device pixel.
  */
@@ -777,6 +812,7 @@ export function blitScroll(
   dpr: number,
   lastDpr: number,
   sidewaysSafe: boolean,
+  pane?: PaintDamage,
 ): PaintDamage | undefined {
   if (!prev) return undefined;
   if (prev.contentRevision === undefined || viewport.contentRevision === undefined)
@@ -799,9 +835,18 @@ export function blitScroll(
   const delta_px = Math.round(delta_device);
   if (Math.abs(delta_device - delta_px) > 0.001) return undefined;
   const shift = { deltaPx: delta_px, dpr };
+  const left = pane?.x ?? 0;
+  const top = pane?.y ?? 0;
+  const right = pane ? pane.x + pane.w : viewport.width;
+  const bottom = pane ? pane.y + pane.h : viewport.height;
   return rows_moved
-    ? blit_rows(ctx, canvas, theme, viewport, shift)
-    : blit_columns(ctx, canvas, theme, viewport, shift);
+    ? blit_rows(ctx, canvas, { left, top: Math.max(top, theme.headerHeight), right, bottom }, shift)
+    : blit_columns(
+        ctx,
+        canvas,
+        { left: Math.max(left, theme.rowHeaderWidth), top, right, bottom },
+        shift,
+      );
 }
 
 /** A whole device-pixel scroll shift, and the canvas's device pixel ratio. */
@@ -810,42 +855,49 @@ interface PixelShift {
   dpr: number;
 }
 
+/** The part of the canvas a scroll moves, by its edges in CSS pixels. */
+interface BlitRegion {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /** {@link blitScroll} along the rows: the body below the header moves. */
 function blit_rows(
   ctx: Ctx,
   canvas: HTMLCanvasElement | OffscreenCanvas,
-  theme: Theme,
-  viewport: Viewport,
+  region: BlitRegion,
   { deltaPx: delta_px, dpr }: PixelShift,
 ): PaintDamage | undefined {
-  const body_top = theme.headerHeight;
-  if (viewport.height - body_top <= 0) return undefined;
-  const body_top_px = Math.round(body_top * dpr);
-  const height_px = Math.round(viewport.height * dpr);
-  const width_px = Math.round(viewport.width * dpr);
-  const body_h_px = height_px - body_top_px;
+  if (region.bottom - region.top <= 0) return undefined;
+  const top_px = Math.round(region.top * dpr);
+  const left_px = Math.round(region.left * dpr);
+  const width_px = Math.round(region.right * dpr) - left_px;
+  const body_h_px = Math.round(region.bottom * dpr) - top_px;
   const shift_px = Math.abs(delta_px);
   if (shift_px === 0 || shift_px >= body_h_px) return undefined;
 
   const copy_h = body_h_px - shift_px;
+  const width = region.right - region.left;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
   if (delta_px > 0) {
     ctx.drawImage(
       canvas,
-      0,
-      body_top_px + shift_px,
+      left_px,
+      top_px + shift_px,
       width_px,
       copy_h,
-      0,
-      body_top_px,
+      left_px,
+      top_px,
       width_px,
       copy_h,
     );
     return {
-      x: 0,
-      y: viewport.height - shift_px / dpr,
-      w: viewport.width,
+      x: region.left,
+      y: region.bottom - shift_px / dpr,
+      w: width,
       h: shift_px / dpr,
       seam: "top",
     };
@@ -853,71 +905,128 @@ function blit_rows(
 
   ctx.drawImage(
     canvas,
-    0,
-    body_top_px,
+    left_px,
+    top_px,
     width_px,
     copy_h,
-    0,
-    body_top_px + shift_px,
+    left_px,
+    top_px + shift_px,
     width_px,
     copy_h,
   );
-  return { x: 0, y: body_top, w: viewport.width, h: shift_px / dpr, seam: "bottom" };
+  return { x: region.left, y: region.top, w: width, h: shift_px / dpr, seam: "bottom" };
 }
 
 /** {@link blitScroll} along the columns: the header and body right of the gutter move. */
 function blit_columns(
   ctx: Ctx,
   canvas: HTMLCanvasElement | OffscreenCanvas,
-  theme: Theme,
-  viewport: Viewport,
+  region: BlitRegion,
   { deltaPx: delta_px, dpr }: PixelShift,
 ): PaintDamage | undefined {
-  const gutter = theme.rowHeaderWidth;
-  if (viewport.width - gutter <= 0) return undefined;
-  const gutter_px = Math.round(gutter * dpr);
-  const height_px = Math.round(viewport.height * dpr);
-  const width_px = Math.round(viewport.width * dpr);
-  const body_w_px = width_px - gutter_px;
+  if (region.right - region.left <= 0) return undefined;
+  const left_px = Math.round(region.left * dpr);
+  const top_px = Math.round(region.top * dpr);
+  const height_px = Math.round(region.bottom * dpr) - top_px;
+  const body_w_px = Math.round(region.right * dpr) - left_px;
   const shift_px = Math.abs(delta_px);
   if (shift_px === 0 || shift_px >= body_w_px) return undefined;
 
   const copy_w = body_w_px - shift_px;
+  const height = region.bottom - region.top;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
   if (delta_px > 0) {
     ctx.drawImage(
       canvas,
-      gutter_px + shift_px,
-      0,
+      left_px + shift_px,
+      top_px,
       copy_w,
       height_px,
-      gutter_px,
-      0,
+      left_px,
+      top_px,
       copy_w,
       height_px,
     );
     return {
-      x: viewport.width - shift_px / dpr,
-      y: 0,
+      x: region.right - shift_px / dpr,
+      y: region.top,
       w: shift_px / dpr,
-      h: viewport.height,
+      h: height,
       seam: "left",
     };
   }
 
   ctx.drawImage(
     canvas,
-    gutter_px,
-    0,
+    left_px,
+    top_px,
     copy_w,
     height_px,
-    gutter_px + shift_px,
-    0,
+    left_px + shift_px,
+    top_px,
     copy_w,
     height_px,
   );
-  return { x: gutter, y: 0, w: shift_px / dpr, h: viewport.height, seam: "right" };
+  return { x: region.left, y: region.top, w: shift_px / dpr, h: height, seam: "right" };
+}
+
+/** What one pane painted last: its scrolls and clip, and the frame's content and size. */
+export interface PaneFrame {
+  readonly viewport: Viewport;
+  readonly clip: PaintDamage;
+  readonly dpr: number;
+  readonly sidewaysSafe: boolean;
+}
+
+/**
+ * The strip a pane must paint now (`viewport`, `clip`), and whether it must
+ * paint at all: `null` when the pane would paint the pixels it painted last
+ * (`last`: same content, size, clip and scroll), else what it must paint, a
+ * strip once its pixels moved with a scroll on one axis (see
+ * {@link blitScroll}) or `undefined` for the whole pane. Panes move pixels
+ * only when `canMove`: lines drawn over the boundaries of frozen panes
+ * overlap the panes' edges, and a shift would carry them into the cells.
+ */
+export function paneDamage(
+  ctx: Ctx,
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+  theme: Theme,
+  last: PaneFrame | undefined,
+  next: PaneFrame,
+  canMove: boolean,
+): PaintDamage | undefined | null {
+  if (!last) return undefined;
+  const { clip } = next;
+  const same_frame =
+    last.dpr === next.dpr &&
+    last.clip.x === clip.x &&
+    last.clip.y === clip.y &&
+    last.clip.w === clip.w &&
+    last.clip.h === clip.h &&
+    last.viewport.width === next.viewport.width &&
+    last.viewport.height === next.viewport.height &&
+    last.viewport.contentRevision !== undefined &&
+    last.viewport.contentRevision === next.viewport.contentRevision;
+  if (!same_frame) return undefined;
+  if (
+    last.viewport.scrollTop === next.viewport.scrollTop &&
+    last.viewport.scrollLeft === next.viewport.scrollLeft
+  ) {
+    return null;
+  }
+  if (!canMove) return undefined;
+  return blitScroll(
+    ctx,
+    canvas,
+    theme,
+    last.viewport,
+    next.viewport,
+    next.dpr,
+    last.dpr,
+    last.sidewaysSafe && next.sidewaysSafe,
+    clip,
+  );
 }
 
 /** Solid lines on the freeze boundaries, drawn over the pane seams (Sheets-style). */

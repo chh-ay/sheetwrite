@@ -11,9 +11,16 @@ import type {
   ConditionalThreshold,
   SheetSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, isVisualPredicate, predicateFormula } from "@sheetwrite/core/codec";
+import {
+  cellA1,
+  isVisualPredicate,
+  mapPredicateFormulas,
+  predicateFormula,
+  ruleAreas,
+} from "@sheetwrite/core/codec";
 
 import { areaA1 } from "./cell-reference.js";
+import { ruleFormulaSpelling } from "./formula.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import type { StylesRegistry } from "./styles.js";
 import { encodeXstring, escapeXml } from "./xml.js";
@@ -264,15 +271,20 @@ export function conditionalFormatsXml(
   const extension: string[] = [];
   for (const [index, rule] of (sheet.conditionalFormats ?? []).entries()) {
     const priority = index + 1;
-    const range = areaA1(rule.range);
-    const when = rule.when;
+    // Excel's Applies to: every area, first the one the formulas are written for.
+    const range = ruleAreas(rule).map(areaA1).join(" ");
+    // The file spelling of each formula (`_xlfn.` and the like); references
+    // stay written for the first area's top-left, as Excel writes them.
+    const when = mapPredicateFormulas(rule.when, (formula) =>
+      ruleFormulaSpelling(context.formulas, formula),
+    );
     const id = rule_guid(sheetNumber, index);
     const x14_rule = x14_rule_xml(when, priority, id);
     if (x14_rule && when.kind === "iconSet") {
       extension.push(x14_formatting(x14_rule, range));
       continue;
     }
-    const encoded = main_rule_xml(rule, priority, styles, x14_rule ? id : undefined);
+    const encoded = main_rule_xml({ ...rule, when }, priority, styles, x14_rule ? id : undefined);
     if (encoded === null) {
       emitWarning(context, {
         code: "format-loss",
