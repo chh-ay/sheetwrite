@@ -5,6 +5,7 @@
 // away, as Excel's drop-down lists do.
 
 import { h } from "./dom.js";
+import { listStep } from "./list-step.js";
 import { fitPopup, type PopupPlacement, popupPosition, showInSurface } from "./menu-surface.js";
 
 /** The list opens under its field, as a native select's does. */
@@ -237,12 +238,10 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   const on_keydown = (event: KeyboardEvent): void => {
     const key = event.key;
     const letter = key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-    const last = enabled_from(rows.length - 1, -1, -1);
-    const first = enabled_from(0, 1, -1);
+    const moves = { wrap: false, page: PAGE_STEP, enabled: is_enabled };
     if (!is_open()) {
       if (letter && key !== " ") open(typeahead(key.toLocaleLowerCase()));
-      else if (key === "Home") open(first);
-      else if (key === "End") open(last);
+      else if (key === "Home" || key === "End") open(listStep(key, -1, rows.length, moves) ?? -1);
       else if (["ArrowDown", "ArrowUp", "Enter", " ", "F4"].includes(key)) open(selected_index());
       else return;
     } else if (key === "Escape") close();
@@ -257,17 +256,9 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
       choose(active);
     } else if (letter) set_active(typeahead(key.toLocaleLowerCase()));
     else {
-      const moves: Record<string, () => number> = {
-        ArrowDown: () => enabled_from(active + 1, 1, active),
-        ArrowUp: () => enabled_from(active - 1, -1, active),
-        PageDown: () => enabled_from(Math.min(rows.length - 1, active + PAGE_STEP), -1, last),
-        PageUp: () => enabled_from(Math.max(0, active - PAGE_STEP), 1, first),
-        Home: () => first,
-        End: () => last,
-      };
-      const move = moves[key];
-      if (move === undefined) return;
-      set_active(move());
+      const next = listStep(key, active, rows.length, moves);
+      if (next === null) return;
+      set_active(next);
     }
     // Handled here, so a dialog, panel or menu around the field does not act on it too.
     event.preventDefault();

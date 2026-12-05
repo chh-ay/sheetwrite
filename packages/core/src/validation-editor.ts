@@ -1,5 +1,6 @@
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
+import { listStep } from "./list-step.js";
 import type { CellScalar } from "./types/cell.js";
 import type { DataValidationRule } from "./types/document.js";
 import type { Theme } from "./types/render.js";
@@ -241,10 +242,9 @@ export class ValidationEditor {
   private readonly on_list_key_down = (event: KeyboardEvent): void => {
     if (event.isComposing) return;
     const count = this.shown.length;
-    if (event.key === "ArrowDown" && !event.altKey) {
-      if (count > 0) this.set_active((this.active_index + 1) % count);
-    } else if (event.key === "ArrowUp" && !event.altKey) {
-      if (count > 0) this.set_active(this.active_index <= 0 ? count - 1 : this.active_index - 1);
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !event.altKey) {
+      const next = listStep(event.key, this.active_index, count, { wrap: true });
+      if (next !== null) this.set_active(next);
     } else if (event.key === "Enter") this.commit_list(event.shiftKey ? "up" : "down");
     else if (event.key === "Tab") this.commit_list(event.shiftKey ? "left" : "right");
     else if (event.key === "Escape") this.cancel();

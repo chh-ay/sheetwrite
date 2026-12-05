@@ -4,6 +4,7 @@
 
 import { h } from "./dom.js";
 import type { EditNavigate, EditRect } from "./editor.js";
+import { listStep } from "./list-step.js";
 import type { Theme } from "./types/render.js";
 import { seedWidgetTheme } from "./widget-theme.js";
 
@@ -106,17 +107,12 @@ export class EntryList {
    * and End. False for any other key.
    */
   moveFor(key: string): boolean {
-    const steps: Readonly<Record<string, number>> = {
-      ArrowDown: 1,
-      ArrowUp: -1,
-      PageDown: PAGE_ENTRIES,
-      PageUp: -PAGE_ENTRIES,
-      Home: -this.entries.length,
-      End: this.entries.length,
-    };
-    const step = steps[key];
-    if (step === undefined) return false;
-    this.select(this.active_index + step);
+    const next = listStep(key, this.active_index, this.entries.length, {
+      wrap: false,
+      page: PAGE_ENTRIES,
+    });
+    if (next === null) return false;
+    this.select(next);
     return true;
   }
 
