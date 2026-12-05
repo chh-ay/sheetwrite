@@ -718,6 +718,7 @@ export function validatePivotShape(value: unknown, path: string, issues: PivotIs
     "autofitColumns",
     "preserveFormatting",
     "enableShowDetails",
+    "showExpandButtons",
   ]) {
     const flag = ownValue(value, key);
     if (flag !== undefined && typeof flag !== "boolean") {
@@ -973,6 +974,7 @@ const SCALAR_KEYS = [
   "autofitColumns",
   "preserveFormatting",
   "enableShowDetails",
+  "showExpandButtons",
 ] as const satisfies readonly (keyof PivotDefinition)[];
 
 function copy_key<K extends keyof PivotDefinition>(

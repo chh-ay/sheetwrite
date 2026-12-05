@@ -572,6 +572,20 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
     // Hide Selected Items: the funnel with a minus, the items it takes out.
     ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
+    // Expand and Collapse: Excel's +/- button, a box with a plus or a
+    // minus. The grid draws the same glyphs as a pivot item's button.
+    ["pivotExpand", [frame(4, 4, 16, 16), "M8 12h8M12 8v8"]],
+    ["pivotCollapse", [frame(4, 4, 16, 16), "M8 12h8"]],
+    // Expand and Collapse Entire Field: a button on each of the field's
+    // items, with the items' labels beside them.
+    [
+      "pivotExpandField",
+      [frame(3, 3, 8, 8), "M5 7h4M7 5v4", frame(3, 13, 8, 8), "M5 17h4M7 15v4", "M14 7h7M14 17h7"],
+    ],
+    [
+      "pivotCollapseField",
+      [frame(3, 3, 8, 8), "M5 7h4", frame(3, 13, 8, 8), "M5 17h4", "M14 7h7M14 17h7"],
+    ],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [

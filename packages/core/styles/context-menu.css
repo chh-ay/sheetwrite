@@ -284,3 +284,9 @@
 .sheetwrite-autofilter-glyph {
   color: var(--sheetwrite-color-ink);
 }
+
+/* A pivot item's +/- button before its label: the box with a plus or a
+   minus that pivotExpand and pivotCollapse draw. */
+.sheetwrite-pivot-expand-button {
+  color: var(--sheetwrite-color-ink);
+}

@@ -526,6 +526,8 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
       },
       // Item rows sit one level down; the last row is the Grand Total.
       depthAt: (data_row) => (data_row === last_row - 1 ? 0 : 1),
+      // A thumbnail draws no +/- buttons.
+      buttonAt: () => false,
     },
     theme,
   );

@@ -25,9 +25,9 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, Collapsed, ItemName, LabelFilter, LevelOptions, OutputOptions,
-    PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue, ValueFilter,
-    ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
+    source_fields, Aggregation, CellArea, CellPath, Collapsed, ItemName, LabelFilter, LevelOptions,
+    OutputOptions, PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource, PivotValue,
+    ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE, GROUP_FIELD_BASE,
 };
 use crate::pivot_calc::CalculatedField;
 use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
@@ -109,6 +109,10 @@ const BASE_ITEM_NEXT: u32 = 3;
 const FIELD_NAME_NUMBERS: usize = 2;
 const ITEM_NAME_NUMBERS: usize = 4;
 const COLLAPSED_NUMBERS: usize = 3;
+/// `pivotQuery`'s questions: what a cell is, Show Details' rows, +/- buttons.
+const QUERY_CELL_PATH: u32 = 0;
+const QUERY_DETAIL_ROWS: u32 = 1;
+const QUERY_EXPAND_BUTTONS: u32 = 2;
 
 /// The wire value of a value field without a custom name, and of any other
 /// absent text.
@@ -1259,6 +1263,23 @@ impl CellStore {
         }
         self.pivot_row_depths_family(sheet, index, start, end)
     }
+
+    /// One of core's in-grid questions about pivot `index` on `sheet`, as a
+    /// `PivotOutput`'s cells, by `query`, with `at` its two numbers:
+    /// `QUERY_CELL_PATH` (what output cell `at` is; see `pivot_cell_path`),
+    /// `QUERY_DETAIL_ROWS` (the source rows behind value cell `at`; see
+    /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
+    /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`). One export
+    /// in the pivot family answers all three. No cells for another query,
+    /// for `at` without two numbers, or while the pivot has no layout.
+    #[wasm_bindgen(js_name = pivotQuery)]
+    pub fn pivot_query(&self, sheet: usize, index: usize, query: u32, at: &[u32]) -> PivotOutput {
+        let (Some(&first), Some(&second), Some(_)) = (at.first(), at.get(1), self.pivots.as_ref())
+        else {
+            return PivotOutput::default();
+        };
+        self.pivot_query_family(sheet, index, query, (first as usize, second as usize))
+    }
 }
 
 /// The pivot family's bodies of the queries above: entries of its module.
@@ -1387,6 +1408,103 @@ impl CellStore {
             .map_while(|row| cache.row_depth(layout, row))
             .collect()
     }
+
+    #[inline(never)]
+    fn pivot_query_family(
+        &self,
+        sheet: usize,
+        index: usize,
+        query: u32,
+        (first, second): (usize, usize),
+    ) -> PivotOutput {
+        if query == QUERY_CELL_PATH {
+            return self.pivot_cell_path(sheet, index, first, second);
+        }
+        let words = if query == QUERY_DETAIL_ROWS {
+            self.pivot_detail_rows(sheet, index, first, second)
+        } else if query == QUERY_EXPAND_BUTTONS {
+            self.pivot_expand_buttons(sheet, index, first, second)
+        } else {
+            Vec::new()
+        };
+        let mut output = PivotOutput::default();
+        for word in words {
+            output.push(&Value::Number(f64::from(word)));
+        }
+        output
+    }
+
+    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// `index` on `sheet` is, as cells. First come the info words as
+    /// numbers: area, slot + 1, field axis (0 none, 1 rows, 2 columns),
+    /// field depth, page field + 1, row item count and column item count,
+    /// then each row item's field and each column item's field, outermost
+    /// first. The items' keys follow in the same order. Areas: 0 outside, 1
+    /// report filter, 2 row caption, 3 column caption, 4 value caption, 5
+    /// row label, 6 column label, 7 value, 8 blank.
+    pub(crate) fn pivot_cell_path(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> PivotOutput {
+        let mut output = PivotOutput::default();
+        if let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) {
+            output.push_cell_path(cache, &cache.cell_path(layout, row, col));
+        }
+        output
+    }
+
+    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// `sheet`, ascending, counted from the source's first data row (a model
+    /// source's base table): Excel's Show Details. Empty for any other cell.
+    pub(crate) fn pivot_detail_rows(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> Vec<u32> {
+        let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
+            return Vec::new();
+        };
+        let path = cache.cell_path(layout, row, col);
+        match (path.area, path.row_group, path.col_group) {
+            (CellArea::Value, Some(row_group), Some(col_group)) => {
+                cache.detail_rows((row_group, col_group))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
+    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// the anchor, `depth` that of the item's field.
+    pub(crate) fn pivot_expand_buttons(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        self.pivot_cache_layout(sheet, index)
+            .map(|(cache, layout)| cache.expand_buttons(layout, start..end))
+            .unwrap_or_default()
+    }
+
+    /// The cache and layout of pivot `index` on `sheet`, while it has both.
+    fn pivot_cache_layout(
+        &self,
+        sheet: usize,
+        index: usize,
+    ) -> Option<(&PivotCache, &PivotLayout)> {
+        let pivot = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))?;
+        Some((pivot.cache.as_ref()?, pivot.layout.as_ref()?))
+    }
 }
 
 /// The output cells of a pivot that places none in cells, in row-major order.
@@ -1411,6 +1529,44 @@ impl std::fmt::Debug for PivotOutput {
 }
 
 impl PivotOutput {
+    /// Pushes `path`'s info words, then its items' keys (see
+    /// `CellStore::pivot_cell_path`).
+    fn push_cell_path(&mut self, cache: &PivotCache, path: &CellPath) {
+        let index = |value: Option<usize>| value.map_or(0, |at| at + 1);
+        let (axis, depth) = match path.field {
+            Some((true, depth)) => (1, depth as usize),
+            Some((false, depth)) => (2, depth as usize),
+            None => (0, 0),
+        };
+        let row_items = path
+            .row_group
+            .map(|group| cache.group_items(true, group))
+            .unwrap_or_default();
+        let col_items = path
+            .col_group
+            .map(|group| cache.group_items(false, group))
+            .unwrap_or_default();
+        let info = [
+            path.area as usize,
+            index(path.slot),
+            axis,
+            depth,
+            index(path.page_field),
+            row_items.len(),
+            col_items.len(),
+        ];
+        let items = row_items.iter().chain(&col_items);
+        for word in info
+            .into_iter()
+            .chain(items.clone().map(|(field, _)| *field))
+        {
+            self.push(&Value::Number(word as f64));
+        }
+        for (_, key) in items {
+            self.push(key);
+        }
+    }
+
     fn push(&mut self, value: &Value) {
         let (kind, number) = match value {
             Value::Blank => (0, 0.0),

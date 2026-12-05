@@ -430,6 +430,12 @@ export interface PivotDefinition {
    */
   enableShowDetails?: boolean;
   /**
+   * PivotTable Analyze › Show › +/- Buttons (OOXML `showDrill`): the buttons
+   * beside the labels of items whose field has inner fields, which expand
+   * and collapse them. Default `true`.
+   */
+  showExpandButtons?: boolean;
+  /**
    * Output cells a file saved for this pivot, row-major from `anchor`: for
    * example the cells Excel rendered. At most 1,000,000 cells, and
    * `cells.length` is `rows * cols`.

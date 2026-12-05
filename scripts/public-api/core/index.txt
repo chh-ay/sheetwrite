@@ -2289,6 +2289,10 @@ variable ICON_NAMES
     "filterArrow",
     "filterActive",
     "pivotHideItems",
+    "pivotExpand",
+    "pivotCollapse",
+    "pivotExpandField",
+    "pivotCollapseField",
     "chart",
     "chartColumn",
     "chartBar",
@@ -2840,6 +2844,7 @@ interface PivotDefinition
     autofitColumns?: boolean;
     preserveFormatting?: boolean;
     enableShowDetails?: boolean;
+    showExpandButtons?: boolean;
     savedOutput?: {
       rows: number;
       cols: number;

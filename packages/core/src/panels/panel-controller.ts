@@ -42,6 +42,7 @@ import {
   pivotDataFormula,
   pivotDoubleClick,
   pivotMenuItems,
+  togglePivotItemAt,
 } from "./pivot-actions.js";
 import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
@@ -111,7 +112,9 @@ const FIELD_LIST: PivotFieldListHooks = {
     state_of(grid).fieldListHidden = false;
     openPivotPanel(grid, sheet, id);
   },
-  shown: (grid) => !state_of(grid).fieldListHidden,
+  // Shown is what the user sees, so on a phone, where selecting a pivot
+  // cell opens nothing, the menu offers Show Field List until it opens.
+  shown: (grid) => state_of(grid).open?.kind === "pivot",
   setShown: (grid, shown) => {
     const state = state_of(grid);
     state.fieldListHidden = !shown;
@@ -145,7 +148,7 @@ export function pivotCellDoubleClick(grid: Grid, cell: CellAddress): void {
   pivotDoubleClick(grid, cell, FIELD_LIST);
 }
 
-export { editPivotCell, pivotDataFormula };
+export { editPivotCell, pivotDataFormula, togglePivotItemAt };
 
 /** Where Excel puts a pivot on a new sheet: A3, which leaves room for filters above it. */
 const NEW_SHEET_ANCHOR = { row: 2, col: 0 };
@@ -320,18 +323,21 @@ function track_open(state: PanelState, open: OpenPanel, cleanup: () => void): ()
 /**
  * The field list follows the cell selection: a cell in a pivot's output shows
  * that pivot's list without taking focus from the cells, and leaving every
- * output closes it, as Excel hides it.
+ * output closes it, as Excel hides it. With `open_new` false (a phone, where
+ * the list opens only on request), an open list switches to the selected
+ * pivot or closes, but a closed one stays closed.
  */
 export function syncPivotPanel(
   grid: Grid,
   hit: { readonly sheet: SheetId; readonly id: string } | null,
+  open_new: boolean,
 ): void {
   const open = state_of(grid).open;
   if (hit === null) {
     if (open?.kind === "pivot") grid.openPanel(null);
     return;
   }
-  if (state_of(grid).fieldListHidden) return;
+  if (state_of(grid).fieldListHidden || (!open_new && open?.kind !== "pivot")) return;
   if (open?.kind !== "pivot" || open.sheet !== hit.sheet || open.id !== hit.id) {
     openPivotPanel(grid, hit.sheet, hit.id, false);
   }

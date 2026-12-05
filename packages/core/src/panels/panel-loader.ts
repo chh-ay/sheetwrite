@@ -269,6 +269,11 @@ export function pivotDoubleClickAt(grid: Grid, cell: CellAddress): boolean {
   return true;
 }
 
+/** A press on the +/- button of the pivot item label at `cell`: the item expands or collapses. */
+export function pivotToggleItemAt(grid: Grid, cell: CellAddress): void {
+  requestPanel(grid, (controller) => controller.togglePivotItemAt(grid, cell));
+}
+
 /** An entry typed over `cell`: true when a pivot's output holds it, which takes the entry. */
 export function pivotEntryAt(grid: Grid, cell: CellAddress, text: string): boolean {
   if (!in_pivot_output(grid, cell)) return false;
@@ -293,6 +298,16 @@ export function pivotReferenceAt(grid: Grid, cell: CellAddress, from: SheetId): 
  * Listen for the triggers that need a panel, on one grid. Returns the
  * disposer, which also detaches the controller when it has loaded.
  */
+/**
+ * Phone widths (grid.css's phone breakpoint) on a touch screen, where a side
+ * panel covers the cells. There the field list opens only on request.
+ */
+const FIELD_LIST_ON_REQUEST_QUERY = "(max-width: 37.5em) and (pointer: coarse)";
+
+function field_list_on_request(): boolean {
+  return typeof matchMedia === "function" && matchMedia(FIELD_LIST_ON_REQUEST_QUERY).matches;
+}
+
 export function attachPanelTriggers(grid: Grid, icons?: IconOverrides): () => void {
   const state = state_of(grid);
   state.icons = icons;
@@ -321,10 +336,13 @@ export function attachPanelTriggers(grid: Grid, icons?: IconOverrides): () => vo
   state.lifetime.add(
     grid.on("selection", () => {
       const hit = pivot_hit();
-      // Without the controller no panel is open, so only a hit needs it.
-      if (state.controller !== null) state.controller.syncPivotPanel(grid, hit);
-      else if (hit !== null) {
-        requestPanel(grid, (controller) => controller.syncPivotPanel(grid, pivot_hit()));
+      // On a phone the field list opens only on request (the PivotTable
+      // menu's Show Field List), as in Excel's mobile app: it would cover
+      // the cells just tapped. An open list still follows the selection.
+      const on_request = field_list_on_request();
+      if (state.controller !== null) state.controller.syncPivotPanel(grid, hit, !on_request);
+      else if (hit !== null && !on_request) {
+        requestPanel(grid, (controller) => controller.syncPivotPanel(grid, pivot_hit(), true));
       }
     }),
   );
