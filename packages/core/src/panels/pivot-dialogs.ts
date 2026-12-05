@@ -15,7 +15,7 @@ import {
   dialogTabs,
   dialogTextBox,
 } from "../dialog-fields.js";
-import { alertDialog, type DialogHost, openDialog } from "../dialog.js";
+import { alertDialog, openDialog } from "../dialog.js";
 import { dropdown } from "../dropdown.js";
 import { formatCellsDialog } from "../format-cells.js";
 import { dialogHostOf } from "../grid-dialogs.js";
@@ -33,7 +33,16 @@ import type {
   PivotShowValues,
   PivotSource,
 } from "../types/pivot.js";
-import type { ApplyTransactionResult } from "../types/transaction.js";
+import {
+  commitPivot as commit,
+  pivotContextOf as context_of,
+  dialogGroup as group,
+  measureNames as measure_name,
+  OK_CANCEL,
+  refusalOf as refusal,
+  sourceLine as source_line,
+  statusLine as status_line,
+} from "./pivot-dialog-kit.js";
 import {
   BAD_FIELD_NAME,
   fieldNameProblem,
@@ -54,77 +63,12 @@ import { pivotFieldItems } from "./pivot-items.js";
 import { AGGREGATION_LABELS, compareScalars, scalarLabel, sourceDataRange } from "./pivot-model.js";
 import { type Recommendation, type RecommendField, recommendPivots } from "./pivot-recommend.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
-import { updatePivot } from "./pivot-update.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
+
+export { openCalculatedField, openFieldSort, openGrouping } from "./pivot-group-dialogs.js";
 
 /** Where Excel puts a pivot moved to a new sheet: A3, which leaves room for filters above it. */
 const NEW_SHEET_ANCHOR = { row: 2, col: 0 };
-
-const OK_CANCEL = [
-  { label: "OK", value: "ok", default: true },
-  { label: "Cancel", value: "cancel" },
-] as const;
-
-/** One pivot and what its dialogs read about it. */
-interface PivotContext {
-  readonly grid: Grid;
-  readonly host: DialogHost;
-  readonly sheet: SheetId;
-  readonly pivot: PivotDefinition;
-  /** The source field names, by field index. */
-  readonly headers: readonly string[];
-}
-
-function context_of(grid: Grid, sheet: SheetId, id: string): PivotContext | null {
-  const host = dialogHostOf(grid);
-  const pivot = grid.getPivots(sheet).find((candidate) => candidate.id === id);
-  if (host === undefined || pivot === undefined) return null;
-  const headers = grid.getPivotFields(sheet, id).map((field) => field.header);
-  return { grid, host, sheet, pivot, headers };
-}
-
-function measure_name(grid: Grid): (id: string) => string {
-  const measures = grid.store.getWorkbook().dataModel?.measures ?? [];
-  return (id) => measures.find((measure) => measure.id === id)?.name ?? id;
-}
-
-/** An alert line under a dialog's fields, empty until a check fails. */
-function status_line(): HTMLParagraphElement {
-  const status = document.createElement("p");
-  status.className = "sheetwrite-dialog-error";
-  status.setAttribute("role", "alert");
-  return status;
-}
-
-/** A read-only line such as Excel's "Source Name: Revenue". */
-function source_line(label: string, value: string): HTMLElement {
-  const line = document.createElement("p");
-  line.className = "sheetwrite-dialog-message";
-  const name = document.createElement("span");
-  name.className = "sheetwrite-dialog-label";
-  name.textContent = `${label}: `;
-  line.append(name, value);
-  return line;
-}
-
-/**
- * The reason the grid gave for not applying `result`, or null once it
- * applied. The dialogs open only on an editable grid, so a refusal is a
- * protection, a limit or an invalid definition. Kept here, so the panels'
- * DOM helpers stay in the panel chunk instead of a chunk shared with it.
- */
-function refusal(result: ApplyTransactionResult): string | null {
-  if (result.status === "applied") return null;
-  return result.status === "rejected" ? (result.issues[0]?.message ?? NOT_APPLIED) : NOT_APPLIED;
-}
-
-const NOT_APPLIED = "The grid did not accept this change.";
-
-/** Commit `next` and report a refusal, as the dialog's commands do. */
-async function commit(context: PivotContext, next: PivotDefinition, title: string): Promise<void> {
-  const message = refusal(updatePivot(context.grid, context.sheet, next));
-  if (message !== null) await alertDialog(context.host, { title, message });
-}
 
 const VALUE_FIELD_SETTINGS = "Value Field Settings";
 
@@ -599,17 +543,6 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
     },
     PIVOT_OPTIONS,
   );
-}
-
-/** A titled group of checkboxes, as Excel's Format and Grand Totals. */
-function group(title: string, rows: readonly HTMLElement[]): HTMLFieldSetElement {
-  const set = document.createElement("fieldset");
-  set.className = "sheetwrite-dialog-group";
-  const legend = document.createElement("legend");
-  legend.className = "sheetwrite-dialog-heading";
-  legend.textContent = title;
-  set.append(legend, ...rows);
-  return set;
 }
 
 const CHANGE_SOURCE = "Change PivotTable Data Source";

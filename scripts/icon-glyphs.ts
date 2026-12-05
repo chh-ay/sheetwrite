@@ -797,6 +797,19 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M10 6h11M10 12h11M10 18h11",
       ],
     ],
+    // PivotTable Analyze, continued (every pivot row is full). Calculated
+    // Field: the pivot with an equals sign, a field made by a formula.
+    // Group Field: Group's bracket around rows under a tinted field caption.
+    ["pivotCalculatedField", [PIVOT_SMALL_GRID, "M15 16h6M15 19.5h6", "M8 17h4M10 15v4"]],
+    [
+      "pivotGroupField",
+      [
+        tint("M3 3h18v4H3Z"),
+        "M3 3h18v4H3Z",
+        "M11 10.5h10M11 14.5h10M11 18.5h10",
+        "M8.5 10.5H6v8h2.5M6 14.5H3.5",
+      ],
+    ],
   ],
   // Data sources, links and the data model.
   [

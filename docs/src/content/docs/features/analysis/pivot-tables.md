@@ -191,10 +191,13 @@ commands instead of the cell commands
   Cells…**, **Number Format…** (on a value), **Refresh**, then on an item's
   label **Sort**, **Filter** (**Clear Filter From "Field"**, **Keep Only
   Selected Items**, **Hide Selected Items**), **Expand/Collapse**,
-  **Subtotal "Field"** and **Move**; **Remove "Field"**; on a value **Summarize Values By** and **Show
-  Details**; **Field Settings…** or **Value Field Settings…**; and **Show
-  Field List** or **Hide Field List**. Insert, Delete and Clear Contents are
-  not offered. A read-only grid offers **Copy** only.
+  **Subtotal "Field"**, **Group…** and **Ungroup…**, and **Move**;
+  **Remove "Field"**; on a value **Sort** (**Sort Smallest to Largest**,
+  **Sort Largest to Smallest**, **More Sort Options…**), **Summarize Values
+  By** and **Show Details**; **Field Settings…** or **Value Field
+  Settings…**; and **Show Field List** or **Hide Field List**. Insert,
+  Delete and Clear Contents are not offered. A read-only grid offers
+  **Copy** only.
 - **Double-click** a value, or choose **Show Details**, to list the source
   rows behind it on a new sheet, left of the pivot's, as a table
   ([Expand, collapse, or show details](https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart)).
@@ -262,6 +265,31 @@ While the active cell is in a pivot, the ribbon shows Excel's contextual
   outline or tabular form; **Repeat All Item Labels** or **Do Not Repeat
   Item Labels**) and **Blank Rows** apply to every field, replacing what
   Field Settings set for single fields, as in Excel.
+- **Analyze › Group Selection**, or **Group…** in the menu of an item,
+  groups as Excel does
+  ([Group or ungroup data in a PivotTable](https://support.microsoft.com/en-us/office/group-or-ungroup-data-in-a-pivottable-c9d1ddd0-6580-47d1-82bc-c84a5a340725)):
+  the selected items of a text field become **Group1** of a new grouped
+  field named after the field (**Region2**), just outside it; a date or
+  number field opens the **Grouping** dialog, as **Group Field** does.
+  **Grouping** takes **Starting at** and **Ending at** (each **Auto**, the
+  field's first and last value, until you clear the box), and **By**: for
+  numbers the width of each range, for dates one or more of **Seconds**,
+  **Minutes**, **Hours**, **Days**, **Months**, **Quarters** and **Years**,
+  each a field of its own, largest first, with a **Number of days** when
+  Days is the only one. **Ungroup** gives a date or number field back, and
+  removes a Group Selection's group, or the grouped field with its last one.
+- **Analyze › Fields, Items, & Sets › Calculated Field…** opens **Insert
+  Calculated Field**: a **Name**, a **Formula** over other fields' sums,
+  and the **Fields** list, whose **Insert Field** puts a field's name in
+  the formula. **Add** adds the field to the values as **Sum of** it;
+  **Modify** changes an existing one's formula; **Delete** removes it. Each
+  is one undo step
+  ([Calculate values in a PivotTable](https://support.microsoft.com/en-us/office/calculate-values-in-a-pivottable-11f41417-da80-435c-a5c6-b0185e59da77)).
+- **More Sort Options…** in an item's or a value's **Sort** menu opens the
+  **Sort (Field)** dialog: **Manual**, or **Ascending** or **Descending** by
+  the field's labels or a value field. **Sort Smallest to Largest** on a
+  value cell sorts the row field by that column's values
+  ([Sort data in a PivotTable](https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a)).
 
 ## Styles
 
