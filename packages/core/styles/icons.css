@@ -529,6 +529,42 @@
   --sheetwrite-icon-x: -4.5;
   --sheetwrite-icon-y: -12;
 }
+.sheetwrite-icon[data-icon="conditionalFormatting"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="highlightCellsRules"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="topBottomRules"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="dataBars"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="colorScales"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="iconSets"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="clearRules"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="newRule"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="manageRules"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -12;
+}
 .sheetwrite-icon[data-icon="getData"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -13.5;
@@ -791,5 +827,9 @@
 }
 .sheetwrite-icon[data-icon="sheetRightToLeft"] {
   --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="split"] {
+  --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -22.5;
 }

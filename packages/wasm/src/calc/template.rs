@@ -377,6 +377,8 @@ const fn keeps_tree(features: ParseFeatures) -> bool {
         lambdas,
         #[cfg(feature = "analysis")]
             pivot_data: _,
+        #[cfg(feature = "analysis")]
+            regex: _,
     } = features;
     #[cfg(not(feature = "analysis"))]
     let lambdas = false;

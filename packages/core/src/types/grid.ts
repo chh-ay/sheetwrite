@@ -311,9 +311,19 @@ export interface GridActions {
   find(): void;
   /**
    * Freeze rows above and columns left of the focus cell in view coordinates.
-   * Does nothing without a selection; focusing A1 unfreezes both axes.
+   * Does nothing without a selection; focusing A1 unfreezes both axes. Over
+   * a split, it freezes at the split, as Excel does, and the split goes.
    */
   freezePanes(): void;
+  /**
+   * Excel's View › Split: split the window above and left of the active cell
+   * into panes that scroll on their own, or remove the split. A cell in the
+   * window's first row or column splits only the other way; the top-left
+   * cell splits the window into four equal panes. Frozen panes give way. The
+   * split is view state: saves write it, but it records no undo step. Its
+   * command state is `split`.
+   */
+  toggleSplit(): void;
   /** Remove the selection's cell formatting, keeping the contents. */
   clearFormat(): void;
   /**
@@ -595,6 +605,7 @@ export type ToolbarActionName =
   | "showHideNote"
   | "showAllNotes"
   | "sheetRightToLeft"
+  | "split"
   | "undo"
   | "redo"
   | "separator";

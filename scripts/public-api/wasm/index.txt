@@ -132,7 +132,7 @@ class CellStore
     setBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, cols: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
     setBool: (sheet: number, row: number, col: number, value: boolean, style: number) => void;
     setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, cols: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
-    setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[]) => void;
+    setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[], areas: Uint32Array | number[]) => void;
     setError: (sheet: number, row: number, col: number, slot: number, style: number) => boolean;
     setFormula: (sheet: number, row: number, col: number, src: string, style: number) => number;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
@@ -378,7 +378,7 @@ interface InitOutput
     readonly cellstore_setBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number) => number;
     readonly cellstore_setBool: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_setColumnBlockPacked: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number, x: number) => number;
-    readonly cellstore_setConditionalRules: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => void;
+    readonly cellstore_setConditionalRules: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => void;
     readonly cellstore_setError: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setFormula: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly cellstore_setHostFunction: (a: number, b: number, c: number, d: number, e: number, f: number) => number;

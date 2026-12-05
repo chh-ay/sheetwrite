@@ -102,11 +102,17 @@ pub(crate) enum Aggregation {
     Max,
     CountA,
     DistinctCount,
+    Product,
+    StdDev,
+    StdDevP,
+    Var,
+    VarP,
 }
 
 impl Aggregation {
     /// The wire code: SUM 0, COUNT 1, AVERAGE 2, MIN 3, MAX 4, COUNTA 5,
-    /// DISTINCTCOUNT 6.
+    /// DISTINCTCOUNT 6, PRODUCT 8, STDEV 9, STDEVP 10, VAR 11, VARP 12 (7
+    /// marks a measure).
     pub(crate) fn from_code(code: u32) -> Option<Self> {
         Some(match code {
             0 => Self::Sum,
@@ -116,10 +122,17 @@ impl Aggregation {
             4 => Self::Max,
             5 => Self::CountA,
             6 => Self::DistinctCount,
+            8 => Self::Product,
+            9 => Self::StdDev,
+            10 => Self::StdDevP,
+            11 => Self::Var,
+            12 => Self::VarP,
             _ => return None,
         })
     }
 
+    /// The caption prefix Excel gives a value field: `StdDev` in "`StdDev`
+    /// of Sales".
     fn caption(self) -> &'static str {
         match self {
             Self::Sum => "Sum",
@@ -128,6 +141,11 @@ impl Aggregation {
             Self::Min => "Min",
             Self::Max => "Max",
             Self::DistinctCount => "Distinct Count",
+            Self::Product => "Product",
+            Self::StdDev => "StdDev",
+            Self::StdDevP => "StdDevp",
+            Self::Var => "Var",
+            Self::VarP => "Varp",
         }
     }
 
@@ -137,12 +155,30 @@ impl Aggregation {
         !matches!(self, Self::Count | Self::CountA)
     }
 
+    /// PRODUCT and the deviations read every number, so they keep them all
+    /// like MIN and MAX: removing a row then needs no division or
+    /// cancellation that would drift from a fresh build.
     fn keeps_multiset(self) -> bool {
-        matches!(self, Self::Min | Self::Max | Self::DistinctCount)
+        matches!(
+            self,
+            Self::Min
+                | Self::Max
+                | Self::DistinctCount
+                | Self::Product
+                | Self::StdDev
+                | Self::StdDevP
+                | Self::Var
+                | Self::VarP
+        )
     }
 
+    /// SUM and AVERAGE read the exact sum; the deviations take their mean
+    /// from it.
     fn keeps_sum(self) -> bool {
-        matches!(self, Self::Sum | Self::Average)
+        matches!(
+            self,
+            Self::Sum | Self::Average | Self::StdDev | Self::StdDevP | Self::Var | Self::VarP
+        )
     }
 }
 
@@ -633,14 +669,12 @@ impl PivotDefinition {
             .max()
     }
 
-    /// Whether a source edit rebuilds the cache instead of updating it:
-    /// value filters rank every item again, an automatic grouping bound
-    /// moves every key, and a calculated field resolves its names against
+    /// Whether a source edit rebuilds the cache instead of updating it: an
+    /// automatic grouping bound moves every key, and a calculated field resolves its names against
     /// the headers, so an edit that changes them (`headers_changed`)
     /// resolves them again.
     pub(crate) fn rebuilds_on_edit(&self, headers_changed: bool) -> bool {
-        !self.value_filters.is_empty()
-            || (headers_changed && !self.calculated.is_empty())
+        (headers_changed && !self.calculated.is_empty())
             || self.groups.iter().any(FieldGroup::has_auto_bounds)
     }
 
@@ -1473,6 +1507,16 @@ fn number_from_ordered_bits(bits: u64) -> f64 {
     })
 }
 
+/// `number`, or `#NUM!` when an aggregate overflowed, as the worksheet
+/// functions report it.
+const fn finite_number(number: f64) -> Value {
+    if number.is_finite() {
+        Value::number(number)
+    } else {
+        Value::Error(FormulaError::Num)
+    }
+}
+
 impl Partial {
     // Inline at each caller: a row added or removed, and a value replaced
     // in place. With more than one caller wasm-opt keeps it out of line,
@@ -1596,7 +1640,66 @@ impl Partial {
             Aggregation::DistinctCount => {
                 Value::number(self.multiset.as_ref().map_or(0, |multiset| multiset.len()) as f64)
             }
+            Aggregation::Product => self.product(),
+            Aggregation::StdDev | Aggregation::StdDevP | Aggregation::Var | Aggregation::VarP => {
+                self.deviation(aggregation)
+            }
         }
+    }
+
+    /// PRODUCT of the numbers: 0 without numbers, as the worksheet
+    /// function's. The walk stops at a zero factor or once the product
+    /// overflows, so a large group costs a few dozen factors, not one per
+    /// distinct number.
+    #[cold]
+    #[inline(never)]
+    fn product(&self) -> Value {
+        let Some(multiset) = self.multiset.as_ref().filter(|_| self.numbers > 0) else {
+            return Value::number(0.0);
+        };
+        if multiset.contains_key(&(TAG_NUMBER, ordered_bits(0.0))) {
+            return Value::number(0.0);
+        }
+        let mut product = 1.0;
+        for (&(_, bits), &count) in multiset.range((TAG_NUMBER, 0)..=(TAG_NUMBER, u64::MAX)) {
+            product *=
+                number_from_ordered_bits(bits).powi(i32::try_from(count).unwrap_or(i32::MAX));
+            if !product.is_finite() || product == 0.0 {
+                break;
+            }
+        }
+        finite_number(product)
+    }
+
+    /// VAR, VARP, STDEV or STDEVP of the numbers: `#DIV/0!` without two
+    /// numbers (one for the population forms). The mean comes from the
+    /// exact sum the partial keeps, so one pass over the distinct numbers
+    /// sums the squared deviations, as the worksheet functions do.
+    #[cold]
+    #[inline(never)]
+    fn deviation(&self, aggregation: Aggregation) -> Value {
+        let population = matches!(aggregation, Aggregation::StdDevP | Aggregation::VarP);
+        let count = f64::from(self.numbers);
+        let divisor = if population { count } else { count - 1.0 };
+        let Some(multiset) = self.multiset.as_ref().filter(|_| divisor > 0.0) else {
+            return Value::Error(FormulaError::DivZero);
+        };
+        let mean = self.sum.value() / count;
+        let squares: f64 = multiset
+            .range((TAG_NUMBER, 0)..=(TAG_NUMBER, u64::MAX))
+            .map(|(&(_, bits), &count)| {
+                let deviation = number_from_ordered_bits(bits) - mean;
+                deviation * deviation * f64::from(count)
+            })
+            .sum();
+        let variance = squares / divisor;
+        finite_number(
+            if matches!(aggregation, Aggregation::Var | Aggregation::VarP) {
+                variance
+            } else {
+                variance.sqrt()
+            },
+        )
     }
 
     fn retained_bytes(&self) -> usize {
@@ -1833,6 +1936,9 @@ pub(crate) struct PivotCache {
     /// The report filters each source row fails, as bits, `page_words`
     /// words per row; empty without report filters.
     page_bits: Vec<u64>,
+    /// The value filters' unfiltered twin and the groups they hide; `None`
+    /// without value filters.
+    ranking: Option<Box<Ranking>>,
     #[cfg(test)]
     pub(crate) aggregate_updates: usize,
     #[cfg(test)]
@@ -1915,6 +2021,21 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
         values.len() - 1
     });
     slot as u32
+}
+
+/// The groups of each axis that value filters hide, by group id.
+#[derive(PartialEq, Eq)]
+struct HiddenGroups {
+    rows: Vec<bool>,
+    columns: Vec<bool>,
+}
+
+/// What a value-filtered cache keeps to re-rank its items on an edit: a
+/// twin built without the value filters, which aggregates every item, and
+/// the groups the filters hid at the last ranking.
+struct Ranking {
+    twin: PivotCache,
+    hidden: HiddenGroups,
 }
 
 /// For one axis depth: the groups there that the layout shows, by dense id,
@@ -2365,10 +2486,11 @@ impl PivotCache {
     /// field is past the source width, and with `#NUM!` as soon as the groups
     /// pass [`MAX_PIVOT_GROUPS`], before memory grows further. Grouped
     /// fields read their base field through a [`GroupedSource`], with auto
-    /// bounds read from this source. With value filters, a first build
-    /// without them ranks the items, and the cache then leaves out the rows
-    /// of the items they hide, so totals count only the items shown, as in
-    /// Excel.
+    /// bounds read from this source. With value filters, an unfiltered twin
+    /// ranks the items, and the cache leaves out
+    /// the rows of the items they hide, so totals count only the items
+    /// shown, as in Excel. The twin stays, so an edit re-ranks the items
+    /// instead of building both again (see [`Self::update_rows`]).
     pub(crate) fn build(
         definition: &PivotDefinition,
         source: &impl PivotSource,
@@ -2398,7 +2520,8 @@ impl PivotCache {
     }
 
     /// [`Self::build`] of a `definition` resolved against `source`: with
-    /// value filters, a first build without them finds the rows they hide.
+    /// value filters, an unfiltered twin finds the rows they hide, and stays
+    /// to rank the items again on an edit.
     fn build_filtered(
         definition: &PivotDefinition,
         source: &impl PivotSource,
@@ -2409,12 +2532,16 @@ impl PivotCache {
         }
         let mut unfiltered = definition.clone();
         unfiltered.value_filters.clear();
-        // The first build only ranks: it shows no output, so no report filters.
+        // The twin only ranks: it shows no output, so no report filters.
         unfiltered.options.report_filter_rows = false;
-        let left_out =
-            Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?
-                .value_filtered_rows(&definition.value_filters);
-        Self::build_leaving_out(definition, source, groups, left_out)
+        let twin = Self::build_leaving_out(&unfiltered, source, Rc::clone(&groups), Vec::new())?;
+        let hidden = twin.hidden_groups(&definition.value_filters);
+        let left_out = (0..twin.row_leaf.len())
+            .map(|row| twin.left_out(row, &hidden))
+            .collect();
+        let mut cache = Self::build_leaving_out(definition, source, groups, left_out)?;
+        cache.ranking = Some(Box::new(Ranking { twin, hidden }));
+        Ok(cache)
     }
 
     /// [`Self::build`] of a definition with grouped fields numbered after
@@ -2469,6 +2596,7 @@ impl PivotCache {
             formulas: plan.formulas,
             page_misses: Vec::new(),
             page_bits: Vec::new(),
+            ranking: None,
             pages: report_filters(&definition),
             outputs,
             definition,
@@ -2499,34 +2627,36 @@ impl PivotCache {
         Ok(cache)
     }
 
-    /// The source rows `filters` leave out: those of each item whose
+    /// The groups of each axis that `filters` hide: each item whose
     /// aggregate fails its field's filter, ranked among its siblings. A
     /// filter on a measure or on a field off both axes keeps every item.
-    fn value_filtered_rows(&self, filters: &[ValueFilter]) -> Vec<bool> {
-        let mut row_hidden = vec![false; self.row_axis.groups.len()];
-        let mut col_hidden = vec![false; self.col_axis.groups.len()];
+    /// Costs one pass over the groups, not the source rows.
+    fn hidden_groups(&self, filters: &[ValueFilter]) -> HiddenGroups {
+        let mut hidden = HiddenGroups {
+            rows: vec![false; self.row_axis.groups.len()],
+            columns: vec![false; self.col_axis.groups.len()],
+        };
         for filter in filters {
             let Some(ranked) = self.ranked_items(filter) else {
                 continue;
             };
-            let hidden = if ranked.on_rows {
-                &mut row_hidden
+            let on_axis = if ranked.on_rows {
+                &mut hidden.rows
             } else {
-                &mut col_hidden
+                &mut hidden.columns
             };
             let mut items = ranked.items;
-            hide_failing(&mut items, filter.rule, hidden);
+            hide_failing(&mut items, filter.rule, on_axis);
         }
+        hidden
+    }
 
-        self.row_leaf
-            .iter()
-            .zip(&self.col_leaf)
-            .map(|(&row_leaf, &col_leaf)| {
-                row_leaf != NO_GROUP
-                    && (self.row_axis.hides(row_leaf, &row_hidden)
-                        || self.col_axis.hides(col_leaf, &col_hidden))
-            })
-            .collect()
+    /// Whether source `row` belongs to a group `hidden` hides.
+    fn left_out(&self, row: usize, hidden: &HiddenGroups) -> bool {
+        let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
+        row_leaf != NO_GROUP
+            && (self.row_axis.hides(row_leaf, &hidden.rows)
+                || self.col_axis.hides(col_leaf, &hidden.columns))
     }
 
     /// The items of `filter`'s field with their aggregate of its value
@@ -2685,7 +2815,9 @@ impl PivotCache {
 
     /// Replaces the contribution of each row in `rows` (ascending, no
     /// repeats, inside the source the cache was built from) with its current
-    /// values.
+    /// values. With value filters, the twin updates the same rows and ranks
+    /// the items again; only when the items a filter hides change does every
+    /// source row whose item came in or went out update too.
     pub(crate) fn update_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
         let groups = Rc::clone(&self.groups);
         self.update_grouped_rows(rows, &GroupedSource::new(source, &groups));
@@ -2693,6 +2825,38 @@ impl PivotCache {
 
     /// [`Self::update_rows`] from a source with the grouped fields.
     fn update_grouped_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
+        let Some(mut ranking) = self.ranking.take() else {
+            self.update_source_rows(rows, source);
+            return;
+        };
+        ranking.twin.update_grouped_rows(rows, source);
+        // A group created or removed may reuse an id, so ids then compare
+        // nothing: every row checks its state.
+        let regrouped = std::mem::replace(&mut ranking.twin.relayout, false);
+        let hidden = ranking.twin.hidden_groups(&self.definition.value_filters);
+        let changed: Vec<u32> = if !regrouped && hidden == ranking.hidden {
+            rows.to_vec()
+        } else {
+            (0..self.value_filtered.len() as u32)
+                .filter(|&row| {
+                    rows.binary_search(&row).is_ok()
+                        || ranking.twin.left_out(row as usize, &hidden)
+                            != self.value_filtered[row as usize]
+                })
+                .collect()
+        };
+        ranking.hidden = hidden;
+        for &row in &changed {
+            self.value_filtered[row as usize] =
+                ranking.twin.left_out(row as usize, &ranking.hidden);
+        }
+        self.ranking = Some(ranking);
+        self.update_source_rows(&changed, source);
+    }
+
+    /// [`Self::update_rows`] of a cache without value filters, or of the
+    /// rows whose filter state a value-filtered cache has set.
+    fn update_source_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
         let mut row_orphans = Vec::new();
         let mut col_orphans = Vec::new();
         for &row in rows {
@@ -3334,6 +3498,11 @@ impl PivotCache {
             + self.page_misses.capacity() * size_of::<u32>()
             + self.page_bits.capacity() * size_of::<u64>()
             + self.pages.capacity() * size_of::<usize>()
+            + self.ranking.as_ref().map_or(0, |ranking| {
+                ranking.twin.retained_bytes()
+                    + ranking.hidden.rows.capacity()
+                    + ranking.hidden.columns.capacity()
+            })
     }
 }
 

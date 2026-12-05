@@ -1137,6 +1137,8 @@ function conditional_format_window_fixture(size: number): TimedFixture {
     new Uint8Array(rule_count),
     new Float64Array(0),
     [],
+    // No rule lists areas beyond its bounds; an older engine ignores this.
+    new Uint32Array(rule_count),
   );
   const cols = Uint32Array.from({ length: CONDITIONAL_WINDOW_COLS }, (_, col) => col);
   let packed: Uint8Array = new Uint8Array();

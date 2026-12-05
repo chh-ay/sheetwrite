@@ -88,15 +88,15 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Tab | Groups and controls |
 | --- | --- |
 | File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
-| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
+| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Styles**: Conditional Formatting (Highlight Cells Rules, Top/Bottom Rules, Data Bars, Color Scales and Icon Sets submenus, New Rule…, the Clear Rules submenu, Manage Rules…), Format as Table. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
 | Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart. **Dashboard**: New Dashboard, KPI Card. **Filters**: Slicer. **Links**: link form. **Notes**: note form. |
 | Page Layout | **Sheet Options**: Sheet Right-to-Left. |
 | Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/). **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
 | Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (Excel's Sort dialog), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
 | Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
-| View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes. **Zoom**: zoom out, current percent, zoom in. |
+| View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes, Split (see [Split panes](/docs/features/grid/grid-methods/#split-panes)). **Zoom**: zoom out, current percent, zoom in. |
 
-Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only.
+Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only, except Split, which changes only the view.
 
 **Insert Function** lists the grid's host functions from the [functions add-on](/docs/features/formulas/custom-functions/), with each signature and description as the tooltip. Pick one to start `=NAME(` in the focus cell's editor, then type the arguments. Insert Function, in the ribbon and in the toolbar, appears only in a grid with host functions. Built-in functions are offered by [formula autocomplete](/docs/features/formulas/formula-help/) as you type.
 
@@ -118,6 +118,7 @@ The tabs follow Excel's order: **Page Layout** and then **Formulas** go after In
 
 | Tab | Group | Command | Glyph | Feature |
 | --- | --- | --- | --- | --- |
+| Home | Styles | Conditional Formatting | <span class="sheetwrite-icon" data-icon="conditionalFormatting" aria-hidden="true"></span> `conditionalFormatting` | [Conditional formats](/docs/features/formatting/conditional-formats/#home--conditional-formatting) |
 | Home | Cells | Insert › Insert Cells… | <span class="sheetwrite-icon" data-icon="insertCells" aria-hidden="true"></span> `insertCells` | Excel's keys and dialogs |
 | Home | Cells | Delete › Delete Cells… | <span class="sheetwrite-icon" data-icon="deleteCells" aria-hidden="true"></span> `deleteCells` | Excel's keys and dialogs |
 | Home | Cells | Format › Format Cells… | <span class="sheetwrite-icon" data-icon="formatCells" aria-hidden="true"></span> `formatCells` | Excel's keys and dialogs |
@@ -150,6 +151,7 @@ The tabs follow Excel's order: **Page Layout** and then **Formulas** go after In
 The same glyphs show outside the ribbon:
 
 - The cell context menu shows `insertCells`, `deleteCells` and `formatCells` beside **Cells…** in its Insert and Delete submenus and beside **Format Cells…**, `insertColumns` and `deleteColumns` beside its column rows, `autoFitRowHeight` and `autoFitColumnWidth` beside **AutoFit Row Height** and **AutoFit Column Width**, `clearContents` beside **Clear Contents**, `deleteNote` beside **Delete Note** and `showHideNote` beside **Show/Hide Note**. The ribbon's Insert, Delete, Format, Clear and Freeze Panes menus show the same glyphs, and `freezeTopRow`, `freezeFirstColumn` and `unfreezePanes` beside Freeze Panes' options.
+- Conditional Formatting's menu shows `highlightCellsRules`, `topBottomRules`, `dataBars`, `colorScales`, `iconSets` and `clearRules` beside its submenus, and `newRule` and `manageRules` beside New Rule… and Manage Rules…. The Data Bars, Color Scales and Icon Sets submenus show each preset's own picture instead of a glyph.
 - The sheet tab menu shows `insertSheet` beside **Insert**, `renameSheet` beside **Rename**, `moveCopySheet` beside **Move or Copy…**, `tabColor` beside **Tab Color**, `hideSheet` beside **Hide** and `deleteSheet` beside **Delete**; the tab bar's **Unhide…** button shows `unhideSheet`.
 - The AutoFilter dropdown shows `sortAsc`, `sortDesc` and `clearFilter` beside its sort and Clear Filter rows.
 - Each AutoFilter header button draws `filterArrow`, or `filterActive` (a funnel beside the arrow) once its column is filtered. They come from the icon sheet, so a replacement sheet changes them too; a node in `IconOverrides` does not.
@@ -207,7 +209,7 @@ const grid = createGrid(host, {
 | Key | Effect |
 | --- | --- |
 | Tab | Reaches the tab row. The ribbon is first in the host, so keyboard users reach it before the grid. |
-| Arrow keys | Move between tabs, and through menus and lists. |
+| Arrow keys | Move between tabs, and through menus and lists. In a menu, Right opens a submenu and Left goes back to its row. |
 | Enter | Picks a menu or list item. |
 | Escape | Returns focus to the grid. |
 | Ctrl/Cmd shortcuts | Still reach the grid, for example undo. Plain keys stay in the ribbon. |
@@ -221,7 +223,7 @@ As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribb
 | KeyTip | F | H | N | P | M | A | R | W |
 
 - A tab's letter selects the tab and shows its commands' letters, Excel's: **Alt, H, B** opens Borders, **Alt, H, O** opens Format and **Alt, H, A, C** centers the selection. A letter that starts longer KeyTips (A for AT, AM, AB, AL, AC, AR) keeps only those.
-- A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns.
+- A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns. A submenu row opens its submenu the same way: **Alt, H, L, H, G** opens Conditional Formatting › Highlight Cells Rules › Greater Than….
 - Escape steps back one level: from a menu to the group or tab it opened from, from the commands to the tabs, then to the grid. A click anywhere, or pressing Alt again, hides them; arrow keys, Tab and Enter hide them and keep their meaning in the ribbon.
 - In a narrow window, a group that collapses into one button shows a KeyTip of its own, Z and a letter of its name (ZF for Font), and **More** shows one too. Typing it opens the group with its commands' letters, so **Alt, H, ZF, B** opens Borders. A command of a collapsed group also keeps its own letter: **Alt, H, B** opens the group and Borders at once.
 - The press counts only alone, so Alt shortcuts such as **Alt+Enter** and **Alt+Down** keep working. The cell editor and other text fields keep Alt, and a touch screen shows no KeyTips.

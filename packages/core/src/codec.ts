@@ -28,8 +28,10 @@ export {
   iconSetSize,
   isVisualPredicate,
   mapPredicateFormulas,
+  MAX_CONDITIONAL_FORMAT_AREAS,
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
+  ruleAreas,
 } from "./conditional-format.js";
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";

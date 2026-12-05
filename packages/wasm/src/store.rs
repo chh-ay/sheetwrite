@@ -1734,7 +1734,11 @@ impl CellStore {
         let (ast, features) =
             self.resolve_unbound_formula(source, formula_sheet, formula_row, formula_col)?;
         #[cfg(feature = "analysis")]
-        let resolved = self.bind_regex_patterns(source, ast);
+        let resolved = if features.regex {
+            self.bind_regex_patterns(ast)
+        } else {
+            ast
+        };
         #[cfg(not(feature = "analysis"))]
         let resolved = ast;
         Ok((resolved, features))
@@ -1815,12 +1819,10 @@ impl CellStore {
     /// Points the literal REGEX patterns of a new formula at the patterns the
     /// store's formulas share, so formulas with one pattern compile it once.
     #[cfg(feature = "analysis")]
-    fn bind_regex_patterns(&self, source: &str, mut ast: Ast) -> Ast {
-        if crate::eval::regex_patterns::may_call_regex(source) {
-            let mut patterns = self.regex_patterns.take().unwrap_or_default();
-            patterns.bind(&mut ast);
-            self.regex_patterns.set(Some(patterns));
-        }
+    fn bind_regex_patterns(&self, mut ast: Ast) -> Ast {
+        let mut patterns = self.regex_patterns.take().unwrap_or_default();
+        patterns.bind(&mut ast);
+        self.regex_patterns.set(Some(patterns));
         ast
     }
 

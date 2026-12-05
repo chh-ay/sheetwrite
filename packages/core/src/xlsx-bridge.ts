@@ -206,7 +206,7 @@ function workbook_snapshot_of(input: WorkbookSnapshot | Pick<Grid, "exportSnapsh
     active_sheet !== snapshot.workbook.activeSheet &&
     snapshot.sheets.some((sheet) => sheet.id === active_sheet);
   return {
-    // And each sheet's active cell and zoom, which a grid keeps as view state.
+    // And each sheet's active cell, zoom and split, which a grid keeps as view state.
     snapshot: {
       ...snapshot,
       workbook: switched ? { ...snapshot.workbook, activeSheet: active_sheet } : snapshot.workbook,

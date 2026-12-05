@@ -3,7 +3,7 @@ import { intersectingMerges, LOADING_VALUE, prepareMergeIndex } from "./canvas-p
 import type { DatasourceController } from "./datasource-controller.js";
 import type { DomMergeAnchorRequest, DomOverlay } from "./dom-overlay.js";
 import { isEngineTrap } from "./engine.js";
-import type { GeometryLayoutController } from "./geometry-layout-controller.js";
+import { trailingScroll, type GeometryLayoutController } from "./geometry-layout-controller.js";
 import type { OverlayPainter } from "./overlay-painter.js";
 import { scheduleFrame } from "./scope.js";
 import { storeEngine } from "./store/engine-registry.js";
@@ -158,7 +158,9 @@ export class ReadWindowController {
   private column_window_end = -1;
   private windowed_column_indices: readonly number[] = [];
   private datasource_column_indices: readonly number[] = [];
-  private datasource_frozen_columns = -1;
+  /** The leading column positions the datasource demand last took in. */
+  private datasource_lead_start = -1;
+  private datasource_lead_end = -1;
   private column_window_revision = 0;
   private last_data_sheet: SheetId | null = null;
   private last_data_row_start = 0;
@@ -166,15 +168,19 @@ export class ReadWindowController {
   private last_data_column_window_revision = 0;
   private last_data_store_epoch = 0;
   private last_data_invalidation_epoch = 0;
-  private last_data_frozen_rows = 0;
-  private last_data_frozen_columns = 0;
+  private last_data_lead_row_start = 0;
+  private last_data_lead_row_end = 0;
+  private last_data_lead_column_start = 0;
+  private last_data_lead_column_end = 0;
   private last_paint_content_top = 0;
   private last_paint_scroll_left = 0;
   private last_paint_client_width = 0;
   private last_paint_client_height = 0;
   private last_paint_invalidation_epoch = 0;
-  private last_paint_frozen_height = 0;
-  private last_paint_frozen_width = 0;
+  private last_paint_lead_height = 0;
+  private last_paint_lead_width = 0;
+  private last_paint_lead_top = 0;
+  private last_paint_lead_left = 0;
   private last_paint_zoom = 0;
   private last_paint_scroller_width = 0;
   private last_paint_scroller_height = 0;
@@ -260,21 +266,25 @@ export class ReadWindowController {
       this.options.overscan(),
     );
 
+    const { leadRows: lead_rows, leadColumns: lead_columns } = window;
+    const lead_column_count = lead_columns.end - lead_columns.start;
     const body_columns = window.columns.end - window.columns.start;
-    const cols = new Uint32Array(window.frozenColumns + body_columns);
-    for (let index = 0; index < window.frozenColumns; index++) {
-      cols[index] = geometry.columnIndices[index] ?? 0;
+    const cols = new Uint32Array(lead_column_count + body_columns);
+    for (let index = 0; index < lead_column_count; index++) {
+      cols[index] = geometry.columnIndices[lead_columns.start + index] ?? 0;
     }
     for (let offset = 0; offset < body_columns; offset++) {
-      cols[window.frozenColumns + offset] =
-        geometry.columnIndices[window.columns.start + offset] ?? 0;
+      cols[lead_column_count + offset] = geometry.columnIndices[window.columns.start + offset] ?? 0;
     }
 
+    const lead_row_count = lead_rows.end - lead_rows.start;
     const body_rows = window.rows.end - window.rows.start;
-    const rows = new Uint32Array(window.frozenRows + body_rows);
-    for (let row = 0; row < window.frozenRows; row++) rows[row] = geometry.toDataRow(row);
+    const rows = new Uint32Array(lead_row_count + body_rows);
+    for (let index = 0; index < lead_row_count; index++) {
+      rows[index] = geometry.toDataRow(lead_rows.start + index);
+    }
     for (let offset = 0; offset < body_rows; offset++) {
-      rows[window.frozenRows + offset] = geometry.toDataRow(window.rows.start + offset);
+      rows[lead_row_count + offset] = geometry.toDataRow(window.rows.start + offset);
     }
 
     return new PaintedCells(this.options.activeSheet(), rows.sort(), cols.sort());
@@ -321,7 +331,8 @@ export class ReadWindowController {
     this.column_window_start = -1;
     this.column_window_end = -1;
     this.datasource_column_indices = [];
-    this.datasource_frozen_columns = -1;
+    this.datasource_lead_start = -1;
+    this.datasource_lead_end = -1;
     this.invalidateData();
   }
 
@@ -412,24 +423,26 @@ export class ReadWindowController {
     );
     const rows = paint_window.rows;
     const columns = paint_window.columns;
-    const frozen_rows = paint_window.frozenRows;
-    const frozen_columns = paint_window.frozenColumns;
-    const frozen_height = paint_window.frozenHeight;
-    const frozen_width = paint_window.frozenWidth;
+    const lead_rows = paint_window.leadRows;
+    const lead_columns = paint_window.leadColumns;
+    const row_panes = paint_window.rowPanes;
+    const column_panes = paint_window.columnPanes;
+    // Frozen rows and columns are the leading window's, which starts at the first one.
+    const frozen_rows = row_panes.split ? 0 : lead_rows.end;
 
     const visible_columns = geometry.columnWindow(scroll_left, cell_viewport_width, 0);
     const first_body_visible_column = geometry.columnIndices[visible_columns.start] ?? null;
     const last_body_visible_column = geometry.columnIndices[visible_columns.end - 1] ?? null;
-    const first_visible_column =
-      frozen_columns > 0
-        ? (geometry.columnIndices[0] ?? first_body_visible_column)
-        : first_body_visible_column;
+    const has_lead_columns = lead_columns.end > lead_columns.start;
+    const first_visible_column = has_lead_columns
+      ? (geometry.columnIndices[lead_columns.start] ?? first_body_visible_column)
+      : first_body_visible_column;
     const last_visible_column =
       last_body_visible_column ??
-      (frozen_columns > 0 ? (geometry.columnIndices[frozen_columns - 1] ?? null) : null);
+      (has_lead_columns ? (geometry.columnIndices[lead_columns.end - 1] ?? null) : null);
     const raw_visible_rows = geometry.visibleRowWindow(
-      content_top + frozen_height,
-      Math.max(0, body_height - frozen_height) + theme.headerHeight,
+      content_top + row_panes.shift,
+      Math.max(0, body_height - row_panes.start) + theme.headerHeight,
       0,
     );
     const visible_rows =
@@ -441,7 +454,8 @@ export class ReadWindowController {
         : raw_visible_rows;
 
     const use_panes =
-      (frozen_rows > 0 || frozen_columns > 0) && this.options.renderer().paintPanes !== undefined;
+      (row_panes.lead > 0 || column_panes.lead > 0) &&
+      this.options.renderer().paintPanes !== undefined;
     const row_geometry = geometry.rowGeometry(rows);
     const column_window_changed =
       columns.start !== this.column_window_start || columns.end !== this.column_window_end;
@@ -463,10 +477,16 @@ export class ReadWindowController {
       this.options.ariaMirror.bumpVersion();
     }
 
-    if (column_window_changed || frozen_columns !== this.datasource_frozen_columns) {
-      const frozen_column_indices =
-        frozen_columns > 0 ? geometry.columnIndices.slice(0, frozen_columns) : [];
-      const demanded = [...frozen_column_indices, ...this.windowed_column_indices].sort(
+    if (
+      column_window_changed ||
+      lead_columns.start !== this.datasource_lead_start ||
+      lead_columns.end !== this.datasource_lead_end
+    ) {
+      const lead_column_indices = geometry.columnIndices.slice(
+        lead_columns.start,
+        lead_columns.end,
+      );
+      const demanded = [...lead_column_indices, ...this.windowed_column_indices].sort(
         (left, right) => left - right,
       );
       const datasource_column_count =
@@ -484,7 +504,8 @@ export class ReadWindowController {
 
       demanded.length = write;
       this.datasource_column_indices = demanded;
-      this.datasource_frozen_columns = frozen_columns;
+      this.datasource_lead_start = lead_columns.start;
+      this.datasource_lead_end = lead_columns.end;
     }
 
     const active_sheet = this.options.activeSheet();
@@ -518,8 +539,10 @@ export class ReadWindowController {
       this.column_window_revision !== this.last_data_column_window_revision ||
       store_epoch !== this.last_data_store_epoch ||
       this.data_invalidation_epoch !== this.last_data_invalidation_epoch ||
-      frozen_rows !== this.last_data_frozen_rows ||
-      frozen_columns !== this.last_data_frozen_columns;
+      lead_rows.start !== this.last_data_lead_row_start ||
+      lead_rows.end !== this.last_data_lead_row_end ||
+      lead_columns.start !== this.last_data_lead_column_start ||
+      lead_columns.end !== this.last_data_lead_column_end;
     const repaint =
       refresh_data ||
       !Object.is(content_top, this.last_paint_content_top) ||
@@ -527,22 +550,22 @@ export class ReadWindowController {
       !Object.is(client_width, this.last_paint_client_width) ||
       !Object.is(client_height, this.last_paint_client_height) ||
       this.paint_invalidation_epoch !== this.last_paint_invalidation_epoch ||
-      !Object.is(frozen_height, this.last_paint_frozen_height) ||
-      !Object.is(frozen_width, this.last_paint_frozen_width) ||
+      !Object.is(row_panes.lead, this.last_paint_lead_height) ||
+      !Object.is(column_panes.lead, this.last_paint_lead_width) ||
+      !Object.is(row_panes.leadScroll, this.last_paint_lead_top) ||
+      !Object.is(column_panes.leadScroll, this.last_paint_lead_left) ||
       !Object.is(zoom, this.last_paint_zoom);
 
-    this.update_demand(active_sheet, rows, visible_rows, frozen_rows, refresh_data);
+    this.update_demand(active_sheet, rows, visible_rows, lead_rows, refresh_data);
 
     let view: VisibleWindowView;
     if (use_panes) {
-      view = this.paint_frozen_panes(
+      view = this.paint_panes(
         active_sheet,
         rows,
         this.windowed_column_indices,
-        frozen_rows,
-        frozen_columns,
-        frozen_height,
-        frozen_width,
+        lead_rows,
+        geometry.columnIndices.slice(lead_columns.start, lead_columns.end),
         content_top,
         scroll_left,
         client_width,
@@ -590,15 +613,19 @@ export class ReadWindowController {
     this.last_data_column_window_revision = this.column_window_revision;
     this.last_data_store_epoch = store_epoch;
     this.last_data_invalidation_epoch = this.data_invalidation_epoch;
-    this.last_data_frozen_rows = frozen_rows;
-    this.last_data_frozen_columns = frozen_columns;
+    this.last_data_lead_row_start = lead_rows.start;
+    this.last_data_lead_row_end = lead_rows.end;
+    this.last_data_lead_column_start = lead_columns.start;
+    this.last_data_lead_column_end = lead_columns.end;
     this.last_paint_content_top = content_top;
     this.last_paint_scroll_left = scroll_left;
     this.last_paint_client_width = client_width;
     this.last_paint_client_height = client_height;
     this.last_paint_invalidation_epoch = this.paint_invalidation_epoch;
-    this.last_paint_frozen_height = frozen_height;
-    this.last_paint_frozen_width = frozen_width;
+    this.last_paint_lead_height = row_panes.lead;
+    this.last_paint_lead_width = column_panes.lead;
+    this.last_paint_lead_top = row_panes.leadScroll;
+    this.last_paint_lead_left = column_panes.leadScroll;
     this.last_paint_zoom = zoom;
     this.last_paint_scroller_width = scroller_width;
     this.last_paint_scroller_height = scroller_height;
@@ -607,7 +634,7 @@ export class ReadWindowController {
     if (refresh_data) this.options.ariaMirror.bumpVersion();
     // Inserts, deletes, filters and sheet switches all change the displayed rows.
     this.options.ariaMirror.setRowCount(this.options.store.viewRowCount(active_sheet));
-    // With frozen panes the mirror holds every pane's cells, frozen ones included.
+    // With panes the mirror holds every pane's cells, frozen ones included.
     this.mirror_views[0] = view;
     this.mirror_views.length = 1;
     this.options.ariaMirror.update(use_panes ? this.cached_pane_views : this.mirror_views);
@@ -623,14 +650,19 @@ export class ReadWindowController {
     });
   }
 
-  private paint_frozen_panes(
+  /**
+   * Paint one frame as clipped panes: a leading (top, left) pane on each
+   * axis that has frozen rows or columns or a split, the trailing panes, and
+   * the corner where both lead. Each pane paints its own window with its own
+   * paint scroll, so a split's panes scroll on their own; a split bar's
+   * strip belongs to no pane. Returns the trailing (body) pane's view.
+   */
+  private paint_panes(
     active_sheet: SheetId,
     body_rows: { start: number; end: number },
     body_columns: readonly number[],
-    frozen_rows: number,
-    frozen_columns: number,
-    frozen_height: number,
-    frozen_width: number,
+    lead_rows: { start: number; end: number },
+    lead_columns: readonly number[],
     content_top: number,
     scroll_left: number,
     client_width: number,
@@ -639,18 +671,26 @@ export class ReadWindowController {
     refresh_data: boolean,
     repaint: boolean,
   ): VisibleWindowView {
+    const { geometry } = this.options;
     const theme = this.options.theme();
     const gutter = theme.rowHeaderWidth;
     const header_height = theme.headerHeight;
-    const x_split = frozen_columns > 0 ? gutter + frozen_width : 0;
-    const y_split = frozen_rows > 0 ? header_height + frozen_height : 0;
-    const frozen_row_window = { start: 0, end: frozen_rows };
-    const frozen_column_indices =
-      frozen_columns > 0 ? this.options.geometry.columnIndices.slice(0, frozen_columns) : [];
-    const frozen_geometry =
-      frozen_rows > 0 ? this.options.geometry.frozenRowGeometry(frozen_rows) : null;
+    const row_panes = geometry.rowPanes();
+    const column_panes = geometry.columnPanes();
+    const has_lead_rows = row_panes.lead > 0;
+    const has_lead_columns = column_panes.lead > 0;
+    // The leading panes end at the boundary; the trailing ones start past any split bar.
+    const lead_right = has_lead_columns ? gutter + column_panes.lead : 0;
+    const lead_bottom = has_lead_rows ? header_height + row_panes.lead : 0;
+    const body_left = has_lead_columns ? gutter + column_panes.start : 0;
+    const body_top = has_lead_rows ? header_height + row_panes.start : 0;
+    const body_width = Math.max(0, client_width - body_left);
+    const body_height = Math.max(0, client_height - body_top);
+    const body_scroll_top = trailingScroll(row_panes, content_top);
+    const body_scroll_left = trailingScroll(column_panes, scroll_left);
+    const lead_geometry = has_lead_rows ? geometry.leadRowGeometry(lead_rows) : null;
     const panes: PanePaint[] = [];
-    const frozen_numbers = frozen_rows > 0 ? this.options.rowNumbers(frozen_row_window) : undefined;
+    const lead_numbers = has_lead_rows ? this.options.rowNumbers(lead_rows) : undefined;
     const body_numbers = this.options.rowNumbers(body_rows);
     const filtered_rows = this.options.filteredRows();
     const filter_headers = this.options.filterHeaders();
@@ -674,40 +714,40 @@ export class ReadWindowController {
       return view;
     };
 
-    if (frozen_rows > 0 && frozen_columns > 0) {
+    if (has_lead_rows && has_lead_columns) {
       panes.push({
-        view: pane_view(frozen_row_window, frozen_column_indices),
-        clip: { x: 0, y: 0, w: x_split, h: y_split },
-        scrollTop: 0,
-        scrollLeft: 0,
-        rowTops: frozen_geometry?.rowTops,
-        rowHeights: frozen_geometry?.rowHeights,
-        rowNumbers: frozen_numbers,
+        view: pane_view(lead_rows, lead_columns),
+        clip: { x: 0, y: 0, w: lead_right, h: lead_bottom },
+        scrollTop: row_panes.leadScroll,
+        scrollLeft: column_panes.leadScroll,
+        rowTops: lead_geometry?.rowTops,
+        rowHeights: lead_geometry?.rowHeights,
+        rowNumbers: lead_numbers,
         filteredRows: filtered_rows,
         filterHeaders: filter_headers,
       });
     }
 
-    if (frozen_rows > 0) {
+    if (has_lead_rows) {
       panes.push({
-        view: pane_view(frozen_row_window, body_columns),
-        clip: { x: x_split, y: 0, w: Math.max(0, client_width - x_split), h: y_split },
-        scrollTop: 0,
-        scrollLeft: scroll_left,
-        rowTops: frozen_geometry?.rowTops,
-        rowHeights: frozen_geometry?.rowHeights,
-        rowNumbers: frozen_numbers,
+        view: pane_view(lead_rows, body_columns),
+        clip: { x: body_left, y: 0, w: body_width, h: lead_bottom },
+        scrollTop: row_panes.leadScroll,
+        scrollLeft: body_scroll_left,
+        rowTops: lead_geometry?.rowTops,
+        rowHeights: lead_geometry?.rowHeights,
+        rowNumbers: lead_numbers,
         filteredRows: filtered_rows,
         filterHeaders: filter_headers,
       });
     }
 
-    if (frozen_columns > 0) {
+    if (has_lead_columns) {
       panes.push({
-        view: pane_view(body_rows, frozen_column_indices),
-        clip: { x: 0, y: y_split, w: x_split, h: Math.max(0, client_height - y_split) },
-        scrollTop: content_top,
-        scrollLeft: 0,
+        view: pane_view(body_rows, lead_columns),
+        clip: { x: 0, y: body_top, w: lead_right, h: body_height },
+        scrollTop: body_scroll_top,
+        scrollLeft: column_panes.leadScroll,
         rowTops: body_geometry?.rowTops,
         rowHeights: body_geometry?.rowHeights,
         rowNumbers: body_numbers,
@@ -719,14 +759,9 @@ export class ReadWindowController {
     const body_view = pane_view(body_rows, body_columns);
     panes.push({
       view: body_view,
-      clip: {
-        x: x_split,
-        y: y_split,
-        w: Math.max(0, client_width - x_split),
-        h: Math.max(0, client_height - y_split),
-      },
-      scrollTop: content_top,
-      scrollLeft: scroll_left,
+      clip: { x: body_left, y: body_top, w: body_width, h: body_height },
+      scrollTop: body_scroll_top,
+      scrollLeft: body_scroll_left,
       rowTops: body_geometry?.rowTops,
       rowHeights: body_geometry?.rowHeights,
       rowNumbers: body_numbers,
@@ -739,7 +774,7 @@ export class ReadWindowController {
       this.dom_merge_source_views.length = panes.length;
       for (let slot = 0; slot < panes.length; slot++) {
         const pane = panes[slot];
-        if (!pane) throw new Error("Sheetwrite: missing frozen pane");
+        if (!pane) throw new Error("Sheetwrite: missing pane");
         this.dom_merge_source_views[slot] = pane.view;
       }
 
@@ -749,9 +784,10 @@ export class ReadWindowController {
       }
 
       this.options.domOverlay.paintPanes(panes, this.cached_dom_merge_anchor_views);
+      // Frozen panes' boundaries are lines; a split's are the split bars, which are elements.
       this.options.renderer().paintPanes?.(panes, {
-        x: frozen_columns > 0 ? x_split - 0.5 : null,
-        y: frozen_rows > 0 ? y_split - 0.5 : null,
+        x: has_lead_columns && !column_panes.split ? lead_right - 0.5 : null,
+        y: has_lead_rows && !row_panes.split ? lead_bottom - 0.5 : null,
       });
     }
 
@@ -810,7 +846,7 @@ export class ReadWindowController {
     sheet: SheetId,
     paint_rows: { start: number; end: number },
     visible_rows: { start: number; end: number },
-    frozen_rows: number,
+    lead_rows: { start: number; end: number },
     refresh_data: boolean,
   ): void {
     const engine = storeEngine(this.options.store);
@@ -842,11 +878,11 @@ export class ReadWindowController {
             this.datasource_column_indices,
           ),
         );
-        if (frozen_rows > 0) {
+        if (lead_rows.end > lead_rows.start) {
           for (const merge of intersectingMerges(
             index,
-            0,
-            frozen_rows,
+            lead_rows.start,
+            lead_rows.end,
             this.datasource_column_indices,
           )) {
             reached.add(merge);
@@ -862,8 +898,15 @@ export class ReadWindowController {
     if (engine && refresh_closure) {
       const roots = [
         { sheet, row: paint_rows.start, end: paint_rows.end, cols: this.datasource_column_indices },
-        ...(frozen_rows > 0
-          ? [{ sheet, row: 0, end: frozen_rows, cols: this.datasource_column_indices }]
+        ...(lead_rows.end > lead_rows.start
+          ? [
+              {
+                sheet,
+                row: lead_rows.start,
+                end: lead_rows.end,
+                cols: this.datasource_column_indices,
+              },
+            ]
           : []),
         ...anchors.map((anchor) => ({ ...anchor, end: anchor.row + 1 })),
       ];
@@ -917,8 +960,13 @@ export class ReadWindowController {
     }
 
     // Protection is committed before any page can hydrate or evict a chunk.
-    if (frozen_rows > 0)
-      this.options.datasource.ensureLoaded(0, frozen_rows, this.datasource_column_indices);
+    if (lead_rows.end > lead_rows.start) {
+      this.options.datasource.ensureLoaded(
+        lead_rows.start,
+        lead_rows.end,
+        this.datasource_column_indices,
+      );
+    }
     for (const anchor of anchors) {
       this.options.datasource.ensureLoaded(anchor.row, anchor.row + 1, anchor.cols);
     }

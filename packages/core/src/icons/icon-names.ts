@@ -126,6 +126,15 @@ export const ICON_NAMES = [
   "defineName",
   "nameManager",
   "explainFormula",
+  "conditionalFormatting",
+  "highlightCellsRules",
+  "topBottomRules",
+  "dataBars",
+  "colorScales",
+  "iconSets",
+  "clearRules",
+  "newRule",
+  "manageRules",
   "getData",
   "refreshAll",
   "queries",
@@ -192,6 +201,7 @@ export const ICON_NAMES = [
   "selectPivotLabels",
   "selectPivotEntire",
   "sheetRightToLeft",
+  "split",
 ] as const;
 
 /** The name of one glyph on the command icon sheet; the key of `IconOverrides`. */
