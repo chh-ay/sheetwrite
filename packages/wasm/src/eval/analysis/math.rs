@@ -5,12 +5,13 @@ use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
-use super::super::functions::{number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
 use super::super::EvalPass;
+use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {

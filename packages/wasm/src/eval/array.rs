@@ -104,6 +104,34 @@ pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
     }
 }
 
+/// [`ast_produces_array`] for the argument checks of every built-in call:
+/// a value, a cell, a written range, or a call or operator whose [`Shape`]
+/// was decided when it was built answers inline, and `shapes` is built only
+/// for any other node. On the full engine a [`Shapes`] is a call frame and
+/// scope written to the stack, not a free marker.
+#[inline]
+#[allow(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node takes the full walk; listing them here would only repeat it"
+)]
+pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes<'a>) -> bool {
+    match ast {
+        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
+        Ast::Range(..) | Ast::AbsRange(..) => true,
+        Ast::Func(_, _, shape)
+        | Ast::Bin(_, _, _, shape)
+        | Ast::Cmp(_, _, _, shape)
+        | Ast::Neg(_, shape)
+        | Ast::Pos(_, shape)
+        | Ast::Percent(_, shape)
+            if shape.get() != Shape::Dynamic =>
+        {
+            shape.get() == Shape::Array
+        }
+        _ => node_produces_array(ast, shapes()),
+    }
+}
+
 /// [`ast_produces_array`] of any other node. A call or operator whose
 /// [`Shape`] was decided when it was built answers without a walk; the
 /// rest are decided here.
@@ -120,16 +148,11 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             shape.get() == Shape::Array
         }
         Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect | Func::Intersect, ..) => true,
+        // LAMBDA parameters, calls and the analysis functions whose shape is
+        // decided when asked take one call out of line.
         #[cfg(feature = "analysis")]
-        Ast::Parameter { depth, index, .. } => _shapes.parameter_is_array(*depth, *index),
-        #[cfg(feature = "analysis")]
-        Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
-            let args = &call.args;
-            super::analysis::lambda::produces_array(
-                super::analysis::lambda::Invocation::Call,
-                args,
-                _shapes,
-            )
+        Ast::Parameter { .. } | Ast::UnknownFunc(_) | Ast::Func(Func::Analysis(_), ..) => {
+            analysis_produces_array_family(ast, _shapes)
         }
         Ast::DefinedName(_, produces_array) => *produces_array,
         Ast::Structured(reference) => reference.row_start != reference.row_end,
@@ -140,13 +163,6 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         }
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
             ast_produces_array(inner, _shapes)
-        }
-        #[cfg(feature = "analysis")]
-        // Reached only for a call whose shape is decided when asked: a
-        // family with array hooks, or an argument whose shape is.
-        Ast::Func(func @ Func::Analysis(id), args, _) => {
-            super::analysis::array_hooks(*id, args, _shapes).is_some()
-                || super::lift::lifts(*func, args, _shapes)
         }
         Ast::Func(
             Func::Filter
@@ -172,6 +188,35 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
         ) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
         // A function that takes one value, given an array there.
         Ast::Func(func, args, _) => super::lift::lifts(*func, args, _shapes),
+        _ => false,
+    }
+}
+
+/// [`node_produces_array`] of a LAMBDA parameter, a call of a name and an
+/// analysis function call whose shape is decided when asked: a family with
+/// array hooks, or an argument whose shape is. Out of line, so the checks of
+/// built-in calls stay as small as on the default engine; the suffix keeps
+/// wasm-opt from inlining it back.
+#[cfg(feature = "analysis")]
+#[inline(never)]
+#[allow(
+    clippy::wildcard_enum_match_arm,
+    reason = "only LAMBDA parameters, calls of a name and analysis calls reach here"
+)]
+fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
+    match ast {
+        Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
+        Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
+            super::analysis::lambda::produces_array(
+                super::analysis::lambda::Invocation::Call,
+                &call.args,
+                shapes,
+            )
+        }
+        Ast::Func(func @ Func::Analysis(id), args, _) => {
+            super::analysis::array_hooks(*id, args, shapes).is_some()
+                || super::lift::lifts(*func, args, shapes)
+        }
         _ => false,
     }
 }
@@ -392,6 +437,10 @@ impl CellStore {
                         self.name_scope(formula_sheet),
                     )
                 })
+            }
+            #[cfg(feature = "analysis")]
+            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
+                Some(Err(FormulaError::Loading))
             }
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
@@ -615,6 +664,10 @@ impl CellStore {
                 )
             }
             #[cfg(feature = "analysis")]
+            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
+                Err(FormulaError::Loading)
+            }
+            #[cfg(feature = "analysis")]
             Ast::Func(Func::Analysis(id), args, _) => {
                 match super::analysis::array_hooks(*id, args, pass.shapes(self.name_scope(sheet))) {
                     Some(hooks) => (hooks.evaluate)(self, *id, args, sheet, pass, depth + 1),
@@ -695,6 +748,15 @@ impl CellStore {
                     self.eval_take_drop(args, true, sheet, pass, depth + 1)
                         .and_then(T::rows),
                 )
+            }
+            // Rarely used dynamic-array built-ins live in the array family;
+            // see `families.json`.
+            #[cfg(feature = "analysis")]
+            Ast::Func(
+                Func::ChooseCols | Func::ChooseRows | Func::Transpose | Func::TrimRange,
+                ..,
+            ) if !crate::families::is_resident(crate::families::Module::Array) => {
+                Err(FormulaError::Loading)
             }
             Ast::Func(Func::ChooseCols, args, _) => {
                 return Some(
@@ -848,6 +910,10 @@ impl CellStore {
                     formula_sheet,
                     pass,
                 );
+            }
+            #[cfg(feature = "analysis")]
+            Ast::Func(Func::Analysis(id), ..) if !super::analysis::resident(*id) => {
+                return Err(FormulaError::Loading);
             }
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
@@ -1311,6 +1377,7 @@ impl CellStore {
         }
         Ok(ValueRows::matrix(EvalMatrix::new(rows, cols, values)))
     }
+    #[inline(never)]
     fn eval_transpose(
         &self,
         args: &[Ast],
@@ -1340,6 +1407,7 @@ impl CellStore {
     /// leading and trailing blank rows and columns. Each trim argument is 0
     /// (none), 1 (leading), 2 (trailing) or 3 (both, the default). A range
     /// with no value left is `#REF!`, as in Excel.
+    #[inline(never)]
     fn eval_trim_range(
         &self,
         args: &[Ast],
@@ -1530,6 +1598,7 @@ impl CellStore {
         )))
     }
 
+    #[inline(never)]
     fn eval_choose_axis(
         &self,
         args: &[Ast],

@@ -6,6 +6,7 @@ import {
   prepareMergeIndex,
 } from "./canvas-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { FirstFailure } from "./scope.js";
@@ -306,8 +307,8 @@ export class DomOverlay {
         const value = view.values[index] ?? null;
         const row_end = merge?.r1 ?? row;
         const col_end = merge?.c1 ?? col;
-        const x = this.geometry.screenColumnLeft(col, pane.scrollLeft);
-        const y = this.geometry.screenRowTop(row, pane.scrollTop);
+        const x = theme.rowHeaderWidth + this.geometry.columnLeft(col) - pane.scrollLeft;
+        const y = theme.headerHeight + this.geometry.rowOffset(row) - pane.scrollTop;
         const w = this.geometry.columnLeft(col_end + 1) - this.geometry.columnLeft(col);
         const h = this.geometry.rowOffset(row_end + 1) - this.geometry.rowOffset(row);
 
@@ -368,8 +369,8 @@ export class DomOverlay {
             source_style,
           );
     const value = anchor_view.values[index] ?? null;
-    const x = this.geometry.screenColumnLeft(merge.c0, pane.scrollLeft);
-    const y = this.geometry.screenRowTop(merge.r0, pane.scrollTop);
+    const x = theme.rowHeaderWidth + this.geometry.columnLeft(merge.c0) - pane.scrollLeft;
+    const y = theme.headerHeight + this.geometry.rowOffset(merge.r0) - pane.scrollTop;
     const w = this.geometry.columnLeft(merge.c1 + 1) - this.geometry.columnLeft(merge.c0);
     const h = this.geometry.rowOffset(merge.r1 + 1) - this.geometry.rowOffset(merge.r0);
 
@@ -506,7 +507,10 @@ export class DomOverlay {
       throw new SheetwriteError(
         "invalid-argument",
         "render",
-        "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+        errorMessage(
+          "cell-renderer-node-not-element",
+          "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+        ),
       );
     }
     this.claim_renderer_node(node);
@@ -587,7 +591,10 @@ export class DomOverlay {
         throw new SheetwriteError(
           "invalid-argument",
           "render",
-          "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+          errorMessage(
+            "cell-renderer-node-not-element",
+            "Sheetwrite: CellRenderer.dom() must return an HTMLElement",
+          ),
         );
       }
       this.claim_renderer_node(next);
@@ -675,14 +682,20 @@ export class DomOverlay {
       throw new SheetwriteError(
         "invalid-argument",
         "render",
-        "Sheetwrite: CellRenderer.dom() must return a unique HTMLElement for each cell",
+        errorMessage(
+          "cell-renderer-node-not-unique",
+          "Sheetwrite: CellRenderer.dom() must return a unique HTMLElement for each cell",
+        ),
       );
     }
     if (node.parentNode !== null || node.isConnected) {
       throw new SheetwriteError(
         "invalid-argument",
         "render",
-        "Sheetwrite: CellRenderer.dom() must return a fresh detached HTMLElement",
+        errorMessage(
+          "cell-renderer-node-attached",
+          "Sheetwrite: CellRenderer.dom() must return a fresh detached HTMLElement",
+        ),
       );
     }
     this.owned_nodes.add(node);

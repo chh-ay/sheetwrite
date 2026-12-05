@@ -5,7 +5,6 @@
   "fixed": [
     [
       "@sheetwrite/wasm",
-      "@sheetwrite/formulas",
       "@sheetwrite/queries",
       "@sheetwrite/core",
       "@sheetwrite/xlsx",

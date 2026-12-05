@@ -45,11 +45,13 @@ import type {
   RibbonColorSpec,
   RibbonComboSpec,
   RibbonFormSpec,
+  RibbonCommandItem,
   RibbonMenuItem,
   RibbonMenuSpec,
   RibbonPlacementSpec,
   RibbonTabSpec,
 } from "./command-spec.js";
+import { conditionalFormattingMenu } from "./conditional-format-menu.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
 import { pivotChartMenu, recommendedPivotsButton } from "./pivot-ribbon.js";
 import { refreshAll, refreshAllAvailable } from "./refresh-all.js";
@@ -141,7 +143,7 @@ const item = (
   run: (grid: Grid) => unknown,
   icon?: IconName,
   key_tip?: string,
-): RibbonMenuItem => ({
+): RibbonCommandItem => ({
   label,
   run,
   ...(icon === undefined ? {} : { icon }),
@@ -211,7 +213,7 @@ const DELETE_ITEMS: readonly RibbonMenuItem[] = [
 
 // Excel lists these under Format › Hide & Unhide (U), so U and the item's
 // letter run them from the flat list as they do in Excel.
-const VISIBILITY_ITEMS: readonly RibbonMenuItem[] = [
+const VISIBILITY_ITEMS: readonly RibbonCommandItem[] = [
   item("Hide Rows", (grid) => grid.actions.hideRows(), "hideRows", "UR"),
   item("Unhide Rows", (grid) => grid.actions.showRows(), "unhideRows", "UO"),
   item("Hide Columns", (grid) => grid.actions.hideColumns(), "hideColumns", "UC"),
@@ -362,7 +364,8 @@ const note: RibbonFormSpec = {
   },
 };
 
-const PIVOT_NEEDS_FULL_ENGINE = "Pivot tables need the full engine (@sheetwrite/formulas).";
+/** A grid over a custom store has no engine to compute pivots. */
+const PIVOT_NEEDS_ENGINE = "PivotTables can't be inserted in this app.";
 
 const pivot_table: RibbonPlacementSpec = {
   kind: "placement",
@@ -370,7 +373,7 @@ const pivot_table: RibbonPlacementSpec = {
   keyTip: "V",
   label: "PivotTable",
   icon: "pivotTable",
-  unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_FULL_ENGINE),
+  unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_ENGINE),
   submit: async (grid, destination, source) =>
     (await loadPanels(grid)).insertPivot(grid, destination, source),
 };
@@ -452,7 +455,7 @@ function outline(group: boolean): (grid: Grid) => void {
   };
 }
 
-/** Functions the host registered on the grid's store; none without the full engine. */
+/** Functions the host registered on the grid's store. */
 function host_functions(grid: Grid): readonly FormulaFunctionMetadata[] {
   return storeEngine(grid.store)?.hostFunctions?.metadata() ?? [];
 }
@@ -469,8 +472,8 @@ function start_formula(grid: Grid, name: string): void {
 
 /**
  * Formulas › Insert Function lists the host functions with their signature
- * and description. It shows only while the store has host functions, which
- * needs the full engine; built-in functions stay with formula autocomplete.
+ * and description. It shows only while the store has host functions;
+ * built-in functions stay with formula autocomplete.
  */
 const insert_function: RibbonMenuSpec = {
   kind: "menu",
@@ -792,14 +795,17 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
           ],
         ],
       },
-      // Excel's Styles group. Sheetwrite has no Conditional Formatting command
-      // or cell styles yet, so it holds Format as Table.
+      // Excel's Styles group. Sheetwrite has no cell styles yet, so it holds
+      // Conditional Formatting and Format as Table.
       {
         id: "styles",
         label: "Styles",
-        icon: "formatAsTable",
+        icon: "conditionalFormatting",
         layout: "flow",
-        controls: [{ ...tableStyleGallery("formatAsTable", "Format as Table"), keyTip: "T" }],
+        controls: [
+          conditionalFormattingMenu,
+          { ...tableStyleGallery("formatAsTable", "Format as Table"), keyTip: "T" },
+        ],
       },
       {
         id: "cells",
@@ -986,6 +992,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   {
     label: "Page Layout",
+    keyTip: "P",
     reduceOrder: ["sheetOptions"],
     groups: [
       {
@@ -999,6 +1006,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               grid.actions.sheetRightToLeft(),
             ),
             large: true,
+            keyTip: "SR",
           },
         ],
       },
@@ -1300,6 +1308,8 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
               item("Unfreeze Panes", (grid) => grid.setFrozen(0, 0), "unfreezePanes"),
             ],
           },
+          // Excel's Split, beside Freeze Panes in View › Window.
+          toggle("Split", "split", (grid) => grid.actions.toggleSplit()),
         ],
       },
       {

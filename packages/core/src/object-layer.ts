@@ -73,6 +73,8 @@ export interface ObjectLayerOptions {
   icons: () => IconOverrides | undefined;
   onSelect: (chart: ChartRef | null) => void;
   onActivate: (chart: ChartRef) => void;
+  /** Open the Chart Elements flyout of a selected chart beside its button. */
+  onElements: (chart: ChartRef, anchor: HTMLElement) => void;
   /** Open the chart's own context menu at a client point. */
   onContextMenu: (chart: ChartRef, clientX: number, clientY: number) => void;
   /** Whether a key press is the grid's undo or redo shortcut, which works with an object focused. */
@@ -308,6 +310,19 @@ export class ObjectLayer {
     edit.append(iconNode("chart", this.options.icons()), "Edit chart");
     frame.appendChild(edit);
 
+    // Excel's Chart Elements button (+) beside a selected chart; styles show
+    // it on the selected frame of an editable grid only.
+    const elements = document.createElement("button");
+    elements.type = "button";
+    elements.className = "sheetwrite-button sheetwrite-object-elements";
+    elements.tabIndex = -1;
+    elements.title = "Chart Elements";
+    elements.setAttribute("aria-label", "Chart Elements");
+    elements.setAttribute("aria-haspopup", "dialog");
+    elements.setAttribute("aria-expanded", "false");
+    elements.append(iconNode("chartElements", this.options.icons()));
+    frame.appendChild(elements);
+
     // Charts paint in document order, so a later chart covers an earlier one.
     this.panes["bottom-right"].appendChild(frame);
     checkStylePart(frame, "charts", "The chart");
@@ -339,6 +354,14 @@ export class ObjectLayer {
     // A press on the button is not a move of the chart or a tap on it.
     edit.addEventListener("pointerdown", (event) => event.stopPropagation());
     edit.addEventListener("click", () => this.activate(entry));
+    elements.addEventListener("pointerdown", (event) => event.stopPropagation());
+    elements.addEventListener("click", () => {
+      if (this.options.readOnly()) return;
+      this.options.onElements(
+        { sheet: this.sheet ?? this.options.activeSheet(), id: entry.chart.id },
+        elements,
+      );
+    });
     frame.addEventListener("pointerdown", (event) => this.on_object_pointer_down(event, entry));
     frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
     frame.addEventListener("contextmenu", (event) => {
@@ -386,12 +409,17 @@ export class ObjectLayer {
     // The scroller's client box leaves out its scroll bars, which objects must not cover.
     const right = Math.max(left, this.options.scroller.clientWidth);
     const bottom = Math.max(top, this.options.scroller.clientHeight);
-    const split_x = Math.min(right, left + geometry.frozenWidth());
-    const split_y = Math.min(bottom, top + geometry.frozenHeight());
-    write_pane(this.panes["top-left"], left, top, split_x, split_y);
-    write_pane(this.panes["top-right"], split_x, top, right, split_y);
-    write_pane(this.panes["bottom-left"], left, split_y, split_x, bottom);
-    write_pane(this.panes["bottom-right"], split_x, split_y, right, bottom);
+    const columns = geometry.columnPanes();
+    const rows = geometry.rowPanes();
+    // A split bar between the panes belongs to none of them.
+    const lead_right = Math.min(right, left + columns.lead);
+    const lead_bottom = Math.min(bottom, top + rows.lead);
+    const body_left = Math.min(right, left + columns.start);
+    const body_top = Math.min(bottom, top + rows.start);
+    write_pane(this.panes["top-left"], left, top, lead_right, lead_bottom);
+    write_pane(this.panes["top-right"], body_left, top, right, lead_bottom);
+    write_pane(this.panes["bottom-left"], left, body_top, lead_right, bottom);
+    write_pane(this.panes["bottom-right"], body_left, body_top, right, bottom);
   }
 
   private pane_origin(name: PaneName): { left: number; top: number } {
@@ -400,18 +428,23 @@ export class ObjectLayer {
     const is_right_pane = name === "top-right" || name === "bottom-right";
     const is_bottom_pane = name === "bottom-left" || name === "bottom-right";
     return {
-      left: theme.rowHeaderWidth + (is_right_pane ? geometry.frozenWidth() : 0),
-      top: theme.headerHeight + (is_bottom_pane ? geometry.frozenHeight() : 0),
+      left: theme.rowHeaderWidth + (is_right_pane ? geometry.columnPanes().start : 0),
+      top: theme.headerHeight + (is_bottom_pane ? geometry.rowPanes().start : 0),
     };
   }
 
+  /**
+   * Place a chart in the pane of its anchor cell. A split's panes can both
+   * show the cell; the chart then shows in the one the cell places in (see
+   * `GeometryLayoutController.rowInLead`), the active pane first.
+   */
   private place_entry(entry: ObjectEntry, content_top: number, scroll_left: number): void {
     const { geometry } = this.options;
     const zoom = this.options.zoom();
     const anchor = entry.chart.anchor;
     const resolved = this.resolve_anchor(anchor);
-    const is_top_pane = resolved.viewRow < geometry.frozenRowCount();
-    const is_left_pane = resolved.col < geometry.firstBodyColumn();
+    const is_top_pane = geometry.rowInLead(resolved.viewRow, content_top);
+    const is_left_pane = geometry.columnInLead(resolved.col, scroll_left);
     const pane: PaneName = is_top_pane
       ? is_left_pane
         ? "top-left"

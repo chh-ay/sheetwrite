@@ -225,6 +225,14 @@
       "column": 11,
       "row": 3
     },
+    "borderDiagonalUp": {
+      "column": 12,
+      "row": 3
+    },
+    "borderDiagonalDown": {
+      "column": 13,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4
@@ -477,6 +485,42 @@
       "column": 3,
       "row": 8
     },
+    "conditionalFormatting": {
+      "column": 4,
+      "row": 8
+    },
+    "highlightCellsRules": {
+      "column": 5,
+      "row": 8
+    },
+    "topBottomRules": {
+      "column": 6,
+      "row": 8
+    },
+    "dataBars": {
+      "column": 7,
+      "row": 8
+    },
+    "colorScales": {
+      "column": 8,
+      "row": 8
+    },
+    "iconSets": {
+      "column": 9,
+      "row": 8
+    },
+    "clearRules": {
+      "column": 10,
+      "row": 8
+    },
+    "newRule": {
+      "column": 11,
+      "row": 8
+    },
+    "manageRules": {
+      "column": 12,
+      "row": 8
+    },
     "getData": {
       "column": 0,
       "row": 9
@@ -559,6 +603,30 @@
     },
     "saveVersion": {
       "column": 4,
+      "row": 10
+    },
+    "chartAddElement": {
+      "column": 5,
+      "row": 10
+    },
+    "chartQuickLayout": {
+      "column": 6,
+      "row": 10
+    },
+    "chartChangeColors": {
+      "column": 7,
+      "row": 10
+    },
+    "chartStyles": {
+      "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
       "row": 10
     },
     "importXlsx": {
@@ -739,6 +807,10 @@
     },
     "sheetRightToLeft": {
       "column": 13,
+      "row": 15
+    },
+    "split": {
+      "column": 14,
       "row": 15
     }
   }

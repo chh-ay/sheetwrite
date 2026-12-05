@@ -12,6 +12,7 @@ import {
   type Workbook,
   type WorkbookTable,
 } from "@sheetwrite/core";
+import { errorMessage } from "@sheetwrite/core/codec";
 
 import { sessionCommands } from "./commands.js";
 import { QueryError } from "./errors.js";
@@ -506,7 +507,7 @@ export function createSessionWithEngine(
     throw new SheetwriteError(
       "unavailable",
       "query",
-      "Sheetwrite: this query session was disposed",
+      errorMessage("query-session-disposed", "Sheetwrite: this query session was disposed"),
       {
         retryable: false,
       },

@@ -49,12 +49,12 @@ function state_of(grid: Grid): LoaderState {
 }
 
 /**
- * Whether the loaded engine computes pivots; a custom store without an engine
- * does not. Insert › PivotTable reads this on every refresh, so it must not
- * need the panel chunk.
+ * Whether the grid's store computes pivots: a `SheetwriteStore` does, a
+ * custom store without an engine does not. Insert › PivotTable reads this on
+ * every refresh, so it must not need the panel chunk.
  */
 export function pivotsAvailable(grid: Grid): boolean {
-  return storeEngine(grid.store)?.computesPivots === true;
+  return storeEngine(grid.store) !== null;
 }
 
 /**
@@ -126,6 +126,16 @@ export function showNameManager(grid: Grid): void {
 
 export function showDefineName(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid, true));
+}
+
+/** A chart's Format Chart Area…: Excel's Format pane. */
+export function showFormatChart(grid: Grid, ref: ChartRef): void {
+  requestPanel(grid, (controller) => controller.openFormatChartPanel(grid, ref));
+}
+
+/** The Chart Elements button of a selected chart. */
+export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement): void {
+  requestPanel(grid, (controller) => controller.showChartElements(grid, ref, anchor));
 }
 
 /** Output cells of one pivot; an empty or failed pivot covers its anchor. */

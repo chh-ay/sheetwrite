@@ -53,14 +53,17 @@ export function Select(props: SelectProps) {
   const show = (index: number): void => {
     set_active(Math.min(Math.max(index, 0), last()));
     if (open()) return;
-    set_open(true);
-    // Below the field unless only the space above holds the list.
+    // Below the field unless only the space above holds the list. Measured
+    // before opening: opening scrolls the active option into view, which
+    // would move the page under a list still on its last side.
     if (combobox && list) {
+      list.hidden = false;
       const field = combobox.getBoundingClientRect();
       const needed = list.offsetHeight + LIST_GAP_PX;
       const below = window.innerHeight - field.bottom;
       set_above(below < needed && field.top > below);
     }
+    set_open(true);
   };
   const close = (): void => {
     set_open(false);

@@ -1939,6 +1939,38 @@ describe("undo and redo selection", () => {
       outside.remove();
     },
   );
+
+  // Excel keeps a zoom per sheet, from 10 % to 400 %.
+  it("shows each sheet at its own zoom, from 10 % to 400 %, and saves the zoom it was set to", () => {
+    const workbook = makeWorkbook(20);
+    workbook.sheets.push({
+      ...structuredClone(workbook.sheets[0]!),
+      id: "s2",
+      name: "Summary",
+      zoom: 1.25,
+    });
+    const store = new SheetwriteStore(workbook);
+    const grid = new GridImpl(mountHost(), { workbook }, store);
+
+    expect(grid.getZoom()).toBe(1);
+    grid.setActiveSheet("s2");
+    expect(grid.getZoom()).toBe(1.25);
+    grid.setZoom(0.1);
+    expect(grid.getZoom()).toBe(0.1);
+    grid.setActiveSheet("s1");
+    grid.setZoom(4);
+    expect(grid.getZoom()).toBe(4);
+    grid.setActiveSheet("s2");
+    expect(grid.getZoom()).toBe(0.1);
+
+    // A save writes each sheet's zoom, which stays out of the document.
+    expect(grid.exportSnapshot().sheets.map((sheet) => sheet.zoom)).toEqual([4, 0.1]);
+    expect(store.exportSnapshot().sheets.map((sheet) => sheet.zoom)).toEqual([undefined, 1.25]);
+    expect(grid.getCommandState("undo").disabled).toBe(true);
+
+    grid.destroy();
+    store.dispose();
+  });
 });
 
 describe("a sheet named History", () => {

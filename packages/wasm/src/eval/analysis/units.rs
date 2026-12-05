@@ -8,7 +8,8 @@
 //! 2018 value. Metric units take decimal prefixes; `bit` and `byte` also
 //! take binary prefixes.
 
-use super::super::functions::{number_arg, require_arity, text_arg, FuncAccumulator};
+use super::super::functions::{require_arity, text_arg, FuncAccumulator};
+use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {

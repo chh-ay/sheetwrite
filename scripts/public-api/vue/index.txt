@@ -44,7 +44,7 @@ interface Grid
   export interface Grid {
     readonly store: Store;
     readonly actions: GridActions;
-    getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): RuntimeResourceSnapshot;
+    getRuntimeResourceSnapshot(operation: RuntimeResourceOperation, phase: RuntimeResourcePhase, runtime?: RuntimeMemoryObservation): Promise<RuntimeResourceSnapshot>;
     getCommandState(command: GridCommandName): GridCommandState;
     getFocusCellStyle(): CellStyle;
     summarizeSelection(signal?: AbortSignal): Promise<SelectionSummary | null>;
@@ -146,6 +146,7 @@ interface Grid
     setChart(chart: ChartDefinition, sheet?: SheetId): ApplyTransactionResult;
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
+    getSelectedChart(): ChartRef | null;
     openPanel(panel: GridPanel | null): void;
     setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
     setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
