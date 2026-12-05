@@ -1,4 +1,5 @@
 import {
+  dashboardsAddon,
   initSheetwrite,
   type Grid,
   type GridOptions,
@@ -19,11 +20,11 @@ export interface ShowcaseShell {
 }
 
 /**
- * Initialize the engine with `addons`, then mount the spreadsheet shell
- * (ribbon, name box, formula bar, sheet tabs) in `host` with the site's
- * colours, following the site theme, and share its grid as the page's live
- * workbook for the Download .xlsx section. Resolves `null` when `signal`
- * aborted first; create nothing then.
+ * Initialize the engine with the dashboards add-on and `addons`, then mount
+ * the spreadsheet shell (ribbon, name box, formula bar, sheet tabs) in `host`
+ * with the site's colours, following the site theme, and share its grid as
+ * the page's live workbook for the Download .xlsx section. Resolves `null`
+ * when `signal` aborted first; create nothing then.
  */
 export async function mountShowcaseShell(
   host: HTMLElement,
@@ -31,7 +32,7 @@ export async function mountShowcaseShell(
   signal: AbortSignal,
   addons: NonNullable<InitSheetwriteOptions["addons"]> = [],
 ): Promise<ShowcaseShell | null> {
-  await initSheetwrite({ addons });
+  await initSheetwrite({ addons: [dashboardsAddon(), ...addons] });
   await whenStylesReady();
   if (signal.aborted) return null;
 

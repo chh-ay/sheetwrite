@@ -32,7 +32,7 @@ import {
   type RibbonContext,
   type RibbonControlView,
 } from "./ribbon-controls.js";
-import { RIBBON_TABS } from "./ribbon-model.js";
+import { registryTabs } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
 
 export interface CommandToolbarOptions {
@@ -99,14 +99,14 @@ type ToolbarEntry =
     };
 
 function registry_command(id: string): RibbonControlSpec | undefined {
-  return commandGroups(RIBBON_TABS)
+  return commandGroups(registryTabs())
     .flat()
     .find((spec) => spec.id === id);
 }
 
 function default_entries(flags: CommandFlags): ToolbarEntry[] {
   const entries: ToolbarEntry[] = [];
-  for (const group of commandGroups(shownTabs(RIBBON_TABS, flags))) {
+  for (const group of commandGroups(shownTabs(registryTabs(), flags))) {
     if (entries.length > 0) entries.push({ kind: "separator" });
     for (const spec of group) entries.push({ kind: "command", spec });
   }

@@ -39,17 +39,19 @@ import type { CellTextRotation } from "../types/cell.js";
 import type { ChartKind } from "../types/chart.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import { xlsxImportCommand } from "../workbook-io.js";
-import type {
-  RibbonAvailability,
-  RibbonButtonSpec,
-  RibbonColorSpec,
-  RibbonComboSpec,
-  RibbonFormSpec,
-  RibbonCommandItem,
-  RibbonMenuItem,
-  RibbonMenuSpec,
-  RibbonPlacementSpec,
-  RibbonTabSpec,
+import { commandSets } from "./command-sets.js";
+import {
+  withCommandSets,
+  type RibbonAvailability,
+  type RibbonButtonSpec,
+  type RibbonColorSpec,
+  type RibbonComboSpec,
+  type RibbonFormSpec,
+  type RibbonCommandItem,
+  type RibbonMenuItem,
+  type RibbonMenuSpec,
+  type RibbonPlacementSpec,
+  type RibbonTabSpec,
 } from "./command-spec.js";
 import { conditionalFormattingMenu } from "./conditional-format-menu.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
@@ -397,9 +399,6 @@ const insert_chart_of =
   async (grid: Grid): Promise<boolean> =>
     (await loadPanels(grid)).insertChart(grid, kind);
 
-/** Insert › Dashboard › KPI Card opens the measure picker. */
-const insert_kpi = async (grid: Grid): Promise<void> => (await loadPanels(grid)).openKpiPanel(grid);
-
 /** Insert › Filters › Slicer opens the Insert Slicers list. */
 const insert_slicer = async (grid: Grid): Promise<void> =>
   (await loadPanels(grid)).openSlicerPanel(grid);
@@ -503,12 +502,8 @@ export function steppedZoom(zoom: number, direction: 1 | -1): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
 }
 
-/**
- * The command registry, grouped into tabs. IDs, labels, icons, run handlers
- * and availability/toggle bindings belong here, not in a layout renderer.
- * Full and compact layouts render these same live controls.
- */
-export const RIBBON_TABS: readonly RibbonTabSpec[] = [
+/** The built-in tabs; add-ons place their groups in them (`registryTabs`). */
+const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "File",
     keyTip: "F",
@@ -901,7 +896,7 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   {
     label: "Insert",
     keyTip: "N",
-    reduceOrder: ["notes", "links", "filters", "dashboard", "charts", "tables", "rowsColumns"],
+    reduceOrder: ["notes", "links", "filters", "charts", "tables", "rowsColumns"],
     groups: [
       {
         id: "rowsColumns",
@@ -942,33 +937,6 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
         icon: "chart",
         layout: "flow",
         controls: [chart, pivot_chart],
-      },
-      {
-        id: "dashboard",
-        label: "Dashboard",
-        icon: "dashboard",
-        layout: "flow",
-        controls: [
-          {
-            ...button(
-              "New Dashboard",
-              "dashboard",
-              (grid) => grid.actions.newDashboard(),
-              "newDashboard",
-              {
-                large: true,
-              },
-            ),
-            id: "newDashboard",
-          },
-          {
-            ...button("KPI Card", "kpiCard", insert_kpi, "newDashboard", { large: true }),
-            // A KPI card is a dashboard item over a data model measure.
-            available: (grid) =>
-              active_sheet_is_dashboard(grid) &&
-              (grid.store.getWorkbook().dataModel?.measures?.length ?? 0) > 0,
-          },
-        ],
       },
       {
         id: "filters",
@@ -1323,3 +1291,19 @@ export const RIBBON_TABS: readonly RibbonTabSpec[] = [
   },
   ...CONTEXTUAL_TABS,
 ];
+
+let merged: { readonly sets: number; readonly tabs: readonly RibbonTabSpec[] } | null = null;
+
+/**
+ * The command registry: the built-in tabs with every registered add-on group
+ * in place. The full and compact ribbon, the toolbar and the KeyTips all read
+ * it, so a command is wired once.
+ */
+export function registryTabs(): readonly RibbonTabSpec[] {
+  const sets = commandSets();
+  if (merged?.sets === sets.length) return merged.tabs;
+
+  const tabs = withCommandSets(RIBBON_TABS, sets);
+  merged = { sets: sets.length, tabs };
+  return tabs;
+}

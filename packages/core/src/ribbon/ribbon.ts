@@ -37,7 +37,7 @@ import {
   type RibbonFitStep,
 } from "./ribbon-fit.js";
 import { assertRibbonConfig, ribbonIsCompact } from "./ribbon-metrics.js";
-import { RIBBON_TABS } from "./ribbon-model.js";
+import { registryTabs } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
 
 /** Pointers no finer than a finger: a touch screen. */
@@ -129,7 +129,7 @@ export class Ribbon {
     this.options = options;
     assertRibbonConfig(options);
     this.mode = options.mode ?? "full";
-    this.tab_specs = shownTabs(RIBBON_TABS, options.flags ?? {});
+    this.tab_specs = shownTabs(registryTabs(), options.flags ?? {});
 
     this.popup = new RibbonPopup(host);
     this.context = createCommandContext({

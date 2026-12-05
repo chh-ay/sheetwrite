@@ -2,6 +2,7 @@ import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
 import "../styles/tokens.css";
 import {
+  dashboardsAddon,
   type Grid,
   type GridPresentation,
   initSheetwrite,
@@ -71,7 +72,13 @@ async function mount_figure(host: HTMLElement, params: URLSearchParams): Promise
   await initSheetwrite({
     // A screenshot must never catch a formula while its family loads.
     engine: { preload: "all" },
-    addons: [charts_addon(), queries_addon(), external_links_addon(), history.historyAddon()],
+    addons: [
+      dashboardsAddon(),
+      charts_addon(),
+      queries_addon(),
+      external_links_addon(),
+      history.historyAddon(),
+    ],
   });
   const archive = await history.HistoryArchive.open({
     documentId: HISTORY_DOCUMENT,
