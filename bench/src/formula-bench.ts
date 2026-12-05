@@ -710,6 +710,15 @@ function missing_cell_store_method(error: unknown): string | undefined {
  * tier-up on the pinned core and moved the sample by up to 1.46 under the
  * gate, while both engines ran at 2.9–3.1 µs per recalculation after one
  * second of warm-up (#625).
+ *
+ * `conditional-format-window` and `xlookup-mixed-exact` at 10,000 cells
+ * measured the same race after #1596 moved the evaluator's call routing
+ * into functions of its own: those functions still reached the optimizing
+ * tier on the pinned core during the 10,000-cell sample. Against develop the
+ * gate measured 1.17 and 1.10 on Linux; in the same row order, after one
+ * second of warm-up, 8 pairs measured 0.95 and 0.99. The 100,000-cell rows,
+ * which run after them, measured 0.94 and 1.00 in the gate. One second of
+ * warm-up makes both rows measure the steady state.
  */
 const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=unicode-text-date-edit;size=1000": 1_000,
@@ -717,6 +726,8 @@ const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=diamond-edit;size=32": 500,
   "workload=independent-parse-load;size=10000": 2_000,
   "workload=linear-chain;size=8": 1_000,
+  "workload=conditional-format-window;size=10000": 1_000,
+  "workload=xlookup-mixed-exact;size=10000": 1_000,
 };
 
 /** SHA-256 of the engine glue, WASM binary and resident family modules this process loaded. */
