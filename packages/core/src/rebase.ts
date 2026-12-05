@@ -2,9 +2,10 @@ import { remapFormulaA1Refs } from "./a1.js";
 import { chartTouchesSheet } from "./chart-definition.js";
 import { mapPredicateFormulas, ruleAreas, ruleWithAreas } from "./conditional-format.js";
 import { boxesOverlap } from "./dashboard.js";
+import { editedCells, isAxisEdit, movedCellBounds } from "./operation-facts.js";
 import { cloneJsonValue } from "./plain-data.js";
 import { decodeRestoreBlock, encodeRestoreBlock } from "./restore-block.js";
-import { cellRange, movedCellBounds, rangesIntersect } from "./store/ranges.js";
+import { rangesIntersect } from "./store/ranges.js";
 import type { CellValue } from "./types/cell.js";
 import type { ChartDefinition, ChartRange } from "./types/chart.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -212,18 +213,7 @@ function conflict(
 
 /** Whether an operation inserts, deletes, or moves rows or columns, or moves a block of cells. */
 export function changesStructure(operation: DocumentOp): boolean {
-  switch (operation.op) {
-    case "addRows":
-    case "removeRows":
-    case "moveRows":
-    case "addColumns":
-    case "removeColumns":
-    case "moveColumns":
-    case "moveCells":
-      return true;
-    default:
-      return false;
-  }
+  return isAxisEdit(operation) || operation.op === "moveCells";
 }
 
 function structural_change(operation: DocumentOp): AxisChange | null {
@@ -1231,19 +1221,9 @@ function operations_overlap(local: DocumentOp, remote: DocumentOp): boolean {
 }
 
 function mutation_ranges(operation: DocumentOp): Range[] {
+  const cells = editedCells(operation);
+  if (cells) return [cells];
   switch (operation.op) {
-    case "set":
-    case "setNote":
-      return [cellRange(operation.addr)];
-
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows":
-      return [operation.range];
-
     case "moveCells":
       return movedCellBounds(operation);
 

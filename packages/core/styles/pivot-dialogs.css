@@ -1,6 +1,7 @@
 /* @sheetwrite/core/styles/pivot-dialogs.css: the parts of the pivot dialogs
    the shared dialog styles (grid.css) do not draw: Recommended PivotTables'
-   preview of a suggested layout. */
+   preview of a suggested layout, and Field Settings' options that belong to
+   outline form. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite-pivot-preview {
@@ -35,4 +36,11 @@
 .sheetwrite-pivot-preview th {
   background: var(--sheetwrite-color-raised);
   font-weight: 600;
+}
+
+/* An option under the choice it belongs to, as Excel indents them: Field
+   Settings' compact form and subtotals at the top under outline form, and
+   the Sort dialog's "by" lists under Ascending and Descending. */
+.sheetwrite-pivot-suboption {
+  margin-inline-start: calc(var(--sheetwrite-control-height) * 0.75);
 }

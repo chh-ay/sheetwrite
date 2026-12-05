@@ -162,9 +162,10 @@ export class UndoManager {
    * Record an applied edit named `name`. A fresh edit disposes the discarded
    * redo stack. With `join` from {@link joinToken}, taken right after the
    * previous push, the edit joins that entry, so one undo reverts both, as a
-   * pivot change and the column widths it fits do. A stale token, from
-   * before another push, an undo, a redo or a remote operation, records an
-   * entry of its own.
+   * pivot change, the column widths it fits and the cells its "There's
+   * already data here" prompt clears do; later commits passing the same
+   * token join it too. A stale token, from before another push, an undo, a
+   * redo or a remote operation, records an entry of its own.
    */
   push(undo: HistoryAction, redo: DocumentOp[], name: string, join?: object | null): void {
     if (undo.length === 0) return;
@@ -175,7 +176,6 @@ export class UndoManager {
       // The later edit's inverse runs first.
       top.undo = [...undo, ...top.undo];
       top.redo = [...top.redo, ...redo];
-      this.joinable = null;
       this.evict_oldest();
       return;
     }
@@ -324,6 +324,10 @@ export class UndoManager {
 
   get canRedo(): boolean {
     return this.redo_stack.length > 0;
+  }
+  /** The newest redo entry, by identity: the edit the next {@link redo} applies again. */
+  get lastRedo(): object | null {
+    return this.redo_stack.at(-1) ?? null;
   }
 
   /** On-demand aggregate; retained history never emits per-cell allocation events. */

@@ -260,6 +260,11 @@ describe("PivotTable field buttons in the header", () => {
       null,
     ]);
     expect(buttons(host)).toHaveLength(3);
+    // At "(All)" the report filter's button is a plain dropdown, as Excel draws it;
+    // the row and column fields have no filters.
+    const filtered = (): number =>
+      buttons(host).filter((button) => button.dataset.filtered === "true").length;
+    expect(filtered()).toBe(0);
 
     const dialog = await open(grid, host, 0, 1);
     expect(dialog.getAttribute("aria-label")).toBe("Filter Segment");
@@ -269,6 +274,8 @@ describe("PivotTable field buttons in the header", () => {
     dialog.querySelector<HTMLElement>(".sheetwrite-autofilter-ok")?.click();
     expect(grid.getPivots("report")[0]?.filters).toEqual([{ field: SEGMENT, values: ["Retail"] }]);
     expect(output(grid, 0, 1)).toBe("Retail");
+    grid.setSelection({ kind: "cell", addr: { sheet: "report", row: 8, col: 6 } });
+    expect(filtered()).toBe(1);
 
     // Checking every item again keeps the field in the Filters area.
     const again = await open(grid, host, 0, 1);
@@ -278,6 +285,8 @@ describe("PivotTable field buttons in the header", () => {
     again.querySelector<HTMLElement>(".sheetwrite-autofilter-ok")?.click();
     expect(grid.getPivots("report")[0]?.filters?.[0]?.field).toBe(SEGMENT);
     expect(output(grid, 0, 1)).toBe("(All)");
+    grid.setSelection({ kind: "cell", addr: { sheet: "report", row: 8, col: 5 } });
+    expect(filtered()).toBe(0);
   });
 
   // Excel: https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80

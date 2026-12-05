@@ -3,6 +3,7 @@
 // module is a chunk of its own: formula-assist.ts loads it on the first
 // formula edit. Every feature reads one `analyzeFormula` result.
 
+import { h } from "./dom.js";
 import {
   analyzeFormula,
   argumentOf,
@@ -22,6 +23,7 @@ import { formulaEntry, formulaTokens } from "./formula-syntax.js";
 import { storeFunctions } from "./functions/registry.js";
 import { argumentLabel, signature } from "./functions/signature.js";
 import type { FormulaFunctionMetadata } from "./functions/types.js";
+import { listStep } from "./list-step.js";
 import { sheetNameKey } from "./name-key.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { FormulaPreview, FormulaPreviewValue } from "./store/formula-preview-result.js";
@@ -324,9 +326,7 @@ function formula_names(
 
 /** `NAME(a, b, ...)` with the argument at `active` in bold. */
 function signature_line(fn: FormulaFunctionMetadata, active: number | null): HTMLElement {
-  const line = document.createElement("div");
-  line.className = "sheetwrite-formula-signature";
-  line.append(`${fn.name}(`);
+  const line = h("div", "sheetwrite-formula-signature", `${fn.name}(`);
 
   const current = active === null ? undefined : argumentOf(fn, active);
   fn.arguments.forEach((argument, index) => {
@@ -337,19 +337,10 @@ function signature_line(fn: FormulaFunctionMetadata, active: number | null): HTM
       return;
     }
 
-    const strong = document.createElement("strong");
-    strong.textContent = label;
-    line.append(strong);
+    line.append(h("strong", null, label));
   });
 
   line.append(")");
-  return line;
-}
-
-function text_line(class_name: string, text: string): HTMLElement {
-  const line = document.createElement("div");
-  line.className = class_name;
-  line.textContent = text;
   return line;
 }
 
@@ -419,9 +410,7 @@ export class FormulaHelp {
         functions: () => this.functions,
         refresh: () => this.update(),
       });
-      const status = document.createElement("div");
-      status.className = "sheetwrite-formula-ghost-status";
-      status.setAttribute("role", "status");
+      const status = h("div", { className: "sheetwrite-formula-ghost-status", role: "status" });
       this.layer?.append(status);
       this.ghost_status = status;
     }
@@ -552,7 +541,7 @@ export class FormulaHelp {
       case "ArrowDown":
       case "ArrowUp":
         event.preventDefault();
-        this.move(event.key === "ArrowDown" ? 1 : -1);
+        this.move(event.key);
         return true;
       case "Tab":
         // A ghost takes Tab until the user moves in the list: the list's entry is theirs then.
@@ -637,20 +626,21 @@ export class FormulaHelp {
 
   /** The layer under the field that holds the guide and the function list. */
   private mount_layer(field: FormulaEditorElement, theme: Theme | null): void {
-    const layer = document.createElement("div");
-    layer.className = "sheetwrite-formula-help sheetwrite-scope";
+    const layer = h("div", "sheetwrite-formula-help sheetwrite-scope");
     // The layer may sit outside the grid, where the grid's seeded colours do not reach.
     if (theme !== null) seedWidgetTheme(layer, theme);
 
     // The guide is a live region from the start, so its first text is announced.
-    const guide = document.createElement("div");
-    guide.className = "sheetwrite-popover sheetwrite-formula-guide";
-    guide.id = `${this.id}-guide`;
-    guide.setAttribute("role", "status");
+    const guide = h("div", {
+      className: "sheetwrite-popover sheetwrite-formula-guide",
+      id: `${this.id}-guide`,
+      role: "status",
+    });
     // The preview is not a live region: it changes on every keystroke.
-    const preview = document.createElement("div");
-    preview.className = "sheetwrite-popover sheetwrite-formula-preview";
-    preview.id = `${this.id}-preview`;
+    const preview = h("div", {
+      className: "sheetwrite-popover sheetwrite-formula-preview",
+      id: `${this.id}-preview`,
+    });
     layer.append(guide, preview);
     field.setAttribute("aria-describedby", `${guide.id} ${preview.id}`);
 
@@ -791,15 +781,18 @@ export class FormulaHelp {
     list.setAttribute("aria-label", "Formula AutoComplete");
     list.replaceChildren(
       ...matches.map((item, index) => {
-        const option = document.createElement("div");
-        option.className = "sheetwrite-row";
-        option.id = `${this.id}-option-${index}`;
-        option.setAttribute("role", "option");
-        option.dataset.kind = item.kind;
-        option.title = item.description;
         // Excel writes an argument's value and its meaning on one line: `FALSE - Exact match`.
-        option.textContent =
-          item.kind === "choice" ? `${item.name} - ${item.description}` : item.name;
+        const option = h(
+          "div",
+          {
+            className: "sheetwrite-row",
+            id: `${this.id}-option-${index}`,
+            role: "option",
+            "data-kind": item.kind,
+            title: item.description,
+          },
+          item.kind === "choice" ? `${item.name} - ${item.description}` : item.name,
+        );
 
         // mousedown, not click, so the pick lands before the field blurs.
         option.addEventListener("mousedown", (event) => {
@@ -818,11 +811,13 @@ export class FormulaHelp {
     this.render_active();
   }
 
-  private move(delta: number): void {
-    const count = this.completion?.matches.length ?? 0;
-    if (count === 0) return;
+  private move(key: string): void {
+    const next = listStep(key, this.active_index, this.completion?.matches.length ?? 0, {
+      wrap: true,
+    });
+    if (next === null) return;
 
-    this.active_index = (this.active_index + delta + count) % count;
+    this.active_index = next;
     this.render_active();
     this.show_guide();
   }
@@ -897,16 +892,20 @@ export class FormulaHelp {
     const lines: HTMLElement[] = [];
     if (fn !== undefined) {
       lines.push(signature_line(fn, active));
-      lines.push(text_line("sheetwrite-formula-description", fn.description));
+      lines.push(h("div", "sheetwrite-formula-description", fn.description));
     }
-    if (error !== undefined) lines.push(text_line("sheetwrite-formula-error", error));
+    if (error !== undefined) lines.push(h("div", "sheetwrite-formula-error", error));
     if (fix !== null) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sheetwrite-button sheetwrite-formula-fix";
-      button.dataset.size = "sm";
-      button.textContent = fix.label;
-      button.title = "Tab";
+      const button = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-button sheetwrite-formula-fix",
+          "data-size": "sm",
+          title: "Tab",
+        },
+        fix.label,
+      );
       // mousedown, not click, so the fix lands before the field blurs.
       button.addEventListener("mousedown", (event) => {
         event.preventDefault();

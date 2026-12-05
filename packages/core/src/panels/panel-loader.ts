@@ -326,11 +326,6 @@ export function attachPanelTriggers(grid: Grid, icons?: IconOverrides): () => vo
     return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
   };
 
-  state.lifetime.add(
-    grid.on("chart-activate", (ref: ChartRef) =>
-      requestPanel(grid, (controller) => controller.openChartPanel(grid, ref)),
-    ),
-  );
   state.lifetime.add(grid.on("chart-select", (ref) => state.controller?.followChart(grid, ref)));
   state.lifetime.add(grid.on("change", () => outputs.clear()));
   state.lifetime.add(

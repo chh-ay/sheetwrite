@@ -2,6 +2,7 @@
 // the next definition, which the field list commits with ONE `setPivot`.
 
 import type { ColumnSpan } from "../data-window-reads.js";
+import { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import type { CellScalar } from "../types/cell.js";
 import type { Range } from "../types/coordinates.js";
 import type { TableColumnRef, TableRelationship } from "../types/data-model.js";
@@ -50,12 +51,42 @@ export const AGGREGATION_LABELS: readonly (readonly [PivotAggregation, string])[
   ["AVERAGE", "Average"],
   ["MAX", "Max"],
   ["MIN", "Min"],
+  ["PRODUCT", "Product"],
   ["COUNT", "Count Numbers"],
+  ["STDEV", "StdDev"],
+  ["STDEVP", "StdDevp"],
+  ["VAR", "Var"],
+  ["VARP", "Varp"],
   ["DISTINCTCOUNT", "Distinct Count"],
 ];
 
 /** Most keep-list values a filter may hold; the pivot validator's bound. */
 export const MAX_FILTER_VALUES = 10_000;
+
+/**
+ * The caption of field `field` of `pivot`, as Excel names it in the field
+ * list: `header` names a source field; a grouped field takes its own name,
+ * else Excel's default ("Months (Date)", the field's own name for number
+ * ranges, "Region2" for a Group Selection); a calculated field its name.
+ */
+export function pivotFieldCaption(
+  pivot: PivotDefinition,
+  field: number,
+  header: (source: number) => string,
+): string {
+  if (field >= PIVOT_CALCULATED_FIELD_BASE) {
+    return pivot.calculatedFields?.[field - PIVOT_CALCULATED_FIELD_BASE]?.name ?? header(field);
+  }
+  const group = pivot.groups?.[field - PIVOT_GROUP_FIELD_BASE];
+  if (field < PIVOT_GROUP_FIELD_BASE || group === undefined) return header(field);
+  if (group.name !== undefined) return group.name;
+  const base = header(group.field);
+  if ("dates" in group) {
+    const part = group.dates.by;
+    return `${part.charAt(0).toUpperCase()}${part.slice(1)} (${base})`;
+  }
+  return "numbers" in group ? base : `${base}2`;
+}
 
 /** The source fields of one area, in area order; a measure value shows as `-1`. */
 export function areaFields(pivot: PivotDefinition, area: PivotArea): number[] {

@@ -17,8 +17,12 @@ npm install @sheetwrite/charts
 ```
 
 Without the package, the document still keeps, saves, undoes and synchronizes
-charts, and each one shows as a plain frame with its title. Grids that have no
-charts do not load chart code.
+charts, and each one shows as a plain frame with its title. The commands that
+make and edit charts come with the add-on too: **Insert › Chart**,
+**PivotChart**, the **Chart Design** tab, the chart panel, and a chart's **Edit
+chart**, **Format Chart Area…** and **Chart Elements**. Without it a chart's
+menu holds only **Delete chart**. Grids that have no charts do not load chart
+code.
 
 ## Draw a line chart
 
@@ -233,7 +237,7 @@ through every row.
 
 ## Insert and edit in the grid
 
-Grids with the ribbon have **Insert › Charts › Chart**. Its face makes a column chart
+Grids with the ribbon and the charts add-on have **Insert › Charts › Chart**. Its face makes a column chart
 from the selection, and its menu makes any of the seven kinds. With the active
 cell in a pivot, it makes a PivotChart of that pivot instead, as Excel does; see
 [Charts over pivots](#charts-over-pivots). Otherwise the selection is split as

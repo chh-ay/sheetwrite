@@ -1,3 +1,4 @@
+import { movedCellBounds, patchSheetId, pivotWrittenRange } from "../operation-facts.js";
 import { restoreBlockFacts } from "../restore-block.js";
 import type { CellValue } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
@@ -22,10 +23,7 @@ import {
 import {
   cellRange,
   fullSheetRange,
-  movedCellBounds,
   normalizedRange,
-  patchSheetId,
-  pivotWrittenRange,
   rangeContains,
   rangesIntersect,
 } from "./ranges.js";

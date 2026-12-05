@@ -2339,6 +2339,8 @@ variable ICON_NAMES
     "clearRules",
     "newRule",
     "manageRules",
+    "pivotCalculatedField",
+    "pivotGroupField",
     "getData",
     "refreshAll",
     "queries",
@@ -2349,6 +2351,12 @@ variable ICON_NAMES
     "dataValidation",
     "refreshPivot",
     "changeDataSource",
+    "pivotOutlineForm",
+    "pivotRepeatLabels",
+    "pivotNoRepeatLabels",
+    "pivotBlankRows",
+    "pivotNoBlankRows",
+    "pivotFieldHeaders",
     "dashboard",
     "slicer",
     "kpiCard",
@@ -2906,6 +2914,7 @@ interface PivotFieldSettings
     repeatLabels?: boolean;
     blankRowAfter?: boolean;
     pageBreakAfter?: boolean;
+    itemOrder?: CellScalar[];
   }
 
 type PivotFieldType

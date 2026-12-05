@@ -8,6 +8,7 @@ import { LOADING_VALUE } from "../canvas-paint.js";
 import { cellScalarToText } from "../cell-input.js";
 import { createChartRenderer } from "../chart-backend.js";
 import { setPivotChartViews } from "../charts-live.js";
+import { h } from "../dom.js";
 import { formatNumber } from "../number-format.js";
 import { pivotsAvailable } from "../panels/panel-loader.js";
 import { menuButton, type PanelMenuItem } from "../panels/panel-menu.js";
@@ -120,9 +121,7 @@ type ItemView =
 /** Mount the view into `viewport`, hidden until `show` names a dashboard. */
 export function mountDashboardView(grid: Grid, viewport: HTMLElement): DashboardView {
   const lifetime = new Scope();
-  const root = document.createElement("div");
-  root.className = "sheetwrite-dashboard";
-  root.hidden = true;
+  const root = h("div", { className: "sheetwrite-dashboard", hidden: true });
   viewport.appendChild(root);
   checkStylePart(root, "dashboard", "The dashboard");
 
@@ -282,9 +281,10 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
 
     const size = cell_size(container);
     const drag: Drag = { item, kind, startX: event.clientX, startY: event.clientY, box: item.box };
-    const preview = document.createElement("div");
-    preview.className = "sheetwrite-card sheetwrite-dashboard-preview";
-    preview.dataset.empty = "";
+    const preview = h("div", {
+      className: "sheetwrite-card sheetwrite-dashboard-preview",
+      "data-empty": "",
+    });
     place_box(preview, item.box);
     container.appendChild(preview);
     element.setPointerCapture(event.pointerId);
@@ -339,25 +339,24 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
 
   const render_item = (view: ItemView): HTMLElement => {
     const { item } = view;
-    const element = document.createElement("section");
-    element.className = "sheetwrite-card sheetwrite-dashboard-item";
-    element.tabIndex = 0;
-    element.dataset.itemId = item.id;
-    element.setAttribute("aria-label", item_title(grid, item));
-    if (mode?.id === item.id) element.dataset.mode = mode.kind;
+    const element = h("section", {
+      className: "sheetwrite-card sheetwrite-dashboard-item",
+      tabIndex: 0,
+      "data-item-id": item.id,
+      "aria-label": item_title(grid, item),
+      "data-mode": mode?.id === item.id ? mode.kind : null,
+    });
     place_box(element, item.box);
     element.addEventListener("keydown", (event) => on_item_key(event, item));
 
-    const header = document.createElement("header");
-    header.className = "sheetwrite-dashboard-item-header";
-    const title = document.createElement("span");
-    title.className = "sheetwrite-dashboard-item-title";
-    title.textContent = item_title(grid, item);
-    header.appendChild(title);
-    element.appendChild(header);
+    const header = h(
+      "header",
+      "sheetwrite-dashboard-item-header",
+      h("span", "sheetwrite-dashboard-item-title", item_title(grid, item)),
+    );
+    element.append(header);
 
-    const body = document.createElement("div");
-    body.className = "sheetwrite-dashboard-item-body";
+    const body = h("div", "sheetwrite-dashboard-item-body");
     const owner = sheet ?? grid.getActiveSheet();
     if (view.kind === "pivot") render_pivot(body, grid, owner, view);
     else if (view.kind === "chart") {
@@ -382,9 +381,7 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
         if (event.target instanceof Element && event.target.closest("button")) return;
         start_drag(event, item, "move");
       });
-      const handle = document.createElement("div");
-      handle.className = "sheetwrite-dashboard-resize";
-      handle.setAttribute("aria-hidden", "true");
+      const handle = h("div", { className: "sheetwrite-dashboard-resize", "aria-hidden": "true" });
       handle.addEventListener("pointerdown", (event) => start_drag(event, item, "resize"));
       element.appendChild(handle);
     }
@@ -393,21 +390,21 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
 
   const build = (views: readonly ItemView[]): void => {
     root.replaceChildren();
-    const status = document.createElement("p");
-    status.className = "sheetwrite-dashboard-status";
-    status.setAttribute("role", "status");
-    status.textContent = message ?? "";
-    root.appendChild(status);
+    root.append(
+      h("p", { className: "sheetwrite-dashboard-status", role: "status" }, message ?? ""),
+    );
 
-    const container = document.createElement("div");
-    container.className = "sheetwrite-dashboard-grid";
+    const container = h("div", "sheetwrite-dashboard-grid");
     // A slicer whose values wrap past its box grows its rows, so none is cut off.
     container.style.gridAutoRows = `minmax(${DASHBOARD_ROW_HEIGHT}px, auto)`;
     if (views.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "sheetwrite-dashboard-empty";
-      empty.textContent = "This dashboard is empty. Use Insert › PivotTable to add a pivot.";
-      root.appendChild(empty);
+      root.append(
+        h(
+          "p",
+          "sheetwrite-dashboard-empty",
+          "This dashboard is empty. Use Insert › PivotTable to add a pivot.",
+        ),
+      );
     }
     for (const view of views) container.appendChild(render_item(view));
     root.appendChild(container);
@@ -476,10 +473,7 @@ function item_title(grid: Grid, item: DashboardItem): string {
 }
 
 function note(text: string): HTMLElement {
-  const element = document.createElement("p");
-  element.className = "sheetwrite-dashboard-note";
-  element.textContent = text;
-  return element;
+  return h("p", "sheetwrite-dashboard-note", text);
 }
 
 /** The pivot's result as a table: header rows and label columns are header cells. */
@@ -537,10 +531,9 @@ function pivot_table(
   label_at: ((row: number, col: number) => string | undefined) | null,
   style: PivotStyleLayout | null,
 ): HTMLTableElement {
-  const table = document.createElement("table");
-  table.className = "sheetwrite-dashboard-pivot";
+  const table = h("table", "sheetwrite-dashboard-pivot");
   for (let row = 0; row < result.rows; row++) {
-    const tr = document.createElement("tr");
+    const tr = h("tr");
     for (let col = 0; col < result.cols; col++) {
       const header = row < result.headerRows || col < result.labelCols;
       const cell = document.createElement(header ? "th" : "td");
@@ -573,13 +566,13 @@ function pivot_table(
  */
 function kpi_value(item: DashboardKpiItem, output: PivotOutputRead): HTMLElement {
   const value = output.cells.at(-1) ?? null;
-  const element = document.createElement("p");
-  element.className = "sheetwrite-dashboard-kpi";
-  element.textContent =
+  return h(
+    "p",
+    "sheetwrite-dashboard-kpi",
     item.numberFormat !== undefined && typeof value === "number"
       ? formatNumber(value, item.numberFormat)
-      : cellScalarToText(value);
-  return element;
+      : cellScalarToText(value),
+  );
 }
 
 /**
@@ -606,31 +599,40 @@ function render_slicer(
     choose(next === undefined || next.length === values.length ? undefined : next);
   };
 
-  const clear = document.createElement("button");
-  clear.type = "button";
-  clear.className = "sheetwrite-button sheetwrite-dashboard-slicer-clear";
-  clear.dataset.variant = "ghost";
-  clear.dataset.size = "sm";
-  clear.textContent = "Clear";
+  const clear = h(
+    "button",
+    {
+      type: "button",
+      className: "sheetwrite-button sheetwrite-dashboard-slicer-clear",
+      "data-variant": "ghost",
+      "data-size": "sm",
+    },
+    "Clear",
+  );
   clear.disabled = kept === undefined;
   clear.addEventListener("click", () => select(undefined));
   body.appendChild(clear);
 
-  const list = document.createElement("div");
-  list.className = "sheetwrite-dashboard-slicer";
-  list.setAttribute("role", "group");
-  list.setAttribute("aria-label", `${item_title(grid, item)} values`);
+  const list = h("div", {
+    className: "sheetwrite-dashboard-slicer",
+    role: "group",
+    "aria-label": `${item_title(grid, item)} values`,
+  });
   for (const value of values) {
     const no_data = with_data !== null && !with_data.some((entry) => same_scalar(entry, value));
     if (no_data && item.itemsWithNoData === "hide") continue;
-    const button = document.createElement("button");
-    // Excel dims a value that no row has under the other slicers; it stays selectable.
-    if (no_data) button.dataset.empty = "";
-    button.type = "button";
-    button.className = "sheetwrite-chip sheetwrite-dashboard-slicer-value";
-    button.textContent = scalarLabel(value);
     const on = kept === undefined || kept.includes(value);
-    button.setAttribute("aria-pressed", String(on));
+    // Excel dims a value that no row has under the other slicers; it stays selectable.
+    const button = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-chip sheetwrite-dashboard-slicer-value",
+        "data-empty": no_data ? "" : null,
+        "aria-pressed": String(on),
+      },
+      scalarLabel(value),
+    );
     button.addEventListener("click", (event) => {
       if (!(event.ctrlKey || event.metaKey)) {
         select([value]);

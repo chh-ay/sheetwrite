@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, and review the behavior that changes in 0.8.0.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards add-on, and review the behavior that changes in 0.8.0.
 added: "0.8.0"
 ---
 
@@ -24,6 +24,7 @@ full.
 | An add-on that needed the full engine | `engineFamilies` on the add-on |
 | `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
 | `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
+| Dashboards showed in every grid | `initSheetwrite({ addons: [dashboardsAddon()] })` |
 
 ## Remove the formulas package
 
@@ -336,6 +337,36 @@ export function showChart(host: HTMLElement, view: ChartView) {
   host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 }
 ```
+
+## Dashboards come with an add-on
+
+The dashboard view and the **Insert › Dashboard** commands (New Dashboard and
+KPI Card) are the dashboards add-on, exported from `@sheetwrite/core/dashboards`,
+so a page that shows no dashboards no longer carries them. Install it to keep
+dashboards as they were:
+
+```ts compile title="Install the dashboards add-on"
+import { initSheetwrite } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
+
+await initSheetwrite({ addons: [dashboardsAddon()] });
+```
+
+Without it, dashboard sheets are still kept: snapshots, undo, sync, XLSX,
+`grid.addSheet({ kind: "dashboard" })` and `grid.actions.newDashboard()` work
+as before, but a dashboard sheet shows no items and the ribbon and toolbar
+have no Dashboard group. A custom toolbar item `{ action: "newDashboard" }`
+shows only with the add-on.
+
+## Chart commands come with the charts add-on
+
+**Insert › Chart**, **PivotChart**, the **Chart Design** tab, the chart panel,
+and a chart's **Edit chart**, **Format Chart Area…** and **Chart Elements** now
+show only once `chartsAddon()` from `@sheetwrite/charts` is installed. In 0.7
+they showed in every grid, and without the add-on a new chart was a frame with
+its title. Charts in a document are unchanged without the add-on: they are
+kept, saved, synchronized and exported, show as frames with their titles, and
+can be deleted. An app that installs the add-on needs no change.
 
 ## Errors carry stable message ids
 

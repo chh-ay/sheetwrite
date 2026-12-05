@@ -3,7 +3,6 @@ import type { CellAddress, MergeRange, Range, SheetId } from "../types/coordinat
 import type {
   AutoFilter,
   DataValidationRule,
-  DocumentOp,
   ProtectedRange,
   RowGroup,
   Sheet,
@@ -381,37 +380,18 @@ export function validAutoFilter(sheet: Sheet, autoFilter: AutoFilter): boolean {
   );
 }
 
-export function patchSheetId(patch: DocumentOp): SheetId | null {
-  switch (patch.op) {
-    case "set":
-    case "setNote":
-      return patch.addr.sheet;
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows":
-    case "moveCells":
-      return patch.range.sheet;
-    case "addTable":
-      return patch.table.range.sheet;
-    case "setNamedRange":
-    case "removeNamedRange":
-    case "setCalculation":
-    case "setExternalLinks":
-    case "setRelationship":
-    case "removeRelationship":
-    case "setMeasure":
-    case "removeMeasure":
-    case "setQuery":
-    case "removeQuery":
-      return null;
-    case "addSheet":
-      return patch.sheet.id;
-    default:
-      return patch.sheet;
-  }
+/** Whether every cell of `range` lies in `sheet`, whichever corners it names first. */
+export function rangeInSheet(
+  range: Range,
+  sheet: { id: SheetId; rowCount: number; columns: readonly unknown[] },
+): boolean {
+  return (
+    range.sheet === sheet.id &&
+    Math.min(range.start.row, range.end.row) >= 0 &&
+    Math.min(range.start.col, range.end.col) >= 0 &&
+    Math.max(range.start.row, range.end.row) < sheet.rowCount &&
+    Math.max(range.start.col, range.end.col) < sheet.columns.length
+  );
 }
 
 export function cellRange(addr: CellAddress): Range {
@@ -420,60 +400,6 @@ export function cellRange(addr: CellAddress): Range {
     start: { row: addr.row, col: addr.col },
     end: { row: addr.row, col: addr.col },
   };
-}
-
-/** The block of cells a `moveCells` operation lands on. */
-export function movedBlock(patch: Extract<DocumentOp, { op: "moveCells" }>): Range {
-  const from = normalizedRange(patch.range);
-  return {
-    sheet: patch.to.sheet,
-    start: { row: patch.to.row, col: patch.to.col },
-    end: {
-      row: patch.to.row + from.end.row - from.start.row,
-      col: patch.to.col + from.end.col - from.start.col,
-    },
-  };
-}
-
-/**
- * The cells a `moveCells` operation reads or writes: the block and where it
- * lands, or for a shift one range from the first of them to the last, which
- * also holds the cells a deletion closes between them.
- */
-export function movedCellBounds(patch: Extract<DocumentOp, { op: "moveCells" }>): Range[] {
-  const from = normalizedRange(patch.range);
-  const to = movedBlock(patch);
-  if (patch.shift !== true) return [from, to];
-  return [
-    {
-      sheet: from.sheet,
-      start: {
-        row: Math.min(from.start.row, to.start.row),
-        col: Math.min(from.start.col, to.start.col),
-      },
-      end: { row: Math.max(from.end.row, to.end.row), col: Math.max(from.end.col, to.end.col) },
-    },
-  ];
-}
-
-/**
- * The cells whose contents `patch` writes, which pivot output may own; null
- * for operations that write no cell contents, such as a style-only clear.
- */
-export function pivotWrittenRange(patch: DocumentOp): Range | null {
-  switch (patch.op) {
-    case "set":
-      return cellRange(patch.addr);
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "permuteRows":
-      return patch.range;
-    case "clearRange":
-      return patch.contents === false ? null : patch.range;
-    default:
-      return null;
-  }
 }
 
 export function fullSheetRange(sheet: Sheet): Range {

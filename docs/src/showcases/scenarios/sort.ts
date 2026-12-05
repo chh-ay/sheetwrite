@@ -176,7 +176,7 @@ export interface SortScenario extends LiveScenario<SortSnapshot> {
   /** Show the Watch sheet with its first formula selected, or go back to the orders. */
   toggleWatch(): void;
   /** Open Data › Custom Sort on the orders through the ribbon, as a reader would. */
-  openCustomSort(): void;
+  openCustomSort(): Promise<void>;
 }
 
 function key_label(keys: readonly SortKey[]): string {
@@ -303,13 +303,13 @@ export function createSortScenario(host: HTMLElement): SortScenario {
         { sheet: WATCH_SHEET, start: { row: 0, col: 1 }, end: { row: WATCH.length - 1, col: 1 } },
       ]);
     },
-    openCustomSort() {
+    async openCustomSort() {
       const current = require_grid();
       if (!shell_element) throw new Error("The order list is still loading");
       // From A1 the dialog's range is the whole order list, as Excel's current region.
       current.setActiveSheet(ORDERS_SHEET);
       openAtTopLeft(current);
-      pressRibbonCommand(shell_element, "Data", "sortCustom");
+      await pressRibbonCommand(shell_element, "Data", "sortCustom");
     },
     dispose() {
       controller.abort();

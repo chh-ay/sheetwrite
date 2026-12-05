@@ -1,6 +1,7 @@
 // DOM helpers shared by the side panels, and the message a panel shows when
 // the grid rejects a change.
 
+import { h } from "../dom.js";
 import type { Dropdown } from "../dropdown.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
@@ -36,18 +37,16 @@ export function panelField<T extends HTMLInputElement | Dropdown>(
   field_serial += 1;
   const error_id = `sheetwrite-panel-error-${field_serial}`;
 
-  const element = document.createElement("label");
-  element.className = "sheetwrite-panel-field";
-  const text = document.createElement("span");
-  text.className = "sheetwrite-panel-label";
-  text.textContent = label;
   panelControl(control);
   control.dataset.focusKey = focusKey;
-  const error = document.createElement("span");
-  error.className = "sheetwrite-panel-error";
-  error.id = error_id;
-  error.hidden = true;
-  element.append(text, control, error);
+  const error = h("span", { className: "sheetwrite-panel-error", id: error_id, hidden: true });
+  const element = h(
+    "label",
+    "sheetwrite-panel-field",
+    h("span", "sheetwrite-panel-label", label),
+    control,
+    error,
+  );
 
   return {
     element,
@@ -84,11 +83,7 @@ export function committingInput(
   commit: (text: string) => string | null,
   onError: (message: string | null) => void,
 ): CommittingInput {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  input.value = value;
+  const input = panelTextInput(value);
   let committed = value;
 
   const submit = (): void => {
@@ -129,13 +124,11 @@ export function committingInput(
 
 /** A titled group of controls inside a panel body. */
 export function panelSection(title: string): HTMLElement {
-  const section = document.createElement("section");
-  section.className = "sheetwrite-panel-section";
-  const heading = document.createElement("h3");
-  heading.className = "sheetwrite-panel-heading sheetwrite-heading";
-  heading.textContent = title;
-  section.appendChild(heading);
-  return section;
+  return h(
+    "section",
+    "sheetwrite-panel-section",
+    h("h3", "sheetwrite-panel-heading sheetwrite-heading", title),
+  );
 }
 
 /**
@@ -168,10 +161,7 @@ export function panelButton(
   focusKey?: string,
   primary = false,
 ): HTMLButtonElement {
-  const button = panelControl(document.createElement("button"));
-  button.type = "button";
-  button.textContent = label;
-  if (focusKey !== undefined) button.dataset.focusKey = focusKey;
+  const button = panelControl(h("button", { type: "button", "data-focus-key": focusKey }, label));
   if (primary) button.dataset.variant = "primary";
   button.addEventListener("click", run);
   return button;
@@ -179,12 +169,9 @@ export function panelButton(
 
 /** The primary button that submits a panel's form. */
 export function panelSubmit(label: string, focusKey?: string): HTMLButtonElement {
-  const button = panelControl(document.createElement("button"));
-  button.type = "submit";
-  button.dataset.variant = "primary";
-  button.textContent = label;
-  if (focusKey !== undefined) button.dataset.focusKey = focusKey;
-  return button;
+  return panelControl(
+    h("button", { type: "submit", "data-variant": "primary", "data-focus-key": focusKey }, label),
+  );
 }
 
 /** A checkbox whose whole row is its label. */
@@ -193,58 +180,43 @@ export function panelCheckbox(
   checked: boolean,
   focusKey?: string,
 ): { element: HTMLLabelElement; box: HTMLInputElement } {
-  const element = document.createElement("label");
-  element.className = "sheetwrite-panel-check sheetwrite-choice";
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.className = "sheetwrite-check";
-  box.checked = checked;
-  if (focusKey !== undefined) box.dataset.focusKey = focusKey;
-  element.append(box, label);
+  const box = h("input", {
+    type: "checkbox",
+    className: "sheetwrite-check",
+    checked,
+    "data-focus-key": focusKey,
+  });
+  const element = h("label", "sheetwrite-panel-check sheetwrite-choice", box, label);
   return { element, box };
 }
 
 /** A row of buttons that wraps on a narrow panel. */
 export function panelActions(...buttons: HTMLElement[]): HTMLDivElement {
-  const row = document.createElement("div");
-  row.className = "sheetwrite-panel-actions";
-  row.append(...buttons);
-  return row;
+  return h("div", "sheetwrite-panel-actions", ...buttons);
 }
 
 /** A one-line text input without autocomplete or spell check. */
 export function panelTextInput(value = ""): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  input.value = value;
-  return input;
+  return h("input", { type: "text", autocomplete: "off", spellcheck: false, value });
 }
 
 /** Muted secondary text. */
 export function panelNote(text = ""): HTMLParagraphElement {
-  const paragraph = document.createElement("p");
-  paragraph.className = "sheetwrite-panel-note";
-  paragraph.textContent = text;
-  return paragraph;
+  return h("p", "sheetwrite-panel-note", text);
 }
 
 /** The line a panel reports its last action on; screen readers announce it. */
 export function panelStatus(): HTMLParagraphElement {
-  const paragraph = document.createElement("p");
-  paragraph.className = "sheetwrite-panel-status";
-  paragraph.setAttribute("role", "status");
-  paragraph.setAttribute("aria-live", "polite");
-  return paragraph;
+  return h("p", {
+    className: "sheetwrite-panel-status",
+    role: "status",
+    "aria-live": "polite",
+  });
 }
 
 /** A list of {@link panelCard} items. */
 export function panelList(label?: string): HTMLUListElement {
-  const list = document.createElement("ul");
-  list.className = "sheetwrite-panel-list";
-  if (label !== undefined) list.setAttribute("aria-label", label);
-  return list;
+  return h("ul", { className: "sheetwrite-panel-list", "aria-label": label });
 }
 
 /**
@@ -252,21 +224,16 @@ export function panelList(label?: string): HTMLUListElement {
  * controls the caller appends.
  */
 export function panelCard(title: string): HTMLLIElement {
-  const card = document.createElement("li");
-  card.className = "sheetwrite-panel-card sheetwrite-card";
-  const heading = document.createElement("strong");
-  heading.className = "sheetwrite-panel-card-title";
-  heading.textContent = title;
-  card.append(heading);
-  return card;
+  return h(
+    "li",
+    "sheetwrite-panel-card sheetwrite-card",
+    h("strong", "sheetwrite-panel-card-title", title),
+  );
 }
 
 /** A muted secondary line inside a card. */
 export function panelMeta(text: string): HTMLElement {
-  const line = document.createElement("small");
-  line.className = "sheetwrite-panel-meta";
-  line.textContent = text;
-  return line;
+  return h("small", "sheetwrite-panel-meta", text);
 }
 
 /**

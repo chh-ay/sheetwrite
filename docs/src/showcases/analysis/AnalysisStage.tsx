@@ -117,6 +117,10 @@ export function AnalysisStage(props: AnalysisStageProps) {
             label="Rearrange the pivot"
           />
           <ShowcaseAction
+            hint={`On the Quarterly mix sheet, pick ${props.dipRegion} in the Region filter: each quarter shows as a share of the channel's revenue.`}
+            label="Filter the quarterly mix"
+          />
+          <ShowcaseAction
             hint="Select a pivot cell, then Insert › Chart › Column: as in Excel, it adds a PivotChart of the pivot."
             label="Insert a chart"
           />

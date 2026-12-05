@@ -3,6 +3,7 @@
 // one transaction, so one undo removes them.
 
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { h } from "../dom.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { Grid, GridPanel } from "../types/grid.js";
@@ -51,8 +52,7 @@ export function slicerPanel(grid: Grid, sheet: SheetId): GridPanel {
   return {
     title: "Insert Slicers",
     render(body) {
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const tables = grid.store.getWorkbook().sheets.flatMap((owner) => owner.tables ?? []);
       // Each checkbox value is an index into `choices`.
       const choices: { table: string; column: string }[] = [];

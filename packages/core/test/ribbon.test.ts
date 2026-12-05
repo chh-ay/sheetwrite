@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 
 import { expectSame } from "../../../test/expect-same.js";
+import { dashboardsAddon } from "../src/dashboards.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { renderControl } from "../src/ribbon/ribbon-controls.js";
 import { chromePlaceholder } from "../src/ribbon/ribbon-metrics.js";
@@ -562,6 +563,26 @@ it("opens on Home when the File tab shows, as Excel does", async () => {
   expect(file.tabIndex).toBe(-1);
 });
 
+it("places an add-on's group in its tab, after the group it follows, and in the toolbar", async () => {
+  await initSheetwrite({ addons: [dashboardsAddon()] });
+  const { grid, host, openTab: open_tab } = await setup();
+  open_tab("Insert");
+
+  const groups = [
+    ...host.querySelectorAll<HTMLElement>(
+      ".sheetwrite-ribbon-panel:not([hidden]) .sheetwrite-ribbon-group",
+    ),
+  ].map((group) => group.getAttribute("aria-label"));
+  expect(groups.slice(groups.indexOf("Charts"), groups.indexOf("Charts") + 3)).toEqual([
+    "Charts",
+    "Dashboard",
+    "Filters",
+  ]);
+  const toolbar = createToolbar(document.body.appendChild(document.createElement("div")), grid);
+  expect(toolbar.element.querySelector('[data-command="newDashboard"]')).not.toBeNull();
+  toolbar.destroy();
+});
+
 it("gives the grid the panel's height back when minimized", async () => {
   const { host, key } = await setup();
   const ribbon = host.querySelector<HTMLElement>('.sheetwrite-ribbon[role="region"]');
@@ -891,6 +912,51 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
       style: { backgroundColor: "#FFC7CE", color: "#9C0006" },
     },
   ]);
+});
+
+it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK keeps it as one undo step", async () => {
+  const harness = await setup();
+  const { host, grid, press, select } = harness;
+  const menu = conditional_formatting(harness);
+  const fill_at = (row: number): string | undefined => {
+    const view = grid.store.getVisibleWindow("s1", { start: row, end: row + 1 }, [0]);
+    const id = view.styleIds[0];
+    return id === undefined ? undefined : view.styles[id]?.backgroundColor;
+  };
+  const greater_than = async (typed: string): Promise<HTMLDialogElement> => {
+    menu.open();
+    press(menu.row("Highlight Cells Rules"));
+    press(menu.row("Greater Than…"));
+    await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
+    for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+    const dialog = top_dialog(host, "Greater Than");
+    const value = dialog.querySelector<HTMLInputElement>("input");
+    if (value === null) throw new Error("no value box");
+    value.value = typed;
+    value.dispatchEvent(new Event("input", { bubbles: true }));
+    return dialog;
+  };
+  // A1:A3 holds 1, 2 and 3.
+  select(0, 0, 2);
+
+  const cancelled = await greater_than("1");
+  expect([fill_at(0), fill_at(1), fill_at(2)]).toEqual([undefined, "#FFC7CE", "#FFC7CE"]);
+  expect(menu.rules()).toEqual([]);
+  dialog_button(cancelled, "Cancel").click();
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  expect([fill_at(1), fill_at(2)]).toEqual([undefined, undefined]);
+
+  const accepted = await greater_than("2");
+  expect([fill_at(1), fill_at(2)]).toEqual([undefined, "#FFC7CE"]);
+  dialog_button(accepted, "OK").click();
+  for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  expect(menu.rules().map((rule) => rule.when)).toEqual([
+    { kind: "compare", operator: "greaterThan", value: 2 },
+  ]);
+  expect(fill_at(2)).toBe("#FFC7CE");
+  grid.undo();
+  expect(menu.rules()).toEqual([]);
+  expect(fill_at(2)).toBeUndefined();
 });
 
 it("drills a submenu in place of its menu, with Back, on a touch screen", async () => {

@@ -4,6 +4,7 @@ import {
   type GridOptions,
   type InitSheetwriteOptions,
 } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
@@ -19,11 +20,11 @@ export interface ShowcaseShell {
 }
 
 /**
- * Initialize the engine with `addons`, then mount the spreadsheet shell
- * (ribbon, name box, formula bar, sheet tabs) in `host` with the site's
- * colours, following the site theme, and share its grid as the page's live
- * workbook for the Download .xlsx section. Resolves `null` when `signal`
- * aborted first; create nothing then.
+ * Initialize the engine with the dashboards add-on and `addons`, then mount
+ * the spreadsheet shell (ribbon, name box, formula bar, sheet tabs) in `host`
+ * with the site's colours, following the site theme, and share its grid as
+ * the page's live workbook for the Download .xlsx section. Resolves `null`
+ * when `signal` aborted first; create nothing then.
  */
 export async function mountShowcaseShell(
   host: HTMLElement,
@@ -31,7 +32,7 @@ export async function mountShowcaseShell(
   signal: AbortSignal,
   addons: NonNullable<InitSheetwriteOptions["addons"]> = [],
 ): Promise<ShowcaseShell | null> {
-  await initSheetwrite({ addons });
+  await initSheetwrite({ addons: [dashboardsAddon(), ...addons] });
   await whenStylesReady();
   if (signal.aborted) return null;
 
@@ -64,11 +65,40 @@ export function requireApplied(
 }
 
 /**
+ * Resolves once the shell's ribbon has mounted. The ribbon loads in a chunk
+ * of its own after the grid, holding its place with a placeholder until it
+ * arrives (or the toolbar takes its place if the chunk fails), so a step that
+ * runs as soon as the grid is ready can find no ribbon yet.
+ */
+function ribbon_mounted(shell: HTMLElement): Promise<void> {
+  const PLACEHOLDER = '.sheetwrite-chrome-placeholder[data-chrome="ribbon"]';
+  const { promise, resolve } = Promise.withResolvers<void>();
+  if (shell.querySelector(PLACEHOLDER) === null) {
+    resolve();
+    return promise;
+  }
+
+  const observer = new MutationObserver(() => {
+    if (shell.querySelector(PLACEHOLDER) !== null) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(shell, { childList: true, subtree: true });
+  return promise;
+}
+
+/**
  * Press a ribbon command as a reader would: select its tab, then click the
  * button with its `data-command`. Panels that only the ribbon opens, such as
- * Queries & Connections or Relationships, open this way.
+ * Queries & Connections or Relationships, open this way. Waits for the
+ * ribbon to mount first.
  */
-export function pressRibbonCommand(shell: HTMLElement, tabLabel: string, command: string): void {
+export async function pressRibbonCommand(
+  shell: HTMLElement,
+  tabLabel: string,
+  command: string,
+): Promise<void> {
+  await ribbon_mounted(shell);
   const tab = Array.from(shell.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
     (candidate) => candidate.textContent === tabLabel,
   );
