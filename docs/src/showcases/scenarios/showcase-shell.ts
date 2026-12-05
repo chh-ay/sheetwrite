@@ -64,11 +64,40 @@ export function requireApplied(
 }
 
 /**
+ * Resolves once the shell's ribbon has mounted. The ribbon loads in a chunk
+ * of its own after the grid, holding its place with a placeholder until it
+ * arrives (or the toolbar takes its place if the chunk fails), so a step that
+ * runs as soon as the grid is ready can find no ribbon yet.
+ */
+function ribbon_mounted(shell: HTMLElement): Promise<void> {
+  const PLACEHOLDER = '.sheetwrite-chrome-placeholder[data-chrome="ribbon"]';
+  const { promise, resolve } = Promise.withResolvers<void>();
+  if (shell.querySelector(PLACEHOLDER) === null) {
+    resolve();
+    return promise;
+  }
+
+  const observer = new MutationObserver(() => {
+    if (shell.querySelector(PLACEHOLDER) !== null) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(shell, { childList: true, subtree: true });
+  return promise;
+}
+
+/**
  * Press a ribbon command as a reader would: select its tab, then click the
  * button with its `data-command`. Panels that only the ribbon opens, such as
- * Queries & Connections or Relationships, open this way.
+ * Queries & Connections or Relationships, open this way. Waits for the
+ * ribbon to mount first.
  */
-export function pressRibbonCommand(shell: HTMLElement, tabLabel: string, command: string): void {
+export async function pressRibbonCommand(
+  shell: HTMLElement,
+  tabLabel: string,
+  command: string,
+): Promise<void> {
+  await ribbon_mounted(shell);
   const tab = Array.from(shell.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
     (candidate) => candidate.textContent === tabLabel,
   );
