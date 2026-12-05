@@ -4,11 +4,7 @@
 // change. An output over another PivotTable is refused: "A PivotTable report
 // cannot overlap another PivotTable report." (parity checklist 8.8; Excel's
 // "Move a PivotTable", https://support.microsoft.com/en-us/office/move-a-pivottable-58c726fd-a86d-41e1-bf63-a210883b016b).
-// Pivots need the full engine, and engine selection is process-wide, so
-// `full-engine.test.ts` runs this file apart from the default-engine suites.
 import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
-
-import * as formulas from "@sheetwrite/formulas";
 
 import {
   createGridFromSnapshot,
@@ -22,7 +18,7 @@ import { installCanvasTestStubs } from "../src/testing.js";
 import { answerDialog, elementAdded } from "./fixtures.js";
 
 beforeAll(async () => {
-  await initSheetwrite({ engine: formulas });
+  await initSheetwrite();
 });
 
 let restore: () => void;
