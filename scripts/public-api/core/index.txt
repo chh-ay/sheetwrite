@@ -2795,6 +2795,13 @@ interface PivotCollapsed
     all?: true;
   }
 
+interface PivotDateFilter
+  export interface PivotDateFilter {
+    field: number;
+    start: number;
+    end: number;
+  }
+
 type PivotDateGroupBy
   export type PivotDateGroupBy =
     | "years"
@@ -2819,6 +2826,7 @@ interface PivotDefinition
     values: PivotValueField[];
     filters?: PivotFilter[];
     labelFilters?: PivotLabelFilter[];
+    dateFilters?: PivotDateFilter[];
     valueFilters?: PivotValueFilter[];
     sort?: PivotSort[];
     groups?: PivotFieldGroup[];

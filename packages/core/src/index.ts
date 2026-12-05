@@ -368,6 +368,7 @@ export type {
   PivotAggregation,
   PivotCalculatedField,
   PivotCollapsed,
+  PivotDateFilter,
   PivotDateGroupBy,
   PivotDefinition,
   PivotFieldGroup,

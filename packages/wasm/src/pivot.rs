@@ -63,6 +63,16 @@ const NO_GROUP: u32 = u32::MAX;
 /// stack. A pivot with more updates its rows by leaving and entering their
 /// groups.
 const IN_PLACE_VALUES: usize = 8;
+/// What moving one row in or out of its groups costs, in rows a build
+/// groups: a move updates its pair at every level, a build its leaf pair
+/// and rolls the levels up once. On 100,000 rows with three row fields and
+/// one column field, a move cost about 1.5 times a build's row.
+const MOVE_COST: usize = 2;
+/// A cache whose filters keep fewer than one source row in this many is
+/// built again rather than refiltered: the refilter pass tests every source
+/// row, and on 100,000 rows a build of the tenth a slicer click keeps cost
+/// less than that pass and the build after it.
+const FEW_GROUPED_ROWS_DIVISOR: usize = 4;
 /// Between the aggregation and the field in a value field's caption.
 const CAPTION_JOIN: &str = " of ";
 /// Group 0 of each axis is the grand total.
@@ -309,6 +319,25 @@ impl PivotFilter {
                 .iter()
                 .map(|(text, bucket)| text.capacity() + indices(bucket))
                 .sum::<usize>()
+    }
+}
+
+/// Excel's Date Filters Between, as a timeline sets it: keeps the source
+/// rows whose value is a date serial on a day from `start` through `end`,
+/// times of day included. Text, blanks and errors never pass.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DateFilter {
+    pub(crate) field: usize,
+    /// Serial of the first day kept.
+    pub(crate) start: f64,
+    /// Serial of the last day kept.
+    pub(crate) end: f64,
+}
+
+impl DateFilter {
+    fn keeps(&self, value: &Value) -> bool {
+        // A date serial counts days, so the day after `end` starts one later.
+        matches!(value, Value::Number(number) if *number >= self.start && *number < self.end + 1.0)
     }
 }
 
@@ -630,6 +659,8 @@ pub(crate) struct PivotDefinition {
     pub(crate) columns: Vec<usize>,
     pub(crate) values: Vec<PivotValue>,
     pub(crate) filters: Vec<PivotFilter>,
+    /// Date ranges that limit which source rows contribute.
+    pub(crate) date_filters: Vec<DateFilter>,
     /// Label filters on row and column fields.
     pub(crate) label_filters: Vec<LabelFilter>,
     /// Value filters on row and column fields.
@@ -650,6 +681,11 @@ pub(crate) struct PivotDefinition {
 }
 
 impl PivotDefinition {
+    /// Whether any keep-list, date range or label filter limits the rows.
+    const fn has_row_filters(&self) -> bool {
+        !self.filters.is_empty() || !self.date_filters.is_empty() || !self.label_filters.is_empty()
+    }
+
     /// Every source field the cache reads, grouped fields' base fields
     /// included, so a source narrower than this is invalid.
     pub(crate) fn max_field(&self) -> Option<usize> {
@@ -663,10 +699,46 @@ impl PivotDefinition {
                     .map(|value| &value.field),
             )
             .chain(self.filters.iter().map(|filter| &filter.field))
+            .chain(self.date_filters.iter().map(|filter| &filter.field))
             .copied()
             .filter(|&field| field < GROUP_FIELD_BASE)
             .chain(self.groups.iter().map(FieldGroup::base))
             .max()
+    }
+
+    /// Whether `other` differs from this definition in its row filters
+    /// alone: keep-lists, date ranges and label filters.
+    pub(crate) fn same_but_row_filters(&self, other: &Self) -> bool {
+        // Named field by field, so a new field must say which side it is on.
+        let Self {
+            rows,
+            columns,
+            values,
+            filters: _,
+            date_filters: _,
+            label_filters: _,
+            value_filters,
+            row_descending,
+            column_descending,
+            row_totals,
+            column_totals,
+            options,
+            groups,
+            calculated,
+            value_sorts,
+        } = self;
+        *rows == other.rows
+            && *columns == other.columns
+            && *values == other.values
+            && *value_filters == other.value_filters
+            && *row_descending == other.row_descending
+            && *column_descending == other.column_descending
+            && *row_totals == other.row_totals
+            && *column_totals == other.column_totals
+            && *options == other.options
+            && *groups == other.groups
+            && *calculated == other.calculated
+            && *value_sorts == other.value_sorts
     }
 
     /// Whether a source edit rebuilds the cache instead of updating it: an
@@ -698,6 +770,9 @@ impl PivotDefinition {
             }
         }
         for filter in &mut definition.filters {
+            renumber(&mut filter.field);
+        }
+        for filter in &mut definition.date_filters {
             renumber(&mut filter.field);
         }
         for filter in &mut definition.label_filters {
@@ -734,6 +809,7 @@ impl PivotDefinition {
                 .sum::<usize>()
             + self.row_descending.capacity()
             + self.column_descending.capacity()
+            + self.date_filters.capacity() * size_of::<DateFilter>()
             + self.label_filters.capacity() * size_of::<LabelFilter>()
             + self.value_filters.capacity() * size_of::<ValueFilter>()
             + self.groups.capacity() * size_of::<FieldGroup>()
@@ -1917,6 +1993,9 @@ pub(crate) struct PivotCache {
     /// filters. A value filter ranks aggregates, so a cache with one is
     /// built again for every source change instead of updated.
     value_filtered: Vec<bool>,
+    /// Whether the definition has keep-lists, date ranges or label filters;
+    /// without them the filter test passes every row at once.
+    has_row_filters: bool,
     /// The grouped fields, bound to the source the cache was built from:
     /// field `source_width + g` reads grouping `g`.
     groups: Rc<[FieldGroup]>,
@@ -2590,6 +2669,7 @@ impl PivotCache {
             col_path: Vec::new(),
             folded: String::new(),
             value_filtered,
+            has_row_filters: definition.has_row_filters(),
             groups,
             source_width,
             aggregated: plan.aggregated,
@@ -2823,6 +2903,112 @@ impl PivotCache {
         self.update_grouped_rows(rows, &GroupedSource::new(source, &groups));
     }
 
+    /// Whether this cache groups so few source rows that building it again
+    /// costs less than [`Self::refilter`]'s pass over every source row, as
+    /// after a click that keeps one slicer item.
+    pub(crate) fn groups_few_rows(&self) -> bool {
+        let grouped_rows = self.row_axis.groups[ROOT as usize].rows as usize;
+        grouped_rows * FEW_GROUPED_ROWS_DIVISOR < self.row_leaf.len()
+    }
+
+    /// Takes the row filters of `next` (keep-lists, date ranges and label
+    /// filters, grouped fields numbered as saved) in one pass over the
+    /// source rows. When few rows change, only they leave or enter their
+    /// groups: ticking one more item of a multi-select slicer moves that
+    /// item's rows. When a move would cost more than grouping the rows left,
+    /// the cache is built again from that pass without testing the filters
+    /// a second time. The rest of `next` must equal the cache's definition,
+    /// and neither has value filters. Returns `false` when that build fails;
+    /// the caller then builds the cache from scratch, which reports the error.
+    pub(crate) fn refilter(&mut self, next: &PivotDefinition, source: &impl PivotSource) -> bool {
+        if next
+            .max_field()
+            .is_some_and(|field| field >= source.width())
+        {
+            return false;
+        }
+        let resolved = next.with_grouped_fields(self.source_width);
+        self.definition.filters.clone_from(&resolved.filters);
+        self.definition
+            .date_filters
+            .clone_from(&resolved.date_filters);
+        self.definition
+            .label_filters
+            .clone_from(&resolved.label_filters);
+        self.has_row_filters = self.definition.has_row_filters();
+        // Report filters keep a bit per source row and filter. When the
+        // filters that are report filters change, the caller builds anew.
+        if report_filters(&self.definition) != self.pages {
+            return false;
+        }
+        let groups = Rc::clone(&self.groups);
+        // Through the grouped source only, as edits read it: one more
+        // instantiation of the row updates for the plain source changed how
+        // the build loop inlined, and cost a build about 5%.
+        self.refilter_rows(
+            &resolved,
+            &GroupedSource::new(source, &groups),
+            Rc::clone(&groups),
+        )
+    }
+
+    /// [`Self::refilter`] of a `resolved` definition, read from `source`
+    /// with the cache's `groups`.
+    fn refilter_rows(
+        &mut self,
+        resolved: &PivotDefinition,
+        source: &impl PivotSource,
+        groups: Rc<[FieldGroup]>,
+    ) -> bool {
+        // A row passed the old filters when it entered its groups or holds
+        // a key error.
+        let has_key_errors = !self.key_errors.is_empty();
+        let passed = |cache: &Self, row: usize| {
+            cache.row_leaf[row] != NO_GROUP
+                || (has_key_errors && cache.key_errors.contains_key(&(row as u32)))
+        };
+        let mut left_out = vec![false; self.row_leaf.len()];
+        let (mut kept, mut moved) = (0, 0);
+        let has_pages = !self.pages.is_empty();
+        for (row, is_left_out) in left_out.iter_mut().enumerate() {
+            // A report filter's new items change which rows it leaves out.
+            if has_pages {
+                self.track_pages(row, source);
+            }
+            let passes = self.passes_filters(row, source);
+            *is_left_out = !passes;
+            kept += usize::from(passes);
+            moved += usize::from(passed(self, row) != passes);
+        }
+        if moved * MOVE_COST <= kept {
+            // Listed only now: a rebuild needs no list of the moved rows.
+            let moved_rows: Vec<u32> = (0..left_out.len())
+                .filter(|&row| passed(self, row) == left_out[row])
+                .map(|row| row as u32)
+                .collect();
+            self.update_grouped_rows(&moved_rows, source);
+            return true;
+        }
+        // Same value fields, so the measure names the store gave them stay.
+        let outputs = std::mem::take(&mut self.outputs);
+        // Free the old rows before the build allocates new ones, as a build
+        // from scratch does; a failed build leaves the caller to rebuild.
+        self.row_leaf = Vec::new();
+        self.col_leaf = Vec::new();
+        self.contribution_kinds = Vec::new();
+        self.contribution_payloads = Vec::new();
+        self.pairs = FxHashMap::default();
+        self.pair_rows = Vec::new();
+        let Ok(mut rebuilt) = Self::build_leaving_out(resolved, source, groups, left_out) else {
+            return false;
+        };
+        // The pass decided the rows; later edits test the filters again.
+        rebuilt.value_filtered = Vec::new();
+        rebuilt.outputs = outputs;
+        *self = rebuilt;
+        true
+    }
+
     /// [`Self::update_rows`] from a source with the grouped fields.
     fn update_grouped_rows(&mut self, rows: &[u32], source: &impl PivotSource) {
         let Some(mut ranking) = self.ranking.take() else {
@@ -2988,10 +3174,15 @@ impl PivotCache {
     }
 
     /// Whether `row` passes every filter. Filters of a grouped field
-    /// compare the item text the output shows.
+    /// compare the item text the output shows. Inlined into the build loop,
+    /// as it was before the refilter pass became one more caller.
+    #[inline(always)]
     fn passes_filters(&mut self, row: usize, source: &impl PivotSource) -> bool {
         if self.value_filtered.get(row).copied().unwrap_or(false) {
             return false;
+        }
+        if !self.has_row_filters {
+            return true;
         }
         let (groups, width) = (&self.groups, self.source_width);
         let item = |field: usize| item_label(groups, width, field, source.value(row, field));
@@ -2999,11 +3190,22 @@ impl PivotCache {
             .filters
             .iter()
             .all(|filter| filter.keeps(&item(filter.field), &mut self.folded))
+            && (self.definition.date_filters.is_empty() || self.passes_dates(row, source))
             && self
                 .definition
                 .label_filters
                 .iter()
                 .all(|filter| filter.keeps(&item(filter.field)))
+    }
+
+    /// Whether `row` passes every date filter; kept out of
+    /// [`Self::passes_filters`] so a pivot without them pays one check.
+    #[inline(never)]
+    fn passes_dates(&self, row: usize, source: &impl PivotSource) -> bool {
+        self.definition
+            .date_filters
+            .iter()
+            .all(|filter| filter.keeps(&source.value(row, filter.field)))
     }
 
     /// Replaces the values `row` contributes when its keys and filter fields
@@ -3555,6 +3757,7 @@ mod tests {
                 show_as: None,
             }],
             filters: Vec::new(),
+            date_filters: Vec::new(),
             label_filters: Vec::new(),
             value_filters: Vec::new(),
             row_descending: vec![false],

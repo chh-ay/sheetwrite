@@ -23,6 +23,7 @@ import type { DocumentOp, Sheet } from "./types/document.js";
 import type {
   PivotAggregation,
   PivotCollapsed,
+  PivotDateFilter,
   PivotDefinition,
   PivotFieldSettings,
   PivotFilter,
@@ -465,6 +466,30 @@ function validate_condition_filters_shape(
       issue(issues, `${filter_path}.to`, "to must end a between filter, and only it");
     }
   });
+
+  const dated = new Set<unknown>();
+  bounded_array(pivot, "dateFilters", path, issues, false)?.forEach((entry, index) => {
+    const filter_path = `${path}.dateFilters[${index}]`;
+    if (!isPlainRecord(entry)) {
+      issue(issues, filter_path, "Date filter must be an object");
+      return;
+    }
+    const field = ownValue(entry, "field");
+    // A grouped field's items are captions, so only a source field holds dates.
+    if (!isPivotAxisField(field, 0) || dated.has(field)) {
+      issue(issues, `${filter_path}.field`, "field must be a source column without a date filter");
+    }
+    dated.add(field);
+    const start = ownValue(entry, "start");
+    const end = ownValue(entry, "end");
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      (start as number) > (end as number)
+    ) {
+      issue(issues, filter_path, "start and end must be whole date serials, start first");
+    }
+  });
 }
 
 /** A sort key must name a field that groups its axis. */
@@ -840,6 +865,7 @@ function highest_field(pivot: PivotDefinition): number {
     ...(pivot.filters ?? []).map((filter) => filter.field),
     ...(pivot.labelFilters ?? []).map((filter) => filter.field),
     ...(pivot.valueFilters ?? []).map((filter) => filter.field),
+    ...(pivot.dateFilters ?? []).map((filter) => filter.field),
     ...(pivot.fields ?? []).map((settings) => settings.field),
     ...(pivot.itemNames ?? []).map((name) => name.field),
     ...(pivot.collapsed ?? []).map((entry) => entry.field),
@@ -1031,6 +1057,7 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
     }));
   }
   if (pivot.labelFilters) clone.labelFilters = pivot.labelFilters.map((filter) => ({ ...filter }));
+  if (pivot.dateFilters) clone.dateFilters = pivot.dateFilters.map((filter) => ({ ...filter }));
   if (pivot.valueFilters) clone.valueFilters = pivot.valueFilters.map((filter) => ({ ...filter }));
   if (pivot.sort) clone.sort = pivot.sort.map(copySort);
   copyPivotCalculations(pivot, clone);
@@ -1281,6 +1308,7 @@ function remap_fields(
     pivot.values.some((value) => "field" in value && map_any(value.field) !== value.field) ||
     (pivot.filters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     (pivot.labelFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
+    (pivot.dateFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     (pivot.valueFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     [...(pivot.fields ?? []), ...(pivot.itemNames ?? []), ...(pivot.collapsed ?? [])].some(
       (entry) => map_any(entry.field) !== entry.field,
@@ -1331,6 +1359,12 @@ function remap_fields(
   if (pivot.labelFilters) {
     next.labelFilters = pivot.labelFilters.flatMap((filter): PivotLabelFilter[] => {
       const field = map_any(filter.field);
+      return field === null ? [] : [{ ...filter, field }];
+    });
+  }
+  if (pivot.dateFilters) {
+    next.dateFilters = pivot.dateFilters.flatMap((filter): PivotDateFilter[] => {
+      const field = map_field(filter.field);
       return field === null ? [] : [{ ...filter, field }];
     });
   }
