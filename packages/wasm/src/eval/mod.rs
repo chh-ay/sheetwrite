@@ -1934,9 +1934,7 @@ impl CellStore {
     /// keeps every shifted reference inside the sheet. The pass recomputes
     /// nothing, so referenced formula cells give their stored results. The
     /// origin guard gives zero-argument ROW/COLUMN the target cell's
-    /// coordinates. Inlined: a conditional-format window reads it once for
-    /// each formula rule and cell.
-    #[inline(always)]
+    /// coordinates.
     pub(crate) fn eval_conditional_ast(
         &self,
         ast: &Ast,
