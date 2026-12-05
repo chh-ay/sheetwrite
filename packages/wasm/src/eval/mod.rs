@@ -84,7 +84,6 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-pub(crate) use functions::ArgumentLists;
 use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
@@ -2448,7 +2447,7 @@ impl CellStore {
             return result;
         }
 
-        let mut values = FuncAccumulator::for_func(func, pass.results.argument_lists());
+        let mut values = FuncAccumulator::for_func(func);
         let counts_errors = values.counts_errors();
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
@@ -2550,7 +2549,7 @@ impl CellStore {
             Ok(()) => apply_func_inline(func, &values),
             Err(error) => Value::Error(error),
         };
-        values.finish_call(pass.results.argument_lists());
+        values.finish_call();
         result
     }
 

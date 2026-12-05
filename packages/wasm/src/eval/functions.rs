@@ -1,11 +1,11 @@
 //! Shared bounded argument accumulation and thin scalar-family dispatch.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
 use crate::calc::Func;
 use crate::cells::payload_num;
-use crate::memory::MemoryOwnerStats;
 use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
@@ -32,38 +32,36 @@ struct FuncArg {
     missing: bool,
 }
 
-/// Most emptied argument lists a pass keeps: one for each call nested in the
-/// call being evaluated, as deep as formulas usually nest.
+/// Most emptied argument lists kept: one for each call nested in the call
+/// being evaluated, as deep as formulas usually nest.
 const KEPT_ARGUMENT_LISTS: usize = 8;
-/// Largest argument list a pass keeps, in values: a call that read a range
-/// frees its list instead of holding the range's memory.
+/// Largest argument list kept, in values: a call that read a range frees its
+/// list instead of holding the range's memory.
 const KEPT_ARGUMENT_CAPACITY: usize = 64;
 
-/// Emptied argument lists of finished calls, which the next calls of the
-/// pass fill again, so a function call allocates no list of its own. A
-/// conditional-format window evaluates its formulas cell by cell with one
-/// pass, so its calls allocate none after the first cell.
-#[derive(Debug, Default)]
-pub(crate) struct ArgumentLists(Vec<Vec<FuncValue>>);
+thread_local! {
+    /// Emptied argument lists of finished calls, which the next calls fill
+    /// again, so a function call allocates no list of its own: a
+    /// conditional-format window evaluates its formulas cell by cell, and
+    /// its calls allocate none after the first cell. Kept between
+    /// evaluations, as the parser keeps its argument stack.
+    static ARGUMENT_LISTS: RefCell<Vec<Vec<FuncValue>>> = const { RefCell::new(Vec::new()) };
+}
 
-impl ArgumentLists {
-    fn take(&mut self) -> Vec<FuncValue> {
-        self.0.pop().unwrap_or_default()
+fn take_argument_list() -> Vec<FuncValue> {
+    ARGUMENT_LISTS.with_borrow_mut(Vec::pop).unwrap_or_default()
+}
+
+fn keep_argument_list(mut values: Vec<FuncValue>) {
+    if values.capacity() > KEPT_ARGUMENT_CAPACITY {
+        return;
     }
-
-    fn keep(&mut self, mut values: Vec<FuncValue>) {
-        if values.capacity() <= KEPT_ARGUMENT_CAPACITY && self.0.len() < KEPT_ARGUMENT_LISTS {
-            values.clear();
-            self.0.push(values);
+    values.clear();
+    ARGUMENT_LISTS.with_borrow_mut(|lists| {
+        if lists.len() < KEPT_ARGUMENT_LISTS {
+            lists.push(values);
         }
-    }
-
-    pub(crate) fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
-        stats.add_vec::<Vec<FuncValue>>(self.0.len(), self.0.capacity());
-        for values in &self.0 {
-            stats.add_vec::<FuncValue>(values.len(), values.capacity());
-        }
-    }
+    });
 }
 
 #[derive(Debug)]
@@ -107,22 +105,22 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    /// The accumulator for a call of `func`, filling a list from `lists`;
-    /// [`Self::finish_call`] returns it there. COUNT, COUNTA and COUNTBLANK
-    /// keep error values as values to skip or count, as their Microsoft
-    /// Support pages say; every other function's call stops at the first
-    /// error.
-    pub(super) fn for_func(func: Func, lists: &mut ArgumentLists) -> Self {
+    /// The accumulator for a call of `func`, filling a kept argument list
+    /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT, COUNTA
+    /// and COUNTBLANK keep error values as values to skip or count, as their
+    /// Microsoft Support pages say; every other function's call stops at the
+    /// first error.
+    pub(super) fn for_func(func: Func) -> Self {
         Self::new(
             matches!(func, Func::Count | Func::CountA | Func::CountBlank),
-            lists.take(),
+            take_argument_list(),
         )
     }
 
-    /// Ends the call: its emptied list goes back to `lists` for the next call.
-    /// By reference: the accumulator's argument slots make it 4 KB to move.
-    pub(super) fn finish_call(&mut self, lists: &mut ArgumentLists) {
-        lists.keep(std::mem::take(&mut self.values));
+    /// Ends the call: its emptied list is kept for the next call. By
+    /// reference: the accumulator's argument slots make it 4 KB to move.
+    pub(super) fn finish_call(&mut self) {
+        keep_argument_list(std::mem::take(&mut self.values));
     }
 
     /// Whether an error argument or cell is a value to count, not the result.
