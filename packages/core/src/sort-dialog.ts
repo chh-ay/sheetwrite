@@ -16,6 +16,7 @@ import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
 import { readRowValues } from "./data-window-reads.js";
 import { dialogCheckbox } from "./dialog-fields.js";
 import { type DialogHost, openDialog } from "./dialog.js";
+import { h } from "./dom.js";
 import { type DropdownOption, dropdown } from "./dropdown.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { looksLikeHeader } from "./sort-target.js";
@@ -80,54 +81,36 @@ export function sortDialogCommand(host: SortDialogHost): void {
   let columns: DropdownOption[] = [];
   let column_orders: (readonly DropdownOption[])[] = [];
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-sort-dialog";
-  const toolbar = document.createElement("div");
-  toolbar.className = "sheetwrite-sort-toolbar";
+  const body = h("div", "sheetwrite-sort-dialog");
+  const toolbar = h("div", "sheetwrite-sort-toolbar");
   const tool = (label: string, run: () => void): HTMLButtonElement => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "sheetwrite-button";
-    button.textContent = label;
+    const button = h("button", { type: "button", className: "sheetwrite-button" }, label);
     button.addEventListener("click", run);
     toolbar.append(button);
     return button;
   };
   const headers = dialogCheckbox("My data has headers", looksLikeHeader(store, range));
 
-  const options = document.createElement("fieldset");
-  options.id = `${id}-options`;
-  options.className = "sheetwrite-dialog-group";
-  options.hidden = true;
-  const options_title = document.createElement("legend");
-  options_title.className = "sheetwrite-dialog-heading";
-  options_title.textContent = "Sort Options";
   const view_only = dialogCheckbox("Sort view only (cells keep their rows)", false);
-  options.append(options_title, view_only.wrapper);
+  const options = h(
+    "fieldset",
+    { id: `${id}-options`, className: "sheetwrite-dialog-group", hidden: true },
+    h("legend", "sheetwrite-dialog-heading", "Sort Options"),
+    view_only.wrapper,
+  );
 
-  const table = document.createElement("table");
-  table.className = "sheetwrite-sort-levels";
-  const head_row = document.createElement("tr");
-  head_row.append(document.createElement("td"));
+  const head_row = h("tr", null, h("td"));
   for (const [key, label] of [
     ["column", "Column"],
     ["on", "Sort On"],
     ["order", "Order"],
   ] as const) {
-    const cell = document.createElement("th");
-    cell.id = `${id}-${key}`;
-    cell.scope = "col";
-    cell.textContent = label;
-    head_row.append(cell);
+    head_row.append(h("th", { id: `${id}-${key}`, scope: "col" }, label));
   }
-  const head = document.createElement("thead");
-  head.append(head_row);
-  const rows = document.createElement("tbody");
-  table.append(head, rows);
+  const rows = h("tbody");
+  const table = h("table", "sheetwrite-sort-levels", h("thead", null, head_row), rows);
 
-  const status = document.createElement("p");
-  status.className = "sheetwrite-dialog-error";
-  status.setAttribute("role", "alert");
+  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
 
   // The header row's text names the columns. The first data row tells dates
   // (a date column, or a number shown in a date format, the cell's own before
@@ -190,17 +173,14 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const draw = (): void => {
     rows.replaceChildren(
       ...levels.map((level, index) => {
-        const row = document.createElement("tr");
-        row.className = "sheetwrite-sort-level";
-        const label = document.createElement("th");
-        label.id = `${id}-level-${index}`;
-        label.scope = "row";
-        label.textContent = index === 0 ? "Sort by" : "Then by";
+        const label = h(
+          "th",
+          { id: `${id}-level-${index}`, scope: "row" },
+          index === 0 ? "Sort by" : "Then by",
+        );
         const named = (control: HTMLElement, key: string): HTMLTableCellElement => {
           control.setAttribute("aria-labelledby", `${label.id} ${id}-${key}`);
-          const cell = document.createElement("td");
-          cell.append(control);
-          return cell;
+          return h("td", null, control);
         };
         const order = dropdown(orders(level.col), level.ascending ? ASCENDING : DESCENDING);
         order.addEventListener("change", () => {
@@ -212,7 +192,9 @@ export function sortDialogCommand(host: SortDialogHost): void {
           order.setOptions(orders(level.col), order.value);
           status.textContent = "";
         });
-        row.append(
+        const row = h(
+          "tr",
+          "sheetwrite-sort-level",
           label,
           named(column, "column"),
           named(dropdown(SORT_ON, "values"), "on"),

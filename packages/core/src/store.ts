@@ -35,6 +35,7 @@ import {
 import { SheetwriteError } from "./errors.js";
 import { DEFAULT_DISTINCT_VALUES_LIMIT } from "./grid-constants.js";
 import { releaseOwnedArrays } from "./json-bytes.js";
+import { patchSheetId } from "./operation-facts.js";
 import {
   clonePivots,
   PIVOT_FIELD_NAME_EXISTS,
@@ -63,7 +64,7 @@ import {
   replaceStoreEngine,
 } from "./store/engine-registry.js";
 import { StoreMutationPolicy } from "./store/mutation-policy.js";
-import { addRowGroup, collapseRowGroup, patchSheetId, removeRowGroup } from "./store/ranges.js";
+import { addRowGroup, collapseRowGroup, removeRowGroup } from "./store/ranges.js";
 import { type SheetDimensions, SheetGrowth } from "./store/sheet-growth.js";
 import { decodeWorkbookSnapshot, freezeXlsxSource } from "./store/snapshot-codec.js";
 import {

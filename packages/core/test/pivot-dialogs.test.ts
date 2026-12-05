@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { registerDialogHost } from "../src/grid-dialogs.js";
 import { DEFAULT_THEME } from "../src/grid.js";
 import {
+  openCalculatedField,
   openFieldSettings,
+  openFieldSort,
+  openGrouping,
   openPivotOptions,
   openValueFieldSettings,
 } from "../src/panels/pivot-dialogs.js";
@@ -88,6 +91,13 @@ const text_box = (dialog: HTMLElement, label: string): HTMLInputElement => {
   return input;
 };
 const checkbox = (dialog: HTMLElement, label: string): HTMLInputElement => text_box(dialog, label);
+/** The dialog once it opens: the Grouping dialog first reads the field's items. */
+const opened = async (host: HTMLElement): Promise<HTMLDialogElement> => {
+  for (let tick = 0; tick < 5 && host.querySelector("dialog") === null; tick++) {
+    await Promise.resolve();
+  }
+  return dialog_of(host);
+};
 const status = (dialog: HTMLElement): string =>
   dialog.querySelector(".sheetwrite-dialog-error")?.textContent ?? "";
 
@@ -221,6 +231,99 @@ describe("Field Settings", () => {
           pageBreakAfter: false,
         },
       ],
+    ]);
+  });
+});
+
+describe("Grouping", () => {
+  it("groups a number field by ranges from a typed start, and refuses an end before it", async () => {
+    const { grid, host, commits } = grid_with_pivots();
+    const done = openGrouping(grid, "report", "p1", 2);
+    const dialog = await opened(host);
+    const box = (label: string) => {
+      const input = dialog.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+      if (input === null) throw new Error(`no ${label} box`);
+      return input;
+    };
+    // Auto shows the field's first and last number.
+    expect([box("Starting at").value, box("Ending at").value]).toEqual(["1", "9"]);
+
+    checkbox(dialog, "Starting at:").click();
+    box("Starting at").value = "20";
+    button(dialog, "OK").click();
+    expect(status(dialog)).toBe("The ending value must be greater than the starting value.");
+
+    box("Starting at").value = "0";
+    text_box(dialog, "By:").value = "5";
+    button(dialog, "OK").click();
+    await done;
+    expect(commits.map((next) => next.groups)).toEqual([
+      [{ field: 2, numbers: { by: 5, start: 0 } }],
+    ]);
+  });
+});
+
+describe("Insert Calculated Field", () => {
+  it("inserts a field's name into the formula and adds the field with its Sum on OK", async () => {
+    const { grid, host, commits } = grid_with_pivots();
+    const done = openCalculatedField(grid, "report", "p1");
+    const dialog = await opened(host);
+    const name = text_box(dialog, "Name:");
+    expect(name.value).toBe("Field1");
+    name.value = "Double";
+    const formula = text_box(dialog, "Formula:");
+    formula.value = "= ";
+    formula.setSelectionRange(2, 2);
+    const revenue = dialog.querySelector<HTMLElement>('[role="option"][data-value="Revenue"]');
+    revenue?.click();
+    button(dialog, "Insert Field").click();
+    expect(formula.value).toBe("= Revenue");
+    formula.value = "= Revenue * 2";
+
+    button(dialog, "OK").click();
+    await done;
+    expect(commits).toHaveLength(1);
+    expect(commits[0]).toMatchObject({
+      calculatedFields: [{ name: "Double", formula: "= Revenue * 2" }],
+      values: [
+        { field: 2, aggregation: "SUM" },
+        { field: 32_768, aggregation: "SUM" },
+      ],
+    });
+  });
+
+  it("refuses a source field's name", async () => {
+    const { grid, host, commits } = grid_with_pivots();
+    const done = openCalculatedField(grid, "report", "p1");
+    const dialog = await opened(host);
+    text_box(dialog, "Name:").value = "region";
+    button(dialog, "OK").click();
+    expect(status(dialog)).toBe("PivotTable field name already exists.");
+    button(dialog, "Close").click();
+    await done;
+    expect(commits).toEqual([]);
+  });
+});
+
+describe("Sort (field)", () => {
+  it("sorts the field by a value field, descending, as More Sort Options does", async () => {
+    const { grid, host, commits } = grid_with_pivots();
+    const done = openFieldSort(grid, "report", "p1", "rows", 0, ["Q1"]);
+    const dialog = await opened(host);
+    expect(
+      dialog.querySelector(".sheetwrite-dialog-title, h2")?.textContent ?? dialog.textContent,
+    ).toContain("Sort (Region)");
+    checkbox(dialog, "Descending (Z to A) by:").click();
+    const by = dialog.querySelector<HTMLButtonElement>('button[aria-label="Descending by"]');
+    if (by === null) throw new Error("no Descending by list");
+    by.value = "0";
+    by.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(dialog.textContent).toContain("Sort Region by Sum of Revenue in descending order");
+
+    button(dialog, "OK").click();
+    await done;
+    expect(commits.map((next) => next.sort)).toEqual([
+      [{ axis: "rows", field: 0, descending: true, byValue: { value: 0, column: ["Q1"] } }],
     ]);
   });
 });

@@ -4,6 +4,7 @@
 // volatile or host function. The panel follows the cell selection.
 
 import { colToA1 } from "../a1.js";
+import { h } from "../dom.js";
 import { analyzeFormula, argumentOf, type FormulaAnalysis } from "../formula-analysis.js";
 import { referenceColor } from "../formula-colors.js";
 import type { FormulaReference } from "../formula-references.js";
@@ -16,44 +17,19 @@ import { panelSection, rebuildPanel } from "./panel-dom.js";
 
 const NO_FORMULA = "Select a cell with a formula to explain it.";
 
-function paragraph(text: string, class_name = "sheetwrite-explain-text"): HTMLElement {
-  const element = document.createElement("p");
-  element.className = class_name;
-  element.textContent = text;
-  return element;
-}
-
 function list_of(items: readonly HTMLElement[]): HTMLElement {
-  const list = document.createElement("ul");
-  list.className = "sheetwrite-explain-list";
-  list.append(...items);
-  return list;
-}
-
-function list_item(...parts: (string | Node)[]): HTMLElement {
-  const item = document.createElement("li");
-  item.append(...parts);
-  return item;
+  return h("ul", "sheetwrite-explain-list", ...items);
 }
 
 function coloured(text: string, reference: FormulaReference): HTMLElement {
-  const span = document.createElement("span");
-  span.className = "sheetwrite-explain-reference";
+  const span = h("span", "sheetwrite-explain-reference", text);
   span.style.color = referenceColor(reference);
-  span.textContent = text;
   return span;
-}
-
-function strong(text: string): HTMLElement {
-  const element = document.createElement("strong");
-  element.textContent = text;
-  return element;
 }
 
 /** The formula text with each reference in its colour. */
 function formula_line(text: string, references: readonly FormulaReference[]): HTMLElement {
-  const code = document.createElement("code");
-  code.className = "sheetwrite-explain-formula";
+  const code = h("code", "sheetwrite-explain-formula");
 
   let at = 0;
   for (const reference of references) {
@@ -108,15 +84,17 @@ function function_items(
 
     const name = text.slice(token.from, token.to).toUpperCase();
     const fn = functions.get(name);
-    if (fn === undefined) return [list_item(strong(name))];
+    if (fn === undefined) return [h("li", null, h("strong", null, name))];
 
     const args = call_arguments(text, analysis, index).map((argument, position) =>
-      list_item(
-        strong(argumentOf(fn, position)?.name ?? `argument ${position + 1}`),
+      h(
+        "li",
+        null,
+        h("strong", null, argumentOf(fn, position)?.name ?? `argument ${position + 1}`),
         `: ${argument}`,
       ),
     );
-    const item = list_item(strong(signature(fn)), `: ${fn.description}`);
+    const item = h("li", null, h("strong", null, signature(fn)), `: ${fn.description}`);
     if (args.length > 0) item.append(list_of(args));
     return [item];
   });
@@ -137,7 +115,7 @@ function reference_items(text: string, references: readonly FormulaReference[]):
     const columns = reference.end.col - reference.start.col + 1;
     const where = reference.sheet === null ? "this sheet" : `sheet ${reference.sheet}`;
     const label = coloured(text.slice(reference.from, reference.to), reference);
-    return [list_item(label, `: ${cell_word(rows * columns)} on ${where}`)];
+    return [h("li", null, label, `: ${cell_word(rows * columns)} on ${where}`)];
   });
 }
 
@@ -150,7 +128,7 @@ function build_explanation(
   const input = focus === null ? null : grid.getCellInput(focus.row, focus.col);
   const text = input?.text ?? "";
   if (input === null || !text.startsWith("=")) {
-    body.append(paragraph(NO_FORMULA));
+    body.append(h("p", "sheetwrite-explain-text", NO_FORMULA));
     return;
   }
 
@@ -178,7 +156,7 @@ function build_explanation(
 
   if (analysis.diagnostics.length > 0) {
     const section = panelSection("Problems");
-    section.append(list_of(analysis.diagnostics.map((entry) => list_item(entry.message))));
+    section.append(list_of(analysis.diagnostics.map((entry) => h("li", null, entry.message))));
     body.append(section);
   }
 }

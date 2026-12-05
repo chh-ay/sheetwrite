@@ -306,11 +306,26 @@ grid.setPivot({
 });
 ```
 
+In the grid, **PivotTable Analyze › Group Selection**, or **Group…** in the
+PivotTable menu of an item, groups as Excel does:
+
+- On text items, the selected items become **Group1** of a new grouped field
+  named after the field (**Region2**), just outside it. Another Group
+  Selection on the field adds **Group2**.
+- On a date or number field, it opens the **Grouping** dialog, as **Group
+  Field** does: **Starting at** and **Ending at** (each **Auto** until you
+  clear the box), and **By**. For numbers, By is the width of each range.
+  For dates, it is one or more of **Seconds**, **Minutes**, **Hours**,
+  **Days**, **Months**, **Quarters** and **Years**, each a grouped field of
+  its own, largest first, with a **Number of days** when Days is the only
+  one. As in Excel, the smallest part keeps the field's name and the others
+  are named **Years**, **Quarters** and so on.
+- **Ungroup** gives a date or number field back in its place. On a group's
+  name it removes that group, and with the last one the grouped field.
+
 `getPivotFields` reports, for each number field, the parts that Excel's
 automatic date grouping would add when the field goes to Rows or Columns, as
-`automaticDateGroups`. The field list does not add them. Sheetwrite has no
-Group command yet; set `groups` in the definition, or open a file that has
-grouped fields.
+`automaticDateGroups`. The field list does not add them.
 
 ## Calculated fields
 
@@ -342,7 +357,13 @@ grid.setPivot({
   above them.
 - A formula that does not parse shows `#NAME?`.
 
-Sheetwrite has no Calculated Field dialog yet.
+In the grid, **PivotTable Analyze › Fields, Items, & Sets › Calculated
+Field…** opens Excel's **Insert Calculated Field**: a **Name**, a
+**Formula**, and the **Fields** list, whose **Insert Field** puts a field's
+name in the formula. **Add** adds the field to the values as "Sum of" it,
+**Modify** changes an existing field's formula, and **Delete** removes the
+field with its value fields. Each is one undo step. A source field's name is
+refused, as Excel does.
 
 ## Sort
 
@@ -359,7 +380,12 @@ then logical values, then blanks, as in Excel
   a value cell does. Set it as `sort[i].byValue`: `{ value }` sorts by value
   field `value` in the grand total, and `{ value, column }` in the column
   items that `column` names, outer item first. Items without a value sort
-  last. Sheetwrite has no menu command for it yet.
+  last. **Sort Smallest to Largest** and **Sort Largest to Smallest** in the
+  PivotTable menu of a value cell set it: the row field by that cell's
+  column, or in the grand total row, the column field.
+- **More Sort Options…** in the **Sort** menu of an item or a value opens
+  Excel's **Sort (Field)** dialog: **Manual**, or **Ascending** or
+  **Descending** by the field's labels or a value field.
 
 ## Filter
 
@@ -488,11 +514,14 @@ While the active cell is in a pivot, the ribbon shows Excel's two
 PivotTable tabs:
 
 - **PivotTable Analyze** ("PivotTable" on a narrow ribbon): **PivotTable
-  Name** and **Options**; **Field Settings** of the active field; **Refresh**
-  and **Refresh All**, and **Change Data Source**; **Clear** (**Clear All**,
-  **Clear Filters**), **Select** (**Labels and Values**, **Values**,
-  **Labels**, **Entire PivotTable**) and **Move PivotTable**; **PivotChart**
-  and **Recommended PivotTables**; and **Field List** and **Field Headers**.
+  Name** and **Options**; **Field Settings** of the active field; **Group
+  Selection**, **Ungroup** and **Group Field** (see [Group](#group));
+  **Refresh** and **Refresh All**, and **Change Data Source**; **Clear**
+  (**Clear All**, **Clear Filters**), **Select** (**Labels and Values**,
+  **Values**, **Labels**, **Entire PivotTable**) and **Move PivotTable**;
+  **Fields, Items, & Sets › Calculated Field…** (see
+  [Calculated fields](#calculated-fields)); **PivotChart** and **Recommended
+  PivotTables**; and **Field List** and **Field Headers**.
 - **Design**: **Subtotals**, **Grand Totals**, **Report Layout** and **Blank
   Rows** (see [Report Layout](#report-layout)); the PivotTable Style Options
   **Row Headers**, **Column Headers**, **Banded Rows** and **Banded Columns**;
@@ -522,10 +551,13 @@ commands instead of the cell commands
   Cells…**, **Number Format…** (on a value), **Refresh**, then on an item's
   label **Sort**, **Filter** (**Clear Filter From "Field"**, **Keep Only
   Selected Items**, **Hide Selected Items**), **Expand/Collapse**,
-  **Subtotal "Field"** and **Move**; **Remove "Field"**; on a value **Summarize Values By** and **Show
-  Details**; **Field Settings…** or **Value Field Settings…**; and **Show
-  Field List** or **Hide Field List**. Insert, Delete and Clear Contents are
-  not offered. A read-only grid offers **Copy** only.
+  **Subtotal "Field"**, **Group…** and **Ungroup…**, and **Move**;
+  **Remove "Field"**; on a value **Sort** (**Sort Smallest to Largest**,
+  **Sort Largest to Smallest**, **More Sort Options…**), **Summarize Values
+  By** and **Show Details**; **Field Settings…** or **Value Field
+  Settings…**; and **Show Field List** or **Hide Field List**. Insert,
+  Delete and Clear Contents are not offered. A read-only grid offers
+  **Copy** only.
 - **Double-click** a value, or choose **Show Details**, to list the source
   rows behind it on a new sheet, left of the pivot's, as a table
   ([Expand, collapse, or show details](https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart)).

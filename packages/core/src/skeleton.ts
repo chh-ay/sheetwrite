@@ -4,6 +4,7 @@
 // the canvas; its only motion is an opt-in CSS shimmer. It is drawn from the
 // numbers the grid paints with, so the first frame lands on its lines.
 
+import { h } from "./dom.js";
 import { adaptiveRowHeaderWidth, DEFAULT_COL_WIDTH, DEFAULT_THEME } from "./grid.js";
 import { ribbonIsCompact } from "./ribbon/ribbon-metrics.js";
 import { resolveActiveSheet } from "./store/ranges.js";
@@ -127,9 +128,7 @@ export function renderGridSkeleton(
 ): () => void {
   host.classList.add("sheetwrite");
   host.setAttribute("aria-busy", "true");
-  const skeleton = document.createElement("div");
-  skeleton.className = "sheetwrite-skeleton";
-  skeleton.setAttribute("aria-hidden", "true");
+  const skeleton = h("div", { className: "sheetwrite-skeleton", "aria-hidden": "true" });
   for (const [name, value] of Object.entries(gridSkeletonStyle(options, host.clientWidth))) {
     skeleton.style.setProperty(name, value);
   }

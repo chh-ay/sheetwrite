@@ -6,6 +6,8 @@
  * with the dialogs and panels that use them; the dropdown is `dropdown.ts`.
  */
 
+import { listStep } from "./list-step.js";
+
 /** A label over its control. */
 export function dialogField(label: string, control: HTMLElement): HTMLLabelElement {
   const wrapper = document.createElement("label");
@@ -154,13 +156,14 @@ export function dialogListbox(
     if (index >= 0 && index !== selected) select(index, true);
   });
   list.addEventListener("keydown", (event) => {
-    const last = rows.length - 1;
-    let next: number | null = null;
-    if (event.key === "ArrowDown") next = Math.min(last, selected + 1);
-    else if (event.key === "ArrowUp") next = Math.max(0, selected - 1);
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = last;
-    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    let next = listStep(event.key, selected, rows.length, { wrap: false });
+    if (
+      next === null &&
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
       // A letter selects the next option that starts with it, wrapping, as a native list does.
       const letter = event.key.toLowerCase();
       for (let step = 1; step <= rows.length; step++) {
@@ -243,15 +246,11 @@ export function dialogTabs(id: string, label: string): DialogTabs {
   list.addEventListener("keydown", (event) => {
     const current = tabs.findIndex((tab) => tab === event.target);
     if (current < 0) return;
-    const last = tabs.length - 1;
-    const moves: Readonly<Record<string, number>> = {
-      ArrowRight: current === last ? 0 : current + 1,
-      ArrowLeft: current === 0 ? last : current - 1,
-      Home: 0,
-      End: last,
-    };
-    const next = moves[event.key];
-    if (next === undefined) return;
+    const next = listStep(event.key, current, tabs.length, {
+      wrap: true,
+      orientation: "horizontal",
+    });
+    if (next === null) return;
     event.preventDefault();
     show(next, true);
   });

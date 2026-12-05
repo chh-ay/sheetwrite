@@ -101,6 +101,7 @@ import { MutationRevisionIndex, type MutationRevisionStats } from "./mutation-re
 import type { NoteCell, NotedCell, NotePopover, NotePopoverDependencies } from "./note-popover.js";
 import { trimNumberFormatCaches } from "./number-format.js";
 import type { ObjectLayer, ObjectLayerOptions } from "./object-layer.js";
+import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
@@ -108,6 +109,7 @@ import {
   pivotEntryAt,
   pivotReferenceAt,
   pivotToggleItemAt,
+  requestPanel,
   showChartElements,
   showFormatChart,
   showPivotFields,
@@ -158,7 +160,6 @@ import { storeEngine, storeGeneration } from "./store/engine-registry.js";
 import {
   addRowGroup,
   collapseRowGroup,
-  movedBlock,
   rangeContains,
   removeRowGroup,
   resolveActiveSheet,
@@ -216,7 +217,7 @@ import type {
   SortKey,
   WorkbookSnapshot,
 } from "./types/document.js";
-import type { ContextMenuItem, KeyboardAction, KeyboardOptions } from "./types/grid.js";
+import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
   CellInputSnapshot,
@@ -1373,6 +1374,18 @@ export class GridImpl implements Grid {
             if (!this.lifetime.closed) void open(this, of, insert);
           },
         ),
+      grouping: (sheet, id, field) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openGrouping: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, field);
+        }),
+      calculatedField: (sheet, id) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openCalculatedField: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id);
+        }),
+      fieldSort: (sheet, id, axis, field, column) =>
+        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSort: open }) => {
+          if (!this.lifetime.closed) void open(this, sheet, id, axis, field, column);
+        }),
     });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
@@ -1680,7 +1693,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
-      focusGrid: () => this.host.focus(),
+      focusGrid: () => this.host.focus({ preventScroll: true }),
       icons: () => this.config?.icons,
       onSelect: (chart) => {
         for (const fn of this.listeners["chart-select"]) fn(chart);
@@ -1688,9 +1701,11 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      openPanel: (chart) => requestPanel(this, (panels) => panels.openChartPanel(this, chart)),
       onElements: (chart, anchor) => showChartElements(this, chart, anchor),
-      onContextMenu: (chart, client_x, client_y) =>
-        this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
+      onFormat: (chart) => showFormatChart(this, chart),
+      openMenu: (items, client_x, client_y) =>
+        this.interactions.openMenu(items, client_x, client_y),
       isHistoryShortcut: (event) => {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
@@ -2015,7 +2030,7 @@ export class GridImpl implements Grid {
         else this.displayed_hidden_rows.delete(patch.row);
       }
 
-      if (changes_sheet_structure(patch)) {
+      if (isAxisEdit(patch)) {
         effects |= RESET_DATASOURCE;
         // Structure edits can clear query state as well as shift columns/rows.
         // Keep the previous view state: the store has already removed that query.
@@ -5304,44 +5319,6 @@ export class GridImpl implements Grid {
       : { sheet: this.active_sheet, id: this.pending_chart };
   }
 
-  /**
-   * A chart's right-click menu. Edit chart does what Enter does; a read-only
-   * grid can open the chart's panel but not delete the chart.
-   */
-  private chart_menu_items(chart: ChartRef): ContextMenuItem[] {
-    return [
-      {
-        id: "editChart",
-        label: "Edit chart",
-        icon: "chart",
-        onClick: () => {
-          for (const fn of this.listeners["chart-activate"]) fn(chart);
-        },
-      },
-      {
-        id: "formatChartArea",
-        label: "Format Chart Area…",
-        icon: "formatChartArea",
-        visible: () => !this.read_only,
-        onClick: () => showFormatChart(this, chart),
-      },
-      { action: "separator" },
-      {
-        id: "deleteChart",
-        label: "Delete chart",
-        icon: "delete",
-        visible: () => !this.read_only,
-        onClick: () => {
-          this.removeChart(chart.id, chart.sheet);
-          // The menu would hand focus back to the chart it opened on, which no
-          // longer exists; whether its frame is gone yet depends on timing.
-          // Focus the grid so Ctrl+Z, arrows and typing keep working.
-          this.host.focus({ preventScroll: true });
-        },
-      },
-    ];
-  }
-
   openPanel(panel: GridPanel | null): void {
     if (this.lifetime.closed) return;
     const was_open = this.side_panels.active;
@@ -6648,25 +6625,7 @@ export class GridImpl implements Grid {
 
 /** The cells whose contents or style `patch` writes; null for row, column, sheet and object edits. */
 function changed_cells(patch: DocumentOp): Range | null {
-  switch (patch.op) {
-    case "set":
-    case "setNote":
-      return { sheet: patch.addr.sheet, start: patch.addr, end: patch.addr };
-
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows":
-      return patch.range;
-
-    case "moveCells":
-      return movedBlock(patch);
-
-    default:
-      return null;
-  }
+  return patch.op === "moveCells" ? movedBlock(patch) : editedCells(patch);
 }
 
 function append_pad_columns(columns: Column[], target: number): void {
@@ -6756,21 +6715,6 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeProtectedRange":
     case "setChart":
     case "removeChart":
-      return true;
-    default:
-      return false;
-  }
-}
-
-/** Row and column inserts, removals and moves shift every cell after them. */
-function changes_sheet_structure(patch: DocumentOp): boolean {
-  switch (patch.op) {
-    case "addRows":
-    case "removeRows":
-    case "moveRows":
-    case "addColumns":
-    case "removeColumns":
-    case "moveColumns":
       return true;
     default:
       return false;

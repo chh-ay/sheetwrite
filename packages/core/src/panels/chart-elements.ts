@@ -4,6 +4,7 @@
 // Format pane.
 
 import { type ChartElement, hasChartElement, setChartElement } from "../chart-design.js";
+import { h } from "../dom.js";
 import { fitPopup, popupPosition } from "../menu-surface.js";
 import type { ChartDefinition, ChartRef } from "../types/chart.js";
 import type { Grid } from "../types/grid.js";
@@ -37,10 +38,11 @@ export function openChartElements(
   const read = (): ChartDefinition | null =>
     grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
   const chart = read();
-  const surface = document.createElement("div");
-  surface.className = "sheetwrite-popover sheetwrite-chart-elements";
-  surface.setAttribute("role", "dialog");
-  surface.setAttribute("aria-label", "Chart Elements");
+  const surface = h("div", {
+    className: "sheetwrite-popover sheetwrite-chart-elements",
+    role: "dialog",
+    "aria-label": "Chart Elements",
+  });
   if (chart === null) return () => {};
 
   const round = chart.kind === "pie" || chart.kind === "doughnut";
@@ -54,11 +56,8 @@ export function openChartElements(
     });
     surface.appendChild(row);
   }
-  const more = document.createElement("button");
-  more.type = "button";
-  more.className = "sheetwrite-button";
-  more.textContent = "More Options…";
-  surface.appendChild(more);
+  const more = h("button", { type: "button", className: "sheetwrite-button" }, "More Options…");
+  surface.append(more);
 
   const close = (): void => {
     surface.remove();

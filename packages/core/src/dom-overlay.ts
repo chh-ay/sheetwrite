@@ -6,6 +6,7 @@ import {
   prepareMergeIndex,
 } from "./canvas-paint.js";
 import { EMPTY_STYLE } from "./cell-style-fields.js";
+import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
@@ -82,8 +83,7 @@ export class DomOverlay {
     this.host = options.host;
     this.geometry = options.geometry;
 
-    const element = document.createElement("div");
-    element.className = "sheetwrite-dom-overlay";
+    const element = h("div", "sheetwrite-dom-overlay");
     element.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;";
     element.addEventListener("keydown", this.on_key_down);
     parent.appendChild(element);

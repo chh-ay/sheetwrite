@@ -5,6 +5,7 @@
 // dialogs are a chunk of their own (panels/pivot-dialogs.ts), loaded on the
 // first command that opens one.
 
+import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
 import {
   loadPanels,
@@ -143,6 +144,60 @@ const field_settings = pivot_button("pivotFieldSettings", "Field Settings", (gri
   }
 });
 
+/** The pivot cell at the active cell, as the Group commands read it. */
+const active_pivot_cell = (grid: Grid) => {
+  const cell = selectionCell(grid.getSelection());
+  return cell === null ? null : { cell, target: pivotCellAt(grid, cell) };
+};
+
+/**
+ * Analyze › Group › Group Selection, Ungroup and Group Field, as Excel: the
+ * selected items of a text field become a group, a date or number field
+ * opens the Grouping dialog, and Ungroup undoes either.
+ */
+const group_selection: RibbonButtonSpec = {
+  ...pivot_button("groupRows", "Group Selection", (grid) => {
+    const active = active_pivot_cell(grid);
+    if (active?.target) {
+      requestPanel(grid, (panels) => panels.groupPivotSelectionAt(grid, active.cell));
+    }
+  }),
+  id: "pivotGroupSelection",
+};
+const ungroup: RibbonButtonSpec = {
+  ...pivot_button("ungroupRows", "Ungroup", (grid) => {
+    const active = active_pivot_cell(grid);
+    if (active?.target) requestPanel(grid, (panels) => panels.ungroupPivotAt(grid, active.cell));
+  }),
+  id: "pivotUngroup",
+};
+const group_field = pivot_button("pivotGroupField", "Group Field", (grid) => {
+  const field = active_pivot_cell(grid)?.target?.field;
+  if (field) on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.grouping(sheet, id, field.field));
+});
+
+/**
+ * Analyze › Calculations › Fields, Items, & Sets: Calculated Field…, which
+ * a Data Model pivot does not have, as in Excel.
+ */
+const fields_items_sets: RibbonMenuSpec = {
+  kind: "menu",
+  id: "pivotFieldsItemsSets",
+  label: "Fields, Items, & Sets",
+  icon: "pivotCalculatedField",
+  availability: "edit",
+  large: true,
+  items: [
+    menu_item("Calculated Field…", "pivotCalculatedField", (grid) =>
+      on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.calculatedField(sheet, id)),
+    ),
+  ],
+  available: (grid) => {
+    const source = focus_pivot(grid)?.pivot.source;
+    return source !== undefined && !("model" in source);
+  },
+};
+
 const refresh_focus_pivot = (grid: Grid): void => {
   const focus = focus_pivot(grid);
   if (focus !== null) refreshPivot(grid, focus.sheet, focus.pivot);
@@ -209,7 +264,8 @@ const clear: RibbonMenuSpec = {
 
 /**
  * Insert › PivotChart and Analyze › PivotChart: on a dashboard with a pivot,
- * or with the active cell in a worksheet pivot, a chart over that pivot.
+ * or with the active cell in a worksheet pivot, a chart over that pivot. It
+ * comes with the charts add-on, as Insert › Chart does.
  */
 export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSpec => {
   const insert_of = (kind: (typeof CHART_KINDS)[number]["kind"]) => async (grid: Grid) =>
@@ -223,7 +279,7 @@ export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSp
     large: true,
     run: insert_of("column"),
     items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_of(kind) })),
-    available,
+    available: (grid) => chartsInstalled() && available(grid),
   };
 };
 
@@ -278,7 +334,7 @@ const field_headers: RibbonButtonSpec = {
 /**
  * Excel's contextual PivotTable Analyze tab, named "PivotTable" on a narrow
  * ribbon. Groups Excel shows that need features Sheetwrite does not have
- * yet (Group, Filter, Calculations) are left out rather than shown dead.
+ * yet (Filter: slicers and timelines) are left out rather than shown dead.
  */
 export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
@@ -288,8 +344,10 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   reduceOrder: [
     "pivotShow",
     "pivotTools",
+    "pivotCalculations",
     "pivotActions",
     "pivotData",
+    "pivotGroup",
     "activeField",
     "pivotTable",
   ],
@@ -312,6 +370,13 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       icon: "pivotFieldSettings",
       layout: "flow",
       controls: [field_settings],
+    },
+    {
+      id: "pivotGroup",
+      label: "Group",
+      icon: "groupRows",
+      layout: "flow",
+      controls: [group_selection, ungroup, group_field],
     },
     {
       id: "pivotData",
@@ -348,6 +413,13 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
           on_focus_pivot(grid, (dialogs, sheet, id) => dialogs.move(sheet, id)),
         ),
       ],
+    },
+    {
+      id: "pivotCalculations",
+      label: "Calculations",
+      icon: "pivotCalculatedField",
+      layout: "flow",
+      controls: [fields_items_sets],
     },
     {
       id: "pivotTools",
