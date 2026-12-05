@@ -75,7 +75,12 @@ import {
   CELL_TEXT_HORIZONTAL_PADDING,
   DEFAULT_DISTINCT_VALUES_LIMIT,
 } from "./grid-constants.js";
-import { registerDialogCode, registerDialogHost, registerTableCommands } from "./grid-dialogs.js";
+import {
+  registerConditionalPreview,
+  registerDialogCode,
+  registerDialogHost,
+  registerTableCommands,
+} from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
 import { InteractionSessions } from "./interaction-sessions.js";
 import { Keymap } from "./keymap.js";
@@ -1303,6 +1308,11 @@ export class GridImpl implements Grid {
       dialogs: () => import("./dialog.js"),
       fields: () => import("./dialog-fields.js"),
       formatCells: () => import("./format-cells.js"),
+    });
+    registerConditionalPreview(this, (rule) => {
+      storeEngine(this.store)?.setConditionalPreview(rule);
+      this.read_windows.invalidateData();
+      this.schedule_render();
     });
     registerTableCommands(this, {
       resize: (table) =>
