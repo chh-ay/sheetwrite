@@ -32,7 +32,6 @@ import {
 } from "./cell-commands.js";
 import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js";
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
-import { chartsInstalled } from "./chart-renderer.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
 import { isDashboard } from "./dashboard.js";
@@ -109,6 +108,7 @@ import {
   pivotEntryAt,
   pivotReferenceAt,
   pivotToggleItemAt,
+  requestPanel,
   showChartElements,
   showFormatChart,
   showPivotFields,
@@ -217,7 +217,7 @@ import type {
   SortKey,
   WorkbookSnapshot,
 } from "./types/document.js";
-import type { ContextMenuItem, KeyboardAction, KeyboardOptions } from "./types/grid.js";
+import type { KeyboardAction, KeyboardOptions } from "./types/grid.js";
 import type {
   CellEditor,
   CellInputSnapshot,
@@ -1681,7 +1681,7 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
-      focusGrid: () => this.host.focus(),
+      focusGrid: () => this.host.focus({ preventScroll: true }),
       icons: () => this.config?.icons,
       onSelect: (chart) => {
         for (const fn of this.listeners["chart-select"]) fn(chart);
@@ -1689,9 +1689,11 @@ export class GridImpl implements Grid {
       onActivate: (chart) => {
         for (const fn of this.listeners["chart-activate"]) fn(chart);
       },
+      openPanel: (chart) => requestPanel(this, (panels) => panels.openChartPanel(this, chart)),
       onElements: (chart, anchor) => showChartElements(this, chart, anchor),
-      onContextMenu: (chart, client_x, client_y) =>
-        this.interactions.openMenu(this.chart_menu_items(chart), client_x, client_y),
+      onFormat: (chart) => showFormatChart(this, chart),
+      openMenu: (items, client_x, client_y) =>
+        this.interactions.openMenu(items, client_x, client_y),
       isHistoryShortcut: (event) => {
         const action = this.keymap.action(event);
         return action === "undo" || action === "redo";
@@ -5303,46 +5305,6 @@ export class GridImpl implements Grid {
     return this.pending_chart === null
       ? null
       : { sheet: this.active_sheet, id: this.pending_chart };
-  }
-
-  /**
-   * A chart's right-click menu. Edit chart does what Enter does; a read-only
-   * grid can open the chart's panel but not delete the chart. Edit chart and
-   * Format Chart Area come with the charts add-on.
-   */
-  private chart_menu_items(chart: ChartRef): ContextMenuItem[] {
-    return [
-      {
-        id: "editChart",
-        label: "Edit chart",
-        icon: "chart",
-        visible: chartsInstalled,
-        onClick: () => {
-          for (const fn of this.listeners["chart-activate"]) fn(chart);
-        },
-      },
-      {
-        id: "formatChartArea",
-        label: "Format Chart Area…",
-        icon: "formatChartArea",
-        visible: () => chartsInstalled() && !this.read_only,
-        onClick: () => showFormatChart(this, chart),
-      },
-      { action: "separator" },
-      {
-        id: "deleteChart",
-        label: "Delete chart",
-        icon: "delete",
-        visible: () => !this.read_only,
-        onClick: () => {
-          this.removeChart(chart.id, chart.sheet);
-          // The menu would hand focus back to the chart it opened on, which no
-          // longer exists; whether its frame is gone yet depends on timing.
-          // Focus the grid so Ctrl+Z, arrows and typing keep working.
-          this.host.focus({ preventScroll: true });
-        },
-      },
-    ];
   }
 
   openPanel(panel: GridPanel | null): void {

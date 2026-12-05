@@ -13,7 +13,7 @@ import type {
   MountedChart,
 } from "./types/chart.js";
 import type { SheetId } from "./types/coordinates.js";
-import type { IconOverrides } from "./types/grid.js";
+import type { ContextMenuItem, IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 import type { Store } from "./types/store.js";
 
@@ -75,11 +75,16 @@ export interface ObjectLayerOptions {
   /** The host's glyph overrides, for the Edit chart button. */
   icons: () => IconOverrides | undefined;
   onSelect: (chart: ChartRef | null) => void;
+  /** Emits `chart-activate`: Enter, and Edit chart on its menu or its frame. */
   onActivate: (chart: ChartRef) => void;
+  /** Open the chart panel of an activated chart; with the charts add-on only. */
+  openPanel: (chart: ChartRef) => void;
   /** Open the Chart Elements flyout of a selected chart beside its button. */
   onElements: (chart: ChartRef, anchor: HTMLElement) => void;
-  /** Open the chart's own context menu at a client point. */
-  onContextMenu: (chart: ChartRef, clientX: number, clientY: number) => void;
+  /** Open the Format pane of a chart, from Format Chart Area…. */
+  onFormat: (chart: ChartRef) => void;
+  /** Open a context menu at a client point. */
+  openMenu: (items: readonly ContextMenuItem[], clientX: number, clientY: number) => void;
   /** Whether a key press is the grid's undo or redo shortcut, which works with an object focused. */
   isHistoryShortcut: (event: KeyboardEvent) => boolean;
 }
@@ -376,10 +381,7 @@ export class ObjectLayer {
     elements.addEventListener("pointerdown", (event) => event.stopPropagation());
     elements.addEventListener("click", () => {
       if (this.options.readOnly()) return;
-      this.options.onElements(
-        { sheet: this.sheet ?? this.options.activeSheet(), id: entry.chart.id },
-        elements,
-      );
+      this.options.onElements(this.ref_of(entry), elements);
     });
   }
 
@@ -853,20 +855,57 @@ export class ObjectLayer {
   /** Open the chart's panel: Enter, and Edit chart on its menu or its frame. */
   private activate(entry: ObjectEntry): void {
     this.select(entry.chart.id);
-    this.options.onActivate({
-      sheet: this.sheet ?? this.options.activeSheet(),
-      id: entry.chart.id,
-    });
+    const ref = this.ref_of(entry);
+    this.options.onActivate(ref);
+    // The chart panel comes with the charts add-on; without it, a chart is a frame with its title.
+    if (chartsInstalled()) this.options.openPanel(ref);
   }
 
-  /** Select the chart, then ask the grid for its menu; Escape gives focus back to it. */
+  private ref_of(entry: ObjectEntry): ChartRef {
+    return { sheet: this.sheet ?? this.options.activeSheet(), id: entry.chart.id };
+  }
+
+  /**
+   * Select the chart and open its menu; Escape gives focus back to it. Edit
+   * chart does what Enter does; a read-only grid can open the chart's panel
+   * but not delete the chart. Edit chart and Format Chart Area come with the
+   * charts add-on.
+   */
   private open_menu(entry: ObjectEntry, client_x: number, client_y: number): void {
     this.select(entry.chart.id, true);
-    this.options.onContextMenu(
-      { sheet: this.sheet ?? this.options.activeSheet(), id: entry.chart.id },
-      client_x,
-      client_y,
-    );
+    const ref = this.ref_of(entry);
+    const editable = (): boolean => !this.options.readOnly();
+    const items: ContextMenuItem[] = [
+      {
+        id: "editChart",
+        label: "Edit chart",
+        icon: "chart",
+        visible: chartsInstalled,
+        onClick: () => this.activate(entry),
+      },
+      {
+        id: "formatChartArea",
+        label: "Format Chart Area…",
+        icon: "formatChartArea",
+        visible: () => chartsInstalled() && editable(),
+        onClick: () => this.options.onFormat(ref),
+      },
+      { action: "separator" },
+      {
+        id: "deleteChart",
+        label: "Delete chart",
+        icon: "delete",
+        visible: editable,
+        onClick: () => {
+          this.options.removeChart(entry.chart.id);
+          // The menu would hand focus back to the chart it opened on, which no
+          // longer exists; whether its frame is gone yet depends on timing.
+          // Focus the grid so Ctrl+Z, arrows and typing keep working.
+          this.options.focusGrid();
+        },
+      },
+    ];
+    this.options.openMenu(items, client_x, client_y);
   }
 
   /** Move by one document pixel, or by one cell with `by_cell`; one commit per press. */
