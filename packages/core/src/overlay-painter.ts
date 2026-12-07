@@ -8,6 +8,7 @@ import {
   prepareMergeIndex,
 } from "./canvas-paint.js";
 import { contrastRatio, relativeLuminance } from "./color-contrast.js";
+import { h } from "./dom.js";
 import type { EditRect } from "./editor.js";
 import type { FillTip } from "./fill-controller.js";
 import { trailingScroll, type PaneAxis } from "./geometry-layout-controller.js";
@@ -536,13 +537,11 @@ export class OverlayPainter {
   constructor(parent: HTMLElement, deps: OverlayPainterDeps) {
     this.deps = deps;
 
-    const overlay = document.createElement("div");
-    overlay.className = "sheetwrite-overlay";
+    const overlay = h("div", "sheetwrite-overlay");
     overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden;";
     parent.appendChild(overlay);
     this.overlay = overlay;
-    const popups = document.createElement("div");
-    popups.className = "sheetwrite-overlay-popups";
+    const popups = h("div", "sheetwrite-overlay-popups");
     popups.style.cssText = overlay.style.cssText;
     parent.appendChild(popups);
     this.popups = popups;
@@ -1706,8 +1705,7 @@ export class OverlayPainter {
     // the touch screen's `transform: scale(2)`.
     let handle = this.fill_handle_element;
     if (!handle) {
-      handle = document.createElement("div");
-      handle.className = "sheetwrite-fill-handle";
+      handle = h("div", "sheetwrite-fill-handle");
       handle.style.cssText =
         "position:absolute;left:0;top:0;width:6px;height:6px;box-sizing:border-box;pointer-events:none;cursor:crosshair;outline-offset:-1px;outline-width:1.5px;outline-style:solid";
       this.overlay.appendChild(handle);
@@ -1740,9 +1738,7 @@ export class OverlayPainter {
     }
     let element = this.tip_element;
     if (!element) {
-      element = document.createElement("div");
-      element.className = "sheetwrite-tooltip sheetwrite-fill-tip";
-      element.setAttribute("role", "tooltip");
+      element = h("div", { className: "sheetwrite-tooltip sheetwrite-fill-tip", role: "tooltip" });
       this.popups.appendChild(element);
       this.tip_element = element;
     }
@@ -1779,15 +1775,19 @@ export class OverlayPainter {
     }
     let button = this.auto_fill_button;
     if (!button) {
-      button = document.createElement("button");
-      button.type = "button";
-      button.className = "sheetwrite-icon-button sheetwrite-auto-fill-options";
-      button.dataset.size = "sm";
-      button.title = "Auto Fill Options";
-      button.setAttribute("aria-label", "Auto Fill Options");
-      button.setAttribute("aria-haspopup", "menu");
-      button.tabIndex = -1;
-      button.append(iconNode("autoFillOptions", this.deps.icons()));
+      button = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-icon-button sheetwrite-auto-fill-options",
+          "data-size": "sm",
+          title: "Auto Fill Options",
+          "aria-label": "Auto Fill Options",
+          "aria-haspopup": "menu",
+          tabIndex: -1,
+        },
+        iconNode("autoFillOptions", this.deps.icons()),
+      );
       // The grid keeps the focus, so the menu's choice acts on the filled cells.
       button.addEventListener("pointerdown", (event) => event.preventDefault());
       button.addEventListener("click", () => {
@@ -2093,19 +2093,18 @@ export class OverlayPainter {
 
     let card = this.input_message;
     if (!card) {
-      card = document.createElement("div");
-      card.className = "sheetwrite-card sheetwrite-input-message";
-      card.setAttribute("aria-hidden", "true");
+      card = h("div", {
+        className: "sheetwrite-card sheetwrite-input-message",
+        "aria-hidden": "true",
+      });
       card.style.position = "absolute";
       card.style.pointerEvents = "none";
       this.input_message = card;
     }
-    const title = document.createElement("strong");
-    title.textContent = rule.inputTitle ?? "";
-    title.hidden = !rule.inputTitle;
-    const message = document.createElement("span");
-    message.textContent = rule.inputMessage ?? "";
-    card.replaceChildren(title, message);
+    card.replaceChildren(
+      h("strong", { hidden: !rule.inputTitle }, rule.inputTitle ?? ""),
+      h("span", null, rule.inputMessage ?? ""),
+    );
     card.style.left = `${Math.round(cell.x + cell.w / 2)}px`;
     card.style.top = `${Math.round(cell.y + cell.h + INPUT_MESSAGE_GAP)}px`;
     if (!card.isConnected) this.popups.appendChild(card);

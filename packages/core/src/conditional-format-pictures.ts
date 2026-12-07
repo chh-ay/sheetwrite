@@ -4,6 +4,7 @@
 // sample text in a rule's style. grid.css's `.sheetwrite-rule-picture` sizes
 // them; their colours are the rule's own, so they are set inline.
 
+import { h } from "./dom.js";
 import type {
   CellStyle,
   ConditionalFormatPredicate,
@@ -43,17 +44,13 @@ export function iconCount(set: ConditionalIconSetName): number {
 const ICON_PX = 16;
 
 function picture(kind: string, tag: "span" | "canvas" = "span"): HTMLElement {
-  const element = document.createElement(tag);
-  element.className = "sheetwrite-rule-picture";
-  element.dataset.kind = kind;
-  element.setAttribute("aria-hidden", "true");
-  return element;
+  return h(tag, { className: "sheetwrite-rule-picture", "data-kind": kind, "aria-hidden": "true" });
 }
 
 function bars(color: string, gradient: boolean, border: string | undefined): HTMLElement {
   const box = picture("dataBar");
   for (const length of [100, 70, 40]) {
-    const bar = document.createElement("span");
+    const bar = h("span");
     bar.style.width = `${length}%`;
     bar.style.background = gradient ? `linear-gradient(to right, ${color}, #FFFFFF)` : color;
     if (border !== undefined) bar.style.border = `1px solid ${border}`;
@@ -66,7 +63,7 @@ function bars(color: string, gradient: boolean, border: string | undefined): HTM
 function bands(colors: readonly string[]): HTMLElement {
   const box = picture("colorScale");
   for (const color of colors) {
-    const band = document.createElement("span");
+    const band = h("span");
     band.style.background = color;
     box.append(band);
   }

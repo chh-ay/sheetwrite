@@ -4,8 +4,7 @@
  */
 
 import { colorButton } from "./color-palette.js";
-import { dialogField, dialogRadios } from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import type { CellGradientFill } from "./types/cell.js";
 
@@ -154,6 +153,7 @@ export function fillEffectsDialog(
   gradient: CellGradientFill | undefined,
   opener: Promise<unknown>,
 ): Promise<CellGradientFill | null> {
+  const { dialogRadios: dialog_radios } = grid.code;
   const start = shading_of(gradient);
   const body = h("div", "sheetwrite-fill-effects");
   let first = start.first;
@@ -176,13 +176,13 @@ export function fillEffectsDialog(
       },
     ),
   );
-  const styles = dialogRadios("sheetwrite-shading", "Shading styles", SHADING_STYLES, start.style);
+  const styles = dialog_radios("sheetwrite-shading", "Shading styles", SHADING_STYLES, start.style);
   const variant_labels = (style: ShadingStyle) =>
     Array.from(
       { length: variant_count(style) },
       (_, index) => [String(index), `Variant ${index + 1}`] as const,
     );
-  let variants = dialogRadios(
+  let variants = dialog_radios(
     "sheetwrite-variant",
     "Variants",
     variant_labels(start.style),
@@ -197,7 +197,7 @@ export function fillEffectsDialog(
   const made = (): CellGradientFill =>
     shaded_gradient(styles.value() as ShadingStyle, Number(variants.value()), first, second);
   styles.group.addEventListener("change", () => {
-    variants = dialogRadios(
+    variants = dialog_radios(
       "sheetwrite-variant",
       "Variants",
       variant_labels(styles.value() as ShadingStyle),
@@ -212,7 +212,7 @@ export function fillEffectsDialog(
   body.append(
     h("div", "sheetwrite-dialog-columns", ...color_buttons.map((button) => button.element)),
     h("div", "sheetwrite-dialog-columns", styles.group, variant_slot),
-    dialogField("Sample", sample),
+    grid.code.dialogField("Sample", sample),
   );
   refresh();
 
@@ -225,7 +225,7 @@ export function fillEffectsDialog(
     },
     adopt: (close) => void opener.finally(close),
   };
-  const dialog = openDialog(nested, {
+  const dialog = grid.code.openDialog(nested, {
     title: "Fill Effects",
     size: "medium",
     body,

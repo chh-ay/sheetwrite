@@ -7,18 +7,10 @@
 // options (pivot-update.ts).
 
 import { scanColumnValues } from "../data-window-reads.js";
-import {
-  dialogCheckbox,
-  dialogField,
-  dialogListbox,
-  dialogRadios,
-  dialogTabs,
-  dialogTextBox,
-} from "../dialog-fields.js";
-import { alertDialog, openDialog } from "../dialog.js";
+import type { DialogCode } from "../dialog-host.js";
 import { dropdown } from "../dropdown.js";
 import { formatCellsDialog } from "../format-cells.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { loadDialogHost } from "../grid-dialogs.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import { sourceDataRange } from "../pivot-source-cells.js";
@@ -36,7 +28,7 @@ import type {
 } from "../types/pivot.js";
 import {
   commitPivot as commit,
-  pivotContextOf as context_of,
+  loadPivotContext as context_of,
   dialogGroup as group,
   measureNames as measure_name,
   OK_CANCEL,
@@ -87,10 +79,11 @@ export async function openValueFieldSettings(
   index: number,
   draft?: ValueFieldSettings & { readonly caption: string },
 ): Promise<void> {
-  const context = context_of(grid, sheet, id);
+  const context = await context_of(grid, sheet, id);
   const value = context?.pivot.values[index];
   if (context === null || value === undefined) return;
   const { pivot, headers } = context;
+  const ui = context.host.code;
   const measures = measure_name(grid);
   const { name: _custom, ...unnamed } = value;
   const default_of = (aggregation: PivotAggregation | undefined): string =>
@@ -108,24 +101,27 @@ export async function openValueFieldSettings(
   const source =
     "field" in value ? pivotFieldName(pivot, headers, value.field) : measures(value.measure);
   body.append(source_line("Source Name", source));
-  const name = dialogTextBox(
+  const name = ui.dialogTextBox(
     draft?.caption ?? valueCaption(value, headers, measures, pivot),
     MAX_PIVOT_NAME,
   ) as HTMLInputElement;
   name.spellcheck = false;
-  body.append(dialogField("Custom Name", name));
+  body.append(ui.dialogField("Custom Name", name));
 
   let aggregation: PivotAggregation | undefined =
     draft?.aggregation ?? ("field" in value ? value.aggregation : undefined);
   let show_values = (): PivotShowValues | null | undefined => undefined;
   if ("field" in value) {
-    const tabs = dialogTabs(`sheetwrite-value-field-${sheet}-${id}-${index}`, VALUE_FIELD_SETTINGS);
+    const tabs = ui.dialogTabs(
+      `sheetwrite-value-field-${sheet}-${id}-${index}`,
+      VALUE_FIELD_SETTINGS,
+    );
     const intro = document.createElement("p");
     intro.className = "sheetwrite-dialog-note";
     intro.textContent =
       "Choose the type of calculation that you want to use to summarize data from selected field";
     // Renaming follows the function while the name is still its default, as in Excel.
-    const list = dialogListbox(
+    const list = ui.dialogListbox(
       `sheetwrite-value-field-${sheet}-${id}-${index}-summarize`,
       "Summarize value field by",
       AGGREGATION_LABELS.map(([key, label]) => [key, label] as const),
@@ -138,7 +134,14 @@ export async function openValueFieldSettings(
     );
     tabs.add("Summarize Values By").append(intro, list.element);
     const shown = draft?.showValuesAs === undefined ? value.showValuesAs : draft.showValuesAs;
-    show_values = show_values_tab(tabs.add("Show Values As"), grid, pivot, headers, shown ?? null);
+    show_values = show_values_tab(
+      ui,
+      tabs.add("Show Values As"),
+      grid,
+      pivot,
+      headers,
+      shown ?? null,
+    );
     body.append(tabs.list, ...tabs.panels);
     tabs.show(0);
   }
@@ -157,7 +160,7 @@ export async function openValueFieldSettings(
     };
   };
 
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: VALUE_FIELD_SETTINGS,
     size: "medium",
     body,
@@ -228,6 +231,7 @@ const RELATIVE_ITEMS: readonly (readonly [string, string])[] = [
  * the calculation, or null for No Calculation.
  */
 function show_values_tab(
+  ui: DialogCode,
   panel: HTMLElement,
   grid: Grid,
   pivot: PivotDefinition,
@@ -277,9 +281,9 @@ function show_values_tab(
   calculation.addEventListener("change", enable);
   enable();
   panel.append(
-    dialogField("Show values as", calculation),
-    dialogField("Base field", base_field),
-    dialogField("Base item", base_item),
+    ui.dialogField("Show values as", calculation),
+    ui.dialogField("Base field", base_field),
+    ui.dialogField("Base item", base_item),
   );
 
   return () => {
@@ -316,9 +320,10 @@ export async function openFieldSettings(
   id: string,
   field: number,
 ): Promise<void> {
-  const context = context_of(grid, sheet, id);
+  const context = await context_of(grid, sheet, id);
   if (context === null) return;
   const { pivot, headers } = context;
+  const ui = context.host.code;
   const current = fieldSettingsOf(pivot, field);
   const source = pivotFieldName(pivot, headers, field);
   const key = `sheetwrite-field-settings-${sheet}-${id}-${field}`;
@@ -326,12 +331,12 @@ export async function openFieldSettings(
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-section";
   body.append(source_line("Source Name", source));
-  const name = dialogTextBox(current.name ?? source, MAX_PIVOT_NAME) as HTMLInputElement;
+  const name = ui.dialogTextBox(current.name ?? source, MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
-  body.append(dialogField("Custom Name", name));
+  body.append(ui.dialogField("Custom Name", name));
 
-  const tabs = dialogTabs(key, FIELD_SETTINGS);
-  const subtotals = dialogRadios(
+  const tabs = ui.dialogTabs(key, FIELD_SETTINGS);
+  const subtotals = ui.dialogRadios(
     `${key}-subtotals`,
     "Subtotals",
     [
@@ -342,7 +347,7 @@ export async function openFieldSettings(
   );
   tabs.add("Subtotals & Filters").append(subtotals.group);
 
-  const form = dialogRadios(
+  const form = ui.dialogRadios(
     `${key}-form`,
     "Layout",
     [
@@ -351,17 +356,17 @@ export async function openFieldSettings(
     ],
     current.layout === "tabular" ? "tabular" : "outline",
   );
-  const compact = dialogCheckbox(
+  const compact = ui.dialogCheckbox(
     "Display labels from the next field in the same column (compact form)",
     current.layout === "compact",
   );
-  const at_top = dialogCheckbox(
+  const at_top = ui.dialogCheckbox(
     "Display subtotals at the top of each group",
     current.subtotalsAtTop,
   );
-  const repeat = dialogCheckbox("Repeat item labels", current.repeatLabels);
-  const blank = dialogCheckbox("Insert blank line after each item label", current.blankRowAfter);
-  const page_break = dialogCheckbox("Insert page break after each item", current.pageBreakAfter);
+  const repeat = ui.dialogCheckbox("Repeat item labels", current.repeatLabels);
+  const blank = ui.dialogCheckbox("Insert blank line after each item label", current.blankRowAfter);
+  const page_break = ui.dialogCheckbox("Insert page break after each item", current.pageBreakAfter);
   // As in Excel, compact form and subtotals at the top belong to outline form.
   const enable = (): void => {
     const outline = form.value() === "outline";
@@ -382,7 +387,7 @@ export async function openFieldSettings(
   body.append(status);
 
   const measures = measure_name(grid);
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: FIELD_SETTINGS,
     size: "medium",
     body,
@@ -426,14 +431,15 @@ const MAX_COMPACT_INDENT = 127;
 
 /** A checkbox that turns a text box on, as Excel's "For empty cells show: [ ]". */
 function text_option(
+  ui: DialogCode,
   label: string,
   text: string | undefined,
 ): {
   readonly element: HTMLElement;
   value(): string | undefined;
 } {
-  const box = dialogCheckbox(label, text !== undefined);
-  const field = dialogTextBox(text ?? "", MAX_PIVOT_NAME) as HTMLInputElement;
+  const box = ui.dialogCheckbox(label, text !== undefined);
+  const field = ui.dialogTextBox(text ?? "", MAX_PIVOT_NAME) as HTMLInputElement;
   field.setAttribute("aria-label", label);
   field.disabled = text === undefined;
   box.input.addEventListener("change", () => {
@@ -454,44 +460,50 @@ function text_option(
  * Filters (grand totals); Display (field captions); and Data (Show Details).
  */
 export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): Promise<void> {
-  const context = context_of(grid, sheet, id);
+  const context = await context_of(grid, sheet, id);
   if (context === null) return;
   const { pivot } = context;
+  const ui = context.host.code;
 
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-section";
-  const name = dialogTextBox(pivot.name, MAX_PIVOT_NAME) as HTMLInputElement;
+  const name = ui.dialogTextBox(pivot.name, MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
-  body.append(dialogField("PivotTable Name", name));
+  body.append(ui.dialogField("PivotTable Name", name));
 
-  const tabs = dialogTabs(`sheetwrite-pivot-options-${sheet}-${id}`, PIVOT_OPTIONS);
+  const tabs = ui.dialogTabs(`sheetwrite-pivot-options-${sheet}-${id}`, PIVOT_OPTIONS);
   const layout = tabs.add("Layout & Format");
-  const indent = dialogTextBox(String(pivot.compactIndent ?? 1), 3) as HTMLInputElement;
+  const indent = ui.dialogTextBox(String(pivot.compactIndent ?? 1), 3) as HTMLInputElement;
   indent.inputMode = "numeric";
-  const errors = text_option("For error values show:", pivot.errorText);
-  const empty = text_option("For empty cells show:", pivot.emptyCellText);
-  const autofit = dialogCheckbox("Autofit column widths on update", pivot.autofitColumns !== false);
-  const preserve = dialogCheckbox(
+  const errors = text_option(ui, "For error values show:", pivot.errorText);
+  const empty = text_option(ui, "For empty cells show:", pivot.emptyCellText);
+  const autofit = ui.dialogCheckbox(
+    "Autofit column widths on update",
+    pivot.autofitColumns !== false,
+  );
+  const preserve = ui.dialogCheckbox(
     "Preserve cell formatting on update",
     pivot.preserveFormatting !== false,
   );
   layout.append(
-    group("Layout", [dialogField("When in compact form indent row labels: character(s)", indent)]),
+    group("Layout", [
+      ui.dialogField("When in compact form indent row labels: character(s)", indent),
+    ]),
     group("Format", [errors.element, empty.element, autofit.wrapper, preserve.wrapper]),
   );
 
   const totals = tabs.add("Totals & Filters");
   // Excel's grand totals "for rows" are the total of each row: the Grand Total column.
-  const for_rows = dialogCheckbox("Show grand totals for rows", pivot.columnTotals !== false);
-  const for_columns = dialogCheckbox("Show grand totals for columns", pivot.rowTotals !== false);
+  const for_rows = ui.dialogCheckbox("Show grand totals for rows", pivot.columnTotals !== false);
+  const for_columns = ui.dialogCheckbox("Show grand totals for columns", pivot.rowTotals !== false);
   totals.append(group("Grand Totals", [for_rows.wrapper, for_columns.wrapper]));
 
-  const captions = dialogCheckbox(
+  const captions = ui.dialogCheckbox(
     "Display field captions and filter drop downs",
     pivot.showFieldHeaders !== false,
   );
   tabs.add("Display").append(group("Display", [captions.wrapper]));
-  const details = dialogCheckbox("Enable show details", pivot.enableShowDetails !== false);
+  const details = ui.dialogCheckbox("Enable show details", pivot.enableShowDetails !== false);
   tabs.add("Data").append(group("PivotTable Data", [details.wrapper]));
   body.append(tabs.list, ...tabs.panels);
   tabs.show(0);
@@ -502,7 +514,7 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
     const value = Number(indent.value.trim());
     return Number.isInteger(value) && value >= 0 && value <= MAX_COMPACT_INDENT ? value : null;
   };
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: PIVOT_OPTIONS,
     size: "medium",
     body,
@@ -595,24 +607,25 @@ function source_headers(grid: Grid, source: PivotSource): string[] | string {
  * Table/Range box. The pivot keeps each field whose name the new source has.
  */
 export async function openChangeDataSource(grid: Grid, sheet: SheetId, id: string): Promise<void> {
-  const context = context_of(grid, sheet, id);
+  const context = await context_of(grid, sheet, id);
   if (context === null) return;
+  const ui = context.host.code;
 
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-section";
   const prompt = document.createElement("p");
   prompt.className = "sheetwrite-dialog-message";
   prompt.textContent = "Choose the data that you want to analyze";
-  const reference = dialogTextBox(
+  const reference = ui.dialogTextBox(
     source_text(grid, context.pivot.source, grid.getActiveSheet()),
     MAX_PIVOT_NAME,
   ) as HTMLInputElement;
   reference.spellcheck = false;
   const status = status_line();
-  body.append(prompt, dialogField("Table/Range", reference), status);
+  body.append(prompt, ui.dialogField("Table/Range", reference), status);
 
   let chosen: { source: PivotSource; headers: string[] } | null = null;
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: CHANGE_SOURCE,
     body,
     buttons: OK_CANCEL,
@@ -671,12 +684,13 @@ function move_patches(sheet: SheetId, pivot: PivotDefinition, anchor: CellAddres
  * selected after it.
  */
 export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Promise<void> {
-  const context = context_of(grid, sheet, id);
+  const context = await context_of(grid, sheet, id);
   if (context === null) return;
+  const ui = context.host.code;
 
   const body = document.createElement("div");
   body.className = "sheetwrite-dialog-section";
-  const where = dialogRadios(
+  const where = ui.dialogRadios(
     `sheetwrite-move-pivot-${sheet}-${id}`,
     "Choose where you want the PivotTable to be placed",
     [
@@ -687,7 +701,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   );
   const workbook = grid.store.getWorkbook();
   const anchor = context.pivot.anchor;
-  const location = dialogTextBox(
+  const location = ui.dialogTextBox(
     formatRangeText({ sheet, start: anchor, end: anchor }, workbook.sheets, grid.getActiveSheet()),
     MAX_PIVOT_NAME,
   ) as HTMLInputElement;
@@ -697,10 +711,10 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   };
   for (const input of where.inputs) input.addEventListener("change", pick);
   const status = status_line();
-  body.append(where.group, dialogField("Location", location), status);
+  body.append(where.group, ui.dialogField("Location", location), status);
 
   let target: CellAddress | null = null;
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: MOVE_PIVOT,
     body,
     buttons: OK_CANCEL,
@@ -740,7 +754,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   }
   const message = refusal(grid.applyTransaction({ patches }));
   if (message !== null) {
-    await alertDialog(context.host, { title: MOVE_PIVOT, message });
+    await ui.alertDialog(context.host, { title: MOVE_PIVOT, message });
     return;
   }
   if (grid.getActiveSheet() !== destination.sheet) grid.setActiveSheet(destination.sheet);
@@ -752,7 +766,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
  * place and shows all its items.
  */
 export async function clearPivotFilters(grid: Grid, sheet: SheetId, id: string): Promise<void> {
-  const context = context_of(grid, sheet, id);
+  const context = await context_of(grid, sheet, id);
   if (context === null) return;
   await commit(
     context,
@@ -904,8 +918,9 @@ export async function openRecommendedPivots(
   of: PivotSource | undefined,
   insert: RecommendedInsert,
 ): Promise<void> {
-  const host = dialogHostOf(grid);
+  const host = await loadDialogHost(grid);
   if (host === undefined) return;
+  const ui = host.code;
   const text =
     of === undefined ? pivotSourceText(grid) : source_text(grid, of, grid.getActiveSheet());
   const choice = { data: { kind: "range" as const, text }, addToDataModel: false };
@@ -913,7 +928,7 @@ export async function openRecommendedPivots(
   const headers = typeof source === "string" ? source : source_headers(grid, source);
   if (typeof source === "string" || typeof headers === "string") {
     const message = typeof source === "string" ? source : String(headers);
-    await alertDialog(host, { title: RECOMMENDED, message });
+    await ui.alertDialog(host, { title: RECOMMENDED, message });
     return;
   }
   const columns = read_columns(grid, source, headers);
@@ -938,7 +953,7 @@ export async function openRecommendedPivots(
       "We can't recommend any PivotTables for this data. Insert a blank PivotTable and choose its fields.";
     body.append(none);
   }
-  const list = dialogListbox(
+  const list = ui.dialogListbox(
     "sheetwrite-pivot-recommended",
     "Recommended PivotTables",
     suggestions.map((suggestion, index) => [String(index), suggestion.title] as const),
@@ -948,7 +963,7 @@ export async function openRecommendedPivots(
   if (suggestions.length > 0) body.append(list.element, preview);
   show(0);
 
-  const dialog = openDialog(host, {
+  const dialog = ui.openDialog(host, {
     title: RECOMMENDED,
     size: "large",
     body,
@@ -969,5 +984,5 @@ export async function openRecommendedPivots(
       ? undefined
       : { rows: chosen.rows, columns: chosen.columns, values: chosen.values };
   const message = await insert(choice, fields);
-  if (message !== null) await alertDialog(host, { title: RECOMMENDED, message });
+  if (message !== null) await ui.alertDialog(host, { title: RECOMMENDED, message });
 }

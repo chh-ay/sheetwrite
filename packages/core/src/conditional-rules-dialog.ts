@@ -10,9 +10,11 @@ import { shiftA1Refs } from "./a1.js";
 import { nestedDialogHost, ruleFormatDialog } from "./conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "./conditional-format-pictures.js";
 import { ruleOverAreas } from "./conditional-format.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogCode } from "./dialog-host.js";
+import type { DialogSurface } from "./dialog.js";
+import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
-import type { DialogCode, DialogCodeLoads, DialogFieldsCode } from "./grid-dialogs.js";
+import type { DialogCodeLoads } from "./grid-dialogs.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./panels/range-text.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type {
@@ -32,19 +34,17 @@ import type { Range, SheetId } from "./types/coordinates.js";
 interface LoadedUi {
   readonly code: DialogCodeLoads;
   readonly dialogs: DialogCode;
-  readonly fields: DialogFieldsCode;
 }
 
 let ui: LoadedUi;
 
 async function load_ui(code: DialogCodeLoads): Promise<void> {
-  const [dialogs, fields] = await Promise.all([code.dialogs(), code.fields()]);
-  ui = { code, dialogs, fields };
+  ui = { code, dialogs: await code.dialogs() };
 }
 
 /** What the dialogs need from the grid. */
 export interface RulesDialogContext {
-  readonly host: DialogHost;
+  readonly host: DialogSurface;
   /** The grid's dialog code; see `DialogCodeLoads`. */
   readonly code: DialogCodeLoads;
   readonly sheet: SheetId;
@@ -213,14 +213,11 @@ function describe_rule(when: ConditionalFormatPredicate, frame: FormulaFrame): s
 
 /** A row of labelled controls. */
 function row(...children: Node[]): HTMLDivElement {
-  const element = document.createElement("div");
-  element.className = "sheetwrite-dialog-row";
-  element.append(...children);
-  return element;
+  return h("div", "sheetwrite-dialog-row", ...children);
 }
 
 function text_box(value: string, label: string): HTMLInputElement {
-  const box = ui.fields.dialogTextBox(value, 8_192) as HTMLInputElement;
+  const box = ui.dialogs.dialogTextBox(value, 8_192) as HTMLInputElement;
   box.setAttribute("aria-label", label);
   return box;
 }
@@ -232,12 +229,12 @@ function list(options: readonly DropdownOption[], value: string, label: string) 
 }
 
 function color_box(value: string, label: string): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "color";
-  input.className = "sheetwrite-dialog-control sheetwrite-rule-color";
-  input.value = value.toLowerCase();
-  input.setAttribute("aria-label", label);
-  return input;
+  return h("input", {
+    type: "color",
+    className: "sheetwrite-dialog-control sheetwrite-rule-color",
+    value: value.toLowerCase(),
+    "aria-label": label,
+  });
 }
 
 /** The fields of one rule type: its elements, and the rule they make, or Excel's message. */
@@ -265,7 +262,7 @@ function threshold_fields(
   type.addEventListener("change", sync);
   sync();
   return {
-    controls: [ui.fields.dialogField(label, type), value],
+    controls: [ui.dialogs.dialogField(label, type), value],
     read: () => {
       const kind = type.value as ConditionalThreshold["type"];
       if (value.disabled) return { type: kind };
@@ -370,7 +367,7 @@ function values_style(when: ConditionalFormatPredicate): string {
 
 /** Format all cells based on their values: 2- and 3-Color Scale, Data Bar, Icon Sets. */
 function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): TypePanel {
-  const element = document.createElement("div");
+  const element = h("div");
   const style = list(
     [
       ["scale2", "2-Color Scale"],
@@ -381,8 +378,8 @@ function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): T
     values_style(start),
     "Format Style",
   );
-  const fields = document.createElement("div");
-  element.append(row(ui.fields.dialogField("Format Style", style)), fields);
+  const fields = h("div");
+  element.append(row(ui.dialogs.dialogField("Format Style", style)), fields);
   let read: () => ConditionalFormatPredicate | string = () => start;
 
   const show = (when: ConditionalFormatPredicate): void => {
@@ -437,16 +434,16 @@ function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): T
         when.direction ?? "context",
         "Bar Direction",
       );
-      const bar_only = ui.fields.dialogCheckbox("Show Bar Only", when.showValue === false);
+      const bar_only = ui.dialogs.dialogCheckbox("Show Bar Only", when.showValue === false);
       fields.append(
         row(...min.controls),
         row(...max.controls),
-        row(ui.fields.dialogField("Fill", fill), ui.fields.dialogField("Color", color)),
+        row(ui.dialogs.dialogField("Fill", fill), ui.dialogs.dialogField("Color", color)),
         row(
-          ui.fields.dialogField("Border", border),
-          ui.fields.dialogField("Border color", border_color),
+          ui.dialogs.dialogField("Border", border),
+          ui.dialogs.dialogField("Border color", border_color),
         ),
-        row(ui.fields.dialogField("Bar Direction", direction)),
+        row(ui.dialogs.dialogField("Bar Direction", direction)),
         bar_only.wrapper,
       );
       read = () => {
@@ -476,8 +473,8 @@ function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): T
       };
     } else if (when.kind === "iconSet") {
       const set = list(ICON_SET_NAMES, when.icons, "Icon Style");
-      const reverse = ui.fields.dialogCheckbox("Reverse Icon Order", when.reverse === true);
-      const icon_only = ui.fields.dialogCheckbox("Show Icon Only", when.showValue === false);
+      const reverse = ui.dialogs.dialogCheckbox("Reverse Icon Order", when.reverse === true);
+      const icon_only = ui.dialogs.dialogCheckbox("Show Icon Only", when.showValue === false);
       set.addEventListener("change", () => {
         const next = icon_rule(set.value as ConditionalIconSetName);
         show(
@@ -491,7 +488,7 @@ function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): T
         );
       });
       fields.append(
-        row(ui.fields.dialogField("Icon Style", set), reverse.wrapper, icon_only.wrapper),
+        row(ui.dialogs.dialogField("Icon Style", set), reverse.wrapper, icon_only.wrapper),
       );
       // Excel lists the icons highest first; each but the lowest starts at a threshold.
       const bands = when.thresholds
@@ -508,8 +505,7 @@ function values_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): T
             `Icon ${index + 1} operator`,
           );
           const fields_of = threshold_fields(`Icon ${index + 1}`, ICON_TYPES, threshold, frame);
-          const words = document.createElement("span");
-          words.textContent = "when value is";
+          const words = h("span", null, "when value is");
           fields.append(row(words, operator, ...fields_of.controls));
           return { index, operator, fields_of };
         });
@@ -602,7 +598,7 @@ function contain_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): 
       break;
   }
 
-  const element = document.createElement("div");
+  const element = h("div");
   const what = list(
     [
       ["cellValue", "Cell Value"],
@@ -629,11 +625,10 @@ function contain_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): 
   );
   const periods = list(DATE_PERIODS, period, "Date period");
   const value = text_box(first, "Value");
-  const and = document.createElement("span");
-  and.textContent = "and";
+  const and = h("span", null, "and");
   const value2 = text_box(second, "Second value");
   const fields = row(
-    ui.fields.dialogField("Format only cells with", what),
+    ui.dialogs.dialogField("Format only cells with", what),
     cell_operator,
     texts,
     periods,
@@ -724,7 +719,7 @@ function top_panel(start: ConditionalFormatPredicate): TypePanel {
   );
   const rank = text_box(String(top.rank), "Rank");
   rank.inputMode = "numeric";
-  const percent = ui.fields.dialogCheckbox("% of the selected range", top.percent === true);
+  const percent = ui.dialogs.dialogCheckbox("% of the selected range", top.percent === true);
   const element = row(side, rank, percent.wrapper);
   return {
     element,
@@ -769,8 +764,7 @@ function average_panel(start: ConditionalFormatPredicate): TypePanel {
     chosen,
     "Above or below",
   );
-  const words = document.createElement("span");
-  words.textContent = "the average for the selected range";
+  const words = h("span", null, "the average for the selected range");
   return {
     element: row(choice, words),
     styled: () => true,
@@ -789,10 +783,9 @@ function unique_panel(start: ConditionalFormatPredicate): TypePanel {
     start.kind === "unique" ? "unique" : "duplicates",
     "Duplicate or unique",
   );
-  const words = document.createElement("span");
-  words.textContent = "values in the selected range";
+  const words = h("span", null, "values in the selected range");
   return {
-    element: row(ui.fields.dialogField("Format all", choice), words),
+    element: row(ui.dialogs.dialogField("Format all", choice), words),
     styled: () => true,
     read: () => ({ kind: choice.value === "unique" ? "unique" : "duplicates" }),
   };
@@ -802,7 +795,7 @@ function unique_panel(start: ConditionalFormatPredicate): TypePanel {
 function formula_panel(start: ConditionalFormatPredicate, frame: FormulaFrame): TypePanel {
   const box = text_box(start.kind === "formula" ? frame.show(start.source) : "", "Formula");
   return {
-    element: ui.fields.dialogField("Format values where this formula is true:", box),
+    element: ui.dialogs.dialogField("Format values where this formula is true:", box),
     styled: () => true,
     read: () => {
       const text = box.value.trim();
@@ -847,30 +840,23 @@ interface EditedRule {
  * edit, or null while it is not valid, and null when it closes.
  */
 async function rule_editor(
-  host: DialogHost,
+  host: DialogSurface,
   title: string,
   type: RuleType,
   start: EditedRule,
   frame: FormulaFrame,
   show_on_sheet: (edited: EditedRule | null) => void,
 ): Promise<EditedRule | null> {
-  const body = document.createElement("div");
-  body.className = "sheetwrite-rule-editor";
-  const description = document.createElement("div");
-  description.className = "sheetwrite-dialog-section";
-  const preview_slot = document.createElement("span");
-  const format = document.createElement("button");
-  format.type = "button";
-  format.className = "sheetwrite-button";
-  format.textContent = "Format…";
-  const preview = row(ui.fields.dialogField("Preview:", preview_slot), format);
-  const error = document.createElement("p");
-  error.className = "sheetwrite-dialog-error";
-  error.setAttribute("role", "alert");
+  const body = h("div", "sheetwrite-rule-editor");
+  const description = h("div", "sheetwrite-dialog-section");
+  const preview_slot = h("span");
+  const format = h("button", { type: "button", className: "sheetwrite-button" }, "Format…");
+  const preview = row(ui.dialogs.dialogField("Preview:", preview_slot), format);
+  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
 
   let style = structuredClone(start.style);
   let panel = type_panel(type, start.when, frame);
-  const types = ui.fields.dialogListbox(
+  const types = ui.dialogs.dialogListbox(
     `sheetwrite-rule-type-${++editor_count}`,
     "Select a Rule Type:",
     RULE_TYPES,
@@ -895,9 +881,7 @@ async function rule_editor(
     error.textContent = "";
     refresh_preview();
   }
-  const heading = document.createElement("p");
-  heading.className = "sheetwrite-dialog-heading";
-  heading.textContent = "Edit the Rule Description:";
+  const heading = h("p", "sheetwrite-dialog-heading", "Edit the Rule Description:");
   body.append(types.element, heading, description, preview, error);
   show();
   // Text boxes send `input` on each key; a checkbox may send only `change`.
@@ -1035,8 +1019,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   let dirty = false;
   const closers = new Set<() => void>();
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-rules-manager";
+  const body = h("div", "sheetwrite-rules-manager");
   const scope = list(
     [
       ["selection", "Current Selection"],
@@ -1045,30 +1028,24 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
     "selection",
     "Show formatting rules for",
   );
-  const button = (label: string): HTMLButtonElement => {
-    const element = document.createElement("button");
-    element.type = "button";
-    element.className = "sheetwrite-button";
-    element.textContent = label;
-    return element;
-  };
+  const button = (label: string): HTMLButtonElement =>
+    h("button", { type: "button", className: "sheetwrite-button" }, label);
   const new_rule = button("New Rule…");
   const edit_rule = button("Edit Rule…");
   const delete_rule = button("Delete Rule");
   const duplicate_rule = button("Duplicate Rule");
   const move_up = button("Move Up");
   const move_down = button("Move Down");
-  const table = document.createElement("div");
-  table.className = "sheetwrite-rules-table";
-  table.setAttribute("role", "grid");
-  table.setAttribute("aria-label", "Rules, applied in the order shown");
-  const error = document.createElement("p");
-  error.className = "sheetwrite-dialog-error";
-  error.setAttribute("role", "alert");
+  const table = h("div", {
+    className: "sheetwrite-rules-table",
+    role: "grid",
+    "aria-label": "Rules, applied in the order shown",
+  });
+  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
   const toolbar = row(new_rule, edit_rule, delete_rule, duplicate_rule, move_up, move_down);
   toolbar.classList.add("sheetwrite-rules-toolbar", "sheetwrite-dialog-actions");
   body.append(
-    row(ui.fields.dialogField("Show formatting rules for:", scope)),
+    row(ui.dialogs.dialogField("Show formatting rules for:", scope)),
     toolbar,
     table,
     error,
@@ -1086,31 +1063,31 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
     formula_frame(anchor_of(rule.range), context.active);
 
   const header = (): HTMLElement => {
-    const head = document.createElement("div");
-    head.className = "sheetwrite-rules-row";
-    head.setAttribute("role", "row");
+    const head = h("div", { className: "sheetwrite-rules-row", role: "row" });
     for (const text of ["Rule (applied in order shown)", "Format", "Applies to", "Stop If True"]) {
-      const cell = document.createElement("span");
-      cell.setAttribute("role", "columnheader");
-      cell.textContent = text;
-      head.append(cell);
+      head.append(h("span", { role: "columnheader" }, text));
     }
     return head;
   };
 
   const render = (): void => {
     const rows = shown().map((entry) => {
-      const line = document.createElement("div");
-      line.className = "sheetwrite-rules-row";
-      line.setAttribute("role", "row");
-      line.tabIndex = -1;
-      line.setAttribute("aria-selected", String(entry === selected));
-      const description = document.createElement("span");
-      description.setAttribute("role", "gridcell");
-      description.textContent = describe_rule(entry.rule.when, frame_of(entry.rule));
-      const picture = document.createElement("span");
-      picture.setAttribute("role", "gridcell");
-      picture.append(rulePicture(entry.rule.when, entry.rule.style));
+      const line = h("div", {
+        className: "sheetwrite-rules-row",
+        role: "row",
+        tabIndex: -1,
+        "aria-selected": String(entry === selected),
+      });
+      const description = h(
+        "span",
+        { role: "gridcell" },
+        describe_rule(entry.rule.when, frame_of(entry.rule)),
+      );
+      const picture = h(
+        "span",
+        { role: "gridcell" },
+        rulePicture(entry.rule.when, entry.rule.style),
+      );
       const applies = text_box(applies_to_text(entry.rule, context), "Applies to");
       applies.addEventListener("change", () => {
         const areas = parse_applies_to(applies.value, context);
@@ -1126,14 +1103,13 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         error.textContent = "";
         applies.removeAttribute("aria-invalid");
       });
-      const applies_cell = document.createElement("span");
-      applies_cell.setAttribute("role", "gridcell");
-      applies_cell.append(applies);
-      const stop = document.createElement("input");
-      stop.type = "checkbox";
-      stop.className = "sheetwrite-check";
-      stop.setAttribute("aria-label", "Stop If True");
-      stop.checked = entry.rule.stopIfTrue === true;
+      const applies_cell = h("span", { role: "gridcell" }, applies);
+      const stop = h("input", {
+        type: "checkbox",
+        className: "sheetwrite-check",
+        "aria-label": "Stop If True",
+        checked: entry.rule.stopIfTrue === true,
+      });
       // Scales, bars and icons never stop later rules in Excel.
       stop.disabled =
         entry.rule.when.kind === "colorScale" ||
@@ -1144,9 +1120,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         entry.rule = stop.checked ? { ...rest, stopIfTrue: true } : rest;
         dirty = true;
       });
-      const stop_cell = document.createElement("span");
-      stop_cell.setAttribute("role", "gridcell");
-      stop_cell.append(stop);
+      const stop_cell = h("span", { role: "gridcell" }, stop);
       line.append(description, picture, applies_cell, stop_cell);
       line.addEventListener("click", () => {
         selected = entry;

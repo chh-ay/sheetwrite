@@ -7,6 +7,7 @@ import { DEFAULT_BINDINGS, Keymap } from "../src/keymap.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridConfig, KeyboardOptions, Workbook } from "../src/types.js";
+import { elementAdded } from "./fixtures.js";
 
 // The Keyboard shortcuts panel: the user rebinds the grid's built-in
 // commands. Each change applies at once and reaches the host as one
@@ -76,18 +77,10 @@ function setup(config: GridConfig = { keyboardSettings: true }) {
   return { grid, host, store, events };
 }
 
-/** Open the panel and wait for its lazy chunk; returns the dialog. */
-async function open(grid: GridImpl, host: HTMLElement): Promise<HTMLElement> {
+/** Open the panel and wait for its lazy chunk and the dialog shell; returns the dialog. */
+function open(grid: GridImpl, host: HTMLElement): Promise<HTMLElement> {
   grid.openKeyboardSettings();
-  await import(PANEL_MODULE);
-  await Promise.resolve();
-  return dialog(host);
-}
-
-function dialog(host: HTMLElement): HTMLElement {
-  const element = host.querySelector<HTMLElement>(".sheetwrite-keyboard-settings");
-  if (element === null) throw new Error("the Keyboard shortcuts panel is not open");
-  return element;
+  return elementAdded(host, ".sheetwrite-keyboard-settings", HTMLElement);
 }
 
 function by_label<T extends HTMLElement = HTMLButtonElement>(root: HTMLElement, label: string): T {
@@ -476,9 +469,7 @@ describe("where the panel opens", () => {
       expect(entry).not.toBeNull();
       expect(entry!.hidden).toBe(false);
       entry!.click();
-      await import(PANEL_MODULE);
-      await Promise.resolve();
-      expect(dialog(host)).not.toBeNull();
+      expect(await elementAdded(host, ".sheetwrite-keyboard-settings", HTMLElement)).not.toBeNull();
       host.remove();
     }
   });

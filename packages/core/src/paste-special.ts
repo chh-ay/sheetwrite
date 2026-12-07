@@ -5,7 +5,7 @@
 
 import { cellA1, colToA1, shiftA1Refs } from "./a1.js";
 import type { ClipboardCell } from "./clipboard.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import type { CellRef } from "./selection.js";
 import type { CellScalar, CellStyle, CellValue } from "./types/cell.js";
@@ -356,7 +356,7 @@ export async function pasteSpecialDialog(
   if (first) first.checked = true;
   if (none) none.checked = true;
 
-  const dialog = openDialog(host, {
+  const dialog = host.code.openDialog(host, {
     title: "Paste Special",
     size: "medium",
     body: form,

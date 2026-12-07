@@ -4,9 +4,8 @@
 // dialogs; the PivotTable menu applies the choice.
 // https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart
 
-import { dialogListbox } from "../dialog-fields.js";
-import { openDialog } from "../dialog.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { h } from "../dom.js";
+import { loadDialogHost } from "../grid-dialogs.js";
 import type { Grid } from "../types/grid.js";
 
 /** Excel's dialog title and prompt. */
@@ -28,14 +27,14 @@ export async function chooseShowDetailField(
   grid: Grid,
   fields: readonly ShowDetailField[],
 ): Promise<number | null> {
-  const host = dialogHostOf(grid);
   const first = fields[0];
-  if (host === undefined || first === undefined) return null;
+  if (first === undefined) return null;
+  const host = await loadDialogHost(grid);
+  if (host === undefined) return null;
 
   let chosen = first.field;
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
-  const list = dialogListbox(
+  const body = h("div", "sheetwrite-dialog-section");
+  const list = host.code.dialogListbox(
     "sheetwrite-show-detail",
     PROMPT,
     fields.map(({ field, name }) => [String(field), name] as const),
@@ -45,7 +44,7 @@ export async function chooseShowDetailField(
     },
   );
   body.append(list.element);
-  const dialog = openDialog(host, {
+  const dialog = host.code.openDialog(host, {
     title: SHOW_DETAIL,
     size: "small",
     body,

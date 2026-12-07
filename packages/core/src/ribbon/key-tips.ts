@@ -10,6 +10,8 @@
 // (ribbon-model.ts), which the ribbon writes as `data-key-tip` on the tabs,
 // controls and menu items it renders; this module reads them from there.
 
+import { h } from "../dom.js";
+
 /** What KeyTips need from the ribbon. */
 export interface KeyTipRibbon {
   readonly element: HTMLElement;
@@ -57,9 +59,7 @@ export class KeyTips {
 
   constructor(ribbon: KeyTipRibbon) {
     this.ribbon = ribbon;
-    this.layer = document.createElement("div");
-    this.layer.className = "sheetwrite-key-tips";
-    this.layer.setAttribute("aria-hidden", "true");
+    this.layer = h("div", { className: "sheetwrite-key-tips", "aria-hidden": "true" });
   }
 
   get active(): boolean {
@@ -126,9 +126,7 @@ export class KeyTips {
     for (const { element, tip } of this.targets) {
       if (!tip.startsWith(this.typed) || !laid_out(element)) continue;
       const box = element.getBoundingClientRect();
-      const badge = document.createElement("span");
-      badge.className = "sheetwrite-key-tip";
-      badge.textContent = tip;
+      const badge = h("span", "sheetwrite-key-tip", tip);
       // Under the middle of a tab or command; over the start of a menu row.
       const row = element.getAttribute("role") === "menuitem";
       const left = row ? box.left + MENU_INSET_PX : box.left + box.width / 2;

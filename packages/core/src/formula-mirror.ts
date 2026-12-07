@@ -4,6 +4,8 @@
 // and makes the field's own glyphs transparent. The field keeps the caret, the
 // selection and every input event; the layer ignores the pointer.
 
+import { h } from "./dom.js";
+
 /** One run of the mirrored text that gets a colour or an error mark. */
 export interface MirrorMark {
   readonly from: number;
@@ -90,10 +92,11 @@ export class TextMirror {
 
   constructor(private readonly field: HTMLInputElement | HTMLTextAreaElement) {
     const style = getComputedStyle(field);
-    const layer = document.createElement("div");
     // A token scope, so its error marks read the danger colour outside the grid too.
-    layer.className = "sheetwrite-formula-mirror sheetwrite-scope";
-    layer.setAttribute("aria-hidden", "true");
+    const layer = h("div", {
+      className: "sheetwrite-formula-mirror sheetwrite-scope",
+      "aria-hidden": "true",
+    });
     for (const name of GEOMETRY_STYLES) layer.style[name] = style[name];
     layer.style.color = style.color;
     layer.style.lineHeight = this.line_height(style);

@@ -1,5 +1,6 @@
 import { chartsInstalled, createChartRenderer } from "./chart-backend.js";
 import { CHART_KIND_LABELS } from "./chart-definition.js";
+import { h } from "./dom.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
 import { type MountedSlicer, mountSlicer, type SlicerSelection } from "./slicer-view.js";
@@ -244,8 +245,7 @@ export class ObjectLayer {
   private readonly tap_menu = new TapMenu();
 
   constructor(private readonly options: ObjectLayerOptions) {
-    const root = document.createElement("div");
-    root.className = "sheetwrite-object-layer";
+    const root = h("div", "sheetwrite-object-layer");
     root.style.cssText = "position:absolute;inset:0;pointer-events:none;";
     this.panes = {
       "top-left": create_pane("top-left"),
@@ -406,9 +406,8 @@ export class ObjectLayer {
     // Excel's PivotChart field buttons: axis fields at the bottom left, legend fields at the top right.
     let fields: HTMLDivElement | null = null;
     if (!is_slicer(object) && object.pivot !== undefined) {
-      fields = document.createElement("div");
-      fields.className = "sheetwrite-chart-fields";
-      frame.appendChild(fields);
+      fields = h("div", "sheetwrite-chart-fields");
+      frame.append(fields);
     }
 
     const entry: ObjectEntry = {
@@ -436,23 +435,28 @@ export class ObjectLayer {
     // iOS opens no menu on a long press, so on a touch screen the selected
     // chart shows its Edit chart command, as Excel mobile shows a toolbar on
     // a selected chart; styles show it for a coarse pointer only.
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "sheetwrite-button sheetwrite-object-edit";
-    edit.tabIndex = -1;
-    edit.append(iconNode("chart", this.options.icons()), "Edit chart");
+    const edit = h(
+      "button",
+      { type: "button", className: "sheetwrite-button sheetwrite-object-edit", tabIndex: -1 },
+      iconNode("chart", this.options.icons()),
+      "Edit chart",
+    );
 
     // Excel's Chart Elements button (+) beside a selected chart; styles show
     // it on the selected frame of an editable grid only.
-    const elements = document.createElement("button");
-    elements.type = "button";
-    elements.className = "sheetwrite-button sheetwrite-object-elements";
-    elements.tabIndex = -1;
-    elements.title = "Chart Elements";
-    elements.setAttribute("aria-label", "Chart Elements");
-    elements.setAttribute("aria-haspopup", "dialog");
-    elements.setAttribute("aria-expanded", "false");
-    elements.append(iconNode("chartElements", this.options.icons()));
+    const elements = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-button sheetwrite-object-elements",
+        tabIndex: -1,
+        title: "Chart Elements",
+        "aria-label": "Chart Elements",
+        "aria-haspopup": "dialog",
+        "aria-expanded": "false",
+      },
+      iconNode("chartElements", this.options.icons()),
+    );
     frame.append(edit, elements);
 
     // A press on a button is not a move of the chart or a tap on it.
@@ -475,9 +479,8 @@ export class ObjectLayer {
     this.renderer ??= createChartRenderer(this.options.store);
     if (this.renderer)
       return { mounted: this.renderer.mount(host, chart, size), fallbackTitle: null };
-    const fallback_title = document.createElement("div");
-    fallback_title.className = "sheetwrite-object-fallback";
-    host.appendChild(fallback_title);
+    const fallback_title = h("div", "sheetwrite-object-fallback");
+    host.append(fallback_title);
     return { mounted: null, fallbackTitle: fallback_title };
   }
 
@@ -519,19 +522,22 @@ export class ObjectLayer {
 
   /** A PivotChart's field buttons, drawn again on each change: its pivot's filters may have moved. */
   private draw_field_buttons(container: HTMLDivElement, chart: ChartDefinition): void {
-    const zones = { rows: document.createElement("div"), columns: document.createElement("div") };
-    zones.rows.dataset.zone = "axis";
-    zones.columns.dataset.zone = "legend";
+    const zones = {
+      rows: h("div", { "data-zone": "axis" }),
+      columns: h("div", { "data-zone": "legend" }),
+    };
     for (const field of this.options.pivotChartFields(chart)) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sheetwrite-chart-field";
-      button.append(
+      const button = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-chart-field",
+          "aria-haspopup": "dialog",
+          "aria-label": `${field.label}, field button`,
+        },
         field.label,
         iconNode(field.filtered ? "filterActive" : "filterArrow", this.options.icons()),
       );
-      button.setAttribute("aria-haspopup", "dialog");
-      button.setAttribute("aria-label", `${field.label}, field button`);
       button.addEventListener("click", () =>
         this.options.openPivotChartField(chart, field, button.getBoundingClientRect()),
       );
@@ -1062,9 +1068,7 @@ export class ObjectLayer {
 }
 
 function create_pane(name: PaneName): HTMLDivElement {
-  const pane = document.createElement("div");
-  pane.className = "sheetwrite-object-pane";
-  pane.dataset.pane = name;
+  const pane = h("div", { className: "sheetwrite-object-pane", "data-pane": name });
   // `clip`, not `hidden`: a hidden overflow still scrolls when a chart gets
   // focus or scrollIntoView, which would slide every chart off its cells.
   pane.style.cssText = "position:absolute;overflow:clip;pointer-events:none;";
@@ -1111,23 +1115,24 @@ function dispose_entry(entry: ObjectEntry): void {
 
 /** An object's frame: the host it draws in and the resize handles, the parts a chart's copies share. */
 function create_frame(object: LayerObject): { frame: HTMLDivElement; host: HTMLDivElement } {
-  const frame = document.createElement("div");
-  frame.className = "sheetwrite-ring sheetwrite-object";
-  if (is_slicer(object)) frame.dataset.slicerId = object.id;
-  else frame.dataset.chartId = object.id;
+  const frame = h("div", {
+    className: "sheetwrite-ring sheetwrite-object",
+    "data-slicer-id": is_slicer(object) ? object.id : null,
+    "data-chart-id": is_slicer(object) ? null : object.id,
+  });
   frame.style.cssText = "position:absolute;left:0;top:0;pointer-events:auto;";
 
-  const host = document.createElement("div");
-  host.className = "sheetwrite-object-host";
-  frame.appendChild(host);
-
-  for (const handle of HANDLES) {
-    const element = document.createElement("div");
-    element.className = "sheetwrite-object-handle";
-    element.dataset.handle = handle.name;
-    element.setAttribute("aria-hidden", "true");
-    frame.appendChild(element);
-  }
+  const host = h("div", "sheetwrite-object-host");
+  frame.append(
+    host,
+    ...HANDLES.map((handle) =>
+      h("div", {
+        className: "sheetwrite-object-handle",
+        "data-handle": handle.name,
+        "aria-hidden": "true",
+      }),
+    ),
+  );
   return { frame, host };
 }
 

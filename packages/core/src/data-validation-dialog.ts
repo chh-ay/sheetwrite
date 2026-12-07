@@ -5,13 +5,7 @@
  */
 
 import { parseDateInput } from "./date-serial.js";
-import {
-  dialogCheckbox as checkbox,
-  dialogField as field,
-  dialogTabs,
-  dialogTextBox as text_box,
-} from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { dropdown } from "./dropdown.js";
 import { formatNumber } from "./number-format.js";
@@ -190,11 +184,17 @@ export function dataValidationDialog(
   grid: DialogHost,
   input: DataValidationInput,
 ): { readonly result: Promise<DataValidationChange | null>; close(): void } {
+  const {
+    dialogCheckbox: checkbox,
+    dialogField: field,
+    dialogTabs: dialog_tabs,
+    dialogTextBox: text_box,
+  } = grid.code;
   const id = `sheetwrite-data-validation-${++dialog_count}`;
   const start = input.settings;
   const body = h("div", "sheetwrite-data-validation");
 
-  const tabs = dialogTabs(id, "Data Validation");
+  const tabs = dialog_tabs(id, "Data Validation");
 
   const settings_panel = tabs.add("Settings");
   const allow = dropdown(ALLOW, allow_of(start?.condition));
@@ -380,7 +380,7 @@ export function dataValidationDialog(
   };
 
   let accepted: ValidationSettings | null = null;
-  const dialog = openDialog(grid, {
+  const dialog = grid.code.openDialog(grid, {
     title: "Data Validation",
     size: "medium",
     body,

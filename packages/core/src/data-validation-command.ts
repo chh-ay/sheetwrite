@@ -5,7 +5,7 @@
  */
 
 import { dataValidationDialog } from "./data-validation-dialog.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { StyleActionsDeps } from "./style-actions.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -64,7 +64,7 @@ function settings_key(rule: DataValidationRule): string {
 
 /** Ask a Yes or No question in an alert, as Excel's Data Validation does before it opens. */
 async function ask_yes_no(dialogs: DialogHost, message: string): Promise<boolean> {
-  const dialog = openDialog(dialogs, {
+  const dialog = dialogs.code.openDialog(dialogs, {
     title: "Data Validation",
     role: "alertdialog",
     body: message,
