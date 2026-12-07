@@ -3,10 +3,9 @@
 //! settle the spilling anchors first, round after round, and then evaluate the
 //! rest.
 //!
-//! The steps are functions for reading. Each is `#[inline]`, and the compiler
-//! decides: measured on Linux, hints leave the primary module 32 Brotli bytes
-//! over the single function and the pivot family 11 bytes under it, where
-//! `#[inline(always)]` cost 81 and 89 bytes and no attribute about 750.
+//! The steps are functions for reading, not for the compiled engine: each is
+//! called from one place and marked `#[inline(always)]`, so the pass compiles
+//! to one function as before.
 
 use super::*;
 
@@ -149,7 +148,7 @@ impl CellStore {
 
     /// Selects the anchors whose spilled range holds a dirty cell of the
     /// `seeds` sheets: the cell invalidates that anchor.
-    #[inline]
+    #[inline(always)]
     fn select_spills_over_dirty_cells(&self, seeds: &[usize], affected: &mut FormulaWork) {
         for &sheet in seeds {
             let data = &self.sheets[sheet];
@@ -174,7 +173,7 @@ impl CellStore {
     /// Seeds the depth errors of `affected`: with iteration on, only the
     /// formulas the last seeding did not reach. Returns whether a cycle was
     /// found.
-    #[inline]
+    #[inline(always)]
     fn seed_depth_errors(
         &self,
         index: &DepIndex,
@@ -193,7 +192,7 @@ impl CellStore {
     /// anchors, then selects the formulas their changes affect and requeues
     /// the anchors that read a spill before it changed. Returns `false` when
     /// the dependency index went away, which ends the pass.
-    #[inline]
+    #[inline(always)]
     fn settle_dynamic_arrays(
         &mut self,
         affected: &mut FormulaWork,
@@ -239,7 +238,7 @@ impl CellStore {
     /// The affected anchors not processed yet whose formula produces an array
     /// with a known bound, sorted in cell order, each with whether it reads a
     /// spill reference.
-    #[inline]
+    #[inline(always)]
     fn pending_array_anchors(
         &self,
         affected: &FormulaWork,
@@ -282,7 +281,7 @@ impl CellStore {
     /// Evaluates the `anchor`, installs its spill, and records in the
     /// settle's round what changed and in `affected` the anchors that may
     /// spill now.
-    #[inline]
+    #[inline(always)]
     fn settle_array_anchor(
         &mut self,
         anchor: PendingAnchor,
@@ -378,7 +377,7 @@ impl CellStore {
     /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
     /// settle's `spill_work` budget, or `#CYCLE!` for a cyclic anchor. The
     /// bound is taken first, also for a cyclic anchor, as the pass always did.
-    #[inline]
+    #[inline(always)]
     fn evaluate_anchor(
         &self,
         ast: &Ast,
@@ -455,7 +454,7 @@ impl CellStore {
     /// Records what installing the anchor `key` changed: the anchors its
     /// vacated range may let spill, the cells it cleared, and the spill
     /// change readers of `A1#` and of the spilled cells see.
-    #[inline]
+    #[inline(always)]
     fn record_anchor_changes(
         &mut self,
         key: AbsCellKey,
@@ -529,7 +528,7 @@ impl CellStore {
 
 /// Requeues the processed anchors that read a spill output before it changed
 /// this round, and marks as cyclic a reader that keeps coming back.
-#[inline]
+#[inline(always)]
 fn requeue_stale_readers(
     index: &DepIndex,
     slots: &FormulaStore,
