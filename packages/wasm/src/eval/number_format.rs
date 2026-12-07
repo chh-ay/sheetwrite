@@ -485,8 +485,8 @@ fn resolve_commas(section: &mut Section<'_>) {
 
 /// Formats a number with an Excel number format code, date and time codes
 /// included, or `None` when the code cannot be read. A percent code that takes the
-/// number past the largest double is `#NUM!`, the error Excel gives a numeric
-/// result too large to hold.
+/// number past the largest double is `#VALUE!`, as Microsoft 365 Excel shows
+/// for TEXT (Excel check text-percent-overflow).
 pub(super) fn format_number(number: f64, code: &str) -> Result<Option<String>, FormulaError> {
     let (all_parts, mut count) = sections(code);
     // A last section that holds `@` is the text section, which numbers skip.
@@ -693,7 +693,7 @@ fn render(section: &Section<'_>, value: f64) -> Result<String, FormulaError> {
     let scaled =
         value * PERCENT_SCALE.powi(percents as i32) / THOUSANDS_SCALE.powi(section.thousands_scale);
     if !scaled.is_finite() {
-        return Err(FormulaError::Num);
+        return Err(FormulaError::Value);
     }
 
     let layout = Layout::of(&section.tokens);
@@ -1022,8 +1022,11 @@ impl Fraction {
 
     /// The value written as Excel shows it: an optional whole number, then the
     /// closest fraction the denominator allows. A fraction that rounds to
-    /// zero leaves spaces in its place, and one that rounds to a whole
-    /// carries into the whole number.
+    /// zero leaves spaces in its place, as wide as the numerator, the slash
+    /// and the denominator, and one that rounds to a whole carries into the
+    /// whole number. A negative keeps its sign when a whole number is shown,
+    /// even one that rounds to `-0`; without one, a fraction that rounds to
+    /// zero has no sign.
     fn render(&self, value: f64) -> String {
         let magnitude = significant(value.abs());
         let (mut whole, part) = if self.integer.is_some() {
@@ -1047,7 +1050,7 @@ impl Fraction {
         }
 
         let mut text = String::new();
-        if value < 0.0 && (whole > 0.0 || numerator > 0.0) {
+        if value < 0.0 && (self.integer.is_some() || numerator > 0.0) {
             text.push('-');
         }
         text.push_str(&self.prefix);
@@ -1067,7 +1070,7 @@ impl Fraction {
             if numerator == 0.0 {
                 let denominator_width = match &self.denominator {
                     Denominator::Digits(digits) => digits.len(),
-                    Denominator::Fixed(_) => 0,
+                    Denominator::Fixed(denominator) => denominator.ilog10() as usize + 1,
                 };
                 push_spaces(&mut text, self.numerator.len() + 1 + denominator_width);
                 text.push_str(&self.suffix);
