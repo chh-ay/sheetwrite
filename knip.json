@@ -24,7 +24,8 @@
         "scripts/release-notes-preview.ts",
         "scripts/wasm-compare.ts",
         "scripts/wasm-opt-cache.ts",
-        "scripts/wasm-pack.ts"
+        "scripts/wasm-pack.ts",
+        "scripts/ui-sweep/*.mjs"
       ],
       "project": ["scripts/**/*.{ts,mjs}"],
       "ignore": ["scripts/fixtures/**"]
