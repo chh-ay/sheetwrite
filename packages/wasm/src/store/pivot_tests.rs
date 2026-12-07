@@ -329,7 +329,7 @@ fn install(store: &mut CellStore, source: usize, output: usize, rows: usize, agg
     assert!(status[STATUS_ROWS] > 0, "the pivot installed output");
 }
 
-fn spill_status() -> u32 {
+const fn spill_status() -> u32 {
     FormulaError::Spill.slot() as u32 + 1
 }
 

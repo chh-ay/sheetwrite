@@ -9,7 +9,7 @@ use crate::types::{FormulaError, Value};
 use super::super::criteria::Criterion;
 use super::super::matrix::EvalMatrix;
 use super::super::value::{compare_text_case_insensitive, plain_number};
-use super::super::{EvalPass, EvalResult};
+use super::super::{EvalAt, EvalPass, EvalResult};
 
 family_functions! {
     DAVERAGE,
@@ -33,10 +33,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     if args.len() != ARGUMENT_COUNT {
         return Value::Error(FormulaError::Value);
     }

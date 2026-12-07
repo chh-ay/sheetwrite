@@ -123,7 +123,7 @@ impl Aggregation {
     /// The wire code: SUM 0, COUNT 1, AVERAGE 2, MIN 3, MAX 4, COUNTA 5,
     /// DISTINCTCOUNT 6, PRODUCT 8, STDEV 9, STDEVP 10, VAR 11, VARP 12 (7
     /// marks a measure).
-    pub(crate) fn from_code(code: u32) -> Option<Self> {
+    pub(crate) const fn from_code(code: u32) -> Option<Self> {
         Some(match code {
             0 => Self::Sum,
             1 => Self::Count,
@@ -143,7 +143,7 @@ impl Aggregation {
 
     /// The caption prefix Excel gives a value field: `StdDev` in "`StdDev`
     /// of Sales".
-    fn caption(self) -> &'static str {
+    const fn caption(self) -> &'static str {
         match self {
             Self::Sum => "Sum",
             Self::Count | Self::CountA => "Count",
@@ -161,14 +161,14 @@ impl Aggregation {
 
     /// COUNT skips errors and COUNTA counts them, as the worksheet functions
     /// do; every other aggregate shows the first error of its rows.
-    fn shows_errors(self) -> bool {
+    const fn shows_errors(self) -> bool {
         !matches!(self, Self::Count | Self::CountA)
     }
 
     /// PRODUCT and the deviations read every number, so they keep them all
     /// like MIN and MAX: removing a row then needs no division or
     /// cancellation that would drift from a fresh build.
-    fn keeps_multiset(self) -> bool {
+    const fn keeps_multiset(self) -> bool {
         matches!(
             self,
             Self::Min
@@ -184,7 +184,7 @@ impl Aggregation {
 
     /// SUM and AVERAGE read the exact sum; the deviations take their mean
     /// from it.
-    fn keeps_sum(self) -> bool {
+    const fn keeps_sum(self) -> bool {
         matches!(
             self,
             Self::Sum | Self::Average | Self::StdDev | Self::StdDevP | Self::Var | Self::VarP
@@ -1574,7 +1574,7 @@ fn ordered_bits(number: f64) -> u64 {
     }
 }
 
-fn number_from_ordered_bits(bits: u64) -> f64 {
+const fn number_from_ordered_bits(bits: u64) -> f64 {
     f64::from_bits(if bits >> 63 == 1 {
         bits & !(1 << 63)
     } else {
@@ -2373,7 +2373,7 @@ impl PivotCache {
     }
 
     /// The definition the cache was built from, without measure values.
-    pub(crate) fn definition(&self) -> &PivotDefinition {
+    pub(crate) const fn definition(&self) -> &PivotDefinition {
         &self.definition
     }
 
@@ -2462,7 +2462,7 @@ impl PivotCache {
         }
     }
 
-    fn axis(&self, on_rows: bool) -> &Axis {
+    const fn axis(&self, on_rows: bool) -> &Axis {
         if on_rows {
             &self.row_axis
         } else {
@@ -2891,7 +2891,7 @@ impl PivotCache {
         created
     }
 
-    fn group_count(&self) -> usize {
+    const fn group_count(&self) -> usize {
         self.row_axis.live + self.col_axis.live
     }
 

@@ -237,7 +237,7 @@ impl CellStore {
         }
     }
 
-    fn next_mutation_revision(&mut self) -> u64 {
+    const fn next_mutation_revision(&mut self) -> u64 {
         self.mutation_revision = self.mutation_revision.wrapping_add(1);
         if self.mutation_revision == 0 {
             self.mutation_revision = 1;
@@ -383,12 +383,20 @@ impl CellStore {
 
     /// Raw string IDs are valid only within this epoch, including window IDs.
     #[wasm_bindgen(js_name = stringPoolEpoch)]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn string_pool_epoch(&self) -> u32 {
         self.strings.epoch
     }
 
     /// Bytes of WebAssembly memory committed so far; 0 in a native build.
     #[wasm_bindgen(js_name = wasmCommittedBytes)]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn wasm_committed_bytes(&self) -> usize {
         #[cfg(target_arch = "wasm32")]
         {
@@ -564,6 +572,10 @@ impl CellStore {
     /// Starts loading a page from the host. Until `commitSources`, writes are
     /// stored values, not local edits, so they don't become dirty.
     #[wasm_bindgen(js_name = beginPageLoad)]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn begin_page_load(&mut self) {
         self.loading_page = self.loading_page.saturating_add(1);
     }
@@ -1923,7 +1935,7 @@ pub struct CellOut {
 }
 
 impl CellOut {
-    pub(crate) fn empty() -> Self {
+    pub(crate) const fn empty() -> Self {
         Self {
             kind: KIND_EMPTY,
             num: 0.0,
@@ -1940,6 +1952,10 @@ impl CellOut {
     /// whose kind is `KIND_ERROR`, also with its sentinel in `string`.
     #[wasm_bindgen(getter, js_name = kind)]
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn kind(&self) -> u8 {
         self.kind
     }
@@ -1948,6 +1964,10 @@ impl CellOut {
     /// kind is `KIND_FORMULA`.
     #[wasm_bindgen(getter, js_name = num)]
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn num(&self) -> f64 {
         self.num
     }
@@ -1962,6 +1982,10 @@ impl CellOut {
     /// The cell's style id; 0 for a cell outside the sheet or still loading.
     #[wasm_bindgen(getter, js_name = style)]
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn style(&self) -> u32 {
         self.style
     }

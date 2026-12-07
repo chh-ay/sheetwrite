@@ -66,11 +66,11 @@ impl Radix {
         1_i64 << self.bits
     }
 
-    fn minimum(self) -> i64 {
+    const fn minimum(self) -> i64 {
         -(self.modulus() / 2)
     }
 
-    fn maximum(self) -> i64 {
+    const fn maximum(self) -> i64 {
         self.modulus() / 2 - 1
     }
 }

@@ -197,7 +197,7 @@ impl<'c> CellTest<'c> {
     /// The answers for a finite number below, equal to and above the
     /// criterion's operand; with no comparison all three are the same answer
     /// and the operand is unused.
-    fn number_answers(&self) -> (f64, [bool; 3]) {
+    const fn number_answers(&self) -> (f64, [bool; 3]) {
         match self.number {
             NumberTest::Compare(op, operand) => {
                 let answers = match op {

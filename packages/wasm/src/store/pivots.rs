@@ -831,7 +831,7 @@ impl SourceRect {
         })
     }
 
-    fn holds_col(self, col: u32) -> bool {
+    const fn holds_col(self, col: u32) -> bool {
         col >= self.col_start && col - self.col_start < self.cols
     }
 
@@ -940,7 +940,7 @@ struct Pending {
 }
 
 impl Pending {
-    fn is_empty(&self) -> bool {
+    const fn is_empty(&self) -> bool {
         !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
     }
 
