@@ -271,7 +271,7 @@ export class SheetwriteStore implements Store {
     }
 
     this.policy = new StoreMutationPolicy(
-      workbook,
+      this.engine.sheets,
       (sheet) => this.engine.pivotOutputs(sheet),
       () => this.engine.validationReads,
       (pivot) => this.pivot_refusal(pivot),
@@ -355,7 +355,7 @@ export class SheetwriteStore implements Store {
     this.document_version = replacement.document_version;
     this.epoch += 1;
     this.policy = new StoreMutationPolicy(
-      this.workbook,
+      this.engine.sheets,
       (sheet) => this.engine.pivotOutputs(sheet),
       () => this.engine.validationReads,
       (pivot) => this.pivot_refusal(pivot),
@@ -467,7 +467,7 @@ export class SheetwriteStore implements Store {
 
   /** A copy of the items of the dashboard `sheet`, or `null` when it is not a dashboard. */
   getDashboard(sheet: SheetId): Dashboard | null {
-    const owner = this.engine.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
+    const owner = this.engine.sheets.find(sheet);
     return owner ? (dashboardFields(owner).dashboard ?? null) : null;
   }
 
