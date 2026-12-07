@@ -428,6 +428,12 @@ Items** in the PivotTable menu filter the items you select, and **PivotTable
 Analyze › Clear › Clear Filters** removes every filter but keeps the fields
 in place.
 
+A change to the filters alone tests them once per source row. When few rows
+change, only those rows move; when moving them would cost more than grouping
+the rows left, the pivot is grouped again from that pass. A pivot whose
+filters keep fewer than a quarter of its source rows is grouped again from
+the start, which costs less than the pass.
+
 ## Report Layout
 
 The layout of the labels follows Excel's **Design › Report Layout**
@@ -680,6 +686,7 @@ grid.removePivot("sales-by-region");
 | `values` | Value fields: `{ field, aggregation, name?, numberFormat?, showValuesAs? }` (see [Summarize Values By](#summarize-values-by) and [Show Values As](#show-values-as)), or `{ measure }` on a model source. `numberFormat` is the Excel number-format code of the field's value cells, including subtotals and grand totals. `SUM` and `AVERAGE` round the exact sum one time; `PIVOTBY` rounds after each value, so the results can be different. |
 | `filters` | Keep-lists: a source row contributes only if its value is in the list. A filter on a field off both axes is a report filter. |
 | `labelFilters` | Label Filters: `{ field, op, value, to? }`, where `op` is `eq`, `neq`, `beginsWith`, `notBeginsWith`, `endsWith`, `notEndsWith`, `contains`, `notContains`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`. |
+| `dateFilters` | Excel's Date Filters › Between, as a timeline sets it, on any source field: `{ field, start, end }`, where `start` and `end` are the date serials of the first and last day kept. A row's time of day does not matter; text and blanks never pass. |
 | `valueFilters` | Value Filters: `{ field, valueField, op, value, to? }` with `op` `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`, or Top 10: `{ field, valueField, top: "top" \| "bottom", count, by: "items" \| "percent" \| "sum" }`. `valueField` is an index into `values`. |
 | `sort` | The label order of axis fields, and `byValue` sorts (see [Sort](#sort)). Fields without a key sort ascending. |
 | `groups` | Grouped fields (see [Group](#group)). |

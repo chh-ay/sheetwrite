@@ -42,11 +42,12 @@ export interface PivotFieldButton {
   readonly filtered: boolean;
 }
 
-/** Whether a keep-list, label filter or value filter of `pivot` names `field`. */
+/** Whether a keep-list, date, label or value filter of `pivot` names `field`. */
 function filters_field(pivot: PivotDefinition, field: number): boolean {
   return (
     (pivot.filters?.some((filter) => filter.field === field) ?? false) ||
     (pivot.labelFilters?.some((filter) => filter.field === field) ?? false) ||
+    (pivot.dateFilters?.some((filter) => filter.field === field) ?? false) ||
     (pivot.valueFilters?.some((filter) => filter.field === field) ?? false)
   );
 }
