@@ -326,3 +326,22 @@ export declare function arrayFormulaIndices(
   engine: Pick<typeof WasmExports, "xlsxArrayFormulas">,
   formulas: readonly string[],
 ): Uint32Array;
+
+/**
+ * What {@link formulasToXlsx} and {@link arrayFormulaIndices} return, from one
+ * `exportXlsxFormulas` call that reads each formula once: what an XLSX writer
+ * needs of a workbook's formulas. It needs the `xlsx` engine family, as
+ * {@link formulasToXlsx} does.
+ *
+ * @see /docs/start/engine-families/#call-the-engine-directly
+ *
+ * @param engine - The loaded package, or an engine from `createEngine`.
+ * @param formulas - The formulas in editor spelling.
+ * @returns The formulas in XLSX spelling, in input order (an unchanged formula
+ *   is the input string), and the input index of each dynamic-array formula,
+ *   ascending.
+ */
+export declare function formulasForXlsxExport(
+  engine: Pick<typeof WasmExports, "exportXlsxFormulas">,
+  formulas: readonly string[],
+): { formulas: string[]; arrayIndices: Uint32Array };
