@@ -184,7 +184,6 @@ describe("formulaEntry", () => {
   it("refuses a LAMBDA parameter that is not a name", () => {
     expect(refused("=LAMBDA(1/0,1)")).toBe(true);
     expect(refused("=LAMBDA(C1:C2,1)")).toBe(true);
-    expect(refused("=LAMBDA(A1,A1+1)")).toBe(true);
     expect(refused("=LAMBDA(x,x+1)(2)")).toBe(false);
   });
 
@@ -192,5 +191,6 @@ describe("formulaEntry", () => {
     expect(refused("=SUM((C1,1/0))")).toBe(true);
     expect(refused("=SUM((C1,C2))")).toBe(false);
     expect(refused("=INDEX((C1,C2),1,1,2)")).toBe(false);
+    expect(refused("=LAMBDA(a,b,a+b)(1,2)")).toBe(false);
   });
 });

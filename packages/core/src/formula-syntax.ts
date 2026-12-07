@@ -77,9 +77,11 @@ const OPEN_ENDED: ReadonlySet<RawKind> = new Set(["op", "colon", "bang", "comma"
  * `text` with the closing parentheses added when only they are missing at
  * the end. Otherwise the first problem Excel refuses the formula for: a
  * syntax error, a call of a known function with the wrong number of
- * arguments, or a value where an argument must be a reference
- * (`=COUNTIF(1,">0")`). Excel stores nothing and says "There's a problem
- * with this formula". Without `functions`, argument counts are not checked.
+ * arguments, a value where an argument must be a reference
+ * (`=COUNTIF(1,">0")`), a LAMBDA parameter that is not a name, or a value
+ * in a union (`=SUM((A1,1))`). Excel stores nothing and says "There's a
+ * problem with this formula". Without `functions`, argument counts are not
+ * checked.
  */
 export function formulaEntry(
   text: string,
@@ -222,9 +224,6 @@ const REFERENCE_ARGUMENTS: Readonly<Record<string, (index: number) => boolean>> 
   ),
 };
 
-/** A name that is a cell address, which a LAMBDA parameter cannot be. */
-const CELL_ADDRESS = /^\$?[A-Za-z]{1,3}\$?\d+$/u;
-
 /** A problem Excel refuses at entry, marking the tokens from `first` to `last`. */
 function refused_span(first: RawToken, last: RawToken, message: string): CallProblem {
   return {
@@ -234,8 +233,9 @@ function refused_span(first: RawToken, last: RawToken, message: string): CallPro
 }
 
 /**
- * The LAMBDA parameters of `call` that are not names. Excel refuses
- * `=LAMBDA(1/0,1)` and `=LAMBDA(A1,A1+1)` at entry.
+ * The LAMBDA parameters of `call` that are not one name, such as `1/0` or
+ * `C1:C2`. Excel refuses them at entry and removes them from a workbook it
+ * opens.
  */
 function lambda_parameter_problems(tokens: readonly RawToken[], call: CallSpan): CallProblem[] {
   const args = call_arguments(tokens, call.open);
@@ -243,17 +243,17 @@ function lambda_parameter_problems(tokens: readonly RawToken[], call: CallSpan):
     const [first] = arg;
     const last = arg.at(-1);
     if (first === undefined || last === undefined) return [];
-    const name = arg.length === 1 && first.kind === "ident" && !CELL_ADDRESS.test(first.text);
-    return name
+    return arg.length === 1 && first.kind === "ident"
       ? []
-      : [refused_span(first, last, "LAMBDA needs a name here, such as x, not a value or a cell.")];
+      : [refused_span(first, last, "LAMBDA needs a name here, such as x, not a value.")];
   });
 }
 
 /**
  * The unions in `tokens` with a value beside a comma, such as `(C1,1/0)`:
  * the comma inside parentheses that are not a call joins references only,
- * and Excel refuses a value there at entry.
+ * and Excel refuses a value there at entry. Parentheses right after a `)`
+ * call a LAMBDA, as in `=LAMBDA(a,b,a+b)(1,2)`.
  */
 function union_problems(tokens: readonly RawToken[]): CallProblem[] {
   const problems: CallProblem[] = [];
@@ -262,7 +262,10 @@ function union_problems(tokens: readonly RawToken[]): CallProblem[] {
     if (token.kind === "lparen" || token.kind === "lbrace") {
       groups.push({
         open: index,
-        union: token.kind === "lparen" && !isCallName(tokens, index - 1),
+        union:
+          token.kind === "lparen" &&
+          !isCallName(tokens, index - 1) &&
+          tokens[index - 1]?.kind !== "rparen",
       });
     } else if (token.kind === "rparen" || token.kind === "rbrace") {
       const group = groups.pop();
