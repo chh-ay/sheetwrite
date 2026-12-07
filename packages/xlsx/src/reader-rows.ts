@@ -13,6 +13,7 @@ import { CellStyleIndices } from "./reader-types.js";
 import { readerFailure, parseUnsigned, literalFromCell } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { type SharedFormulaGroup, type SharedFormulaMember } from "./shared-formula.js";
+import { type SheetRow, SheetRowScanner, sheetRowFromElement } from "./sheet-rows.js";
 import { ParsedStyles } from "./styles.js";
 import {
   assertXmlRoot,
@@ -151,29 +152,25 @@ export async function ingestWorksheetRows(
   };
   if (columnSource) read_column_styles(columnSource);
 
-  const process_row = (row_element: XmlElement, root: XmlElement): void => {
+  const process_row = (sheet_row: SheetRow, root: XmlElement): void => {
     if (!column_styles_read) assertXmlRoot(root, "worksheet", MAIN_NAMESPACES, target);
     read_column_styles(root);
     const row =
-      xmlAttribute(row_element, "r") === undefined
-        ? inferred_row
-        : parseUnsigned(xmlAttribute(row_element, "r"), "row number") - 1;
+      sheet_row.r === undefined ? inferred_row : parseUnsigned(sheet_row.r, "row number") - 1;
     if (row < 0) readerFailure(`row number in ${reference.name} is invalid`);
     assertResource(context, "maxRowsPerSheet", row + 1);
     inferred_row = row + 1;
     max_row = Math.max(max_row, row);
-    const height_points = Number(xmlAttribute(row_element, "ht"));
+    const height_points = Number(sheet_row.ht);
     const has_fixed_height =
-      xmlBoolean(xmlAttribute(row_element, "customHeight")) &&
-      Number.isFinite(height_points) &&
-      height_points > 0;
-    const hidden = xmlBoolean(xmlAttribute(row_element, "hidden"));
-    const outline_level = Number(xmlAttribute(row_element, "outlineLevel") ?? 0);
+      xmlBoolean(sheet_row.customHeight) && Number.isFinite(height_points) && height_points > 0;
+    const hidden = xmlBoolean(sheet_row.hidden);
+    const outline_level = Number(sheet_row.outlineLevel ?? 0);
     if (!Number.isInteger(outline_level) || outline_level < 0 || outline_level > 7) {
       readerFailure(`row outline level in ${reference.name} is invalid`);
     }
     if (outline_level > 0) outline_levels.set(row, outline_level);
-    if (xmlBoolean(xmlAttribute(row_element, "collapsed"))) collapsed_rows.add(row);
+    if (xmlBoolean(sheet_row.collapsed)) collapsed_rows.add(row);
     if (has_fixed_height || hidden) {
       row_meta.push([
         row,
@@ -183,13 +180,11 @@ export async function ingestWorksheetRows(
         },
       ]);
     }
-    const row_style = xmlBoolean(xmlAttribute(row_element, "customFormat"))
-      ? xmlAttribute(row_element, "s")
-      : undefined;
+    const row_style = xmlBoolean(sheet_row.customFormat) ? sheet_row.s : undefined;
     spill_areas?.expire(row);
     let inferred_col = 0;
-    for (const cell_element of xmlChildren(row_element, "c")) {
-      const address_text = xmlAttribute(cell_element, "r") ?? cellA1(row, inferred_col);
+    for (const sheet_cell of sheet_row.cells) {
+      const address_text = sheet_cell.r ?? cellA1(row, inferred_col);
       const address =
         parseCellReference(address_text) ??
         readerFailure(`cell reference ${address_text} is invalid`);
@@ -198,30 +193,25 @@ export async function ingestWorksheetRows(
       assertResource(context, "maxColumnsPerSheet", address.col + 1);
       max_col = Math.max(max_col, address.col);
       const style_index = parseUnsigned(
-        xmlAttribute(cell_element, "s") ??
-          row_style ??
-          inherited_column_styles.get(address.col) ??
-          "0",
+        sheet_cell.s ?? row_style ?? inherited_column_styles.get(address.col) ?? "0",
         `style index at ${address_text}`,
       );
       const style_record = styles.at(style_index);
-      const formula_element = xmlChild(cell_element, "f");
+      const cell_formula = sheet_cell.formula;
       let value: CellValue | null;
       let shared_formula: string | undefined;
       let own_shared_formula: string | undefined;
       let dynamic_array = false;
-      if (formula_element) {
-        const formula_text = decodeXstring(formula_element.text);
-        const formula_type = xmlAttribute(formula_element, "t") ?? "normal";
-        const cell_metadata = xmlAttribute(cell_element, "cm");
+      if (cell_formula) {
+        const formula_text = decodeXstring(cell_formula.text);
+        const formula_type = cell_formula.t ?? "normal";
+        const cell_metadata = sheet_cell.cm;
         // Excel evaluates an array formula as an array over its `ref`: a
         // dynamic one (`cm` metadata) spills from its first cell, and a
         // legacy one (Ctrl+Shift+Enter) fills that range. Both read as a
         // spill here.
         dynamic_array = formula_type === "array";
-        const spill_area = dynamic_array
-          ? parseCellRect(xmlAttribute(formula_element, "ref") ?? "")
-          : undefined;
+        const spill_area = dynamic_array ? parseCellRect(cell_formula.ref ?? "") : undefined;
         const legacy_range =
           spill_area !== undefined &&
           (spill_area.r1 > spill_area.r0 || spill_area.c1 > spill_area.c0) &&
@@ -256,11 +246,11 @@ export async function ingestWorksheetRows(
           }
         }
         if (formula_type === "shared") {
-          shared_formula = xmlAttribute(formula_element, "si");
+          shared_formula = cell_formula.si;
           if (!shared_formula) readerFailure(`shared formula at ${address_text} has no index`);
           if (formula_text) {
             own_shared_formula = formula_text;
-            const authoritative = xmlAttribute(formula_element, "ref") !== undefined;
+            const authoritative = cell_formula.ref !== undefined;
             const existing = shared_masters.get(shared_formula);
             if (authoritative || !existing) {
               shared_masters.set(shared_formula, {
@@ -281,8 +271,7 @@ export async function ingestWorksheetRows(
             cell: address_text,
           });
           value = literalFromCell(
-            cell_element,
-            xmlAttribute(cell_element, "t"),
+            sheet_cell,
             sharedStrings,
             style_record,
             row_context,
@@ -318,8 +307,7 @@ export async function ingestWorksheetRows(
         value = null;
       } else {
         value = literalFromCell(
-          cell_element,
-          xmlAttribute(cell_element, "t"),
+          sheet_cell,
           sharedStrings,
           style_record,
           row_context,
@@ -370,12 +358,21 @@ export async function ingestWorksheetRows(
   };
 
   const part = normalizePartName(target);
+  const scanner = new SheetRowScanner(context.limits);
   const row_stream: XmlChildStream = {
     parent: "sheetData",
     parentIsRoot: false,
     // Only `row` children of `sheetData` hold cells; other children are skipped.
     child: (row_element, root_element) => {
-      if (xmlLocalName(row_element.name) === "row") process_row(row_element, root_element);
+      if (xmlLocalName(row_element.name) === "row") {
+        process_row(sheetRowFromElement(row_element), root_element);
+      }
+    },
+    // Most rows are read without building their elements; the tree parser reads the rest.
+    scan: (source, start, budget, root_element) => {
+      const scanned = scanner.scan(source, start, budget);
+      if (scanned) process_row(scanned.row, root_element);
+      return scanned;
     },
   };
   const entry = packageFile.archive.entries.get(part);
