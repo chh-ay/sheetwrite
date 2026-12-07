@@ -52,8 +52,11 @@ function save(
   return slicer === null ? null : grid.setSlicer(change(slicer));
 }
 
-/** A length in inches, as Excel's ribbon shows it, to two places. */
-const inches = (pixels: number): string => `${(pixels / PIXELS_PER_INCH).toFixed(2)}"`;
+/** A length in inches, as Excel's ribbon shows it, to two places; the box shows the `"` after it. */
+const inches = (pixels: number): string => (pixels / PIXELS_PER_INCH).toFixed(2);
+
+/** Excel's spin buttons move a length by a hundredth of an inch. */
+const INCH_SPIN = { step: 0.01, unit: '"' } as const;
 
 /** Typed inches (with or without the `"`), as CSS pixels; null when not a positive number. */
 function pixels_of(text: string): number | null {
@@ -74,6 +77,7 @@ function length_field(
     label,
     chars: 6,
     availability: "edit",
+    spin: INCH_SPIN,
     read: (grid) => {
       const slicer = selectedSlicerOf(grid);
       const value = slicer === null ? undefined : read(slicer);
@@ -211,6 +215,7 @@ const columns_field: RibbonFieldSpec = {
   label: "Columns",
   chars: 4,
   availability: "edit",
+  spin: { step: 1 },
   read: (grid) => {
     const slicer = selectedSlicerOf(grid);
     return slicer?.kind === "slicer" ? String(slicer.columns ?? 1) : "";

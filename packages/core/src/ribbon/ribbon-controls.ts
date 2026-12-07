@@ -981,18 +981,35 @@ function render_check(spec: RibbonCheckSpec, context: RibbonContext): RibbonCont
   };
 }
 
-/** A labelled text box that applies on Enter or blur; a refusal shows Excel's message. */
+let field_serial = 0;
+
+/**
+ * A labelled text box that applies on Enter or blur; a refusal shows Excel's
+ * message. A number field (`spin`) has Excel's spin buttons, which Up and
+ * Down also press, and its unit after the box.
+ */
 function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonControlView {
+  field_serial += 1;
+  const id = `sheetwrite-ribbon-field-${field_serial}`;
   const input = h("input", {
+    id,
     type: "text",
     className: "sheetwrite-input",
     "data-size": "sm",
     size: spec.chars,
     spellcheck: false,
   });
-  const box = h("label", "sheetwrite-ribbon-field", buttonLabel(`${spec.label}:`), input);
+  const box = h("span", "sheetwrite-ribbon-field-box", input);
+  const field = h(
+    "div",
+    "sheetwrite-ribbon-field",
+    h("label", { className: "sheetwrite-label", htmlFor: id }, `${spec.label}:`),
+    box,
+  );
   const revert = (): void => {
     input.value = spec.read(context.grid);
+    if (spec.spin !== undefined)
+      input.setAttribute("aria-valuetext", `${input.value}${spec.spin.unit ?? ""}`);
   };
   const commit = (): void => {
     if (input.value === spec.read(context.grid)) return;
@@ -1002,6 +1019,47 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
       revert();
     }
   };
+  const step = (direction: 1 | -1): void => {
+    if (spec.spin === undefined || input.disabled) return;
+    input.value = steppedField(input.value, spec.spin.step, direction);
+    commit();
+    revert();
+  };
+  if (spec.spin !== undefined) {
+    input.setAttribute("role", "spinbutton");
+    input.inputMode = "decimal";
+    // The unit's place, empty without one, so every number box ends at one edge.
+    box.append(
+      h(
+        "span",
+        { className: "sheetwrite-ribbon-field-unit", "aria-hidden": "true" },
+        spec.spin.unit ?? "",
+      ),
+    );
+    const spin_button = (direction: 1 | -1): HTMLButtonElement => {
+      const button = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-icon-button sheetwrite-ribbon-spin",
+          "data-variant": "ghost",
+          "data-size": "sm",
+          tabIndex: -1,
+          "aria-label": `${direction === 1 ? "Increase" : "Decrease"} ${spec.label}`,
+        },
+        h("span", {
+          className: "sheetwrite-chevron",
+          "data-direction": direction === 1 ? "up" : null,
+          "aria-hidden": "true",
+        }),
+      );
+      // The box keeps the focus, as Excel's spin buttons leave it.
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      button.addEventListener("click", () => step(direction));
+      return button;
+    };
+    box.append(spin_button(-1), spin_button(1));
+  }
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -1010,16 +1068,33 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
     } else if (event.key === "Escape") {
       event.preventDefault();
       revert();
+    } else if (spec.spin !== undefined && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      step(event.key === "ArrowUp" ? 1 : -1);
     }
   });
   input.addEventListener("blur", commit);
   return {
-    element: box,
+    element: field,
     refresh({ state }) {
-      input.disabled = isDisabled(spec.availability, state);
+      const disabled = isDisabled(spec.availability, state);
+      input.disabled = disabled;
+      for (const button of box.querySelectorAll("button")) button.disabled = disabled;
       if (document.activeElement !== input) revert();
     },
   };
+}
+
+/**
+ * `text` moved by one `step` up or down, to the step's places: a whole number
+ * of steps, as Excel's spin buttons count. Text that is not a number stays.
+ */
+export function steppedField(text: string, step: number, direction: 1 | -1): string {
+  const value = Number(text.trim());
+  if (text.trim() === "" || !Number.isFinite(value)) return text;
+  const places = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const steps = Math.round(value / step) + direction;
+  return (steps * step).toFixed(places);
 }
 
 export function renderControl(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
