@@ -878,7 +878,7 @@ fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
 
         for (step, row, sales) in steps {
             match sales {
-                Some(sales) => store.set_number(source, row, SALES, sales, 0),
+                Some(amount) => store.set_number(source, row, SALES, amount, 0),
                 None => store.clear_cell(source, row, SALES, 0),
             }
             store.recompute_changed();
@@ -1334,11 +1334,11 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
 
     let LevelStore {
         store,
-        output,
-        formula_sheet,
+        output: output_ref,
+        formula_sheet: formula_sheet_ref,
         ..
     } = level;
-    let (output, formula_sheet) = (*output, *formula_sheet);
+    let (output, formula_sheet) = (*output_ref, *formula_sheet_ref);
     let depth = case.row_fields.len();
     let status = store.pivot_status(output);
     assert_eq!(status[STATUS_ERROR], 0, "{label}, {step}");
@@ -1585,15 +1585,15 @@ impl RelatedFixture {
             );
         }
         for (row, key) in keys.iter().enumerate() {
-            if let Some(key) = key {
-                store.set_string(orders, row + 1, 0, &format!("c{key}"), 0);
+            if let Some(customer) = key {
+                store.set_string(orders, row + 1, 0, &format!("c{customer}"), 0);
             }
             store.set_number(orders, row + 1, 1, (row % 17) as f64, 0);
         }
         for (row, region) in customer_regions.iter().enumerate() {
             store.set_string(customers, row + 1, 0, &format!("C{row}"), 0);
-            if let Some(region) = region {
-                store.set_number(customers, row + 1, 1, *region as f64, 0);
+            if let Some(region_id) = region {
+                store.set_number(customers, row + 1, 1, *region_id as f64, 0);
             }
             store.set_number(customers, row + 1, 2, (row * 3) as f64, 0);
         }
@@ -1640,26 +1640,26 @@ impl RelatedFixture {
 
     fn flatten(&mut self) {
         for (row, key) in self.keys.iter().enumerate() {
-            let customer = key.and_then(|key| (0..9).find(|&candidate| candidate == key));
+            let customer = key.and_then(|id| (0..9).find(|&candidate| candidate == id));
             let region = customer
-                .and_then(|customer| self.customer_regions[customer])
-                .and_then(|key| (0..4).find(|&candidate| candidate == key));
+                .and_then(|index| self.customer_regions[index])
+                .and_then(|id| (0..4).find(|&candidate| candidate == id));
             for col in 0..4 {
                 self.store.clear_cell(self.flat, row + 1, col, 0);
             }
-            if let Some(region) = region {
+            if let Some(region_id) = region {
                 self.store
-                    .set_string(self.flat, row + 1, 0, &format!("Region {region}"), 0);
+                    .set_string(self.flat, row + 1, 0, &format!("Region {region_id}"), 0);
             }
-            if let Some(customer) = customer {
+            if let Some(index) = customer {
                 self.store
-                    .set_number(self.flat, row + 1, 1, (customer * 3) as f64, 0);
+                    .set_number(self.flat, row + 1, 1, (index * 3) as f64, 0);
             }
             self.store
                 .set_number(self.flat, row + 1, 2, (row % 17) as f64, 0);
-            if let Some(key) = key {
+            if let Some(id) = key {
                 self.store
-                    .set_string(self.flat, row + 1, 3, &format!("c{key}"), 0);
+                    .set_string(self.flat, row + 1, 3, &format!("c{id}"), 0);
             }
         }
     }
@@ -1759,7 +1759,7 @@ fn related_pivots_equal_a_lookup_flattened_range_through_key_and_value_edits() {
             .set_string(fixture.regions, 3, 1, "Renamed", 0);
         for row in 0..fixture.keys.len() {
             let customer = fixture.keys[row].filter(|&key| key < 9);
-            if customer.is_some_and(|customer| fixture.customer_regions[customer] == Some(2)) {
+            if customer.is_some_and(|index| fixture.customer_regions[index] == Some(2)) {
                 fixture
                     .store
                     .set_string(fixture.flat, row + 1, 0, "Renamed", 0);
