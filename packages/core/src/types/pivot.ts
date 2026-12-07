@@ -152,6 +152,20 @@ export interface PivotFilter {
 }
 
 /**
+ * Excel's Date Filters › Between, which a timeline sets: only source rows
+ * whose `field` holds a date on a day from `start` through `end` contribute,
+ * whatever their time of day. Text, blank and error values never pass.
+ */
+export interface PivotDateFilter {
+  /** Zero-based index of the source field to filter on; not a grouped field. */
+  field: number;
+  /** Date serial of the first day kept, a whole number. */
+  start: number;
+  /** Date serial of the last day kept, a whole number no less than `start`. */
+  end: number;
+}
+
+/**
  * A Label Filters condition, as Excel's PivotTable dropdown offers it: equal,
  * begins with, ends with or contains (each also negated), an order
  * comparison, or between two values, ends included.
@@ -348,6 +362,8 @@ export interface PivotDefinition {
   filters?: PivotFilter[];
   /** Label Filters of row and column fields; at most one per field. */
   labelFilters?: PivotLabelFilter[];
+  /** Date ranges that limit which source rows contribute; at most one per field. */
+  dateFilters?: PivotDateFilter[];
   /** Value Filters of row and column fields; at most one per field. */
   valueFilters?: PivotValueFilter[];
   /** Label order of grouped fields; each key names a field that groups its axis. */

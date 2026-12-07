@@ -74,9 +74,10 @@ pub(super) type FirstValueFilter = (usize, u32, f64);
 /// ...colFields, nValues, ...(field, aggregation, name), nFilters,
 /// ...(field, nValues, ...(kind, value)), nSort, ...(axis, field,
 /// descending), flags, nLabelFilters, ...(field, op, kind, value, kind,
-/// value), nValueFilters, ...(field, slot, op, first, second), ...output
-/// options]`. The source is a range from A1 whose row 0 holds the field
-/// headers; every value field reads `value_field` without a custom name.
+/// value), nValueFilters, ...(field, slot, op, first, second), calculations,
+/// nDateFilters, ...(field, start, end), ...output options]`. The source is a
+/// range from A1 whose row 0 holds the field headers; every value field reads
+/// `value_field` without a custom name.
 pub(super) struct PivotPayload<'a> {
     /// Index of the pivot id in the strings sent alongside.
     pub(super) id: u32,
@@ -101,6 +102,8 @@ pub(super) struct PivotPayload<'a> {
     /// The groups, calculated fields, Show Values As and value sorts, as
     /// wire numbers.
     pub(super) calculations: &'a [f64],
+    /// Date filters: `(field, first day, last day)`.
+    pub(super) date_filters: &'a [DateRange],
     /// Each row level's option bits; empty takes them from `flags`.
     pub(super) row_levels: &'a [u32],
     /// Σ Values on the rows, at this position among the row fields.
@@ -113,6 +116,10 @@ pub(super) struct PivotPayload<'a> {
     pub(super) item_orders: &'a [f64],
 }
 
+/// A date filter on the wire: `(field, first day, last day)`.
+pub(super) type DateRange = (usize, f64, f64);
+/// A keep-list of numbers on one field.
+pub(super) type KeepList<'a> = (usize, &'a [f64]);
 /// No groups, calculated fields, Show Values As or value sorts.
 const NO_CALCULATIONS: [f64; 4] = [0.0; 4];
 
@@ -134,6 +141,7 @@ impl Default for PivotPayload<'_> {
             label_filters: &[],
             value_filters: &[],
             calculations: &NO_CALCULATIONS,
+            date_filters: &[],
             row_levels: &[],
             values_on_rows: None,
             captions: [NO_NAME; 2],
@@ -193,6 +201,10 @@ impl PivotPayload<'_> {
             numbers.extend([field as f64, 0.0, f64::from(op), first, 0.0]);
         }
         numbers.extend(self.calculations);
+        numbers.push(self.date_filters.len() as f64);
+        for &(field, start, end) in self.date_filters {
+            numbers.extend([field as f64, start, end]);
+        }
         self.push_output_options(&mut numbers);
         numbers
     }
@@ -381,6 +393,157 @@ fn pivot_edit_work_does_not_grow_with_source_rows() {
         assert!(small.0 > 0 && small.1 > 0, "{edit}: the pivot updated");
         assert!(small.0 < WORK_FIXTURE_ROWS[0], "{edit}: no rebuild");
         assert_eq!(small, large, "{edit}: work per fixture size");
+    }
+}
+
+/// A slicer or timeline click changes only a pivot's row filters (#1068):
+/// the cache keeps its groups and moves the rows the new filters add or
+/// drop, and the output matches a pivot built with those filters. Row `r`
+/// of the fixture sells `r`, so a filter on Sales picks rows by number.
+#[test]
+fn pivot_filter_change_moves_only_the_rows_it_adds_or_drops() {
+    const ROWS: usize = 60;
+    let sales = |from: usize| (from..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let (every_sale, from_11) = (sales(1), sales(11));
+    let every_day = [(SALES, 1.0, ROWS as f64)];
+    // Each case moves rows 1 to 10 out; the date range also leaves out the
+    // day after its last, so its total lacks 60 too.
+    type Filters<'a> = (&'a [KeepList<'a>], &'a [DateRange]);
+    type Case<'a> = (&'a str, Filters<'a>, Filters<'a>, &'a str);
+    let cases: [Case<'_>; 2] = [
+        (
+            "keep-list",
+            (&[(SALES, &every_sale)], &[]),
+            (&[(SALES, &from_11)], &[]),
+            "1775",
+        ),
+        (
+            "date range",
+            (&[], &every_day),
+            (&[], &[(SALES, 11.0, 59.0)]),
+            "1715",
+        ),
+    ];
+    for (case, (filters, date_filters), changed_filters, total) in cases {
+        let (mut store, source, output) = fixture(ROWS);
+        let first = PivotPayload {
+            filters,
+            date_filters,
+            ..fixture_pivot(source, ROWS, &[SUM])
+        };
+        assert!(store.set_pivots(output, &first.numbers(), vec!["pivot".into()]));
+        store.recompute(output);
+        let built = store.pivot_aggregate_updates(output, 0);
+
+        let changed = PivotPayload {
+            filters: changed_filters.0,
+            date_filters: changed_filters.1,
+            ..fixture_pivot(source, ROWS, &[SUM])
+        };
+        assert!(store.set_pivots(output, &changed.numbers(), vec!["pivot".into()]));
+        store.recompute(output);
+        // A rebuild would restart the count below the first build's.
+        let updates = store.pivot_aggregate_updates(output, 0);
+        assert!(updates > built, "{case}: no rebuild");
+        // A keep-list adds report filter rows above the pivot, so find the
+        // grand total row by its label.
+        let total_row = (0..10)
+            .find(|&row| shown(&store, output, row, 0) == "Grand Total")
+            .expect("a grand total row");
+        assert_eq!(
+            shown(&store, output, total_row, 4),
+            total,
+            "{case}: grand total"
+        );
+
+        let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+        let rebuilt = PivotPayload {
+            source: fresh_source,
+            ..changed
+        };
+        assert!(fresh.set_pivots(fresh_output, &rebuilt.numbers(), vec!["pivot".into()]));
+        fresh.recompute(fresh_output);
+        for row in 0..8 {
+            for col in 0..5 {
+                assert_eq!(
+                    shown(&store, output, row, col),
+                    shown(&fresh, fresh_output, row, col),
+                    "{case}: cell ({row}, {col})"
+                );
+            }
+        }
+    }
+}
+
+/// Clear Filter on a slicer over a field off both axes removes a report
+/// filter: the output matches a pivot built without it.
+#[test]
+fn pivot_report_filter_removal_matches_a_fresh_pivot() {
+    const ROWS: usize = 60;
+    let from_11 = (11..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let (mut store, source, output) = fixture(ROWS);
+    let filtered = PivotPayload {
+        filters: &[(SALES, &from_11)],
+        ..fixture_pivot(source, ROWS, &[SUM])
+    };
+    assert!(store.set_pivots(output, &filtered.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+    let cleared = fixture_pivot(source, ROWS, &[SUM]);
+    assert!(store.set_pivots(output, &cleared.numbers(), vec!["pivot".into()]));
+    store.recompute(output);
+
+    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+    let built = fixture_pivot(fresh_source, ROWS, &[SUM]);
+    assert!(fresh.set_pivots(fresh_output, &built.numbers(), vec!["pivot".into()]));
+    fresh.recompute(fresh_output);
+    for row in 0..8 {
+        for col in 0..5 {
+            assert_eq!(
+                shown(&store, output, row, col),
+                shown(&fresh, fresh_output, row, col),
+                "cell ({row}, {col})"
+            );
+        }
+    }
+}
+
+/// A slicer click on a pivot with a Top 10 value filter: the value filter
+/// ranks the items the new keep-list leaves, as a pivot built with both.
+#[test]
+fn pivot_keep_list_change_under_a_value_filter_matches_a_fresh_pivot() {
+    const ROWS: usize = 60;
+    let every_sale = (1..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let from_31 = (31..=ROWS).map(|row| row as f64).collect::<Vec<_>>();
+    let top = [(REGION, VALUE_TOP_ITEMS, 1.0)];
+    let pivot = |source: usize, keep: &[f64]| -> Vec<f64> {
+        PivotPayload {
+            filters: &[(SALES, keep)],
+            value_filters: &top,
+            ..fixture_pivot(source, ROWS, &[SUM])
+        }
+        .numbers()
+    };
+    let (mut store, source, output) = fixture(ROWS);
+    assert!(store.set_pivots(output, &pivot(source, &every_sale), vec!["pivot".into()]));
+    store.recompute(output);
+    assert!(store.set_pivots(output, &pivot(source, &from_31), vec!["pivot".into()]));
+    store.recompute(output);
+
+    let (mut fresh, fresh_source, fresh_output) = fixture(ROWS);
+    assert!(fresh.set_pivots(
+        fresh_output,
+        &pivot(fresh_source, &from_31),
+        vec!["pivot".into()]
+    ));
+    fresh.recompute(fresh_output);
+    for row in 0..8 {
+        for col in 0..5 {
+            assert_eq!(
+                shown(&store, output, row, col),
+                shown(&fresh, fresh_output, row, col),
+                "cell ({row}, {col})"
+            );
+        }
     }
 }
 
