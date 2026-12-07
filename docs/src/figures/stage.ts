@@ -10,6 +10,7 @@ import {
 } from "@sheetwrite/core";
 import { dashboardsAddon } from "@sheetwrite/core/dashboards";
 import type { HistoryArchive } from "@sheetwrite/core/history";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { siteGridTheme } from "../showcases/site-grid-theme.js";
@@ -74,6 +75,7 @@ async function mount_figure(host: HTMLElement, params: URLSearchParams): Promise
     engine: { preload: "all" },
     addons: [
       dashboardsAddon(),
+      pivotsAddon(),
       charts_addon(),
       queries_addon(),
       external_links_addon(),

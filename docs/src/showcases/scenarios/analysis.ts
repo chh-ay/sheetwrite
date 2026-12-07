@@ -24,6 +24,7 @@ import {
   initSheetwrite,
   type Workbook,
 } from "@sheetwrite/core";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 
 // The analysis showcase: one orders sheet, a pivot of revenue by month and
@@ -341,8 +342,9 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
 
   const ready = (async () => {
     // The chart reads the pivot as soon as it is placed, so the pivot family
-    // loads first; charts draw through the optional package.
-    await initSheetwrite({ engine: { preload: ["pivot"] } });
+    // loads first; charts draw through the optional package, and the pivot's
+    // field list and tabs come with the pivots add-on.
+    await initSheetwrite({ engine: { preload: ["pivot"] }, addons: [pivotsAddon()] });
 
     await installCharts();
     await whenStylesReady();

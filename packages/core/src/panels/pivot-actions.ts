@@ -10,6 +10,7 @@ import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
+import { sourceFieldSpan } from "../pivot-source-cells.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
@@ -42,7 +43,6 @@ import {
   setAggregation,
   setSortOrder,
   setValueName,
-  sourceFieldSpan,
 } from "./pivot-model.js";
 
 /** Excel's message for a custom name that a source field already has. */

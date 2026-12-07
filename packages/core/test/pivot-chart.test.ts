@@ -15,13 +15,14 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 
 const RIBBON_MODULE = "../src/ribbon/ribbon.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [pivotsAddon()] });
 });
 
 let restore: () => void;

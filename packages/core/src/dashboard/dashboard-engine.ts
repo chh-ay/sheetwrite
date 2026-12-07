@@ -4,9 +4,10 @@
 
 import { isDashboard } from "../dashboard.js";
 import { scanColumnValues } from "../data-window-reads.js";
-import { compareScalars, sourceDataRange } from "../panels/pivot-model.js";
+import { compareScalars } from "../panels/pivot-model.js";
 import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { PivotLabelLayout } from "../pivot-labels.js";
+import { sourceDataRange } from "../pivot-source-cells.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { PivotStyleLayout } from "../store/pivot-status.js";
 import { ERROR_SENTINELS } from "../store/wire-tags.js";

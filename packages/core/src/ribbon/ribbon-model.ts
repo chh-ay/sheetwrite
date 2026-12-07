@@ -36,7 +36,7 @@ import {
   showFormulaExplanation,
   showNameManager,
 } from "../panels/panel-loader.js";
-import { selectedPivot } from "../panels/selected-pivot.js";
+import { pivotsInstalled } from "../pivot-ui.js";
 import { queryCommandsOf } from "../query-commands.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -60,7 +60,7 @@ import {
 } from "./command-spec.js";
 import { conditionalFormattingMenu } from "./conditional-format-menu.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
-import { pivotChartMenu, recommendedPivotsButton } from "./pivot-ribbon.js";
+import { pivotChartMenu, pivotSelected, recommendedPivotsButton } from "./pivot-ribbon.js";
 import { refreshAll, refreshAllAvailable } from "./refresh-all.js";
 import { tableStyleGallery } from "./table-ribbon.js";
 
@@ -380,19 +380,24 @@ const note: RibbonFormSpec = {
 /** A grid over a custom store has no engine to compute pivots. */
 const PIVOT_NEEDS_ENGINE = "PivotTables can't be inserted in this app.";
 
+/** Insert › Tables › PivotTable, with the pivots add-on. */
 const pivot_table: RibbonPlacementSpec = {
   kind: "placement",
   id: "pivotTable",
   keyTip: "V",
   label: "PivotTable",
   icon: "pivotTable",
+  available: pivotsInstalled,
   unavailable: (grid) => (pivotsAvailable(grid) ? null : PIVOT_NEEDS_ENGINE),
   submit: async (grid, destination, source) =>
     (await loadPanels(grid)).insertPivot(grid, destination, source),
 };
 
 /** Insert › Tables › Recommended PivotTables: Excel's suggested layouts for the selection's data. */
-const recommended_pivots = recommendedPivotsButton(pivotsAvailable, false);
+const recommended_pivots = recommendedPivotsButton(
+  (grid) => pivotsInstalled(grid) && pivotsAvailable(grid),
+  false,
+);
 
 /** Insert › Tables › Table: Excel's Create Table dialog over the data around the selection. */
 const table: RibbonButtonSpec = {
@@ -452,10 +457,10 @@ const chart: RibbonMenuSpec = {
 
 /**
  * Excel's PivotChart: on a dashboard with a pivot, or with the active cell in
- * a worksheet pivot, a chart over that pivot.
+ * a worksheet pivot, a chart over that pivot; with the pivots add-on.
  */
 const pivot_chart = pivotChartMenu(
-  (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
+  (grid) => pivotsInstalled(grid) && (active_sheet_is_dashboard(grid) || pivotSelected(grid)),
 );
 
 function outline(group: boolean): (grid: Grid) => void {
@@ -928,7 +933,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
               keyTip: "SF",
             }),
             // A slicer is a dashboard item, so the command shows on a dashboard.
-            available: (grid) => active_sheet_is_dashboard(grid),
+            available: (grid) => pivotsInstalled(grid) && active_sheet_is_dashboard(grid),
           },
         ],
       },
@@ -1118,21 +1123,22 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
             ),
             description: "Data Validation: choose the values a cell takes",
           },
+          // The data model's panels come with the pivots add-on.
           {
             // Excel's "Manage Data Model" wraps to three lines under a large
             // glyph, so the label is short and the tooltip keeps Excel's name.
             ...button("Data Model", "dataModel", open_data_model, "view", { large: true }),
             description: "Manage Data Model",
-            available: (grid) => workbook_table_count(grid) > 0,
+            available: (grid) => pivotsInstalled(grid) && workbook_table_count(grid) > 0,
           },
           {
             ...button("Relationships", "relationships", open_data_model, "view", { large: true }),
-            available: (grid) => workbook_table_count(grid) > 1,
+            available: (grid) => pivotsInstalled(grid) && workbook_table_count(grid) > 1,
           },
           {
             ...button("Measures", "measure", open_measures, "view", { large: true }),
             description: "Manage Measures",
-            available: (grid) => workbook_table_count(grid) > 0,
+            available: (grid) => pivotsInstalled(grid) && workbook_table_count(grid) > 0,
           },
         ],
       },

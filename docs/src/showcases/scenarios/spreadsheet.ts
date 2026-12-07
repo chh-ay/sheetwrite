@@ -8,6 +8,7 @@ import {
   type Workbook,
 } from "@sheetwrite/core";
 import { dashboardsAddon } from "@sheetwrite/core/dashboards";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 import type { QuerySession } from "@sheetwrite/queries";
 
@@ -300,7 +301,9 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
       { queriesAddon: queries_addon, querySessionOf: query_session_of },
       { chartsAddon: charts_addon },
     ] = await Promise.all([import("@sheetwrite/queries"), import("@sheetwrite/charts")]);
-    await initSheetwrite({ addons: [dashboardsAddon(), queries_addon(), charts_addon()] });
+    await initSheetwrite({
+      addons: [dashboardsAddon(), pivotsAddon(), queries_addon(), charts_addon()],
+    });
     if (disposed) return;
     const workbook = salesWorkbook();
     for (const sheet of workbook.sheets) {

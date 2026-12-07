@@ -109,6 +109,29 @@ The grid sets most of them from Excel's menus, tabs and dialogs; the rest are
 keys of the [pivot definition](#define-a-pivot), which a host sets with
 `setPivot` and an XLSX file brings in.
 
+## Install the add-on
+
+Pivots compute and show their output in every grid, and they undo, sync and
+round-trip through XLSX without any add-on. Their UI comes with the pivots
+add-on, from `@sheetwrite/core/pivots`: the PivotTable Fields panel, the
+PivotTable menu, the field and +/- buttons, Show Details, item names typed
+over the output, GETPIVOTDATA when a formula points at the output, the pivot
+dialogs, the PivotTable Analyze and Design tabs, **Insert › PivotTable** and
+the [data model](/docs/features/analysis/data-model/)'s panels. Install it
+with the engine; grids created afterwards get it:
+
+```ts compile title="Install the pivots add-on"
+import { initSheetwrite } from "@sheetwrite/core";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
+
+await initSheetwrite({ addons: [pivotsAddon()] });
+```
+
+Without it, a double-click on a pivot's output opens no cell editor, an entry
+typed over it is refused, its cell menu holds Copy and Format Cells, and a
+formula that points at it gets a plain reference. A page without the add-on
+carries none of its code.
+
 ## Create a PivotTable
 
 Grids with the ribbon have **Insert › PivotTable**. Its dialog works like

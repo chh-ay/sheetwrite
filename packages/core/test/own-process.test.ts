@@ -14,6 +14,7 @@ const SUITES: ReadonlyArray<{ path: string; env?: Record<string, string> }> = [
     path: "packages/core/test/engine-families.own-process.ts",
     env: { SHEETWRITE_ENGINE_FAMILIES: "lazy" },
   },
+  { path: "packages/core/test/pivots-addon.own-process.ts" },
 ];
 
 async function failures_of({ path, env }: (typeof SUITES)[number]) {

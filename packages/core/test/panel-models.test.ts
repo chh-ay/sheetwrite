@@ -16,11 +16,11 @@ import {
   removeField,
   setSortOrder,
   shiftField,
-  sourceDataRange,
   type FieldFacts,
   withMeasureValue,
   withModelField,
 } from "../src/panels/pivot-model.js";
+import { sourceDataRange } from "../src/pivot-source-cells.js";
 import type { CellScalar, PivotDefinition, Range, WorkbookTable } from "../src/types.js";
 
 const SHEETS = [

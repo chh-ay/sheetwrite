@@ -11,6 +11,7 @@ import * as Dashboards from "@sheetwrite/core/dashboards";
 import * as ExternalLinks from "@sheetwrite/core/external-links";
 import * as Functions from "@sheetwrite/core/functions";
 import * as History from "@sheetwrite/core/history";
+import * as Pivots from "@sheetwrite/core/pivots";
 import * as Shell from "@sheetwrite/core/shell";
 import * as Sync from "@sheetwrite/core/sync";
 import * as Testing from "@sheetwrite/core/testing";
@@ -28,6 +29,7 @@ const entries = {
   "@sheetwrite/core/external-links": ExternalLinks,
   "@sheetwrite/core/functions": Functions,
   "@sheetwrite/core/history": History,
+  "@sheetwrite/core/pivots": Pivots,
   "@sheetwrite/core/shell": Shell,
   "@sheetwrite/core/sync": Sync,
   "@sheetwrite/core/testing": Testing,

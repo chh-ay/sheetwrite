@@ -10,6 +10,7 @@
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
+import type { PlacedPivot } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
@@ -52,7 +53,7 @@ import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./p
 import { autofitPivot } from "./pivot-update.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
-import { type PlacedPivot, selectedPivot } from "./selected-pivot.js";
+import { selectedPivot } from "./selected-pivot.js";
 import { slicerPanel } from "./slicer-panel.js";
 
 /** What the open panel shows, so selection changes can switch or close it. */

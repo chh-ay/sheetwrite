@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards add-on, and review the behavior that changes in 0.8.0.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, and review the behavior that changes in 0.8.0.
 added: "0.8.0"
 ---
 
@@ -25,6 +25,7 @@ full.
 | `import { SyncCoordinator } from "@sheetwrite/core"` | `import { SyncCoordinator } from "@sheetwrite/core/sync"` |
 | `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
 | Dashboards showed in every grid | `initSheetwrite({ addons: [dashboardsAddon()] })` |
+| The pivot UI showed in every grid | `initSheetwrite({ addons: [pivotsAddon()] })` |
 
 ## Remove the formulas package
 
@@ -367,6 +368,31 @@ they showed in every grid, and without the add-on a new chart was a frame with
 its title. Charts in a document are unchanged without the add-on: they are
 kept, saved, synchronized and exported, show as frames with their titles, and
 can be deleted. An app that installs the add-on needs no change.
+
+## The pivot UI comes with an add-on
+
+The pivot UI is the pivots add-on, exported from `@sheetwrite/core/pivots`,
+so a page that edits no pivots no longer carries it: the PivotTable Fields
+panel, the PivotTable menu, the field and +/- buttons, Show Details, typed
+item names, GETPIVOTDATA pointing, the pivot dialogs, the PivotTable Analyze
+and Design tabs, **Insert › PivotTable** and **Recommended PivotTables**,
+**PivotChart**, **Insert › Slicer** on a dashboard, the data model's panels
+(**Data Model**, **Relationships**, **Measures**) and
+`grid.actions.showPivotFields()`. Install it to keep them:
+
+```ts compile title="Install the pivots add-on"
+import { initSheetwrite } from "@sheetwrite/core";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
+
+await initSheetwrite({ addons: [pivotsAddon()] });
+```
+
+Pivots themselves are unchanged without it: `setPivot`, `getPivotResult`,
+`getPivotFields`, their output, styles and column fit, undo, sync and XLSX
+work as before. Without the add-on, a pivot's output opens no cell editor on
+a double-click, refuses an entry typed over it, offers Copy and Format Cells
+in its cell menu, and a formula that points at it gets a plain reference
+instead of `GETPIVOTDATA`.
 
 ## Errors carry stable message ids
 
