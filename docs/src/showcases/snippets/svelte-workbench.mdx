@@ -1,7 +1,11 @@
 ```svelte prelude="svelte" partial="excerpt of the Svelte workbench; the full source is linked below" title="Dispatch.svelte"
 <script lang="ts">
-  import { SyncCoordinator } from "@sheetwrite/core";
+  import "@sheetwrite/core/styles.css";
+  import { onDestroy } from "svelte";
+  import type { Grid } from "@sheetwrite/core";
+  import type { GridReadyEvent } from "@sheetwrite/core/adapter";
   import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+  import { SyncCoordinator } from "@sheetwrite/core/sync";
   import { server } from "./dispatch-server";
 
   let sync: SyncCoordinator | undefined;
@@ -9,9 +13,15 @@
   // Each edit waits in IndexedDB until the server acknowledges it.
   const pendingStorage = new IndexedDbPendingCommitStorage({ databaseName: "dispatch-outbox" });
 
-  function connect(grid: Grid) {
+  async function connect(grid: Grid) {
     sync = new SyncCoordinator(grid, server, { documentId: "dispatch", serverVersion: 0, pendingStorage });
+    // Replay edits left in IndexedDB before taking the server's.
+    await sync.ready();
     sync.subscribe(server);
+  }
+
+  function onReady({ grid }: GridReadyEvent) {
+    void connect(grid);
   }
 
   // Offline, edits queue on the device; back online, they drain in order.
@@ -19,8 +29,13 @@
     sync?.setOnline(online);
     if (online) await sync?.flush();
   }
+
+  // The adapter destroys the grid; the coordinator is yours to destroy.
+  onDestroy(() => sync?.destroy());
 </script>
 
 <button type="button" onclick={() => setOnline(false)}>Go offline</button>
-<SheetwriteGrid {workbook} {data} presentation="data-grid" fill onReady={(event) => connect(event.grid)} />
+<div style="height: 480px">
+  <SheetwriteGrid {workbook} {data} presentation="data-grid" fill {onReady} />
+</div>
 ```

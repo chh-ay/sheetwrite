@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// Serialize the authoritative AST into parseable formula source.
+/// The formula text of `ast`, with its `=`, written without workbook names
+/// ([`WrittenNames::NONE`]).
 #[cfg(test)]
 pub(crate) fn serialize(ast: &Ast) -> String {
     let mut out = String::from("=");
@@ -80,7 +81,8 @@ pub(crate) struct WrittenNames<'a> {
 }
 
 impl WrittenNames<'_> {
-    /// For text written with no workbook: every bound reference is `#REF!`.
+    /// For text written with no workbook: every bound sheet or table
+    /// reference writes `#REF!`, and a defined name writes nothing.
     pub(crate) const NONE: WrittenNames<'static> = WrittenNames {
         sheets: &[],
         tables: None,
@@ -97,11 +99,12 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::Num(value) => out.push_str(NumberText::of(*value).as_str()),
         Ast::Str(value) => write_text(value, out),
         Ast::Bool(value) => out.push_str(if *value { "TRUE" } else { "FALSE" }),
+        Ast::Error(error) => out.push_str(error.sentinel()),
         Ast::Name(name) => out.push_str(name),
         Ast::LetName { name, .. } => out.push_str(name),
         Ast::DefinedName(id, _) => {
             if let Some(table) = names.names {
-                table.write_spelling(*id, out);
+                table.write_spelling(*id, names.sheets, out);
             }
         }
         Ast::UnresolvedStructured(reference) => write_structured_ref(
@@ -246,14 +249,14 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             out.push('}');
         }
         Ast::LetSlot { expression, .. } => write_ast_with_names(expression, out, names),
-        Ast::Func(Func::AnchorArray, args) if args.len() == 1 => {
+        Ast::Func(Func::AnchorArray, args, _) if args.len() == 1 => {
             write_ast_with_names(&args[0], out, names);
             // A deleted anchor writes as #REF!, which has no spill suffix.
             if !matches!(args[0], Ast::InvalidRef) {
                 out.push('#');
             }
         }
-        Ast::Func(Func::Union, areas) => {
+        Ast::Func(Func::Union, areas, _) => {
             out.push('(');
             for (index, area) in areas.iter().enumerate() {
                 if index > 0 {
@@ -263,14 +266,15 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             }
             out.push(')');
         }
-        Ast::Func(Func::Intersect, operands) => {
+        Ast::Func(Func::Intersect, operands, _) => {
             for (index, operand) in operands.iter().enumerate() {
                 if index > 0 {
                     out.push(' ');
                 }
-                // A signed operand needs its own parentheses, or the sign
-                // would apply to the whole intersection when parsed again.
-                let signed = matches!(operand, Ast::Neg(_) | Ast::Pos(_) | Ast::Percent(_));
+                // A signed or percent operand needs its own parentheses, or
+                // the sign or `%` would apply to the whole intersection when
+                // parsed again.
+                let signed = matches!(operand, Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..));
                 if signed {
                     out.push('(');
                 }
@@ -280,7 +284,23 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 }
             }
         }
-        Ast::Func(func, args) => {
+        Ast::Func(Func::Single, args, _) if args.len() == 1 => {
+            out.push('@');
+            // `@` takes the operand right after it, so a signed, percent or
+            // intersection operand needs its own parentheses.
+            let grouped = matches!(
+                args[0],
+                Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
+            );
+            if grouped {
+                out.push('(');
+            }
+            write_ast_with_names(&args[0], out, names);
+            if grouped {
+                out.push(')');
+            }
+        }
+        Ast::Func(func, args, _) => {
             out.push_str(func_name(*func));
             out.push('(');
             for (index, arg) in args.iter().enumerate() {
@@ -320,7 +340,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             }
             out.push(')');
         }
-        Ast::Bin(op, left, right) => {
+        Ast::Bin(op, left, right, _) => {
             out.push('(');
             write_ast_with_names(left, out, names);
             out.push(match op {
@@ -334,7 +354,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             write_ast_with_names(right, out, names);
             out.push(')');
         }
-        Ast::Cmp(op, left, right) => {
+        Ast::Cmp(op, left, right, _) => {
             out.push('(');
             write_ast_with_names(left, out, names);
             out.push_str(match op {
@@ -348,17 +368,17 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             write_ast_with_names(right, out, names);
             out.push(')');
         }
-        Ast::Neg(inner) => {
+        Ast::Neg(inner, _) => {
             out.push_str("-(");
             write_ast_with_names(inner, out, names);
             out.push(')');
         }
-        Ast::Pos(inner) => {
+        Ast::Pos(inner, _) => {
             out.push_str("+(");
             write_ast_with_names(inner, out, names);
             out.push(')');
         }
-        Ast::Percent(inner) => {
+        Ast::Percent(inner, _) => {
             out.push('(');
             write_ast_with_names(inner, out, names);
             out.push_str(")%");
@@ -372,7 +392,8 @@ fn write_text(value: &str, out: &mut String) {
     out.push('"');
 }
 
-fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
+/// Write the sheet `name` of a reference, between quotes when `quoted`.
+pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
     if quoted {
         out.push('\'');
         out.push_str(&name.replace('\'', "''"));

@@ -1,9 +1,15 @@
 import { colToA1 } from "../a1.js";
+import { cellDisplayText } from "../cell-input.js";
+import { h } from "../dom.js";
+import { dropdown } from "../dropdown.js";
+import { isGeneralCode } from "../general-format.js";
 import { createGridFromSnapshot } from "../persistence.js";
 import type { SyncCoordinator } from "../sync.js";
+import type { CellStyle, Column } from "../types/cell.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import {
   HISTORY_DIFF_NONE,
+  type HistoryDiffCell,
   type HistoryDiffCursor,
   HistoryDiffFlag,
   type HistoryDiffPage,
@@ -11,10 +17,72 @@ import {
 import type { HistoryAddonOptions } from "../version-history/panel-contract.js";
 import type { HistoryRestoreScope } from "../version-history/restore.js";
 import type { HistoryVersion } from "../version-history/types.js";
-import { panelField, selectOf, rejectionMessage } from "./panel-dom.js";
-import { parseRangeText, type RangeTextSheet } from "./range-text.js";
+import {
+  countText,
+  fieldList,
+  SHEET_FIELD_WORDS,
+  STYLE_FIELD_WORDS,
+  WORKBOOK_FIELD_WORDS,
+} from "./field-words.js";
+import {
+  panelActions,
+  panelButton,
+  panelCard,
+  panelField,
+  panelList,
+  panelMeta,
+  panelNote,
+  panelSection,
+  panelStatus,
+  panelTextInput,
+  rejectionMessage,
+} from "./panel-dom.js";
+import { formatRangeText, parseRangeText, type RangeTextSheet } from "./range-text.js";
 
 const PAGE_SIZE = 50;
+const UNNAMED = "Automatic version";
+const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+/** General shows up to 15 significant digits; the panel adds the locale's grouping. */
+const GENERAL_DIGITS = 15;
+const SHEET_CHANGE: Readonly<Record<"added" | "removed", string>> = {
+  added: "Sheet added",
+  removed: "Sheet removed",
+};
+const CELL_CHANGE = { added: "Added", removed: "Removed", changed: "Changed" } as const;
+
+/**
+ * A cell of one version as the grid shows it: the formula, or the value in
+ * the cell's number format. A General number gets the locale's grouping, so
+ * 45000 reads 45,000.
+ */
+function cell_text(cell: HistoryDiffCell | null, column: Column | undefined): string {
+  if (cell === null) return "Empty";
+  if (cell.formula !== undefined) return cell.formula;
+
+  const { value } = cell;
+  if (value === null || value === "") return "Empty";
+
+  const format =
+    cell.style?.numberFormat ?? column?.cellStyle?.numberFormat ?? column?.numberFormat;
+  if (typeof value === "number" && isGeneralCode(format)) {
+    return value.toLocaleString(column?.numberLocale, { maximumSignificantDigits: GENERAL_DIGITS });
+  }
+
+  return cellDisplayText(value, format, column?.numberLocale);
+}
+
+/** The style properties that differ between two versions of a cell, as words. */
+function style_change_text(before: CellStyle | undefined, after: CellStyle | undefined): string {
+  const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  const changed = [...keys].filter(
+    (key) =>
+      JSON.stringify(before && Reflect.get(before, key)) !==
+      JSON.stringify(after && Reflect.get(after, key)),
+  );
+  return changed.length === 0
+    ? "Format changed"
+    : `Format changed: ${fieldList(changed, STYLE_FIELD_WORDS)}`;
+}
 
 /** All DOM and requests of one open history panel; no state survives its close. */
 class HistoryPanel {
@@ -23,17 +91,18 @@ class HistoryPanel {
   private preview: Grid | undefined;
   private comparison: AbortController | undefined;
   private versions: HistoryVersion[] = [];
-  private listCursor: string | undefined;
+  private list_cursor: string | undefined;
   private selected: HistoryVersion | undefined;
-  private readonly status = document.createElement("p");
-  private readonly list = document.createElement("div");
-  private readonly detail = document.createElement("div");
-  private readonly name = document.createElement("input");
-  private readonly nameForm = document.createElement("form");
-  private readonly pending = document.createElement("p");
-  private readonly more = document.createElement("button");
+  private readonly status = panelStatus();
+  private readonly list = h("div");
+  private readonly detail = h("div");
+  private readonly name = panelTextInput();
+  private readonly name_form = h("form");
+  private readonly pending = panelNote();
+  private readonly more: HTMLButtonElement;
   private readonly sync: SyncCoordinator | undefined;
-  private readonly disposeSync: (() => void) | undefined;
+  private readonly dispose_sync: (() => void) | undefined;
+  private readonly author: (id: string) => string;
 
   constructor(
     private readonly grid: Grid,
@@ -42,20 +111,25 @@ class HistoryPanel {
     save: boolean,
   ) {
     this.sync = options.sync?.(grid);
-    this.status.setAttribute("role", "status");
-    this.status.setAttribute("aria-live", "polite");
-    this.pending.setAttribute("role", "status");
+    this.author = options.authorName ?? String;
+    this.list.className = "sheetwrite-panel-list";
     this.list.setAttribute("role", "group");
     this.list.setAttribute("aria-label", "Saved versions");
-    this.name.type = "text";
+    this.detail.className = "sheetwrite-panel-form";
     this.name.maxLength = 256;
     this.name.required = true;
-    const nameField = panelField("Version name", this.name, "version-name");
-    this.nameForm.append(
-      nameField.element,
-      this.button("Save Version", () => this.save()),
+    const name_field = panelField("Version name", this.name, "version-name");
+    this.name_form.className = "sheetwrite-panel-form";
+    this.name_form.append(
+      name_field.element,
+      panelActions(
+        this.button("Save Version", () => this.save(), true),
+        this.button("Cancel", async () => {
+          this.name_form.hidden = true;
+        }),
+      ),
     );
-    this.nameForm.addEventListener(
+    this.name_form.addEventListener(
       "submit",
       (event) => {
         event.preventDefault();
@@ -63,31 +137,19 @@ class HistoryPanel {
       },
       { signal: this.lifetime.signal },
     );
-    this.nameForm.hidden = !save;
-    this.more.type = "button";
-    this.more.textContent = "More versions";
-    this.more.addEventListener("click", () => void this.run(() => this.loadVersions(false)), {
-      signal: this.lifetime.signal,
-    });
+    this.name_form.hidden = !save;
+    this.more = this.button("More versions", () => this.load_versions(false));
     const create = this.button("Save a version…", async () => {
-      this.nameForm.hidden = false;
+      this.name_form.hidden = false;
       this.name.focus();
     });
-    body.classList.add("sheetwrite-history");
-    body.append(
-      this.styles(),
-      this.pending,
-      create,
-      this.nameForm,
-      this.status,
-      this.list,
-      this.more,
-      this.detail,
-    );
-    this.disposeSync = this.sync?.on(() => this.showPending());
-    this.showPending();
+    const versions = panelSection("Versions");
+    versions.append(this.pending, panelActions(create), this.name_form, this.list, this.more);
+    body.append(this.status, versions, this.detail);
+    this.dispose_sync = this.sync?.on(() => this.show_pending());
+    this.show_pending();
     void this.run(async () => {
-      await this.loadVersions(true);
+      await this.load_versions(true);
       if (save) this.name.focus();
     });
   }
@@ -97,42 +159,13 @@ class HistoryPanel {
     this.request?.abort();
     this.comparison?.abort();
     this.preview?.destroy();
-    this.disposeSync?.();
-    this.body.classList.remove("sheetwrite-history");
+    this.dispose_sync?.();
+    this.options.archive.releaseMemory?.();
   }
 
-  private styles(): HTMLStyleElement {
-    const style = document.createElement("style");
-    // The rules travel with the panel chunk, not the grid's first-paint CSS.
-    // One string per rule; joining them gives the same bytes as minified CSS.
-    style.textContent = [
-      ".sheetwrite-history{display:flex;flex-direction:column;gap:10px}",
-      ".sheetwrite-history button,.sheetwrite-history select,.sheetwrite-history input{font:inherit}",
-      ".sheetwrite-history button{cursor:pointer;max-width:100%;padding:6px 8px;border:1px solid currentColor;border-radius:4px;color:inherit;background:transparent}",
-      ".sheetwrite-history button:focus-visible{outline:2px solid currentColor;outline-offset:2px}",
-      ".sheetwrite-history [role=group]{display:flex;flex-direction:column;gap:6px}",
-      ".sheetwrite-history .history-version{text-align:left}",
-      ".sheetwrite-history [aria-pressed=true]{border-width:2px;font-weight:600}",
-      ".sheetwrite-history .history-diff{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}",
-      ".sheetwrite-history .history-change{padding:8px;border:1px solid currentColor;border-radius:4px;overflow-wrap:anywhere}",
-      ".sheetwrite-history .history-added{border-style:dashed}",
-      ".sheetwrite-history .history-removed{border-style:dotted}",
-      ".sheetwrite-history .history-preview{height:260px;min-width:0}",
-      ".sheetwrite-history [role=alertdialog]{padding:10px;border:2px solid currentColor;border-radius:4px}",
-      ".sheetwrite-history small{display:block;opacity:.8}",
-      ".sheetwrite-history h3{margin:12px 0 6px}",
-      ".sheetwrite-history form{display:flex;flex-direction:column;gap:8px}",
-      ".sheetwrite-history [hidden]{display:none}",
-    ].join("");
-    return style;
-  }
-
-  private button(label: string, action: () => Promise<void>): HTMLButtonElement {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.addEventListener("click", () => void this.run(action), { signal: this.lifetime.signal });
-    return button;
+  /** A button whose action runs through {@link run}, so its failure shows in the status line. */
+  private button(label: string, action: () => Promise<void>, primary = false): HTMLButtonElement {
+    return panelButton(label, () => void this.run(action), undefined, primary);
   }
 
   private async run(action: () => Promise<void>): Promise<void> {
@@ -146,9 +179,9 @@ class HistoryPanel {
     }
   }
 
-  private showPending(): void {
+  private show_pending(): void {
     if (!this.sync) {
-      this.pending.textContent = "Local version archive. Only committed changes are saved.";
+      this.pending.textContent = "Versions are kept in this browser.";
       return;
     }
     const { connection } = this.sync.state;
@@ -162,7 +195,7 @@ class HistoryPanel {
         : "Offline. All changes are saved.";
     } else {
       this.pending.textContent = online
-        ? `Saving ${changes}. Versions include them once they are saved.`
+        ? `Saving ${changes}. New versions include them once they are saved.`
         : `Offline: ${changes} waiting to sync.`;
     }
   }
@@ -173,11 +206,13 @@ class HistoryPanel {
       this.name.reportValidity();
       return;
     }
-    this.status.textContent = "Waiting for changes to commit…";
+    this.status.textContent = "Saving your latest changes…";
     await this.sync?.flush();
     this.lifetime.signal.throwIfAborted();
     if (this.sync && (this.sync.pendingCount > 0 || this.sync.state.activity !== "idle")) {
-      throw new Error("The version was not saved. Commit the pending changes first.");
+      throw new Error(
+        "The version was not saved because some changes have not synced yet. Try again once they are saved.",
+      );
     }
     await this.options.archive.saveVersion(
       name,
@@ -186,15 +221,15 @@ class HistoryPanel {
       this.lifetime.signal,
     );
     this.name.value = "";
-    this.nameForm.hidden = true;
-    await this.loadVersions(true);
+    this.name_form.hidden = true;
+    await this.load_versions(true);
     this.status.textContent = `Saved “${name}”.`;
   }
 
-  private async loadVersions(reset: boolean): Promise<void> {
+  private async load_versions(reset: boolean): Promise<void> {
     const page = await this.options.archive.listVersions({
       maxEntries: PAGE_SIZE,
-      ...(reset || !this.listCursor ? {} : { cursor: this.listCursor }),
+      ...(reset || !this.list_cursor ? {} : { cursor: this.list_cursor }),
       signal: this.lifetime.signal,
     });
     this.lifetime.signal.throwIfAborted();
@@ -203,24 +238,23 @@ class HistoryPanel {
       this.list.replaceChildren();
     }
     this.versions.push(...page.versions);
-    this.listCursor = page.cursor;
+    this.list_cursor = page.cursor;
     this.more.hidden = !page.cursor;
     for (const version of page.versions) {
-      const button = this.button(version.name ?? "Automatic version", () => this.select(version));
-      button.className = "history-version";
+      const button = this.button("", () => this.select(version));
+      button.className = "sheetwrite-panel-card sheetwrite-card";
       button.dataset.version = version.id;
       button.setAttribute("aria-pressed", String(version.id === this.selected?.id));
-      const info = document.createElement("small");
-      info.textContent = `${this.author(version.authorId)} · ${new Date(version.time).toLocaleString()} · revision ${version.revision}`;
-      button.append(info);
+      button.append(
+        h("strong", "sheetwrite-panel-card-title", version.name ?? UNNAMED),
+        panelMeta(`${this.author(version.authorId)} · ${WHEN.format(version.time)}`),
+      );
       this.list.append(button);
     }
-    if (this.versions.length === 0)
-      this.status.textContent = "No saved versions. Save the committed document to create one.";
-  }
-
-  private author(id: string): string {
-    return this.options.authorName?.(id) ?? id;
+    if (this.versions.length === 0) {
+      this.status.textContent =
+        "No versions yet. Save a version to keep a copy of the workbook as it is now.";
+    }
   }
 
   private async select(version: HistoryVersion): Promise<void> {
@@ -233,73 +267,79 @@ class HistoryPanel {
       button.setAttribute("aria-pressed", String(button.dataset.version === version.id));
     }
     this.detail.replaceChildren();
-    const heading = document.createElement("h3");
-    heading.textContent = version.name ?? "Automatic version";
     const signal = AbortSignal.any([this.lifetime.signal, this.request.signal]);
-    const sheets = await this.historicalSheets(version, signal);
+    const sheets = await this.historical_sheets(version, signal);
     signal.throwIfAborted();
-    this.detail.append(
-      heading,
-      this.button("Preview read-only", () => this.showPreview(version)),
-      this.restoreForm(version, sheets),
+
+    const overview = panelSection(version.name ?? UNNAMED);
+    overview.append(
+      panelNote(`${this.author(version.authorId)} · ${WHEN.format(version.time)}`),
+      panelActions(this.button("Preview (read-only)", () => this.show_preview(version, overview))),
     );
+    const restore = panelSection("Restore");
+    restore.append(this.restore_form(version, sheets));
+
     const later = this.versions.filter(
       (candidate) => candidate.revision >= version.revision && candidate.id !== version.id,
     );
     const choices: Array<readonly [string, string]> = [
-      ["head", "Current committed document"],
+      ["head", "Current workbook"],
       ...later.map(
-        (candidate) => [candidate.id, candidate.name ?? `Revision ${candidate.revision}`] as const,
+        (candidate) =>
+          [candidate.id, candidate.name ?? `${UNNAMED}, ${WHEN.format(candidate.time)}`] as const,
       ),
     ];
-    const target = selectOf(choices, "head");
+    const target = dropdown(choices, "head");
     const field = panelField("Compare with", target, "compare-version");
-    const diff = document.createElement("section");
+    const changes = h("div", "sheetwrite-panel-form");
     target.addEventListener(
       "change",
-      () => void this.run(() => this.showDiff(version, target.value, diff)),
+      () => void this.run(() => this.show_diff(version, target.value, changes)),
       { signal: this.lifetime.signal },
     );
-    this.detail.append(field.element, diff);
-    await this.showDiff(version, target.value, diff);
+    const compare = panelSection("Changes");
+    compare.append(field.element, changes);
+    this.detail.append(overview, restore, compare);
+    await this.show_diff(version, target.value, changes);
   }
 
   /** Keep only sheet geometry after replay; no historical cells stay in the panel. */
-  private async historicalSheets(
+  private async historical_sheets(
     version: HistoryVersion,
     signal: AbortSignal,
   ): Promise<RangeTextSheet[]> {
     const snapshot = await this.options.archive.readVersion(version.id, signal);
-    return snapshot.sheets.map(({ id, name, rowCount, columns }) => ({
+    return snapshot.sheets.map(({ id, name, rowCount: row_count, columns }) => ({
       id,
       name,
-      rowCount,
+      rowCount: row_count,
       columns: { length: columns.length },
     }));
   }
 
-  private async showPreview(version: HistoryVersion): Promise<void> {
+  private async show_preview(version: HistoryVersion, section: HTMLElement): Promise<void> {
     const signal = AbortSignal.any([
       this.lifetime.signal,
       this.request?.signal ?? this.lifetime.signal,
     ]);
-    this.status.textContent = "Opening read-only preview…";
+    this.status.textContent = "Opening the preview…";
     const snapshot = await this.options.archive.readVersion(version.id, signal);
     signal.throwIfAborted();
     this.preview?.destroy();
-    this.detail.querySelector(".history-preview")?.remove();
-    const host = document.createElement("div");
-    host.className = "history-preview";
-    host.setAttribute("aria-label", "Read-only version preview");
-    this.detail.append(host);
+    section.querySelector(".sheetwrite-panel-preview")?.remove();
+    const host = h("div", {
+      className: "sheetwrite-panel-preview",
+      "aria-label": "Read-only version preview",
+    });
+    section.append(host);
     this.preview = createGridFromSnapshot(host, snapshot, {
       readOnly: true,
       config: { toolbar: false },
     });
-    this.status.textContent = "Read-only preview. The live document has not changed.";
+    this.status.textContent = "This preview is read-only. Your workbook has not changed.";
   }
 
-  private async showDiff(
+  private async show_diff(
     from: HistoryVersion,
     to: string,
     host: HTMLElement,
@@ -321,103 +361,113 @@ class HistoryPanel {
       ...(cursor ? { cursor } : {}),
     });
     signal.throwIfAborted();
-    host.replaceChildren();
-    const heading = document.createElement("h3");
-    heading.textContent = "Changes";
-    host.append(heading);
-    this.renderDiff(page, host);
+
+    host.replaceChildren(this.render_diff(page));
     if (page.cursor) {
-      host.append(this.button("Next changes", () => this.showDiff(from, to, host, page.cursor)));
+      host.append(
+        panelActions(
+          this.button("Next changes", () => this.show_diff(from, to, host, page.cursor)),
+        ),
+      );
     }
     const changed = page.cells.flags.length;
-    const cells = changed === 1 ? "1 changed cell" : `${changed} changed cells`;
+    const cells = `${countText(changed, "cell")} changed.`;
     this.status.textContent =
       changed === 0 && page.sheets.length === 0 && page.workbook.length === 0
-        ? "No source or style changes between these versions."
-        : `${cells}.${page.logComplete ? "" : " Some earlier authors are not known because the log is no longer retained."}`;
+        ? "No changes between these versions."
+        : `${cells}${page.logComplete ? "" : " Some older changes don't show who made them."}`;
   }
 
-  private renderDiff(page: HistoryDiffPage, host: HTMLElement): void {
-    const list = document.createElement("ul");
-    list.className = "history-diff";
+  private render_diff(page: HistoryDiffPage): HTMLUListElement {
+    const list = panelList("Changes");
     for (const sheet of page.sheets) {
-      const item = document.createElement("li");
-      item.className = "history-change";
-      item.textContent = `Sheet ${sheet.name}: ${sheet.change}${sheet.fields.length ? ` (${sheet.fields.join(", ")})` : ""}`;
+      const item = panelCard(`Sheet “${sheet.name}”`);
+      item.dataset.change = sheet.change;
+      item.append(
+        panelMeta(
+          sheet.change === "changed"
+            ? `Changed: ${fieldList(sheet.fields, SHEET_FIELD_WORDS)}`
+            : SHEET_CHANGE[sheet.change],
+        ),
+      );
       list.append(item);
     }
     if (page.workbook.length) {
-      const item = document.createElement("li");
-      item.textContent = `Workbook: ${page.workbook.join(", ")}`;
+      const item = panelCard("Workbook settings");
+      item.dataset.change = "changed";
+      item.append(panelMeta(`Changed: ${fieldList(page.workbook, WORKBOOK_FIELD_WORDS)}`));
       list.append(item);
     }
-    // Names of the later version where the diff reports them, else the live names.
-    const names = new Map(
-      this.grid.store.getWorkbook().sheets.map((sheet) => [sheet.id, sheet.name]),
-    );
+
+    // Names and columns of the later version where the diff reports them, else the live ones.
+    const live = this.grid.store.getWorkbook().sheets;
+    const names = new Map(live.map((sheet) => [sheet.id, sheet.name]));
     for (const sheet of page.sheets) names.set(sheet.sheet, sheet.name);
     for (let at = 0; at < page.cells.flags.length; at++) {
       const flags = page.cells.flags[at] ?? 0;
-      const added = (flags & HistoryDiffFlag.added) !== 0;
-      const removed = (flags & HistoryDiffFlag.removed) !== 0;
-      const kind = added ? "Added (+)" : removed ? "Removed (−)" : "Changed (≠)";
+      const kind =
+        (flags & HistoryDiffFlag.added) !== 0
+          ? "added"
+          : (flags & HistoryDiffFlag.removed) !== 0
+            ? "removed"
+            : "changed";
       const sheet = page.sheetIds[page.cells.sheet[at] ?? 0] ?? "";
       const row = page.cells.row[at] ?? 0;
       const col = page.cells.col[at] ?? 0;
+      const column = live.find((candidate) => candidate.id === sheet)?.columns[col];
       const author = page.authors[page.cells.author[at] ?? HISTORY_DIFF_NONE];
       const detail = page.details[at];
-      const item = document.createElement("li");
-      item.className = `history-change ${added ? "history-added" : removed ? "history-removed" : ""}`;
-      const title = document.createElement("strong");
-      title.textContent = `${kind} ${names.get(sheet) ?? sheet}!${colToA1(col)}${row + 1}`;
-      const values = document.createElement("p");
-      values.textContent = `${detail?.before?.formula ?? detail?.before?.value ?? "Empty"} → ${detail?.after.formula ?? detail?.after.value ?? "Empty"}`;
-      const by = document.createElement("small");
-      by.textContent = author
-        ? `Last changed by ${this.author(author)}`
-        : "Baseline / author not known";
-      item.append(title, values, by);
-      if ((flags & HistoryDiffFlag.style) !== 0) {
-        const style = document.createElement("details");
-        const summary = document.createElement("summary");
-        summary.textContent = "Style changed";
-        const content = document.createElement("p");
-        content.textContent = `${JSON.stringify(detail?.before?.style ?? {})} → ${JSON.stringify(detail?.after.style ?? {})}`;
-        style.append(summary, content);
-        item.append(style);
+
+      const item = panelCard(
+        `${CELL_CHANGE[kind]}: ${names.get(sheet) ?? sheet}!${colToA1(col)}${row + 1}`,
+      );
+      item.dataset.change = kind;
+      if (detail) {
+        item.append(
+          h(
+            "div",
+            null,
+            `${cell_text(detail.before, column)} → ${cell_text(detail.after, column)}`,
+          ),
+        );
       }
+      if ((flags & HistoryDiffFlag.style) !== 0) {
+        item.append(panelMeta(style_change_text(detail?.before?.style, detail?.after.style)));
+      }
+      item.append(
+        panelMeta(author ? `Last changed by ${this.author(author)}` : "Author not known"),
+      );
       if (detail && detail.writers.length > 1) {
-        const writers = document.createElement("small");
-        writers.textContent = `Contributors: ${detail.writers.map((index) => this.author(page.authors[index] ?? "Unknown")).join(", ")}`;
-        item.append(writers);
+        const writers = detail.writers.map((index) => this.author(page.authors[index] ?? ""));
+        item.append(panelMeta(`Edited by ${writers.join(", ")}`));
       }
       list.append(item);
     }
-    host.append(list);
+
+    return list;
   }
 
-  private restoreForm(version: HistoryVersion, sheets: readonly RangeTextSheet[]): HTMLElement {
-    const form = document.createElement("div");
-    const scope = selectOf(
+  private restore_form(version: HistoryVersion, sheets: readonly RangeTextSheet[]): HTMLElement {
+    const form = h("div", "sheetwrite-panel-form");
+    const scope = dropdown(
       [
         ["workbook", "Whole workbook"],
         ["sheet", "One sheet"],
-        ["range", "Selected range"],
+        ["range", "A range"],
       ],
       "workbook",
     );
-    const field = panelField("Restore scope", scope, "restore-scope");
+    const field = panelField("What to restore", scope, "restore-scope");
     const active =
       sheets.find((item) => item.id === this.grid.getActiveSheet())?.id ?? sheets[0]?.id ?? "";
-    const sheet = selectOf(
+    const sheet = dropdown(
       sheets.map((item) => [item.id, item.name]),
       active,
     );
-    const sheetField = panelField("Sheet", sheet, "restore-sheet");
-    const range = document.createElement("input");
-    range.type = "text";
+    const sheet_field = panelField("Sheet", sheet, "restore-sheet");
+    const range = panelTextInput();
     range.placeholder = "A1:B10";
-    const rangeField = panelField("Range (data rows)", range, "restore-range");
+    const range_field = panelField("Range", range, "restore-range");
     const selection = this.grid.getSelection();
     if (selection?.kind === "range") {
       const { start, end } = selection.range;
@@ -425,65 +475,91 @@ class HistoryPanel {
     } else if (selection?.kind === "cell") {
       range.value = `${colToA1(selection.addr.col)}${selection.addr.row + 1}`;
     }
-    const note = document.createElement("p");
+    const note = panelNote();
     const update = (): void => {
-      sheetField.element.hidden = scope.value === "workbook";
-      rangeField.element.hidden = scope.value !== "range";
+      sheet_field.element.hidden = scope.value === "workbook";
+      range_field.element.hidden = scope.value !== "range";
       note.textContent =
         scope.value === "range"
-          ? "Values, formulas, styles, notes, merges and links in this range are restored. Sheet size, rules and objects outside it stay current."
-          : "The sheet size and contents are restored. Removed tail references become #REF! until undo. Retained XLSX parts are not restored.";
+          ? "Restores the values, formulas, formatting, notes, merged cells and links in this range. Everything outside the range stays as it is now."
+          : `Restores the size and contents of ${scope.value === "sheet" ? "the sheet" : "every sheet"}. Formulas that point to rows or columns the restore removes show #REF! until you undo. Parts of an Excel file that Sheetwrite can't edit stay as they are now.`;
     };
     scope.addEventListener("change", update, { signal: this.lifetime.signal });
     update();
-    const confirm = document.createElement("div");
-    const restore = this.button("Restore…", async () => {
-      let target: HistoryRestoreScope;
-      if (scope.value === "range") {
-        const parsed = parseRangeText(range.value, sheets, sheet.value);
-        if ("error" in parsed) throw new Error(parsed.error);
-        target = { kind: "range", range: parsed.range };
-      } else {
-        target =
-          scope.value === "sheet" ? { kind: "sheet", sheet: sheet.value } : { kind: "workbook" };
-      }
-      this.confirmRestore(version, target, confirm);
-    });
-    form.append(field.element, sheetField.element, rangeField.element, note, restore, confirm);
+    const confirm = h("div");
+    const restore = this.button(
+      "Restore…",
+      async () => {
+        let target: HistoryRestoreScope;
+        if (scope.value === "range") {
+          const parsed = parseRangeText(range.value, sheets, sheet.value);
+          if ("error" in parsed) throw new Error(parsed.error);
+          target = { kind: "range", range: parsed.range };
+        } else {
+          target =
+            scope.value === "sheet" ? { kind: "sheet", sheet: sheet.value } : { kind: "workbook" };
+        }
+        this.confirm_restore(version, target, sheets, confirm);
+      },
+      true,
+    );
+    form.append(
+      field.element,
+      sheet_field.element,
+      range_field.element,
+      note,
+      panelActions(restore),
+      confirm,
+    );
     return form;
   }
 
-  private confirmRestore(
+  private confirm_restore(
     version: HistoryVersion,
     scope: HistoryRestoreScope,
+    sheets: readonly RangeTextSheet[],
     host: HTMLElement,
   ): void {
     host.replaceChildren();
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "alertdialog");
-    dialog.setAttribute("aria-label", "Confirm version restore");
-    const message = document.createElement("p");
-    message.textContent = `Restore ${scope.kind} from “${version.name ?? "Automatic version"}”? This creates one new undoable change. In a shared document it is sent to everyone; the document must be idle.`;
+    const dialog = h("div", {
+      className: "sheetwrite-panel-confirm",
+      role: "alertdialog",
+      "aria-label": "Confirm version restore",
+    });
+    const what =
+      scope.kind === "workbook"
+        ? "the whole workbook"
+        : scope.kind === "sheet"
+          ? `sheet “${sheets.find((item) => item.id === scope.sheet)?.name ?? scope.sheet}”`
+          : `range ${formatRangeText(scope.range, sheets, "")}`;
+    const message = h(
+      "p",
+      null,
+      `Restore ${what} from “${version.name ?? UNNAMED}”? You can undo it in one step. In a shared workbook, everyone sees the restore.`,
+    );
     const cancel = this.button("Cancel", async () => {
       host.replaceChildren();
     });
-    const accept = this.button("Confirm restore", async () => {
-      const outcome = await this.options.archive.restoreVersion(this.grid, version.id, scope, {
-        ...(this.sync ? { sync: this.sync } : {}),
-        signal: this.lifetime.signal,
-      });
-      const error = rejectionMessage(outcome);
-      if (error) throw new Error(error);
-      host.replaceChildren();
-      this.status.textContent =
-        "Restored as one change. Undo returns the document to its previous state.";
-      await this.sync?.flush();
-      if (this.sync?.state.activity === "conflict") {
-        this.status.textContent =
-          "Another change won the server version. Reload the document, preview the version and restore again. This restore is not rebased.";
-      }
-    });
-    dialog.append(message, cancel, accept);
+    const accept = this.button(
+      "Confirm restore",
+      async () => {
+        const outcome = await this.options.archive.restoreVersion(this.grid, version.id, scope, {
+          ...(this.sync ? { sync: this.sync } : {}),
+          signal: this.lifetime.signal,
+        });
+        const error = rejectionMessage(outcome);
+        if (error) throw new Error(error);
+        host.replaceChildren();
+        this.status.textContent = "Restored. Undo puts the workbook back as it was.";
+        await this.sync?.flush();
+        if (this.sync?.state.activity === "conflict") {
+          this.status.textContent =
+            "Someone else changed the workbook at the same time. Reload the workbook, then restore the version again.";
+        }
+      },
+      true,
+    );
+    dialog.append(message, panelActions(accept, cancel));
     host.append(dialog);
     cancel.focus();
   }
@@ -497,5 +573,6 @@ export function historyPanel(grid: Grid, options: HistoryAddonOptions, save = fa
       const panel = new HistoryPanel(grid, options, body, save);
       return () => panel.close();
     },
+    trimMemory: () => options.archive.releaseMemory?.(),
   };
 }

@@ -5,13 +5,14 @@ import type {
   DataValidationRule,
   MergeRange,
   SheetSnapshot,
+  SheetSplit,
   SnapshotCell,
   WorkbookTable,
   WorkbookTableXmlElement,
 } from "@sheetwrite/core";
 
 import { type OpcRelationship } from "./opc.js";
-import type { ParsedAutoFilter } from "./reader-autofilter.js";
+import type { ParsedAutoFilter, ParsedFilterColumn } from "./reader-autofilter.js";
 import { type SharedFormulaGroup } from "./shared-formula.js";
 
 /** Columns' style records, gathered as rows stream past. */
@@ -52,11 +53,11 @@ export class CellStyleIndices {
 
   /** A recorded style index; never substitute a different style for a missing record. */
   at(cellIndex: number): number {
-    const styleIndex = this.#indices[cellIndex];
-    if (styleIndex === undefined || cellIndex >= this.#length) {
+    const style_index = this.#indices[cellIndex];
+    if (style_index === undefined || cellIndex >= this.#length) {
       throw new RangeError(`Sheetwrite: XLSX cell style record ${cellIndex} is out of range`);
     }
-    return styleIndex;
+    return style_index;
   }
 }
 
@@ -90,6 +91,11 @@ export interface ParsedSheet {
   readonly columnCells: ReadonlyMap<number, ColumnCells>;
   /** Shared formulas, expanded by the engine once every sheet is read. */
   readonly sharedFormulas: readonly SharedFormulaGroup[];
+  /**
+   * The cells whose formulas the file marks as dynamic arrays. Every other
+   * formula is a legacy one, which Excel reads with implicit intersection.
+   */
+  readonly dynamicArrays: readonly SnapshotCell[];
   readonly rowCount: number;
   readonly columnCount: number;
   readonly conditionalFormats: ConditionalFormatRule[];
@@ -102,14 +108,23 @@ export interface ParsedSheet {
   readonly merges: MergeRange[];
   readonly frozenRows?: number;
   readonly frozenCols?: number;
+  /** The active cell of the sheet view's active pane (`<selection activeCell>`). */
+  readonly activeCell?: { row: number; col: number };
+  /** The sheet view's zoom, when it is not 100 %. */
+  readonly zoom?: number;
+  readonly rightToLeft?: boolean;
+  readonly split?: SheetSplit;
   /** The sheet's tab color as `#RRGGBB`. */
   readonly tabColor?: string;
   readonly rowGroups: NonNullable<SheetSnapshot["rowGroups"]>;
   readonly validations: ParsedValidation[];
-  readonly notes: { row: number; col: number; text: string }[];
+  /** `visible`: the note is saved as shown (`<x:Visible/>` in its VML shape). */
+  readonly notes: { row: number; col: number; text: string; visible: boolean }[];
   readonly hyperlinks: ParsedHyperlink[];
   readonly tables: (Omit<WorkbookTable, "range"> & {
     readonly range: Omit<WorkbookTable["range"], "sheet">;
+    /** The table AutoFilter's filters Sheetwrite applies, value lists still in display text. */
+    readonly filterColumns: readonly ParsedFilterColumn[];
   })[];
   readonly hasRowOutlines: boolean;
   readonly hasUnsupportedValidation: boolean;
@@ -118,7 +133,6 @@ export interface ParsedSheet {
   readonly hasValidationCollection: boolean;
   readonly hasComments: boolean;
   readonly hasHyperlinks: boolean;
-  readonly hasConditionalFormatExtensions: boolean;
 }
 
 export interface WorkbookSheetReference {

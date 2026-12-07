@@ -35,6 +35,14 @@ Without the add-on, core XLSX functions identify the missing optional package. C
 
 See [XLSX import](https://www.sheetwrite.dev/docs/import-export/xlsx-import/) and [XLSX export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/).
 
+## New in 0.7.0
+
+- **Add-on install.** Install the backends with `initSheetwrite({ addons: [xlsxAddon()] })`. The `@sheetwrite/xlsx/register` import and `registerXlsxBackends` are removed. See [Add-on registration](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/#add-on-registration).
+- **Dashboards and charts.** Export writes each dashboard sheet as a worksheet of its current values, with PivotCharts as native charts, and import opens it as a dashboard again. Multi-level category labels round-trip as `c:multiLvlStrRef`.
+- **Linked workbooks.** Import keeps external links and the values Excel saved, and export writes them back.
+- **Saved queries.** Pass `powerQuery: await loadPowerQueryCodec()` from `@sheetwrite/queries` to keep saved queries as Power Query M. See [Power Query in XLSX](https://www.sheetwrite.dev/docs/features/data/data-operations/#power-query-in-xlsx).
+- **Formulas and formats.** Export marks spilling formulas as dynamic arrays, so Excel spills them instead of showing `=@SEQUENCE(3)`. A `text` column round-trips in Excel's Text format `@`. AutoFilter settings round-trip, and an imported `sortState` is kept, not applied as a view sort.
+
 ## New in 0.6.0
 
 - **Kept parts.** Workbook import and export keep unmodeled charts, pivot tables, images, VBA and other package parts as compressed bytes in `WorkbookSnapshot.workbook.xlsxSource`. Cell edits drop kept charts and pivots with a warning; structural edits drop affected images. `maxPreservedBytes` defaults to 64 MiB; graphs over the limit are dropped with a warning. Table autofilter rules, sort state, calculated-column formulas and totals-row functions also round-trip. See [Kept parts and round trips](https://www.sheetwrite.dev/docs/import-export/kept-parts-and-round-trips/).

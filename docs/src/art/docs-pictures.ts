@@ -35,6 +35,7 @@ export const AT_START = "start";
 export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePlacement[]>> = {
   "/docs/start/first-grid/": [{ after: AFTER_LEAD, picture: "first-grid" }],
   "/docs/start/installation/": [{ after: "runtime-initialization", picture: "load-order" }],
+  "/docs/start/engine-families/": [{ after: AFTER_LEAD, picture: "engines" }],
   "/docs/concepts/calculation-engine/": [
     { after: "what-happens-on-an-edit", picture: "recalculation" },
     { after: "spills", picture: "spills" },
@@ -45,13 +46,35 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/concepts/documents-and-operations/": [
     { after: "document-protocol-and-storage-transactions", picture: "document-ops" },
   ],
-  "/docs/concepts/error-handling/": [{ after: "recovery-by-boundary", picture: "recovery" }],
+  "/docs/concepts/error-handling/": [
+    {
+      after: "recovery-by-boundary",
+      shot: {
+        name: "paste-refused",
+        size: "panel",
+        alt: "The Orders sheet with B3 selected, and the grid's message over it: Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.",
+        caption:
+          "A paste past a limit is refused before anything is written, and the grid says why.",
+        narrow: {
+          tablet: {
+            name: "paste-refused-tablet",
+            alt: "The Orders sheet on a tablet-width grid, and the grid's message: Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.",
+            caption: "A paste past a limit is refused, and the grid says why.",
+          },
+          phone: {
+            name: "paste-refused-phone",
+            alt: "The Orders sheet on a phone-width grid, and the grid's message: Nothing was pasted: this paste has 16,385 columns, and a paste can have at most 16,384.",
+            caption: "A paste past a limit is refused, and the grid says why.",
+          },
+        },
+      },
+    },
+  ],
   "/docs/concepts/runtime-ownership/": [
     { after: "virtualization--scaled-scroll", picture: "virtual-scroll" },
   ],
   "/docs/frameworks/lifecycle/": [
     { after: "readiness-is-generation-scoped", picture: "generations" },
-    { after: "controlled-values-do-not-reset-the-document", picture: "live-or-reset" },
   ],
   "/docs/import-export/": [{ after: AFTER_LEAD, picture: "xlsx" }],
   "/docs/import-export/csv-and-tsv/": [
@@ -123,7 +146,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "context-menu",
         size: "panel",
-        alt: "The right-click menu open over a Region cell of the Orders sheet: Cut, Copy and Paste, Insert, Delete and Clear contents, the Row, Column and Merge submenus, and New note.",
+        alt: "The right-click menu open over a Region cell of the Orders sheet: Cut and Copy, the Paste Options and Paste Special, Insert, Delete and Clear Contents, the Row, Column, Filter and Merge submenus, Format Cells, Pick From Drop-down List, and New Note.",
         caption: "Right-clicking a cell opens the bundled menu at the pointer.",
       },
     },
@@ -144,7 +167,30 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       },
     },
   ],
-  "/docs/features/grid/grid-methods/": [{ after: AFTER_LEAD, picture: "grid-handle" }],
+  "/docs/features/grid/grid-methods/": [
+    {
+      after: "views-sort-filter-hide-and-group",
+      shot: {
+        name: "grid-methods",
+        size: "panel",
+        alt: "The Orders data with its rows shown by Revenue, largest first. The top Revenue cell, $158,720, is selected, and the name box calls it E177: its place in the data.",
+        caption:
+          "`setViewSort` shows the rows by Revenue, largest first; the cells keep their order.",
+        narrow: {
+          tablet: {
+            name: "grid-methods-tablet",
+            alt: "Columns Month to Revenue with the rows shown by Revenue, largest first, and the top Revenue cell, E177, selected.",
+            caption: "`setViewSort` shows the rows by Revenue, largest first.",
+          },
+          phone: {
+            name: "grid-methods-phone",
+            alt: "Product, Units and Revenue with the rows shown by Revenue, largest first: $158,720, $135,040, $128,740.",
+            caption: "`setViewSort` shows the rows by Revenue, largest first.",
+          },
+        },
+      },
+    },
+  ],
   "/docs/features/grid/options-and-presentation/": [
     { after: "custom-cell-renderers", picture: "cell-renderer-hooks" },
     {
@@ -201,8 +247,9 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "status-bar",
         size: "panel",
-        alt: "A selected column of revenue values on the Orders sheet and the status bar below it showing their Average, Count and Sum.",
-        caption: "The status bar shows the Average, Count and Sum of the selected numbers.",
+        alt: "A selected column of revenue values on the Orders sheet and the status bar below it showing Ready, their Average and their Sum in dollars.",
+        caption:
+          "The status bar shows the Average and Sum of the selected numbers in the active cell's format; at this width it leaves out Count.",
       },
     },
   ],
@@ -225,6 +272,18 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/features/formulas/custom-functions/": [
     { after: "registration", picture: "custom-functions" },
   ],
+  "/docs/features/formulas/formula-assist/": [
+    {
+      after: AFTER_LEAD,
+      shot: {
+        name: "formula-assist",
+        size: "panel",
+        alt: "An equals sign typed in the formula bar for March's total, with the rest of a SUM over the March column shown dimmed after the caret, and that column faintly filled in the grid.",
+        caption:
+          "The suggestion shows dimmed after the caret, and the range it names is filled on the grid. Tab takes it.",
+      },
+    },
+  ],
   "/docs/features/formulas/formula-help/": [
     { after: AFTER_LEAD, picture: "formula-help" },
     {
@@ -232,14 +291,34 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "formula-help",
         size: "panel",
-        alt: "A SUMIFS formula being typed in the formula bar above the Regions sheet, and the argument guide below it showing the signature with the current argument, rangeAndCriteria, in bold.",
+        alt: "A SUMIFS formula being typed in the formula bar above the Regions sheet, and the argument guide below it showing SUMIFS(sum_range, criteria_range1, criteria1, [criteria_range2, criteria2], …) with the current argument in bold.",
         caption:
           "Formula help in the formula bar: the argument guide follows the argument being typed.",
       },
     },
   ],
   "/docs/features/formulas/lookup-criteria-and-financial/": [
-    { after: "criteria-semantics-and-shapes", picture: "criteria-rows" },
+    {
+      after: "criteria-semantics-and-shapes",
+      shot: {
+        name: "formula-bar",
+        size: "panel",
+        alt: "A revenue cell selected on the Report sheet, and the formula bar showing its formula, =SUMIFS(Orders[Revenue],Orders[Region],A3).",
+        caption: "A `SUMIFS` formula adds the Revenue of the Orders rows whose Region matches A3.",
+        narrow: {
+          tablet: {
+            name: "formula-bar-tablet",
+            alt: "C3 selected on the Report sheet, and the formula bar showing =SUMIFS(Orders[Revenue],Orders[Region],A3).",
+            caption: "A `SUMIFS` formula in the formula bar.",
+          },
+          phone: {
+            name: "formula-bar-phone",
+            alt: "The formula =SUMIFS(Orders[Revenue],Orders[Region],A3) in the formula bar, over the selected revenue cell, $4,047,955.",
+            caption: "A `SUMIFS` formula in the formula bar.",
+          },
+        },
+      },
+    },
   ],
   "/docs/features/formulas/offset-and-indirect/": [
     { after: "dynamic-references", picture: "dynamic-references" },
@@ -264,24 +343,43 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     { after: "update-packages-together", picture: "upgrade-0-6-0" },
   ],
   "/docs/start/upgrade-to-0-7-0/": [
-    { after: "update-packages-together", picture: "upgrade-0-7-0" },
+    {
+      after: "sort",
+      shot: {
+        name: "sort",
+        size: "app",
+        alt: "The Sort panel beside the Orders sheet: the range A1:E12, My data has headers checked, and a sort level by Month.",
+        caption: "The Sort panel sorts the cells of a range in place, as Excel's Sort does.",
+        narrow: {
+          tablet: {
+            name: "sort-tablet",
+            alt: "The Sort panel: the range A1:E12, My data has headers checked, a sort level by Month, and Sort view only unchecked.",
+            caption: "The Sort panel sorts the cells in place.",
+          },
+          phone: {
+            name: "sort-phone",
+            alt: "The Sort panel: the range A1:E12, My data has headers checked, a sort level by Month from A to Z, and Sort view only unchecked.",
+            caption: "The Sort panel sorts the cells in place.",
+          },
+        },
+      },
+    },
   ],
   "/docs/import-export/libreoffice-compatibility/": [
     { after: "what-the-comparison-proves", picture: "libreoffice-round-trip" },
   ],
   "/docs/import-export/xlsx-export/": [{ after: "table-interchange", picture: "xlsx-exports" }],
   "/docs/reference/api-contract/": [{ after: AFTER_LEAD, picture: "api-gate" }],
-  "/docs/reference/compatibility-limits/": [{ after: AT_START, picture: "limits" }],
   "/docs/reference/document-operations/": [{ after: "snapshots-and-rebase", picture: "rebase" }],
   "/docs/reference/events/": [{ after: "event-direction", picture: "event-direction" }],
-  "/docs/releases/0.5.0/": [{ after: AFTER_LEAD, picture: "release-0.5.0" }],
-  "/docs/releases/0.5.1/": [{ after: AFTER_LEAD, picture: "release-0.5.1" }],
-  "/docs/releases/0.5.2/": [{ after: AFTER_LEAD, picture: "release-0.5.2" }],
-  "/docs/releases/0.5.3/": [{ after: AFTER_LEAD, picture: "release-0.5.3" }],
-  "/docs/releases/0.5.4/": [{ after: AFTER_LEAD, picture: "release-0.5.4" }],
-  "/docs/releases/0.6.0/": [{ after: AFTER_LEAD, picture: "release-0.6.0" }],
-  "/docs/releases/0.6.1/": [{ after: AFTER_LEAD, picture: "release-0.6.1" }],
-  "/docs/releases/0.7.0/": [{ after: "highlights", picture: "release-0.7.0" }],
+  "/docs/performance/benchmark-protocol/": [
+    { after: "matched-local-regression-check", picture: "regression-check" },
+  ],
+  "/docs/performance/memory/": [
+    { after: "release-retained-engine-memory", picture: "engine-memory-release" },
+  ],
+  // Each release post's summary is placed from lib/releases.ts by rehype-docs-pictures.
+  "/docs/releases/": [{ after: AFTER_LEAD, picture: "releases" }],
   "/docs/features/formatting/": [
     { after: AT_START, picture: "formatting-section" },
     {
@@ -313,8 +411,8 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "fonts",
         size: "panel",
-        alt: "The Home ribbon's Font and Alignment groups above the Report sheet, with a wrapped, top-aligned comment cell selected, so Wrap Text and Top Align show as on.",
-        caption: "The Font and Alignment groups show the selected cell's settings.",
+        alt: "The Home ribbon's Font group and its open Alignment menu above the Report sheet, with a wrapped, top-aligned comment cell selected, so Wrap Text and Top Align show as on.",
+        caption: "The Font group and the Alignment menu show the selected cell's settings.",
       },
     },
   ],
@@ -325,7 +423,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
       shot: {
         name: "number-formats",
         size: "panel",
-        alt: "The Report sheet with revenue and targets in dollars and attainment in percentages, and the ribbon's Number Format list open: General, Number, Currency, Accounting, Short Date, Long Date, Time, Percentage and Scientific.",
+        alt: "The Report sheet with revenue and targets in dollars and attainment in percentages, and the ribbon's Number Format list open: General, Number, Currency, Accounting, Short Date, Long Date, Time, Percentage, Fraction, Scientific and Text.",
         caption: "Numbers in dollars and percentages, and the ribbon's list of number formats.",
       },
     },
@@ -367,7 +465,6 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
     },
   ],
   "/docs/features/analysis/pivot-tables/": [
-    { after: "define-a-pivot", picture: "pivot-output" },
     {
       after: AFTER_LEAD,
       shot: {
@@ -449,7 +546,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
         name: "groupby",
         size: "panel",
         alt: "A GROUPBY formula in A1 of the Formulas sheet spilling a list of regions and their revenue, with a total row.",
-        caption: "=GROUPBY(Orders[Region],Orders[Revenue],SUM) spills one row per region.",
+        caption: "`=GROUPBY(Orders[Region],Orders[Revenue],SUM)` spills one row per region.",
       },
     },
   ],
@@ -468,9 +565,6 @@ export const CARD_ART_NAMES: ReadonlySet<string> = new Set([
   "performance",
 ]);
 
-/** Existing `<Diagram name>` figures whose drawing the art replaces, by diagram name. */
-export const REPLACED_DIAGRAMS: Readonly<Record<string, string>> = { engines: "engines" };
-
 /** Section pages: the section card's illustration beside the page title. */
 export const SECTION_HEADER_ART: Readonly<Record<string, string>> = {
   "/docs/start/": "getting-started",
@@ -482,11 +576,17 @@ export const SECTION_HEADER_ART: Readonly<Record<string, string>> = {
   "/docs/performance/": "performance",
 };
 
+/**
+ * The Releases index and every release post show a release figure. This is
+ * `RELEASES_HREF`, kept here so the release registry stays out of page bundles.
+ */
+const RELEASES_PREFIX = "/docs/releases/";
+
 /** Whether a page shows any art, so its head links the art stylesheet; screenshots aren't art. */
 export function pageHasArt(href: string): boolean {
   return (
     (DOCS_PICTURE_PLACEMENTS[href] ?? []).some((placement) => "picture" in placement) ||
     href in SECTION_HEADER_ART ||
-    href === "/docs/start/choose-an-engine/"
+    href.startsWith(RELEASES_PREFIX)
   );
 }

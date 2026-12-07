@@ -8,9 +8,9 @@ import {
   type Grid,
   initSheetwrite,
   MemoryPersistenceAdapter,
-  SyncCoordinator,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { SyncCoordinator } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 const DOCUMENT = "book";
@@ -19,12 +19,12 @@ beforeAll(async () => {
   await initSheetwrite({ addons: [historyAddon()] });
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 });
 afterEach(() => {
-  restoreStubs();
+  restore_stubs();
   document.body.replaceChildren();
 });
 
@@ -114,7 +114,7 @@ function panel(host: HTMLElement): HTMLElement {
   return element;
 }
 
-function buttonIn(root: ParentNode, text: string): HTMLButtonElement {
+function button_in(root: ParentNode, text: string): HTMLButtonElement {
   const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find((candidate) =>
     candidate.textContent?.startsWith(text),
   );
@@ -143,9 +143,9 @@ it("saves a named version, shows the edit and its author, and restores it as one
     host.querySelector<HTMLInputElement>('[data-focus-key="version-name"]'),
   );
   name.value = "Before price change";
-  buttonIn(panel(host), "Save Version").click();
+  button_in(panel(host), "Save Version").click();
   await until(() =>
-    host.querySelector(".history-version")?.textContent?.includes("Before price change")
+    host.querySelector("button[data-version]")?.textContent?.includes("Before price change")
       ? true
       : null,
   );
@@ -153,24 +153,37 @@ it("saves a named version, shows the edit and its author, and restores it as one
   await edit(grid, sync, {
     op: "set",
     addr: { sheet: "data", row: 0, col: 0 },
-    value: { kind: "literal", value: 5 },
+    value: { kind: "literal", value: 45000 },
+  });
+  await edit(grid, sync, {
+    op: "setSheetMeta",
+    sheet: "data",
+    patch: { frozenCols: 1, tabColor: "#2563EB" },
   });
 
-  buttonIn(panel(host), "Before price change").click();
-  const change = await until(() => host.querySelector(".history-change"));
-  expect(change.textContent).toContain("Changed (≠) Data!A1");
-  expect(change.textContent).toContain("1 → 5");
+  button_in(panel(host), "Before price change").click();
+  const change = await until(() =>
+    [...panel(host).querySelectorAll("li")].find((item) => item.textContent?.includes("Data!A1")),
+  );
+  expect(change.textContent).toContain("Data!A1");
+  expect(change.textContent).toContain("1 → 45,000");
   expect(change.textContent).toContain("Last changed by Alice");
+  // Users read what changed in words, never a property name such as frozenCols.
+  const lines = [...panel(host).querySelectorAll("li, li *")]
+    .filter((element) => element.children.length === 0)
+    .map((element) => element.textContent ?? "");
+  expect(lines.join("\n")).toContain("frozen columns");
+  expect(lines.filter((line) => /\b[a-z]+[A-Z]/.test(line))).toEqual([]);
 
-  buttonIn(panel(host), "Restore…").click();
+  button_in(panel(host), "Restore…").click();
   const confirm = await until(() => host.querySelector('[role="alertdialog"]'));
-  buttonIn(confirm, "Confirm restore").click();
+  button_in(confirm, "Confirm restore").click();
   await until(() =>
     grid.store.getCell({ sheet: "data", row: 0, col: 0 }).resolved === 1 ? true : null,
   );
 
   grid.undo();
-  expect(grid.store.getCell({ sheet: "data", row: 0, col: 0 }).resolved).toBe(5);
+  expect(grid.store.getCell({ sheet: "data", row: 0, col: 0 }).resolved).toBe(45000);
   sync.destroy();
   grid.destroy();
 });

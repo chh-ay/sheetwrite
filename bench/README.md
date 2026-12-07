@@ -27,12 +27,12 @@ The formula benchmark also exposes `bun run bench:formula --grid-constant-edit`.
 It loads 100,000 formulas and measures single-cell `SheetwriteStore.applyTransaction`
 edits, the same source-replacement path that Grid uses. The edit alternates two
 constants, checks the computed value after each edit, and reports ten samples
-after two warmups. The scalar `formula-constant-edit` workload remains available
-through `--sample formula-constant-edit 100000` for comparison.
+after two warmups. The scalar `formula-constant-edit` workload covers the same
+edit without core. Core always loads this checkout's engine.
 
 ### Incremental pivot benchmark
 
-Build only the full engine with `bun run build:formulas`, then run
+Build the engine with `bun run build:wasm`, then run
 `bun bench/src/pivot-bench.ts --output <artifact.json>` through the machine's
 benchmark runner. The fixture has 100,000 source rows, three row fields, one
 column field, and two value fields (SUM and AVERAGE), with totals and subtotals.
@@ -52,13 +52,23 @@ The command exits unsuccessfully when any speedup is below the 100× target. It
 needs no core or XLSX build.
 
 
+### Saved-query refresh benchmark
+
+Build the packages, then run `bun run bench:query-refresh` from `bench/` under
+the machine's benchmark runner (`--rows <n>` changes the source size,
+`--output <artifact.json>` keeps the result). A CSV source of 100,000 rows and
+four columns refreshes into its output table, which already holds the previous
+result. Each of nine samples, after two warmups, is one `QuerySession.refresh`:
+fetch, parse, execute, lay out the block and commit it. The run checks the
+table's last row after every refresh.
+
 ### Engine memory-release gate
 
-From the repository root, run `bun bench/src/engine-memory-release-bench.ts --compare <detached-base-worktree> --engine wasm --output <artifact.json>` under the machine's benchmark runner. Repeat with `--engine formulas`, keeping one CPU slot for all rounds. Both worktrees need release-built engines.
+From the repository root, run `bun bench/src/engine-memory-release-bench.ts --compare <detached-base-worktree> --output <artifact.json>` under the machine's benchmark runner, keeping one CPU slot for all rounds. Both worktrees need release-built engines. Each worktree's core loads its own engine: a worktree whose engine is split into families loads every family in Node, and an older worktree is initialized with its full engine, `@sheetwrite/formulas`, so both sides have every function resident. The `wasm`/`formulas` rows below are captures from before 0.8.0, when the two engines were measured separately.
 
 The harness discards forty warmups and records twenty-one samples for edit, read, ingest, and recalculation. Each sample covers 1,024 edits, 2,048 scrolling windows, one 100,000-row ingest, or 32 recalculations, respectively, so JSC tier-up and finalizer scheduling do not dominate a short batch. It runs three A/A controls, then five alternating ABBA/BAAB rounds; the artifact retains every sample, per-round medians, the A/A noise band, and the median-of-round-medians verdict. Ordinary paths may not exceed a 3% slowdown beyond the measured A/A spread. Use `--metric read` with Bun's `--cpu-prof` to isolate read-loop profiles on either worktree.
 
-Use `--mode memory --engine wasm --output <artifact.json>` (and `formulas`) for million-row dense-clear, paged dirty-edit, and large-clear history scenarios. It checks preserved values, undo/redo, no history materialization during migration, a cleared WeakRef to the retired memory, and lower committed WASM/process memory. JavaScript heap is JSC's non-external heap (`heapSize - extraMemorySize`); external accounting is retained separately because JSC counts WASM/ArrayBuffer backing allocations there. Process memory is RSS after five full-GC/event-loop turns, not an estimate from that external counter.
+Use `--mode memory --output <artifact.json>` for million-row dense-clear, paged dirty-edit, and large-clear history scenarios. It checks preserved values, undo/redo, no history materialization during migration, a cleared WeakRef to the retired memory, and lower committed WASM/process memory. JavaScript heap is JSC's non-external heap (`heapSize - extraMemorySize`); external accounting is retained separately because JSC counts WASM/ArrayBuffer backing allocations there. Process memory is RSS after five full-GC/event-loop turns, not an estimate from that external counter.
 
 The ordinary-path captures below compare `5a16a55` with the memory-release stack on Bun 1.4.3, using runner slot 4. The read profiles and longer warmed batches are retained in `results/engine-memory-release-{read-profiles,paths-wasm,paths-formulas}.json`. The memory observations below use the formula/spill overlay transfer on Bun 1.4.3 and runner slot 8.
 
@@ -178,19 +188,26 @@ and preserves all five raw samples plus median/p95 in
 `results/formula-results.json`. Formula memory is the exact WASM linear-memory
 delta from isolated 1K/10K/100K-formula subprocesses.
 
-`bench:formula:engines` runs the same full workload matrix on the default and
-full engines in separate processes. It writes `formula-default-results.json`,
-`formula-full-results.json`, and `full-engine-results.json` under `results/`.
-The last file adds an engine dimension, checked analysis workloads, WASM raw
-and Brotli quality 11 sizes, and five fresh Node initialization samples.
-The shared captures keep the schema-v2 validator and use output mode. Their
-baseline gates stay blocked. These results are local measurements, not a
-passed timing regression gate. Each shared capture keys its engine hashes by
-the package it loaded: `packages/wasm/pkg/*` for the default engine and
-`packages/formulas/pkg/*` for the full engine. Older captures filed both
-engines under `packages/wasm/pkg/*` keys; the validators accept that key set
-and check its hashes against the engine binary. The outer artifact records the
-physical paths and binds each engine to its captured WASM hash.
+#### Engine scenarios
+
+From 0.8.0 one package, `@sheetwrite/wasm`, holds every function: a primary
+module plus engine families that load on demand. `SHEETWRITE_BENCH_ENGINE`
+chooses what a formula capture measures:
+
+| Scenario | Rows | Engine on a split checkout | Engine on an older checkout |
+| --- | --- | --- | --- |
+| `resident` (default) | every row | the primary module with every family preloaded | its full engine, `packages/formulas` |
+| `primary` | the rows of the 0.7 default engine | the primary module with only the `memory` family, which the allocation samples read | its default engine, `packages/wasm` |
+
+`src/formula-engine.ts` decides the checkout's layout by
+`packages/wasm/families.mjs`, sets `SHEETWRITE_ENGINE_FAMILIES` for the
+scenario before the engine loads (Node's loader reads it at import and
+otherwise preloads every family), and refuses to measure if the resident
+families differ from the scenario's. A split resident capture also hashes each
+family module it loaded, under `packages/wasm/pkg/families/<name>.wasm`.
+Captures of an older checkout keep their engine hashes under the package they
+loaded, `packages/wasm/pkg/*` or `packages/formulas/pkg/*`, and still
+validate; the oldest filed both engines under `packages/wasm/pkg/*`.
 
 Build the packages first. Run one capture at a time from `bench/` on an
 otherwise idle machine. Release formula captures use the full available CPU
@@ -198,42 +215,17 @@ mask, not a one-core or two-core restriction: background WASM compilation can
 otherwise contend with the timed main thread. Hold both benchmark slots and
 the quiet lock exclusively so no build or second benchmark runs concurrently.
 On the 20-logical-CPU release machine, the effective mask is `0-19`; slot 4
-is only the reserved entry slot:
+is only the reserved entry slot. `<bench-runner>` is the machine's benchmark
+runner and `<lock-dir>` the folder that holds its slot and quiet locks:
 
 ```sh
-BENCH_MEMORY_MAX=8G "$HOME/learn/bench-run" --slot 4 \
-  flock -x "$HOME/learn/bench-slots/8.lock" \
-  flock -x "$HOME/learn/quiet.lock" taskset -c 0-19 \
-  bun src/capture-scope.ts --label formula-engines \
-  --output results/capture-runs/formula-engines.json \
-  -- bun run src/full-engine-bench.ts
+BENCH_MEMORY_MAX=8G <bench-runner> --slot 4 \
+  flock -x <lock-dir>/bench-slots/8.lock \
+  flock -x <lock-dir>/quiet.lock taskset -c 0-19 \
+  bun src/capture-scope.ts --label formula \
+  --output results/capture-runs/formula.json \
+  -- bun run src/formula-bench.ts
 ```
-
-`bench:formula:matched` checks the eight shared rows that were slower in the
-first sequential capture. It runs 25 default/full pairs per row (`--rounds`
-changes that count, minimum 2). Each timed sample uses a fresh Bun process,
-runs three untimed warm-up fixtures, then repeats the fixture until at least
-50 ms of measured time and records the per-iteration mean. Repeating a short
-operation is what makes the paired ratio usable: a single cold run of a 2 ms
-workload drifted by more than 4x between fresh processes, while the aggregated
-sample stays inside a few percent. The artifact retains all samples and
-checksums, every sample's iteration count and total, median paired ratios, and
-the p10 to p90 ratio spread; the evidence page marks any row whose spread is
-too wide to support a ratio claim.
-Edit samples build the fixture once per process, including the warmups. After
-every checked edit, an untimed restore writes the original source and
-recalculates it. The timed edit therefore always starts from the same values;
-it never becomes a same-value write or a clean recomputation. Load and first-
-recompute samples still need fresh fixtures because their operation consumes
-the state being measured. A reused fixture times a warmer edit than a fresh
-one, so absolute matched means captured before this change are not comparable
-with later ones; the default/full ratios remain comparable.
-The single-sample runner is
-`bun run src/formula-bench.ts --sample ID SIZE [--aggregate-ms 50] [--warmup-fixtures 3]`.
-It supports the matched workload set. Use the same pinned-runner command as
-above with `src/matched-engine-bench.ts`. `--results-dir <dir>` redirects every
-artifact write of the engine captures, so a rehearsal never overwrites tracked
-evidence.
 
 The suite covers independent parse/load and first recompute, safe-depth linear
 chains, 100K fan-out, diamonds, shared/distinct ranges, cross-sheet ranges,
@@ -390,9 +382,9 @@ same rules (#250). Its ratio limits are the 1.2 default until same-engine
 pairs calibrate them.
 
 Six rows time grouping, pivots, analysis functions and the version-history
-diff, which no other row reaches. The first five run on the full engine only,
-since the default engine has none of these functions; the default engine's
-matrix leaves them out.
+diff, which no other row reaches. The first five are resident-scenario rows:
+the 0.7 default engine had none of these functions, and the primary
+scenario's matrix leaves them out.
 
 - `groupby-sum` (100K source rows): `=GROUPBY(A1:B…,C1:C…,SUM,0,2)` over
   region text (10 values) and product text (100 values, each in one region),
@@ -413,16 +405,16 @@ matrix leaves them out.
 - `analysis-calls` (10K formulas): SUMSQ, AGGREGATE, FORECAST.LINEAR and
   TEXTBEFORE in one formula per row, all reading the edited `$C$1`.
 - `history-diff` (100K cells, both engines): the version-history diff kernel
-  from the engine's checkout, on the version-history benchmark's 5,000 × 20
+  from the engine's checkout, on a 5,000 × 20
   sheet with 12,000 logged writes. The timed run creates a kernel, logs the
   writes and compares both versions until its page of 1,000 changes is full.
   The engine's window bytes are captured at setup, so it times the kernel.
 
 Their ratio limits are the 1.2 default until same-engine pairs calibrate them.
 
-Six rows (10K and 100K each) time closures. Only the full engine has LAMBDA,
-its helpers and data-model measures, so these rows are in the matrix only when
-`SHEETWRITE_BENCH_ENGINE=full`; the default engine's matrix is unchanged.
+Six rows (10K and 100K each) time closures. The 0.7 default engine had no
+LAMBDA, helpers or data-model measures, so these rows are in the resident
+scenario's matrix only; the primary scenario's matrix leaves them out.
 
 - `map-lambda`, `reduce-lambda` and `byrow-lambda`: one formula over A1:A_n
   (A1:B_n for BYROW): `=MAP(A1:A_n,LAMBDA(x,x*$C$1+1))`,
@@ -448,7 +440,36 @@ committed `results/formula-results.json` on a quiet, pinned machine. It keeps
 that absolute baseline for release evidence and writes the tracked file when
 it passes. Its timing limits are `max(baseline × 1.25, baseline + 0.1 ms)` for
 median and p95 rows at or above 1 ms, and `max(baseline × 1.25, baseline +
-0.3 ms)` for sub-millisecond medians. Bytes may not grow.
+0.3 ms)` for sub-millisecond medians. Bytes may not grow. A capture compares
+only the rows the baseline holds: the tracked baseline predates 0.8.0 and holds
+the primary rows, so a resident capture's other rows have no baseline until
+the next rebaseline.
+
+#### Re-baselining after a release
+
+Re-baseline the tracked file to a released engine with a paired A/A gate, not
+with the single-capture tolerance above: after a harness, toolchain or machine
+change the old baseline no longer reproduces even for its own engine, and on
+the release machine two captures of one engine already differ by more than
+1.25× on some row in most runs. From `bench/` in a develop checkout, with the
+released tag built in a second checkout, on one benchmark slot:
+
+```sh
+bun src/formula-gate.ts --base <release-checkout> --candidate <release-checkout> \
+  --output results/formula-rebaseline-gate.json
+SHEETWRITE_BENCH_ENGINE_ROOT=<release-checkout> \
+  bun run src/formula-bench.ts --rebaseline results/formula-rebaseline-gate.json
+```
+
+Run the second command through the release-capture runner above, inside
+`src/capture-scope.ts --engine-root <release-checkout> --code-ref <tag>`. The
+first command runs the engine against itself with the paired gate below (seven
+AB/BA pairs, the calibrated per-row ratio limits, no byte growth). The second
+refuses to run unless that report recomputes to a pass with both sides being
+the engine it loads. It then records one full capture whose gate record names
+the report and its SHA-256; reading the baseline checks that hash. Commit the
+report and the baseline alone, with the reason and the drift against the old
+baseline. A rebaseline changes no limit.
 
 ### Formula gate for changes on a shared machine
 
@@ -465,6 +486,17 @@ taskset -c <idle-core> bun bench/src/formula-gate.ts \
 `taskset -c <idle-core>` pins the run to one idle core on Linux; use the
 equivalent on other systems, or drop it.
 
+`--scenario resident|primary|cold-family` chooses what the gate compares
+(default `resident`; see "Engine scenarios" above). The gate starts each
+capture with `SHEETWRITE_BENCH_ENGINE` and the scenario's
+`SHEETWRITE_ENGINE_FAMILIES`, so the families are chosen before the engine
+loads, on either side. `cold-family` runs on the candidate only and needs no
+`--base`:
+
+```sh
+bun bench/src/formula-gate.ts --scenario cold-family --output <cold-report.json>
+```
+
 The harness, its fixtures and their sampling always come from the checkout
 that runs the gate. `--base` and `--candidate` (default: this checkout) only
 supply built engine packages, `packages/wasm/pkg` and its loader, so any older
@@ -474,6 +506,19 @@ therefore measures the engine only: changes to TypeScript callers in
 that an older base lacks, that row is reported as skipped on the base; any
 other error fails the capture, and a row the candidate cannot run fails the
 gate.
+
+`cold-family` times each engine family arriving on demand, one fresh process
+per case (`src/formula-cold-family.ts`), with no family loaded at start. A
+formula case commits a formula that needs the family, reads the cell
+(`#LOADING!`), then waits for `families.loadPending()` and the
+`recalculateFamilies` it triggers, and reads the value again: the time runs
+from the commit to the right value. Pivot tables, XLSX conversion and memory
+state are calls outside a formula: the engine refuses them until their family
+loads, so their case times the refused call, `families.load` and the call
+again, as core does. Each case checks which families arrived (`array` and
+`pivot` bring `lambda`) and compares the value with a fixed expected one;
+a wrong value fails the gate. The `functions` family has no case: host
+functions need core's call protocol.
 
 Each capture is a fresh process that runs every full-matrix workload once as
 an aggregated sample: three checked warm-up fixtures, then timed runs until
@@ -497,6 +542,26 @@ still being compiled in the background on the pinned core; its runs take 7–10
 ms until that finishes and 1.7–1.9 ms after, so a 50 ms sample measured when the
 compiler finished. With synchronous compilation, or an idle pause before the
 row, both engines start at steady speed and no wasm memory grows during it.
+
+`independent-parse-load` at 10,000 formulas warms up for at least 2 seconds.
+The row times `setFormula` calls, and JavaScriptCore compiles that code with
+its optimizing tier in the background, on the same pinned core as the runs.
+Until it finishes, a 10,000-formula load takes about 21 ms on Linux; after
+it, about 10 ms. A fresh process gets there after 1–2 seconds of loads, and
+three warm-up fixtures end well before that, so the row's ratio swung with
+the compiler instead of the engine. The row measures the steady state: the
+speed of loading formulas once the engine code is optimized, as in a page
+that has loaded before. The 1,000-formula row keeps the default warm-up:
+about one process in five runs it at about twice the time of the others,
+even after 5 seconds of warm-up, so that mode is not tier-up. Its cause is
+not known yet, and it widens that row's same-engine spread.
+
+`linear-chain` at 8 formulas warms up for at least one second, for the same
+reason as `diamond-edit`: it recalculates in a few microseconds right after
+the 100,000-formula rows, so its 50 ms sample measured how far the compiler
+had got with the code those rows made hot. Two engines that ran at 2.9–3.1 µs
+per recalculation after the warm-up measured 1.35–1.46 apart without it
+(#625).
 
 The gate runs 7 pairs (`--pairs <n>` may add more, never fewer: the limits below
 were measured at 7) in AB, BA, AB order, so machine drift affects both sides.
@@ -766,8 +831,13 @@ The browser bench adapts the four scenario families in Handsontable's official
 performance suite, [`handsontable/performance-lab`](https://github.com/handsontable/performance-lab)
 (`master`), but uses Sheetwrite's versioned auditable protocol. Each measured
 sample repeats one logical action until its aggregate measured duration reaches
-at least 100 ms. Declared aggregate warmups are excluded; every measured sample
-is retained, and median, linearly interpolated p95, and MAD use all valid samples.
+at least 100 ms. Five warm-up aggregates run first and are excluded. With one,
+the scenario that ran first in a page was still on code the browser had not
+finished optimizing, and a version comparison of a row moved with its place in
+the page (1.16× to 1.51× for edit-open); with five it moves much less (1.13× to
+1.21×).
+Every measured sample is retained, and median, linearly interpolated p95, and
+MAD use all valid samples.
 
 | Adapted spec | What we mirror |
 |---|---|
@@ -781,9 +851,14 @@ keyboard path (`Enter` → editor, arrows → navigation, `applyTransaction` wit
 `addRows`/`removeRows` → altering); Handsontable uses `.ht_master .wtHolder`,
 `getActiveEditor()`, `alter()`, and its selection API. Scroll samples force each
 engine's paint inside the timed operation (`grid.refresh()` / `hot.render()`), so
-deferred work cannot make event dispatch look like a completed frame. Each engine
-runs in a separate fresh Chromium process with the same deterministic dataset,
-columns, 640×480 stage, scenario actions, correctness checkpoints, and virtualization.
+deferred work cannot make event dispatch look like a completed frame. The untimed
+setup before each scroll step leaves a presented frame, as a frame between two
+scroll events would: Sheetwrite's canvas is rasterized (copied into a one-pixel
+canvas) and Handsontable's DOM laid out. Without that, a step that reads the
+canvas, such as a scroll blit, would also pay for rasterizing the setup frame.
+Each engine runs in a separate fresh Chromium process with the same deterministic
+dataset, columns, 640×480 stage, scenario actions, correctness checkpoints, and
+virtualization.
 
 ### Current benchmark scope and missing coverage
 
@@ -843,7 +918,7 @@ Other entries in `bench/package.json`, run from `bench/` with `bun run <entry>`:
 | --- | --- |
 | `bench:range`, `bench:range:smoke` | Range operations (such as exact auto-fit) at 10k–1M rows (`src/range-bench.ts`) |
 | `bench:paged:smoke` | Smoke matrix of the paged capture (`src/paged-bench.ts`) |
-| `bench:paged-storage` | Paged storage: local edits, their acknowledgement, clean-page eviction and range reads through formulas (`src/paged-storage-bench.ts`) |
+| `bench:paged-storage` | Paged storage: scattered and isolated local edits, their acknowledgement, clean-page eviction and range reads through formulas (`src/paged-storage-bench.ts`) |
 | `bench:windows` | Window ownership: scroll and off-screen edits against the painted window (`src/window-ownership-bench.ts`) |
 | `bench:epochs` | Edit-to-paint cost for changes that may or may not reach the painted window (`src/epoch-split-bench.ts`) |
 | `bench:sync-queue-depth` | Offline sync queue depth through a mounted grid and a sync coordinator, and acknowledgement drain of a queue that deep, in order and pair-swapped (`src/sync-queue-depth-bench.ts`) |
@@ -909,9 +984,16 @@ reservation, not an override of that effective mask. Legacy records without
 an explicit override can use their recorded slot mask. The comparison rejects
 a same-suite affinity mismatch; different suites need not share one mask.
 
+The machine in a record, and in the analytics, chart-tracking, pivot and
+panel-read artifacts, is a label such as `linux-i9-12900h` or `mac-m5-pro`,
+built from the platform and CPU model (`src/machine-label.ts`), never the host
+name: these files are committed. Set `SHEETWRITE_BENCH_MACHINE` to choose the
+label. The comparison requires one label across every record, so set it on all
+of a release's captures or on none.
+
 Use the same recorder and cap for the fresh checkout of the previous release.
-Its engine captures (formula, formula-engines and formula-matched) measure
-that release's engine under the candidate's core and harness: run them from
+Its engine capture (formula) measures that release's engine under the
+candidate's core and harness: run it from
 this checkout with `SHEETWRITE_BENCH_ENGINE_ROOT` set to the built previous
 release checkout and `SHEETWRITE_BENCH_BASELINE_VERSION` set to its version.
 The capture then checks that the engine packages there have that version,
@@ -933,6 +1015,13 @@ generator commit:
 bun src/release-comparison.ts --baseline-results-dir results/releases/<version> \
   --output results/release-comparison.json
 ```
+
+A capture can write over a committed file, as the formula suite in output mode
+writes over the formula gate baseline. Move such an artifact after the capture,
+restore the committed file, and name the move in the metadata's
+`relocatedArtifacts` (artifact name to a path relative to the results
+directory). The comparison reads the moved file and checks it against the
+unchanged scope receipt.
 
 The comparison reads the baseline release from the context label of its engine
 captures, which must all name the same release. `--base-ref` labels the
@@ -1000,12 +1089,15 @@ The upgrade guide's table "How 0.7.0 compares with 0.5.4 and 0.6.1" comes from
 published packages, so every version is measured the way an app installs it:
 
 ```sh
-# One empty folder per version with @sheetwrite/core, wasm, formulas and xlsx:
+# One empty folder per version with @sheetwrite/core, wasm and xlsx, and
+# formulas before 0.8.0:
 mkdir v0.5.4 && (cd v0.5.4 && echo '{"type":"module"}' > package.json && \
   npm install @sheetwrite/core@0.5.4 @sheetwrite/wasm@0.5.4 \
   @sheetwrite/formulas@0.5.4 @sheetwrite/xlsx@0.5.4)
 # The same for 0.6.1. For an unpublished commit, build its packages, run
-# `bun pm pack` in packages/{wasm,formulas,core,xlsx} and install the tarballs.
+# `bun pm pack` in packages/{wasm,core,xlsx} and install the tarballs.
+# From 0.8.0 the default engine is the primary module (the script runs it with
+# SHEETWRITE_ENGINE_FAMILIES=lazy) and the full engine is every family.
 
 # On an otherwise idle machine (Linux: `<bench-run> --exclusive taskset -c 0-19`;
 # Mac: `<mac-quiet> <name>`, the Mac timing lock):
@@ -1180,7 +1272,7 @@ diff is baseline-only and reviewable on its own.
 ### Charts, pivots and dashboards in Chromium
 
 `bench:analytics` (`src/analytics-bench.ts`) times what a user waits for after
-an action on a chart, a pivot or a dashboard, in Chromium with the full engine
+an action on a chart, a pivot or a dashboard, in Chromium with every engine family preloaded
 and the charts add-on. Each scenario runs in a fresh browser per run
 (`--runs`, default 3). A sample is the action plus the callbacks of the frames
 after it, each up to a forced layout; idle time between frames is not
@@ -1392,31 +1484,9 @@ quoting a result; do not treat an unavailable comparator as a Sheetwrite win.
 
 ## String-pool lifetime controls
 
-`src/string-pool-bench.ts` measures a 1M-row repeated-text ingest, 100k
-committed edits, packed window reads, and distinct-value scans. Set
-`STRING_POOL_BENCH_MODE=lifetime` for the 1M-distinct-string all-live rebuild
-and retained text ownership after clearing and unique edits. That mode records
-the cold sweep and seven additional sweeps; its maximum includes the cold
-sample. `src/string-pool-read-bench.ts` independently measures 1M distinct-row
-ingest and the public cached `getVisibleWindow` path.
-
-Both harnesses run `Bun.gc(true)` before each timed read, outside the timed
-span. Without it the read row timed the JS heap the write fixture left behind:
-on Linux, develop's `setSparseBlock` read 1.22× slower than 0.6.1's with
-identical engine state, and 0.989× after one collection (#651).
-
-Run each sample in a fresh process. To select a built baseline without changing
-its checkout, set `STRING_POOL_WASM_ROOT` to its `packages/wasm` directory for
-the first harness, and `STRING_POOL_CHECKOUT` to its checkout for the public
-read harness. For example, from the repository root:
-
-```sh
-bun bench/src/string-pool-bench.ts
-STRING_POOL_BENCH_MODE=lifetime bun bench/src/string-pool-bench.ts
-bun bench/src/string-pool-read-bench.ts
-```
-
-The architecture review capture in
+The string-pool harnesses that recorded this evidence have been removed; restore
+`src/string-pool-bench.ts` and `src/string-pool-read-bench.ts` from git history
+to measure again. The architecture review capture in
 [`results/string-pool-lifetime-results.json`](./results/string-pool-lifetime-results.json)
 used exclusive, memory-capped execution pinned to one CPU, three A/A control
 rounds, and five alternating ABBA/BAAB rounds. Each process discarded one
@@ -1436,6 +1506,8 @@ bench/
     dataset.ts            # seeded deterministic comparison data
     formula-dataset.ts    # deterministic formula topologies
     stats.ts              # warm-up, aggregate timing, median/p95/MAD, ordering
+    suites.ts             # every suite: release/machine capture, verify, docs commands
+    harness.ts            # shared JSON shape checks, sha256, child processes
     dom-setup.ts           # happy-dom bootstrap for headless Handsontable
     range-bench.ts         # large-range mutation and query timing
     data-bench.ts          # headless data-layer comparison

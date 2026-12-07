@@ -7,6 +7,8 @@ export {
   parseCurrencyInput,
 } from "./cell-input.js";
 
+export { CELL_ERROR_CODES } from "./cell-error.js";
+
 export { isCellFontFamily, sanitizeCellStyle } from "./cell-style-fields.js";
 
 export { openChartViews } from "./chart-backend.js";
@@ -18,29 +20,6 @@ export { resolveChartView, subscribeChartChanges } from "./charts-live.js";
 export { SHEETWRITE_CLIPBOARD_MIME } from "./clipboard-controller.js";
 
 export {
-  type CommentAdapter,
-  type CommentAnchor,
-  type CommentAuthorRef,
-  CommentCoordinator,
-  type CommentCoordinatorEvent,
-  type CommentCoordinatorOptions,
-  type CommentListResult,
-  type CommentMessage,
-  type CommentMutation,
-  type CommentMutationRequest,
-  type CommentMutationResponse,
-  type CommentThread,
-  type PresenceActor,
-  PresenceCoordinator,
-  type PresenceCoordinatorEvent,
-  type PresenceCoordinatorOptions,
-  type PresenceMessage,
-  type PresencePrivacyOptions,
-  type PresenceTransport,
-  type VersionedCommentEvent,
-} from "./collaboration.js";
-
-export {
   MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
   MAX_CONDITIONAL_FORMAT_RULES,
 } from "./conditional-format.js";
@@ -48,6 +27,8 @@ export {
 export { MAX_VALIDATION_RULES } from "./store/ranges.js";
 
 export { dateToSerial, parseDateInput, serialToDate } from "./date-serial.js";
+
+export { shortDateFormat } from "./general-entry.js";
 
 export {
   DEFAULT_DELIMITED_TEXT_RESOURCE_LIMITS,
@@ -80,7 +61,7 @@ export {
   WORKBOOK_SCHEMA_VERSION,
 } from "./document-protocol.js";
 
-export type { SheetwriteEngine } from "./engine.js";
+export { type EngineFamily, type EngineOptions, loadEngineFamilies } from "./engine.js";
 
 export { type EngineMemoryReleaseReport, releaseEngineMemory } from "./engine-memory.js";
 
@@ -93,6 +74,7 @@ export {
   type SheetwriteErrorContext,
   type SheetwriteErrorContextValue,
   type SheetwriteErrorEnvelope,
+  type SheetwriteErrorMessage,
   type SheetwriteErrorOperation,
   type SheetwriteErrorOptions,
 } from "./errors.js";
@@ -108,7 +90,6 @@ export {
 } from "./export.js";
 export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
 export {
-  DEFAULT_XLSX_RESOURCE_LIMITS,
   fromXlsxTable,
   fromXlsxWorkbookFile,
   fromXlsxWorkbook,
@@ -116,8 +97,8 @@ export {
   toXlsxTableStream,
   toXlsxWorkbook,
   toXlsxWorkbookStream,
-  XlsxResourceError,
 } from "./xlsx-bridge.js";
+export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";
 
 export { withXlsxFormulaEngine, type XlsxFormulaEngine } from "./xlsx-formulas.js";
 
@@ -129,6 +110,8 @@ export {
   isSheetwriteReady,
   resolveThemeFromCss,
 } from "./grid.js";
+
+export { type GridSkeletonOptions, renderGridSkeleton } from "./skeleton.js";
 
 export {
   hyperlinkAt,
@@ -162,12 +145,7 @@ export {
   type SnapshotGridOptions,
 } from "./persistence.js";
 
-export {
-  type DocumentRebaseResult,
-  type RebaseConflict,
-  type RebaseConflictCode,
-  rebaseDocumentOperations,
-} from "./rebase.js";
+export { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
 
 export { REF_CYCLE } from "./reference.js";
 
@@ -233,29 +211,6 @@ export type { CompactRangeHistory, RangeMutationAllocationStats } from "./store/
 export type { CellRef } from "./selection.js";
 export { isDynamicDateFilter } from "./store/autofilter.js";
 
-export {
-  type PendingCommitLoadOptions,
-  type PendingCommitStorage,
-  type SyncActivityState,
-  type SyncConflictRecovery,
-  type SyncConflictReloadReason,
-  type SyncConnectionState,
-  SyncCoordinator,
-  type SyncCoordinatorEvent,
-  type SyncCoordinatorOptions,
-  SyncPendingCapacityError,
-  type SyncPendingCapacityState,
-  type SyncStateSnapshot,
-  type SyncVersionGapRequest,
-} from "./sync.js";
-export {
-  DEFAULT_SYNC_COORDINATOR_LIMITS,
-  type SyncCoordinatorLimits,
-  type SyncPendingQueueLimits,
-  SyncProtocolError,
-  type SyncProtocolErrorCode,
-} from "./sync-protocol.js";
-
 export type {
   AddSheetInput,
   AggregateOp,
@@ -269,36 +224,53 @@ export type {
   CellBorder,
   CellBorders,
   CellChange,
+  CellDiagonalBorder,
   CellEditor,
   CellEditorContext,
   CellEditorInstance,
   CellEditorNavigation,
   CellEditorRect,
+  CellErrorCode,
   CellFormat,
+  CellGradientFill,
+  CellGradientStop,
   CellHyperlink,
   CellInputSnapshot,
   CellLoadState,
   CellMode,
   CellNote,
   CellPaintContext,
+  CellPatternStyle,
   CellRenderer,
   CellScalar,
   CellStyle,
+  CellTextRotation,
+  CellUnderline,
   CellValue,
   CellVerticalAlign,
   ChangeEvent,
   ChartAnchor,
+  ChartAxis,
   ChartCategoryLevel,
   ChartChangeEvent,
   ChartChangeListener,
+  ChartColor,
+  ChartColors,
+  ChartDash,
+  ChartDataLabels,
   ChartDefinition,
   ChartKind,
+  ChartLabelPosition,
+  ChartLine,
+  ChartMarker,
+  ChartMarkerSymbol,
   ChartRange,
   ChartRef,
   ChartRenderer,
   ChartRendererFactory,
   ChartSeries,
   ChartSeriesView,
+  ChartShape,
   ChartView,
   ChartViewProvider,
   ChartViewProviderFactory,
@@ -311,8 +283,15 @@ export type {
   CommitJournal,
   CommitReason,
   CommittedTransaction,
+  ConditionalColorPoint,
+  ConditionalDatePeriod,
   ConditionalFormatPredicate,
   ConditionalFormatRule,
+  ConditionalIcon,
+  ConditionalIconSetName,
+  ConditionalIconThreshold,
+  ConditionalOperand,
+  ConditionalThreshold,
   ContextMenuActionName,
   ContextMenuContext,
   ContextMenuItem,
@@ -347,6 +326,7 @@ export type {
   ExternalLinkSheet,
   ExternalLinkValue,
   FilterCondition,
+  FormatCellsTab,
   FormulaEdit,
   FormulaSheetReads,
   FormulaSuggester,
@@ -386,15 +366,29 @@ export type {
   PersistenceCommitRequest,
   PersistenceCommitResponse,
   PivotAggregation,
+  PivotCalculatedField,
+  PivotCollapsed,
+  PivotDateFilter,
+  PivotDateGroupBy,
   PivotDefinition,
+  PivotFieldGroup,
+  PivotFieldSettings,
   PivotFieldType,
   PivotFilter,
+  PivotItemName,
+  PivotLabelFilter,
+  PivotLabelOp,
   PivotLayout,
   PivotResultView,
+  PivotShowValues,
+  PivotShowValuesAs,
   PivotSort,
   PivotSource,
   PivotSourceField,
+  PivotStyle,
   PivotValueField,
+  PivotValueFilter,
+  PivotValueOp,
   PresenceOverlay,
   ProtectedRange,
   ProtectionRequest,
@@ -440,8 +434,12 @@ export type {
   SheetLifecycleResult,
   SheetKind,
   SheetSnapshot,
+  SheetSlicer,
+  SheetSplit,
   SheetVisibility,
   SnapshotCell,
+  Slicer,
+  SlicerItemsWithNoData,
   SortKey,
   Store,
   SyncMutationRecord,
@@ -451,6 +449,8 @@ export type {
   Measure,
   MeasureStatus,
   Theme,
+  Timeline,
+  TimelineLevel,
   ToolbarActionName,
   ToolbarIcon,
   ToolbarItem,
@@ -463,6 +463,7 @@ export type {
   VersionedOperation,
   VisibleWindowView,
   Workbook,
+  WorkbookFont,
   WorkbookSnapshot,
   WorkbookTable,
   WorkbookTableColumn,
@@ -474,6 +475,7 @@ export type {
   WorkbookTableXmlElement,
   XlsxSourceDependency,
   XlsxSourceGraph,
+  XlsxSourceLinks,
   XlsxSourcePart,
   XlsxSourceSnapshot,
   XlsxUnsupportedQuery,

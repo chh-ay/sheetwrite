@@ -15,28 +15,26 @@ const HEADER_HEIGHT = DEFAULT_THEME.headerHeight;
 /** Data rows 1, 3, ..., 13 are on screen at the top of the sheet. */
 const TOP_MATCH_TOPS = [60, 116, 172, 228, 284, 340, 396];
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 
 beforeAll(async () => {
   await initSheetwrite();
 });
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs({ width: 800, height: 400 });
+  restore_stubs = installCanvasTestStubs({ width: 800, height: 400 });
 });
 
 afterEach(() => {
-  restoreStubs();
+  restore_stubs();
   document.body.replaceChildren();
 });
 
 function fixture(): { workbook: Workbook; data: ColumnarData } {
   const hits: string[] = new Array(ROW_COUNT);
-  const bucket: string[] = new Array(ROW_COUNT);
   const rank = new Float64Array(ROW_COUNT);
   for (let row = 0; row < ROW_COUNT; row++) {
     hits[row] = row % 2 === 1 ? `hit-${row}` : `miss-${row}`;
-    bucket[row] = row % 4 === 0 ? "keep" : "drop";
     rank[row] = ROW_COUNT - row;
   }
   return {
@@ -49,58 +47,39 @@ function fixture(): { workbook: Workbook; data: ColumnarData } {
           rowCount: ROW_COUNT,
           columns: [
             { key: "hits", header: "Hits", width: COL_WIDTH, type: "text" },
-            { key: "bucket", header: "Bucket", width: 90, type: "text" },
             { key: "rank", header: "Rank", width: 80, type: "number" },
           ],
         },
       ],
     },
-    data: { rowCount: ROW_COUNT, columns: { hits, bucket, rank } },
+    data: { rowCount: ROW_COUNT, columns: { hits, rank } },
   };
 }
 
-interface PaintedRect {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-  readonly background: string;
-  readonly outlineColor: string;
-  readonly clipPath: string;
-}
-
-function stylePx(value: string): number {
-  return value === "" ? 0 : Number.parseFloat(value);
-}
-
-/** The overlay rects a viewer can actually see, in paint order. */
-function paintedRects(host: HTMLElement): PaintedRect[] {
+/**
+ * The tops of the overlay rects a viewer can actually see, in paint order.
+ * The fill handle is no highlight; it moves by `translate`, not `top`.
+ */
+function tops_of(host: HTMLElement): number[] {
   const overlay = host.querySelector(".sheetwrite-overlay");
   if (!(overlay instanceof HTMLElement)) throw new Error("expected grid overlay");
-  const rects: PaintedRect[] = [];
-  for (const child of overlay.children) {
-    if (!(child instanceof HTMLElement)) continue;
-    const style = child.style;
-    if (style.display === "none") continue;
-    rects.push({
-      left: stylePx(style.left),
-      top: stylePx(style.top),
-      width: stylePx(style.width),
-      height: stylePx(style.height),
-      background: style.background,
-      outlineColor: style.outlineColor,
-      clipPath: style.clipPath,
-    });
-  }
-  return rects;
+  return [...overlay.children]
+    .filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        !child.hidden &&
+        child.style.display !== "none" &&
+        !child.classList.contains("sheetwrite-fill-handle"),
+    )
+    .map((child) => Number.parseFloat(child.style.top || "0"));
 }
 
 /** Screen top of data row `row` for a uniform 28px row grid. */
-function bodyTop(row: number, contentTop: number): number {
-  return HEADER_HEIGHT + row * ROW_HEIGHT - contentTop;
+function body_top(row: number, content_top: number): number {
+  return HEADER_HEIGHT + row * ROW_HEIGHT - content_top;
 }
 
-function mountGrid(): { grid: GridImpl; host: HTMLDivElement; scroller: HTMLDivElement } {
+function mount_grid(): { grid: GridImpl; host: HTMLDivElement; scroller: HTMLDivElement } {
   const { workbook, data } = fixture();
   const host = document.createElement("div");
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
@@ -117,42 +96,40 @@ function mountGrid(): { grid: GridImpl; host: HTMLDivElement; scroller: HTMLDivE
   return { grid, host, scroller };
 }
 
-function topsOf(host: HTMLElement): number[] {
-  return paintedRects(host).map((rect) => rect.top);
-}
-
 describe("search highlights follow the active view", () => {
   it("re-maps every highlight when a sort reverses the view", () => {
-    const { grid, host } = mountGrid();
+    const { grid, host } = mount_grid();
     grid.search("hit");
     grid.refresh();
 
     // rank is ROW_COUNT - row, so ascending view order starts at data row 39:
     // view row v holds data row 39 - v, and every even view row is a match.
     // Match order is data-row order, which the reversed view paints last-first.
-    grid.setViewSort([{ col: 2, ascending: true }]);
+    grid.setViewSort([{ col: 1, ascending: true }]);
     grid.refresh();
-    expect(topsOf(host)).toEqual([368, 312, 256, 200, 144, 88, 32]);
+    expect(tops_of(host)).toEqual([368, 312, 256, 200, 144, 88, 32]);
 
     // A second sort of the same length restores the identity view.
-    grid.setViewSort([{ col: 2, ascending: false }]);
+    grid.setViewSort([{ col: 1, ascending: false }]);
     grid.refresh();
-    expect(topsOf(host)).toEqual(TOP_MATCH_TOPS);
+    expect(tops_of(host)).toEqual(TOP_MATCH_TOPS);
     grid.destroy();
   });
 });
 
 describe("note indicators follow the active view", () => {
   it("keeps a pinned-row note marker on its row while the body scrolls", () => {
-    const { grid, host, scroller } = mountGrid();
+    const { grid, host, scroller } = mount_grid();
     grid.setFrozen(1, 0);
+    // Only the note markers: no active cell outline on the pinned row.
+    grid.setSelection(null);
     grid.setNote({ sheet: "s1", row: 0, col: 0 }, "pinned");
     grid.setNote({ sheet: "s1", row: 20, col: 0 }, "body");
 
     scroller.scrollTop = 19 * ROW_HEIGHT;
     grid.refresh();
 
-    expect(topsOf(host)).toEqual([HEADER_HEIGHT, bodyTop(20, 19 * ROW_HEIGHT)]);
+    expect(tops_of(host)).toEqual([HEADER_HEIGHT, body_top(20, 19 * ROW_HEIGHT)]);
     grid.destroy();
   });
 });

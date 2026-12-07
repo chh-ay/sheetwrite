@@ -15,7 +15,9 @@ import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 await initSheetwrite({ addons: [formulaAssistAddon()] });
 ```
 
-Grids created after `initSheetwrite` get suggestions in their formula bar. The cell editor keeps Excel's AutoComplete. The add-on entry only registers itself; the predictor is a separate chunk that starts loading when the grid mounts, then counts the workbook's formulas while the page is idle.
+Grids created after `initSheetwrite` get suggestions in their formula bar. The cell editor keeps Excel's AutoComplete. The add-on entry only registers itself; the predictor is a separate chunk that starts loading when the grid mounts, then counts the workbook's formulas while the page is idle. `@sheetwrite/core` is a peer dependency.
+
+The ranges a suggestion names get a faint fill on the grid in their reference color, before you take it, so a wrong suggestion is easy to see.
 
 ## Keys
 
@@ -41,4 +43,4 @@ The add-on counts the workbook's formulas in idle time, keeps the count current 
 
 Argument roles, repeats within a formula, the AutoSum range, range ends, the formulas typed in the session and the same cell on other sheets were measured too, and saved nothing, so they are not part of it.
 
-Each kind of candidate carries the share of such candidates that were right on a benchmark of real workbooks. A suggestion shows only when it is likely enough and clearly ahead of the next one. `bench/README.md` describes the benchmark and its bar.
+Each kind of candidate carries the share of such candidates that were right on a benchmark of real workbooks. A suggestion from the neighbouring formulas or the syntax shows only when it is at least 90% likely, and one from the column or the workbook only when it is at least 98% likely. It must also be 15 points ahead of the next one. On 50 held-out workbooks it saved 62.2% of keystrokes, with 0.7% of the suggestions shown wrong; Excel's function list alone saved 5.8%. See [Formula assist](https://www.sheetwrite.dev/docs/features/formulas/formula-assist/) for the benchmark.

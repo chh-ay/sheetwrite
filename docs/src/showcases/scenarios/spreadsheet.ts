@@ -4,20 +4,24 @@ import {
   type DocumentOp,
   type Grid,
   type SavedQuery,
+  type Theme,
   type Workbook,
 } from "@sheetwrite/core";
+import { dashboardsAddon } from "@sheetwrite/core/dashboards";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSpreadsheetShell, type SpreadsheetShell } from "@sheetwrite/core/shell";
 import type { QuerySession } from "@sheetwrite/queries";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
-import { siteGridTheme } from "../site-grid-theme.js";
+import { fitColumnsToHost } from "../lib/grid-view.js";
+import { siteColorScheme, siteGridTheme } from "../site-grid-theme.js";
 
-// A two-sheet sales workbook for the ribbon showcase: a ledger of orders and a
-// summary that reads it through cross-sheet SUMIF formulas, so every ribbon
-// command has real numbers, dates and text to act on.
+// A three-sheet sales workbook for the ribbon showcase: a ledger of orders, a
+// summary that reads it through cross-sheet SUMIF formulas, and targets from a
+// saved query, so every ribbon command has real numbers, dates and text to act on.
 
 export const SALES_SHEET = "sales";
-export const SUMMARY_SHEET = "summary";
+const SUMMARY_SHEET = "summary";
 export const TARGETS_SHEET = "targets";
 export const SALES_ROWS = 48;
 
@@ -131,7 +135,7 @@ const style = (
 });
 
 /** One order per row; deterministic so tests and screenshots are stable. */
-export function salesOrder(index: number) {
+function sales_order(index: number) {
   const product = PRODUCTS[(index * 3) % PRODUCTS.length] ?? PRODUCTS[0];
   return {
     serial: FIRST_ORDER_SERIAL + index * DAYS_BETWEEN_ORDERS,
@@ -146,14 +150,14 @@ export function salesOrder(index: number) {
 /** Every value, formula and style both sheets start with, as one transaction. */
 export function salesOperations(): DocumentOp[] {
   const ops: DocumentOp[] = [];
-  const lastSalesRow = SALES_ROWS + 1;
+  const last_sales_row = SALES_ROWS + 1;
 
   ["Date", "Region", "Rep", "Product", "Units", "Unit price", "Revenue"].forEach((title, col) =>
     ops.push(literal(SALES_SHEET, 0, col, title)),
   );
   for (let index = 0; index < SALES_ROWS; index += 1) {
     const row = index + 1;
-    const order = salesOrder(index);
+    const order = sales_order(index);
     ops.push(
       literal(SALES_SHEET, row, 0, order.serial),
       literal(SALES_SHEET, row, 1, order.region),
@@ -171,8 +175,8 @@ export function salesOperations(): DocumentOp[] {
     style(SALES_SHEET, [1, SALES_ROWS], [5, 6], { numberFormat: CURRENCY }),
   );
 
-  const regions = `Sales!$B$2:$B$${lastSalesRow}`;
-  const totalRow = REGIONS.length + 1;
+  const regions = `Sales!$B$2:$B$${last_sales_row}`;
+  const total_row = REGIONS.length + 1;
   ["Region", "Units", "Revenue", "Share"].forEach((title, col) =>
     ops.push(literal(SUMMARY_SHEET, 0, col, title)),
   );
@@ -181,20 +185,20 @@ export function salesOperations(): DocumentOp[] {
     const cell = row + 1;
     ops.push(
       literal(SUMMARY_SHEET, row, 0, region),
-      formula(SUMMARY_SHEET, row, 1, `=SUMIF(${regions},A${cell},Sales!$E$2:$E$${lastSalesRow})`),
-      formula(SUMMARY_SHEET, row, 2, `=SUMIF(${regions},A${cell},Sales!$G$2:$G$${lastSalesRow})`),
-      formula(SUMMARY_SHEET, row, 3, `=C${cell}/$C$${totalRow + 1}`),
+      formula(SUMMARY_SHEET, row, 1, `=SUMIF(${regions},A${cell},Sales!$E$2:$E$${last_sales_row})`),
+      formula(SUMMARY_SHEET, row, 2, `=SUMIF(${regions},A${cell},Sales!$G$2:$G$${last_sales_row})`),
+      formula(SUMMARY_SHEET, row, 3, `=C${cell}/$C$${total_row + 1}`),
     );
   });
   ops.push(
-    literal(SUMMARY_SHEET, totalRow, 0, "Total"),
-    formula(SUMMARY_SHEET, totalRow, 1, `=SUM(B2:B${totalRow})`),
-    formula(SUMMARY_SHEET, totalRow, 2, `=SUM(C2:C${totalRow})`),
-    formula(SUMMARY_SHEET, totalRow, 3, `=SUM(D2:D${totalRow})`),
+    literal(SUMMARY_SHEET, total_row, 0, "Total"),
+    formula(SUMMARY_SHEET, total_row, 1, `=SUM(B2:B${total_row})`),
+    formula(SUMMARY_SHEET, total_row, 2, `=SUM(C2:C${total_row})`),
+    formula(SUMMARY_SHEET, total_row, 3, `=SUM(D2:D${total_row})`),
     style(SUMMARY_SHEET, [0, 0], [0, 3], HEADER_STYLE),
-    style(SUMMARY_SHEET, [1, totalRow], [2, 2], { numberFormat: CURRENCY }),
-    style(SUMMARY_SHEET, [1, totalRow], [3, 3], { numberFormat: SHARE }),
-    style(SUMMARY_SHEET, [totalRow, totalRow], [0, 3], TOTAL_STYLE),
+    style(SUMMARY_SHEET, [1, total_row], [2, 2], { numberFormat: CURRENCY }),
+    style(SUMMARY_SHEET, [1, total_row], [3, 3], { numberFormat: SHARE }),
+    style(SUMMARY_SHEET, [total_row, total_row], [0, 3], TOTAL_STYLE),
   );
   return ops;
 }
@@ -227,7 +231,7 @@ const TARGETS_QUERY: SavedQuery = {
 };
 
 /** Saves and runs the targets query through the grid's query session. */
-async function loadTargets(session: QuerySession): Promise<void> {
+async function load_targets(session: QuerySession): Promise<void> {
   const defined = session.define(TARGETS_QUERY);
   if (defined.status !== "applied")
     throw new Error(`The targets query was not saved: ${defined.status}`);
@@ -236,11 +240,41 @@ async function loadTargets(session: QuerySession): Promise<void> {
     throw new Error(`The targets query did not load: ${refreshed.status}`);
 }
 
+/** The two totals the try bar reads: the AutoSum under Revenue, and the Summary sheet's. */
+export interface SpreadsheetTotals {
+  /** The cell under the last order, empty until the reader runs AutoSum. */
+  readonly autoSum: string;
+  readonly summary: string;
+}
+
+/** A color for each of the site's schemes. */
+export interface SchemeColor {
+  readonly light: string;
+  readonly dark: string;
+}
+
 export interface SpreadsheetScenario {
   readonly ready: Promise<void>;
   grid(): Grid | null;
+  /** Select the Revenue column's orders, ready for AutoSum. */
+  selectRevenue(): void;
+  totals(): SpreadsheetTotals;
+  /**
+   * Paint the grid and its chrome with `accent` (`Theme.accent`) in the
+   * site's light or dark scheme, or with the site's accent for `null`. It
+   * follows the site's light and dark switch.
+   */
+  setAccent(accent: SchemeColor | null): void;
+  /** The `Theme.accent` the grid paints with now, as a CSS color. */
+  accent(): string;
   dispose(): void;
 }
+
+/** Revenue's column, and the row under the last order where AutoSum writes. */
+const REVENUE_COL = 6;
+const AUTOSUM_ROW = SALES_ROWS + 1;
+/** The Summary sheet's revenue total: the row after the regions, Revenue column. */
+const SUMMARY_TOTAL = { sheet: SUMMARY_SHEET, row: REGIONS.length + 1, col: 2 } as const;
 
 /**
  * Mount the full shell (ribbon, name box, formula bar, grid, sheet tabs,
@@ -250,19 +284,36 @@ export interface SpreadsheetScenario {
 export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenario {
   let shell: SpreadsheetShell | null = null;
   let disposed = false;
+  let accent_override: SchemeColor | null = null;
+  const grid_theme = (): Partial<Theme> => {
+    const theme = siteGridTheme();
+    return accent_override === null
+      ? theme
+      : { ...theme, accent: accent_override[siteColorScheme()] };
+  };
 
   const ready = (async () => {
-    // The query package is a separate chunk; its engine and WASM load once
-    // this page's grid exists. Only this grid gets a source, so other pages'
-    // grids have no query session.
-    const { queriesAddon, querySessionOf } = await import("@sheetwrite/queries");
-    await initSheetwrite({ addons: [queriesAddon()] });
+    // The query and chart packages are separate chunks. The query engine and
+    // WASM load once this page's grid exists, and only this grid gets a
+    // source, so other pages' grids have no query session. The chart package
+    // draws the charts that Insert › Chart adds.
+    const [
+      { queriesAddon: queries_addon, querySessionOf: query_session_of },
+      { chartsAddon: charts_addon },
+    ] = await Promise.all([import("@sheetwrite/queries"), import("@sheetwrite/charts")]);
+    await initSheetwrite({
+      addons: [dashboardsAddon(), pivotsAddon(), queries_addon(), charts_addon()],
+    });
     if (disposed) return;
+    const workbook = salesWorkbook();
+    for (const sheet of workbook.sheets) {
+      fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount ?? SALES_ROWS);
+    }
     shell = createSpreadsheetShell(host, {
       ribbon: { mode: "auto" },
       grid: {
-        workbook: salesWorkbook(),
-        theme: siteGridTheme(),
+        workbook,
+        theme: grid_theme(),
         config: { keyboardSettings: true },
         addons: {
           queries: {
@@ -283,17 +334,43 @@ export function createSpreadsheetScenario(host: HTMLElement): SpreadsheetScenari
     if (result.status !== "applied")
       throw new Error(`The sales workbook did not load: ${result.status}`);
     shell.grid.setSelection({ kind: "cell", addr: { sheet: SALES_SHEET, row: 1, col: 6 } });
-    await loadTargets(await querySessionOf(shell.grid));
+    await load_targets(await query_session_of(shell.grid));
   })();
 
-  const stopTheme = observeSiteTheme(() => shell?.setTheme(siteGridTheme()));
+  const stop_theme = observeSiteTheme(() => shell?.setTheme(grid_theme()));
 
   return {
     ready,
     grid: () => shell?.grid ?? null,
+    selectRevenue() {
+      shell?.grid.setActiveSheet(SALES_SHEET);
+      shell?.grid.setSelection({
+        kind: "range",
+        range: {
+          sheet: SALES_SHEET,
+          start: { row: 1, col: REVENUE_COL },
+          end: { row: SALES_ROWS, col: REVENUE_COL },
+        },
+      });
+    },
+    totals() {
+      const grid = shell?.grid;
+      if (!grid) return { autoSum: "", summary: "" };
+      return {
+        autoSum: grid.getCellText({ sheet: SALES_SHEET, row: AUTOSUM_ROW, col: REVENUE_COL }),
+        summary: grid.getCellText(SUMMARY_TOTAL),
+      };
+    },
+    setAccent(accent) {
+      accent_override = accent;
+      shell?.setTheme(grid_theme());
+    },
+    accent() {
+      return grid_theme().accent ?? "";
+    },
     dispose() {
       disposed = true;
-      stopTheme();
+      stop_theme();
       shell?.destroy();
       shell = null;
     },

@@ -3,16 +3,33 @@
 // `setMeasure` and `removeMeasure`, so undo, sync and the admission rules
 // (unique names, an existing home table) apply.
 
+import { h } from "../dom.js";
+import { dropdown } from "../dropdown.js";
+import type { SheetwriteStore } from "../store.js";
 import type { Measure, MeasureStatus } from "../types/data-model.js";
 import type { Grid, GridPanel } from "../types/grid.js";
+import type { Store } from "../types/store.js";
 import type { WorkbookTable } from "../types/table.js";
-import { panelField, panelSection, rejectionMessage, selectOf } from "./panel-dom.js";
+import {
+  panelActions,
+  panelButton as button,
+  panelCard,
+  panelField,
+  panelList,
+  panelMeta,
+  panelNote,
+  panelSection,
+  panelStatus,
+  panelSubmit,
+  panelTextInput as text_input,
+  rejectionMessage,
+} from "./panel-dom.js";
 
 const NEEDS_NAME_AND_FORMULA = "Enter a name and a formula.";
-const NEEDS_TABLE = "Measures need a workbook table.";
+const NEEDS_TABLE = "Create a table first: each measure belongs to a table.";
 
 /** What a measure's status means to a user; null when it is ok. */
-function measureStatusText(status: MeasureStatus): string | null {
+function measure_status_text(status: MeasureStatus): string | null {
   switch (status.status) {
     case "ok":
       return null;
@@ -25,8 +42,19 @@ function measureStatusText(status: MeasureStatus): string | null {
   }
 }
 
+/**
+ * Whether `store` reports each measure's status, as `SheetwriteStore` does.
+ * It checks the method instead of the class, so the panel's lazy chunk does
+ * not import the store module.
+ */
+function reports_measure_status(
+  store: Store,
+): store is Store & Pick<SheetwriteStore, "getMeasureStatus"> {
+  return "getMeasureStatus" in store && typeof store.getMeasureStatus === "function";
+}
+
 /** The first `measure-N` ID that no measure uses. */
-function nextMeasureId(measures: readonly Measure[]): string {
+function next_measure_id(measures: readonly Measure[]): string {
   const ids = new Set(measures.map((measure) => measure.id));
   let index = 1;
   while (ids.has(`measure-${index}`)) index += 1;
@@ -37,7 +65,7 @@ function nextMeasureId(measures: readonly Measure[]): string {
  * The measures of each table that holds some, in table order, then the
  * measures whose table is gone, under a null table.
  */
-function measuresByTable(
+function measures_by_table(
   measures: readonly Measure[],
   tables: readonly WorkbookTable[],
 ): Array<[WorkbookTable | null, Measure[]]> {
@@ -51,61 +79,41 @@ function measuresByTable(
   return groups;
 }
 
-function button(label: string, run: () => void, focusKey?: string): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = "sheetwrite-panel-control";
-  control.textContent = label;
-  if (focusKey !== undefined) control.dataset.focusKey = focusKey;
-  control.addEventListener("click", run);
-  return control;
-}
-
-function textInput(): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "sheetwrite-panel-input";
-  input.spellcheck = false;
-  return input;
-}
-
 /** The Measures panel. Selecting Edit loads a measure into the form; New measure clears it. */
 export function measurePanel(grid: Grid): GridPanel {
   return {
     title: "Measures",
     render(body) {
-      const listSection = panelSection("Measures");
-      const entries = document.createElement("div");
-      listSection.append(entries);
+      const list_section = panelSection("Measures");
+      const empty = panelNote("No measures yet. Name a formula over table columns below.");
+      const entries = panelList("Measures");
+      list_section.append(empty, entries);
 
-      const editorSection = panelSection("Measure");
-      const form = document.createElement("form");
-      const name = panelField("Name", textInput(), "measure-name");
-      const table = panelField("Table", selectOf([], ""), "measure-table");
-      const formula = panelField("Formula", textInput(), "measure-formula");
+      const editor_section = panelSection("Measure");
+      const form = h("form", "sheetwrite-panel-form");
+      const name = panelField("Name", text_input(), "measure-name");
+      const table = panelField("Table", dropdown([], ""), "measure-table");
+      const formula = panelField("Formula", text_input(), "measure-formula");
       formula.control.classList.add("sheetwrite-explain-formula");
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.textContent = "Save measure";
+      const save = panelSubmit("Save measure");
       form.append(
         name.element,
         table.element,
         formula.element,
-        save,
-        button("New measure", () => edit(null), "new-measure"),
+        panelActions(
+          save,
+          button("New measure", () => edit(null), "new-measure"),
+        ),
       );
-      editorSection.append(form);
+      editor_section.append(form);
 
-      const note = document.createElement("p");
-      note.className = "sheetwrite-panel-note";
+      const note = panelStatus();
       note.hidden = true;
-      body.append(listSection, editorSection, note);
+      body.append(note, list_section, editor_section);
 
       /** The ID of the measure the form edits; null for a new one. */
       let editing: string | null = null;
-      // `SheetwriteStore` reports each measure's status; another store shows none.
-      const store = grid.store as { getMeasureStatus?: (id: string) => MeasureStatus };
+      const store = reports_measure_status(grid.store) ? grid.store : null;
 
       const edit = (measure: Measure | null): void => {
         editing = measure?.id ?? null;
@@ -128,9 +136,9 @@ export function measurePanel(grid: Grid): GridPanel {
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();
-        const nextName = name.control.value.trim();
+        const next_name = name.control.value.trim();
         const source = formula.control.value.trim();
-        if (nextName === "" || source === "" || source === "=") {
+        if (next_name === "" || source === "" || source === "=") {
           formula.setError(NEEDS_NAME_AND_FORMULA);
           return;
         }
@@ -139,8 +147,8 @@ export function measurePanel(grid: Grid): GridPanel {
           return;
         }
         const measure: Measure = {
-          id: editing ?? nextMeasureId(grid.store.getWorkbook().dataModel?.measures ?? []),
-          name: nextName,
+          id: editing ?? next_measure_id(grid.store.getWorkbook().dataModel?.measures ?? []),
+          name: next_name,
           table: table.control.value,
           // Saved formulas keep their leading `=`.
           formula: source.startsWith("=") ? source : `=${source}`,
@@ -159,43 +167,26 @@ export function measurePanel(grid: Grid): GridPanel {
           candidate.id,
           candidate.name,
         ]);
-        const value = options.some(([id]) => id === table.control.value)
-          ? table.control.value
-          : (options[0]?.[0] ?? "");
-        table.control.replaceChildren(...selectOf(options, value).childNodes);
-        table.control.value = value;
+        table.control.setOptions(options);
 
-        const groups = measuresByTable(workbook.dataModel?.measures ?? [], current);
+        const groups = measures_by_table(workbook.dataModel?.measures ?? [], current);
         entries.replaceChildren();
-        if (groups.length === 0) {
-          const empty = document.createElement("p");
-          empty.className = "sheetwrite-panel-note";
-          empty.textContent = "No measures yet. Name a formula over table columns below.";
-          entries.append(empty);
-        }
+        empty.hidden = groups.length > 0;
         for (const [home, own] of groups) {
           for (const measure of own) {
             // A measure is named by its home table, as Excel's Manage Measures lists them.
             const label = `${home?.name ?? "Removed table"} › ${measure.name}`;
-            const row = panelSection(label);
-            const source = document.createElement("p");
-            source.className = "sheetwrite-explain-formula";
-            source.textContent = measure.formula;
-            row.append(source);
-            const status = measureStatusText(
-              store.getMeasureStatus?.(measure.id) ?? { status: "ok" },
+            const row = panelCard(label);
+            row.append(h("code", "sheetwrite-explain-formula", measure.formula));
+            const status = measure_status_text(
+              store?.getMeasureStatus(measure.id) ?? { status: "ok" },
             );
-            if (status !== null) {
-              const warning = document.createElement("p");
-              warning.className = "sheetwrite-panel-note";
-              warning.textContent = status;
-              row.append(warning);
-            }
+            if (status !== null) row.append(panelMeta(status));
             const change = button("Edit", () => edit(measure), `edit-${measure.id}`);
             change.setAttribute("aria-label", `Edit ${label}`);
             const removal = button("Remove", () => remove(measure), `remove-${measure.id}`);
             removal.setAttribute("aria-label", `Remove ${label}`);
-            row.append(change, removal);
+            row.append(panelActions(change, removal));
             entries.append(row);
           }
         }

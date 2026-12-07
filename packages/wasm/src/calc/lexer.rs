@@ -30,7 +30,7 @@ pub(crate) enum Tok<'a> {
 }
 
 /// Error constants a formula can contain. `#REF!` parses as an invalid
-/// reference; the others are accepted only inside array constants.
+/// reference; the others parse as error constants.
 const ERROR_LITERALS: [(&str, FormulaError); 9] = [
     ("#DIV/0!", FormulaError::DivZero),
     ("#NULL!", FormulaError::Null),
@@ -153,6 +153,12 @@ fn number_token(src: &str, index: &mut usize) -> Result<f64, String> {
     }
 
     let number = &src[start..*index];
+    if number.len() <= EXACT_INTEGER_DIGITS && number.bytes().all(|byte| byte.is_ascii_digit()) {
+        let integer = number
+            .bytes()
+            .fold(0u64, |value, digit| value * 10 + u64::from(digit - b'0'));
+        return Ok(integer as f64);
+    }
     number
         .parse::<f64>()
         .ok()
@@ -160,10 +166,17 @@ fn number_token(src: &str, index: &mut usize) -> Result<f64, String> {
         .ok_or_else(|| format!("{number} is not a valid number."))
 }
 
-/// The token of one ASCII punctuation byte, or `None` for any other byte.
+/// Most digits of a whole number that reads as an exact `f64` (below 2^53),
+/// the same value the decimal parser gives. Most numbers in formulas are
+/// short whole numbers, and the decimal parser costs several times more.
+const EXACT_INTEGER_DIGITS: usize = 15;
+
+/// The token of a one-byte operator or separator. `@` is the implicit
+/// intersection operator of `=@A1:A10`; the `@` of `[@Col]` belongs to the
+/// table reference token, which `structured_token` reads whole.
 const fn punctuation_token(byte: u8) -> Option<Tok<'static>> {
     Some(match byte {
-        b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' => Tok::Op(byte as char),
+        b'+' | b'-' | b'*' | b'/' | b'^' | b'&' | b'%' | b'@' => Tok::Op(byte as char),
         b'(' => Tok::LParen,
         b')' => Tok::RParen,
         b',' => Tok::Comma,
@@ -337,7 +350,7 @@ fn structured_token(src: &str, index: &mut usize) -> Result<String, String> {
 /// The section and column name of a table reference.
 type StructuredParts<'a> = (TableSection, &'a str);
 
-/// The section and column name of a `[...]` table reference token.
+/// Splits a `[...]` table reference token.
 pub(super) fn structured_parts(raw: &str) -> Result<StructuredParts<'_>, String> {
     if !raw.starts_with('[') || !raw.ends_with(']') {
         return Err("This table reference is not valid.".into());
@@ -369,9 +382,10 @@ pub(super) fn structured_parts(raw: &str) -> Result<StructuredParts<'_>, String>
     Ok((section, column_name))
 }
 
-/// Most tokens the parser looks ahead of the next one: `Sheet1:Sheet3!`
-/// is recognized from its first name. A power of two, so the ring wraps
-/// with a mask.
+/// The size of the look-ahead ring. The parser peeks at most three tokens:
+/// after the name `Sheet1`, it reads `:`, `Sheet3` and `!` to recognize
+/// `Sheet1:Sheet3!`. Four is the next power of two, so the ring wraps with
+/// a mask.
 const LOOKAHEAD: usize = 4;
 
 /// The parser's tokens, lexed on demand from the formula text, or read from

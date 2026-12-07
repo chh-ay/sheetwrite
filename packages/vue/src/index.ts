@@ -12,6 +12,7 @@ import type {
   Theme,
   Workbook,
 } from "@sheetwrite/core";
+import { isSheetwriteReady } from "@sheetwrite/core";
 import {
   type AdapterGridInput,
   assertGridSize,
@@ -25,6 +26,7 @@ import {
   type GridReadyEvent,
   type GridSizeProps,
   gridSizeStyle,
+  gridSkeletonStyle,
   type RowBridge,
   type RowBridgeHandler,
   type RowBridgeId,
@@ -103,6 +105,12 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId> {
   height?: number | string;
   /** Fills the parent's available width and height. */
   fill?: true;
+  /**
+   * `false` shows nothing instead of the built-in skeleton while the grid
+   * loads. A `#fallback` slot replaces the skeleton; either covers the host
+   * until the grid's first frame is painted, then fades out.
+   */
+  skeleton?: boolean;
 }
 
 /** Simple Vue adapter props for columns and default row objects. */
@@ -152,9 +160,11 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
   "renderer-fallback": GridEvents["renderer-fallback"];
   /** A datasource request failed. */
   "datasource-error": GridEvents["datasource-error"];
+  /** The rows the grid shows started or stopped waiting on the datasource. */
+  "loading-change": GridEvents["loading-change"];
   /** A built-in XLSX export action failed. */
   "export-error": GridEvents["export-error"];
-  /** The user changed keys in the Keyboard shortcuts panel. */
+  /** The user changed keys in the Keyboard shortcuts dialog. */
   "key-bindings-change": GridEvents["key-bindings-change"];
   /** The adapter published a ready Grid generation. */
   ready: GridReadyEvent;
@@ -163,9 +173,9 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
 }
 
 /**
- * Vue constructor type for Sheetwrite components: Sheetwrite-owned props,
- * emitted events exposed as `on*` listener props, and the exposed instance
- * surface reachable through a template ref.
+ * The Vue constructor type of a Sheetwrite component. It covers the
+ * Sheetwrite-owned props, emitted events exposed as `on*` listener props, and
+ * the exposed instance surface reachable through a template ref.
  */
 export type SheetwriteComponentConstructor<Props, Emits, Expose = object> = new () => Expose &
   ComponentPublicInstance & {
@@ -178,77 +188,55 @@ export type SheetwriteComponentConstructor<Props, Emits, Expose = object> = new 
       };
   };
 
-const gridProps = {
-  /** Live workbook schema adopted by the Grid. */
+const grid_props = {
   workbook: { type: Object as PropType<Workbook>, required: true as const },
-  /** Eager column-major values for the active sheet. */
   data: { type: Object as PropType<ColumnarData>, default: undefined },
-  /** Lazy row provider requested for visible windows. */
   datasource: { type: Object as PropType<DataSource>, default: undefined },
-  /** Allocation and cache policy for datasource storage. */
   datasourceStorage: {
     type: Object as PropType<DataSourceStorageOptions>,
     default: undefined,
   },
-  /** Optional stable host-row projection. */
   rowBridge: { type: Object as PropType<RowBridge>, default: undefined },
-  /** Paint backend; defaults to main-thread canvas. */
   renderer: { type: String as PropType<GridOptions["renderer"]>, default: undefined },
-  /** Browser-fetchable worker module URL. */
   workerUrl: {
     type: [String, URL] as unknown as PropType<GridOptions["workerUrl"]>,
     default: undefined,
   },
-  /** Positional spreadsheet or semantic data-grid headers. */
   presentation: { type: String as PropType<GridOptions["presentation"]>, default: undefined },
-  /** Live overrides merged into the resolved Grid theme. */
   theme: { type: Object as PropType<Partial<Theme>>, default: undefined },
-  /** Disables mutation while preserving navigation and selection. */
   readOnly: { type: Boolean, default: undefined },
-  /** Host-owned client permission check for protected ranges. */
   protectionResolver: {
     type: Function as PropType<GridOptions["protectionResolver"]>,
     default: undefined,
   },
-  /** Atomic or partial handling for denied local operations. */
   mutationPolicy: {
     type: String as PropType<GridOptions["mutationPolicy"]>,
     default: undefined,
   },
-  /** Overrides inclusive operation-count and encoded-byte ceilings for every atomic mutation. */
   transactionResourceLimits: {
     type: Object as PropType<GridOptions["transactionResourceLimits"]>,
     default: undefined,
   },
-  /** Controls link activation: emit an event, also navigate internally, or disable it. */
   hyperlinkActivation: {
     type: String as PropType<GridOptions["hyperlinkActivation"]>,
     default: undefined,
   },
-  /** Settings for add-ons installed by `initSheetwrite`, keyed by add-on name; applied when the Grid is created. */
   addons: { type: Object as PropType<GridOptions["addons"]>, default: undefined },
-  /** Named custom renderers registered when the Grid is created. */
   renderers: { type: Object as PropType<Record<string, CellRenderer>>, default: undefined },
-  /** Named custom editors registered when the Grid is created. */
   editors: { type: Object as PropType<GridOptions["editors"]>, default: undefined },
-  /** Extra rows painted above and below the viewport. */
   overscan: { type: Number, default: undefined },
-  /** Minimum rendered column count, including empty padding columns. */
   minColumns: { type: Number, default: undefined },
-  /** Built-in toolbar, menu, keyboard, find, and tab controls. */
   config: { type: Object as PropType<GridOptions["config"]>, default: undefined },
-  /** Explicit source passed to process-wide WASM initialization. */
   wasmSource: {
     type: [Object, String] as PropType<SheetwriteInitializationProps["wasmSource"]>,
     default: undefined,
   },
-  /** Host height in CSS pixels for numbers or any CSS length string. */
   height: { type: [Number, String], default: undefined },
-  /** Fills the parent's available width and height. */
   fill: { type: Boolean, default: undefined },
+  skeleton: { type: Boolean, default: true },
 };
 
-const gridEmits = {
+const grid_emits = {
   "grid-change": (_event: ChangeEvent) => true,
   "row-delta": (_projection: Parameters<RowBridgeHandler>[0]) => true,
   "selection-change": (_selection: Selection | null) => true,
@@ -261,6 +249,7 @@ const gridEmits = {
   "mutation-rejected": (_event: GridEvents["mutation-rejected"]) => true,
   "renderer-fallback": (_event: GridEvents["renderer-fallback"]) => true,
   "datasource-error": (_event: GridEvents["datasource-error"]) => true,
+  "loading-change": (_event: GridEvents["loading-change"]) => true,
   "export-error": (_event: GridEvents["export-error"]) => true,
   "key-bindings-change": (_event: GridEvents["key-bindings-change"]) => true,
   ready: (_event: GridReadyEvent) => true,
@@ -270,17 +259,21 @@ const gridEmits = {
 const SheetwriteGridComponent = defineComponent({
   name: "SheetwriteGrid",
   inheritAttrs: false,
-  props: gridProps,
-  emits: gridEmits,
+  props: grid_props,
+  emits: grid_emits,
   setup(props, { attrs, emit, expose, slots }) {
     const host = ref<HTMLDivElement | null>(null);
-    const exposedGrid = shallowRef<Grid | null>(null);
+    const exposed_grid = shallowRef<Grid | null>(null);
+    const initialization_state = ref<"loading" | "ready" | "error">("loading");
+    // On a page whose WASM is already initialized there is nothing to wait for:
+    // the grid paints in the same task, so the cover never shows.
+    const is_ready_at_setup = isSheetwriteReady();
 
     const instance = getCurrentInstance();
-    let readyOnceDelivered = false;
-    const forwardCommandStateChange: NonNullable<GridControllerHandlers["onCommandStateChange"]> = (
-      event,
-    ) => {
+    let ready_once_delivered = false;
+    const forward_command_state_change: NonNullable<
+      GridControllerHandlers["onCommandStateChange"]
+    > = (event) => {
       emit("command-state-change", event);
     };
     const handlers: GridAdapterEventHandlers = {
@@ -297,34 +290,40 @@ const SheetwriteGridComponent = defineComponent({
       // unreadable listener table keeps the subscription instead of risking a
       // dropped event.
       get onCommandStateChange() {
-        const listenerProps = instance?.vnode.props;
-        if (!listenerProps) return forwardCommandStateChange;
-        return listenerProps.onCommandStateChange === undefined &&
-          listenerProps["onCommand-state-change"] === undefined
+        const listener_props = instance?.vnode.props;
+        if (!listener_props) return forward_command_state_change;
+        return listener_props.onCommandStateChange === undefined &&
+          listener_props["onCommand-state-change"] === undefined
           ? undefined
-          : forwardCommandStateChange;
+          : forward_command_state_change;
       },
       onActiveSheetChange: (event) => emit("active-sheet-change", event),
       onMutationRejected: (event) => emit("mutation-rejected", event),
       onRendererFallback: (event) => emit("renderer-fallback", event),
       onDatasourceError: (event) => emit("datasource-error", event),
+      onLoadingChange: (event) => emit("loading-change", event),
       onExportError: (event) => emit("export-error", event),
       onKeyBindingsChange: (event) => emit("key-bindings-change", event),
       onReady(event) {
-        // Vue's emit catches listener exceptions before the lifetime can retire
-        // the Grid. Readiness is a publication transaction, so deliver it here.
+        // A ready listener that throws must reach the controller, which then
+        // retires the Grid. Vue's `emit` catches listener errors, so this calls
+        // the `onReady` and `onReadyOnce` listeners from the vnode props itself.
         const listeners = instance?.vnode.props;
-        const readyListeners: unknown = listeners?.onReady;
+        const ready_listeners: unknown = listeners?.onReady;
 
-        for (const listener of Array.isArray(readyListeners) ? readyListeners : [readyListeners]) {
+        for (const listener of Array.isArray(ready_listeners)
+          ? ready_listeners
+          : [ready_listeners]) {
           if (typeof listener === "function") listener(event);
         }
 
-        if (!readyOnceDelivered) {
-          readyOnceDelivered = true;
-          const onceListeners: unknown = listeners?.onReadyOnce;
+        if (!ready_once_delivered) {
+          ready_once_delivered = true;
+          const once_listeners: unknown = listeners?.onReadyOnce;
 
-          for (const listener of Array.isArray(onceListeners) ? onceListeners : [onceListeners]) {
+          for (const listener of Array.isArray(once_listeners)
+            ? once_listeners
+            : [once_listeners]) {
             if (typeof listener === "function") listener(event);
           }
         }
@@ -334,11 +333,11 @@ const SheetwriteGridComponent = defineComponent({
 
     const lifetime = createAdapterGridController(handlers, {
       publish(grid) {
-        exposedGrid.value = grid;
+        exposed_grid.value = grid;
         if (grid) return nextTick();
       },
-      setInitializationState() {
-        // Fallback follows exposed Grid availability in Vue.
+      setInitializationState(state) {
+        initialization_state.value = state;
       },
       reportConsumerFailure(thrown) {
         reportError(thrown);
@@ -363,7 +362,24 @@ const SheetwriteGridComponent = defineComponent({
       (input) => lifetime.update(input),
     );
 
-    expose({ grid: exposedGrid });
+    expose({ grid: exposed_grid });
+
+    /**
+     * The `#fallback` slot, or the built-in skeleton sized from the grid's
+     * options; a failed initialization shows only the slot.
+     */
+    function render_cover() {
+      const cover =
+        slots.fallback?.() ??
+        (!props.skeleton || initialization_state.value === "error"
+          ? undefined
+          : h("div", {
+              class: "sheetwrite-skeleton",
+              "aria-hidden": "true",
+              style: gridSkeletonStyle(props),
+            }));
+      return cover === undefined ? undefined : h("div", { class: "sheetwrite-fallback" }, cover);
+    }
 
     return () => {
       const style = [
@@ -373,7 +389,7 @@ const SheetwriteGridComponent = defineComponent({
       return h(
         "div",
         { ...attrs, ref: host, class: ["sheetwrite", attrs.class], style },
-        exposedGrid.value ? undefined : slots.fallback?.(),
+        initialization_state.value === "ready" || is_ready_at_setup ? undefined : render_cover(),
       );
     };
   },
@@ -407,18 +423,13 @@ const SheetwriteSimpleComponent = defineComponent({
   name: "SheetwriteComponent",
   inheritAttrs: false,
   props: {
-    /** Ordered schema used to derive the component-owned sheet. */
     columns: { type: Array as PropType<readonly { key: string; title: string }[]>, required: true },
-    /** Rows converted to initial columnar data; missing keys become `null`. */
     defaultRows: { type: Array as PropType<readonly Record<string, CellScalar>[]>, required: true },
-    /** Generated sheet name; defaults to `Sheet 1`. */
     sheetName: { type: String, default: undefined },
-    /** Opt-in stable identity for host rows. */
     getRowId: {
       type: Function as PropType<(row: Record<string, CellScalar>, index: number) => RowBridgeId>,
       default: undefined,
     },
-    /** Creates identities for inserted rows. */
     createRowId: {
       type: Function as PropType<
         NonNullable<
@@ -429,50 +440,54 @@ const SheetwriteSimpleComponent = defineComponent({
       >,
       default: undefined,
     },
-    /** Host height in CSS pixels for numbers or any CSS length string. */
     height: { type: [Number, String], default: undefined },
-    /** Fills the parent; exactly one of `fill` or `height` is required. */
     fill: { type: Boolean, default: undefined },
   },
   setup(props, { attrs, slots }) {
     let input: SimpleGridInput | null = null;
-    let inputColumns: typeof props.columns | null = null;
-    let inputRows: typeof props.defaultRows | null = null;
-    let inputSheetName: string | undefined;
-    let rowBridge: RowBridge | undefined;
-    let inputGetRowId: typeof props.getRowId;
-    let inputCreateRowId: typeof props.createRowId;
+    let input_columns: typeof props.columns | null = null;
+    let input_rows: typeof props.defaultRows | null = null;
+    let input_sheet_name: string | undefined;
+    let row_bridge: RowBridge | undefined;
+    let input_get_row_id: typeof props.getRowId;
+    let input_create_row_id: typeof props.createRowId;
 
     return () => {
       assertGridSize({ height: props.height, fill: props.fill || undefined });
       if (
         input === null ||
-        inputColumns !== props.columns ||
-        inputRows !== props.defaultRows ||
-        inputSheetName !== props.sheetName ||
-        inputGetRowId !== props.getRowId ||
-        inputCreateRowId !== props.createRowId
+        input_columns !== props.columns ||
+        input_rows !== props.defaultRows ||
+        input_sheet_name !== props.sheetName ||
+        input_get_row_id !== props.getRowId ||
+        input_create_row_id !== props.createRowId
       ) {
         input = createSimpleGridInput({
           columns: props.columns,
           defaultRows: props.defaultRows,
           sheetName: props.sheetName,
         });
-        rowBridge = createSimpleRowBridge({
+        row_bridge = createSimpleRowBridge({
           columns: props.columns,
           defaultRows: props.defaultRows,
           ...(props.getRowId === undefined ? {} : { getRowId: props.getRowId }),
           ...(props.createRowId === undefined ? {} : { createRowId: props.createRowId }),
         });
-        inputColumns = props.columns;
-        inputRows = props.defaultRows;
-        inputSheetName = props.sheetName;
-        inputGetRowId = props.getRowId;
-        inputCreateRowId = props.createRowId;
+        input_columns = props.columns;
+        input_rows = props.defaultRows;
+        input_sheet_name = props.sheetName;
+        input_get_row_id = props.getRowId;
+        input_create_row_id = props.createRowId;
       }
       return h(
         SheetwriteGrid,
-        { ...attrs, height: props.height, fill: props.fill || undefined, ...input, rowBridge },
+        {
+          ...attrs,
+          height: props.height,
+          fill: props.fill || undefined,
+          ...input,
+          rowBridge: row_bridge,
+        },
         slots,
       );
     };

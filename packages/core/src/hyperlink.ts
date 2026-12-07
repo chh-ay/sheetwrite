@@ -1,4 +1,5 @@
 import { sanitizeCellStyle } from "./cell-style-fields.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
   dataProperties,
@@ -60,9 +61,9 @@ export function isSafeExternalHyperlink(url: string): boolean {
 }
 
 /**
- * Whether an identifier is bounded, non-empty, trimmed, and free of control characters.
+ * Whether a hyperlink ID may be stored.
  *
- * @param id - A hyperlink ID.
+ * @param id - An ID from outside your code, such as a pasted hyperlink's.
  * @returns `true` when the ID is 1 to the maximum length, has no space at either end, and no control characters.
  */
 export function isValidHyperlinkId(id: string): boolean {
@@ -74,7 +75,7 @@ export function isValidHyperlinkId(id: string): boolean {
   );
 }
 
-function sanitizeTarget(value: unknown): HyperlinkTarget | null {
+function sanitize_target(value: unknown): HyperlinkTarget | null {
   const target = dataProperties(value, TARGET_KEYS);
   if (!target) return null;
   if (target.kind === "external") {
@@ -97,7 +98,7 @@ export function sanitizeCellHyperlink(value: unknown): CellHyperlink | null {
   const link = dataProperties(value, HYPERLINK_KEYS);
   if (!link || typeof link.id !== "string" || !isValidHyperlinkId(link.id)) return null;
   const range = sanitizeRange(link.range);
-  const target = sanitizeTarget(link.target);
+  const target = sanitize_target(link.target);
   if (!range || !target) return null;
   if (
     link.display !== undefined &&
@@ -122,7 +123,7 @@ export function sanitizeCellHyperlink(value: unknown): CellHyperlink | null {
  * Shape/security validation shared by mutation, snapshot, clipboard, and activation barriers.
  *
  * @param value - A hyperlink from outside your code.
- * @returns `true` when `value` is a valid, safe hyperlink.
+ * @returns `true` when {@link sanitizeCellHyperlink} accepts `value`; nothing is copied.
  */
 export function isValidCellHyperlink(value: unknown): value is CellHyperlink {
   return sanitizeCellHyperlink(value) !== null;
@@ -169,12 +170,15 @@ export function resolveHyperlinkTarget(
   workbook: Workbook,
   target: HyperlinkTarget,
 ): ResolvedHyperlinkTarget {
-  const sanitized = sanitizeTarget(target);
+  const sanitized = sanitize_target(target);
   if (!sanitized) {
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
-      "Sheetwrite: hyperlink target is malformed or unsafe",
+      errorMessage(
+        "hyperlink-target-unsafe",
+        "Sheetwrite: hyperlink target is malformed or unsafe",
+      ),
     );
   }
   if (sanitized.kind === "external") {
@@ -186,7 +190,10 @@ export function resolveHyperlinkTarget(
     throw new SheetwriteError(
       "unsafe-hyperlink",
       "hyperlink-activate",
-      "Sheetwrite: internal hyperlink target is unavailable",
+      errorMessage(
+        "hyperlink-internal-target-unavailable",
+        "Sheetwrite: internal hyperlink target is unavailable",
+      ),
       { context: { targetSheet: range.sheet } },
     );
   }
@@ -196,13 +203,13 @@ export function resolveHyperlinkTarget(
   };
 }
 
-let fallbackId = 0;
+let fallback_id = 0;
 
 /** Produce a new stable identity for copied hyperlinks without trusting clipboard IDs. */
 export function createHyperlinkId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `link-${crypto.randomUUID()}`;
   }
-  fallbackId += 1;
-  return `link-${Date.now().toString(36)}-${fallbackId.toString(36)}`;
+  fallback_id += 1;
+  return `link-${Date.now().toString(36)}-${fallback_id.toString(36)}`;
 }

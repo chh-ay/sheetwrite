@@ -27,7 +27,7 @@ export interface DashboardPivotItem {
   id: string;
   /** Where the item sits on the dashboard grid, and its size. */
   box: DashboardBox;
-  /** Always `"pivot"`. */
+  /** Tags the item as a pivot in `DashboardItem`. */
   kind: "pivot";
   /** `PivotDefinition.id` of a pivot on the same dashboard sheet. */
   pivot: string;
@@ -43,7 +43,7 @@ export interface DashboardSlicerItem {
   id: string;
   /** Where the item sits on the dashboard grid, and its size. */
   box: DashboardBox;
-  /** Always `"slicer"`. */
+  /** Tags the item as a slicer in `DashboardItem`. */
   kind: "slicer";
   /** The table column whose values the slicer lists. */
   field: TableColumnRef;
@@ -52,9 +52,10 @@ export interface DashboardSlicerItem {
   /** Caption; absent shows the column name. */
   title?: string;
   /**
-   * Values that no row has under the other slicers, as Excel's slicer
-   * settings: `"dim"` (Visually indicate items with no data, the default),
-   * `"hide"` (Hide items with no data) or `"show"` (neither).
+   * How the slicer shows values that no row has under the other slicers. The
+   * options follow Excel's slicer settings: `"dim"` (Visually indicate items
+   * with no data, the default), `"hide"` (Hide items with no data) or `"show"`
+   * (neither).
    */
   itemsWithNoData?: "dim" | "hide" | "show";
 }
@@ -65,7 +66,7 @@ export interface DashboardChartItem {
   id: string;
   /** Where the item sits on the dashboard grid, and its size. */
   box: DashboardBox;
-  /** Always `"chart"`. */
+  /** Tags the item as a chart in `DashboardItem`. */
   kind: "chart";
   /** `ChartDefinition.id` of a chart on the same dashboard sheet; its `pivot` names the data. */
   chart: string;
@@ -80,7 +81,7 @@ export interface DashboardKpiItem {
   id: string;
   /** Where the item sits on the dashboard grid, and its size. */
   box: DashboardBox;
-  /** Always `"kpi"`. */
+  /** Tags the item as a KPI card in `DashboardItem`. */
   kind: "kpi";
   /** `Measure.id` of a measure of the workbook's data model. */
   measure: string;
@@ -104,11 +105,11 @@ export interface Dashboard {
 }
 
 /**
- * The static content of one dashboard item, as core computes it for an XLSX
- * export: Excel has no dashboard sheet, so the export writes these values.
+ * The static content of one dashboard item for an XLSX export. Core computes
+ * it; Excel has no dashboard sheet, so the export writes these values.
  */
 export interface DashboardItemExport {
-  /** The item's ID. */
+  /** `DashboardItem.id` of the item this content fills. */
   readonly id: string;
   /** Rows of values from the top-left corner of the box; the first row is the caption. */
   readonly cells: readonly (readonly CellScalar[])[];

@@ -9,17 +9,21 @@ import {
   HistoryArchive,
   HistoryError,
   MemoryHistoryStorage,
+  type HistoryGetRequest,
   type HistoryLimits,
+  type HistoryManifest,
+  type HistoryPutRequest,
   type HistoryStorageAdapter,
 } from "../src/history-archive.js";
 import { IndexedDbHistoryStorage } from "../src/history-indexeddb.js";
 import type { CellValue } from "../src/types/cell.js";
 import type { SnapshotCell, WorkbookSnapshot } from "../src/types/document.js";
 import type { CommittedTransaction } from "../src/types/transaction.js";
+import { decodeRecord, encodeRecord, object } from "../src/version-history/codec.js";
 
 const MINUTE_MS = 60_000;
 
-const keyRangeDescriptor = Object.getOwnPropertyDescriptor(globalThis, "IDBKeyRange");
+const key_range_descriptor = Object.getOwnPropertyDescriptor(globalThis, "IDBKeyRange");
 
 beforeAll(async () => {
   // Bun has no IndexedDB; the adapter reads the browser's global key range class.
@@ -28,8 +32,8 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  if (keyRangeDescriptor) {
-    Object.defineProperty(globalThis, "IDBKeyRange", keyRangeDescriptor);
+  if (key_range_descriptor) {
+    Object.defineProperty(globalThis, "IDBKeyRange", key_range_descriptor);
   } else {
     Reflect.deleteProperty(globalThis, "IDBKeyRange");
   }
@@ -65,7 +69,7 @@ function snapshot(value = 10): WorkbookSnapshot {
 }
 
 /** Replace the cells of the fixture sheet with one column of `rows` cells. */
-function withColumn(
+function with_column(
   base: WorkbookSnapshot,
   rows: number,
   value: (row: number) => CellValue,
@@ -75,10 +79,10 @@ function withColumn(
     throw new Error("Missing fixture sheet");
   }
 
-  const cells: SnapshotCell[] = Array.from({ length: rows }, (_, rowOffset) => ({
-    rowOffset,
+  const cells: SnapshotCell[] = Array.from({ length: rows }, (_, row_offset) => ({
+    rowOffset: row_offset,
     colOffset: 0,
-    value: value(rowOffset),
+    value: value(row_offset),
   }));
 
   sheet.rowCount = Math.max(sheet.rowCount, rows);
@@ -101,12 +105,33 @@ function change(revision: number, value: string | number = revision): CommittedT
   };
 }
 
-function firstCell(document: WorkbookSnapshot): CellValue | undefined {
+function first_cell(document: WorkbookSnapshot): CellValue | undefined {
   return document.sheets[0]?.cells[0]?.cells[0]?.value;
 }
 
 function open(storage: HistoryStorageAdapter, limits?: Partial<HistoryLimits>) {
   return HistoryArchive.open({ documentId: "budget", storage, limits });
+}
+
+/** An archive whose baseline is `snapshot()` at version 0. */
+async function initialized(storage: HistoryStorageAdapter, limits?: Partial<HistoryLimits>) {
+  const archive = await open(storage, limits);
+  await archive.initialize(snapshot(), 0);
+  return archive;
+}
+
+/** Memory storage that counts the cell pages it hands out. */
+class PageCountingStorage extends MemoryHistoryStorage {
+  cellPageReads = 0;
+
+  override async get(request: HistoryGetRequest) {
+    const response = await super.get(request);
+    if ("bytes" in response && response.kind === "cells") {
+      this.cellPageReads += 1;
+    }
+
+    return response;
+  }
 }
 
 for (const backend of ["memory", "indexeddb"] as const) {
@@ -144,15 +169,14 @@ for (const backend of ["memory", "indexeddb"] as const) {
 
       const restored = await reopened.readVersion(named.id);
       expect(restored.version).toBe(6);
-      expect(firstCell(restored)).toEqual({ kind: "literal", value: 6 });
+      expect(first_cell(restored)).toEqual({ kind: "literal", value: 6 });
       expect(restored.sheets[0]?.notes).toEqual(baseline.sheets[0]?.notes);
-      expect(firstCell(baseline)).toEqual({ kind: "literal", value: 10 });
+      expect(first_cell(baseline)).toEqual({ kind: "literal", value: 10 });
     });
 
     it("rejects stale writers and invalid revisions without publishing a partial version", async () => {
       const adapter = storage();
-      const first = await open(adapter);
-      await first.initialize(snapshot(), 0);
+      const first = await initialized(adapter);
       const stale = await open(adapter);
 
       await first.record(change(1));
@@ -166,8 +190,7 @@ for (const backend of ["memory", "indexeddb"] as const) {
     });
 
     it("pages version metadata and keeps pinned named versions while pruning old automatic chains", async () => {
-      const archive = await open(storage());
-      await archive.initialize(snapshot(), 0);
+      const archive = await initialized(storage());
       const named = await archive.saveVersion("Keep", "alice", 0);
       for (let revision = 1; revision <= 20; revision++) {
         await archive.record(change(revision));
@@ -191,8 +214,7 @@ for (const backend of ["memory", "indexeddb"] as const) {
     });
 
     it("rejects an aborted save and a pinned-capacity overflow without losing durable content", async () => {
-      const archive = await open(storage(), { maxNamedVersions: 1 });
-      await archive.initialize(snapshot(), 0);
+      const archive = await initialized(storage(), { maxNamedVersions: 1 });
       const named = await archive.saveVersion("Keep", "alice", 0);
 
       const controller = new AbortController();
@@ -211,8 +233,7 @@ for (const backend of ["memory", "indexeddb"] as const) {
     it("replays transactions across bounded log segments and lists metadata without cell payloads", async () => {
       const adapter = storage();
       const limits = { ...DEFAULT_HISTORY_LIMITS, maxSegmentBytes: 64 };
-      const archive = await open(adapter, limits);
-      await archive.initialize(snapshot(), 0);
+      const archive = await initialized(adapter, limits);
 
       const text = "Forecast ".repeat(100);
       await archive.record(change(1, text));
@@ -228,14 +249,13 @@ for (const backend of ["memory", "indexeddb"] as const) {
       expect(next.records?.[0]?.id).not.toBe(first.records?.[0]?.id);
 
       const replayed = await archive.readVersion(version.id);
-      expect(firstCell(replayed)).toEqual({ kind: "literal", value: text });
+      expect(first_cell(replayed)).toEqual({ kind: "literal", value: text });
     });
 
     it("keeps a reader's immutable chunks alive during concurrent marker deletion", async () => {
       const adapter = storage();
       const limits = { ...DEFAULT_HISTORY_LIMITS, checkpointTransactions: 1 };
-      const archive = await open(adapter, limits);
-      await archive.initialize(snapshot(), 0);
+      const archive = await initialized(adapter, limits);
       const version = await archive.saveVersion("Reading", "alice", 0);
 
       const lease = { documentId: "budget", limits, token: "reader", versionId: version.id };
@@ -259,14 +279,13 @@ for (const backend of ["memory", "indexeddb"] as const) {
 
       await adapter.put({ ...lease, kind: "release" });
 
-      const afterRelease = adapter.get({ ...request, pin: undefined });
-      await expect(afterRelease).rejects.toMatchObject({ code: "not-found" });
+      const after_release = adapter.get({ ...request, pin: undefined });
+      await expect(after_release).rejects.toMatchObject({ code: "not-found" });
     });
 
     it("rolls back a byte-capacity failure and preserves the previously named revision", async () => {
       const adapter = storage();
-      const archive = await open(adapter);
-      await archive.initialize(snapshot(), 0);
+      const archive = await initialized(adapter);
       const version = await archive.saveVersion("Safe", "alice", 0);
       const usage = await archive.storageUsage();
 
@@ -281,8 +300,7 @@ for (const backend of ["memory", "indexeddb"] as const) {
 
 describe("history replay memory", () => {
   it("replays a structural edit and the edits after it in commit order", async () => {
-    const archive = await open(new MemoryHistoryStorage());
-    await archive.initialize(snapshot(), 0);
+    const archive = await initialized(new MemoryHistoryStorage());
 
     await archive.record({
       ...change(1),
@@ -316,22 +334,75 @@ describe("history replay memory", () => {
   it("replays a large version without growing the document engine's memory", async () => {
     const rows = 40_000;
     const text = (row: number) => `${row}:${"history".repeat(28)}`;
-    const large = withColumn(snapshot(), rows, (row) => ({ kind: "literal", value: text(row) }));
+    const large = with_column(snapshot(), rows, (row) => ({ kind: "literal", value: text(row) }));
 
     const archive = await open(new MemoryHistoryStorage());
     await archive.initialize(large, 0);
     await archive.record(change(1));
     const version = await archive.saveVersion("Large", "alice", MINUTE_MS);
 
-    const documentBytes = getEngine().getMemory().buffer.byteLength;
+    const document_bytes = getEngine().getMemory().buffer.byteLength;
     const replayed = await archive.readVersion(version.id);
 
     const cells = replayed.sheets[0]?.cells[0]?.cells;
     expect(cells?.[rows - 1]?.value).toEqual({ kind: "literal", value: text(rows - 1) });
     expect(cells?.[0]?.value).toEqual({ kind: "literal", value: 1 });
-    expect(getEngine().getMemory().buffer.byteLength).toBe(documentBytes);
+    expect(getEngine().getMemory().buffer.byteLength).toBe(document_bytes);
+  });
+
+  it("rebuilds a version once for the reads that follow, and again after the head moves", async () => {
+    const storage = new PageCountingStorage();
+    const archive = await initialized(storage);
+    await archive.record(change(1));
+
+    expect(first_cell(await archive.readVersion("head"))).toEqual({ kind: "literal", value: 1 });
+    storage.cellPageReads = 0;
+    expect(first_cell(await archive.readVersion("head"))).toEqual({ kind: "literal", value: 1 });
+    expect(storage.cellPageReads).toBe(0);
+
+    // Another tab moves the head through the same storage.
+    await (await open(storage)).record(change(2));
+    expect(first_cell(await archive.readVersion("head"))).toEqual({ kind: "literal", value: 2 });
   });
 });
+
+/**
+ * Memory storage that stores `author_id` as the author of every archived
+ * commit, as an earlier version stored an ID that new commits may not use.
+ */
+class EarlierAuthorStorage extends MemoryHistoryStorage {
+  constructor(private readonly author_id: string) {
+    super();
+  }
+
+  override async put(input: HistoryPutRequest): Promise<HistoryManifest> {
+    if (input.kind !== "publish") return super.put(input);
+
+    const renamed = new Map<string, string>();
+    const records = [];
+    for (const record of input.records) {
+      const envelope =
+        record.kind === "transaction" ? await decodeRecord(record, input.limits) : null;
+      if (!object(envelope)) {
+        records.push(record);
+        continue;
+      }
+      const earlier = await encodeRecord(
+        "transaction",
+        { ...envelope, authorId: this.author_id },
+        record.references,
+      );
+      renamed.set(record.id, earlier.id);
+      records.push(earlier);
+    }
+    const tail = input.head?.tail.map((id) => renamed.get(id) ?? id);
+    return super.put({
+      ...input,
+      records,
+      ...(input.head && tail ? { head: { ...input.head, tail } } : {}),
+    });
+  }
+}
 
 describe("history trust and cancellation", () => {
   it("maps exhausted IndexedDB quota to a capacity failure and keeps the last durable version", async () => {
@@ -339,8 +410,7 @@ describe("history trust and cancellation", () => {
       databaseName: "history-quota",
       indexedDB: new IDBFactory(),
     });
-    const archive = await open(storage);
-    await archive.initialize(snapshot(), 0);
+    const archive = await initialized(storage);
     const version = await archive.saveVersion("Safe", "alice", 0);
     const before = await archive.storageUsage();
 
@@ -381,8 +451,7 @@ describe("history trust and cancellation", () => {
       },
     };
 
-    const archive = await open(storage);
-    await archive.initialize(snapshot(), 0);
+    const archive = await initialized(storage);
     const version = await archive.saveVersion("Safe", "alice", 0);
     const before = await archive.storageUsage();
 
@@ -395,8 +464,7 @@ describe("history trust and cancellation", () => {
   });
 
   it("bounds metadata pages and invalidates cursors after a new publication", async () => {
-    const archive = await open(new MemoryHistoryStorage());
-    await archive.initialize(snapshot(), 0);
+    const archive = await initialized(new MemoryHistoryStorage());
     await archive.saveVersion("One", "alice", 0);
     await archive.saveVersion("Two", "bob", 1);
 
@@ -406,18 +474,38 @@ describe("history trust and cancellation", () => {
     const stale = archive.listVersions({ maxEntries: 1, cursor: first.cursor });
     await expect(stale).rejects.toMatchObject({ code: "conflict" });
 
-    const tooSmall = archive.listVersions({ maxBytes: 1 });
-    await expect(tooSmall).rejects.toMatchObject({ code: "capacity" });
+    const too_small = archive.listVersions({ maxBytes: 1 });
+    await expect(too_small).rejects.toMatchObject({ code: "capacity" });
 
-    const tooLarge = archive.listVersions({ maxEntries: 101 });
-    await expect(tooLarge).rejects.toMatchObject({ code: "capacity" });
+    const too_large = archive.listVersions({ maxEntries: 101 });
+    await expect(too_large).rejects.toMatchObject({ code: "capacity" });
+  });
+
+  it("bounds an author ID by its UTF-8 bytes, as sync does", async () => {
+    const archive = await initialized(new MemoryHistoryStorage());
+    // "é" takes two UTF-8 bytes, so 128 of them fill the 256-byte limit.
+    await archive.record({ ...change(1), authorId: "é".repeat(128) });
+
+    const over = archive.record({ ...change(2), authorId: "é".repeat(129) });
+    await expect(over).rejects.toMatchObject({ code: "invalid-history" });
+  });
+
+  it("still replays a commit whose author ID an earlier version stored", async () => {
+    // 129 "é" are 129 UTF-16 code units, which the earlier rule allowed, but 258 UTF-8 bytes.
+    const storage = new EarlierAuthorStorage("é".repeat(129));
+    await (await initialized(storage)).record(change(1));
+
+    const reopened = await open(storage);
+    const version = await reopened.saveVersion("After", "alice", MINUTE_MS);
+    const document = await reopened.readVersion(version.id);
+    expect(first_cell(document)).toEqual({ kind: "literal", value: 1 });
   });
 });
 
 describe("checkpoint content addressing", () => {
   it("shares unchanged cell pages and metadata through checkpoints and frees only unreachable chunks", async () => {
     const archive = await open(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
-    const initial = withColumn(snapshot(), 100, (row) => ({ kind: "literal", value: row }));
+    const initial = with_column(snapshot(), 100, (row) => ({ kind: "literal", value: row }));
 
     await archive.initialize(initial, 0);
     const first = await archive.saveVersion("First", "alice", 0);
@@ -437,8 +525,8 @@ describe("checkpoint content addressing", () => {
 
     // One changed page, its sheet, workbook-level records and the transaction; not 7 pages.
     expect(after.recordCount - before.recordCount).toBeLessThan(8);
-    expect(firstCell(await archive.readVersion(first.id))).toEqual({ kind: "literal", value: 0 });
-    expect(firstCell(await archive.readVersion(second.id))).toEqual({
+    expect(first_cell(await archive.readVersion(first.id))).toEqual({ kind: "literal", value: 0 });
+    expect(first_cell(await archive.readVersion(second.id))).toEqual({
       kind: "literal",
       value: 1000,
     });
@@ -449,14 +537,61 @@ describe("checkpoint content addressing", () => {
     expect((await archive.readVersion(second.id)).version).toBe(1);
   });
 
+  it("reads back every workbook field a checkpoint holds", async () => {
+    const fields: Partial<WorkbookSnapshot["workbook"]>[] = [
+      {
+        dataModel: {
+          relationships: [],
+          measures: [
+            { id: "total", name: "Total", table: "orders", formula: "=SUM(orders[amount])" },
+          ],
+        },
+      },
+      {
+        queries: [
+          {
+            id: "regions",
+            name: "Regions",
+            source: {
+              kind: "host",
+              sourceId: "regions",
+              columns: [{ id: "code", name: "Code", type: "text" }],
+            },
+            steps: [],
+          },
+        ],
+      },
+      {
+        externalLinks: [
+          {
+            book: "Budget.xlsx",
+            target: "Budget.xlsx",
+            sheets: [{ name: "Annual", cells: [{ row: 0, col: 0, value: 7 }] }],
+          },
+        ],
+      },
+      { defaultFont: { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 } },
+    ];
+
+    for (const field of fields) {
+      const archive = await open(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
+      const initial = snapshot();
+      Object.assign(initial.workbook, field);
+
+      await archive.initialize(initial, 0);
+      const version = await archive.saveVersion("First", "alice", 0);
+
+      expect((await archive.readVersion(version.id)).workbook).toMatchObject(field);
+    }
+  });
+
   it("requires a complete, correctly versioned checkpoint before advancing its durable head", async () => {
-    const archive = await open(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
-    await archive.initialize(snapshot(), 0);
+    const archive = await initialized(new MemoryHistoryStorage(), { checkpointTransactions: 1 });
 
     await expect(archive.record(change(1))).rejects.toBeInstanceOf(HistoryError);
 
-    const wrongRevision = archive.record(change(1), () => snapshot());
-    await expect(wrongRevision).rejects.toMatchObject({ code: "invalid-history" });
+    const wrong_revision = archive.record(change(1), () => snapshot());
+    await expect(wrong_revision).rejects.toMatchObject({ code: "invalid-history" });
 
     const version = await archive.saveVersion("Unchanged", "alice", 0);
     expect((await archive.readVersion(version.id)).version).toBe(0);

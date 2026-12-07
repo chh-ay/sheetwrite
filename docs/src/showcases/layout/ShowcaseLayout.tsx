@@ -1,18 +1,18 @@
 import { For, type JSX, Show } from "solid-js";
 
-import { Icon } from "../../components/Icon.js";
+import { Icon, type IconName } from "../../components/Icon.js";
+import { Button } from "../ui/Button.js";
 
 /*
  * The one layout every showcase uses: a short task statement, the live demo as
- * the main element with a side panel of controls, then the code that produced
- * it. On tablets and phones the panel follows the demo.
+ * the main element with its "Try it" bar above the grid, an optional band of
+ * secondary controls under it, then the code that produced it.
  *
  * The page itself (`ShowcasePage.tsx`) renders on the server only. The stage
  * (the demo and its panel) is the page's island: `ShowcaseStage` and the panel
  * pieces below render inside it. Styles: @docs/styles/showcase-layout.css.
  */
 
-/** Props of {@link ShowcaseStage}. */
 export interface ShowcaseStageProps {
   /** Accessible name of the demo region. */
   readonly demoLabel: string;
@@ -20,6 +20,11 @@ export interface ShowcaseStageProps {
   readonly demoTitle?: string;
   /** Small controls that belong to the demo window itself (a width toggle, a status). */
   readonly demoActions?: JSX.Element;
+  /**
+   * The "Try it" bar ({@link ShowcaseActions}): between the window bar and the
+   * grid, so each action and the cells it changes are in view together.
+   */
+  readonly actions?: JSX.Element;
   /** The live demo: the page's main element, given the full stage width. */
   readonly demo: JSX.Element;
   /** The side panel: one or more {@link ShowcaseControlGroup}s. */
@@ -31,9 +36,9 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
   // JSX props are getters that create their elements on each read, and a
   // hydrating island must create each element once: test for a prop by its
   // key, and read it only where it renders.
-  const hasControls = "controls" in props;
+  const has_controls = "controls" in props;
   return (
-    <div class="sw-showcase__stage" data-has-controls={hasControls}>
+    <div class="sw-showcase__stage" data-has-controls={has_controls}>
       <section aria-label={props.demoLabel} class="sw-showcase__demo">
         <Show when={props.demoTitle !== undefined}>
           <header class="sw-showcase__demo-bar">
@@ -44,9 +49,10 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
             {props.demoActions}
           </header>
         </Show>
+        {props.actions}
         {props.demo}
       </section>
-      <Show when={hasControls}>
+      <Show when={has_controls}>
         <aside aria-label="Controls" class="sw-showcase__controls">
           {props.controls}
         </aside>
@@ -55,7 +61,6 @@ export function ShowcaseStage(props: ShowcaseStageProps) {
   );
 }
 
-/** Props of {@link ShowcaseControlGroup}. */
 export interface ShowcaseControlGroupProps {
   readonly title: string;
   /** One short sentence on what the controls change. */
@@ -76,7 +81,6 @@ export function ShowcaseControlGroup(props: ShowcaseControlGroupProps) {
   );
 }
 
-/** Props of {@link ShowcaseSection}. */
 export interface ShowcaseSectionProps {
   readonly id: string;
   readonly title: string;
@@ -94,18 +98,18 @@ export interface ShowcaseSectionProps {
 
 /** A section of explanation; with a figure, the text sits beside its picture. */
 export function ShowcaseSection(props: ShowcaseSectionProps) {
-  const hasFigure = "figure" in props;
+  const has_figure = "figure" in props;
   const layout = props.layout ?? "beside";
   return (
     <section
       aria-labelledby={props.id}
       class="sw-showcase__section sw-prose"
-      data-figure={hasFigure ? layout : undefined}
+      data-figure={has_figure ? layout : undefined}
     >
       <h2 class="sw-showcase__section-title" id={props.id}>
         {props.title}
       </h2>
-      <Show fallback={props.children} when={hasFigure}>
+      <Show fallback={props.children} when={has_figure}>
         <div class="sw-showcase__section-text">{props.children}</div>
         <figure class="sw-showcase__figure">{props.figure}</figure>
       </Show>
@@ -132,6 +136,81 @@ export function ShowcaseReadout(props: { readonly items: readonly ShowcaseReadou
         )}
       </For>
     </dl>
+  );
+}
+
+/**
+ * The "Try it" bar above the grid: two to four numbered {@link ShowcaseAction}s,
+ * then `extra`, an unnumbered control such as Undo. On phones it stays in view
+ * under the site header while the demo scrolls past.
+ */
+export function ShowcaseActions(props: {
+  readonly children: JSX.Element;
+  readonly extra?: JSX.Element;
+}) {
+  return (
+    <div aria-labelledby="sw-showcase-try-title" class="sw-showcase__try" role="group">
+      <span class="sw-showcase__try-title" id="sw-showcase-try-title">
+        Try it
+      </span>
+      <ol class="sw-showcase__try-steps">{props.children}</ol>
+      <Show when={"extra" in props}>
+        <div class="sw-showcase__try-extra">{props.extra}</div>
+      </Show>
+    </div>
+  );
+}
+
+export interface ShowcaseActionProps {
+  /** What the reader does, in plain words: "Add 250 new orders". */
+  readonly label: string;
+  /** Makes the label a button that performs the step. */
+  readonly onClick?: () => void;
+  readonly icon?: IconName;
+  readonly disabled?: boolean;
+  /** The step is a toggle, and this is its state. */
+  readonly pressed?: boolean;
+  readonly testId?: string;
+  /** How to do a step that has no button: "Right-click a row, then Insert". */
+  readonly hint?: JSX.Element;
+  /** The live one-line result, such as "Large orders: 729 → 812". */
+  readonly result?: JSX.Element;
+  /** A control that does the step in place of a button, such as a select. */
+  readonly children?: JSX.Element;
+}
+
+/** One numbered step of a {@link ShowcaseActions} bar, with its live result. */
+export function ShowcaseAction(props: ShowcaseActionProps) {
+  const has_button = "onClick" in props;
+  return (
+    <li class="sw-showcase__try-step">
+      {/* The number is the item's ::before; the body wraps beside it, so the
+          number stays on the first line however the body wraps. */}
+      <div class="sw-showcase__try-body">
+        <Show
+          fallback={<span class="sw-showcase__try-label">{props.label}</span>}
+          when={has_button}
+        >
+          <Button
+            aria-pressed={props.pressed}
+            class="sw-showcase__try-button"
+            data-testid={props.testId}
+            disabled={props.disabled}
+            onClick={() => props.onClick?.()}
+          >
+            <Show when={props.icon}>{(icon) => <Icon name={icon()} />}</Show>
+            {props.label}
+          </Button>
+        </Show>
+        {props.children}
+        <Show when={"hint" in props}>
+          <span class="sw-showcase__try-hint">{props.hint}</span>
+        </Show>
+        <Show when={"result" in props}>
+          <output class="sw-showcase__try-result">{props.result}</output>
+        </Show>
+      </div>
+    </li>
   );
 }
 

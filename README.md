@@ -19,6 +19,11 @@ npm install @sheetwrite/react   # or: pnpm add, yarn add, bun add
 import { Sheetwrite } from "@sheetwrite/react";
 import "@sheetwrite/react/styles.css";
 
+const products = [
+  { name: "Notebook", price: 12.5 },
+  { name: "Pen", price: 2.25 },
+];
+
 <Sheetwrite
   columns={[
     { key: "name", title: "Name" },
@@ -38,7 +43,7 @@ Use the equivalent `Sheetwrite` export and package-local `styles.css` from `@she
 durable/versioned writes use `SyncCoordinator`; do not persist only
 `event.changes`, which omits non-cell document operations.
 
-`SheetwriteGrid` remains the advanced component for explicit `workbook` plus `data`/`datasource`. Reset-bound inputs are `workbook`, `data`, `datasource`, `datasourceStorage`, `renderer`, `workerUrl`, and `renderers`. Live inputs are `theme`, `readOnly`, `config`, `overscan`, and `minColumns`.
+`SheetwriteGrid` remains the advanced component for explicit `workbook` plus `data`/`datasource`. A change to a reset-bound input replaces the grid: `workbook`, `data`, `datasource`, `datasourceStorage`, `renderer`, `workerUrl`, `presentation`, `renderers`, `editors`, `protectionResolver`, `mutationPolicy`, `transactionResourceLimits`, `hyperlinkActivation`, and `addons`. Live inputs update the current grid: `theme`, `readOnly`, `config`, `overscan`, and `minColumns`. See [Pick the ownership model](https://www.sheetwrite.dev/docs/frameworks/lifecycle/#pick-the-ownership-model).
 
 Readiness reports `{ grid, generation, reason }`, where reason is `initial`, `input-reset`, or `renderer-reset`. Grid events use collision-free names: `onGridChange`/`grid-change`, `onViewportChange`/`viewport-change`, selection, edit, search, and active-sheet variants. Native host change and scroll events remain available.
 
@@ -69,42 +74,70 @@ const workbook: Workbook = {
   ],
 };
 
-const grid = createGrid(document.querySelector("#grid")!, {
+const host = document.querySelector<HTMLElement>("#grid")!;
+host.style.height = "420px"; // the grid fills its host, so give the host a height
+
+const grid = createGrid(host, {
   workbook,
   data: {
     rowCount: 2,
     columns: { name: ["Notebook", "Pen"], price: [12.5, 2.25] },
   },
 });
+
+// When the host is removed from the page:
+// grid.destroy();
 ```
 
 Call `initSheetwrite()` with no arguments; you can call it more than once. To load the WASM file yourself, for example with a bundler that cannot resolve it, see [Installation](https://www.sheetwrite.dev/docs/start/installation/).
 
-## Choose a formula engine
+## Formula engine
 
-The default engine, `@sheetwrite/wasm`, installs with the core. It has the standard functions and the smaller download. Install the full engine when the app needs analysis functions such as `GROUPBY`, `PIVOTBY`, `LAMBDA`, statistics, regression, and finance:
+The engine, `@sheetwrite/wasm`, installs with the core and computes every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table and data model. The first download holds the common functions. Families such as statistics, finance, text and pivot tables load the first time a formula needs them; until its family arrives, the formula shows `#LOADING!` and then recalculates. Node loads every family with the engine.
 
-```sh
-npm install @sheetwrite/formulas
-```
+To load families before the first formula needs them, name them, or `"all"`:
 
 ```ts
 import { initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite({ engine: { preload: ["stats", "finance"] } });
 ```
 
-Both engines have the same API. Select one before you create a Grid or a store. See [Choose an engine](https://www.sheetwrite.dev/docs/start/choose-an-engine/), [Analysis formulas](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
+See [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/), [Analysis formulas](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
 
-## Optional XLSX backend
+## Add optional add-ons
 
-Core and every framework adapter install without a concrete XLSX codec. Add the
-optional backend only when the application chooses XLSX support:
+Charts, XLSX, saved queries and formula assist are optional packages. Core does
+not depend on them. Install the packages the app uses:
 
 ```sh
-npm install @sheetwrite/xlsx
+npm install @sheetwrite/charts @sheetwrite/xlsx @sheetwrite/queries @sheetwrite/formula-assist
 ```
+
+Then install their add-ons in one `initSheetwrite` call before you create a
+Grid:
+
+```ts
+import { chartsAddon } from "@sheetwrite/charts";
+import { initSheetwrite } from "@sheetwrite/core";
+import { formulaAssistAddon } from "@sheetwrite/formula-assist";
+import { queriesAddon } from "@sheetwrite/queries";
+import { xlsxAddon } from "@sheetwrite/xlsx";
+
+await initSheetwrite({
+  addons: [chartsAddon(), xlsxAddon(), queriesAddon({ fetchSource }), formulaAssistAddon()],
+});
+```
+
+`fetchSource` is your callback that returns the data for a saved query. It
+applies your own credentials and network policy. See
+[Charts](https://www.sheetwrite.dev/docs/features/analysis/charts/),
+[Saved queries and refresh](https://www.sheetwrite.dev/docs/features/data/data-operations/#saved-queries-and-refresh)
+and [Formula assist](https://www.sheetwrite.dev/docs/features/formulas/formula-assist/).
+
+### XLSX
+
+The XLSX functions are core exports. They work once the XLSX add-on is installed:
 
 ```ts
 import {
@@ -126,9 +159,9 @@ first-row-header, first-sheet interchange; `toXlsxWorkbook` /
 workbook tables and structured references, safe HTTPS/mailto or internal
 hyperlinks, and the declared bounded conditional-format subset. Unsupported
 OOXML table/format extensions emit structured warnings instead of silently
-flattening into supported behavior. Calling any XLSX function without
-registration throws an error naming the exact package and registration import.
-CSV and TSV remain core-only. See [XLSX export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/)
+flattening into supported behavior. Calling any XLSX function without the
+add-on throws an error naming the missing package. CSV and TSV need no add-on.
+See [XLSX export](https://www.sheetwrite.dev/docs/import-export/xlsx-export/)
 and the [detailed compatibility results](https://www.sheetwrite.dev/docs/reference/compatibility-results/)
 for the exact supported features, limits, and test evidence.
 
@@ -138,7 +171,8 @@ Snapshots are the authoritative, JSON-safe persistence boundary. Hosts own
 storage; core never embeds a database or endpoint:
 
 ```ts
-import { createGridFromSnapshot, SyncCoordinator } from "@sheetwrite/core";
+import { createGridFromSnapshot } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 const snapshot = await adapter.load("products");
 const grid = createGridFromSnapshot(document.querySelector("#grid")!, snapshot);
@@ -157,37 +191,45 @@ grid.applyRemoteOperations(remoteOperations); // observable, not dirty or undoab
 
 See [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/)
 for the host adapter, pending queue, conflict reload, conservative rebase,
-presence, comments, and revisions.
+presence, comments, and version history.
 
 ## Packages
 
 | Package | Purpose |
 |---|---|
 | `@sheetwrite/core` | Imperative grid, ribbon, store, formulas, views, export, theming |
-| `@sheetwrite/wasm` | Default Rust/WASM engine; installs with the core |
-| `@sheetwrite/formulas` | Optional full formula engine with analysis functions |
-| `@sheetwrite/xlsx` | Optional concrete XLSX table/workbook backends and explicit registration |
-| `@sheetwrite/charts` | Optional live chart views that a chart renderer reads |
+| `@sheetwrite/wasm` | Rust/WASM engine with every function, loaded by family; installs with the core |
+| `@sheetwrite/xlsx` | Optional XLSX table and workbook backends, installed as an add-on |
+| `@sheetwrite/charts` | Optional live chart views and SVG chart drawing |
+| `@sheetwrite/queries` | Optional query engine that refreshes a workbook's saved queries into tables |
+| `@sheetwrite/formula-assist` | Optional formula bar add-on that suggests the rest of a formula, learned from the workbook |
 | `@sheetwrite/react` | React `Sheetwrite` and `SheetwriteGrid` |
 | `@sheetwrite/vue` | Vue `Sheetwrite` and `SheetwriteGrid` |
 | `@sheetwrite/svelte` | Svelte `Sheetwrite` and `SheetwriteGrid` |
 
-## New in 0.6.0
+## What's new
 
-- **Ribbon.** An opt-in Excel-style ribbon with Home, Insert, Data and View tabs, in `@sheetwrite/core`. See [Toolbar and ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/).
-- **Status bar.** The shell shows the Average, Count and Sum of the selection. `Grid.summarizeSelection()` gives the totals to your own status bar. See [Status bar](https://www.sheetwrite.dev/docs/features/grid/status-bar/).
-- **Formulas.** Both engines add `RAND`, `RANDBETWEEN`, `FORMULATEXT`, `ISFORMULA`, `HYPERLINK`, `CELL`, `OFFSET`, `INDIRECT` and `AREAS`. Volatile formulas recalculate after each cell-changing transaction. Formulas accept intersection, union and 3-D references. Opt-in iterative calculation supports circular references; multi-cell spills inside a cycle still return `#CYCLE!`. See [Volatile functions](https://www.sheetwrite.dev/docs/features/formulas/volatile-functions/), [OFFSET and INDIRECT](https://www.sheetwrite.dev/docs/features/formulas/offset-and-indirect/), [Operators](https://www.sheetwrite.dev/docs/features/formulas/operators/) and [Iterative calculation](https://www.sheetwrite.dev/docs/features/formulas/iterative-calculation/).
-- **XLSX.** Workbook import and export keep unmodeled parts within resource limits. Cell edits drop kept charts and pivot tables with a warning; structural edits drop affected images. CSV, TSV and XLSX export can stream, and workbook import can read a `Blob`. LibreOffice round-trip fixes cover alignment, dimensions and link text. See [Kept parts and round trips](https://www.sheetwrite.dev/docs/import-export/kept-parts-and-round-trips/), [Large files and streaming](https://www.sheetwrite.dev/docs/import-export/large-files-and-streaming/) and [LibreOffice compatibility](https://www.sheetwrite.dev/docs/import-export/libreoffice-compatibility/).
-- **Undo and sync.** Undo of a large range is faster and uses less memory. A local commit costs the same at any offline queue depth. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/) and [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
-- **Charts.** A charts package is planned. See [issue #192](https://github.com/chh-ay/sheetwrite/issues/192).
+The current release is 0.7.2. Highlights of the 0.7 releases:
+
+- **Dialogs and Find & Replace (0.7.2).** Every dialog shares one layout with one primary button, and the Find & Replace bar shows the match count and lists Find All results in a table.
+- **No blank screen while loading (0.7.2).** Adapters show a skeleton before the grid mounts, and cells that have not loaded show a placeholder. See [Loading states and skeletons](https://www.sheetwrite.dev/docs/frameworks/lifecycle/#loading-states-and-skeletons).
+- **One set of CSS tokens (0.7.2).** A few tokens size and color every control, and `Theme` has an `accent` color.
+- **Plain-value engine helpers (0.7.2).** `setSparseCells`, `formulasToXlsx` and the other helpers take one string per cell or formula. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/engine-families/#call-the-engine-directly).
+- **Side panels (0.7.1).** One layout for every side panel, resizable panel width, and full-width panels on phones.
+- **Dashboards, data model and measures (0.7.0).** Pivots, slicers, PivotCharts and KPI cards on one sheet, over related tables, with `CALCULATE` measures. See [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
+- **Excel editing (0.7.0).** Sort in place, AutoFilter, cut and paste that moves cells, Paste Special, Data Validation, Format Cells and Excel's keys. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/).
+- **Version history and saved queries (0.7.0).** Named versions you can compare and restore, and the optional `@sheetwrite/queries` engine. See [Opt-in version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives).
+
+Each release has notes with an upgrade checklist on the [releases page](https://www.sheetwrite.dev/docs/releases/). Coming from 0.6, read the [upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) first.
 
 ## Compatibility
 
-2,350 checked examples cover worksheet operations, formulas, workbook tables and
+Checked examples cover worksheet operations, formulas, workbook tables and
 structured references, links, and conditional formatting. Each example is an
-original Sheetwrite test or links to the public specification that it uses. The
-results show what Sheetwrite does; they do not claim full Excel or Google Sheets
-compatibility. See the
+original Sheetwrite test or compares Sheetwrite's result with an expected value
+cited from a public specification, such as Excel's documentation; Excel itself
+is not run. The results show what Sheetwrite does; they do not claim full Excel
+or Google Sheets compatibility. See the
 [detailed compatibility results](https://www.sheetwrite.dev/docs/reference/compatibility-results/)
 and [compatibility limits](https://www.sheetwrite.dev/docs/reference/compatibility-limits/).
 
@@ -200,22 +242,22 @@ are in [CONTRIBUTING](CONTRIBUTING.md).
 
 ## Development
 
-Contributor and CI tooling is pinned to Bun 1.4.4, Rust 1.99.0 with the
-`wasm32-unknown-unknown` target, wasm-pack 0.15.0, and cargo-audit 0.22.2.
+Contributor and CI tooling is pinned to Bun 1.4.5, Rust 1.100.1 with the
+`wasm32-unknown-unknown` target, wasm-pack 0.15.1, and cargo-audit 0.23.0.
 The Bun engine range in `package.json` describes supported consumers; the
 `packageManager` field and `rust-toolchain.toml` define the exact contributor
-toolchain. Node 26.12.1 is the CI and development runtime. Vercel hosts the tested
+toolchain. Node 26.14.0 is the CI and development runtime. Vercel hosts the tested
 static docs output; it does not install the toolchain or run a build.
 
-Bun 1.4.4 and Node 26.12.1 include the Brotli decoder fix for
+Bun 1.4.5 and Node 26.14.0 include the Brotli decoder fix for
 [CVE-2026-111497](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
-The Node 24 consumer target is 24.22.1, which also includes the fix.
+The Node 24 consumer target is 24.23.0, which also includes the fix.
 
 ```sh
 rustup toolchain install
 bun install --frozen-lockfile
 bun run toolchain:install-wasm-pack
-cargo install cargo-audit --version 0.22.2 --locked
+cargo install cargo-audit --version 0.23.0 --locked
 ```
 
 The canonical clean-output proof builds in a temporary source export and never

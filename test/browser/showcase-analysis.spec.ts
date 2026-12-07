@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
-import type { Grid } from "../../packages/core/src/types.js";
-import { expect, test } from "./fixtures.js";
+import type { CellScalar, Grid } from "../../packages/core/src/types.js";
+import { expect, nextFrames, test } from "./fixtures.js";
 
 declare global {
   interface Window {
@@ -14,7 +14,8 @@ const PIVOT = "revenue-by-month";
 const CHART = "revenue-trend";
 /** The story's dip: EMEA in its price-change month. */
 const DIP_REGION = "EMEA";
-const DIP_MONTH = "2026-03";
+/** Its month's label: the serial of 1 March 2026, as the Month column holds each month's first day. */
+const DIP_MONTH = Date.UTC(2026, 2, 1) / 86_400_000 + 25_569;
 const REVENUE_INCREASE = 50_000;
 /** A chart about as wide as the docs figure workbook, in a window that shows all of it. */
 const WIDE_CHART = { width: 1_200, height: 420 };
@@ -28,20 +29,20 @@ async function open(page: Page) {
 }
 
 /** The pivot's value for one month and region, found by its labels, not its position. */
-function pivotValue(page: Page, month: string, region: string) {
+function pivot_value(page: Page, month: number, region: string) {
   return page.evaluate(
-    ([sheet, id, rowLabel, colLabel]) => {
+    ([sheet, id, row_label, col_label]) => {
       const result = window.__sheetwriteAnalysisGrid?.getPivotResult(sheet, id);
       if (!result || result.status !== "ok") return null;
       const at = (row: number, col: number) => result.cells[row * result.cols + col];
       // Column labels and value captions share the header rows: search them all.
       let col = -1;
       for (let c = result.labelCols; c < result.cols; c++) {
-        for (let r = 0; r < result.headerRows; r++) if (at(r, c) === colLabel) col = c;
+        for (let r = 0; r < result.headerRows; r++) if (at(r, c) === col_label) col = c;
       }
       let row = -1;
       for (let r = result.headerRows; r < result.rows; r++) {
-        if (at(r, result.labelCols - 1) === rowLabel) row = r;
+        if (at(r, result.labelCols - 1) === row_label) row = r;
       }
       return row < 0 || col < 0 ? null : Number(at(row, col));
     },
@@ -54,33 +55,111 @@ function charts(page: Page) {
 }
 
 const chart = (page: Page) => page.getByRole("group", { name: /Monthly revenue by region/ });
-const chartImage = (page: Page) =>
+const chart_image = (page: Page) =>
   chart(page).getByRole("img", { name: /Monthly revenue by region/ });
-const chartObjects = (page: Page) => page.locator('[aria-roledescription="chart"]');
+const chart_objects = (page: Page) => page.locator('[aria-roledescription="chart"]');
 
 test("editing an order moves its pivot total and redraws the chart", async ({ page }) => {
   await open(page);
-  // One series per region, named from the pivot's region labels.
-  const description = await chartImage(page).locator("desc").textContent();
+  // One series per region, named from the pivot's region labels. A PivotChart
+  // draws its series once the pivot views load, after the page is ready.
+  const description = () => chart_image(page).locator("desc").textContent();
   for (const region of ["Americas", "APAC", DIP_REGION, "LATAM"]) {
-    expect(description).toContain(region);
+    await expect.poll(description).toContain(`${region} (`);
   }
-  const before = (await pivotValue(page, DIP_MONTH, DIP_REGION)) ?? 0;
+  const before = (await pivot_value(page, DIP_MONTH, DIP_REGION)) ?? 0;
   expect(before).toBeGreaterThan(0);
-  const drawnBefore = await chartImage(page).innerHTML();
+  const drawn_before = await chart_image(page).innerHTML();
 
   await page.getByRole("button", { name: "Go to the order" }).click();
   const revenue = Number(await page.getByRole("textbox", { name: "Formula bar" }).inputValue());
   await page.keyboard.type(String(revenue + REVENUE_INCREASE));
   await page.keyboard.press("Enter");
   await expect
-    .poll(() => pivotValue(page, DIP_MONTH, DIP_REGION))
+    .poll(() => pivot_value(page, DIP_MONTH, DIP_REGION))
     .toBeCloseTo(before + REVENUE_INCREASE, 6);
   await page.getByRole("tab", { name: "Summary" }).click();
-  await expect.poll(() => chartImage(page).innerHTML()).not.toBe(drawnBefore);
+  await expect.poll(() => chart_image(page).innerHTML()).not.toBe(drawn_before);
 });
 
-test("a selected chart moves with the arrow keys, stays at its cells on focus, and undo works", async ({
+test("the Quarterly mix groups dates by year and quarter, shares each channel's revenue, and has a PivotChart", async ({
+  page,
+}) => {
+  await open(page);
+  const mix = await page.evaluate(() => {
+    const grid = window.__sheetwriteAnalysisGrid;
+    const result = grid?.getPivotResult("mix", "quarterly-mix");
+    if (!grid || result?.status !== "ok") return null;
+    const row = (index: number) =>
+      result.cells.slice(index * result.cols, (index + 1) * result.cols);
+    return {
+      // The Region report filter's row, then the tabular header with the grouped fields' names.
+      filter: row(0).slice(0, 2),
+      header: row(result.headerRows - 1).slice(0, 2),
+      grandTotal: row(result.rows - 1).slice(result.labelCols),
+      charts: grid.getCharts("mix").map((chart) => chart.pivot),
+    };
+  });
+  expect(mix?.filter).toEqual(["Region", "(All)"]);
+  expect(mix?.header).toEqual(["Year", "Quarter"]);
+  // % of Column Total: each channel's quarters add up to all of its revenue.
+  expect(mix?.grandTotal).toHaveLength(4);
+  for (const share of mix?.grandTotal ?? []) expect(share).toBeCloseTo(1, 10);
+  expect(mix?.charts).toEqual(["quarterly-mix"]);
+});
+
+test("filtering the pivot's first month leaves the chart every kept month and no total", async ({
+  page,
+}) => {
+  await open(page);
+  // Keep every month but the first, as the Month filter does when it is unchecked.
+  const kept = await page.evaluate(
+    ([sheet, id]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const pivot = grid?.getPivots(sheet).find((entry) => entry.id === id);
+      const result = grid?.getPivotResult(sheet, id);
+      if (!grid || !pivot || result?.status !== "ok") throw new Error(`Pivot ${id} is missing`);
+      const label_col = result.labelCols - 1;
+      // The last row is the grand total.
+      const months: CellScalar[] = [];
+      for (let row = result.headerRows; row < result.rows - 1; row++) {
+        months.push(result.cells[row * result.cols + label_col] ?? null);
+      }
+      const field = pivot.rows[0] ?? -1;
+      grid.setPivot({ ...pivot, filters: [{ field, values: months.slice(1) }] }, sheet);
+      return months.length - 1;
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+
+  // Each region plots one point per kept month: none is lost and the total is not one.
+  const counts = async () => {
+    const description = (await chart_image(page).locator("desc").textContent()) ?? "";
+    return [...description.matchAll(/\((\d+) points?\)/gu)].map((match) => Number(match[1]));
+  };
+  await expect.poll(counts).toEqual([kept, kept, kept, kept]);
+
+  // The value axis stops below the smallest region's grand total, so no total is drawn.
+  const smallest_total = await page.evaluate(
+    ([sheet, id]) => {
+      const result = window.__sheetwriteAnalysisGrid?.getPivotResult(sheet, id);
+      if (result?.status !== "ok") return 0;
+      const totals = result.cells
+        .slice((result.rows - 1) * result.cols + result.labelCols)
+        .map(Number);
+      return Math.min(...totals);
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+  const axis_values = await chart_image(page)
+    .locator(".sheetwrite-chart-value-axis text")
+    .allTextContents();
+  const top = Math.max(...axis_values.map((text) => Number(text.replace(/[^\d.-]/gu, ""))));
+  expect(top).toBeGreaterThan(0);
+  expect(top).toBeLessThan(smallest_total);
+});
+
+test("a selected chart moves with the arrow keys, deletes from its menu, stays at its cells on focus, and undo works", async ({
   page,
 }) => {
   await open(page);
@@ -91,6 +170,19 @@ test("a selected chart moves with the arrow keys, stays at its cells on focus, a
   await expect.poll(async () => (await anchor())?.offsetX).toBe((start?.offsetX ?? 0) + 1);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(anchor).toEqual(start);
+
+  // The chart's context menu deletes it, focus stays in the grid, and undo
+  // brings it back.
+  await chart(page).click({ button: "right" });
+  const menu = page.locator(".sheetwrite-context-menu");
+  await expect(menu.getByText("Edit chart")).toBeVisible();
+  await menu.getByText("Delete chart").click();
+  await expect(chart_objects(page)).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.closest(".sheetwrite") != null))
+    .toBe(true);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(chart_objects(page)).toHaveCount(1);
 
   // Narrow enough that the chart runs past the grid's right edge. Focus and
   // scrollIntoView, as keyboard users and find-in-page do, must not slide the
@@ -107,9 +199,9 @@ test("a selected chart moves with the arrow keys, stays at its cells on focus, a
 
 test("the Chart menu inserts the picked kind", async ({ page }) => {
   await open(page);
-  const nameBox = page.getByRole("textbox", { name: "Cell reference" });
-  await nameBox.fill("A2:C8");
-  await nameBox.press("Enter");
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("A2:C8");
+  await name_box.press("Enter");
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   await ribbon.getByRole("tab", { name: "Insert" }).click();
   // A2 is in the pivot, so PivotChart and its "PivotChart options" show too.
@@ -118,11 +210,58 @@ test("the Chart menu inserts the picked kind", async ({ page }) => {
   await expect
     .poll(async () => (await charts(page)).map((entry) => entry.kind))
     .toEqual(["line", "pie"]);
-  await expect(chartObjects(page)).toHaveCount(2);
+  await expect(chart_objects(page)).toHaveCount(2);
 });
 
-// #700: a wide bar chart drew its value-axis labels into each other.
-test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page }, testInfo) => {
+test("Insert › PivotTable reads the current region of one cell, as Excel's dialog shows it", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("tab", { name: /^Orders/ }).click();
+  const name_box = page.getByRole("textbox", { name: "Cell reference" });
+  await name_box.fill("D5");
+  await name_box.press("Enter");
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Insert" }).click();
+  await ribbon.getByRole("button", { name: "PivotTable", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "PivotTable" });
+  await expect(dialog.getByRole("textbox", { name: "Table/Range" })).toHaveValue(
+    /^Orders!\$A\$1:\$J\$\d{3,}$/,
+  );
+  await expect(
+    dialog.getByRole("checkbox", { name: "Add this data to the Data Model" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "OK" }).click();
+
+  await expect(page.locator(".sheetwrite-panel-title")).toHaveText("PivotTable Fields");
+  // The new sheet sits to the left of Orders, the sheet that was active.
+  const names = await page.evaluate(() =>
+    window.__sheetwriteAnalysisGrid?.store.getWorkbook().sheets.map((sheet) => sheet.name),
+  );
+  expect(names?.slice(0, 2)).toEqual(["Sheet4", "Orders"]);
+});
+
+test("a pivot by day grows the Summary sheet instead of showing #SPILL!", async ({ page }) => {
+  await open(page);
+  const outcome = await page.evaluate(
+    ([sheet, id]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const pivot = grid?.getPivots(sheet).find((candidate) => candidate.id === id);
+      if (!grid || !pivot) return null;
+      // Field 1 is the order date: one row per day, more than Summary's rows.
+      grid.setPivot({ ...pivot, rows: [1] }, sheet);
+      const result = grid.getPivotResult(sheet, id);
+      const rows = grid.store.getWorkbook().sheets.find((entry) => entry.id === sheet)?.rowCount;
+      return { status: result?.status, needed: result?.rows ?? 0, rows: rows ?? 0 };
+    },
+    [SUMMARY, PIVOT] as const,
+  );
+  expect(outcome?.status).toBe("ok");
+  expect(outcome?.rows).toBeGreaterThanOrEqual(outcome?.needed ?? Number.POSITIVE_INFINITY);
+});
+
+test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page }) => {
   await page.setViewportSize(WIDE_VIEWPORT);
   await open(page);
   await page.evaluate(
@@ -148,89 +287,111 @@ test("a wide bar PivotChart keeps its value-axis labels apart", async ({ page },
   labels.slice(1).forEach((label, index) => {
     expect(label.left).toBeGreaterThanOrEqual(labels[index]?.right ?? Number.POSITIVE_INFINITY);
   });
-
-  const screenshot = testInfo.outputPath("wide-bar-pivot-chart.png");
-  await image.screenshot({ path: screenshot });
-  await testInfo.attach("wide bar PivotChart", { path: screenshot, contentType: "image/png" });
 });
 
-test("a chart's right-click menu deletes it, and undo brings it back", async ({ page }) => {
+test("a chart and a PivotChart sit on the grid's themed background", async ({ page }) => {
   await open(page);
-  await chart(page).click({ button: "right" });
-  const menu = page.locator(".sheetwrite-context-menu");
-  await expect(menu.getByText("Edit chart")).toBeVisible();
-  await menu.getByText("Delete chart").click();
-  await expect(chartObjects(page)).toHaveCount(0);
-  // Focus stays in the grid, so the undo below reaches it rather than the page.
-  await expect
-    .poll(() => page.evaluate(() => document.activeElement?.closest(".sheetwrite") != null))
-    .toBe(true);
-  await page.keyboard.press("ControlOrMeta+z");
-  await expect(chartObjects(page)).toHaveCount(1);
-});
+  await page.evaluate(
+    ([sheet, id, pivot]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
+      if (!grid || !current) throw new Error(`Chart ${id} is missing`);
+      const anchor = { ...current.anchor, row: current.anchor.row + 20 };
+      grid.setChart(
+        { ...current, id: "pivot-chart", kind: "column", pivot, series: [], anchor },
+        sheet,
+      );
+    },
+    [SUMMARY, CHART, PIVOT] as const,
+  );
+  await expect(chart_objects(page)).toHaveCount(2);
 
-// #727: a chart over the cells painted the stylesheet's background, not the grid's theme.
-for (const scheme of ["light", "dark"] as const) {
-  test(`a chart and a PivotChart sit on the grid's themed background (${scheme})`, async ({
-    page,
-  }) => {
-    await open(page);
-    // The showcase themes its grid from the site's tokens and follows the site's scheme.
-    await page.evaluate(
-      ([colorScheme, sheet, id, pivot]) => {
-        const grid = window.__sheetwriteAnalysisGrid;
-        const current = grid?.getCharts(sheet).find((entry) => entry.id === id);
-        if (!grid || !current) throw new Error(`Chart ${id} is missing`);
-        document.documentElement.dataset.theme = colorScheme;
-        const anchor = { ...current.anchor, row: current.anchor.row + 20 };
-        grid.setChart(
-          { ...current, id: "pivot-chart", kind: "column", pivot, series: [], anchor },
-          sheet,
-        );
-      },
-      [scheme, SUMMARY, CHART, PIVOT] as const,
-    );
-    await expect(chartObjects(page)).toHaveCount(2);
+  /** The grid's effective background and text colour, and what each chart computes. */
+  const colors = () =>
+    page.evaluate(() => {
+      const probe = document.createElement("span");
+      document.body.append(probe);
+      const resolve = (color: string | undefined) => {
+        probe.style.color = color ?? "";
+        return getComputedStyle(probe).color;
+      };
+      const effective = window.__sheetwriteAnalysisGrid?.getEffectiveTheme();
+      const grid = { bg: resolve(effective?.bg), fg: resolve(effective?.fg) };
+      probe.remove();
+      const charts = [...document.querySelectorAll('[aria-roledescription="chart"]')].map(
+        (frame) => {
+          const style = getComputedStyle(frame);
+          return { bg: style.backgroundColor, fg: style.color };
+        },
+      );
+      return { grid, charts };
+    });
 
-    /** The grid's effective background and text colour, and what each chart computes. */
-    const colors = () =>
-      page.evaluate(() => {
-        const probe = document.createElement("span");
-        document.body.append(probe);
-        const resolve = (color: string | undefined) => {
-          probe.style.color = color ?? "";
-          return getComputedStyle(probe).color;
-        };
-        const effective = window.__sheetwriteAnalysisGrid?.getEffectiveTheme();
-        const grid = { bg: resolve(effective?.bg), fg: resolve(effective?.fg) };
-        probe.remove();
-        const charts = [...document.querySelectorAll('[aria-roledescription="chart"]')].map(
-          (frame) => {
-            const style = getComputedStyle(frame);
-            return { bg: style.backgroundColor, fg: style.color };
-          },
-        );
-        return { grid, charts };
-      });
-
+  // The showcase themes its grid from the site's tokens and follows the site's
+  // scheme. rgb(11, 11, 12) is the stylesheet's dark default, which the charts kept before.
+  let previous_background = "rgb(11, 11, 12)";
+  for (const scheme of ["light", "dark"]) {
+    await page.evaluate((color_scheme) => {
+      document.documentElement.dataset.theme = color_scheme;
+    }, scheme);
+    await expect.poll(async () => (await colors()).grid.bg).not.toBe(previous_background);
     const site = await colors();
-    // The stylesheet's dark default, which the charts kept before.
     expect(site.grid.bg).not.toBe("rgb(11, 11, 12)");
     expect(site.charts).toEqual([site.grid, site.grid]);
+    previous_background = site.grid.bg;
+  }
 
-    await page.evaluate((colorScheme) => {
-      window.__sheetwriteAnalysisGrid?.setTheme(
-        colorScheme === "dark"
-          ? { bg: "#101828", fg: "#e5e7eb" }
-          : { bg: "#fdf6e3", fg: "#1f2937" },
-      );
-    }, scheme);
+  for (const [theme, computed] of [
+    [
+      { bg: "#101828", fg: "#e5e7eb" },
+      { bg: "rgb(16, 24, 40)", fg: "rgb(229, 231, 235)" },
+    ],
+    [
+      { bg: "#fdf6e3", fg: "#1f2937" },
+      { bg: "rgb(253, 246, 227)", fg: "rgb(31, 41, 55)" },
+    ],
+  ] as const) {
+    await page.evaluate((palette) => window.__sheetwriteAnalysisGrid?.setTheme(palette), theme);
     const themed = await colors();
-    expect(themed.grid).toEqual(
-      scheme === "dark"
-        ? { bg: "rgb(16, 24, 40)", fg: "rgb(229, 231, 235)" }
-        : { bg: "rgb(253, 246, 227)", fg: "rgb(31, 41, 55)" },
-    );
+    expect(themed.grid).toEqual(computed);
     expect(themed.charts).toEqual([themed.grid, themed.grid]);
+  }
+});
+
+test("the note card and context menu that load after a theme switch keep the grid's theme", async ({
+  page,
+}) => {
+  // Both load on first use and seed the grid's widget theme, which the charts
+  // paint with: hold their code until the theme has changed.
+  const release = Promise.withResolvers<void>();
+  const lazy_ui = /\/(?:note-popover|context-menu)[.-][^/]*\.js$/;
+  await page.route(lazy_ui, async (route) => {
+    await release.promise;
+    await route.continue();
   });
-}
+  await open(page);
+  await expect(chart_objects(page).first()).toBeVisible();
+  await page.evaluate((palette) => window.__sheetwriteAnalysisGrid?.setTheme(palette), {
+    bg: "#101828",
+    fg: "#e5e7eb",
+  });
+
+  const arrived = Promise.all([
+    page.waitForResponse(/\/note-popover[.-][^/]*\.js$/),
+    page.waitForResponse(/\/context-menu[.-][^/]*\.js$/),
+  ]);
+  release.resolve();
+  await arrived;
+  await page.locator(".sheetwrite-scroller").first().click({ button: "right" });
+  await expect(page.locator(".sheetwrite-context-menu").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await nextFrames(page);
+
+  const frame = await chart_objects(page)
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { bg: style.backgroundColor, fg: style.color };
+    });
+  expect(frame).toEqual({ bg: "rgb(16, 24, 40)", fg: "rgb(229, 231, 235)" });
+});

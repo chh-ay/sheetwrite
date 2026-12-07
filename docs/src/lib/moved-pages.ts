@@ -41,7 +41,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "reshape-arrays": "/docs/features/formulas/analysis-formulas/#reshape-arrays",
       "schedule-working-days-and-dates":
         "/docs/features/formulas/analysis-formulas/#schedule-working-days-and-dates",
-      "select-the-engine": "/docs/features/formulas/analysis-formulas/#select-the-engine",
+      "select-the-engine": "/docs/features/formulas/analysis-formulas/#when-the-functions-load",
       "summarize-groupby-pivotby-percentof":
         "/docs/features/formulas/analysis-formulas/#summarize-groupby-pivotby-percentof",
       "the-example-data": "/docs/features/formulas/analysis-formulas/#the-example-data",
@@ -129,7 +129,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "dynamic-references": "/docs/features/formulas/offset-and-indirect/#dynamic-references",
       "financial-functions":
         "/docs/features/formulas/lookup-criteria-and-financial/#financial-functions",
-      "full-formula-engine": "/docs/features/formulas/analysis-formulas/#full-formula-engine",
+      "full-formula-engine": "/docs/features/formulas/analysis-formulas/#function-families",
       intersection: "/docs/features/formulas/operators/#intersection",
       "let-bindings": "/docs/features/formulas/authoring-and-references/#let-bindings",
       "lookup-semantics": "/docs/features/formulas/lookup-criteria-and-financial/#lookup-semantics",
@@ -192,7 +192,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
   "/docs/guides/performance-resources/": {
     to: "/docs/performance/",
     anchors: {
-      "analysis-workloads": "/docs/performance/formula-engine/#analysis-workloads",
+      "analysis-workloads": "/docs/performance/formula-engine/#engine-download",
       "bench-data-1000": "/docs/performance/data-engine/#bench-data-1000",
       "bench-data-10000": "/docs/performance/data-engine/#bench-data-10000",
       "bench-metric-memory": "/docs/performance/render/#bench-metric-memory",
@@ -202,7 +202,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "bench-size-100000": "/docs/performance/render/#bench-size-100000",
       "bench-size-1000000": "/docs/performance/render/#bench-size-1000000",
       capture: "/docs/performance/benchmark-protocol/#capture",
-      "choose-a-formula-engine": "/docs/performance/formula-engine/#choose-a-formula-engine",
+      "choose-a-formula-engine": "/docs/performance/formula-engine/#engine-download",
       "core-write-path": "/docs/performance/core-write-path/",
       "correctness-checkpoints": "/docs/performance/core-write-path/#correctness-checkpoints",
       counters: "/docs/performance/core-write-path/#counters",
@@ -251,7 +251,7 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "enabling-it": "/docs/features/worker-rendering/#enabling-it",
       "how-it-works": "/docs/features/worker-rendering/#how-it-works",
       "limitation-no-custom-renderers":
-        "/docs/features/worker-rendering/#limitation-no-custom-renderers",
+        "/docs/features/worker-rendering/#limitation-custom-renderers-draw-in-the-dom-only",
       "raw-string-ids-and-epochs": "/docs/features/worker-rendering/#raw-string-ids-and-epochs",
       "see-also": "/docs/features/worker-rendering/#see-also",
       "verify-it-actually-started": "/docs/features/worker-rendering/#verify-it-actually-started",
@@ -277,6 +277,16 @@ export const MOVED_PAGES: Readonly<Record<string, MovedPage>> = {
       "typed-error-index": "/docs/concepts/error-handling/#typed-error-index",
     },
   },
+  "/docs/start/choose-an-engine/": {
+    to: "/docs/start/engine-families/",
+    anchors: {
+      "call-the-engine-directly": "/docs/start/engine-families/#call-the-engine-directly",
+      "compare-the-builds": "/docs/start/engine-families/#the-families",
+      "initialize-the-engine": "/docs/start/engine-families/#preload-families",
+      "see-also": "/docs/start/engine-families/#see-also",
+      "selection-rules": "/docs/start/engine-families/#while-a-family-loads",
+    },
+  },
 };
 
 /**
@@ -289,16 +299,22 @@ export const MOVED_SHOWCASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * API pages of exports that 0.7.0 removed. The server answers each old URL
- * with a permanent redirect to the page of what replaces the export; the 0.7.0
- * upgrade guide maps old calls to new ones. The map stays apart from
- * `MOVED_PAGES` so the page script, which forwards old headings, does not
- * carry it; `docs:check` proves each target page exists.
+ * API pages of exports that 0.7.0 removed, of the exports that 0.8.0 moved to
+ * `@sheetwrite/core/sync` and `@sheetwrite/charts/svg`, and of `@sheetwrite/formulas`,
+ * which 0.8.0 merged into `@sheetwrite/wasm`. The server answers each old URL with a
+ * permanent redirect to the page of what replaces the export; the upgrade
+ * guides map old calls to new ones. The map stays apart from `MOVED_PAGES` so
+ * the page script, which forwards old headings, does not carry it; `docs:check`
+ * proves each target page exists.
  */
 export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/charts-register/": "/docs/api/charts/charts-addon/",
   "/docs/api/charts-register/register-charts-backend/": "/docs/api/charts/charts-addon/",
   "/docs/api/charts/register-charts-backend/": "/docs/api/charts/charts-addon/",
+  "/docs/api/charts/chart-size/": "/docs/api/charts-svg/chart-size/",
+  "/docs/api/charts/chart-svg-options/": "/docs/api/charts-svg/chart-svg-options/",
+  "/docs/api/charts/create-chart-renderer/": "/docs/api/charts-svg/create-chart-renderer/",
+  "/docs/api/charts/render-chart-svg/": "/docs/api/charts-svg/render-chart-svg/",
   "/docs/api/core-functions/register-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core-functions/unregister-function/": "/docs/api/core-functions/functions-addon/",
   "/docs/api/core/revision-adapter/": "/docs/api/core-history/history-storage-adapter/",
@@ -314,9 +330,79 @@ export const REMOVED_API_PAGES: Readonly<Record<string, string>> = {
   "/docs/api/core/set-xlsx-table-export-backend/": "/docs/api/core/sheetwrite-addon-context/",
   "/docs/api/core/set-xlsx-table-import-backend/": "/docs/api/core/sheetwrite-addon-context/",
   "/docs/api/core/set-xlsx-workbook-backend/": "/docs/api/core/sheetwrite-addon-context/",
+  "/docs/api/core/sheetwrite-engine/": "/docs/api/core/engine-options/",
+  "/docs/api/formulas/": "/docs/api/wasm/",
+  "/docs/api/formulas/cell-out/": "/docs/api/wasm/cell-out/",
+  "/docs/api/formulas/cell-snapshot/": "/docs/api/wasm/cell-snapshot/",
+  "/docs/api/formulas/cell-store/": "/docs/api/wasm/cell-store/",
+  "/docs/api/formulas/check-formula-syntax/": "/docs/api/wasm/check-formula-syntax/",
+  "/docs/api/formulas/create-engine/": "/docs/api/wasm/create-engine/",
+  "/docs/api/formulas/distinct-column/": "/docs/api/wasm/distinct-column/",
+  "/docs/api/formulas/engine-instance/": "/docs/api/wasm/engine-instance/",
+  "/docs/api/formulas/formula-syntax-error/": "/docs/api/wasm/formula-syntax-error/",
+  "/docs/api/formulas/formula-tokens/": "/docs/api/wasm/formula-tokens/",
+  "/docs/api/formulas/function-names/": "/docs/api/wasm/function-names/",
+  "/docs/api/formulas/init-input/": "/docs/api/wasm/init-input/",
+  "/docs/api/formulas/init-output/": "/docs/api/wasm/init-output/",
+  "/docs/api/formulas/init-sync/": "/docs/api/wasm/init-sync/",
+  "/docs/api/formulas/is-loaded/": "/docs/api/wasm/is-loaded/",
+  "/docs/api/formulas/load/": "/docs/api/wasm/load/",
+  "/docs/api/formulas/move-formula-axis/": "/docs/api/wasm/move-formula-axis/",
+  "/docs/api/formulas/pivot-fields/": "/docs/api/wasm/pivot-fields/",
+  "/docs/api/formulas/range-snapshot/": "/docs/api/wasm/range-snapshot/",
+  "/docs/api/formulas/shift-formula-axis/": "/docs/api/wasm/shift-formula-axis/",
+  "/docs/api/formulas/source-snapshot/": "/docs/api/wasm/source-snapshot/",
+  "/docs/api/formulas/sync-init-input/": "/docs/api/wasm/sync-init-input/",
+  "/docs/api/formulas/translate-formula/": "/docs/api/wasm/translate-formula/",
+  "/docs/api/formulas/window-view/": "/docs/api/wasm/window-view/",
+  "/docs/api/formulas-wasm/": "/docs/api/wasm-wasm/",
   "/docs/api/xlsx-register/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx-register/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",
   "/docs/api/xlsx/register-xlsx-backends/": "/docs/api/xlsx/xlsx-addon/",
+  "/docs/api/core/comment-adapter/": "/docs/api/core-sync/comment-adapter/",
+  "/docs/api/core/comment-anchor/": "/docs/api/core-sync/comment-anchor/",
+  "/docs/api/core/comment-author-ref/": "/docs/api/core-sync/comment-author-ref/",
+  "/docs/api/core/comment-coordinator-event/": "/docs/api/core-sync/comment-coordinator-event/",
+  "/docs/api/core/comment-coordinator/": "/docs/api/core-sync/comment-coordinator/",
+  "/docs/api/core/comment-coordinator-options/": "/docs/api/core-sync/comment-coordinator-options/",
+  "/docs/api/core/comment-list-result/": "/docs/api/core-sync/comment-list-result/",
+  "/docs/api/core/comment-message/": "/docs/api/core-sync/comment-message/",
+  "/docs/api/core/comment-mutation/": "/docs/api/core-sync/comment-mutation/",
+  "/docs/api/core/comment-mutation-request/": "/docs/api/core-sync/comment-mutation-request/",
+  "/docs/api/core/comment-mutation-response/": "/docs/api/core-sync/comment-mutation-response/",
+  "/docs/api/core/comment-thread/": "/docs/api/core-sync/comment-thread/",
+  "/docs/api/core/default-sync-coordinator-limits/":
+    "/docs/api/core-sync/default-sync-coordinator-limits/",
+  "/docs/api/core/document-rebase-result/": "/docs/api/core-sync/document-rebase-result/",
+  "/docs/api/core/pending-commit-load-options/": "/docs/api/core-sync/pending-commit-load-options/",
+  "/docs/api/core/pending-commit-storage/": "/docs/api/core-sync/pending-commit-storage/",
+  "/docs/api/core/presence-actor/": "/docs/api/core-sync/presence-actor/",
+  "/docs/api/core/presence-coordinator-event/": "/docs/api/core-sync/presence-coordinator-event/",
+  "/docs/api/core/presence-coordinator/": "/docs/api/core-sync/presence-coordinator/",
+  "/docs/api/core/presence-coordinator-options/":
+    "/docs/api/core-sync/presence-coordinator-options/",
+  "/docs/api/core/presence-message/": "/docs/api/core-sync/presence-message/",
+  "/docs/api/core/presence-privacy-options/": "/docs/api/core-sync/presence-privacy-options/",
+  "/docs/api/core/presence-transport/": "/docs/api/core-sync/presence-transport/",
+  "/docs/api/core/rebase-conflict-code/": "/docs/api/core-sync/rebase-conflict-code/",
+  "/docs/api/core/rebase-conflict/": "/docs/api/core-sync/rebase-conflict/",
+  "/docs/api/core/rebase-document-operations/": "/docs/api/core-sync/rebase-document-operations/",
+  "/docs/api/core/sync-activity-state/": "/docs/api/core-sync/sync-activity-state/",
+  "/docs/api/core/sync-conflict-recovery/": "/docs/api/core-sync/sync-conflict-recovery/",
+  "/docs/api/core/sync-conflict-reload-reason/": "/docs/api/core-sync/sync-conflict-reload-reason/",
+  "/docs/api/core/sync-connection-state/": "/docs/api/core-sync/sync-connection-state/",
+  "/docs/api/core/sync-coordinator-event/": "/docs/api/core-sync/sync-coordinator-event/",
+  "/docs/api/core/sync-coordinator-limits/": "/docs/api/core-sync/sync-coordinator-limits/",
+  "/docs/api/core/sync-coordinator/": "/docs/api/core-sync/sync-coordinator/",
+  "/docs/api/core/sync-coordinator-options/": "/docs/api/core-sync/sync-coordinator-options/",
+  "/docs/api/core/sync-pending-capacity-error/": "/docs/api/core-sync/sync-pending-capacity-error/",
+  "/docs/api/core/sync-pending-capacity-state/": "/docs/api/core-sync/sync-pending-capacity-state/",
+  "/docs/api/core/sync-pending-queue-limits/": "/docs/api/core-sync/sync-pending-queue-limits/",
+  "/docs/api/core/sync-protocol-error-code/": "/docs/api/core-sync/sync-protocol-error-code/",
+  "/docs/api/core/sync-protocol-error/": "/docs/api/core-sync/sync-protocol-error/",
+  "/docs/api/core/sync-state-snapshot/": "/docs/api/core-sync/sync-state-snapshot/",
+  "/docs/api/core/sync-version-gap-request/": "/docs/api/core-sync/sync-version-gap-request/",
+  "/docs/api/core/versioned-comment-event/": "/docs/api/core-sync/versioned-comment-event/",
 };
 
 /** The URL that replaces an old page and fragment, or undefined for a page that did not move. */

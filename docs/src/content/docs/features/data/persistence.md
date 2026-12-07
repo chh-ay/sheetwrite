@@ -68,7 +68,7 @@ Use `WorkbookSnapshot` plus `validateWorkbookSnapshot()` at persistence boundari
 | `sync.sendNext()` / `sync.retry(id)` | Host-controlled sends. Retries keep the original ID. |
 | `sync.subscribe(source)` | Accepts a transport-neutral callback source and validates strict version order. |
 
-Loading a snapshot, pasting or writing a block of cells, and loading pages from a datasource with the default dense storage write plain values (numbers, text, `TRUE`/`FALSE` and blanks) one column at a time. A page of 100,000 × 10 such cells writes in about a third of the time it took before 0.7.0. Snapshot loads and pastes gain less, because most of their time goes to encoding text in JavaScript. Writes that include formulas or cell references, sheets that show spilled formula results, and datasources with `datasourceStorage.mode: "paged"` still write one cell at a time. On a paged datasource, a page that arrives later never overwrites cells you edited, and an edit that would go over `dirtyCellLimit` is rejected without writing any of its cells.
+Loading a snapshot, pasting or writing a block of cells, and loading pages from a datasource with the default dense storage write plain values (numbers, text, `TRUE`/`FALSE` and blanks) one column at a time. A page of 100,000 × 10 such cells writes in about a third of the time a cell-by-cell write takes. Snapshot loads and pastes gain less, because most of their time goes to encoding text in JavaScript. Writes that include formulas or cell references, sheets that show spilled formula results, and datasources with `datasourceStorage.mode: "paged"` write one cell at a time. On a paged datasource, a page that arrives later never overwrites cells you edited, and an edit that would go over `dirtyCellLimit` is rejected without writing any of its cells.
 
 Use `MemoryPersistenceAdapter` as an executable, server-sequenced reference, not as durable storage. Adapter methods accept `AbortSignal`. Transport failures use `PersistenceError`, while version conflicts are typed commit responses that keep local work.
 
@@ -109,11 +109,12 @@ needs its confirmed persistence revision attached by the host.
 | `record(commit, captureSnapshot?, signal?)` | Append one confirmed transaction; create a checkpoint and automatic marker when due. |
 | `saveVersion(name, authorId, time, signal?)` | Name the durable head without copying the workbook. Flush pending edits before calling it. |
 | `listVersions({ maxEntries?, maxBytes?, cursor?, signal? })` | Read bounded metadata, newest first. A new publication invalidates an old cursor. |
-| `readVersion(id, signal?)` | Rebuild the document of one version. When the version has log entries after its checkpoint, replay runs in a separate engine instance that is retired before the call returns or rejects, so the document engine's memory does not grow. Starting that instance reuses the compiled module. |
+| `readVersion(id, signal?)` | Rebuild the document of one version. When the version has log entries after its checkpoint, replay runs in a separate engine instance, so the document engine's memory does not grow. Starting that instance reuses the compiled module. The archive keeps that rebuilt version, so a compare and a restore of the same version that follow do not rebuild it again. |
 | `diffVersions({ from, to, cursor?, maxEntries?, signal?, kernel? })` | One page of the changes between two versions; see [Compare versions](#compare-versions). |
 | `prune({ beforeTime?, targetBytes?, signal? })` | Remove eligible automatic markers and unreachable records. Keep named markers. |
 | `deleteVersion(id, signal?)` | Explicitly remove one marker. Keep chunks another version or reader still needs. |
 | `storageUsage(signal?)` | Read retained encoded bytes and record/marker counts. This is not a JS heap estimate. |
+| `releaseMemory()` | Free the one rebuilt version the archive keeps between `readVersion`, `restoreVersion` and `diffVersions`. The version history panel calls it when it closes and when its grid trims memory. A moved head is never reused. |
 
 ### Chunks and limits
 
@@ -171,17 +172,31 @@ the caller's `signal.reason`. It never publishes a partial marker.
 
 ### Restore a version
 
-`archive.restoreVersion(grid, versionId, scope, { sync, signal })` brings back part or
+`archive.restoreVersion(grid, versionId, scope, { sync, signal, kernel })` brings back part or
 all of a version on a live grid as **one undoable change**: one undo step, one `change`
 event with `commitReason: "restore"`, and, with `sync`, one synchronized transaction.
-The version is rebuilt in a separate engine instance. Sheet and workbook settings are
-compared and only the changed ones are written; the cells of the scope are cleared and
-written again from the version. All of it uses ordinary document operations, so the
-undo step and the synchronized transaction grow with the size of the scope.
+The version is rebuilt in a separate engine instance, or taken from the archive when
+`readVersion` or a restore just rebuilt it. Sheet and workbook settings are
+compared and only the changed ones are written. The cells of the scope are compared
+with the version's by position, and only the rows whose sources or styles differ are
+cleared and written again. When a sheet changes size or columns, or the restore adds,
+removes or renames sheets or changes tables, pivots or the data model, every cell of
+the scope is cleared and written again from the version. All of it uses ordinary
+document operations, so the undo step and the synchronized transaction grow with the
+rows that are written. The comparison runs on the history kernel; `kernel` sets where
+its WASM comes from, as in `diffVersions`.
+
+In a shared document whose `SyncCoordinator` is at the archive head (its server version
+is the head's revision), the grid holds the head. The restore then reads only the
+checkpoint pages where the version and the head differ, or that their log tails write,
+and writes those cells again; it does not rebuild the whole version. It rebuilds the
+version whole when a log tail holds operations other than cell writes, styles, clears,
+notes, row metadata, sheet settings and sheet order, when a sheet is added, removed or
+reshaped, or when more than a quarter of the version's pages differ.
 
 | Scope | Restores | Keeps current |
 | --- | --- | --- |
-| `{ kind: "workbook" }` | Every sheet (re-creating removed sheets with their IDs and removing later ones), sheet order, names, table relationships, calculation options | Retained OOXML parts (`xlsxSource`), as undo does |
+| `{ kind: "workbook" }` | Every sheet (re-creating removed sheets with their IDs and removing later ones), sheet order, names, the data model (table relationships and measures), saved queries, the saved values of linked workbooks, calculation options | Retained OOXML parts (`xlsxSource`), as undo does |
 | `{ kind: "sheet", sheet }` | That sheet's name, size, columns, cells, styles, notes, merges, rules, hyperlinks, protected ranges, row metadata, frozen panes, tables, charts and pivots; a removed sheet comes back with its ID | Other sheets, workbook names |
 | `{ kind: "range", range }` | Values, formulas, styles, notes, and merged cells and hyperlinks inside the range | Sheet size, rules, tables, charts, pivots, everything outside the range |
 
@@ -207,6 +222,18 @@ loads the first time a diff runs, so a grid that never compares versions downloa
 nothing for it. Pass `kernel` to load its WASM from a URL your bundler emitted for
 `@sheetwrite/wasm/history/wasm`.
 
+Checkpoint cell pages are content-addressed, so the compare reads only the pages
+that can differ. A page of the later version is skipped when all its cells meet,
+through the log's row and column alignment, one page of the earlier version with the
+same content ID, and neither version's log tail writes them. The other pages, and the
+pages their cells meet, are rebuilt; the rest of each version stays empty. The result
+is the same as rebuilding both versions whole. Both versions are rebuilt whole when a
+version's log tail holds an operation other than cell writes, styles, clears, notes,
+row metadata, sheet settings and sheet order, or when more than a quarter of the pages
+would be read. A changed cell that holds a formula or a reference takes its calculated
+value from the whole version. A small change of a large workbook reads a few pages
+instead of all of them.
+
 | Page field | Contents |
 | --- | --- |
 | `cells` | Changed cells as typed columns: `sheet` (index into `sheetIds`), `row`, `col`, `beforeRow`, `beforeCol`, `flags` and `author` (index into `authors`). |
@@ -230,9 +257,9 @@ logged write reached the cell; the write follows the cell through inserted and r
 rows. When a change is older than the retained log, or a version between the two was
 deleted, `author` is `HISTORY_DIFF_NONE` and `logComplete` is `false`.
 
-A page holds at most 1,000 changes (`maxEntries`). Nothing is kept between pages: each
-request rebuilds both versions and continues from `cursor`, so a closed or aborted diff
-holds no memory.
+A page holds at most 1,000 changes (`maxEntries`). A diff keeps nothing between pages:
+each request continues from `cursor` and rebuilds the versions that the archive does not
+keep (see `releaseMemory`), so a closed or aborted diff holds no memory of its own.
 
 `diffVersions({ from, to: "head" })` compares a version with the committed head. The
 head is leased for the call, so a concurrent prune cannot remove its records.
@@ -249,12 +276,19 @@ paint does not change: the panel loads as a separate chunk on the first command.
 ```ts compile title="Opt in to the version history commands"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import { historyAddon, type HistoryArchive } from "@sheetwrite/core/history";
+import "@sheetwrite/core/styles.css";
 
 await initSheetwrite({ addons: [historyAddon()] });
 
 function mount(host: HTMLElement, archive: HistoryArchive, authorId: string) {
   return createGrid(host, {
-    workbook: { activeSheet: "s1", sheets: [{ id: "s1", name: "Sheet1", rowCount: 10, columns: [] }] },
+    workbook: {
+      activeSheet: "s1",
+      sheets: [{
+        id: "s1", name: "Sheet1", rowCount: 10,
+        columns: [{ key: "item", header: "Item", type: "text", width: 120 }],
+      }],
+    },
     config: { ribbon: true },
     addons: { history: { archive, authorId } },
   });
@@ -271,7 +305,7 @@ display names instead of IDs.
 
 ## Large undo
 
-Undo of a large clear can be larger than one transaction allows. Sheetwrite 0.5.0 sends such a restore as one compressed `restoreBlock` operation. Your server must accept that operation before it accepts 0.5.0 clients. When even the compressed restore needs more than one server version, the Grid uses an atomic batch, which needs `commitBatch`. Without `commitBatch`, only that undo is rejected; everything else works. See [Large undo and atomic batches](/docs/features/collaboration/#large-undo-and-atomic-batches).
+Undo of a large clear can be larger than one transaction allows. Sheetwrite sends such a restore as one compressed `restoreBlock` operation, so your server must accept that operation. When even the compressed restore needs more than one server version, the Grid uses an atomic batch, which needs `commitBatch`. Without `commitBatch`, only that undo is rejected; everything else works. See [Large undo and atomic batches](/docs/features/collaboration/#large-undo-and-atomic-batches).
 
 ## Edge cases and limits
 

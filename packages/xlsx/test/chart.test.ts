@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import {
   type ChartDefinition,
   type ChartKind,
+  type ChartLabelPosition,
+  type ChartSeries,
   fromXlsxWorkbook,
   initSheetwrite,
   SheetwriteStore,
@@ -33,8 +35,64 @@ beforeAll(async () => {
 
 const KINDS: ChartKind[] = ["column", "bar", "line", "area", "pie", "doughnut", "scatter"];
 const DRAWING = "xl/drawings/sheetwrite-drawing1.xml";
-const drawingCount = (bytes: Uint8Array) =>
+const drawing_count = (bytes: Uint8Array) =>
   partText(bytes, "xl/worksheets/sheet1.xml").match(/<drawing\b/g)?.length ?? 0;
+/** A label position each kind takes; doughnut and area charts take none. */
+const LABEL_POSITIONS: Partial<Record<ChartKind, ChartLabelPosition>> = {
+  column: "insideEnd",
+  bar: "outsideEnd",
+  line: "above",
+  pie: "bestFit",
+  scatter: "right",
+};
+
+/** Every format a chart of `kind` can hold, with palettes that alternate by chart. */
+function chart_format(kind: ChartKind, index: number): Partial<ChartDefinition> {
+  const round = kind === "pie" || kind === "doughnut";
+  const position = LABEL_POSITIONS[kind];
+  const category = { majorGridlines: true, numberFormat: "@" };
+  const value = {
+    min: 0,
+    max: 10,
+    majorUnit: 2.5,
+    numberFormat: "0.0",
+    majorGridlines: false,
+    minorGridlines: true,
+  };
+  return {
+    colors: index % 2 === 0 ? "monochromatic9" : "colorful3",
+    // Office's chart style IDs, kept as they are whatever they draw.
+    style: 201 + index,
+    legacyStyle: index + 1,
+    chartArea: { fill: "#fafafa", line: { color: "accent2", width: 0.75, dash: "dash" } },
+    plotArea: { fill: "none" },
+    dataLabels: {
+      value: true,
+      ...(round ? { percent: true } : {}),
+      ...(position === undefined ? {} : { position }),
+      numberFormat: "0.0",
+    },
+    ...(round
+      ? {}
+      : {
+          axes: {
+            xTitle: "Quarter",
+            yTitle: "Revenue",
+            ...(kind === "bar" ? { x: value, y: category } : { x: category, y: value }),
+          },
+        }),
+  };
+}
+
+/** The format of a chart's first series. */
+function series_format(kind: ChartKind): Partial<ChartSeries> {
+  const line = kind === "line" || kind === "scatter";
+  return {
+    ...(line ? { marker: { symbol: "diamond", size: 7 } } : { fill: "#1f6fd1" }),
+    line: { color: "#c2410c", width: 2.25, dash: "roundDot" },
+    dataLabels: { category: true, seriesName: true },
+  };
+}
 
 function authored(): WorkbookSnapshot {
   return book([
@@ -53,9 +111,7 @@ function authored(): WorkbookSnapshot {
           id: `chart-${kind}`,
           kind,
           title: `${kind} & sales`,
-          ...(kind === "pie" || kind === "doughnut"
-            ? {}
-            : { axes: { xTitle: "Quarter", yTitle: "Revenue" } }),
+          ...chart_format(kind, index),
           legend: "bottom",
           anchor: { row: index, col: 4, offsetX: 2, offsetY: 3, width: 420, height: 280 },
           series: [
@@ -63,6 +119,7 @@ function authored(): WorkbookSnapshot {
               nameRange: range("data", 0, 0),
               values: range("data", 1, 1, 2, 1),
               categories: range("data", 1, 0, 2, 0),
+              ...series_format(kind),
             },
             { name: "Other", values: range("data", 1, 2, 2, 2) },
           ],
@@ -73,11 +130,11 @@ function authored(): WorkbookSnapshot {
 }
 
 /** Without the sidecar the sheet gets a new ID, so compare ranges by sheet name instead. */
-function portable(snapshot: WorkbookSnapshot, sheetName: string): unknown {
+function portable(snapshot: WorkbookSnapshot, sheet_name: string): unknown {
   const names = new Map(snapshot.sheets.map((entry) => [entry.id, entry.name]));
   const reference = (target: ChartDefinition["series"][number]["values"] | undefined) =>
     target && target !== "#REF!" ? { ...target, sheet: names.get(target.sheet) } : target;
-  return sheetNamed(snapshot, sheetName).charts?.map((chart) => ({
+  return sheetNamed(snapshot, sheet_name).charts?.map((chart) => ({
     ...chart,
     id: undefined,
     series: chart.series.map((series) => ({
@@ -90,17 +147,22 @@ function portable(snapshot: WorkbookSnapshot, sheetName: string): unknown {
 }
 
 describe("native XLSX charts", () => {
-  it("round trips all seven kinds, ranges, titles, axes, legends and anchors from DrawingML alone", async () => {
+  it("round trips all seven kinds, ranges, titles, axes, legends, formats and anchors from DrawingML alone", async () => {
     const snapshot = authored();
     const bytes = await toXlsxWorkbook(snapshot);
     const restored = await fromXlsxWorkbook(withoutSidecar(bytes));
 
     expect(portable(restored, "O'Brien sales")).toEqual(portable(snapshot, "O'Brien sales"));
     expect(packageProblems(bytes)).toEqual([]);
-    expect(partNames(bytes).filter((part) => /^xl\/charts\/[^/]+\.xml$/.test(part))).toHaveLength(
+    const parts = partNames(bytes);
+    expect(parts.filter((part) => /^xl\/charts\/[^/]*chart[^/]*\.xml$/.test(part))).toHaveLength(
       KINDS.length,
     );
-    expect(drawingCount(bytes)).toBe(1);
+    // Each chart has a palette, so each has a Chart Colors part.
+    expect(parts.filter((part) => /^xl\/charts\/[^/]*colors[^/]*\.xml$/.test(part))).toHaveLength(
+      KINDS.length,
+    );
+    expect(drawing_count(bytes)).toBe(1);
   });
 
   it("keeps chart IDs, an omitted legend and subpixel anchors through the sidecar", async () => {
@@ -146,9 +208,9 @@ describe("native XLSX charts", () => {
       },
       0,
     );
-    const { warnings, onWarning } = collectWarnings();
+    const { warnings, onWarning: on_warning } = collectWarnings();
 
-    const imported = await fromXlsxWorkbook(edited, { onWarning });
+    const imported = await fromXlsxWorkbook(edited, { onWarning: on_warning });
 
     expect(sheetAt(imported).charts).toHaveLength(KINDS.length);
     // The repeated frames share one chart part, so the host gets one warning, not one per frame.
@@ -189,8 +251,8 @@ describe("native XLSX charts", () => {
         },
       ],
     });
-    const { warnings, onWarning } = collectWarnings();
-    const saved = await toXlsxWorkbook(store, { onWarning });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await toXlsxWorkbook(store, { onWarning: on_warning });
     expect(warnings.filter((warning) => warning.part?.includes("chart"))).toEqual([]);
     expect(packageProblems(saved)).toEqual([]);
     expect(portable(await fromXlsxWorkbook(withoutSidecar(saved)), owner.name)).toEqual(
@@ -216,7 +278,7 @@ describe("native XLSX charts", () => {
     const reopened = await fromXlsxWorkbook(saved);
 
     expect(packageProblems(saved)).toEqual([]);
-    expect(drawingCount(saved)).toBe(1);
+    expect(drawing_count(saved)).toBe(1);
     expect(drawing).toContain("xdr:pic");
     expect(drawing).toContain('name="new-chart"');
     expect(partNames(saved)).toContain("xl/media/10000000000006450000032120C875D8.jpg");
@@ -231,8 +293,8 @@ describe("native XLSX charts", () => {
     const edited = editParts(await toXlsxWorkbook(authored()), {
       [unsupported]: (xml) => xml.replaceAll("c:barChart", "c:bar3DChart"),
     });
-    const { warnings, onWarning } = collectWarnings();
-    const imported = await fromXlsxWorkbook(withoutSidecar(edited), { onWarning });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await fromXlsxWorkbook(withoutSidecar(edited), { onWarning: on_warning });
     const supported = KINDS.filter((kind) => kind !== "bar");
 
     expect(sheetAt(imported).charts?.map((chart) => chart.kind)).toEqual(supported);
@@ -244,7 +306,7 @@ describe("native XLSX charts", () => {
     // The kept chart's part name is the one export would generate first; export must pick another.
     const exported = await toXlsxWorkbook(imported);
     expect(packageProblems(exported)).toEqual([]);
-    expect(drawingCount(exported)).toBe(1);
+    expect(drawing_count(exported)).toBe(1);
     expect(partText(exported, unsupported)).toContain("bar3DChart");
     const restored = await fromXlsxWorkbook(withoutSidecar(exported));
     expect(sheetAt(restored).charts?.map((chart) => chart.kind)).toEqual(supported);
@@ -288,7 +350,7 @@ describe("native XLSX charts", () => {
       /<xdr:oneCellAnchor\b[^>]*>[\s\S]*?<\/xdr:oneCellAnchor>/,
     )?.[0];
     if (!anchor) throw new Error("authored drawing has no chart anchor");
-    const { warnings, onWarning } = collectWarnings();
+    const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await fromXlsxWorkbook(
       editParts(bytes, {
         [DRAWING]: (xml) =>
@@ -303,7 +365,7 @@ describe("native XLSX charts", () => {
           ),
         "xl/charts/overflow.xml": "<not-well-formed",
       }),
-      { onWarning },
+      { onWarning: on_warning },
     );
 
     expect(sheetAt(imported).charts).toHaveLength(100);
@@ -318,16 +380,16 @@ describe("native XLSX charts", () => {
   it("reads series ranges written with lower-case column letters", async () => {
     const bytes = await toXlsxWorkbook(authored());
     const expected = await fromXlsxWorkbook(withoutSidecar(bytes));
-    const chartPart = "xl/charts/sheetwrite-chart1-1.xml";
+    const chart_part = "xl/charts/sheetwrite-chart1-1.xml";
     const lowered = editParts(bytes, {
-      [chartPart]: (xml) =>
+      [chart_part]: (xml) =>
         xml.replace(
           /<c:f>([^<]*)<\/c:f>/g,
           (_formula: string, source: string) =>
             `<c:f>${source.replace(/\$([A-Z]{1,3})\$/g, (column: string) => column.toLowerCase())}</c:f>`,
         ),
     });
-    expect(partText(lowered, chartPart)).toMatch(/<c:f>[^<]*\$[a-z]+\$/);
+    expect(partText(lowered, chart_part)).toMatch(/<c:f>[^<]*\$[a-z]+\$/);
 
     const imported = await fromXlsxWorkbook(withoutSidecar(lowered));
     expect(sheetAt(imported).charts?.[0]?.series).toEqual(

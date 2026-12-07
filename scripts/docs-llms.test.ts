@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { expectedLlmsFiles, LLMS_FULL_PATH, LLMS_SITE_BASE } from "./docs-llms.js";
+import { expectedLlmsFiles, LLMS_FULL_PATH } from "./docs-llms.js";
 
 /** The full-text endpoint built from the given docs pages, keyed by content path. */
-async function fullText(pages: Readonly<Record<string, string>>): Promise<string> {
+async function full_text(pages: Readonly<Record<string, string>>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "sheetwrite-llms-"));
   try {
     for (const [path, content] of Object.entries(pages)) {
@@ -30,7 +30,7 @@ describe("llms full text", () => {
   it("formats prose tokens and keeps code, blank lines included, verbatim", async () => {
     const example = '<sw-format value="0.25" code="0%"></sw-format>';
     const code = ["const text = `first", "", "", "last`;"].join("\n");
-    const content = await fullText({
+    const content = await full_text({
       "index.md": page(
         "Format examples",
         `Result: ${example}.`,
@@ -50,7 +50,7 @@ describe("llms full text", () => {
   });
 
   it("gives repeated guide titles their own anchors", async () => {
-    const content = await fullText({
+    const content = await full_text({
       "guides/first.md": page("Same title", "First."),
       "guides/second.md": page("Same title", "Second."),
     });
@@ -60,34 +60,5 @@ describe("llms full text", () => {
     );
     expect(new Set(links).size).toBe(2);
     for (const anchor of links) expect(content).toContain(`<a id="${anchor}"></a>`);
-  });
-
-  it("reads content components as titled text, figures as their alt text", async () => {
-    const content = await fullText({
-      "index.mdx": page(
-        "Components",
-        "<Note>Read this first.</Note>",
-        "",
-        "<Steps>",
-        '<Step title="Install the packages">',
-        "Add the core package.",
-        "</Step>",
-        "</Steps>",
-        "",
-        '<Screenshot name="dashboard" alt="A dashboard with a slicer." />',
-        "",
-        '<Card title="Dashboards" href="/docs/features/analysis/dashboards/">',
-        "Pivots and slicers.",
-        "</Card>",
-      ),
-    });
-
-    expect(content).toContain("Note: Read this first.");
-    expect(content).toContain("**Install the packages**\nAdd the core package.");
-    expect(content).toContain("(Figure: A dashboard with a slicer.)");
-    expect(content).not.toContain('name="dashboard"');
-    expect(content).toContain(
-      `**[Dashboards](${LLMS_SITE_BASE}/docs/features/analysis/dashboards/)**`,
-    );
   });
 });

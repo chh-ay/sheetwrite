@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import * as formulas from "@sheetwrite/formulas";
-import * as defaultEngine from "@sheetwrite/wasm";
+import * as engine from "@sheetwrite/wasm";
 
 import { analyzeFormula, listFunctions } from "../packages/core/src/functions.js";
 import { initSheetwrite, SheetwriteStore } from "../packages/core/src/index.js";
 import { makeWorkbook } from "../packages/core/test/fixtures.js";
-
-const ENGINE_SWITCH_ERROR =
-  "Sheetwrite: select one engine before initialization; the engine cannot change.";
 
 // Independent closed-form values cover every optional dispatch arm, not merely registration.
 const DISTRIBUTION_CASES: readonly (readonly [string, number])[] = [
@@ -53,39 +49,23 @@ const DISTRIBUTION_CASES: readonly (readonly [string, number])[] = [
 const DOMAIN_ERRORS = ["=NORM.INV(0,0,1)", "=GAMMA.DIST(1,0,1,TRUE)", "=BETA.INV(-1,1,1)"];
 const NUMERICAL_TOLERANCE = 1e-8;
 
-const build = process.argv[2];
-assert.ok(
-  build === "@sheetwrite/wasm" || build === "@sheetwrite/formulas",
-  "expected engine package argument",
-);
-const isAnalysis = build === "@sheetwrite/formulas";
-const [selected, other] = isAnalysis ? [formulas, defaultEngine] : [defaultEngine, formulas];
-// Concurrent selection of one engine shares initialization; a later call without
-// an engine keeps it, and a different engine is rejected without being loaded.
-await Promise.all([initSheetwrite({ engine: selected }), initSheetwrite({ engine: selected })]);
-await initSheetwrite();
-await assert.rejects(initSheetwrite({ engine: other }), { message: ENGINE_SWITCH_ERROR });
-assert.equal(selected.isLoaded(), true, "selected engine must be loaded");
-assert.equal(other.isLoaded(), false, "the other engine must never be initialized");
-if (isAnalysis) {
-  const inventory = JSON.parse(
-    readFileSync(
-      new URL("../test/conformance/formula-contract.inventory.json", import.meta.url),
-      "utf8",
-    ),
-  ) as {
-    functions: Array<{ canonical: string; aliases: string[]; builds: string[] }>;
-  };
-  const expectedNames = inventory.functions
-    .filter((formula) => formula.builds.includes(build))
-    .flatMap((formula) => [formula.canonical, ...formula.aliases])
-    .sort();
-  assert.deepEqual(
-    formulas.functionNames(),
-    expectedNames,
-    "active engine names must match build-aware contract including aliases",
-  );
+// Concurrent initialization is shared, and Node loads every engine family with the engine.
+await Promise.all([initSheetwrite(), initSheetwrite()]);
+assert.equal(engine.isLoaded(), true, "the engine must be loaded");
+for (const family of engine.FAMILY_NAMES) {
+  assert.equal(engine.families.isResident(family), true, `${family} must be resident in Node`);
 }
+const inventory = JSON.parse(
+  readFileSync(
+    new URL("../test/conformance/formula-contract.inventory.json", import.meta.url),
+    "utf8",
+  ),
+) as { functions: Array<{ canonical: string; aliases: string[] }> };
+assert.deepEqual(
+  engine.functionNames(),
+  inventory.functions.flatMap((formula) => [formula.canonical, ...formula.aliases]).sort(),
+  "engine names must match the contract including aliases",
+);
 
 const store = new SheetwriteStore(
   makeWorkbook(DISTRIBUTION_CASES.length + DOMAIN_ERRORS.length + 1),
@@ -101,46 +81,38 @@ try {
   });
   for (const [row, [source, expected]] of DISTRIBUTION_CASES.entries()) {
     const address = { sheet: "s1", row, col: 1 };
-    assert.equal(
-      store.getFormula(address),
-      source,
-      "engine selection must preserve formula source",
-    );
+    assert.equal(store.getFormula(address), source, "evaluation must preserve formula source");
     const actual = store.getCell(address).resolved;
-    if (isAnalysis) {
-      assert.equal(typeof actual, "number", source);
-      assert.ok(
-        typeof actual === "number" &&
-          Number.isFinite(actual) &&
-          Math.abs(actual - expected) <= NUMERICAL_TOLERANCE,
-        `${source}: expected ${expected}, got ${actual}`,
-      );
-    } else {
-      assert.equal(actual, "#NAME?", `${source} must remain optional`);
-    }
+    assert.equal(typeof actual, "number", source);
+    assert.ok(
+      typeof actual === "number" &&
+        Number.isFinite(actual) &&
+        Math.abs(actual - expected) <= NUMERICAL_TOLERANCE,
+      `${source}: expected ${expected}, got ${actual}`,
+    );
   }
   for (const [offset, source] of DOMAIN_ERRORS.entries()) {
     assert.equal(
       store.getCell({ sheet: "s1", row: DISTRIBUTION_CASES.length + offset, col: 1 }).resolved,
-      isAnalysis ? "#NUM!" : "#NAME?",
+      "#NUM!",
       source,
     );
   }
   assert.equal(
     store.getCell({ sheet: "s1", row: sources.length - 1, col: 1 }).resolved,
     3,
-    "both builds must retain base functions",
+    "base functions must evaluate",
   );
 
-  // Formula help completes names from this analysis of the store's function list.
+  // Formula help completes names from this analysis of the store's function list. Its ranking
+  // belongs to formula help's own tests; this contract checks which names the engine offers.
   const completion = analyzeFormula("=NORM.", 6, await listFunctions(store)).completion;
   assert.deepEqual(
-    completion?.matches.map((fn) => fn.name) ?? [],
-    // Completion lists shorter names first, then names in alphabetical order.
-    isAnalysis ? ["NORM.INV", "NORM.DIST", "NORM.S.INV", "NORM.S.DIST"] : [],
-    "autocomplete must use the selected engine's distribution names",
+    (completion?.matches.map((fn) => fn.name) ?? []).sort(),
+    ["NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV"],
+    "autocomplete must list the engine's distribution names",
   );
 } finally {
   store.dispose();
 }
-process.stdout.write(`${build}: distribution evaluation and assist contract passed\n`);
+process.stdout.write("distribution evaluation and assist contract passed\n");

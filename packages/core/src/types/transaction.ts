@@ -193,10 +193,10 @@ export interface CommittedTransaction {
 }
 
 /**
- * Durable record of committed transactions, written as part of the commit:
- * when `record` rejects, the authority does not publish or acknowledge the
- * commit. `capture` returns the committed document after the transaction and
- * is called only when the journal needs a checkpoint. `HistoryArchive` from
+ * Durable record of committed transactions, written as part of the commit. When
+ * `record` rejects, the authority does not publish or acknowledge the commit.
+ * `capture` returns the committed document after the transaction and is called
+ * only when the journal needs a checkpoint. `HistoryArchive` from
  * `@sheetwrite/core/history` implements this interface.
  */
 export interface CommitJournal {
@@ -260,8 +260,9 @@ export interface PersistenceAdapter {
  */
 export interface RemoteOperationSource {
   /**
-   * Calls `listener` for each new version, in order; returns a function that
-   * stops the subscription (or `undefined` when `signal` does that).
+   * Subscribes `listener` to new versions. It is called for each new version,
+   * in order; the return value is a function that stops the subscription (or
+   * `undefined` when `signal` does that).
    */
   subscribe(
     listener: (operation: VersionedOperation) => void | Promise<void>,
@@ -283,7 +284,7 @@ export interface GridTransaction {
 
 /** One committed cell edit, carrying enough to roll back. */
 export interface CellChange {
-  /** The cell that changed. */
+  /** Data address of the changed cell, in sheet rows, not view rows. */
   addr: CellAddress;
   /** The cell's content before the commit. */
   oldValue: CellValue;

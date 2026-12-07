@@ -3,8 +3,9 @@
 
 use std::borrow::Cow;
 
-use super::super::functions::{number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator};
 use super::super::value::text_from_value;
+use super::args::number_arg;
 use super::distributions::gamma_probability;
 use crate::types::{EvalResult, FormulaError, Value};
 
@@ -34,12 +35,10 @@ family_functions! {
     OCT2HEX,
 }
 
-/// Binary, octal and hexadecimal numbers have at most 10 digits. A number
-/// with all 10 digits and its highest bit set is negative, in two's
-/// complement.
+/// Binary, octal and hexadecimal numbers have at most 10 digits.
 const MAX_DIGITS: usize = 10;
 
-/// Bit functions accept integers from 0 to 2^48 - 1.
+/// 2^48, one above the largest argument of a bit function.
 const BIT_LIMIT: f64 = 281_474_976_710_656.0;
 
 /// The largest shift that `BITLSHIFT` and `BITRSHIFT` accept.
@@ -226,7 +225,8 @@ fn digits(mut number: i64, base: u32) -> String {
     reversed.iter().rev().collect()
 }
 
-/// An argument of a bit function: an integer from 0 to 2^48 - 1.
+/// An argument of a bit function: an integer from 0 to 2^48 - 1. Any other
+/// number is `#NUM!`.
 fn bit_argument(values: &FuncAccumulator, index: usize) -> Result<u64, FormulaError> {
     let number = number_arg(values, index, None)?;
 
@@ -326,188 +326,5 @@ fn complementary_error_function(x: f64) -> f64 {
         2.0 - tail
     } else {
         tail
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use Function as F;
-
-    fn call(function: Function, arguments: &[Value]) -> Value {
-        let mut values = FuncAccumulator::default();
-
-        for argument in arguments {
-            values.push_scalar(argument.clone()).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-
-        evaluate(function, &values)
-    }
-
-    fn text(value: &str) -> Value {
-        Value::text(value)
-    }
-
-    fn number(value: f64) -> Value {
-        Value::Number(value)
-    }
-
-    /// Results from the "Example" table of each Microsoft Support page,
-    /// `https://support.microsoft.com/en-us/excel/functions/<name>-function`.
-    #[test]
-    fn microsoft_published_base_examples() {
-        for (function, arguments, expected) in [
-            (F::BIN2DEC, vec![number(1100100.0)], number(100.0)),
-            (F::BIN2DEC, vec![number(1111111111.0)], number(-1.0)),
-            (
-                F::BIN2HEX,
-                vec![number(11111011.0), number(4.0)],
-                text("00FB"),
-            ),
-            (F::BIN2HEX, vec![number(1110.0)], text("E")),
-            (F::BIN2HEX, vec![number(1111111111.0)], text("FFFFFFFFFF")),
-            (F::BIN2OCT, vec![number(1001.0), number(3.0)], text("011")),
-            (F::BIN2OCT, vec![number(1100100.0)], text("144")),
-            (F::BIN2OCT, vec![number(1111111111.0)], text("7777777777")),
-            (F::DEC2BIN, vec![number(9.0), number(4.0)], text("1001")),
-            (F::DEC2BIN, vec![number(-100.0)], text("1110011100")),
-            (F::DEC2HEX, vec![number(100.0), number(4.0)], text("0064")),
-            (F::DEC2HEX, vec![number(-54.0)], text("FFFFFFFFCA")),
-            (F::DEC2HEX, vec![number(28.0)], text("1C")),
-            (
-                F::DEC2HEX,
-                vec![number(64.0), number(1.0)],
-                Value::Error(FormulaError::Num),
-            ),
-            (F::DEC2OCT, vec![number(58.0), number(3.0)], text("072")),
-            (F::DEC2OCT, vec![number(-100.0)], text("7777777634")),
-            (F::HEX2BIN, vec![text("F"), number(8.0)], text("00001111")),
-            (F::HEX2BIN, vec![text("B7")], text("10110111")),
-            (F::HEX2BIN, vec![text("FFFFFFFFFF")], text("1111111111")),
-            (F::HEX2DEC, vec![text("A5")], number(165.0)),
-            (F::HEX2DEC, vec![text("FFFFFFFF5B")], number(-165.0)),
-            (F::HEX2DEC, vec![text("3DA408B9")], number(1_034_160_313.0)),
-            (F::HEX2OCT, vec![text("F"), number(3.0)], text("017")),
-            (F::HEX2OCT, vec![text("3B4E")], text("35516")),
-            (F::HEX2OCT, vec![text("FFFFFFFF00")], text("7777777400")),
-            (F::OCT2BIN, vec![number(3.0), number(3.0)], text("011")),
-            (F::OCT2BIN, vec![number(7777777000.0)], text("1000000000")),
-            (F::OCT2DEC, vec![number(54.0)], number(44.0)),
-            (F::OCT2DEC, vec![number(7777777533.0)], number(-165.0)),
-            (F::OCT2HEX, vec![number(100.0), number(4.0)], text("0040")),
-            (F::OCT2HEX, vec![number(7777777533.0)], text("FFFFFFFF5B")),
-        ] {
-            assert_eq!(
-                call(function, &arguments),
-                expected,
-                "{function}{arguments:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn base_conversions_reject_values_outside_the_ten_digit_range() {
-        for (function, arguments) in [
-            (F::BIN2DEC, vec![number(12.0)]),
-            (F::BIN2DEC, vec![text("10000000000")]),
-            (F::DEC2BIN, vec![number(512.0)]),
-            (F::DEC2BIN, vec![number(-513.0)]),
-            (F::DEC2OCT, vec![number(536_870_912.0)]),
-            (F::DEC2HEX, vec![number(549_755_813_888.0)]),
-            (F::DEC2BIN, vec![number(1.0), number(0.0)]),
-            (F::DEC2BIN, vec![number(1.0), number(11.0)]),
-            (F::HEX2BIN, vec![text("200")]),
-            (F::HEX2BIN, vec![text("FFFFFFFDFF")]),
-            (F::HEX2OCT, vec![text("FFDFFFFFFF")]),
-            (F::OCT2BIN, vec![number(1000.0)]),
-            (F::HEX2DEC, vec![text("G1")]),
-            (F::BIN2DEC, vec![number(1.5)]),
-        ] {
-            assert_eq!(
-                call(function, &arguments),
-                Value::Error(FormulaError::Num),
-                "{function}{arguments:?}"
-            );
-        }
-
-        assert_eq!(
-            call(F::BIN2DEC, &[Value::Bool(true)]),
-            Value::Error(FormulaError::Value)
-        );
-        assert_eq!(
-            call(F::DEC2BIN, &[text("x")]),
-            Value::Error(FormulaError::Value)
-        );
-        assert_eq!(call(F::HEX2DEC, &[text("ff")]), number(255.0));
-        assert_eq!(call(F::DEC2BIN, &[number(9.9)]), text("1001"));
-        assert_eq!(
-            call(F::DEC2BIN, &[number(-1.0), number(2.0)]),
-            text("1111111111")
-        );
-    }
-
-    #[test]
-    fn microsoft_published_bit_examples() {
-        for (function, arguments, expected) in [
-            (F::BITAND, [1.0, 5.0], 1.0),
-            (F::BITAND, [13.0, 25.0], 9.0),
-            (F::BITOR, [23.0, 10.0], 31.0),
-            (F::BITXOR, [5.0, 3.0], 6.0),
-            (F::BITLSHIFT, [4.0, 2.0], 16.0),
-            (F::BITRSHIFT, [13.0, 2.0], 3.0),
-            (F::BITLSHIFT, [16.0, -2.0], 4.0),
-            (F::BITRSHIFT, [1.0, -3.0], 8.0),
-        ] {
-            assert_eq!(
-                call(function, &[number(arguments[0]), number(arguments[1])]),
-                number(expected),
-                "{function}{arguments:?}"
-            );
-        }
-
-        for (function, arguments) in [
-            (F::BITAND, [-1.0, 5.0]),
-            (F::BITOR, [1.5, 5.0]),
-            (F::BITXOR, [BIT_LIMIT, 1.0]),
-            (F::BITLSHIFT, [1.0, 54.0]),
-            (F::BITLSHIFT, [BIT_LIMIT / 2.0, 1.0]),
-        ] {
-            assert_eq!(
-                call(function, &[number(arguments[0]), number(arguments[1])]),
-                Value::Error(FormulaError::Num),
-                "{function}{arguments:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn microsoft_published_step_and_error_function_examples() {
-        assert_eq!(call(F::DELTA, &[number(5.0), number(4.0)]), number(0.0));
-        assert_eq!(call(F::DELTA, &[number(5.0), number(5.0)]), number(1.0));
-        assert_eq!(call(F::DELTA, &[number(0.5)]), number(0.0));
-        assert_eq!(call(F::GESTEP, &[number(5.0), number(4.0)]), number(1.0));
-        assert_eq!(call(F::GESTEP, &[number(-4.0), number(-5.0)]), number(1.0));
-        assert_eq!(call(F::GESTEP, &[number(-1.0)]), number(0.0));
-        assert_eq!(
-            call(F::DELTA, &[text("a"), number(1.0)]),
-            Value::Error(FormulaError::Value)
-        );
-
-        for (function, inputs, published) in [
-            (F::ERF, vec![0.745], 0.70792892),
-            (F::ERF, vec![1.0, 2.0], 0.15262147),
-            (F::ERF_PRECISE, vec![0.745], 0.70792892),
-            (F::ERF_PRECISE, vec![1.0], 0.84270079),
-            (F::ERFC, vec![1.0], 0.15729921),
-            (F::ERFC_PRECISE, vec![1.0], 0.15729921),
-        ] {
-            let arguments: Vec<Value> = inputs.into_iter().map(number).collect();
-            let Value::Number(actual) = call(function, &arguments) else {
-                panic!("{function} returned an error");
-            };
-
-            assert!((actual - published).abs() < 1e-8, "{function}: {actual}");
-        }
     }
 }

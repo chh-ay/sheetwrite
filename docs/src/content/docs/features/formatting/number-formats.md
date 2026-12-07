@@ -160,13 +160,13 @@ As in Excel ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/o
 
 The ribbon's Number Format box then names the format as Excel does: a preset's name such as Short Date, or else the Format Cells category that makes the code, so the keys above show General, Number, Time, Date, Currency, Percentage and Scientific. Only a code no category makes shows Custom.
 
-Ctrl/Cmd + 1, the context menu's Format cells… or `grid.actions.formatCells()` opens the **Format Cells** dialog over the selection. It shows the active cell's format on five tabs:
+Ctrl/Cmd + 1, **Format Cells…** in the context menu, or `grid.actions.formatCells()` opens the **Format Cells** dialog over the selection. It shows the active cell's format on five tabs:
 
-- **Number**: General, Number (decimal places, 1000 separator, negative numbers), Currency (decimal places, negative numbers), Accounting, Date and Time (a list of types), Percentage, Fraction (up to one, two or three digits, or as halves, quarters, eighths, sixteenths, tenths or hundredths), Scientific (decimal places), Text and Custom (any format code), with a sample of the active cell's value.
-- **Alignment**: horizontal and vertical alignment, and wrap text.
-- **Font**: font, size, bold, italic, underline, strikethrough and color.
-- **Border**: None, Outline, All borders, Thick outline, Top, Bottom, Left or Right.
-- **Fill**: no fill or a color.
+- **Number**: a **Category** list beside a **Sample** of the active cell's value and the settings of the chosen category. The categories are General, Number (decimal places, 1000 separator, negative numbers), Currency (decimal places, negative numbers), Accounting, Date and Time (a list of types), Percentage, Fraction (up to one, two or three digits, or as halves, quarters, eighths, sixteenths, tenths or hundredths), Scientific (decimal places), Text, Special (Zip Code, Zip Code + 4, Phone Number, Social Security Number) and Custom (any format code).
+- **Alignment**: **Text alignment** (**Horizontal**: General, Left (Indent), Center, Right (Indent), Fill, Justify, Center Across Selection or Distributed (Indent), with its **Indent**; **Vertical**: Top, Center, Bottom, Justify or Distributed), **Text control** (**Wrap text**, **Shrink to fit**) and **Orientation** (**Vertical text**, a dial and **Degrees**). See [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#horizontal-alignment).
+- **Font**: the **Font**, **Font style** (Regular, Italic, Bold, Bold Italic) and **Size** lists, **Underline** (None, Single, Double, Single Accounting or Double Accounting), **Color**, **Strikethrough** under Effects, and a **Preview**.
+- **Border**: a **Line** section with the line **Style** (Dotted, Dashed, Thin, Medium dashed, Medium) and **Color**; the **None**, **Outline** and **Inside** presets; and border buttons (top, bottom, left, right, inside horizontal and inside vertical, and the two diagonals) around a preview of the selection. Choose a line style and color, then click a preset or a border button. A diagonal goes across every selected cell; Excel keeps one line for both diagonals of a cell, so drawing one restyles the other, and None takes them off too.
+- **Fill**: a **Background Color** palette with **No Color**, the Theme Colors and Standard Colors, and **More Colors…**, and **Fill Effects…**; beside them **Pattern Color**, **Pattern Style** (Solid and Excel's 17 patterns) and a **Sample**. **Fill Effects…** makes a two-color gradient from **Color 1**, **Color 2**, a **Shading style** (Horizontal, Vertical, Diagonal up, Diagonal down, From corner, From center) and its **Variants**. A gradient, a pattern and a solid color replace one another, as in Excel.
 
 OK applies only what you changed, to every selected cell, as one undoable step; the cells keep their other formatting. Cancel and Escape change nothing. Arrow keys move between the tabs, Tab moves into the shown tab, and Enter chooses OK. The dialog is in its own chunk, loaded on first use; keys pressed meanwhile reach it.
 
@@ -212,13 +212,13 @@ The Text format `@` shows a number as General would. What you type into a cell f
 
 ### Date and time codes
 
-Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds, and AM/PM. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`.
+Date and time formats support numeric and named month and day fields, 12-hour and 24-hour time, minutes, seconds, and AM/PM. Neighboring time tokens decide whether `m` means month or minute. Elapsed time in brackets counts past one day or one hour, as in Excel: `[h]:mm:ss` shows 1.5 days as `36:00:00`, `[mm]:ss` shows 1.5 hours as `90:00`, and `[ss]` shows 1.5 minutes as `90`. `TEXT()` in formulas reads the same codes: `=TEXT(40944,"d mmm yyyy")` is `5 Feb 2012`.
 
 UTC fields make date rendering the same in every host timezone. Locale-specific separators come from `numberLocale`, not from the browser's locale.
 
 ## Edge cases and limits
 
-- Fractional seconds, such as `ss.00`, are not supported.
+- Fractional seconds, such as `ss.00`, are not supported in cell formats; `TEXT()` shows up to three digits of them.
 - A color in the text section, such as `[Red]@`, does not color text.
 - Formula errors are explicit values such as `#DIV/0!` and `#CYCLE!`. They are not non-finite numbers that the formatter hides. See [Formulas](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).
 - Native boolean values use the normal cell style model and render as uppercase `TRUE` or `FALSE`. They are centered unless `CellStyle.align` overrides it.

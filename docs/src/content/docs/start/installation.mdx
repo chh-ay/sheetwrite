@@ -3,7 +3,7 @@ title: Installation
 description: Install Sheetwrite for Vanilla, React, Vue, or Svelte and initialize its WebAssembly runtime.
 ---
 
-Choose a framework in the header once. Every framework-aware example uses that preference, including the quick starts below and the lifecycle guide.
+Choose a framework in any tab group. The docs remember your choice and use it in every framework tab, including the quick starts below and the lifecycle guide.
 
 <Tabs sync="framework" label="Framework">
   <Tab title="Vanilla">
@@ -16,8 +16,12 @@ npm install @sheetwrite/core
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
 
+const host = document.querySelector<HTMLElement>("#grid")!;
+// The grid fills its host, so the host needs a height.
+host.style.height = "420px";
+
 await initSheetwrite();
-const grid = createGrid(document.querySelector("#grid")!, { workbook, data });
+const grid = createGrid(host, { workbook, data });
 ```
 
 The host owns initialization and must destroy the returned `Grid` when its DOM lifetime ends.
@@ -34,7 +38,7 @@ import { Sheetwrite } from "@sheetwrite/react";
 import "@sheetwrite/react/styles.css";
 
 export function WorkbookView() {
-  return <Sheetwrite columns={columns} defaultRows={rows} height={520} />;
+  return <Sheetwrite columns={columns} defaultRows={rows} height={420} />;
 }
 ```
 
@@ -54,7 +58,7 @@ import "@sheetwrite/vue/styles.css";
 </script>
 
 <template>
-  <Sheetwrite :columns="columns" :default-rows="rows" height="520px" />
+  <Sheetwrite :columns="columns" :default-rows="rows" :height="420" />
 </template>
 ```
 
@@ -73,7 +77,7 @@ npm install @sheetwrite/svelte
   import "@sheetwrite/svelte/styles.css";
 </script>
 
-<Sheetwrite {columns} defaultRows={rows} height="520px" />
+<Sheetwrite {columns} defaultRows={rows} height={420} />
 ```
 
 The adapter initializes WASM after client mount. Use a client-only boundary when a SvelteKit route renders on the server.
@@ -87,11 +91,11 @@ The adapter initializes WASM after client mount. Use a client-only boundary when
 
 The adapter host, its `Grid`, and WASM initialization are client-owned. Server rendering may produce surrounding layout and fallback content, but it must not instantiate a Sheetwrite component or call `createGrid`.
 
-**Next.js App Router:** put the adapter import and component in a module whose first directive is `"use client"`. Import `@sheetwrite/react/styles.css` once from the root layout. The production fixture builds a static Next route, hydrates it in Chromium, then proves ready, edit, input reset, and unmount using the adapter's zero-argument initializer.
+**Next.js App Router:** put the adapter import and component in a module whose first directive is `"use client"`. Import `@sheetwrite/react/styles.css` once from the root layout.
 
-**Nuxt:** render `@sheetwrite/vue` from a `.client.vue` component or inside Nuxt's `<ClientOnly>` boundary, and load `@sheetwrite/vue/styles.css` through the app-level `css` configuration. Nuxt is not currently in the release runtime matrix, so this boundary is required and server-side component execution is not claimed as supported.
+**Nuxt:** render `@sheetwrite/vue` from a `.client.vue` component or inside Nuxt's `<ClientOnly>` boundary, and load `@sheetwrite/vue/styles.css` through the app-level `css` configuration. We do not test Nuxt, and the adapter does not run on the server, so use this client-only boundary.
 
-**SvelteKit:** make the containing route client-rendered with `export const ssr = false`, or create the adapter only from `onMount` when the rest of the route must stay server-rendered. Import `@sheetwrite/svelte/styles.css` from the client-owned component or app stylesheet. SvelteKit is not currently in the release runtime matrix; direct SSR of the adapter is not claimed as supported.
+**SvelteKit:** make the containing route client-rendered with `export const ssr = false`, or create the adapter only from `onMount` when the rest of the route must stay server-rendered. Import `@sheetwrite/svelte/styles.css` from the client-owned component or app stylesheet. We do not test SvelteKit, and the adapter does not run on the server, so use one of these client-only boundaries.
 
 ## Runtime initialization
 
@@ -103,7 +107,7 @@ Pass a source only for unsupported bundlers, public-asset policies, or controlle
 await initSheetwrite({ source });
 ```
 
-Accepted sources are `BufferSource | URL | string | Request | WebAssembly.Module`. The raw binary remains exported as `@sheetwrite/wasm/wasm`.
+Accepted sources are `BufferSource | URL | string | Request | WebAssembly.Module`. The source is the engine's primary module, `@sheetwrite/wasm/wasm`.
 
 ```ts prelude="wasm" partial="requires surrounding host state" title="Explicit asset examples"
 // Vite-family URL
@@ -117,29 +121,23 @@ await initSheetwrite({ source: new URL("@sheetwrite/wasm/wasm", import.meta.url)
 await initSheetwrite({ source: "/sheetwrite_wasm_bg.wasm" });
 ```
 
+`source` sets only the primary module. The [engine families](/docs/start/engine-families/) load from `families/<name>.wasm` beside the package's `pkg/sheetwrite_families.js`, which names each file with `new URL("./families/<name>.wasm", import.meta.url)`; Vite, webpack and other bundlers that follow that pattern emit them as assets.
+
 webpack and Next.js need no `IgnorePlugin`; package export conditions keep Node filesystem code out of browser graphs.
 
-## Full formula engine
+## Engine families
 
-By default, `@sheetwrite/core` uses `@sheetwrite/wasm`. This engine has the standard function set and the smallest download. Install `@sheetwrite/formulas` when the app needs the analysis families: distributions and statistics, regression, finance, dates, text and regex, database, matrices, reshaping, `LAMBDA` helpers, and `GROUPBY`/`PIVOTBY`. It uses the same engine code, with more functions and a larger download. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each family with examples. [Choose an engine](/docs/start/choose-an-engine/) by its functions and download size; the [formula engine performance](/docs/performance/formula-engine/#choose-a-formula-engine) page compares the builds.
+`@sheetwrite/core` installs the one formula engine, `@sheetwrite/wasm`. Every function, pivot table and data model computes with it. The first load holds the engine's primary module; statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and the other areas are families that load the first time a formula needs them, and the formula shows `#LOADING!` until then. Node loads every family with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each function family with examples.
 
-```sh verify
-npm install @sheetwrite/core @sheetwrite/formulas
-```
+To load families with the engine, for example every family for a page that shows all of them at once, pass `preload`:
 
-Select the engine one time, before the app creates a grid or a store, and before a framework adapter mounts:
-
-```ts compile title="Select the full formula engine"
+```ts compile title="Load every family with the engine"
 import { initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite({ engine: { preload: "all" } });
 ```
 
-- An app uses one engine. After initialization starts, the engine cannot change. A call that selects a different engine rejects.
-- Later calls to `initSheetwrite()` without an engine keep the selected engine. Framework adapters make this call when they mount.
-- The default engine returns `#NAME?` for the analysis functions, and formula assist does not suggest them. An import of `@sheetwrite/formulas` does not select the engine.
-- The [formula function contract](/docs/reference/formula-functions/) shows which build has each function.
+See [Engine families](/docs/start/engine-families/) for what each family holds, `loadEngineFamilies`, and add-ons that need a family.
 
 ## Failure UI and retries
 

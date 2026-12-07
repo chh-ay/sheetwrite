@@ -97,9 +97,9 @@
     },
     {
       "id": 11,
-      "status": "ported",
+      "status": "covered-existing",
       "source": "openpyxl:openpyxl/utils/tests/test_datetime.py#Excel 1900 leap-day vectors",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 11 and 13: preserves the 1900 boundary and converts ISO offsets and fractions"
+      "testName": "raw spec-authored OOXML fidelity > converts date1904 serials, preserves serial 60, and parses t=d as UTC wall time"
     },
     {
       "id": 12,
@@ -109,33 +109,33 @@
     },
     {
       "id": 13,
-      "status": "ported",
+      "status": "covered-existing",
       "source": "openpyxl:openpyxl/utils/tests/test_datetime.py#from_ISO8601/to_excel",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 11 and 13: preserves the 1900 boundary and converts ISO offsets and fractions"
+      "testName": "raw spec-authored OOXML fidelity > converts date1904 serials, preserves serial 60, and parses t=d as UTC wall time"
     },
     {
       "id": 14,
-      "status": "ported",
+      "status": "covered-existing",
       "source": "exceljs:spec/unit/utils/shared-formula.spec.js#nine slideFormula vectors",
-      "testName": "pinned external XLSX behavioral vectors > ports case 14: translates all nine relative and absolute shared-formula vectors"
+      "testName": "raw spec-authored OOXML fidelity > uses a shared master despite wrong slave text and infers 28 omitted references"
     },
     {
       "id": 15,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/cell-xform.spec.js#Array Formula",
-      "testName": "pinned external XLSX behavioral vectors > ports case 15: neutralizes array and data-table formulas with exact warnings"
+      "testName": "pinned external XLSX behavioral vectors > ports case 15: reads an array formula as a spill and a data table as its saved values, with exact warnings"
     },
     {
       "id": 16,
       "status": "ported",
       "source": "openpyxl:openpyxl/styles/tests/test_fonts.py#disabled/empty style flags",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and warns on double-underline precision loss"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and Excel's four underlines, and writes them back"
     },
     {
       "id": 17,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/underline-xform.spec.js",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and warns on double-underline precision loss"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 16-17: maps false font flags and Excel's four underlines, and writes them back"
     },
     {
       "id": 18,
@@ -147,13 +147,13 @@
       "id": 19,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/border-xform.spec.js#Red Box/Cross",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four borders and warns for diagonal, patterned, and gradient loss"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four and diagonal borders and pattern and gradient fills, and writes them back"
     },
     {
       "id": 20,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/style/fill-xform.spec.js#Gray 125/Red Dark Vertical/gradient",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four borders and warns for diagonal, patterned, and gradient loss"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 19-20: maps four and diagonal borders and pattern and gradient fills, and writes them back"
     },
     {
       "id": 21,
@@ -189,37 +189,37 @@
       "id": 26,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/sheet/sheet-view-xform.spec.js",
-      "testName": "pinned external XLSX behavioral vectors > ports case 26: retains frozen axes and warns for split, RTL, and zoom presentation"
+      "testName": "pinned external XLSX behavioral vectors > ports case 26: reads the first window's view with its split, right-to-left and zoom, and frozen panes past the data, and writes them back"
     },
     {
       "id": 27,
-      "status": "ported",
+      "status": "covered-existing",
       "source": "exceljs:spec/integration/pr/test-pr-728.spec.js#hidden sheet states",
-      "testName": "pinned external XLSX behavioral vectors > ports case 27: imports visible, hidden, and veryHidden worksheet states exactly"
+      "testName": "XLSX worksheet lifecycle fidelity > round-trips visible, hidden, and veryHidden states with a visible activeTab fallback"
     },
     {
       "id": 28,
       "status": "ported",
       "source": "exceljs:spec/integration/worksheet-xlsx-writer.spec.js#Merge Cells",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 28-29: rejects overlapping merges and unsafe case-folded or overlength names"
+      "testName": "pinned external XLSX behavioral vectors > ports case 28: writes merged cells and refuses overlapping merges"
     },
     {
       "id": 29,
-      "status": "ported",
+      "status": "covered-existing",
       "source": "exceljs:spec/integration/worksheet.spec.js#case-insensitive duplicate worksheet name",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 28-29: rejects overlapping merges and unsafe case-folded or overlength names"
+      "testName": "XLSX worksheet lifecycle fidelity > rejects colliding, blank, forbidden-character, apostrophe-edge and over-long worksheet names"
     },
     {
       "id": 30,
       "status": "ported",
       "source": "openpyxl:openpyxl/reader/tests/test_workbook.py#test_assign_names",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped rectangles and drops reserved, constant, dynamic, and union names"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges, constant, dynamic and union names, and print areas and titles"
     },
     {
       "id": 31,
       "status": "ported",
       "source": "exceljs:spec/unit/xlsx/xform/book/defined-name-xform.spec.js#range/OFFSET",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped rectangles and drops reserved, constant, dynamic, and union names"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 30-31: imports scoped ranges, constant, dynamic and union names, and print areas and titles"
     },
     {
       "id": 32,
@@ -250,19 +250,19 @@
       "id": 36,
       "status": "ported",
       "source": "openpyxl:openpyxl/comments/tests/test_comment_reader.py#test_read_comments",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 36-37: imports multi-author rich comments and exact note whitespace/newlines"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 36-37: imports multi-author comments with exact whitespace and newlines"
     },
     {
       "id": 37,
       "status": "ported",
       "source": "exceljs:spec/integration/pr/test-pr-896.spec.js#whitespace/newlines",
-      "testName": "pinned external XLSX behavioral vectors > ports cases 36-37: imports multi-author rich comments and exact note whitespace/newlines"
+      "testName": "pinned external XLSX behavioral vectors > ports cases 36-37: imports multi-author comments with exact whitespace and newlines"
     },
     {
       "id": 38,
-      "status": "ported",
+      "status": "covered-existing",
       "source": "apache-poi:poi-ooxml/src/test/java/org/apache/poi/xssf/eventusermodel/TestXSSFReader.java#testStrictOoxmlAllowed",
-      "testName": "pinned external XLSX behavioral vectors > ports case 38: dispatches a full Strict workbook, styles, strings, sheet, and comments graph"
+      "testName": "raw spec-authored OOXML fidelity > accepts Strict namespaces and relationship types"
     },
     {
       "id": 39,
@@ -309,12 +309,12 @@
   ],
   "localOnlyTests": [
     "local deterministic and adversarial XLSX gates > is insertion-order invariant with canonical ZIP entries, relationships, styles, and timestamps",
-    "local deterministic and adversarial XLSX gates > matches independently authored exact workbook, sheet, style, comment, name, and view XML",
-    "local deterministic and adversarial XLSX gates > propagates exact abort reasons during central-directory, shared-string, and export-part stages",
-    "local deterministic and adversarial XLSX gates > rejects ZIP local/central disagreements and duplicate raw or normalized logical entries",
+    "local deterministic and adversarial XLSX gates > rejects with the exact abort reason while reading shared strings, without warnings",
+    "local deterministic and adversarial XLSX gates > rejects ZIP local/central disagreements, duplicate logical entries, and encoded traversal",
     "local deterministic and adversarial XLSX gates > rejects wrong roots or namespaces while tolerating extensions only under valid roots",
-    "local deterministic and adversarial XLSX gates > drops threaded comments with one exact unsupported-feature warning",
     "local deterministic and adversarial XLSX gates > makes native external edits win over stale value, style, name, note, and view sidecar data",
-    "local deterministic and adversarial XLSX gates > accounts UTF-8 bytes incrementally for CJK, emoji, and escaped output"
+    "local deterministic and adversarial XLSX gates > accounts UTF-8 bytes incrementally for CJK, emoji, and escaped output",
+    "column types of an imported sheet > makes unformatted columns General and keeps each cell's stored type (#911)",
+    "column types of an imported sheet > writes a text column in the Text format and reads it back as text"
   ]
 }

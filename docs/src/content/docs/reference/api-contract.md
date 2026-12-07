@@ -13,8 +13,10 @@ Every exported subpath has one explicit classification:
 | --- | --- |
 | `supported` | Public application API. The generated reference describes it. Before 1.0, a minor release can change it; see [Deprecations and removals](#deprecations-and-removals). |
 | `internal` | Required runtime plumbing, such as the WASM loader. Published intentionally but not a general extension surface. |
-| `testing-only` | Deterministic harnesses for consumers' tests; never production code. |
+| `test-only` | Deterministic harnesses for consumers' tests; never production code. |
 | `asset` | CSS, Worker, or WASM bytes rather than a TypeScript symbol surface. |
+
+The `internal` entry points are the engine package (`@sheetwrite/wasm` and `@sheetwrite/wasm/history`) and `@sheetwrite/core/codec`, which is for Sheetwrite's own codecs; no compatibility promise.
 
 The [generated API index](/docs/api/) lists every package entry point, its classification, and every compiler-visible export. Beside it, the repository keeps a reviewed list of export names and signature digests, which the release check compares with the build.
 
@@ -32,7 +34,7 @@ Named re-exports preserve documentation from both the export statement and the d
 
 ## Stability and changes
 
-`bun run api:check` compares the built exports with `scripts/public-api-baseline.json`, the reviewed list of every export by package, entry point and name, each with a short digest of its declaration, one per line. An export the list does not hold, a listed export that is gone, or an export whose signature changed fails the check until `bun run api:baseline` rewrites the list and the change is reviewed with the declaration diff; a changed signature shows as its own changed line. Two changes that add or change different exports edit different lines, so they merge without conflict. The check also catches duplicate declaration merges, missing documentation, and dependency types that leak into the public surface.
+`bun run api:check` compares the built exports with the reviewed baseline in `scripts/public-api/`: one file per package entry point, such as `core/index.txt` for `@sheetwrite/core` and `core/history.txt` for `@sheetwrite/core/history`, listing every export by name with its kind and declaration. Each declaration has its own block, with each member, array element and union arm on its own line. An export the files do not list, a listed export that is gone, or an export whose kind or declaration changed fails the check until `bun run api:baseline` rewrites the files and the declaration diff is reviewed. Changes to different exports, or to different members of one declaration, edit different lines, so they merge without conflict. The check also catches duplicate declaration merges, missing documentation, and dependency types that leak into the public surface.
 
 The API manifest describes type compatibility. Runtime behavior remains protected by package tests, adapter lifecycle contracts, browser scenarios, canonical tarball checks, and delivery-size budgets.
 
@@ -52,8 +54,9 @@ Deprecation periods start at 1.0. From 1.0, a `supported` API is marked `@deprec
 | `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `CellStore.sortRows`, `styleIdAt`, `hydratePageNumbers`, `hydratePageStringsPacked`, `pinRange` | `sortRowsMulti` with one key; `getCell(...).style`; `setSparseBlock` inside `beginPageLoad`/`commitSources`; no replacement for `pinRange` | 0.6.0 |
 | `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `CellStore.canDirtyCell`, `dirtyRevision`, `markCellCleanRevision`, `spillOwnerCoordinates`, `isSheetAlive` | None (no caller) | 0.6.0 |
 | `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `SourceSnapshot.byteLength` | None (no caller); `RangeSnapshot.byteLength` is unchanged | 0.6.0 |
-| `@sheetwrite/wasm`, `@sheetwrite/formulas` | Changed the `texts: string[]` argument of `CellStore.setSparseBlock` | `textBuf` and `textOffsets`: the UTF-8 bytes of the string entries, as `setBlockPacked` takes them | 0.7.0 |
+| `@sheetwrite/wasm`, `@sheetwrite/formulas` | Changed the `texts: string[]` argument of `CellStore.setSparseBlock` | `setSparseCells(store, sheet, cells)` from 0.7.2, with one string per entry; the raw method takes `textBuf` and `textOffsets`, the UTF-8 bytes of the string entries, as `setBlockPacked` takes them | 0.7.0 |
 | `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `PivotFields.names()` and `types()` | `takeNames()` and `takeTypes()` | 0.7.0 |
-| `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` | 0.7.0 |
+| `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | `setColumnBlockCells`, `setBlockCells` or `setSparseCells` from 0.7.2; the raw `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` | 0.7.0 |
 | `@sheetwrite/wasm` (history kernel) | Removed `DiffKernel.clearPage` and `pageLength` | Consume the returned page arrays; read the length of a page array | 0.7.0 |
-| `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `formulaToXlsx` and `formulaFromXlsx`; changed `convertXlsxFormulas` to take joined sources | A one-source `convertXlsxFormulas` batch; see [Direct engine calls](/docs/start/upgrade-to-0-7-0/#direct-engine-calls) | 0.7.0 |
+| `@sheetwrite/wasm`, `@sheetwrite/formulas` | Removed `formulaToXlsx` and `formulaFromXlsx`; changed `convertXlsxFormulas` to take joined sources | `formulasToXlsx` and `formulasFromXlsx` from 0.7.2, with a list of one formula; see [Direct engine calls](/docs/start/upgrade-to-0-7-0/#direct-engine-calls) | 0.7.0 |
+| `@sheetwrite/formulas` | Removed the package | `@sheetwrite/wasm`, which computes every function and loads its families on demand; see [Upgrade to 0.8.0](/docs/start/upgrade-to-0-8-0/#remove-the-formulas-package) | 0.8.0 |

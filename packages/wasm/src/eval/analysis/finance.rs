@@ -1,7 +1,9 @@
 //! Financial functions that are not part of the default engine.
 
-use super::super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator, FuncValue};
+use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
+use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
+use super::args::{integer_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -23,6 +25,30 @@ family_functions! {
     SYD,
     XIRR,
     XNPV,
+}
+
+/// The arguments of `function` that take one value: every argument, except
+/// the schedules, cash flows and dates, which are ranges or arrays.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]),
+        Function::MIRR => ValueArgs::at(&[1, 2]),
+        Function::XIRR => ValueArgs::at(&[2]),
+        Function::CUMIPMT
+        | Function::CUMPRINC
+        | Function::DB
+        | Function::DDB
+        | Function::DOLLARDE
+        | Function::DOLLARFR
+        | Function::EFFECT
+        | Function::ISPMT
+        | Function::NOMINAL
+        | Function::NPER
+        | Function::PDURATION
+        | Function::RRI
+        | Function::SLN
+        | Function::SYD => ValueArgs::ALL,
+    }
 }
 
 const DAYS_PER_YEAR: f64 = 365.0;
@@ -252,8 +278,8 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> NumberResult {
     }
 }
 
-/// DOLLARDE and DOLLARFR(dollar, fraction). The fraction is truncated; a
-/// negative fraction is `#NUM!` and a fraction below 1 is `#DIV/0!`. The
+/// DOLLARDE and DOLLARFR(dollar, fraction). The fraction is truncated. A
+/// truncated fraction below 0 is `#NUM!`, and one of 0 is `#DIV/0!`. The
 /// fractional part is read and written as digits over the next power of 10
 /// at or above the fraction, so 1.02 with fraction 16 means 1 and 2/16.
 fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> NumberResult {
@@ -369,7 +395,8 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult 
         return Err(FormulaError::Num);
     }
     let date_count = (last_date - first_date) as usize + 1;
-    // Only cache dense date ranges: at least two cash flows per calendar day.
+    // Cache one power per day of the date span only when the span is dense, with at least
+    // two cash flows per day. Otherwise one power per cash flow costs less.
     let mut cached_powers = (date_count <= cash_flows.len() / 2).then(|| {
         let years = (0..date_count)
             .map(|days| days as f64 / DAYS_PER_YEAR)
@@ -416,7 +443,8 @@ fn discounted(
     let mut present = 0.0;
     let mut derivative = 0.0;
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
-        // Both slices have been validated before the iteration starts.
+        // `dated_return` checked both slices with `list_number`: only numbers and blanks
+        // remain, and a blank counts as 0.
         let cash = match &cash_cell.value {
             Value::Number(number) => *number,
             Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0.0,
@@ -462,244 +490,4 @@ fn discounted_cached(
         derivative -= years[year_index] * discounted_cash / (1.0 + rate);
     }
     (present, derivative)
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::store::CellStore;
-
-    fn assert_formulas(cases: &[(&str, f64, f64)]) {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(1, cases.len());
-        for (row, (formula, _, _)) in cases.iter().enumerate() {
-            store.set_formula(sheet, row, 0, formula, 0);
-        }
-        store.recompute(sheet);
-        for (row, (formula, expected, tolerance)) in cases.iter().enumerate() {
-            let cell = store.get_cell(sheet, row, 0);
-            assert!(cell.string().is_none(), "{formula}: {:?}", cell.string());
-            assert!(
-                (cell.num() - expected).abs() <= *tolerance,
-                "{formula}: expected {expected}, got {}",
-                cell.num()
-            );
-        }
-    }
-
-    #[test]
-    fn microsoft_scalar_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/nper-function
-        // https://support.microsoft.com/en-us/excel/functions/cumipmt-function
-        // https://support.microsoft.com/en-us/excel/functions/cumprinc-function
-        // https://support.microsoft.com/en-us/excel/functions/db-function
-        // https://support.microsoft.com/en-us/excel/functions/ddb-function
-        // https://support.microsoft.com/en-us/excel/functions/effect-function
-        // https://support.microsoft.com/en-us/excel/functions/nominal-function
-        // https://support.microsoft.com/en-us/excel/functions/rri-function
-        // https://support.microsoft.com/en-us/excel/functions/pduration-function
-        // https://support.microsoft.com/en-us/excel/functions/sln-function
-        // https://support.microsoft.com/en-us/excel/functions/syd-function
-        assert_formulas(&[
-            ("=NPER(0.12/12,-100,-1000,10000,1)", 59.6738657, 1e-7),
-            ("=NPER(0.12/12,-100,-1000,10000)", 60.0821229, 1e-7),
-            ("=NPER(0.12/12,-100,-1000)", -9.57859404, 1e-8),
-            ("=CUMIPMT(0.09/12,30*12,125000,13,24,0)", -11135.23213, 1e-5),
-            ("=CUMIPMT(0.09/12,30*12,125000,1,1,0)", -937.5, 1e-8),
-            (
-                "=CUMPRINC(0.09/12,30*12,125000,13,24,0)",
-                -934.1071234,
-                1e-7,
-            ),
-            ("=CUMPRINC(0.09/12,30*12,125000,1,1,0)", -68.27827118, 1e-8),
-            ("=DB(1000000,100000,6,1,7)", 186083.33, 0.005),
-            ("=DB(1000000,100000,6,2,7)", 259639.42, 0.005),
-            ("=DB(1000000,100000,6,7,7)", 15845.10, 0.005),
-            ("=DDB(2400,300,10,1)", 480.0, 1e-12),
-            ("=DDB(2400,300,10,10)", 22.1225472, 1e-8),
-            ("=EFFECT(0.0525,4)", 0.0535427, 1e-7),
-            ("=NOMINAL(0.053543,4)", 0.05250032, 1e-8),
-            ("=RRI(96,10000,11000)", 0.0009933, 1e-7),
-            ("=PDURATION(0.025,2000,2200)", 3.86, 0.005),
-            ("=SLN(30000,7500,10)", 2250.0, 1e-12),
-            ("=SYD(30000,7500,10,1)", 4090.91, 0.005),
-            ("=SYD(30000,7500,10,10)", 409.09, 0.005),
-        ]);
-    }
-
-    #[test]
-    fn microsoft_cash_flow_examples_use_cell_ranges() {
-        // https://support.microsoft.com/en-us/excel/functions/xnpv-function
-        // https://support.microsoft.com/en-us/excel/functions/xirr-function
-        // https://support.microsoft.com/en-us/excel/functions/mirr-function
-        // https://support.microsoft.com/en-us/excel/functions/fvschedule-function
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(7, 10);
-        let cash_flows = [-10000.0, 2750.0, 4250.0, 3250.0, 2750.0];
-        let dates = [39448.0, 39508.0, 39751.0, 39859.0, 39904.0];
-        let periodic = [-120000.0, 39000.0, 30000.0, 21000.0, 37000.0, 46000.0];
-        for (row, cash) in cash_flows.iter().enumerate() {
-            store.set_number(sheet, row, 0, *cash, 0);
-            store.set_number(sheet, row, 1, dates[row], 0);
-        }
-        for (row, cash) in periodic.iter().enumerate() {
-            store.set_number(sheet, row, 2, *cash, 0);
-        }
-        for (row, rate) in [0.09, 0.11, 0.1].iter().enumerate() {
-            store.set_number(sheet, row, 3, *rate, 0);
-        }
-        let cases = [
-            ("=XNPV(0.09,A1:A5,B1:B5)", 2086.65, 0.005),
-            ("=XIRR(A1:A5,B1:B5)", 0.373362535, 1e-8),
-            ("=XIRR(A1:A5,B1:B5,0.1)", 0.373362535, 1e-8),
-            ("=MIRR(C1:C6,0.1,0.12)", 0.1260941304, 1e-9),
-            ("=FVSCHEDULE(1,D1:D4)", 1.3309, 0.00005),
-        ];
-        for (row, (formula, _, _)) in cases.iter().enumerate() {
-            store.set_formula(sheet, row, 6, formula, 0);
-        }
-        store.recompute(sheet);
-        for (row, (formula, expected, tolerance)) in cases.iter().enumerate() {
-            let cell = store.get_cell(sheet, row, 6);
-            assert!(cell.string().is_none(), "{formula}: {:?}", cell.string());
-            assert!(
-                (cell.num() - expected).abs() <= *tolerance,
-                "{formula}: {}",
-                cell.num()
-            );
-        }
-    }
-
-    #[test]
-    fn cash_flow_dates_and_reference_coercion() {
-        assert_formulas(&[
-            ("=NPER(0,-10,100)", 10.0, 1e-12),
-            ("=EFFECT(0.0525,4.9)", 0.0535427, 1e-7),
-            ("=CUMIPMT(0.1,3,100,1,1,1)", 0.0, 1e-12),
-            ("=DDB(100,20,2,2,4)", 0.0, 1e-12),
-            ("=RRI(2,-100,-121)", 0.1, 1e-12),
-        ]);
-        let mut dated_store = CellStore::new();
-        let dated_sheet = dated_store.add_sheet(6, 3);
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(3, 5);
-        for (column, numbers) in [
-            &[-100.0, 110.0][..],
-            &[1.9, 366.9][..],
-            &[-100.0, 55.0, 55.0][..],
-            &[1.0, 366.0, 366.0][..],
-            &[-100.0, 90.0][..],
-        ]
-        .iter()
-        .enumerate()
-        {
-            for (row, &number) in numbers.iter().enumerate() {
-                dated_store.set_number(dated_sheet, row, column, number, 0);
-            }
-        }
-        store.set_number(sheet, 0, 0, -100.0, 0);
-        store.set_string(sheet, 1, 0, "ignored", 0);
-        store.set_formula(sheet, 2, 0, "=TRUE()", 0);
-        store.set_number(sheet, 3, 0, 121.0, 0);
-        store.set_formula(sheet, 0, 2, "=MIRR(A1:A5,0.1,0.1)", 0);
-        store.set_formula(sheet, 1, 2, "=FVSCHEDULE(1,A1:A5)", 0);
-        store.recompute(sheet);
-        assert!((store.get_cell(sheet, 0, 2).num() - 0.21).abs() < 1e-12);
-        assert_eq!(
-            store.get_cell(sheet, 1, 2).string().as_deref(),
-            Some("#VALUE!")
-        );
-        for (row, formula) in [
-            "=XNPV(0.1,A1:A2,B1:B2)",
-            "=XNPV(0.1,C1:C3,D1:D3)",
-            "=XIRR(E1:E2,D1:D2)",
-        ]
-        .iter()
-        .enumerate()
-        {
-            dated_store.set_formula(dated_sheet, row, 5, formula, 0);
-        }
-        dated_store.recompute(dated_sheet);
-        for (row, expected) in [0.0, 0.0, -0.1].iter().enumerate() {
-            let cell = dated_store.get_cell(dated_sheet, row, 5);
-            assert!(cell.string().is_none(), "{:?}", cell.string());
-            assert!((cell.num() - expected).abs() < 1e-9);
-        }
-    }
-
-    #[test]
-    fn documented_domain_and_convergence_errors() {
-        // Domain restrictions: Microsoft function pages linked in the example tests.
-        let cases = [
-            ("=NPER(0,0,100)", "#DIV/0!"),
-            ("=NPER(0.1,0,100,100)", "#NUM!"),
-            ("=CUMIPMT(0,12,100,1,12,0)", "#NUM!"),
-            ("=CUMPRINC(0.1,0,100,1,1,0)", "#NUM!"),
-            ("=CUMIPMT(0.1,12,-100,1,12,0)", "#NUM!"),
-            ("=CUMPRINC(0.1,12,100,0,12,0)", "#NUM!"),
-            ("=CUMIPMT(0.1,12,100,4,3,0)", "#NUM!"),
-            ("=CUMPRINC(0.1,12,100,1,13,0)", "#NUM!"),
-            ("=CUMIPMT(0.1,12,100,1,12,2)", "#NUM!"),
-            ("=DB(100,10,5,1,13)", "#NUM!"),
-            ("=DB(-100,10,5,1)", "#NUM!"),
-            ("=DDB(100,10,5,6)", "#NUM!"),
-            ("=DDB(100,10,5,1,0)", "#NUM!"),
-            ("=EFFECT(0,4)", "#NUM!"),
-            ("=NOMINAL(0.1,0.9)", "#NUM!"),
-            ("=RRI(0,100,110)", "#NUM!"),
-            ("=RRI(2,0,100)", "#DIV/0!"),
-            ("=RRI(2,100,-110)", "#NUM!"),
-            ("=PDURATION(0,100,110)", "#NUM!"),
-            ("=PDURATION(0.1,100,0)", "#NUM!"),
-            ("=SLN(100,10,0)", "#DIV/0!"),
-            ("=SYD(100,10,5,6)", "#NUM!"),
-            ("=FVSCHEDULE(1,H1:H2)", "#VALUE!"),
-            ("=MIRR(F1:F2,0.1,0.1)", "#DIV/0!"),
-            ("=XNPV(0.1,A1:A2,C1:C2)", "#NUM!"),
-            ("=XNPV(0.1,A1:A2,B1)", "#NUM!"),
-            ("=XNPV(0.1,A1:A2,D1:D2)", "#VALUE!"),
-            ("=XNPV(0.1,A1:A2,E1:E2)", "#VALUE!"),
-            ("=XIRR(F1:F2,B1:B2)", "#NUM!"),
-            ("=XIRR(A1:A2,G1:G2)", "#NUM!"),
-            ("=XIRR(A1:A2,B1:B2,-1)", "#NUM!"),
-            ("=XIRR(A1:A2,B1:B2,10^100)", "#NUM!"),
-            (r#"=EFFECT("bad",4)"#, "#VALUE!"),
-            ("=FVSCHEDULE(1,J1:J2)", "#DIV/0!"),
-            ("=SLN(100,10)", "#VALUE!"),
-        ];
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(11, cases.len());
-        for (column, numbers) in [
-            &[-100.0, 110.0][..],
-            &[1.0, 366.0][..],
-            &[2.0, 1.0][..],
-            &[1.0, 2958466.0][..],
-            &[1.0][..],
-            &[100.0, 110.0][..],
-            &[1.0, 1.0][..],
-            &[0.1][..],
-            &[][..],
-            &[0.1][..],
-        ]
-        .iter()
-        .enumerate()
-        {
-            for (row, &number) in numbers.iter().enumerate() {
-                store.set_number(sheet, row, column, number, 0);
-            }
-        }
-        store.set_string(sheet, 1, 4, "bad", 0);
-        store.set_formula(sheet, 1, 7, "=TRUE()", 0);
-        store.set_formula(sheet, 1, 9, "=1/0", 0);
-        for (row, (formula, _)) in cases.iter().enumerate() {
-            store.set_formula(sheet, row, 10, formula, 0);
-        }
-        store.recompute(sheet);
-        for (row, (formula, expected)) in cases.iter().enumerate() {
-            assert_eq!(
-                store.get_cell(sheet, row, 10).string().as_deref(),
-                Some(*expected),
-                "{formula}"
-            );
-        }
-    }
 }

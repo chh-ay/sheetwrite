@@ -18,9 +18,9 @@ export interface XlsxResourceLimits {
   maxOutputBytes: number;
   /** ZIP archive entries; defaults to 1,024. */
   maxArchiveEntries: number;
-  /** Uncompressed bytes in any one ZIP entry; defaults to 64 MiB. */
+  /** Uncompressed bytes in any one ZIP entry; defaults to 256 MiB. */
   maxEntryUncompressedBytes: number;
-  /** Aggregate uncompressed ZIP entry bytes; defaults to 256 MiB. */
+  /** Aggregate uncompressed ZIP entry bytes; defaults to 512 MiB. */
   maxTotalUncompressedBytes: number;
   /** Retained opaque compressed payload bytes; defaults to 64 MiB. */
   maxPreservedBytes: number;
@@ -32,7 +32,7 @@ export interface XlsxResourceLimits {
   maxRowsPerSheet: number;
   /** Columns in any worksheet; defaults to 16,384. */
   maxColumnsPerSheet: number;
-  /** Cells accounted by the active conversion path; defaults to 1,000,000. */
+  /** Cells accounted by the active conversion path; defaults to 4,194,304. */
   maxCells: number;
   /** Aggregate merged ranges; defaults to 100,000. */
   maxMerges: number;
@@ -40,7 +40,10 @@ export interface XlsxResourceLimits {
   maxSharedStrings: number;
   /** Style-related records; defaults to 65,536. */
   maxStyles: number;
-  /** Elements in any one XML part; defaults to 2,000,000. */
+  /**
+   * Elements held at once in any one XML part; defaults to 2,000,000. A
+   * worksheet's rows are released once read.
+   */
   maxXmlElements: number;
   /** Element nesting depth in any one XML part; defaults to 64. */
   maxXmlDepth: number;
@@ -50,9 +53,7 @@ export interface XlsxResourceLimits {
   maxXmlTextBytes: number;
 }
 
-/**
- * Pluggable first-row-header, first-sheet table export backend.
- */
+/** Pluggable XLSX table export backend. */
 export interface XlsxTableExportBackend {
   /** Short backend name; failures carry it in their `context.backend`. */
   name: string;
@@ -102,6 +103,8 @@ export interface XlsxWorkbookWarning {
   sheet?: string;
   /** A1-style reference of the cell, such as `B4`, when the warning is about one cell. */
   cell?: string;
+  /** The defined name the warning is about, when it is about one. */
+  name?: string;
   /** Path of the package part inside the `.xlsx` file, such as `xl/comments1.xml`. */
   part?: string;
 }
@@ -114,7 +117,7 @@ export interface XlsxWorkbookOptions {
    * `signal.reason`, not with a `SheetwriteError`.
    */
   signal?: AbortSignal;
-  /** Cells accounted by the active conversion path; defaults to 1,000,000. */
+  /** Cells accounted by the active conversion path; defaults to 4,194,304. */
   maxCells?: number;
   /** Positive overrides for every XLSX resource dimension except `maxCells`. */
   resourceLimits?: Partial<Omit<XlsxResourceLimits, "maxCells">>;
@@ -130,6 +133,16 @@ export interface XlsxWorkbookOptions {
    * unchanged since import.
    */
   powerQuery?: PowerQueryCodec;
+  /**
+   * How export compresses the parts of the file; import ignores it.
+   * `"deterministic"`, the default, uses the bundled `fflate` codec, so one
+   * workbook gives the same bytes in every runtime. `"native"` uses the
+   * runtime's `CompressionStream` where it has one, and `fflate` elsewhere.
+   * It is faster, but the compressed bytes differ between runtimes and can
+   * change when the runtime is updated. The parts of the file, and what Excel
+   * reads from them, are the same.
+   */
+  compression?: "deterministic" | "native";
 }
 
 /** @internal One installed spill and the values it shows now. */
@@ -146,6 +159,16 @@ export interface XlsxSpillExport {
   readonly values: readonly CellScalar[];
 }
 
+/** @internal One formula cell and the value it shows now. */
+export interface XlsxFormulaValueExport {
+  /** Row of the formula. */
+  readonly row: number;
+  /** Column of the formula. */
+  readonly col: number;
+  /** The formula's value, as the grid shows it. */
+  readonly value: CellScalar;
+}
+
 /**
  * What core tells an XLSX workbook backend about a snapshot it built for this
  * export call. Core fills it; a backend only reads it.
@@ -155,10 +178,10 @@ export interface XlsxWorkbookExportContext {
   /** Static content of each dashboard sheet, which only core can compute. */
   readonly dashboards?: readonly DashboardExport[];
   /**
-   * Current output of each worksheet pivot, by sheet: each item's `id` is a
-   * pivot ID and its cells start at the pivot's anchor. The export writes
-   * them for pivots it keeps in Sheetwrite metadata, as Excel files carry a
-   * pivot's output as cell values.
+   * Current output of each worksheet pivot, by sheet. Each item's `id` is a
+   * pivot ID and its cells start at the pivot's anchor. The export writes them
+   * for pivots it keeps in Sheetwrite metadata, as Excel files carry a pivot's
+   * output as cell values.
    */
   readonly pivotOutputs?: readonly DashboardExport[];
   /** The resolved view of each worksheet chart over a pivot, by sheet and chart ID. */
@@ -170,6 +193,12 @@ export interface XlsxWorkbookExportContext {
    * formulas as dynamic arrays and keeps their values in the covered cells.
    */
   readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
+  /**
+   * The current value of each worksheet formula and cell reference, by sheet.
+   * Excel files cache them in each formula cell, so previews and readers that
+   * don't calculate show the values.
+   */
+  readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
 }
 
 /** Optional backend contract for complete workbook XLSX interchange. */

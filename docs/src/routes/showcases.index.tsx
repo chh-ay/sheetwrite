@@ -4,13 +4,13 @@ import { createFileRoute } from "@tanstack/solid-router";
 import { For } from "solid-js";
 import { NoHydration } from "solid-js/web";
 
-import { HUB_ART } from "../art/hub-art.js";
 import { Icon } from "../components/Icon.js";
 import { SiteTopbar } from "../components/SiteTopbar.js";
 import { Island } from "../islands/Island.js";
 import { ALL_GROUPS, HubFilter } from "../showcases/hub/HubFilter.js";
+import { HubScene } from "../showcases/hub/HubScenes.js";
 
-import artStylesheet from "../art/art.css?url";
+import hubScenesStylesheet from "../styles/showcases/hub-scenes.css?url";
 import hubStylesheet from "../styles/showcases/hub.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
 
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/showcases/")({
     links: [
       { rel: "stylesheet", href: targetsStylesheet },
       { rel: "stylesheet", href: hubStylesheet },
-      { rel: "stylesheet", href: artStylesheet },
+      { rel: "stylesheet", href: hubScenesStylesheet },
     ],
   }),
   component: ShowcaseHub,
@@ -69,7 +69,7 @@ const SCENE_SUMMARY: Readonly<Record<SceneOwnerId, string>> = {
   collaboration: "Sequencing, reconnects, conflicts, and recovery across two clients.",
   "data-tools": "Filter and organize dispatch orders; exercise validation and protection.",
   spreadsheet:
-    "An Excel-style ribbon, formula bar and sheet tabs around one grid. Narrow it and watch the groups fold.",
+    "An Excel-style ribbon, name box, formula bar and sheet tabs around one grid. Name a range, chart it, and narrow the window.",
   analysis: "A pivot table and a live chart over two years of orders. Edit an order and both move.",
   sort: "Sort the cells in place as Excel does, or only the view, and see which formulas follow.",
   queries: "Saved queries shape a CSV feed into tables. Refresh, change a step, refresh again.",
@@ -100,7 +100,7 @@ const HUB_GROUPS: readonly { id: HubGroup; label: string }[] = [
 
 type HubOwner = (typeof CAPABILITY_OWNERS)[number];
 
-function ownerGroup(owner: HubOwner): HubGroup {
+function owner_group(owner: HubOwner): HubGroup {
   if (owner.kind === "framework") return "framework";
   if (
     owner.id === "formulas" ||
@@ -120,33 +120,23 @@ function ownerGroup(owner: HubOwner): HubGroup {
   return "data";
 }
 
-/** A card's illustration, drawn for its showcase or framework (art/hub-art.tsx). */
-function CardArt(props: Readonly<{ id: string }>) {
-  const Art = HUB_ART[props.id];
-  return <span class="sw-hub-preview">{Art === undefined ? null : <Art />}</span>;
-}
-
 function HubCard(props: Readonly<{ owner: HubOwner }>) {
-  const isFramework = () => props.owner.kind === "framework";
+  const is_framework = () => props.owner.kind === "framework";
   return (
     <li
-      data-group={ownerGroup(props.owner)}
+      data-group={owner_group(props.owner)}
       data-kind={props.owner.kind}
       data-owner={props.owner.id}
     >
-      <a
-        class={`sw-hub-launch${isFramework() ? " sw-hub-launch--framework" : ""}`}
-        data-owner={props.owner.id}
-        href={props.owner.href}
-      >
-        <CardArt id={props.owner.id} />
+      <a class="sw-hub-launch" data-owner={props.owner.id} href={props.owner.href}>
+        <HubScene framework={is_framework()} id={props.owner.id} />
         <span class="sw-hub-launch__body">
           <span class="sw-hub-launch__meta">
-            {HUB_GROUPS.find((item) => item.id === ownerGroup(props.owner))?.label}
+            {HUB_GROUPS.find((item) => item.id === owner_group(props.owner))?.label}
           </span>
           <strong>{props.owner.label}</strong>
           <span class="sw-hub-launch__summary">
-            {isFramework()
+            {is_framework()
               ? FRAMEWORK_SUMMARY[props.owner.id]
               : SCENE_SUMMARY[props.owner.id as SceneOwnerId]}
           </span>

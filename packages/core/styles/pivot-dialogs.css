@@ -1,0 +1,46 @@
+/* @sheetwrite/core/styles/pivot-dialogs.css: the parts of the pivot dialogs
+   the shared dialog styles (grid.css) do not draw: Recommended PivotTables'
+   preview of a suggested layout, and Field Settings' options that belong to
+   outline form. */
+
+/* Development builds read this to warn once when this part is missing. */
+.sheetwrite-pivot-preview {
+  --sheetwrite-pivot-dialogs-ready: 1;
+}
+
+/* A small pivot as the grid draws it: a header row, label and value columns,
+   and a Grand Total row, in the dialog's text size. */
+.sheetwrite-pivot-preview {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sheetwrite-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheetwrite-pivot-preview th,
+.sheetwrite-pivot-preview td {
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.sheetwrite-pivot-preview :is(th, td):first-child {
+  overflow: hidden;
+  max-width: calc(var(--sheetwrite-width-sm) / 2);
+  text-align: start;
+  text-overflow: ellipsis;
+}
+
+/* The header and Grand Total rows, bold on a raised fill, as a pivot's header row stands out. */
+.sheetwrite-pivot-preview th {
+  background: var(--sheetwrite-color-raised);
+  font-weight: 600;
+}
+
+/* An option under the choice it belongs to, as Excel indents them: Field
+   Settings' compact form and subtotals at the top under outline form, and
+   the Sort dialog's "by" lists under Ascending and Descending. */
+.sheetwrite-pivot-suboption {
+  margin-inline-start: calc(var(--sheetwrite-control-height) * 0.75);
+}

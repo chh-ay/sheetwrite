@@ -26,8 +26,8 @@ export interface FormulaSheetReads {
   /** The value a cell shows: a formula's result, or the value typed in it. */
   value(sheet: SheetId, row: number, col: number): CellScalar;
   /**
-   * Where Ctrl+Arrow lands from a cell: the row (for `dRow`) or column (for
-   * `dCol`) at the edge of the block of filled cells. One of `dRow` and
+   * Where Ctrl+Arrow lands from a cell. It is the row (for `dRow`) or column
+   * (for `dCol`) at the edge of the block of filled cells. One of `dRow` and
    * `dCol` is -1 or 1, the other 0.
    */
   edge(sheet: SheetId, row: number, col: number, dRow: number, dCol: number): number;
@@ -49,6 +49,13 @@ export interface FormulaEdit {
    * until the list has loaded; read it on each `suggest` instead of keeping it.
    */
   functions(): readonly FormulaFunctionMetadata[];
+  /**
+   * Asks the formula bar to call `suggest` again for the text it shows now.
+   * Call it when the suggestion changes without a key, such as when the
+   * suggester's data finishes loading after the user typed. It does nothing
+   * once the edit has ended. Don't call it from `suggest`.
+   */
+  refresh(): void;
 }
 
 /** Suggestions for one formula edit, from its first key to its commit or cancel. */

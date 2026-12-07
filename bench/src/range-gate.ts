@@ -48,7 +48,7 @@ export interface RangeGateArtifact extends GateIdentity {
   readonly results: readonly RangeStructuralResult[];
 }
 
-export const STRUCTURAL_METRICS = [
+const STRUCTURAL_METRICS = [
   "addressedCells",
   "heapDeltaBytes",
   "wasmDeltaBytes",
@@ -67,7 +67,7 @@ export const STRUCTURAL_METRICS = [
   "historyBytes",
 ] as const;
 
-export function rangeResultKey(result: Pick<RangeStructuralResult, "rows" | "workload">): string {
+function range_result_key(result: Pick<RangeStructuralResult, "rows" | "workload">): string {
   return `${result.rows}:${result.workload}`;
 }
 
@@ -76,18 +76,18 @@ export function validateRangeArtifact(
   mode: BenchmarkMode,
 ): RangeGateArtifact {
   assertGateIdentity("range", mode, artifact);
-  const rowCounts = mode === "smoke" ? [10_000] : [10_000, 100_000, 1_000_000];
-  const expected = rowCounts.flatMap((rows) =>
+  const row_counts = mode === "smoke" ? [10_000] : [10_000, 100_000, 1_000_000];
+  const expected = row_counts.flatMap((rows) =>
     RANGE_WORKLOADS.map((workload) => `${rows}:${workload}`),
   );
   validateExactMatrix(
     "range",
     expected,
-    artifact.results.map((result) => rangeResultKey(result)),
+    artifact.results.map((result) => range_result_key(result)),
   );
 
   for (const result of artifact.results) {
-    const path = `range.${rangeResultKey(result)}`;
+    const path = `range.${range_result_key(result)}`;
     if (!Number.isInteger(result.rows) || result.rows <= 0) {
       throw new Error(`${path}.rows must be a positive integer`);
     }
@@ -137,14 +137,14 @@ export function validateRangeArtifact(
         }
         break;
       case "clipboard bulk read": {
-        const selectedCells = Math.min(result.rows, 10_000);
+        const selected_cells = Math.min(result.rows, 10_000);
         if (
-          result.addressedCells !== selectedCells ||
+          result.addressedCells !== selected_cells ||
           result.documentOperationCount !== 0 ||
-          result.jsPatchObjectCount !== selectedCells ||
+          result.jsPatchObjectCount !== selected_cells ||
           result.ffiCalls > 4 ||
-          result.maxTransferredArrayLength < selectedCells * 2 ||
-          result.maxTransferredArrayLength > selectedCells * 3 + 32 ||
+          result.maxTransferredArrayLength < selected_cells * 2 ||
+          result.maxTransferredArrayLength > selected_cells * 3 + 32 ||
           result.outputSentinel !== JSON.stringify(["first", null])
         ) {
           throw new Error(

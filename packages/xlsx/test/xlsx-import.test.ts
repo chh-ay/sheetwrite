@@ -12,6 +12,7 @@ import {
 } from "@sheetwrite/core";
 
 import { xlsxAddon } from "../src/index.js";
+import manifest from "./fixtures/manifest.json" with { type: "json" };
 import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
 import {
   block,
@@ -32,12 +33,12 @@ beforeAll(async () => {
 });
 
 /** Two sheets with every workbook feature the codec writes natively. */
-function roundTripWorkbook(): WorkbookSnapshot {
+function round_trip_workbook(): WorkbookSnapshot {
   const amounts = range("inputs", 0, 1, 1, 1);
   const inputs = block([[45_000, 4], [45_001.5, 6], ["Merged note"]]);
-  const styledCell = inputs.cells[1];
-  if (styledCell) {
-    styledCell.style = {
+  const styled_cell = inputs.cells[1];
+  if (styled_cell) {
+    styled_cell.style = {
       bold: true,
       color: "#112233",
       backgroundColor: "#DDEEFF",
@@ -72,6 +73,8 @@ function roundTripWorkbook(): WorkbookSnapshot {
           ],
           frozenRows: 1,
           frozenCols: 1,
+          // Saved as Excel saves it: in the sheet view's active pane.
+          activeCell: { row: 2, col: 1 },
           rowMeta: [[1, { height: 31, hidden: true }]],
           merges: [{ r0: 2, c0: 0, r1: 2, c1: 1 }],
           conditionalFormats: [
@@ -92,7 +95,11 @@ function roundTripWorkbook(): WorkbookSnapshot {
             },
           ],
           protectedRanges: [{ id: "locked-date", range: range("inputs", 0, 0, 1, 0) }],
-          notes: [{ addr: { sheet: "inputs", row: 1, col: 0 }, text: "Imported source date" }],
+          notes: [
+            { addr: { sheet: "inputs", row: 1, col: 0 }, text: "Imported source date" },
+            // Shown with Show/Hide Note: Excel's `<x:Visible/>` carries it.
+            { addr: { sheet: "inputs", row: 2, col: 1 }, text: "Check this rate", visible: true },
+          ],
           sortKeys: [{ col: 1, ascending: false }],
           filters: [[1, { kind: "compare", op: "gte", value: 1 }]],
           cells: [inputs],
@@ -120,8 +127,10 @@ function roundTripWorkbook(): WorkbookSnapshot {
 
 describe("independent XLSX corpus", () => {
   it("imports LibreOffice-native formulas, styles, validations, comments, merges, and views", async () => {
-    const { warnings, onWarning } = collectWarnings();
-    const imported = await fromXlsxWorkbook(await fixture("libreoffice-rich.xlsx"), { onWarning });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await fromXlsxWorkbook(await fixture("libreoffice-rich.xlsx"), {
+      onWarning: on_warning,
+    });
     expect(warnings).toContainEqual(
       expect.objectContaining({
         code: "rich-text",
@@ -166,6 +175,17 @@ describe("independent XLSX corpus", () => {
       formula("=Inputs!B2+Inputs!B3"),
     ]);
   });
+
+  // The compatibility page publishes each file's recorded warnings as its result.
+  it.each(manifest.positive.map((entry) => [entry.file, entry.expectedWarnings] as const))(
+    "imports %s with exactly the warnings its manifest records",
+    async (file, expected) => {
+      const { warnings, onWarning: on_warning } = collectWarnings();
+      await fromXlsxWorkbook(await fixture(file), { onWarning: on_warning });
+      const codes: string[] = warnings.map(({ code }) => code);
+      expect(codes).toEqual(expected.map((warning) => (warning.split(":")[0] ?? warning).trim()));
+    },
+  );
 });
 
 describe("table XLSX interchange", () => {
@@ -210,28 +230,32 @@ describe("table XLSX interchange", () => {
 
 describe("workbook OOXML fidelity", () => {
   it("is byte-deterministic and preserves supported workbook semantics", async () => {
-    const source = roundTripWorkbook();
-    const { warnings, onWarning } = collectWarnings();
-    const first = await toXlsxWorkbook(source, { onWarning });
+    const source = round_trip_workbook();
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const first = await toXlsxWorkbook(source, { onWarning: on_warning });
     expect(first).toEqual(await toXlsxWorkbook(source));
     expect(warnings.map((warning) => warning.code)).toEqual([
       "unsupported-feature",
       "unsupported-feature",
     ]);
-    const workbookXml = partText(first, "xl/workbook.xml");
-    expect(workbookXml).toContain('fullCalcOnLoad="1"');
-    expect(workbookXml).toContain('name="InputAmounts"');
-    const inputsXml = partText(first, "xl/worksheets/sheet1.xml");
+    const workbook_xml = partText(first, "xl/workbook.xml");
+    expect(workbook_xml).toContain('fullCalcOnLoad="1"');
+    expect(workbook_xml).toContain('name="InputAmounts"');
+    const inputs_xml = partText(first, "xl/worksheets/sheet1.xml");
     for (const fragment of [
       '<mergeCell ref="A3:B3"/>',
       'state="frozen"',
+      '<selection pane="bottomRight" activeCell="B3" sqref="B3"/>',
       'type="decimal"',
       "<conditionalFormatting",
     ]) {
-      expect(inputsXml).toContain(fragment);
+      expect(inputs_xml).toContain(fragment);
     }
     expect(partText(first, "xl/styles.xml")).toContain("<dxfs count=");
     expect(partText(first, "xl/comments1.xml")).toContain("Imported source date");
+    expect(partText(first, "xl/drawings/vmlDrawing1.vml")).toContain(
+      "<x:Row>2</x:Row><x:Column>1</x:Column><x:Visible/></x:ClientData>",
+    );
     expect(partText(first, "xl/worksheets/sheet2.xml")).toContain("SUM(Inputs!B1:B2)");
 
     const imported = await fromXlsxWorkbook(first);
@@ -281,19 +305,19 @@ describe("workbook OOXML fidelity", () => {
         '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0"/></cellXfs>',
       ),
     );
-    const { warnings, onWarning } = collectWarnings();
+    const { warnings, onWarning: on_warning } = collectWarnings();
     const imported = await fromXlsxWorkbook(
       rawXlsx({
         styles,
         sheets: [
           {
             xml: worksheet(
-              '<dimension ref="A1"/><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#N/A</v></c></row></sheetData><cols><col min="1" max="1" style="1"/></cols>',
+              '<dimension ref="A1"/><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" t="e"><v>#SPILL!</v></c></row></sheetData><cols><col min="1" max="1" style="1"/></cols>',
             ),
           },
         ],
       }),
-      { onWarning },
+      { onWarning: on_warning },
     );
     expect(styleAt(imported, 0, 0)).toEqual({ bold: true, verticalAlign: "bottom" });
     // Rows read before the late styles are styled again without reporting their warnings twice.
@@ -328,15 +352,15 @@ describe("bounded and corrupt XLSX inputs", () => {
 
   it("validates the shared table/workbook resource contract before codec allocation", async () => {
     const positive = await fixture("sheetwrite-libreoffice-positive.xlsx");
-    const tooLarge = {
+    const too_large = {
       code: "xlsx-resource-limit",
       resource: "maxInputBytes",
       actual: positive.byteLength,
       limit: 16,
     };
-    const inputLimit = { resourceLimits: { maxInputBytes: 16 } };
-    await expect(fromXlsxWorkbook(positive, inputLimit)).rejects.toMatchObject(tooLarge);
-    await expect(fromXlsxTable(positive, inputLimit)).rejects.toMatchObject(tooLarge);
+    const input_limit = { resourceLimits: { maxInputBytes: 16 } };
+    await expect(fromXlsxWorkbook(positive, input_limit)).rejects.toMatchObject(too_large);
+    await expect(fromXlsxTable(positive, input_limit)).rejects.toMatchObject(too_large);
     for (const [resource, options] of [
       ["maxCells", { maxCells: 0 }],
       ["maxXmlDepth", { resourceLimits: { maxXmlDepth: 1.5 } }],
@@ -358,7 +382,7 @@ describe("bounded and corrupt XLSX inputs", () => {
       code: "xlsx-import-failed",
       message: expect.stringMatching(/A1:B2:C3/),
     });
-    await expect(toXlsxWorkbook(roundTripWorkbook(), { maxCells: 1 })).rejects.toMatchObject({
+    await expect(toXlsxWorkbook(round_trip_workbook(), { maxCells: 1 })).rejects.toMatchObject({
       code: "xlsx-resource-limit",
     });
     const controller = new AbortController();

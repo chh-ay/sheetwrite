@@ -10,16 +10,13 @@
 .sheetwrite-dashboard {
   position: absolute;
   inset: 0;
-  z-index: 7;
+  z-index: var(--sheetwrite-z-dashboard);
   overflow: auto;
-  padding: 12px;
+  padding: var(--sheetwrite-space-4);
   box-sizing: border-box;
-  background: var(
-    --sheetwrite-widget-muted-bg,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 4%, var(--sheetwrite-widget-bg))
-  );
-  color: var(--sheetwrite-widget-fg, #111111);
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+  background: var(--sheetwrite-color-raised);
+  color: var(--sheetwrite-color-ink);
+  font: var(--sheetwrite-widget-font);
 }
 
 .sheetwrite-dashboard[hidden] {
@@ -30,34 +27,34 @@
   position: relative;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--sheetwrite-space-2);
 }
 
 .sheetwrite-dashboard-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  position: relative;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d5dd);
-  border-radius: 6px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
+  padding: 0;
   overflow: hidden;
 }
 
 .sheetwrite-dashboard-item:focus-visible,
 .sheetwrite-dashboard-item[data-mode] {
-  outline: 2px solid var(--sheetwrite-selection-border, #2563eb);
-  outline-offset: 1px;
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: var(--sheetwrite-focus-offset);
 }
 
+/* The header holds the title and the item menu's button, inset from the
+   card's corner by the surface inset, so the button is concentric with it. */
 .sheetwrite-dashboard-item-header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 4px 0 8px;
-  border-bottom: 1px solid var(--sheetwrite-widget-border, #d0d5dd);
+  gap: var(--sheetwrite-gap);
+  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  padding-inline: var(--sheetwrite-space-3) var(--sheetwrite-inset);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
   font-weight: 600;
   cursor: grab;
   user-select: none;
@@ -71,11 +68,15 @@
   white-space: nowrap;
 }
 
+/* Rows are at least DASHBOARD_ROW_HEIGHT and grow to fit a slicer's values.
+   Other bodies scroll or draw inside their box, so their content adds no
+   height to the rows they span. */
 .sheetwrite-dashboard-item-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 6px 8px;
+  contain: size;
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
 }
 
 /* A KPI card shows one value, large, in the middle of its box. */
@@ -84,18 +85,7 @@
   place-items: center;
   height: 100%;
   margin: 0;
-  font-size: 2rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-/* A KPI card shows one value, large, in the middle of its box. */
-.sheetwrite-dashboard-kpi {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  margin: 0;
-  font-size: 2rem;
+  font-size: calc(2 * var(--sheetwrite-text-xl));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -108,68 +98,97 @@
 
 .sheetwrite-dashboard-resize {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 12px;
-  height: 12px;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  width: calc(1.5 * var(--sheetwrite-handle));
+  height: calc(1.5 * var(--sheetwrite-handle));
   cursor: nwse-resize;
-  background: linear-gradient(
-    135deg,
-    transparent 50%,
-    var(--sheetwrite-widget-border, #98a2b3) 50%
-  );
+  background: linear-gradient(135deg, transparent 50%, var(--sheetwrite-color-edge) 50%);
 }
 
-.sheetwrite-dashboard-preview {
-  border: 2px dashed var(--sheetwrite-selection-border, #2563eb);
-  border-radius: 6px;
+.sheetwrite-dashboard-preview[data-empty] {
+  z-index: var(--sheetwrite-z-overlay);
+  border-width: var(--sheetwrite-focus-width);
+  border-color: var(--sheetwrite-color-accent);
   pointer-events: none;
-  z-index: 1;
 }
 
 .sheetwrite-dashboard-preview[data-taken="true"] {
-  border-color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  border-color: var(--sheetwrite-color-danger-ink);
 }
 
+/* Excel's default PivotStyleLight16 draws in Office Accent 1: Lighter 80 %
+   fills and Lighter 40 % lines, tinted toward the surface as the grid's
+   pivots are, so they read in a light and a dark theme alike. */
 .sheetwrite-dashboard-pivot {
+  --sheetwrite-pivot-fill: color-mix(
+    in srgb,
+    var(--sheetwrite-pivot-accent) 20%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-pivot-line: color-mix(
+    in srgb,
+    var(--sheetwrite-pivot-accent) 60%,
+    var(--sheetwrite-color-surface)
+  );
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
 
+/* Labels are bold only where the style makes them so, as in Excel. A
+   compact row label moves one indent step in per level. */
 .sheetwrite-dashboard-pivot th,
 .sheetwrite-dashboard-pivot td {
-  padding: 2px 8px;
-  border-bottom: 1px solid var(--sheetwrite-grid-line, #eeeeee);
-  text-align: left;
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  padding-inline-start: calc(
+    var(--sheetwrite-space-3) + var(--sheetwrite-pivot-indent, 0) * var(--sheetwrite-indent-step)
+  );
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  font-weight: normal;
+  text-align: start;
   white-space: nowrap;
 }
 
 .sheetwrite-dashboard-pivot td {
-  text-align: right;
+  text-align: end;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-band {
+  background: var(--sheetwrite-pivot-fill);
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-header,
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-grand-total {
+  background: var(--sheetwrite-pivot-fill);
+  font-weight: bold;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-total {
+  font-weight: bold;
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-header-edge {
+  border-bottom-color: var(--sheetwrite-pivot-line);
+}
+
+.sheetwrite-dashboard-pivot .sheetwrite-pivot-grand-total {
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-pivot-line);
+}
+
+/* A slicer's body: Clear, then its values, on one wrapping line, so a short
+   slicer card holds both without scrolling. The value group lays out no box
+   of its own, so its chips continue beside Clear and wrap beneath it. */
+.sheetwrite-dashboard-item-body:has(> .sheetwrite-dashboard-slicer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: var(--sheetwrite-space-1);
+  contain: none;
 }
 
 .sheetwrite-dashboard-slicer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.sheetwrite-dashboard-slicer-value {
-  padding: 2px 8px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d5dd);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: inherit;
-  font: inherit;
-}
-
-.sheetwrite-dashboard-slicer-value[aria-pressed="true"] {
-  border-color: var(--sheetwrite-selection-border, #2563eb);
-  background: var(--sheetwrite-selection, #2563eb33);
+  display: contents;
 }
 
 .sheetwrite-dashboard-status:empty {
@@ -179,27 +198,6 @@
 .sheetwrite-dashboard-status,
 .sheetwrite-dashboard-empty,
 .sheetwrite-dashboard-note {
-  margin: 0 0 8px;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
-/* A slicer value that no row has under the other slicers, as Excel dims it. */
-.sheetwrite-dashboard-slicer-value[data-no-data] {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 45%, var(--sheetwrite-widget-bg))
-  );
-  border-style: dashed;
-}
-
-/* Touch screens get targets of at least 24 by 24 px (WCAG 2.2 target size). */
-@media (pointer: coarse) {
-  .sheetwrite-dashboard-slicer-value,
-  .sheetwrite-dashboard-slicer-clear {
-    min-width: 24px;
-    min-height: 24px;
-  }
+  margin: 0 0 var(--sheetwrite-space-2);
+  color: var(--sheetwrite-color-muted);
 }

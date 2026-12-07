@@ -2,6 +2,9 @@
 // does. The menu opens below its button inside the panel, so the panel's
 // scrolling and clipping apply to it.
 
+import { h } from "../dom.js";
+import { listStep } from "../list-step.js";
+
 /** One menu entry; a disabled entry stays visible so the menu keeps its shape. */
 export interface PanelMenuItem {
   readonly label: string;
@@ -9,7 +12,7 @@ export interface PanelMenuItem {
   readonly run: () => void;
 }
 
-let menuSerial = 0;
+let menu_serial = 0;
 
 /**
  * A button that opens a `role="menu"` list of `items()`, read on each open.
@@ -24,34 +27,38 @@ export function menuButton(
   items: () => readonly PanelMenuItem[],
   signal: AbortSignal,
 ): HTMLElement {
-  menuSerial += 1;
-  const menuId = `sheetwrite-panel-menu-${menuSerial}`;
+  menu_serial += 1;
+  const menu_id = `sheetwrite-panel-menu-${menu_serial}`;
 
-  const wrapper = document.createElement("div");
-  wrapper.className = "sheetwrite-panel-menu-anchor";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "sheetwrite-panel-menu-button";
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.setAttribute("aria-haspopup", "menu");
-  button.setAttribute("aria-expanded", "false");
-  button.dataset.focusKey = focusKey;
-  wrapper.appendChild(button);
+  const button = h(
+    "button",
+    {
+      type: "button",
+      className: "sheetwrite-panel-menu-button sheetwrite-icon-button sheetwrite-button",
+      "data-variant": "ghost",
+      title: label,
+      "aria-label": label,
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "data-focus-key": focusKey,
+    },
+    h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+  );
+  const wrapper = h("div", "sheetwrite-panel-menu-anchor", button);
 
   let menu: HTMLElement | null = null;
 
-  const close = (returnFocus: boolean): void => {
+  const close = (return_focus: boolean): void => {
     if (menu === null) return;
     menu.remove();
     menu = null;
     button.setAttribute("aria-expanded", "false");
     button.removeAttribute("aria-controls");
-    document.removeEventListener("pointerdown", onOutsidePointer, true);
-    if (returnFocus) button.focus();
+    document.removeEventListener("pointerdown", on_outside_pointer, true);
+    if (return_focus) button.focus();
   };
 
-  const onOutsidePointer = (event: PointerEvent): void => {
+  const on_outside_pointer = (event: PointerEvent): void => {
     if (event.target instanceof Node && wrapper.contains(event.target)) return;
     close(false);
   };
@@ -61,17 +68,11 @@ export function menuButton(
       ? []
       : [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')];
 
-  const onMenuKeydown = (event: KeyboardEvent): void => {
+  const on_menu_keydown = (event: KeyboardEvent): void => {
     const list = entries();
     const current = list.findIndex((entry) => entry === document.activeElement);
-    const moves: Record<string, number> = {
-      ArrowDown: (current + 1) % list.length,
-      ArrowUp: (current - 1 + list.length) % list.length,
-      Home: 0,
-      End: list.length - 1,
-    };
-    const next = moves[event.key];
-    if (next !== undefined && list.length > 0) {
+    const next = listStep(event.key, current, list.length, { wrap: true });
+    if (next !== null) {
       event.preventDefault();
       list[next]?.focus();
     } else if (event.key === "Escape" || event.key === "Tab") {
@@ -82,18 +83,23 @@ export function menuButton(
   };
 
   const open = (keyboard: boolean): void => {
-    menu = document.createElement("div");
-    menu.className = "sheetwrite-panel-menu";
-    menu.id = menuId;
-    menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", label);
+    menu = h("div", {
+      className: "sheetwrite-panel-menu sheetwrite-menu",
+      id: menu_id,
+      role: "menu",
+      "aria-label": label,
+    });
     for (const item of items()) {
-      const entry = document.createElement("button");
-      entry.type = "button";
-      entry.className = "sheetwrite-panel-menu-item";
-      entry.setAttribute("role", "menuitem");
-      entry.tabIndex = -1;
-      entry.textContent = item.label;
+      const entry = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-panel-menu-item sheetwrite-row",
+          role: "menuitem",
+          tabIndex: -1,
+        },
+        item.label,
+      );
       if (item.disabled === true) entry.setAttribute("aria-disabled", "true");
       else {
         entry.addEventListener("click", () => {
@@ -103,11 +109,11 @@ export function menuButton(
       }
       menu.appendChild(entry);
     }
-    menu.addEventListener("keydown", onMenuKeydown);
+    menu.addEventListener("keydown", on_menu_keydown);
     wrapper.appendChild(menu);
     button.setAttribute("aria-expanded", "true");
-    button.setAttribute("aria-controls", menuId);
-    document.addEventListener("pointerdown", onOutsidePointer, { capture: true, signal });
+    button.setAttribute("aria-controls", menu_id);
+    document.addEventListener("pointerdown", on_outside_pointer, { capture: true, signal });
     // A pointer user keeps focus on the button; a keyboard user lands on the first entry.
     if (keyboard) entries()[0]?.focus();
   };

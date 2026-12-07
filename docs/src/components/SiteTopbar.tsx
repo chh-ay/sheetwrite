@@ -8,7 +8,7 @@ const REPOSITORY_URL = "https://github.com/chh-ay/sheetwrite";
 
 type Section = "docs" | "showcases" | "releases" | undefined;
 
-function currentSection(pathname: string): Section {
+function current_section(pathname: string): Section {
   if (pathname.startsWith(releaseFacts.releasesHref)) return "releases";
   if (pathname.startsWith("/docs/")) return "docs";
   if (pathname.startsWith("/showcases/")) return "showcases";
@@ -16,16 +16,15 @@ function currentSection(pathname: string): Section {
 }
 
 /**
- * The site header outside the documentation, ported from
- * docs/src/components/SiteTopbar.tsx: brand, Docs, Showcases, Releases, GitHub
- * and the theme toggle. On phones the site links open from the menu button as
- * a native popover (open, close, Escape, light dismiss and focus come from the
- * browser, without script). The theme toggle's behaviour is in lib/shell.ts.
- * Its first stop is the skip link: every page with this header has its main
- * region at `#main-content`, as the docs shell does.
+ * The site header outside the documentation: brand, Docs, Showcases, Releases,
+ * GitHub and the theme toggle. On phones the site links open from the menu
+ * button as a native popover (open, close, Escape, light dismiss and focus
+ * come from the browser, without script). The theme toggle's behaviour is in
+ * lib/shell.ts. Its first stop is the skip link: every page with this header
+ * has its main region at `#main-content`, as the docs shell does.
  */
 export function SiteTopbar(props: { readonly pathname: string }) {
-  const section = () => currentSection(props.pathname);
+  const section = () => current_section(props.pathname);
   // A section's own page is the destination; deeper pages are inside the section.
   const marker = (name: Exclude<Section, undefined>, href: string) =>
     section() !== name ? undefined : props.pathname === href ? "page" : "true";

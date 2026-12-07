@@ -226,7 +226,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/sort/",
     routeFile: "docs/src/routes/showcases.sort.tsx",
     responsibility:
-      "Excel's in-place sort of a range by several keys, the Sort panel, and the view-only sort, with formulas that read the sorted cells.",
+      "Excel's in-place sort of a range by several keys, the Sort dialog, and the view-only sort, with formulas that read the sorted cells.",
     kind: "capability",
   },
   {
@@ -262,7 +262,7 @@ export const CAPABILITY_OWNERS: readonly CapabilityOwner[] = [
     href: "/showcases/functions/",
     routeFile: "docs/src/routes/showcases.functions.tsx",
     responsibility:
-      "The function families 0.7.0 adds: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks.",
+      "Excel function families: engineering, financial, statistics, information, math and text, LOOKUP and TRIMRANGE, GETPIVOTDATA, regex, and references to other workbooks, with Edit Links and PivotTable Fields.",
     kind: "capability",
   },
   {
@@ -448,19 +448,19 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     boundary: "External-workbook references are unsupported; names live inside one document.",
   },
   {
-    id: "formulas.full-engine",
-    title: "Full formula engine",
+    id: "formulas.engine-families",
+    title: "Formula engine families",
     area: "modeling",
     primary: "formulas",
     interaction:
-      "The page selects @sheetwrite/formulas before it creates the Grid; thirteen panels calculate from that engine.",
+      "Thirteen panels calculate in @sheetwrite/wasm; each family of functions loads the first time a panel's formula needs it.",
     scope: "browser",
     accessibility:
       "Every panel has a labeled recipe button that selects its anchor cell; results are Grid cells.",
     testPath: FORMULAS_SPEC,
     sharedModules: [FORMULAS_SCENARIO],
     boundary:
-      "Each app selects one engine before its first Grid. Function vectors such as HSTACK(SUM,AVERAGE) are not supported.",
+      "A formula shows #LOADING! until its family arrives. Function vectors such as HSTACK(SUM,AVERAGE) are not supported.",
   },
   {
     id: "formulas.dynamic-arrays",
@@ -481,14 +481,14 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "analysis",
     interaction:
-      "Edit an order and the pivot's month and region totals update in place; move fields between Rows, Columns, Values and Filters in the field list.",
+      "Edit an order and the pivot's month and region totals update in place; move fields between Rows, Columns, Values and Filters in the field list. The Quarterly mix sheet groups the order dates by year and quarter, shows % of Column Total in tabular form and filters by a Region report filter.",
     scope: "browser",
     accessibility:
       "Every field can be moved with its actions menu from the keyboard; areas and fields have names that say where each field is.",
     testPath: ANALYSIS_SPEC,
     sharedModules: [ANALYSIS_SCENARIO, ORDERS_STORY],
     boundary:
-      "Pivot tables need the full engine (@sheetwrite/formulas); filters keep the values they list.",
+      "Pivots compute once the engine's pivot family loads; filters keep the values they list.",
   },
   {
     id: "modeling.charts",
@@ -496,7 +496,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "analysis",
     interaction:
-      "A line chart reads the pivot output and redraws after an edit; select it to move, resize or delete it, or insert a chart from a selection.",
+      "A line PivotChart plots the pivot's months without its totals and redraws after an edit or a filter; select it to move, resize or delete it, or insert a chart from a selection.",
     scope: "browser",
     accessibility:
       "A chart is an image named by its title and kind, with its series listed; selected charts move with the arrow keys.",
@@ -646,10 +646,10 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "modeling",
     primary: "queries",
     interaction:
-      "Refresh two saved queries into tables, add orders to the host feed, change a filter step and refresh again; formulas over the output tables follow, and undo fetches nothing.",
+      "Open a saved query in Queries & Connections, remove its filter step, refresh all, then add orders to the host feed and refresh again; the output tables and the formulas over them follow, and undo fetches nothing.",
     scope: "browser",
     accessibility:
-      "Labeled buttons and radio group, a polite refresh status, and the formula results as text.",
+      "Labeled step buttons with their results as text, the Queries & Connections panel's own labeled fields, and the formula results as text.",
     testPath: "test/browser/showcase-queries.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/queries.ts"],
     boundary:
@@ -667,8 +667,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
       "Items have keyboard Move and Resize from their actions menu; the saved layout is text in the side panel.",
     testPath: "test/browser/showcase-dashboards.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/dashboards.ts"],
-    boundary:
-      "Dashboard pivots, charts and KPI cards need the full engine and the charts package; Excel receives a static worksheet.",
+    boundary: "Dashboard charts need the charts package; Excel receives a static worksheet.",
   },
   {
     id: "modeling.data-model",
@@ -686,7 +685,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: "test/browser/showcase-data-model.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/data-model.ts"],
     boundary:
-      "Key checks and model pivots run in the full engine; Excel's data model binary is not written, so Excel opens an exported file without relationships.",
+      "Excel's data model binary is not written, so Excel opens an exported file without relationships.",
   },
   {
     id: "persistence.version-history",
@@ -721,14 +720,14 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
       },
     ],
     interaction:
-      "Pick a function family, change its first input, and read each live result; references to other workbooks keep their text and show #REF!.",
+      "Pick a function family, change its first input, and read each live result; on the Links sheet, change a value in the linked workbook and update the links.",
     scope: "browser",
     accessibility:
-      "The family is a labeled select, the input a labeled field, and every result is text in the side panel.",
+      "The family is a labeled select, the input a labeled field, and each step's live result is text in the try bar.",
     testPath: "test/browser/showcase-functions.spec.ts",
     sharedModules: ["docs/src/showcases/scenarios/functions.ts"],
     boundary:
-      "Most families run only in the full engine; values for links to other workbooks are not loaded yet.",
+      "Most families load the first time a formula calls them; linked workbooks are values the host serves, never opened files.",
   },
   {
     id: "workflow.ribbon",
@@ -736,7 +735,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     area: "workflow",
     primary: "spreadsheet",
     interaction:
-      "Format and edit a two-sheet workbook from the ribbon's Home, Insert, Data and View tabs; narrow the window to watch groups shrink and fold into dropdowns.",
+      "Format and edit a three-sheet workbook from the ribbon's File, Home, Insert, Formulas, Data, Review and View tabs; narrow the window to watch groups shrink and fold into dropdowns.",
     scope: "browser",
     accessibility:
       "Tab list with arrow-key navigation, labeled groups, aria-pressed toggles, keyboard menus and lists, and Escape back to the grid.",
@@ -998,7 +997,8 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     title: "Optional package boundary",
     area: "interop",
     primary: "interoperability",
-    interaction: "Observe that XLSX support loads from @sheetwrite/xlsx only when registered.",
+    interaction:
+      "Observe that XLSX support loads from @sheetwrite/xlsx only once xlsxAddon() is installed through initSheetwrite({ addons }).",
     scope: "browser",
     accessibility: "The boundary is documented on-page in readable prose.",
     testPath: INTEROP_SPEC,
@@ -1207,7 +1207,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     accessibility: "Collaborator identity is available as text, not color-only cursors.",
     testPath: DATABASE_COLLAB_SPEC,
     sharedModules: [COLLABORATION_PROTOCOL],
-    boundary: "Presence is ephemeral and never persisted into snapshots or history.",
+    boundary: "Presence is never saved into snapshots or history.",
   },
   {
     id: "collab.conflicts",

@@ -9,8 +9,14 @@ import {
   type Workbook,
 } from "@sheetwrite/core";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
-import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
+import {
+  createListeners,
+  mountShowcaseShell,
+  pressRibbonCommand,
+  requireApplied,
+} from "./showcase-shell.js";
 
 // The sort showcase: 40 orders whose revenue is a formula, and a Watch sheet
 // whose formulas read row 1 of the orders. An in-place sort moves the cells,
@@ -78,11 +84,12 @@ const WATCH = [
   },
 ] as const;
 
-/** Formulas in the workbook: one revenue formula per order, plus the Watch formulas. */
-export const FORMULA_COUNT = ORDER_COUNT + WATCH.length;
+/** Formulas in the workbook: one revenue formula per order, plus each Watch formula and its FORMULATEXT. */
+export const FORMULA_COUNT = ORDER_COUNT + WATCH.length * 2;
 
-function sortWorkbook(): Workbook {
-  return {
+/** The order list and the Watch sheet, their columns fitted to `host_width`. */
+function sort_workbook(host_width: number): Workbook {
+  const workbook: Workbook = {
     activeSheet: ORDERS_SHEET,
     sheets: [
       {
@@ -98,14 +105,17 @@ function sortWorkbook(): Workbook {
         columns: [
           { key: "label", header: "Reads", width: 160, type: "text" },
           { key: "value", header: "Value", width: 120, type: "text" },
+          { key: "formula", header: "Formula", width: 560, type: "text" },
         ],
       },
     ],
   };
+  for (const sheet of workbook.sheets) fitColumnsToHost(sheet.columns, host_width, sheet.rowCount);
+  return workbook;
 }
 
 /** A deterministic order list: values, plus a revenue formula in every row. */
-function orderOperations(): DocumentOp[] {
+function order_operations(): DocumentOp[] {
   const set = (sheet: string, row: number, col: number, value: string | number): DocumentOp => ({
     op: "set",
     addr: { sheet, row, col },
@@ -130,7 +140,11 @@ function orderOperations(): DocumentOp[] {
     );
   }
   WATCH.forEach((watch, row) => {
-    operations.push(set(WATCH_SHEET, row, 0, watch.label), formula(WATCH_SHEET, row, 1, watch.src));
+    operations.push(
+      set(WATCH_SHEET, row, 0, watch.label),
+      formula(WATCH_SHEET, row, 1, watch.src),
+      formula(WATCH_SHEET, row, 2, `=FORMULATEXT(B${row + 1})`),
+    );
   });
   return operations;
 }
@@ -150,24 +164,28 @@ export interface SortSnapshot {
   readonly viewSort: string | null;
   /** The commit reason of the last change, such as `sort` for an in-place sort. */
   readonly lastReason: CommitReason | null;
+  /** Whether the grid shows the Watch sheet. */
+  readonly watchShown: boolean;
 }
 
 export interface SortScenario extends LiveScenario<SortSnapshot> {
+  /** Sort the order cells in place; a view sort is cleared first. */
   sortInPlace(id: SortId): void;
   sortView(id: SortId): void;
   clearViewSort(): void;
-  /** Open the Sort panel over the order list, as Data › Custom Sort does. */
-  openSortPanel(): void;
-  undo(): void;
+  /** Show the Watch sheet with its first formula selected, or go back to the orders. */
+  toggleWatch(): void;
+  /** Open Data › Custom Sort on the orders through the ribbon, as a reader would. */
+  openCustomSort(): Promise<void>;
 }
 
-function keyLabel(keys: readonly SortKey[]): string {
+function key_label(keys: readonly SortKey[]): string {
   return keys
     .map((key) => `${columnHeader(key.col)} ${key.ascending ? "A–Z" : "Z–A"}`)
     .join(", then ");
 }
 
-function readText(grid: Grid, addr: CellAddress, format?: string): string {
+function read_text(grid: Grid, addr: CellAddress, format?: string): string {
   const value = grid.store.getCell(addr).resolved;
   if (value === null) return "";
   return typeof value === "number" && format ? formatNumber(value, format) : String(value);
@@ -179,38 +197,50 @@ export function createSortScenario(host: HTMLElement): SortScenario {
   const listeners = createListeners();
   let grid: Grid | null = null;
   let dispose = () => {};
-  let startOrder: readonly string[] = [];
-  let lastReason: CommitReason | null = null;
+  let start_order: readonly string[] = [];
+  let last_reason: CommitReason | null = null;
+  let shell_element: HTMLElement | null = null;
 
-  const orderAt = (row: number) =>
-    grid ? readText(grid, { sheet: ORDERS_SHEET, row, col: column("order") }) : "";
+  const order_at = (row: number) =>
+    grid ? read_text(grid, { sheet: ORDERS_SHEET, row, col: column("order") }) : "";
 
   const ready = (async () => {
     // Column names in the headers: a view sort orders every row, so no header row sits in the cells.
     const shell = await mountShowcaseShell(
       host,
-      { workbook: sortWorkbook(), presentation: "data-grid" },
+      { workbook: sort_workbook(host.clientWidth), presentation: "data-grid" },
       controller.signal,
     );
     if (!shell) return;
     grid = shell.grid;
+    shell_element = shell.element;
     // Seed the document as a host load: it is not an undo step.
-    requireApplied(grid.applyRemoteOperations(orderOperations()), "The order list");
-    startOrder = Array.from({ length: ORDER_COUNT }, (_, row) => orderAt(row));
-    const stopChanges = grid.on("change", (event) => {
-      lastReason = event.commitReason;
+    requireApplied(grid.applyRemoteOperations(order_operations()), "The order list");
+    start_order = Array.from({ length: ORDER_COUNT }, (_, row) => order_at(row));
+    const stop_changes = grid.on("change", (event) => {
+      last_reason = event.commitReason;
       listeners.notify();
     });
-    grid.setSelection({ kind: "cell", addr: { sheet: ORDERS_SHEET, row: 0, col: 0 } });
+    // A sheet tab can switch to the Watch sheet too.
+    const stop_sheets = grid.on("active-sheet", () => listeners.notify());
+    openAtTopLeft(grid);
     dispose = () => {
-      stopChanges();
+      stop_changes();
+      stop_sheets();
       shell.dispose();
     };
   })();
 
-  const requireGrid = (): Grid => {
+  const require_grid = (): Grid => {
     if (!grid) throw new Error("The order list is still loading");
     return grid;
+  };
+  /** Show the orders, so a sort's effect is in view. */
+  const show_orders = (current: Grid) => {
+    if (current.getActiveSheet() !== ORDERS_SHEET) {
+      current.setActiveSheet(ORDERS_SHEET);
+      openAtTopLeft(current);
+    }
   };
 
   return {
@@ -218,7 +248,9 @@ export function createSortScenario(host: HTMLElement): SortScenario {
     subscribe: listeners.subscribe,
     snapshot() {
       const current = grid;
-      if (!current) return { watch: [], movedRows: 0, viewSort: null, lastReason: null };
+      if (!current) {
+        return { watch: [], movedRows: 0, viewSort: null, lastReason: null, watchShown: false };
+      }
       const keys =
         current.store.getWorkbook().sheets.find((sheet) => sheet.id === ORDERS_SHEET)?.sortKeys ??
         [];
@@ -226,42 +258,64 @@ export function createSortScenario(host: HTMLElement): SortScenario {
         watch: WATCH.map((watch, row) => ({
           label: watch.label,
           formula: watch.src,
-          value: readText(
+          value: read_text(
             current,
             { sheet: WATCH_SHEET, row, col: 1 },
             row === 1 ? REVENUE_FORMAT : undefined,
           ),
         })),
-        movedRows: startOrder.filter((order, row) => orderAt(row) !== order).length,
-        viewSort: keys.length > 0 ? keyLabel(keys) : null,
-        lastReason,
+        movedRows: start_order.filter((order, row) => order_at(row) !== order).length,
+        viewSort: keys.length > 0 ? key_label(keys) : null,
+        lastReason: last_reason,
+        watchShown: current.getActiveSheet() === WATCH_SHEET,
       };
     },
     sortInPlace(id) {
-      requireApplied(
-        requireGrid().sortRange(ORDERS_RANGE, SORTS[id].keys),
-        `Sort by ${SORTS[id].label}`,
-      );
+      const current = require_grid();
+      show_orders(current);
+      const orders = current.store.getWorkbook().sheets.find((sheet) => sheet.id === ORDERS_SHEET);
+      if ((orders?.sortKeys ?? []).length > 0) {
+        requireApplied(current.setViewSort([]), "Clear the view sort");
+      }
+      requireApplied(current.sortRange(ORDERS_RANGE, SORTS[id].keys), `Sort by ${SORTS[id].label}`);
+      flashCells(current, [ORDERS_RANGE]);
     },
     sortView(id) {
-      requireApplied(requireGrid().setViewSort(SORTS[id].keys), `View sort ${SORTS[id].label}`);
+      const current = require_grid();
+      show_orders(current);
+      requireApplied(current.setViewSort(SORTS[id].keys), `View sort ${SORTS[id].label}`);
+      flashCells(current, [ORDERS_RANGE]);
     },
     clearViewSort() {
-      requireApplied(requireGrid().setViewSort([]), "Clear the view sort");
+      const current = require_grid();
+      show_orders(current);
+      requireApplied(current.setViewSort([]), "Clear the view sort");
     },
-    openSortPanel() {
-      const current = requireGrid();
+    toggleWatch() {
+      const current = require_grid();
+      if (current.getActiveSheet() === WATCH_SHEET) {
+        show_orders(current);
+        return;
+      }
+      current.setActiveSheet(WATCH_SHEET);
+      openAtTopLeft(current, { sheet: WATCH_SHEET, row: 0, col: 1 });
+      flashCells(current, [
+        { sheet: WATCH_SHEET, start: { row: 0, col: 1 }, end: { row: WATCH.length - 1, col: 1 } },
+      ]);
+    },
+    async openCustomSort() {
+      const current = require_grid();
+      if (!shell_element) throw new Error("The order list is still loading");
+      // From A1 the dialog's range is the whole order list, as Excel's current region.
       current.setActiveSheet(ORDERS_SHEET);
-      current.setSelection({ kind: "range", range: ORDERS_RANGE });
-      current.actions.customSort();
-    },
-    undo() {
-      requireGrid().undo();
+      openAtTopLeft(current);
+      await pressRibbonCommand(shell_element, "Data", "sortCustom");
     },
     dispose() {
       controller.abort();
       dispose();
       grid = null;
+      shell_element = null;
     },
   };
 }

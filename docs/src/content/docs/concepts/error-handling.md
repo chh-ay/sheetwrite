@@ -3,9 +3,10 @@ title: Error handling
 description: Typed failures, stable codes, recovery paths, event direction, validation, and incomplete-data behavior.
 ---
 
-See [Event direction](/docs/reference/events/#event-direction) for committed
-transaction sources and framework readiness events.
-
+Sheetwrite reports every failure your code can see as a `SheetwriteError` with a
+stable `code`, so you can branch on it and recover. For committed transaction
+sources and framework readiness events, see
+[Event direction](/docs/reference/events/#event-direction).
 
 ## Stable failure envelope
 
@@ -30,7 +31,6 @@ import { initSheetwrite, isSheetwriteError } from "@sheetwrite/core";
 declare const wasmUrl: URL;
 declare const correctedWasmUrl: URL;
 declare function showInitializationError(message: string): void;
-
 
 try {
   await initSheetwrite({ source: wasmUrl });
@@ -84,6 +84,17 @@ Normal mutation denials remain `mutation-rejected` results/events, and
 incomplete paged queries retain their explicit capability/result contracts;
 they are not converted into generic exceptions.
 
+## Message ids
+
+A message Sheetwrite writes has a stable `messageId`, such as
+`"addon-listed-twice"`, that names the exact failure where `code` names its
+category; `toJSON()` includes it. The [errors
+reference](/docs/reference/errors/) lists every id with its English text.
+Branch on `code`; use `messageId` to tell failures apart in logs or to show
+your own text for one of them, since an id stays the same when its text is
+reworded. A message a host passes as text, such as an adapter's
+`PersistenceError`, has no id.
+
 ## Typed error index
 
 Start with [`SheetwriteError`](/docs/api/core/sheetwrite-error/) and
@@ -115,21 +126,26 @@ snapshots, synchronization and IndexedDB loads.
 <a href="/docs/api/core/xlsx-resource-error/"><code>XlsxResourceError</code><span>XLSX import or export exceeded a codec resource ceiling.</span></a>
 <a href="/docs/api/core/persistence-error/"><code>PersistenceError</code><span>Host load, commit, or recovery failed with a stable persistence code.</span></a>
 <a href="/docs/api/core-browser/indexed-db-pending-commit-storage-error/"><code>IndexedDbPendingCommitStorageError</code><span>Browser durable-queue storage is unavailable, blocked, aborted, corrupt, or over quota.</span></a>
-<a href="/docs/api/core/sync-protocol-error/"><code>SyncProtocolError</code><span>Remote synchronization input is malformed or exceeds a protocol bound.</span></a>
-<a href="/docs/api/core/sync-pending-capacity-error/"><code>SyncPendingCapacityError</code><span>The durable local queue cannot reserve capacity for another transaction.</span></a>
+<a href="/docs/api/core-sync/sync-protocol-error/"><code>SyncProtocolError</code><span>Remote synchronization input is malformed or exceeds a protocol bound.</span></a>
+<a href="/docs/api/core-sync/sync-pending-capacity-error/"><code>SyncPendingCapacityError</code><span>The durable local queue cannot reserve capacity for another transaction.</span></a>
 </div>
 
 ## Recovery by boundary
 
-- `SnapshotValidationError` rejects malformed workbooks before partial hydration. Inspect its path-qualified `errors`; fix or reject the source instead of retrying unchanged bytes.
-- `SnapshotResourceError` reports bounded workbook construction. Reduce the document or explicitly raise the named host-controlled ceiling.
-- `DelimitedTextOptionsError` rejects an invalid CSV/TSV ceiling before work starts. Correct the option; retrying the same configuration cannot succeed.
-- `DelimitedTextResourceError` and `XlsxResourceError` retain `resource`, `limit`, and `actual`. Reduce the input/output or explicitly change the applicable limit.
-- `IncompleteDataError` identifies datasource pages required by the operation. Load those pages or use a visible-window operation; do not treat unloaded cells as empty.
-- `PersistenceError` retains the host load/commit `cause`; its code distinguishes aborted work, invalid snapshots, resource limits, missing state, and rejected commits.
-- `IndexedDbPendingCommitStorageError` distinguishes unavailable, blocked, aborted, corrupt, and quota-limited browser storage.
-- `SyncProtocolError` rejects malformed or resource-violating remote input. Fix the producer; do not replay the same payload.
-- `SyncPendingCapacityError` rejects a new local transaction before it can exceed the durable queue ceiling. Drain or reconcile pending work before retrying.
+Each error asks for one kind of fix:
+
+| Error | What to do |
+| --- | --- |
+| `SnapshotValidationError` | Fix the input. It rejects a malformed workbook before partial hydration: inspect its path-qualified `errors`, and fix or reject the source instead of retrying unchanged bytes. |
+| `SyncProtocolError` | Fix the input. It rejects malformed or resource-violating remote input: fix the producer, and do not replay the same payload. |
+| `DelimitedTextOptionsError` | Fix the option. It rejects an invalid CSV/TSV ceiling before work starts, so retrying the same configuration cannot succeed. |
+| `SnapshotResourceError` | Reduce the document, or explicitly raise the named host-controlled ceiling. It reports bounded workbook construction. |
+| `DelimitedTextResourceError`, `XlsxResourceError` | Reduce the input or output, or explicitly change the applicable limit. Both keep `resource`, `limit` and `actual`. |
+| `IncompleteDataError` | Load the datasource pages it names, or use a visible-window operation. Do not treat unloaded cells as empty. |
+| `SyncPendingCapacityError` | Drain or reconcile pending work, then retry. It rejects a new local transaction before it can exceed the durable queue ceiling. |
+| `PersistenceError` | Read its `cause` and code. It keeps the host load or commit `cause`, and its code tells aborted work, invalid snapshots, resource limits, missing state and rejected commits apart. |
+| `IndexedDbPendingCommitStorageError` | Read its code: browser storage that is unavailable, blocked, aborted, corrupt or out of quota. |
+| A worker failure | Nothing to fix: the grid keeps working on the canvas renderer and emits `renderer-fallback`, as described below. |
 
 Worker failures switch to the canvas renderer and emit `renderer-fallback`. Call `grid.rendererKind()` to report the active renderer, not the requested option. `error.context.failure` tells why the worker stopped:
 

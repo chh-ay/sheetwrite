@@ -1,5 +1,7 @@
 import { dashboardFields } from "../dashboard.js";
 import {
+  CheckedSnapshot,
+  recheckSnapshotResources,
   SnapshotValidationError,
   type SnapshotValidationOptions,
   validateWorkbookSnapshot,
@@ -23,12 +25,19 @@ export interface DecodedWorkbookSnapshot {
   readonly workbook: Workbook;
 }
 
-/** Validate once at the trust boundary and convert persisted metadata to live collections. */
+/**
+ * Validate once at the trust boundary and convert persisted metadata to live
+ * collections. A `CheckedSnapshot` was validated already; only its checks
+ * that depend on `options` run again.
+ */
 export function decodeWorkbookSnapshot(
   input: unknown,
   options: SnapshotValidationOptions = {},
 ): DecodedWorkbookSnapshot {
-  const checked = validateWorkbookSnapshot(input, options);
+  const checked =
+    input instanceof CheckedSnapshot
+      ? recheckSnapshotResources(input, options)
+      : validateWorkbookSnapshot(input, options);
   if (!checked.ok) throw new SnapshotValidationError(checked.errors);
   const snapshot = checked.value;
   const workbook: Workbook = {
@@ -37,6 +46,7 @@ export function decodeWorkbookSnapshot(
     xlsxSource: snapshot.workbook.xlsxSource,
     // The engine copies non-default settings and drops defaults, so re-encoding never grows the snapshot.
     calculation: snapshot.workbook.calculation,
+    defaultFont: snapshot.workbook.defaultFont && { ...snapshot.workbook.defaultFont },
     // An empty model and no model are the same document, so only a non-empty one is kept.
     dataModel:
       snapshot.workbook.dataModel?.relationships.length ||
@@ -52,11 +62,11 @@ export function decodeWorkbookSnapshot(
       ? cloneJsonValue(snapshot.workbook.externalLinks)
       : undefined,
     sheets: snapshot.sheets.map((source) => {
-      const rowHeights = new Map<number, number>();
-      const hiddenRows = new Set<number>();
+      const row_heights = new Map<number, number>();
+      const hidden_rows = new Set<number>();
       for (const [row, meta] of source.rowMeta ?? []) {
-        if (meta.height !== undefined) rowHeights.set(row, meta.height);
-        if (meta.hidden) hiddenRows.add(row);
+        if (meta.height !== undefined) row_heights.set(row, meta.height);
+        if (meta.hidden) hidden_rows.add(row);
       }
 
       return {
@@ -69,8 +79,12 @@ export function decodeWorkbookSnapshot(
         columns: cloneJsonValue(source.columns) ?? [],
         frozenRows: source.frozenRows,
         frozenCols: source.frozenCols,
-        rowHeights: rowHeights.size > 0 ? rowHeights : undefined,
-        hiddenRows: hiddenRows.size > 0 ? hiddenRows : undefined,
+        activeCell: source.activeCell && { ...source.activeCell },
+        zoom: source.zoom,
+        rightToLeft: source.rightToLeft,
+        split: cloneJsonValue(source.split),
+        rowHeights: row_heights.size > 0 ? row_heights : undefined,
+        hiddenRows: hidden_rows.size > 0 ? hidden_rows : undefined,
         merges: cloneJsonValue(source.merges),
         conditionalFormats: cloneJsonValue(source.conditionalFormats),
         hyperlinks: cloneJsonValue(source.hyperlinks),
@@ -85,6 +99,7 @@ export function decodeWorkbookSnapshot(
         tables: cloneJsonValue(source.tables),
         charts: cloneJsonValue(source.charts),
         pivots: cloneJsonValue(source.pivots),
+        slicers: cloneJsonValue(source.slicers),
       };
     }),
   };
@@ -92,7 +107,11 @@ export function decodeWorkbookSnapshot(
   return { snapshot, workbook };
 }
 
-/** Cold-path serializer over stable live owners; none of these references are copied on reads. */
+/**
+ * Encodes the live workbook as a snapshot. It holds the store's workbook,
+ * window reader and handle-to-sheet list by reference and copies nothing
+ * until `encode` runs.
+ */
 export class StoreSnapshotCodec {
   constructor(
     private readonly workbook: Workbook,
@@ -102,11 +121,11 @@ export class StoreSnapshotCodec {
 
   encode(documentId: string | undefined, documentVersion: number | undefined): WorkbookSnapshot {
     const sheets: SheetSnapshot[] = this.workbook.sheets.map((sheet, order) => {
-      const rowMetaRows = new Set<number>([
+      const row_meta_rows = new Set<number>([
         ...(sheet.rowHeights?.keys() ?? []),
         ...(sheet.hiddenRows?.values() ?? []),
       ]);
-      const rowMeta = [...rowMetaRows]
+      const row_meta = [...row_meta_rows]
         .sort((left, right) => left - right)
         .map(
           (row) =>
@@ -134,17 +153,20 @@ export class StoreSnapshotCodec {
         const formula = sources.formulaAt(index);
         const target = sources.referenceAt(index);
         const style = persisted.styles[index] ?? {};
-        const hasStyle = Object.keys(style).length > 0;
+        const has_style = Object.keys(style).length > 0;
+        const error = persisted.errors.get(index);
         const value: CellValue = formula
           ? { kind: "formula", src: formula }
           : target
             ? { kind: "ref", target: { ...target } }
-            : { kind: "literal", value: persisted.values[index] ?? null };
+            : error !== undefined
+              ? { kind: "error", error }
+              : { kind: "literal", value: persisted.values[index] ?? null };
         cells.push({
           rowOffset: row,
           colOffset: col,
           value,
-          ...(hasStyle ? { style: cloneJsonValue(style) } : {}),
+          ...(has_style ? { style: cloneJsonValue(style) } : {}),
         });
       }
 
@@ -159,7 +181,11 @@ export class StoreSnapshotCodec {
         columns: cloneJsonValue(sheet.columns) ?? [],
         ...(sheet.frozenRows !== undefined ? { frozenRows: sheet.frozenRows } : {}),
         ...(sheet.frozenCols !== undefined ? { frozenCols: sheet.frozenCols } : {}),
-        ...(rowMeta.length > 0 ? { rowMeta: rowMeta.map(([row, meta]) => [row, meta]) } : {}),
+        ...(sheet.activeCell !== undefined ? { activeCell: { ...sheet.activeCell } } : {}),
+        ...(sheet.zoom !== undefined ? { zoom: sheet.zoom } : {}),
+        ...(sheet.rightToLeft !== undefined ? { rightToLeft: sheet.rightToLeft } : {}),
+        ...(sheet.split !== undefined ? { split: cloneJsonValue(sheet.split) } : {}),
+        ...(row_meta.length > 0 ? { rowMeta: row_meta.map(([row, meta]) => [row, meta]) } : {}),
         ...(sheet.merges?.length ? { merges: cloneJsonValue(sheet.merges) } : {}),
         ...(sheet.conditionalFormats?.length
           ? { conditionalFormats: cloneJsonValue(sheet.conditionalFormats) }
@@ -180,6 +206,7 @@ export class StoreSnapshotCodec {
         ...(sheet.tables?.length ? { tables: cloneJsonValue(sheet.tables) } : {}),
         ...(sheet.charts?.length ? { charts: cloneJsonValue(sheet.charts) } : {}),
         ...(sheet.pivots?.length ? { pivots: cloneJsonValue(sheet.pivots) } : {}),
+        ...(sheet.slicers?.length ? { slicers: cloneJsonValue(sheet.slicers) } : {}),
         cells:
           cells.length > 0
             ? [
@@ -207,6 +234,7 @@ export class StoreSnapshotCodec {
         // Frozen by the store, so every snapshot shares it instead of copying the payloads.
         ...(this.workbook.xlsxSource ? { xlsxSource: this.workbook.xlsxSource } : {}),
         ...(this.workbook.calculation ? { calculation: { ...this.workbook.calculation } } : {}),
+        ...(this.workbook.defaultFont ? { defaultFont: { ...this.workbook.defaultFont } } : {}),
         ...(this.workbook.dataModel ? { dataModel: cloneJsonValue(this.workbook.dataModel) } : {}),
         ...(this.workbook.queries ? { queries: cloneJsonValue(this.workbook.queries) } : {}),
         ...(this.workbook.externalLinks?.length

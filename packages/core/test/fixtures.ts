@@ -20,11 +20,15 @@ import {
   xlsxWorkbookBackend,
 } from "../src/xlsx-slots.js";
 
-/** styles.css with its parts inlined, as served by a bundler. */
+/** styles.css with its parts, and the files they import, inlined, as served by a bundler. */
 export function coreStyles(): string {
-  const index = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  return index.replace(/@import "\.\/(styles\/[a-z-]+\.css)";/g, (_, part: string) =>
-    readFileSync(new URL(`../${part}`, import.meta.url), "utf8"),
+  return inlineCssImports(new URL("../styles.css", import.meta.url));
+}
+
+/** A stylesheet with its relative `@import`s inlined, as a bundler serves it. */
+export function inlineCssImports(url: URL): string {
+  return readFileSync(url, "utf8").replace(/@import "(\.\/[a-z/-]+\.css)";/g, (_, path: string) =>
+    inlineCssImports(new URL(path, url)),
   );
 }
 
@@ -43,13 +47,13 @@ export function installCoreStyles(): () => void {
  */
 export function keepXlsxSlots(): () => void {
   const workbook = xlsxWorkbookBackend();
-  const tableImport = xlsxTableImportBackend();
-  const tableExport = xlsxTableExportBackend();
+  const table_import = xlsxTableImportBackend();
+  const table_export = xlsxTableExportBackend();
 
   return () => {
     setXlsxWorkbookBackend(workbook);
-    setXlsxTableImportBackend(tableImport);
-    setXlsxTableExportBackend(tableExport);
+    setXlsxTableImportBackend(table_import);
+    setXlsxTableExportBackend(table_export);
   };
 }
 
@@ -128,7 +132,6 @@ export function mountGridWithData(rowCount = 50): {
   return { workbook, store, host, grid };
 }
 
-/** The grid's scroll container under `host`. */
 export function scrollerOf(host: HTMLElement): HTMLDivElement {
   const node = host.querySelector(".sheetwrite-scroller");
   if (!(node instanceof HTMLDivElement)) throw new Error("expected grid scroller");
@@ -176,7 +179,7 @@ export async function answerDialog(host: HTMLElement, label: string): Promise<vo
 }
 
 /** Fill each requested column of `values`, with `null` for keys it lacks. */
-function coveredRow(request: DataSourceRequest, values: RowData): RowData {
+function covered_row(request: DataSourceRequest, values: RowData): RowData {
   const row: RowData = {};
   for (const band of request.columns) {
     for (const key of band.keys) row[key] = values[key] ?? null;
@@ -190,7 +193,7 @@ export function coveredPage(request: DataSourceRequest, rows: RowData[]): DataSo
     protocol: 2,
     start: request.start,
     columns: request.columns,
-    rows: rows.map((row) => coveredRow(request, row)),
+    rows: rows.map((row) => covered_row(request, row)),
   };
 }
 
@@ -202,10 +205,10 @@ export function coveredPage(request: DataSourceRequest, rows: RowData[]): DataSo
  */
 export function pressLikeWebKit(target: HTMLElement): void {
   target.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-  const focusMoves = target.dispatchEvent(
+  const focus_moves = target.dispatchEvent(
     new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
   );
-  if (focusMoves) {
+  if (focus_moves) {
     const focusable = target.parentElement?.closest<HTMLElement>("[tabindex]");
     if (focusable) focusable.focus();
     else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

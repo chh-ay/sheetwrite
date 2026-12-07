@@ -3,17 +3,29 @@ title: Upgrade to 0.7.0
 description: Replace removed APIs, accept the new document operations, keys and column type, and review the behavior that changes in 0.7.0.
 ---
 
-> [!NOTE]
-> 0.7.0 is the next release and is not published yet. This guide tracks the
-> changes already merged for it, so an upgrade can be planned ahead.
-
 Each section lists what changed in 0.7.0 and what replaces it. "Before" code
 is 0.6 code, and "after" code is 0.7.0 code.
 
 ## Update packages together
 
-Install 0.7.0 for every `@sheetwrite/*` package that you use. Packages from
-different versions are not supported together.
+Install the latest 0.7 release (0.7.2) for every `@sheetwrite/*` package that
+you use. Packages from different versions are not supported together. After
+this guide, follow the upgrade checklists in the
+[0.7.1](/docs/releases/0.7.1/#upgrade-checklist) and
+[0.7.2](/docs/releases/0.7.2/#upgrade-checklist) release notes.
+
+The main API changes, one per row. The sections below show each change in
+full: [Sort](#sort), [Revisions move to version history](#revisions-move-to-version-history)
+and [Add-on registration](#add-on-registration).
+
+| 0.6 | 0.7.0 |
+| --- | --- |
+| `grid.setSort(keys)` | `grid.setViewSort(keys)` |
+| `grid.sortByMulti(keys)` | `grid.setViewSort(keys)` |
+| `grid.sortBy(col)` sorted the view | `grid.sortBy(col)` sorts the cells |
+| `new RevisionCoordinator(options)` | `await HistoryArchive.open({ documentId, storage })` |
+| `import "@sheetwrite/xlsx/register"` | `await initSheetwrite({ addons: [xlsxAddon()] })` |
+| `await initSheetwrite(source, engine)` | `await initSheetwrite({ source, engine })` |
 
 ## Sort
 
@@ -33,7 +45,10 @@ and [Display views](/docs/features/data/data-operations/#display-views).
 Before:
 
 ```js partial="0.6 code"
+// Now sorts the cells, not the view.
 grid.sortBy(2, false);
+
+// Removed: use setViewSort.
 grid.setSort([{ col: 2, ascending: false }, { col: 0, ascending: true }]);
 store.sortByMulti("s1", [{ col: 2, ascending: false }]);
 ```
@@ -114,7 +129,8 @@ await revisions.restore(latest.version, crypto.randomUUID());
 After:
 
 ```ts compile title="List, preview and restore a version"
-import { createGridFromSnapshot, type Grid, type SyncCoordinator } from "@sheetwrite/core";
+import { createGridFromSnapshot, type Grid } from "@sheetwrite/core";
+import type { SyncCoordinator } from "@sheetwrite/core/sync";
 import { HistoryArchive, type HistoryStorageAdapter } from "@sheetwrite/core/history";
 
 export async function restoreLatest(
@@ -151,7 +167,8 @@ restore endpoint. A server that records history attaches a `CommitJournal`, as
 | `rebaseDocumentOperations` copies a local operation only when a remote row or column change rewrites it, so its result can hold your own operation objects. | Treat the result as read-only. Your operations are still never modified. |
 
 ```ts compile title="Record the author of each change"
-import { SyncCoordinator, type Grid, type PersistenceAdapter } from "@sheetwrite/core";
+import type { Grid, PersistenceAdapter } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
 export function connect(grid: Grid, adapter: PersistenceAdapter, userId: string) {
   return new SyncCoordinator(grid, adapter, {
@@ -211,7 +228,7 @@ exports a factory named `<name>Addon`.
 
 Before:
 
-```text partial="0.6 code; these imports and arguments no longer exist"
+```js partial="0.6 code; these imports and arguments no longer exist"
 import "@sheetwrite/charts/register";
 import "@sheetwrite/xlsx/register";
 import * as formulas from "@sheetwrite/formulas";
@@ -221,7 +238,7 @@ await initSheetwrite(undefined, formulas);
 
 After:
 
-```ts compile title="Install the engine and add-ons"
+```js partial="0.7 code; @sheetwrite/formulas no longer exists" title="Install the engine and add-ons"
 import { chartsAddon } from "@sheetwrite/charts";
 import { initSheetwrite } from "@sheetwrite/core";
 import * as formulas from "@sheetwrite/formulas";
@@ -276,12 +293,14 @@ not a failure: it rejects with the signal's reason. See
 Before:
 
 ```js partial="0.6 code"
+// Bad options threw a RangeError.
 try {
   bridge = createRowBridge(options);
 } catch (error) {
   if (error instanceof RangeError) showInvalidOptions(error.message);
 }
 
+// An abort had the code "aborted".
 try {
   snapshot = await fromXlsxWorkbookFile(file, { signal });
 } catch (error) {
@@ -295,6 +314,7 @@ After:
 ```ts compile title="Check the code, and tell aborts apart by the signal"
 import { fromXlsxWorkbookFile, isSheetwriteError } from "@sheetwrite/core";
 
+// Bad options: "invalid-argument".
 export function describeFailure(error: unknown): string {
   if (!isSheetwriteError(error)) throw error;
 
@@ -308,6 +328,7 @@ export function describeFailure(error: unknown): string {
   }
 }
 
+// An abort: check the signal.
 export async function importFile(file: Blob, signal: AbortSignal) {
   try {
     return await fromXlsxWorkbookFile(file, { signal });
@@ -413,13 +434,15 @@ export function retitleChart(grid: Grid, sheet: SheetId, view: ChartView, title:
 
 Most apps never call the engine directly. If you call `CellStore` from
 `@sheetwrite/wasm` or `@sheetwrite/formulas` yourself, these methods change.
+From 0.7.2, both packages export functions that take and return plain values,
+so the code you wrote for 0.6 changes little.
 
-| 0.6 | 0.7.0 |
+| 0.6 | 0.7.2 |
 | --- | --- |
-| `setSparseBlock(..., numbers, texts, styles, ...)` with one string per entry | `setSparseBlock(..., numbers, textBuf, textOffsets, styles, ...)`: the UTF-8 bytes of the string entries only, in entry order. The n-th string entry owns bytes `textOffsets[n]` to `textOffsets[n + 1]`; a block without text passes an empty buffer and `[0]`. |
-| `convertXlsxFormulas(sources, exporting)`; scalar `formulaToXlsx` / `formulaFromXlsx` | `convertXlsxFormulas(sources.join(""), ends, exporting, changedIndices)`: `ends` are cumulative UTF-16 lengths (JavaScript `length`), `changedIndices` is a `Uint32Array` with one slot per source. It returns only the changed formulas and writes their input positions to the front of `changedIndices`; keep every other source. For one source use one end, `source.length`. Core's `XlsxFormulaEngine.convert` is unchanged. |
+| `setSparseBlock(..., numbers, texts, styles, ...)` with one string per entry | `setSparseCells(store, sheet, { row, col, rows, cols, offsets, kinds, numbers, texts, styles, ... })`, with one string per entry as before. `setBlockCells` and `setColumnBlockCells` do the same for `setBlockPacked` and `setColumnBlockPacked`. |
+| `convertXlsxFormulas(sources, exporting)`; scalar `formulaToXlsx` / `formulaFromXlsx` | `formulasToXlsx(engine, sources)` and `formulasFromXlsx(engine, sources)`, which return every formula in input order. For one formula, pass a list of one. Core's `XlsxFormulaEngine.convert` is unchanged. |
 | `PivotFields.names()`, `PivotFields.types()` | `takeNames()`, `takeTypes()`. Each hands the buffer over once and leaves it empty. |
-| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | Removed: use `setBlockPacked`, `setSparseBlock` or `setColumnBlockPacked`. |
+| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | Removed: use `setBlockCells`, `setSparseCells` or `setColumnBlockCells`. |
 | `DiffKernel.clearPage`, `DiffKernel.pageLength` | Removed: consume the page arrays, then call `compare` to start the next page; read the length of a returned page array. |
 | `setSheetName(sheet, id, name)` returned nothing and accepted any name | Returns whether it named the sheet. Like `renameSheet`, it refuses an empty name, a name another sheet holds in any case, and another sheet's id, and then changes nothing. |
 | `search(sheet, cols, query, caseInsensitive, wholeCell)` matched `query` as plain text | `query` takes Excel's wildcards: `*`, `?`, and `~` before a literal `*`, `?` or `~`. A sixth argument, `formulas`, matches a formula cell by its formula text; without it, cells match by their values. |
@@ -427,24 +450,23 @@ Most apps never call the engine directly. If you call `CellStore` from
 Before:
 
 ```js partial="0.6 code"
+// Now UTF-8 bytes and offsets.
 cells.setSparseBlock(sheet, row, col, rows, cols, offsets, kinds, numbers,
   texts, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets);
+
+// Now takeNames() and takeTypes().
 const names = fields.names();
 const types = fields.types();
 ```
 
-After:
+After, from 0.7.2:
 
 ```js partial="requires an engine CellStore, its block arrays and a PivotFields list"
-// String entries have kind 2.
-const encoder = new TextEncoder();
-const parts = texts.filter((_, i) => kinds[i] === 2).map((text) => encoder.encode(text));
-const textOffsets = new Uint32Array(parts.length + 1);
-parts.forEach((part, i) => (textOffsets[i + 1] = textOffsets[i] + part.length));
-const textBuf = new Uint8Array(textOffsets[parts.length]);
-parts.forEach((part, i) => textBuf.set(part, textOffsets[i]));
-cells.setSparseBlock(sheet, row, col, rows, cols, offsets, kinds, numbers,
-  textBuf, textOffsets, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets);
+import { setSparseCells } from "@sheetwrite/wasm";
+
+// The same arrays, with one string per entry.
+setSparseCells(cells, sheet, { row, col, rows, cols, offsets, kinds, numbers,
+  texts, styles, formulaOffsets, formulaSources, referenceOffsets, referenceTargets });
 
 // Take each buffer once.
 const names = fields.takeNames();
@@ -452,8 +474,8 @@ const types = fields.takeTypes();
 fields.free();
 ```
 
-XLSX formula conversion takes one joined string and returns only the changed
-formulas.
+XLSX formula conversion takes the list and returns every formula, in input
+order. An unchanged formula is the string you passed.
 
 Before:
 
@@ -461,18 +483,22 @@ Before:
 const converted = engine.convertXlsxFormulas(sources, true);
 ```
 
-After:
+After, from 0.7.2:
 
 ```js partial="requires an engine module and an array of formula sources"
-let end = 0;
-const ends = Uint32Array.from(sources, (source) => (end += source.length));
-const changedIndices = new Uint32Array(sources.length);
-const changed = engine.convertXlsxFormulas(sources.join(""), ends, true, changedIndices);
-const converted = sources.slice();
-changed.forEach((formula, position) => {
-  converted[changedIndices[position]] = formula;
-});
+import { formulasToXlsx } from "@sheetwrite/wasm";
+
+const converted = formulasToXlsx(engine, sources);
 ```
+
+The functions call the raw methods, which stay as the low-level transport.
+Most code should use the functions. `setSparseBlock`, `setBlockPacked` and
+`setColumnBlockPacked` take the text cells as one UTF-8 buffer and the byte
+offset of each, which `packTexts(texts)` builds. `convertXlsxFormulas(joined,
+ends, exporting, changedIndices)` takes the sources joined, their cumulative
+UTF-16 ends and a `Uint32Array` with one slot per source, and returns only the
+changed formulas. 0.7.0 and 0.7.1 have only the raw methods. See
+[Call the engine directly](/docs/start/engine-families/#call-the-engine-directly).
 
 ## Keyboard defaults
 
@@ -716,7 +742,7 @@ spilled column uses the spilled values.
 
 Sort A to Z and Sort Z to A in the ribbon, the toolbar and the column menu
 move the cells. One undo restores them. To sort only the displayed rows, use
-Sort View A to Z, Sort View Z to A, or "Sort view only" in Data › Custom Sort. A view sort is still
+Sort View A to Z, Sort View Z to A, or "Sort view only" in the Sort panel (Data › Custom Sort; Excel calls this button Data › Sort). A view sort is still
 saved with the sheet.
 
 ### Imported worksheet sort state
@@ -754,6 +780,10 @@ the sort on the table's header buttons.
 | On paged data, `INDEX` that returns one cell shows `#LOADING!` only until that cell loads, and a short text result no longer shows `#NUM!` when other cells of its area hold a lot of text. |
 | `GROUPBY` and `PIVOTBY` compute large sources that Excel computes: their source rows no longer count against the 2,000,000-operation limit. A call that places more than 16,777,216 rows into groups returns `#NUM!`. |
 | `GETPIVOTDATA` is no longer volatile. It recalculates when its pivot's output changes, as in Excel, not on every edit. |
+| A function that takes one value, such as `ABS`, `ROUND`, `LEN`, `UPPER`, `DATE`, or the full engine's `FACT` and `TEXTBEFORE`, runs once for each element when it gets an array or a range, and spills the results, as in Excel 365. `=ABS(A1:A3)` spills three results where it gave the first cell's, and shows `#SPILL!` where the cells below hold values. `=SUM(LEN(A1:A3))` adds every length instead of the first. |
+| `IF`, `IFERROR`, `IFNA`, `IFS`, `SWITCH` and `CHOOSE` take an array or a range: `=IF(A1:A3>1,"big","small")` spills one result per cell, where it gave `#VALUE!` or only the first result. |
+| `=IF(FALSE,1)` gives `FALSE` instead of `0`, as in Excel. An empty branch, as in `=IF(TRUE,)`, `=IF(FALSE,1,)` or `=IFERROR(1/0,)`, gives `0` instead of an empty result. |
+| A formula whose result is an empty cell, such as `=C1` with `C1` empty, an `INDEX` or lookup that finds an empty cell, or a gap in a spilled range, holds `0`, as in Excel. It shows `0`, counts in `COUNT`, is not `ISBLANK` or `COUNTBLANK`, and filters, sort, Find and Ctrl+Arrow treat it as `0`; XLSX export writes the `0`. In 0.6 it showed empty. `=""` still shows nothing, and a function given the empty cell itself, such as `SUM(C1)` or `ISBLANK(C1)`, still sees a blank. |
 
 ### Grid markup and loading
 
@@ -822,9 +852,9 @@ export function openUntrusted(host: HTMLElement, untrusted: unknown) {
 ## How 0.7.0 compares with 0.5.4 and 0.6.1
 
 The same workloads ran against the published 0.5.4 and 0.6.1 packages and
-against 0.7.0 on two machines. The 0.7.0 numbers come from develop before the
-release and are measured again on the release commit. Recalculation is about
-twice as fast as in 0.6.1 and uses less memory; the engine download grows. The
+against the 0.7.0 release commit on two machines. Recalculation takes about a
+third of 0.6.1's time, XLSX import about two thirds, and 100,000 loaded formulas
+hold less memory; the engine download grows by 28–32%. The
 workloads, raw samples and noise are in
 [the comparison results](https://github.com/chh-ay/sheetwrite/blob/develop/bench/results/version-comparison/version-comparison.md).
 

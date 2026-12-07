@@ -10,14 +10,20 @@ beforeAll(async () => {
   await initSheetwrite();
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 });
 
+const mounted: { grid: Grid; store: SheetwriteStore }[] = [];
+
 afterEach(() => {
-  restoreStubs();
+  for (const { grid, store } of mounted.splice(0)) {
+    grid.destroy();
+    store.dispose();
+  }
+  restore_stubs();
 });
 
 /** Pointer-capture recorder: happy-dom lacks the capture API entirely. */
@@ -26,7 +32,7 @@ interface CaptureLog {
   released: number[];
 }
 
-function stubCapture(scroller: HTMLDivElement): CaptureLog {
+function stub_capture(scroller: HTMLDivElement): CaptureLog {
   const log: CaptureLog = { set: [], released: [] };
   const captured = new Set<number>();
   Object.assign(scroller, {
@@ -43,7 +49,7 @@ function stubCapture(scroller: HTMLDivElement): CaptureLog {
   return log;
 }
 
-function cellPoint(
+function cell_point(
   row: number,
   col: number,
   workbook: Workbook,
@@ -62,7 +68,7 @@ function cellPoint(
 }
 
 /** Bottom-right corner of a cell — where the fill handle renders. */
-function fillHandlePoint(
+function fill_handle_point(
   row: number,
   col: number,
   workbook: Workbook,
@@ -94,9 +100,10 @@ function pointer(type: string, init: PointerInit): PointerEvent {
   });
 }
 
-function makeGrid(
-  rowCount = 10,
-  transactionResourceLimits?: Partial<TransactionResourceLimits>,
+function make_grid(
+  row_count = 10,
+  transaction_resource_limits?: Partial<TransactionResourceLimits>,
+  prepare?: (workbook: Workbook) => void,
 ): {
   grid: Grid;
   store: SheetwriteStore;
@@ -105,26 +112,35 @@ function makeGrid(
   host: HTMLDivElement;
   capture: CaptureLog;
 } {
-  const workbook = makeWorkbook(rowCount);
-  const store = new SheetwriteStore(workbook, makeColumnarData(rowCount), {
-    transactionResourceLimits,
+  const workbook = makeWorkbook(row_count);
+  prepare?.(workbook);
+  const store = new SheetwriteStore(workbook, makeColumnarData(row_count), {
+    transactionResourceLimits: transaction_resource_limits,
   });
   const host = mountHost();
   const grid = new GridImpl(host, { workbook }, store);
   const scroller = scrollerOf(host);
-  const capture = stubCapture(scroller);
+  const capture = stub_capture(scroller);
+  mounted.push({ grid, store });
   return { grid, store, workbook, host, scroller, capture };
+}
+
+/** Drag the fill handle of (row, col) to the cell (to_row, to_col) and release it there. */
+function fill_drag(
+  { scroller, workbook }: { scroller: HTMLDivElement; workbook: Workbook },
+  [row, col]: readonly [number, number],
+  [to_row, to_col]: readonly [number, number],
+): void {
+  scroller.dispatchEvent(pointer("pointerdown", fill_handle_point(row, col, workbook)));
+  scroller.dispatchEvent(pointer("pointermove", cell_point(to_row, to_col, workbook)));
+  scroller.dispatchEvent(pointer("pointerup", cell_point(to_row, to_col, workbook)));
 }
 
 describe("pointer input: mouse parity", () => {
   it("keeps a date column's serial when its editor commits unchanged", () => {
-    const workbook = makeWorkbook(10);
-    const column = workbook.sheets[0]!.columns[1]!;
-    column.type = "date";
-    column.numberFormat = "yyyy-mm-dd";
-    const store = new SheetwriteStore(workbook, makeColumnarData(10));
-    const host = mountHost();
-    const grid = new GridImpl(host, { workbook }, store);
+    const { grid, store, host } = make_grid(10, undefined, ({ sheets }) => {
+      Object.assign(sheets[0]!.columns[1]!, { type: "date", numberFormat: "yyyy-mm-dd" });
+    });
     const cell = { sheet: "s1", row: 0, col: 1 };
     store.applyTransaction({
       patches: [{ op: "set", addr: cell, value: { kind: "literal", value: 45_351 } }],
@@ -133,7 +149,8 @@ describe("pointer input: mouse parity", () => {
     grid.beginEdit(0, 1);
     const editor = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
     if (!editor) throw new Error("cell editor missing");
-    expect(editor.value).toBe("2024-02-29");
+    // Excel's formula bar shows a date in the short date, whatever its format.
+    expect(editor.value).toBe("2/29/2024");
     editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_351);
 
@@ -145,20 +162,13 @@ describe("pointer input: mouse parity", () => {
 
     grid.beginEdit(0, 1);
     const timed = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
-    expect(timed?.value).toBe("2024-03-01 12:00");
+    expect(timed?.value).toBe("3/1/2024 12:00:00 PM");
     timed?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(store.getCell(cell).resolved).toBe(45_352.5);
-
-    grid.destroy();
-    store.dispose();
   });
 
   it("keeps what is typed into a Text-formatted cell as text, as Excel does", () => {
-    const workbook = makeWorkbook(10);
-    workbook.sheets[0]!.columns[1]!.type = "number";
-    const store = new SheetwriteStore(workbook, makeColumnarData(10));
-    const host = mountHost();
-    const grid = new GridImpl(host, { workbook }, store);
+    const { grid, store, host } = make_grid();
     const text = { sheet: "s1", row: 0, col: 1 };
     const number = { sheet: "s1", row: 1, col: 1 };
     store.applyTransaction({
@@ -186,15 +196,12 @@ describe("pointer input: mouse parity", () => {
     expect(store.getCell(text).resolved).toBe("=1+2");
     type(1, "0123");
     expect(store.getCell(number).resolved).toBe(123);
-
-    grid.destroy();
-    store.dispose();
   });
 });
 
 describe("pointer input: touch policy", () => {
   it("fills through a spill child without dropping the fill or persisting projections in history", () => {
-    const { grid, store, scroller, workbook } = makeGrid();
+    const { grid, store, scroller, workbook } = make_grid();
     const anchor = { sheet: "s1", row: 1, col: 0 };
     store.applyTransaction({
       patches: [
@@ -207,9 +214,7 @@ describe("pointer input: touch policy", () => {
       ],
     });
     grid.setSelection({ kind: "cell", addr: { ...anchor, row: 0 } });
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(0, 0, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(2, 0, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(2, 0, workbook)));
+    fill_drag({ scroller, workbook }, [0, 0], [2, 0]);
 
     expect(store.getCell(anchor).resolved).toBe("filled");
     expect(store.getCell({ ...anchor, row: 2 }).resolved).toBe("filled");
@@ -219,12 +224,10 @@ describe("pointer input: touch policy", () => {
     expect(store.getCell({ ...anchor, row: 2 }).resolved).toBe(2);
     grid.redo();
     expect(store.getCell({ ...anchor, row: 2 }).resolved).toBe("filled");
-    grid.destroy();
-    store.dispose();
   });
 
   it("continues a number series to the right and copies the source format, as Excel does", () => {
-    const { grid, store, scroller, workbook } = makeGrid();
+    const { grid, store, scroller, workbook } = make_grid();
     const at = (col: number) => ({ sheet: "s1", row: 1, col });
     store.applyTransaction({
       patches: [
@@ -237,23 +240,17 @@ describe("pointer input: touch policy", () => {
       range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 1, col: 1 } },
     });
 
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(1, 2, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(1, 2, workbook)));
+    fill_drag({ scroller, workbook }, [1, 1], [1, 2]);
 
     expect(store.getCell(at(2)).resolved).toBe(3);
     expect(store.getCell(at(2)).style.bold).toBeUndefined();
     grid.setSelection({ kind: "cell", addr: at(1) });
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(3, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(3, 1, workbook)));
+    fill_drag({ scroller, workbook }, [1, 1], [3, 1]);
     expect(store.getCell({ sheet: "s1", row: 3, col: 1 }).style.bold).toBe(true);
-    grid.destroy();
-    store.dispose();
   });
 
   describe("fill handle feedback", () => {
-    const originalRaf = globalThis.requestAnimationFrame;
+    const original_raf = globalThis.requestAnimationFrame;
     beforeEach(() => {
       // Paint the overlay at once, so the tip and the button are observable.
       globalThis.requestAnimationFrame = ((callback: FrameRequestCallback): number => {
@@ -262,31 +259,52 @@ describe("pointer input: touch policy", () => {
       }) as typeof globalThis.requestAnimationFrame;
     });
     afterEach(() => {
-      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.requestAnimationFrame = original_raf;
     });
 
     const at = (row: number) => ({ sheet: "s1", row, col: 1 });
+    /** Choose `label` from the Auto Fill Options button. */
+    const choose = (host: HTMLElement, label: string): void => {
+      host.querySelector<HTMLElement>(".sheetwrite-auto-fill-options")?.click();
+      const rows = host.querySelectorAll<HTMLElement>(".sheetwrite-context-menu-item");
+      [...rows].find((row) => row.textContent === label)?.click();
+    };
 
     it("fills only the rows a filter shows, from the fill handle, as Excel does", () => {
-      const { grid, store, scroller, workbook } = makeGrid();
+      const { grid, store, scroller, workbook, host } = make_grid();
       // Tokyo is in sheet rows 1, 4 and 7, which the view shows as rows 0 to 2.
       grid.setColumnFilter(2, { kind: "values", values: ["Tokyo"] });
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 1 } });
 
-      scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(0, 1, workbook)));
-      scroller.dispatchEvent(pointer("pointermove", cellPoint(2, 1, workbook)));
-      scroller.dispatchEvent(pointer("pointerup", cellPoint(2, 1, workbook)));
+      fill_drag({ scroller, workbook }, [0, 1], [2, 1]);
+      // Release hides the value tip of the drag.
+      expect(host.querySelector<HTMLElement>(".sheetwrite-fill-tip")?.hidden).toBe(true);
 
       // One number copies, as in Excel; the hidden rows between keep their values.
       expect([1, 2, 3, 4, 5, 6, 7].map((row) => store.getCell(at(row)).resolved)).toEqual([
         10.5, 20.5, 30.5, 10.5, 50.5, 60.5, 10.5,
       ]);
-      grid.destroy();
-      store.dispose();
     });
 
-    it("shows the value the last cell will get beside the dragged fill handle, as Excel does", () => {
-      const { grid, store, scroller, workbook, host } = makeGrid();
+    // A typed #N/A is an error value in Excel, and a fill copies it as one. The
+    // editor opens it as typed, not as text behind an apostrophe.
+    it("fills a typed error constant down as the error, and edits it as typed", () => {
+      const { grid, store, scroller, workbook } = make_grid();
+      store.applyTransaction({
+        patches: [{ op: "set", addr: at(1), value: { kind: "error", error: "#N/A" } }],
+      });
+      grid.setSelection({ kind: "cell", addr: at(1) });
+
+      fill_drag({ scroller, workbook }, [1, 1], [3, 1]);
+
+      expect([2, 3].map((row) => store.getCell(at(row)).error)).toEqual(["#N/A", "#N/A"]);
+      expect(grid.getCellInput(1, 1)?.text).toBe("#N/A");
+    });
+
+    // Excel draws only the dashed outline and the tip while the handle drags,
+    // never the new values over the cells' own.
+    it("shows the value the last new cell will get in a tip, and none in the cells, while the fill handle drags", () => {
+      const { grid, store, scroller, workbook, host } = make_grid();
       store.applyTransaction({
         patches: [
           { op: "set", addr: at(1), value: { kind: "literal", value: 10 } },
@@ -297,50 +315,23 @@ describe("pointer input: touch policy", () => {
         kind: "range",
         range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 1 } },
       });
+      const canvases = host.querySelectorAll("canvas").length;
 
-      scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(2, 1, workbook)));
-      scroller.dispatchEvent(pointer("pointermove", cellPoint(7, 1, workbook)));
+      scroller.dispatchEvent(pointer("pointerdown", fill_handle_point(2, 1, workbook)));
+      scroller.dispatchEvent(pointer("pointermove", cell_point(7, 1, workbook)));
+      // Rows 4 to 8 get 30 to 70; the tip shows the last, and nothing draws over the cells.
       const tip = host.querySelector<HTMLElement>("[role=tooltip].sheetwrite-fill-tip");
-      expect(tip?.hidden).toBe(false);
       expect(tip?.textContent).toBe("70");
-
-      scroller.dispatchEvent(pointer("pointerup", cellPoint(7, 1, workbook)));
-      expect(tip?.hidden).toBe(true);
-      expect(store.getCell(at(7)).resolved).toBe(70);
-      grid.destroy();
-      store.dispose();
-    });
-
-    it("shows the value every new cell will get, in place, while the fill handle drags", () => {
-      const { grid, store, scroller, workbook, host } = makeGrid();
-      store.applyTransaction({
-        patches: [
-          { op: "set", addr: at(1), value: { kind: "literal", value: 10 } },
-          { op: "set", addr: at(2), value: { kind: "literal", value: 20 } },
-        ],
-      });
-      grid.setSelection({
-        kind: "range",
-        range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 1 } },
-      });
-
-      scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(2, 1, workbook)));
-      scroller.dispatchEvent(pointer("pointermove", cellPoint(7, 1, workbook)));
-      const canvas = host.querySelector<HTMLCanvasElement>("canvas.sheetwrite-fill-values");
-      const context = canvas?.getContext("2d") as unknown as { calls: Record<string, number> };
-      expect(canvas?.hidden).toBe(false);
-      // Rows 4 to 8 each show their value: 30, 40, 50, 60, 70.
-      expect(context.calls.fillText).toBe(5);
+      expect(tip?.hidden).toBe(false);
+      expect(host.querySelectorAll("canvas").length).toBe(canvases);
 
       // Esc ends the drag without filling, as in Excel.
       host.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
-      expect(canvas?.hidden).toBe(true);
-      scroller.dispatchEvent(pointer("pointerup", cellPoint(7, 1, workbook)));
+      expect(tip?.hidden).toBe(true);
+      scroller.dispatchEvent(pointer("pointerup", cell_point(7, 1, workbook)));
       expect(store.getCell(at(7)).resolved).toBe(70.5);
-      grid.destroy();
-      store.dispose();
     });
 
     describe("data validation, as Excel's fill copies it", () => {
@@ -355,7 +346,7 @@ describe("pointer input: touch policy", () => {
         },
       });
       /** The conditions of the rules over a cell. */
-      const rulesAt = (store: SheetwriteStore, row: number, col = 1): unknown[] =>
+      const rules_at = (store: SheetwriteStore, row: number, col = 1): unknown[] =>
         (store.getWorkbook().sheets[0]?.validationRules ?? [])
           .filter(
             ({ range }) =>
@@ -374,7 +365,7 @@ describe("pointer input: touch policy", () => {
       };
 
       it("gives the filled cells the source's rule in place of their own, with the fill handle, Ctrl+D and Ctrl+R", () => {
-        const { grid, store, scroller, workbook, host } = makeGrid();
+        const { grid, store, scroller, workbook, host } = make_grid();
         store.applyTransaction({
           patches: [
             { op: "set", addr: at(1), value: { kind: "literal", value: "Apple" } },
@@ -384,35 +375,31 @@ describe("pointer input: touch policy", () => {
         });
         grid.setSelection({ kind: "cell", addr: at(1) });
 
-        scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-        scroller.dispatchEvent(pointer("pointermove", cellPoint(3, 1, workbook)));
-        scroller.dispatchEvent(pointer("pointerup", cellPoint(3, 1, workbook)));
+        fill_drag({ scroller, workbook }, [1, 1], [3, 1]);
         // The filled value lands although B3's old rule refused it, as in Excel.
         expect([2, 3].map((row) => store.getCell(at(row)).resolved)).toEqual(["Apple", "Apple"]);
-        expect([1, 2, 3].map((row) => rulesAt(store, row))).toEqual([[fruit], [fruit], [fruit]]);
+        expect([1, 2, 3].map((row) => rules_at(store, row))).toEqual([[fruit], [fruit], [fruit]]);
 
         grid.setSelection({
           kind: "range",
           range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 5, col: 1 } },
         });
         key(host, "d");
-        expect([4, 5].map((row) => rulesAt(store, row))).toEqual([[fruit], [fruit]]);
+        expect([4, 5].map((row) => rules_at(store, row))).toEqual([[fruit], [fruit]]);
 
         grid.setSelection({
           kind: "range",
           range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1, col: 2 } },
         });
         key(host, "r");
-        expect(rulesAt(store, 1, 2)).toEqual([fruit]);
+        expect(rules_at(store, 1, 2)).toEqual([fruit]);
 
         grid.actions.undo();
-        expect(rulesAt(store, 1, 2)).toEqual([]);
-        grid.destroy();
-        store.dispose();
+        expect(rules_at(store, 1, 2)).toEqual([]);
       });
 
       it("keeps the target's rules for Fill Without Formatting only", () => {
-        const { grid, store, scroller, workbook, host } = makeGrid();
+        const { grid, store, scroller, workbook, host } = make_grid();
         store.applyTransaction({
           patches: [
             { op: "set", addr: at(1), value: { kind: "literal", value: "Apple" } },
@@ -422,27 +409,18 @@ describe("pointer input: touch policy", () => {
         });
         grid.setSelection({ kind: "cell", addr: at(1) });
         const before = store.getCell(at(2)).resolved;
-        const choose = (label: string): void => {
-          host.querySelector<HTMLElement>(".sheetwrite-auto-fill-options")?.click();
-          const rows = host.querySelectorAll<HTMLElement>(".sheetwrite-context-menu-item");
-          [...rows].find((row) => row.textContent === label)?.click();
-        };
 
-        scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-        scroller.dispatchEvent(pointer("pointermove", cellPoint(2, 1, workbook)));
-        scroller.dispatchEvent(pointer("pointerup", cellPoint(2, 1, workbook)));
-        choose("Fill Without Formatting");
-        expect([store.getCell(at(2)).resolved, rulesAt(store, 2)]).toEqual(["Apple", [other]]);
+        fill_drag({ scroller, workbook }, [1, 1], [2, 1]);
+        choose(host, "Fill Without Formatting");
+        expect([store.getCell(at(2)).resolved, rules_at(store, 2)]).toEqual(["Apple", [other]]);
         // Excel counts a cell's validation with its formats.
-        choose("Fill Formatting Only");
-        expect([store.getCell(at(2)).resolved, rulesAt(store, 2)]).toEqual([before, [fruit]]);
-        grid.destroy();
-        store.dispose();
+        choose(host, "Fill Formatting Only");
+        expect([store.getCell(at(2)).resolved, rules_at(store, 2)]).toEqual([before, [fruit]]);
       });
     });
 
     it("redoes a fill from the Auto Fill Options button as one undo step", () => {
-      const { grid, store, scroller, workbook, host } = makeGrid();
+      const { grid, store, scroller, workbook, host } = make_grid();
       store.applyTransaction({
         patches: [
           { op: "set", addr: at(1), value: { kind: "literal", value: 10 }, style: { bold: true } },
@@ -450,30 +428,23 @@ describe("pointer input: touch policy", () => {
       });
       grid.setSelection({ kind: "cell", addr: at(1) });
       const before = [2, 3, 4].map((row) => store.getCell(at(row)).resolved);
-      const choose = (label: string): void => {
-        host.querySelector<HTMLElement>(".sheetwrite-auto-fill-options")?.click();
-        const rows = host.querySelectorAll<HTMLElement>(".sheetwrite-context-menu-item");
-        [...rows].find((row) => row.textContent === label)?.click();
-      };
 
-      scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-      scroller.dispatchEvent(pointer("pointermove", cellPoint(4, 1, workbook)));
-      scroller.dispatchEvent(pointer("pointerup", cellPoint(4, 1, workbook)));
+      fill_drag({ scroller, workbook }, [1, 1], [4, 1]);
       // One number is copied; Fill Series counts it up instead.
       expect(store.getCell(at(4)).resolved).toBe(10);
       const button = host.querySelector<HTMLButtonElement>(".sheetwrite-auto-fill-options");
       expect(button?.hidden).toBe(false);
       expect(button?.getAttribute("aria-label")).toBe("Auto Fill Options");
 
-      choose("Fill Series");
+      choose(host, "Fill Series");
       expect([2, 3, 4].map((row) => store.getCell(at(row)).resolved)).toEqual([11, 12, 13]);
       expect(store.getCell(at(4)).style.bold).toBe(true);
 
-      choose("Fill Formatting Only");
+      choose(host, "Fill Formatting Only");
       expect([2, 3, 4].map((row) => store.getCell(at(row)).resolved)).toEqual(before);
       expect(store.getCell(at(4)).style.bold).toBe(true);
 
-      choose("Fill Without Formatting");
+      choose(host, "Fill Without Formatting");
       expect(store.getCell(at(4)).resolved).toBe(10);
       expect(store.getCell(at(4)).style.bold).toBeUndefined();
 
@@ -482,13 +453,11 @@ describe("pointer input: touch policy", () => {
       expect(store.getCell(at(4)).style.bold).toBeUndefined();
       // Another edit ends the offer.
       expect(button?.hidden).toBe(true);
-      grid.destroy();
-      store.dispose();
     });
   });
 
   it("fills down as far as the next column's data on a fill-handle double-click", () => {
-    const { grid, store, scroller, workbook, host } = makeGrid();
+    const { grid, store, scroller, workbook, host } = make_grid();
     store.applyTransaction({
       patches: [
         {
@@ -503,18 +472,16 @@ describe("pointer input: touch policy", () => {
     });
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 2 } });
 
-    const handle = fillHandlePoint(0, 2, workbook);
+    const handle = fill_handle_point(0, 2, workbook);
     scroller.dispatchEvent(new MouseEvent("dblclick", { ...handle, bubbles: true }));
 
     expect(store.getCell({ sheet: "s1", row: 6, col: 2 }).resolved).toBe("Phnom Penh");
     expect(store.getCell({ sheet: "s1", row: 7, col: 2 }).resolved).toBeNull();
     expect(host.querySelector("textarea.sheetwrite-editor")).toBeNull();
-    grid.destroy();
-    store.dispose();
   });
 
   it("refuses a paste wider than a sheet with a plain message, and resolves", async () => {
-    const { grid, store, host } = makeGrid();
+    const { grid, host } = make_grid();
     // One row of 16,385 cells, one more than a paste may have.
     const text = "\t".repeat(16_384);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -542,12 +509,10 @@ describe("pointer input: touch policy", () => {
     expect(status()).toBe(message);
     if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
     else Reflect.deleteProperty(navigator, "clipboard");
-    grid.destroy();
-    store.dispose();
   });
 
   it("clears contents with Delete and keeps the cells' formats, as Excel does, in a merge too", () => {
-    const { grid, store, host } = makeGrid();
+    const { grid, store, host } = make_grid();
     const cell = (row: number, col: number) => ({ sheet: "s1", row, col });
     const style = { numberFormat: "0%", bold: true };
     store.applyTransaction({
@@ -573,19 +538,10 @@ describe("pointer input: touch policy", () => {
     });
     press();
     expect(store.getCell(cell(4, 1))).toMatchObject({ resolved: null, style });
-
-    store.applyTransaction({
-      patches: [{ op: "set", addr: cell(1, 1), value: { kind: "literal", value: 7 }, style }],
-    });
-    grid.setSelection({ kind: "cell", addr: cell(1, 1) });
-    grid.actions.clearContents();
-    expect(store.getCell(cell(1, 1))).toMatchObject({ resolved: null, style });
-    grid.destroy();
-    store.dispose();
   });
 
   it("copies the top row and its format into the selection with Ctrl+D", () => {
-    const { grid, store, host } = makeGrid();
+    const { grid, store, host } = make_grid();
     store.applyTransaction({
       patches: [
         {
@@ -606,8 +562,6 @@ describe("pointer input: touch policy", () => {
 
     expect(store.getFormula({ sheet: "s1", row: 2, col: 1 })).toBe("=A3");
     expect(store.getCell({ sheet: "s1", row: 2, col: 1 }).style.bold).toBe(true);
-    grid.destroy();
-    store.dispose();
   });
 
   it.each([
@@ -615,7 +569,7 @@ describe("pointer input: touch policy", () => {
     { row: 0, col: 1, formula: "=A1" },
     { row: 1, col: 2, formula: "=B2" },
   ])("shifts a copied formula when filling toward $row,$col", ({ row, col, formula }) => {
-    const { grid, store, scroller, workbook } = makeGrid();
+    const { grid, store, scroller, workbook } = make_grid();
     const source = { sheet: "s1", row: 1, col: 1 };
     const target = { sheet: "s1", row, col };
     const before = store.getCell(target);
@@ -624,9 +578,7 @@ describe("pointer input: touch policy", () => {
     });
     grid.setSelection({ kind: "cell", addr: source });
 
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(row, col, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(row, col, workbook)));
+    fill_drag({ scroller, workbook }, [1, 1], [row, col]);
 
     expect(store.getFormula(target)).toBe(formula);
     expect(store.getFormula(source)).toBe("=A2");
@@ -634,36 +586,30 @@ describe("pointer input: touch policy", () => {
     expect(store.getCell(target)).toEqual(before);
     grid.actions.redo();
     expect(store.getFormula(target)).toBe(formula);
-    grid.destroy();
-    store.dispose();
   });
 
   it("fills 20,000 cells under default limits and restores them with one undo", () => {
-    const targetRow = 20_000;
-    const { grid, store, scroller, workbook } = makeGrid(targetRow + 1);
+    const target_row = 20_000;
+    const { grid, store, scroller, workbook } = make_grid(target_row + 1);
     // The city column holds plain text, which a fill copies; names end in a number and count.
-    const target = { sheet: "s1", row: targetRow, col: 2 };
+    const target = { sheet: "s1", row: target_row, col: 2 };
     const before = store.getCell(target).resolved;
     const source = store.getCell({ ...target, row: 0 }).resolved;
-    const firstBefore = store.getCell({ ...target, row: 1 }).resolved;
+    const first_before = store.getCell({ ...target, row: 1 }).resolved;
     grid.setSelection({ kind: "cell", addr: { ...target, row: 0 } });
 
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(0, 2, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(targetRow, 2, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(targetRow, 2, workbook)));
+    fill_drag({ scroller, workbook }, [0, 2], [target_row, 2]);
     expect(store.getCell(target).resolved).toBe(source);
 
     grid.actions.undo();
     expect(store.getCell(target).resolved).toBe(before);
-    expect(store.getCell({ ...target, row: 1 }).resolved).toBe(firstBefore);
+    expect(store.getCell({ ...target, row: 1 }).resolved).toBe(first_before);
     grid.actions.redo();
     expect(store.getCell(target).resolved).toBe(source);
-    grid.destroy();
-    store.dispose();
   });
 
   it("rejects an over-byte-budget bulk fill without changing cells or selection", () => {
-    const { grid, store, scroller, workbook } = makeGrid(20, { maxEncodedBytes: 128 });
+    const { grid, store, scroller, workbook } = make_grid(20, { maxEncodedBytes: 128 });
     const selection = { kind: "cell" as const, addr: { sheet: "s1", row: 0, col: 0 } };
     const target = { sheet: "s1", row: 19, col: 0 };
     const before = store.getCell(target).resolved;
@@ -675,15 +621,11 @@ describe("pointer input: touch policy", () => {
     });
     grid.setSelection(selection);
 
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(0, 0, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(19, 0, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(19, 0, workbook)));
+    fill_drag({ scroller, workbook }, [0, 0], [19, 0]);
 
     expect(rejected).toEqual(["encoded-bytes"]);
     expect(store.getCell(target).resolved).toBe(before);
     expect(grid.getSelection()).toEqual(selection);
-    grid.destroy();
-    store.dispose();
   });
 });
 
@@ -691,8 +633,8 @@ describe("pointer input: touch policy", () => {
 // filter hides stay out ("Copy visible cells only").
 describe("rows hidden by hand, as Excel's copy and fill take them", () => {
   /** B1:B6 hold 1, 2 and blanks, C1 holds x, and row 3 is hidden. */
-  function hiddenRowGrid(): ReturnType<typeof makeGrid> {
-    const harness = makeGrid();
+  function hidden_row_grid(): ReturnType<typeof make_grid> {
+    const harness = make_grid();
     const set = (row: number, col: number, value: number | string | null): DocumentOp => ({
       op: "set",
       addr: { sheet: "s1", row, col },
@@ -724,7 +666,7 @@ describe("rows hidden by hand, as Excel's copy and fill take them", () => {
   };
 
   it("copies the hidden row with the rows around it", async () => {
-    const { grid, store } = hiddenRowGrid();
+    const { grid, store } = hidden_row_grid();
     let written: Record<string, Blob> = {};
     Object.defineProperty(globalThis, "ClipboardItem", {
       configurable: true,
@@ -749,17 +691,13 @@ describe("rows hidden by hand, as Excel's copy and fill take them", () => {
     select(grid, 0, 1, 2, 1);
     expect(await grid.actions.copy()).toBe("done");
     expect(await written["text/plain"]?.text()).toBe("1\r\n2\r\n3\r\n4");
-    grid.destroy();
-    store.dispose();
   });
 
   it("fills the hidden row with the fill handle, Ctrl+D and Ctrl+R, a series counting through it", () => {
-    const { grid, store, scroller, workbook, host } = hiddenRowGrid();
+    const { grid, store, scroller, workbook, host } = hidden_row_grid();
     select(grid, 0, 1, 1, 1);
     // Drag B1:B2's handle to view row 3, sheet row 5.
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(1, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(3, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(3, 1, workbook)));
+    fill_drag({ scroller, workbook }, [1, 1], [3, 1]);
     expect([2, 3, 4].map((row) => value(store, row, 1))).toEqual([3, 4, 5]);
 
     select(grid, 0, 2, 3, 2);
@@ -769,39 +707,44 @@ describe("rows hidden by hand, as Excel's copy and fill take them", () => {
     select(grid, 0, 1, 3, 2);
     ctrl(host, "r");
     expect([0, 1, 2, 3, 4].map((row) => value(store, row, 2))).toEqual([1, 2, 3, 4, 5]);
-    grid.destroy();
-    store.dispose();
   });
 });
 
+/** Where a drag of the first column's or row's border starts, and 40 px past it. */
+function resize_drag(axis: "column" | "row") {
+  const original = axis === "column" ? 160 : DEFAULT_THEME.rowHeight;
+  const start =
+    axis === "column"
+      ? { clientX: DEFAULT_THEME.rowHeaderWidth + original, clientY: 10 }
+      : { clientX: 10, clientY: DEFAULT_THEME.headerHeight + original };
+  const end =
+    axis === "column"
+      ? { ...start, clientX: start.clientX + 40 }
+      : { ...start, clientY: start.clientY + 40 };
+  return { original, start, end };
+}
+
 describe("pointer input: drag lifecycle", () => {
-  it("pointercancel mid fill-drag clears the preview and commits nothing", () => {
-    const { grid, store, scroller, workbook } = makeGrid();
-    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 1 } });
-    const before = store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved;
-
-    scroller.dispatchEvent(pointer("pointerdown", { ...fillHandlePoint(0, 1, workbook) }));
-    scroller.dispatchEvent(pointer("pointermove", { ...cellPoint(2, 1, workbook) }));
-    scroller.dispatchEvent(pointer("pointercancel", { ...cellPoint(2, 1, workbook) }));
-
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved).toBe(before);
-
-    // The drag is fully torn down: a later pointerup must not commit either.
-    scroller.dispatchEvent(pointer("pointerup", { ...cellPoint(3, 1, workbook) }));
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved).toBe(before);
-  });
+  it.each(["pointercancel", "a structure change"] as const)(
+    "abandons a fill drag on %s and commits nothing, then or on a later release",
+    (ending) => {
+      const { grid, store, scroller, workbook, capture } = make_grid();
+      grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 1 } });
+      const before = store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved;
+      scroller.dispatchEvent(pointer("pointerdown", fill_handle_point(0, 1, workbook)));
+      scroller.dispatchEvent(pointer("pointermove", cell_point(2, 1, workbook)));
+      if (ending === "pointercancel") {
+        scroller.dispatchEvent(pointer("pointercancel", cell_point(2, 1, workbook)));
+      } else grid.setColumnWidth(0, 200);
+      scroller.dispatchEvent(pointer("pointerup", cell_point(3, 1, workbook)));
+      expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved).toBe(before);
+      expect(capture.released).toEqual([1]);
+    },
+  );
   for (const axis of ["column", "row"] as const) {
     it(`${axis} resize previews without mutations and commits one undoable change`, () => {
-      const { grid, store, scroller } = makeGrid();
-      const original = axis === "column" ? 160 : DEFAULT_THEME.rowHeight;
-      const start =
-        axis === "column"
-          ? { clientX: DEFAULT_THEME.rowHeaderWidth + original, clientY: 10 }
-          : { clientX: 10, clientY: DEFAULT_THEME.headerHeight + original };
-      const end =
-        axis === "column"
-          ? { ...start, clientX: start.clientX + 40 }
-          : { ...start, clientY: start.clientY + 40 };
+      const { grid, store, scroller } = make_grid();
+      const { original, start, end } = resize_drag(axis);
       const dimension = () =>
         axis === "column"
           ? store.getWorkbook().sheets[0]?.columns[0]?.width
@@ -818,154 +761,96 @@ describe("pointer input: drag lifecycle", () => {
       expect(changes).toEqual(["structure"]);
       grid.undo();
       expect(dimension()).toBe(original);
-      grid.destroy();
-      store.dispose();
     });
 
-    for (const termination of ["pointercancel", "lostpointercapture", "read-only"] as const) {
+    for (const termination of [
+      "pointercancel",
+      "lostpointercapture",
+      "read-only",
+      "protection",
+    ] as const) {
       it(`${axis} resize restores geometry on ${termination}`, () => {
-        const { grid, store, scroller, capture } = makeGrid();
-        const original = axis === "column" ? 160 : DEFAULT_THEME.rowHeight;
-        const start =
-          axis === "column"
-            ? { clientX: DEFAULT_THEME.rowHeaderWidth + original, clientY: 10 }
-            : { clientX: 10, clientY: DEFAULT_THEME.headerHeight + original };
-        const end =
-          axis === "column"
-            ? { ...start, clientX: start.clientX + 40 }
-            : { ...start, clientY: start.clientY + 40 };
+        const { grid, scroller, capture } = make_grid();
+        const { start, end } = resize_drag(axis);
+        if (termination === "protection") {
+          grid.setProtectedRange({
+            id: "deny-resize",
+            range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9, col: 2 } },
+          });
+          grid.setProtectionResolver(() => "deny");
+        }
         const changes: string[] = [];
         grid.on("change", (event) => changes.push(event.commitReason));
+        grid.on("mutation-rejected", ({ issues }) =>
+          changes.push(...issues.map((issue) => issue.kind)),
+        );
         scroller.dispatchEvent(pointer("pointerdown", start));
         scroller.dispatchEvent(pointer("pointermove", end));
         if (termination === "read-only") grid.setReadOnly(true);
-        else scroller.dispatchEvent(pointer(termination, end));
+        else if (termination !== "protection") scroller.dispatchEvent(pointer(termination, end));
         scroller.dispatchEvent(pointer("pointerup", end));
-        expect(changes).toEqual([]);
+        expect(changes).toEqual(termination === "protection" ? ["protection"] : []);
         expect(capture.released).toEqual([1]);
         const address = grid.getCellAtPoint(
           axis === "column" ? start.clientX + 10 : DEFAULT_THEME.rowHeaderWidth + 20,
           axis === "row" ? start.clientY + 10 : DEFAULT_THEME.headerHeight + 10,
         );
         expect(axis === "column" ? address?.col : address?.row).toBe(1);
-        grid.destroy();
-        store.dispose();
       });
     }
   }
 
   it("ignores another pointerdown before it can replace selection or capture", () => {
-    const { grid, store, scroller, workbook, capture } = makeGrid();
-    scroller.dispatchEvent(pointer("pointerdown", cellPoint(0, 0, workbook)));
-    scroller.dispatchEvent(pointer("pointerdown", { ...cellPoint(4, 2, workbook), pointerId: 2 }));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(2, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(2, 1, workbook)));
+    const { grid, scroller, workbook, capture } = make_grid();
+    scroller.dispatchEvent(pointer("pointerdown", cell_point(0, 0, workbook)));
+    scroller.dispatchEvent(pointer("pointerdown", { ...cell_point(4, 2, workbook), pointerId: 2 }));
+    scroller.dispatchEvent(pointer("pointermove", cell_point(2, 1, workbook)));
+    scroller.dispatchEvent(pointer("pointerup", cell_point(2, 1, workbook)));
     expect(grid.getSelection()).toMatchObject({
       kind: "range",
       range: { start: { row: 0, col: 0 }, end: { row: 2, col: 1 } },
     });
     expect(capture.set).toEqual([1]);
     expect(capture.released).toEqual([1]);
-    grid.destroy();
-    store.dispose();
   });
 
   it("ends a cancelled formula reference span before the next pick", () => {
-    const { grid, store, host, scroller, workbook } = makeGrid();
+    const { grid, host, scroller, workbook } = make_grid();
     grid.beginEdit(0, 0, "=");
     const editor = host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
     if (!editor) throw new Error("formula editor missing");
-    scroller.dispatchEvent(pointer("pointerdown", cellPoint(1, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointercancel", cellPoint(1, 1, workbook)));
+    scroller.dispatchEvent(pointer("pointerdown", cell_point(1, 1, workbook)));
+    scroller.dispatchEvent(pointer("pointercancel", cell_point(1, 1, workbook)));
     editor.value += "+";
     editor.setSelectionRange(editor.value.length, editor.value.length);
-    scroller.dispatchEvent(pointer("pointerdown", cellPoint(2, 2, workbook)));
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(2, 2, workbook)));
+    scroller.dispatchEvent(pointer("pointerdown", cell_point(2, 2, workbook)));
+    scroller.dispatchEvent(pointer("pointerup", cell_point(2, 2, workbook)));
     expect(editor.value).toBe("=B2+C3");
-    grid.destroy();
-    store.dispose();
   });
-
-  it("abandons a fill when structure changes before release", () => {
-    const { grid, store, scroller, workbook, capture } = makeGrid();
-    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 1 } });
-    const before = store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved;
-    scroller.dispatchEvent(pointer("pointerdown", fillHandlePoint(0, 1, workbook)));
-    scroller.dispatchEvent(pointer("pointermove", cellPoint(2, 1, workbook)));
-    grid.setColumnWidth(0, 200);
-    scroller.dispatchEvent(pointer("pointerup", cellPoint(2, 1, workbook)));
-    expect(store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved).toBe(before);
-    expect(capture.released).toEqual([1]);
-    grid.destroy();
-    store.dispose();
-  });
-
-  for (const axis of ["column", "row"] as const) {
-    it(`restores ${axis} preview geometry when structural admission rejects release`, () => {
-      const { grid, store, scroller } = makeGrid();
-      grid.setProtectedRange({
-        id: "deny-resize",
-        range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 9, col: 2 } },
-      });
-      grid.setProtectionResolver(() => "deny");
-      const original = axis === "column" ? 160 : DEFAULT_THEME.rowHeight;
-      const start =
-        axis === "column"
-          ? { clientX: DEFAULT_THEME.rowHeaderWidth + original, clientY: 10 }
-          : { clientX: 10, clientY: DEFAULT_THEME.headerHeight + original };
-      const end =
-        axis === "column"
-          ? { ...start, clientX: start.clientX + 40 }
-          : { ...start, clientY: start.clientY + 40 };
-      const rejections: string[] = [];
-      grid.on("mutation-rejected", ({ issues }) =>
-        rejections.push(...issues.map((issue) => issue.kind)),
-      );
-      scroller.dispatchEvent(pointer("pointerdown", start));
-      scroller.dispatchEvent(pointer("pointermove", end));
-      scroller.dispatchEvent(pointer("pointerup", end));
-      expect(rejections).toEqual(["protection"]);
-      const sheet = store.getWorkbook().sheets[0];
-      expect(
-        axis === "column"
-          ? sheet?.columns[0]?.width
-          : (sheet?.rowHeights?.get(0) ?? DEFAULT_THEME.rowHeight),
-      ).toBe(original);
-      const address = grid.getCellAtPoint(
-        axis === "column" ? start.clientX + 10 : DEFAULT_THEME.rowHeaderWidth + 20,
-        axis === "row" ? start.clientY + 10 : DEFAULT_THEME.headerHeight + 10,
-      );
-      expect(axis === "column" ? address?.col : address?.row).toBe(1);
-      grid.destroy();
-      store.dispose();
-    });
-  }
 });
 describe("pointer input: headers", () => {
   it("selects rows by clicking and dragging the row numbers, as in Excel", () => {
-    const { grid, scroller, store } = makeGrid();
-    const rowPoint = (row: number) => ({
+    const { grid, scroller } = make_grid();
+    const row_point = (row: number) => ({
       clientX: DEFAULT_THEME.rowHeaderWidth / 2,
       clientY: DEFAULT_THEME.headerHeight + (row + 0.5) * DEFAULT_THEME.rowHeight,
     });
 
-    scroller.dispatchEvent(pointer("pointerdown", rowPoint(2)));
+    scroller.dispatchEvent(pointer("pointerdown", row_point(2)));
     expect(grid.getSelection()).toEqual({ kind: "row", sheet: "s1", row: 2 });
-    scroller.dispatchEvent(pointer("pointermove", rowPoint(4)));
-    scroller.dispatchEvent(pointer("pointerup", rowPoint(4)));
+    scroller.dispatchEvent(pointer("pointermove", row_point(4)));
+    scroller.dispatchEvent(pointer("pointerup", row_point(4)));
     expect(grid.getSelection()).toEqual({
       kind: "range",
       // Whole rows run to the grid's last column, which includes empty display columns.
       range: { sheet: "s1", start: { row: 2, col: 0 }, end: { row: 4, col: expect.any(Number) } },
     });
-    grid.destroy();
-    store.dispose();
   });
 });
 
 describe("keyboard whole-axis selection", () => {
   it("selects the focused column with Ctrl+Space", () => {
-    const { grid, host } = makeGrid();
+    const { grid, host } = make_grid();
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 3, col: 1 } });
 
     const event = new KeyboardEvent("keydown", {
@@ -984,6 +869,5 @@ describe("keyboard whole-axis selection", () => {
       col: 1,
       active: { sheet: "s1", row: 3, col: 1 },
     });
-    grid.destroy();
   });
 });

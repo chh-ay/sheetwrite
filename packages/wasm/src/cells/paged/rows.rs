@@ -136,8 +136,9 @@ impl PagedStorage {
         pages
     }
 
-    /// Fill one destination through a scratch page. Traversal goes against the
-    /// move direction so even overlapping source slices are still untouched.
+    /// Fills `target`, a scratch page, with the rows that land on page `page`
+    /// of column `col`. `moved_pages` lists pages against the move direction,
+    /// so a source page is read before its own rows are replaced.
     fn moved_page(&self, col: usize, page: usize, movement: RowMove, target: &mut CleanPage) {
         target.reset();
         let first = page * self.chunk_rows;
@@ -213,6 +214,8 @@ impl PagedStorage {
         self.dirty = Directory::default();
         self.dirty_blocks.clear();
         self.free_dirty_blocks.clear();
+        self.single_blocks.clear();
+        self.free_single_blocks.clear();
         for (col, row, id) in positions {
             let Some(destination) = movement.destination(row) else {
                 let slot = self.slots[id as usize];
@@ -220,12 +223,7 @@ impl PagedStorage {
                 self.free_slot(id);
                 continue;
             };
-            let block = self.dirty_block_or_insert(destination, col);
-            let offset = destination & (super::DIRTY_BLOCK_ROWS - 1);
-            let slot = &mut self.slots[id as usize];
-            slot.block = block;
-            slot.offset = offset as u16;
-            self.dirty_blocks[block as usize].insert(offset, id);
+            self.insert_dirty(destination, col, id);
         }
     }
 

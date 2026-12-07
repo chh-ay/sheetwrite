@@ -17,29 +17,28 @@
     position: relative;
   }
 
+  /* The control box of components.css, drawn here because this sheet sits in
+   a cascade layer, which the unlayered control rule would override. The
+   chevron is the trailing edge child. */
   .sw-select__trigger {
     display: flex;
     width: 100%;
-    min-width: 8rem;
-    min-height: 2.6rem;
+    min-width: var(--sw-select-min-width);
+    min-height: var(--sw-control-height);
     box-sizing: border-box;
-    gap: var(--sw-space-2);
+    gap: var(--sw-gap);
     align-items: center;
     justify-content: space-between;
-    padding: var(--sw-space-2);
-    border: 1px solid var(--sw-field-edge, var(--sw-border-strong));
-    border-radius: var(--sw-radius-sm);
+    padding: calc(var(--sw-py) - var(--sw-hairline))
+      calc(var(--sw-px) + var(--sw-edge-label) - var(--sw-hairline));
+    border: var(--sw-hairline) solid var(--sw-field-edge);
+    border-radius: var(--sw-radius);
     background: var(--sw-surface-0);
     color: var(--sw-fg-strong);
-    font: var(--sw-weight-medium) var(--sw-text-small) var(--font-sans);
+    font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--font-sans);
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
-  }
-
-  /* In the formula filter the field takes the filter's text, like the search field beside it. */
-  .sw-formula-filter__engine .sw-select__trigger {
-    font: inherit;
   }
 
   .sw-select__trigger:hover,
@@ -49,8 +48,8 @@
   }
 
   .sw-select__trigger:focus-visible {
-    outline: var(--sw-focus-ring-width) solid var(--sw-focus-ring, var(--sw-accent));
-    outline-offset: calc(-1 * var(--sw-focus-ring-width));
+    outline: var(--sw-focus-width) solid var(--sw-focus-color);
+    outline-offset: var(--sw-focus-offset);
   }
 
   .sw-select__value {
@@ -61,26 +60,31 @@
 
   .sw-select__icon {
     flex: none;
+    width: var(--sw-icon-size);
+    height: var(--sw-icon-size);
+    margin-inline-end: calc(var(--sw-edge-icon) - var(--sw-edge-label));
     color: var(--sw-fg-muted);
-    transition: transform 120ms ease;
+    transition: transform var(--sw-motion-fast) var(--sw-motion-standard);
   }
 
   .sw-select__trigger[aria-expanded="true"] .sw-select__icon {
     transform: rotate(180deg);
   }
 
+  /* A menu: it opens one inset below the field, holds its rows one inset in,
+   and its radius is the rows' plus that inset, so they nest concentric. */
   .sw-select__list {
     position: absolute;
-    z-index: 100;
-    top: calc(100% + 4px);
+    z-index: var(--sw-z-popover);
+    top: calc(100% + var(--sw-inset));
     left: 0;
     min-width: 100%;
-    max-height: min(20rem, 60vh);
+    max-height: min(var(--sw-list-max-height), 60vh);
     box-sizing: border-box;
-    padding: var(--sw-space-1);
+    padding: var(--sw-inset);
     overflow-y: auto;
-    border: 1px solid var(--sw-border-strong);
-    border-radius: var(--sw-radius-md);
+    border: var(--sw-hairline) solid var(--sw-border-strong);
+    border-radius: var(--sw-radius-surface);
     background: var(--sw-surface-2);
     color: var(--sw-fg);
     box-shadow: var(--sw-shadow-lg);
@@ -88,23 +92,25 @@
 
   .sw-select__list[data-placement="above"] {
     top: auto;
-    bottom: calc(100% + 4px);
+    bottom: calc(100% + var(--sw-inset));
   }
 
   .sw-select__list[hidden] {
     display: none;
   }
 
+  /* A row: control height and padding, the control radius, a check column
+   the size of an icon. */
   .sw-select__option {
     display: grid;
-    min-height: 2.25rem;
-    grid-template-columns: 1rem minmax(0, 1fr);
-    gap: var(--sw-space-2);
+    min-height: var(--sw-control-height);
+    grid-template-columns: var(--sw-icon-size) minmax(0, 1fr);
+    gap: var(--sw-gap);
     align-items: center;
-    padding: var(--sw-space-1-5) var(--sw-space-2);
-    border-radius: var(--sw-radius-sm);
+    padding: var(--sw-py) calc(var(--sw-px) + var(--sw-edge-icon));
+    border-radius: var(--sw-radius);
     color: var(--sw-fg);
-    font: var(--sw-weight-medium) var(--sw-text-small) var(--font-sans);
+    font: var(--sw-weight-medium) var(--sw-text-small) / var(--sw-leading-control) var(--font-sans);
     cursor: default;
     user-select: none;
   }
@@ -134,6 +140,6 @@
 /* Phone touch target: the field is at least 44 px tall. */
 @media (max-width: 42rem) {
   .sw-select__trigger {
-    min-height: 44px;
+    min-height: var(--sw-target-coarse);
   }
 }

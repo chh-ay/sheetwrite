@@ -1,62 +1,17 @@
-// The part of the chart and pivot panels that every spreadsheet grid carries:
-// cheap event listeners that decide WHEN a panel is needed. The panels
-// themselves (panel-controller.ts and what it imports) load as their own
-// chunk on first use: an Insert command, Enter on a chart, or a cell selected
-// in a pivot's output. A grid that never does any of these never fetches it.
+// The part of the side panels that every spreadsheet grid carries: cheap
+// event listeners and commands that decide WHEN a panel is needed. The
+// panels themselves (panel-controller.ts and what it imports) load as their
+// own chunk on first use: a command that opens a panel, or an activated
+// chart. A grid that never does either never fetches it. The pivots add-on
+// adds its own triggers (pivot-triggers.ts).
 
 import { Scope } from "../scope.js";
-import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { ChartRef } from "../types/chart.js";
-import type { SheetId } from "../types/coordinates.js";
 import type { Grid, IconOverrides } from "../types/grid.js";
-import type {
-  attachPanels,
-  followChart,
-  insertChart,
-  insertPivot,
-  insertPivotChart,
-  openChartPanel,
-  openDataModelPanel,
-  openEditLinksPanel,
-  openExplainPanel,
-  openHistoryPanel,
-  openKpiPanel,
-  openMeasurePanel,
-  openNamePanel,
-  openPivotPanel,
-  openQueryPanel,
-  openSlicerPanel,
-  openSortPanel,
-  syncPivotPanel,
-} from "./panel-controller.js";
 
-interface PanelController {
-  attachPanels: typeof attachPanels;
-  followChart: typeof followChart;
-  insertChart: typeof insertChart;
-  insertPivot: typeof insertPivot;
-  insertPivotChart: typeof insertPivotChart;
-  openChartPanel: typeof openChartPanel;
-  openDataModelPanel: typeof openDataModelPanel;
-  openEditLinksPanel: typeof openEditLinksPanel;
-  openExplainPanel: typeof openExplainPanel;
-  openHistoryPanel: typeof openHistoryPanel;
-  openKpiPanel: typeof openKpiPanel;
-  openMeasurePanel: typeof openMeasurePanel;
-  openNamePanel: typeof openNamePanel;
-  openPivotPanel: typeof openPivotPanel;
-  openQueryPanel: typeof openQueryPanel;
-  openSlicerPanel: typeof openSlicerPanel;
-  openSortPanel: typeof openSortPanel;
-  syncPivotPanel: typeof syncPivotPanel;
-}
-
-/** A pivot whose output holds the focus cell. */
-interface PivotHit {
-  readonly sheet: SheetId;
-  readonly id: string;
-}
+// An inline type import: knip reads a namespace type import as unused members.
+type PanelController = typeof import("./panel-controller.js");
 
 interface LoaderState {
   icons: IconOverrides | undefined;
@@ -70,7 +25,7 @@ interface LoaderState {
 
 const STATES = new WeakMap<Grid, LoaderState>();
 
-function stateOf(grid: Grid): LoaderState {
+function state_of(grid: Grid): LoaderState {
   let state = STATES.get(grid);
   if (state === undefined) {
     state = {
@@ -86,12 +41,12 @@ function stateOf(grid: Grid): LoaderState {
 }
 
 /**
- * Whether the loaded engine computes pivots; a custom store without an engine
- * does not. Insert › PivotTable reads this on every refresh, so it must not
- * need the panel chunk.
+ * Whether the grid's store computes pivots: a `SheetwriteStore` does, a
+ * custom store without an engine does not. Insert › PivotTable reads this on
+ * every refresh, so it must not need the panel chunk.
  */
 export function pivotsAvailable(grid: Grid): boolean {
-  return storeEngine(grid.store)?.computesPivots === true;
+  return storeEngine(grid.store) !== null;
 }
 
 /**
@@ -102,7 +57,7 @@ export function pivotsAvailable(grid: Grid): boolean {
  * the `AbortError` as cancellation.
  */
 export function loadPanels(grid: Grid): Promise<PanelController> {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   state.loading ??= import("./panel-controller.js").then(
     (controller) => {
       if (state.controller === null && !state.lifetime.closed) {
@@ -129,7 +84,7 @@ export function loadPanels(grid: Grid): Promise<PanelController> {
  * that finishes opens nothing.
  */
 export function requestPanel(grid: Grid, open: (controller: PanelController) => void): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   if (state.controller !== null) {
     open(state.controller);
     return;
@@ -151,12 +106,17 @@ export function requestPanel(grid: Grid, open: (controller: PanelController) => 
   );
 }
 
-/** Formulas › Explain Formula: open its panel, loading the panels on first use. */
+/** The panel controller once it has loaded for `grid`; null before. */
+export function loadedPanels(grid: Grid): PanelController | null {
+  return state_of(grid).controller;
+}
+
+/** Formulas › Explain Formula. */
 export function showFormulaExplanation(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openExplainPanel(grid));
 }
 
-/** Formulas › Defined Names loads the same optional panel chunk. */
+/** Formulas › Defined Names › Name Manager. */
 export function showNameManager(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid));
 }
@@ -165,57 +125,14 @@ export function showDefineName(grid: Grid): void {
   requestPanel(grid, (controller) => controller.openNamePanel(grid, true));
 }
 
-/** Data › Custom Sort: open the Sort panel, loading the panels on first use. */
-export function showSortPanel(grid: Grid): void {
-  requestPanel(grid, (controller) => controller.openSortPanel(grid));
+/** A chart's Format Chart Area…: Excel's Format pane. */
+export function showFormatChart(grid: Grid, ref: ChartRef): void {
+  requestPanel(grid, (controller) => controller.openFormatChartPanel(grid, ref));
 }
 
-/** Output cells of one pivot; an empty or failed pivot covers its anchor. */
-interface OutputRect {
-  readonly id: string;
-  readonly top: number;
-  readonly left: number;
-  readonly bottom: number;
-  readonly right: number;
-}
-
-function pivotOutputs(grid: Grid, sheet: SheetId): OutputRect[] {
-  return grid.getPivots(sheet).map((pivot) => {
-    const result = grid.getPivotResult(sheet, pivot.id);
-    const top = result?.anchor.row ?? pivot.anchor.row;
-    const left = result?.anchor.col ?? pivot.anchor.col;
-    const rows = Math.max(1, result?.rows ?? 0);
-    const cols = Math.max(1, result?.cols ?? 0);
-    return { id: pivot.id, top, left, bottom: top + rows - 1, right: left + cols - 1 };
-  });
-}
-
-/** The pivot whose output rectangle holds `row, col`, among `rects` of one sheet. */
-function hitIn(rects: readonly OutputRect[], row: number, col: number): OutputRect | undefined {
-  return rects.find(
-    (rect) => row >= rect.top && row <= rect.bottom && col >= rect.left && col <= rect.right,
-  );
-}
-
-/** The pivot whose output holds `cell`, or null. The context menu asks once per opening. */
-export function pivotAt(
-  grid: Grid,
-  cell: { sheet: SheetId; row: number; col: number },
-): PivotHit | null {
-  const hit = hitIn(pivotOutputs(grid, cell.sheet), cell.row, cell.col);
-  return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
-}
-
-/**
- * Open the field list of the pivot under the focus cell, loading the panels on
- * first use. Does nothing when the focus cell is outside every pivot's output.
- */
-export function showPivotFields(grid: Grid): void {
-  const cell = selectionCell(grid.getSelection());
-  const hit = cell === null ? null : pivotAt(grid, cell);
-  if (hit === null) return;
-
-  requestPanel(grid, (controller) => controller.openPivotPanel(grid, hit.sheet, hit.id));
+/** The Chart Elements button of a selected chart. */
+export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement): void {
+  requestPanel(grid, (controller) => controller.showChartElements(grid, ref, anchor));
 }
 
 /**
@@ -223,40 +140,9 @@ export function showPivotFields(grid: Grid): void {
  * disposer, which also detaches the controller when it has loaded.
  */
 export function attachPanelTriggers(grid: Grid, icons?: IconOverrides): () => void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   state.icons = icons;
-
-  // Output rectangles, cached until the next change: selection moves on every arrow key.
-  const outputs = new Map<SheetId, OutputRect[]>();
-  const pivotHit = (): PivotHit | null => {
-    const cell = selectionCell(grid.getSelection());
-    if (cell === null) return null;
-    let rects = outputs.get(cell.sheet);
-    if (rects === undefined) {
-      rects = pivotOutputs(grid, cell.sheet);
-      outputs.set(cell.sheet, rects);
-    }
-    const hit = hitIn(rects, cell.row, cell.col);
-    return hit === undefined ? null : { sheet: cell.sheet, id: hit.id };
-  };
-
-  state.lifetime.add(
-    grid.on("chart-activate", (ref: ChartRef) =>
-      requestPanel(grid, (controller) => controller.openChartPanel(grid, ref)),
-    ),
-  );
   state.lifetime.add(grid.on("chart-select", (ref) => state.controller?.followChart(grid, ref)));
-  state.lifetime.add(grid.on("change", () => outputs.clear()));
-  state.lifetime.add(
-    grid.on("selection", () => {
-      const hit = pivotHit();
-      // Without the controller no panel is open, so only a hit needs it.
-      if (state.controller !== null) state.controller.syncPivotPanel(grid, hit);
-      else if (hit !== null) {
-        requestPanel(grid, (controller) => controller.syncPivotPanel(grid, pivotHit()));
-      }
-    }),
-  );
   return () => {
     state.pending = null;
     STATES.delete(grid);

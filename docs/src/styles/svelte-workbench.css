@@ -57,9 +57,9 @@
 }
 
 .sw-svw-shellbar {
-  /* The name box and formula bar (26px in core's shell.css) arrive once the
+  /* The name box and formula bar (32px in core's shell.css) arrive once the
      grid is ready; the bar keeps their height so the header does not grow. */
-  min-height: 26px;
+  min-height: 32px;
   display: flex;
   flex: 1 1 22rem;
   min-width: 0;
@@ -77,7 +77,7 @@
   flex: none;
   padding-inline: var(--sw-space-1);
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-caption) var(--sw-font-mono);
+  font: var(--sw-weight-medium) var(--sw-text-small) var(--sw-font-mono);
 }
 
 .sw-svw-collaborators {
@@ -111,7 +111,7 @@
   align-items: center;
   padding-inline: var(--sw-space-2);
   border: 1px solid color-mix(in srgb, var(--sw-svw-peer) 38%, var(--sw-border));
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: color-mix(in srgb, var(--sw-svw-peer) 10%, var(--sw-surface-1));
   color: var(--sw-fg);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-mono);
@@ -296,7 +296,7 @@
   justify-content: center;
   padding-inline: var(--sw-space-3);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-2);
   color: var(--sw-fg);
   font: var(--sw-weight-semibold) var(--sw-text-small) / 1 var(--sw-font-body);
@@ -356,7 +356,7 @@
 .sw-svw-sectionhead > span {
   min-width: 1.5rem;
   padding: calc(var(--sw-space-1) / 2) var(--sw-space-1);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-1));
   color: var(--sw-accent-strong);
   font: var(--sw-weight-bold) var(--sw-text-caption) / 1 var(--sw-font-mono);

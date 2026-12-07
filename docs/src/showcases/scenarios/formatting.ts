@@ -9,13 +9,14 @@ import { fromXlsxWorkbook, initSheetwrite, toXlsxWorkbook } from "@sheetwrite/co
 import { xlsxAddon } from "@sheetwrite/xlsx";
 
 export const FORMATTING_SHEET = "budget";
+/** Excel's default code for each Format Cells category (en-US). */
 export const FORMAT_OPTIONS = [
   { label: "General", code: "General" },
-  { label: "Number", code: "#,##0.00" },
+  { label: "Number", code: "0.00" },
   { label: "Currency", code: "$#,##0.00" },
   { label: "Accounting", code: '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)' },
   { label: "Percentage", code: "0.00%" },
-  { label: "Date", code: "yyyy-mm-dd" },
+  { label: "Date", code: "m/d/yyyy" },
   { label: "Scientific", code: "0.00E+00" },
 ] as const;
 
@@ -24,16 +25,8 @@ export const FORMATTING_TARGET: Range = {
   start: { row: 2, col: 1 },
   end: { row: 2, col: 2 },
 };
-
-export const STYLE_COMMANDS = [
-  "Bold",
-  "Italic",
-  "Underline",
-  "Strike",
-  "Highlight",
-  "Outline",
-] as const;
-export type StyleCommand = (typeof STYLE_COMMANDS)[number];
+/** The revenue pair's font when the page opens, so the font step starts from a named family. */
+export const TARGET_FONT = "Arial";
 
 const INK = "#17362B";
 const FILL = "#DDF2E7";
@@ -46,11 +39,13 @@ const OUTLINE: CellStyle = {
     right: { color: LINE, width: 1, style: "dotted" },
   },
 };
+/** What the try bar's first step gives the revenue pair: weight, a fill and the outline. */
+export const EMPHASIS: CellStyle = { bold: true, backgroundColor: FILL, color: INK, ...OUTLINE };
 
-function cell(rowOffset: number, colOffset: number, value: string | number, style?: CellStyle) {
+function cell(row_offset: number, col_offset: number, value: string | number, style?: CellStyle) {
   return {
-    rowOffset,
-    colOffset,
+    rowOffset: row_offset,
+    colOffset: col_offset,
     value: { kind: "literal", value } as const,
     ...(style ? { style } : {}),
   };
@@ -157,18 +152,15 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
                       ? { strikethrough: true }
                       : { fontFamily: index % 2 ? "Arial" : "Georgia" },
                   ),
-                  cell(row, 1, plan),
-                  cell(row, 2, actual),
+                  cell(row, 1, plan, index === 0 ? { fontFamily: TARGET_FONT } : undefined),
+                  cell(row, 2, actual, index === 0 ? { fontFamily: TARGET_FONT } : undefined),
                   {
                     rowOffset: row,
                     colOffset: 3,
                     value: { kind: "formula", src: `=C${row + 1}-B${row + 1}` } as const,
                   },
-                  cell(row, 4, note, {
-                    wrap: true,
-                    verticalAlign: index % 2 ? "bottom" : "top",
-                    italic: index === 6,
-                  }),
+                  // Top-aligned, so wrapped notes of different lengths start level.
+                  cell(row, 4, note, { wrap: true, verticalAlign: "top", italic: index === 6 }),
                 ];
               }),
               ...FORMAT_OPTIONS.flatMap((format, index) => [
@@ -212,46 +204,17 @@ export function createFormattingSnapshot(): WorkbookSnapshot {
   };
 }
 
-export function applyNumberFormat(grid: Grid, code: string): void {
-  grid.styleRange(FORMATTING_TARGET, { numberFormat: code });
-}
-
-export function applyStyleCommand(grid: Grid, command: StyleCommand): void {
-  grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
-
-  switch (command) {
-    case "Bold":
-      grid.actions.toggleBold();
-      break;
-    case "Italic":
-      grid.actions.toggleItalic();
-      break;
-    case "Underline":
-      grid.actions.toggleUnderline();
-      break;
-    case "Strike":
-      grid.actions.toggleStrikethrough();
-      break;
-    case "Highlight":
-      grid.styleRange(FORMATTING_TARGET, { backgroundColor: FILL, color: INK });
-      break;
-    case "Outline":
-      grid.styleRange(FORMATTING_TARGET, OUTLINE);
-      break;
-  }
-}
-
-function subsetMatches(expected: unknown, actual: unknown): boolean {
+function subset_matches(expected: unknown, actual: unknown): boolean {
   if (typeof expected !== "object" || expected === null) return expected === actual;
   if (typeof actual !== "object" || actual === null) return false;
 
   return Object.entries(expected).every(([key, value]) =>
-    subsetMatches(value, Reflect.get(actual, key)),
+    subset_matches(value, Reflect.get(actual, key)),
   );
 }
 
 /** XLSX may move column defaults onto cells and omit false font flags. Compare effective styles. */
-function stylesByCell(snapshot: WorkbookSnapshot): Map<string, CellStyle> {
+function styles_by_cell(snapshot: WorkbookSnapshot): Map<string, CellStyle> {
   const result = new Map<string, CellStyle>();
   for (const sheet of snapshot.sheets) {
     for (const block of sheet.cells) {
@@ -289,15 +252,15 @@ export async function roundTripFormatting(grid: Pick<Grid, "exportSnapshot">) {
   const snapshot = await fromXlsxWorkbook(bytes, {
     onWarning: (warning) => warnings.push(warning),
   });
-  const imported = stylesByCell(snapshot);
-  const expected = stylesByCell(source);
+  const imported = styles_by_cell(snapshot);
+  const expected = styles_by_cell(source);
   const differences: string[] = [];
   for (const [address, style] of expected) {
-    if (!subsetMatches(style, imported.get(address))) differences.push(address);
+    if (!subset_matches(style, imported.get(address))) differences.push(address);
   }
   for (const sheet of source.sheets) {
     const after = snapshot.sheets.find((candidate) => candidate.name === sheet.name);
-    if (!subsetMatches(sheet.conditionalFormats ?? [], after?.conditionalFormats ?? []))
+    if (!subset_matches(sheet.conditionalFormats ?? [], after?.conditionalFormats ?? []))
       differences.push(`${sheet.name}!conditional formats`);
   }
 

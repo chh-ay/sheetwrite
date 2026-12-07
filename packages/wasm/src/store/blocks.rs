@@ -8,6 +8,31 @@ pub(crate) const BLOCK_INVALID: u32 = 1;
 const BLOCK_SOURCE_INVALID: u32 = 2;
 pub(crate) const BLOCK_RESOURCE_LIMIT: u32 = 3;
 
+/// The source a packed entry writes: a number or boolean carries its number,
+/// text the pool id `string_id` gives, and an error its `FormulaError` slot as
+/// its number. Any other entry, and an error number that names no error,
+/// writes an empty cell. Blocks without text keep no ids, so only text reads one.
+fn packed_literal(kind: u8, number: f64, string_id: impl FnOnce() -> u32) -> (u8, u64) {
+    match kind {
+        KIND_NUMBER | KIND_BOOL => (kind, encode_num(number)),
+        KIND_STRING => (KIND_STRING, encode_str_id(string_id())),
+        KIND_ERROR => packed_error(number),
+        _ => (KIND_EMPTY, 0),
+    }
+}
+
+/// The source of a packed error entry: the error whose `FormulaError` slot is
+/// `number`, or an empty cell. Out of line, so the error search stays out of
+/// the column loops that write numbers and text: inlined, it made their
+/// per-cell closure too large to inline, and each cell paid for a call.
+#[cold]
+#[inline(never)]
+fn packed_error(number: f64) -> (u8, u64) {
+    (0..FormulaError::COUNT as u64)
+        .find(|&slot| slot as f64 == number)
+        .map_or((KIND_EMPTY, 0), |slot| (KIND_ERROR, slot))
+}
+
 /// Entry indexes of a sparse block grouped by block column: column `c` owns
 /// `entries[starts[c]..starts[c + 1]]`, in caller entry order.
 struct SparseColumns {
@@ -28,17 +53,18 @@ struct SparseLiteralBlock<'a> {
 
 impl SparseLiteralBlock<'_> {
     /// Counting-sort entry indexes by column while rejecting invalid or
-    /// repeated offsets. Repeats are found with an offset bitset while it is no
-    /// larger than the entries, else by sorting each column's offsets, so a
-    /// sparse paged block never allocates by its rectangle.
+    /// repeated offsets. Repeats are found with an offset bitset when it has
+    /// no more words than there are entries, else by sorting each column's
+    /// offsets, so a sparse paged block never allocates by its cell count.
     fn column_entries(&self) -> Option<SparseColumns> {
         let (rows, cols) = self.dimensions;
         let cells = rows * cols;
         let words = cells.div_ceil(u64::BITS as usize);
         let bitset = words <= self.offsets.len();
         let mut starts = vec![0u32; cols + 1];
-        // Two loops, so the bitset loop indexes a bitset of known length:
-        // one `get_mut` per offset cost a dense load ~3 instructions per cell.
+        // Two loops, so the bitset loop indexes a bitset of known length. A
+        // shared loop needs a `get_mut` per offset, which adds about three
+        // instructions per cell to a dense load.
         if bitset {
             let mut seen = vec![0u64; words];
             for &offset in self.offsets {
@@ -94,11 +120,9 @@ impl SparseLiteralBlock<'_> {
     }
 
     fn cell(&self, index: usize) -> (usize, u8, u64, u32) {
-        let (kind, payload) = match self.kinds[index] {
-            KIND_NUMBER | KIND_BOOL => (self.kinds[index], encode_num(self.numbers[index])),
-            KIND_STRING => (KIND_STRING, encode_str_id(self.string_ids[index])),
-            _ => (KIND_EMPTY, 0),
-        };
+        let (kind, payload) = packed_literal(self.kinds[index], self.numbers[index], || {
+            self.string_ids[index]
+        });
         (
             self.start.0 + self.offsets[index] as usize / self.dimensions.1,
             kind,
@@ -162,9 +186,11 @@ impl BlockInputOrder {
 #[wasm_bindgen]
 impl CellStore {
     /// Write one sparse mixed transaction/page/snapshot block without
-    /// allocating by logical rectangle size on paged sheets. Dense sheets use
-    /// a compact offset bitset. Inside `beginPageLoad`, dirty paged cells are
-    /// skipped; otherwise the whole sparse write is preflighted.
+    /// allocating by logical rectangle size on paged sheets. A literal-only
+    /// block finds repeated offsets with a compact bitset when the bitset is
+    /// no larger than the entry list. Inside `beginPageLoad`, dirty paged
+    /// cells are skipped; otherwise the whole sparse write is preflighted.
+    /// The status codes are those of [`Self::set_block_packed`].
     ///
     /// Text arrives packed, as in [`Self::set_block_packed`]: `text_buf` holds
     /// the UTF-8 bytes of every `KIND_STRING` entry in entry order, and the
@@ -247,8 +273,11 @@ impl CellStore {
             return BLOCK_SOURCE_INVALID;
         }
 
-        // Paged edits need dirty-overlay preflight; a page load does not, and
-        // keeps every edited cell. Spills need per-cell detachment.
+        // Literal-only blocks take the column-by-column path. Formulas and
+        // references need per-cell sources, spills need per-cell detachment,
+        // and an edit of a datasource-paged sheet needs the dirty-overlay
+        // preflight. A page load needs no preflight: it leaves edited cells
+        // alone.
         if !offsets.is_empty()
             && formula_offsets.is_empty()
             && reference_offsets.is_empty()
@@ -396,11 +425,7 @@ impl CellStore {
             let (kind, payload) = if source.is_some() {
                 (KIND_FORMULA, 0)
             } else {
-                match kinds[index] {
-                    KIND_NUMBER | KIND_BOOL => (kinds[index], encode_num(numbers[index])),
-                    KIND_STRING => (KIND_STRING, encode_str_id(string_ids[index])),
-                    _ => (KIND_EMPTY, 0),
-                }
+                packed_literal(kinds[index], numbers[index], || string_ids[index])
             };
 
             let accepted = self.replace_cell_source(CellSourceWrite {
@@ -528,9 +553,8 @@ impl CellStore {
         })
     }
 
-    /// Shared body of the two packed writes. `block.order` says how the flat
-    /// input arrays of a `rows` × `cols` block are laid out; the store itself is
-    /// always written column-major.
+    /// Shared body of [`Self::set_block_packed`] and
+    /// [`Self::set_column_block_packed`].
     fn write_packed_block(&mut self, block: PackedBlock<'_>) -> u32 {
         let PackedBlock {
             order,
@@ -593,7 +617,14 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        let mut source_kinds = vec![0u8; cell_count];
+        // A block without formulas or references, such as a columnar import,
+        // needs no per-cell source kinds; reads below treat a missing entry
+        // as a literal.
+        let mut source_kinds = if formula_offsets.is_empty() && reference_offsets.is_empty() {
+            Vec::new()
+        } else {
+            vec![0u8; cell_count]
+        };
         let mut seen_offsets = FxHashSet::with_capacity_and_hasher(
             formula_offsets
                 .len()
@@ -675,7 +706,13 @@ impl CellStore {
             }
         }
 
-        let mut string_ids = vec![NO_STRING; cell_count];
+        // Only string cells read their pool ids, so a block without text,
+        // such as an all-number import, allocates none.
+        let mut string_ids = if text_count == 0 {
+            Vec::new()
+        } else {
+            vec![NO_STRING; cell_count]
+        };
         let mut text_bounds = text_offsets.windows(2);
         for (offset, &kind) in kinds.iter().enumerate() {
             if kind != KIND_STRING {
@@ -685,7 +722,7 @@ impl CellStore {
             let Some(&[start, end]) = text_bounds.next() else {
                 return BLOCK_SOURCE_INVALID;
             };
-            if source_kinds[offset] != 0 {
+            if source_kinds.get(offset).is_some_and(|&source| source != 0) {
                 continue;
             }
             string_ids[offset] = self.intern(&source_text[start as usize..end as usize]);
@@ -699,14 +736,11 @@ impl CellStore {
             prepared,
             |row, col| {
                 let offset = order.index(row, col, rows, cols);
-                if source_kinds[offset] != 0 {
+                if source_kinds.get(offset).is_some_and(|&source| source != 0) {
                     return (KIND_FORMULA, 0, styles[offset]);
                 }
-                let (kind, payload) = match kinds[offset] {
-                    KIND_NUMBER | KIND_BOOL => (kinds[offset], encode_num(numbers[offset])),
-                    KIND_STRING => (KIND_STRING, encode_str_id(string_ids[offset])),
-                    _ => (KIND_EMPTY, 0),
-                };
+                let (kind, payload) =
+                    packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
                 (kind, payload, styles[offset])
             },
         ) {
@@ -718,10 +752,11 @@ impl CellStore {
 }
 
 impl CellStore {
-    /// Writes a validated, spill-free literal block column by column: a dense
-    /// block, or a page load into a paged sheet. Formula retirement and dirty
-    /// seeds still describe only listed cells, and a page load leaves cells
-    /// with an unacknowledged edit, and their formulas, alone.
+    /// Writes a validated, spill-free literal block column by column: a block
+    /// on a dense or local sheet, or a page load into a datasource-paged sheet.
+    /// Formula retirement and dirty seeds still describe only listed cells,
+    /// and a page load leaves cells with an unacknowledged edit, and their
+    /// formulas, alone.
     #[inline(never)]
     fn write_sparse_columns(
         &mut self,
@@ -762,8 +797,15 @@ impl CellStore {
                 );
             }
         }
-        if hydrating {
+        // As in `replace_cell_source`: a snapshot or datasource page load
+        // marks the whole sheet dirty. A remote edit seeds each of its cells,
+        // never a rectangle, so a large batch of remote edits can fall back to
+        // recalculating the sheet. A local edit seeds the block rectangle when
+        // it lists every cell, else each listed cell.
+        if hydrating && !self.remote_load {
             sheet_data.formulas.mark_all_dirty();
+        } else if hydrating {
+            sheet_data.formulas.mark_remote_cells_dirty(keys());
         } else if block.offsets.len() == block.dimensions.0 * block.dimensions.1 {
             if let Some(rect) = DirtyRect::new(
                 block.start.0,

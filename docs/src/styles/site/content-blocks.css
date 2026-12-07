@@ -2,11 +2,11 @@
    over a border-coloured background draws dividers at any column count. */
 .sw-prose dl.sw-fw-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
-  gap: 1px;
+  grid-template-columns: repeat(auto-fit, minmax(var(--sw-fact-min), 1fr));
+  gap: var(--sw-hairline);
   margin: var(--sw-space-6) 0 var(--sw-space-2);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-border);
   overflow: hidden;
 }
@@ -34,15 +34,17 @@
 }
 .sw-collab-flow__frame {
   overflow-x: auto;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   padding: var(--sw-space-3);
   background: var(--sw-surface-1);
 }
+/* Never drawn below its own size (its viewBox is 760 wide): a narrower frame
+   scrolls it sideways, so its labels keep their full size on phones. */
 .sw-collab-flow svg {
   display: block;
   width: 100%;
-  min-width: 40rem;
+  min-width: var(--sw-collab-flow-width);
   height: auto;
   font-family: var(--sw-font-body);
 }
@@ -77,7 +79,7 @@
   font-size: var(--sw-text-eyebrow);
   paint-order: stroke;
   stroke: var(--sw-surface-1);
-  stroke-width: 4px;
+  stroke-width: 4;
 }
 .sw-collab-flow__message[data-kind="conflict"] line {
   stroke: var(--sw-code-number);
@@ -122,8 +124,8 @@
   margin: var(--sw-space-5) 0;
   min-width: 0;
   overflow: hidden;
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-code-bg);
   color: var(--sw-code-fg);
 }
@@ -132,7 +134,7 @@
   align-items: center;
   gap: var(--sw-space-4);
   padding: 0 var(--sw-space-2) 0 var(--sw-space-4);
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
   background: var(--sw-surface-2);
 }
 .sw-terminal__icon {
@@ -143,10 +145,10 @@
   gap: var(--sw-space-4);
 }
 .sw-terminal__tabs button {
-  margin-bottom: calc(var(--sw-border-width) * -1);
+  margin-bottom: calc(var(--sw-hairline) * -1);
   padding: var(--sw-space-3) 0;
   border: 0;
-  border-bottom: var(--sw-focus-ring-width) solid transparent;
+  border-bottom: var(--sw-focus-width) solid transparent;
   background: transparent;
   color: var(--sw-fg-muted);
   font: var(--sw-weight-medium) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-mono);
@@ -160,24 +162,14 @@
   border-bottom-color: var(--sw-accent);
 }
 /* The same button as the Expressive Code copy button on the code blocks
-   (base.css): an icon in a bordered square, the label for screen readers.
-   That icon is a one-colour mask, so this one draws its accent part in the
-   icon's colour too. */
+   (base.css): an icon button in a bordered square, the label for screen
+   readers. That icon is a one-colour mask, so this one draws its accent part
+   in the icon's colour too. */
 .sw-terminal__copy {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  margin-left: auto;
-  padding: 0;
-  border: var(--sw-border-width) solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-sm);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg-muted);
   --sw-icon-accent: currentColor;
-  cursor: pointer;
-  transition: background-color 140ms ease;
+  margin-left: auto;
+  border-color: var(--sw-border-strong);
+  background: var(--sw-surface-1);
 }
 .sw-terminal__copy:hover {
   background: var(--sw-surface-2);
@@ -221,8 +213,8 @@
 }
 .sw-engine-choice {
   padding: var(--sw-space-5);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 .sw-engine-choice > span,

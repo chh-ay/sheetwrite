@@ -1,6 +1,7 @@
 import { createEffect, createSignal, mergeProps, on, onCleanup, Show } from "solid-js";
 
-/** Props of {@link LiveGrid}. */
+import { CaptionText } from "./CaptionText.js";
+
 interface LiveGridProps {
   /** A key of `LIVE_WORKBOOKS` (figures/live-workbooks.ts). */
   readonly name: string;
@@ -8,6 +9,7 @@ interface LiveGridProps {
   readonly height?: number;
   /** The grid region's accessible name. */
   readonly label: string;
+  /** Text between backticks is inline code. */
   readonly caption?: string;
 }
 
@@ -26,7 +28,7 @@ type LiveGridState = "idle" | "loading" | "ready" | "failed";
 export function LiveGrid(rawProps: LiveGridProps) {
   const props = mergeProps({ height: DEFAULT_HEIGHT }, rawProps);
   let host!: HTMLDivElement;
-  const [state, setState] = createSignal<LiveGridState>("idle");
+  const [state, set_state] = createSignal<LiveGridState>("idle");
 
   createEffect(
     on(
@@ -39,16 +41,16 @@ export function LiveGrid(rawProps: LiveGridProps) {
           (entries) => {
             if (!entries.some((entry) => entry.isIntersecting)) return;
             observer.disconnect();
-            setState("loading");
+            set_state("loading");
             import("@docs/figures/live-grid.js")
-              .then(({ mountLiveGrid }) => mountLiveGrid(element, name))
+              .then(({ mountLiveGrid: mount_live_grid }) => mount_live_grid(element, name))
               .then(
                 (teardown) => {
                   if (removed) return teardown();
                   dispose = teardown;
-                  setState("ready");
+                  set_state("ready");
                 },
-                () => setState("failed"),
+                () => set_state("failed"),
               );
           },
           { rootMargin: PRELOAD_MARGIN },
@@ -79,8 +81,12 @@ export function LiveGrid(rawProps: LiveGridProps) {
           <p class="sw-live-grid__status">The live grid could not load. Reload to try again.</p>
         </Show>
       </div>
-      <Show when={props.caption !== undefined}>
-        <figcaption>{props.caption}</figcaption>
+      <Show when={props.caption}>
+        {(caption) => (
+          <figcaption>
+            <CaptionText text={caption()} />
+          </figcaption>
+        )}
       </Show>
     </figure>
   );

@@ -1,12 +1,12 @@
 ---
 title: Analysis formulas
-description: "Summarize, forecast, and clean data with the full formula engine. Worked examples for every function family in @sheetwrite/formulas."
+description: "Summarize, forecast, and clean data with the analysis functions. Worked examples for every function family of the formula engine."
 ---
 
 Use `MAP` with a `LAMBDA` to calculate one result for each input value.
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Map values with LAMBDA"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=MAP({1;2;3},LAMBDA(x,x*2))" } },
@@ -31,13 +31,12 @@ grid.store.applyTransaction({
 ```ts compile title="Map values with LAMBDA in a grid"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import "@sheetwrite/core/styles.css";
-import * as formulas from "@sheetwrite/formulas";
 
 const host = document.querySelector<HTMLElement>("#grid");
 if (host === null) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite();
 const grid = createGrid(host, {
   workbook: {
     activeSheet: "sheet1",
@@ -51,7 +50,7 @@ const grid = createGrid(host, {
   data: { rowCount: 3, columns: { result: [null, null, null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 },
       value: { kind: "formula", src: "=MAP({1;2;3},LAMBDA(x,x*2))" } },
@@ -61,30 +60,28 @@ grid.store.applyTransaction({
 
 </details>
 
-The full formula engine, `@sheetwrite/formulas`, adds analysis functions to the
-default engine: grouping and pivot tables, `LAMBDA` helpers, statistics,
-regression, distributions, finance, dates, text and regex, reshaping, database
-functions, and matrices. This guide shows one task for each family. The
+The formula engine, `@sheetwrite/wasm`, has the analysis functions: grouping
+and pivot tables, `LAMBDA` helpers, statistics, regression, distributions,
+finance, dates, text and regex, reshaping, database functions, and matrices.
+This guide shows one task for each family. The
 [formula function contract](/docs/reference/formula-functions/) lists every
-function, its signature, and its build. The
-[formulas guide](/docs/features/formulas/authoring-and-references/) explains syntax, references, errors,
-and spills. To see these functions recalculate live over 20,000 orders, open the
+function and its signature. The
+[formulas guide](/docs/features/formulas/authoring-and-references/) explains syntax, references and errors,
+and [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/) explains spills. To see these functions recalculate live over 20,000 orders, open the
 [formula analysis showcase](/showcases/formulas/).
 
-## Select the engine
+## When the functions load
 
-Select the full engine one time, before you create a Grid or a store. The rest
-of the API does not change.
+These functions are in the engine's [families](/docs/start/engine-families/),
+which load the first time a formula needs them. Until its family arrives, a
+formula shows `#LOADING!`, then calculates. To have families ready before the
+first grid, preload them:
 
-```ts prelude="core" partial="requires surrounding host state" title="Select the full engine"
+```ts prelude="core" partial="requires surrounding host state" title="Load the analysis families with the engine"
 import { initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite({ engine: { preload: ["array", "lambda", "stats", "finance"] } });
 ```
-
-With the default engine, these functions return `#NAME?`, and formula assist
-does not suggest them.
 
 ## The example data
 
@@ -109,7 +106,7 @@ All examples use this sheet of 12 orders in `A1:G12`. Column E holds
 Cash flows for the finance examples are in `H1:I4`: −10,000 on 2026-01-01,
 2,500 on 2026-04-01, 4,200 on 2026-09-01, and 6,000 on 2026-12-31.
 
-Every result below comes from the full engine. Results that spill are shown as
+Every result below is a calculated engine result. Results that spill are shown as
 the cells they fill.
 
 ## Summarize: GROUPBY, PIVOTBY, PERCENTOF
@@ -141,6 +138,11 @@ adds a total row by default.
 | South | 1520 | 750 | 450 | 2720 |
 | Total | 2560 | 3750 | 1050 | 7360 |
 
+As in Excel, a cell of the result that holds no label shows nothing: the corner
+above the row labels when the source has no field headers, and the lower-level
+labels of a total row. It holds empty text (`""`), not the 0 an empty spilled
+element shows.
+
 The optional arguments control headers, totals, and sort order. `PERCENTOF` as
 the function gives each group's share, and a `LAMBDA` can be the function:
 
@@ -168,8 +170,7 @@ for each value, row, or column.
 
 `LET` can name a `LAMBDA` and call it later. Save a reusable `LAMBDA` in
 **Formulas › Defined Names › Name Manager** and call it by name, such as
-`=MYFN(A1)`. Named calls require the full engine; the default engine keeps the
-definition but returns `#NAME?`. An uncalled `LAMBDA` returns `#CALC!`, and a call
+`=MYFN(A1)`. An uncalled `LAMBDA` returns `#CALC!`, and a call
 with the wrong number of arguments returns `#VALUE!`. Calls nest up to 64 deep,
 then return `#NUM!`. This is lower than Excel's parameter-dependent recursion
 allowance (about 1024 divided by parameters plus one).
@@ -220,7 +221,7 @@ inverses.
 | `=PMT(0.06/12, 36, -25000)` | 760.55 | Monthly payment on a 25,000 loan over 3 years at 6% |
 | `=CUMIPMT(0.06/12, 36, 25000, 1, 12, 0)` | −1286.73 | Interest paid in the first year of that loan |
 
-The full engine also has `MIRR`, `NPER`, `CUMPRINC`, `EFFECT`, `NOMINAL`, and
+The engine also has `MIRR`, `NPER`, `CUMPRINC`, `EFFECT`, `NOMINAL`, and
 depreciation functions (`SLN`, `DB`, `DDB`, `SYD`).
 
 ## Schedule: working days and dates
@@ -308,41 +309,34 @@ result.
 - Each family's exact argument rules are in the
   [formula function contract](/docs/reference/formula-functions/).
 
-## Full formula engine
+## Function families
 
-Sheetwrite has two engine builds with the same API. `@sheetwrite/wasm` is the default engine: it has the standard function set and the smallest download. `@sheetwrite/formulas` is the full engine: the same engine with the analysis families below. An app selects one engine, one time, before it creates a Grid or a store:
+The engine, `@sheetwrite/wasm`, loads these functions by [engine family](/docs/start/engine-families/), the first time a formula calls one; the formula shows `#LOADING!` until its family arrives.
 
-```ts prelude="core" partial="requires surrounding host state" title="Select the full engine"
-import { initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
+| Functions | Examples | Engine family |
+| --- | --- | --- |
+| Distributions | `NORM.DIST`, `T.INV.2T`, `CHISQ.DIST.RT`, `BINOM.DIST`, `GAMMA.INV`, `CONFIDENCE.T` | `stats` |
+| Excel 2007 compatibility | `STDEV`, `VAR`, `NORMDIST`, `TDIST`, `CHITEST`, `TTEST` | `stats` |
+| Descriptive statistics | `TRIMMEAN`, `PERCENTILE.EXC`, `RANK.AVG`, `SKEW`, `KURT`, `FORECAST.LINEAR` | `stats` |
+| Regression | `LINEST`, `LOGEST`, `TREND`, `GROWTH`, `FREQUENCY`, `MODE.MULT` | `stats` |
+| Finance | `XIRR`, `XNPV`, `MIRR`, `NPER`, `CUMIPMT`, `DDB` | `finance` |
+| Securities | `PRICE`, `YIELD`, `ACCRINT`, `COUPNCD`, `DURATION`, `TBILLPRICE` | `finance` |
+| Dates | `NETWORKDAYS.INTL`, `WORKDAY.INTL`, `DATEDIF`, `ISOWEEKNUM` | `dates` |
+| Text and regex | `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, `REGEXEXTRACT`, `REGEXREPLACE`, `ARRAYTOTEXT` | `text` |
+| Database | `DSUM`, `DAVERAGE`, `DCOUNT`, `DGET`, `DMAX`, `DSTDEV` | `database` |
+| Math and matrices | `AGGREGATE`, `MMULT`, `MINVERSE`, `MDETERM`, `SUMSQ`, `COMBIN` | `math` |
+| Unit conversion | `CONVERT` | `engineering` |
+| Bessel functions | `BESSELJ`, `BESSELY`, `BESSELI`, `BESSELK` | `engineering` |
+| Complex numbers | `COMPLEX`, `IMSUM`, `IMPRODUCT`, `IMABS`, `IMEXP`, `IMSQRT` | `engineering` |
+| Engineering | `DEC2HEX`, `HEX2DEC`, `BITAND`, `BITLSHIFT`, `ERF`, `GESTEP` | `engineering` |
+| Pivot data | `GETPIVOTDATA` | `pivot` |
+| Reshaping | `SORTBY`, `HSTACK`, `VSTACK`, `TOCOL`, `WRAPROWS`, `EXPAND` | `array` |
+| LAMBDA | `LAMBDA`, `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL`, `MAKEARRAY`, `ISOMITTED` | `lambda` |
+| Grouping | `GROUPBY`, `PIVOTBY`, `PERCENTOF` | `array` |
 
-await initSheetwrite({ engine: formulas });
-```
+The [formula analysis showcase](/showcases/formulas/) runs thirteen panels of them live over 20,000 orders, and the [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each family with examples.
 
-| Family | Examples |
-| --- | --- |
-| Distributions | `NORM.DIST`, `T.INV.2T`, `CHISQ.DIST.RT`, `BINOM.DIST`, `GAMMA.INV`, `CONFIDENCE.T` |
-| Excel 2007 compatibility | `STDEV`, `VAR`, `NORMDIST`, `TDIST`, `CHITEST`, `TTEST` |
-| Descriptive statistics | `TRIMMEAN`, `PERCENTILE.EXC`, `RANK.AVG`, `SKEW`, `KURT`, `FORECAST.LINEAR` |
-| Regression | `LINEST`, `LOGEST`, `TREND`, `GROWTH`, `FREQUENCY`, `MODE.MULT` |
-| Finance | `XIRR`, `XNPV`, `MIRR`, `NPER`, `CUMIPMT`, `DDB` |
-| Securities | `PRICE`, `YIELD`, `ACCRINT`, `COUPNCD`, `DURATION`, `TBILLPRICE` |
-| Dates | `NETWORKDAYS.INTL`, `WORKDAY.INTL`, `DATEDIF`, `ISOWEEKNUM` |
-| Text and regex | `TEXTSPLIT`, `TEXTBEFORE`, `TEXTAFTER`, `REGEXEXTRACT`, `REGEXREPLACE`, `ARRAYTOTEXT` |
-| Database | `DSUM`, `DAVERAGE`, `DCOUNT`, `DGET`, `DMAX`, `DSTDEV` |
-| Math and matrices | `AGGREGATE`, `MMULT`, `MINVERSE`, `MDETERM`, `SUMSQ`, `COMBIN` |
-| Unit conversion | `CONVERT` |
-| Bessel functions | `BESSELJ`, `BESSELY`, `BESSELI`, `BESSELK` |
-| Complex numbers | `COMPLEX`, `IMSUM`, `IMPRODUCT`, `IMABS`, `IMEXP`, `IMSQRT` |
-| Engineering | `DEC2HEX`, `HEX2DEC`, `BITAND`, `BITLSHIFT`, `ERF`, `GESTEP` |
-| Pivot data | `GETPIVOTDATA` |
-| Reshaping | `SORTBY`, `HSTACK`, `VSTACK`, `TOCOL`, `WRAPROWS`, `EXPAND` |
-| LAMBDA | `LAMBDA`, `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL`, `MAKEARRAY`, `ISOMITTED` |
-| Grouping | `GROUPBY`, `PIVOTBY`, `PERCENTOF` |
-
-The default engine returns `#NAME?` for these functions, and formula assist does not suggest them. The [formula analysis showcase](/showcases/formulas/) runs thirteen panels of them live over 20,000 orders, and the [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each family with examples.
-
-Limits of the full engine:
+Limits of these functions:
 
 - `LAMBDA` parameters bind lexically, and `LET` can bind a `LAMBDA`. An uncalled `LAMBDA` returns `#CALC!`. A call with the wrong number of arguments returns `#VALUE!`. Calls nest at most 64 deep, and one outer helper or call makes at most 2,000,000 `LAMBDA` calls; more returns `#NUM!`. The size of a `LAMBDA`'s body does not count against either limit.
 - `GROUPBY` and `PIVOTBY` accept one built-in function name, such as `SUM`, or a `LAMBDA` with one or two parameters. A vector of functions, such as `HSTACK(SUM,AVERAGE)`, returns `#VALUE!`.

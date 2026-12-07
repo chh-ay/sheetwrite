@@ -10,12 +10,12 @@ import {
 
 const TODAY = "2026-07-14";
 
-function auditResult(
+function audit_result(
   severity: "low" | "moderate" | "high" | "critical",
-  exitCode = 1,
+  exit_code = 1,
 ): AuditCommandResult {
   return {
-    exitCode,
+    exitCode: exit_code,
     stderr: "bun audit v1.3.14",
     stdout: JSON.stringify({
       vulnerable: [
@@ -76,10 +76,10 @@ describe("JavaScript dependency audit policy", () => {
 
   it("requires a reviewed allowance for a finding of every severity", () => {
     for (const severity of ["low", "moderate", "high", "critical"] as const) {
-      expect(() => evaluateAuditPolicy(auditResult(severity), [], TODAY)).toThrow(
+      expect(() => evaluateAuditPolicy(audit_result(severity), [], TODAY)).toThrow(
         "vulnerable/GHSA-AAAA-BBBB-CCCC",
       );
-      const result = evaluateAuditPolicy(auditResult(severity), [REVIEWED_ALLOWANCE], TODAY);
+      const result = evaluateAuditPolicy(audit_result(severity), [REVIEWED_ALLOWANCE], TODAY);
       const blocking = severity === "high" || severity === "critical";
       expect(result.allowedBlockingFindings).toHaveLength(blocking ? 1 : 0);
       expect(result.nonBlockingFindings).toHaveLength(blocking ? 0 : 1);
@@ -98,13 +98,13 @@ describe("JavaScript dependency audit policy", () => {
     ];
     for (const severity of ["moderate", "high"] as const) {
       expect(() =>
-        evaluateAuditPolicy(auditResult(severity), [REVIEWED_ALLOWANCE], TODAY),
+        evaluateAuditPolicy(audit_result(severity), [REVIEWED_ALLOWANCE], TODAY),
       ).not.toThrow();
       for (const [label, change] of invalid) {
         expect(
           () =>
             evaluateAuditPolicy(
-              auditResult(severity),
+              audit_result(severity),
               [{ ...REVIEWED_ALLOWANCE, ...change }],
               TODAY,
             ),
@@ -114,32 +114,26 @@ describe("JavaScript dependency audit policy", () => {
     }
   });
 
-  it("rejects stale allowances as soon as the dependency or advisory disappears", () => {
-    expect(() =>
-      evaluateAuditPolicy({ exitCode: 0, stdout: "{}", stderr: "" }, [REVIEWED_ALLOWANCE], TODAY),
-    ).toThrow("Stale dependency audit allowances: vulnerable:GHSA-AAAA-BBBB-CCCC");
-  });
-
-  it("fails closed on malformed audit output", () => {
-    expect(() =>
-      evaluateAuditPolicy({ exitCode: 1, stdout: "not-json", stderr: "" }, [], TODAY),
-    ).toThrow("malformed JSON");
-    expect(() =>
-      evaluateAuditPolicy(
-        { exitCode: 1, stdout: JSON.stringify({ vulnerable: [{ severity: "high" }] }), stderr: "" },
-        [],
-        TODAY,
-      ),
-    ).toThrow("invalid schema");
-  });
-
-  it("fails closed when the audit service is unavailable", () => {
-    expect(() =>
-      evaluateAuditPolicy(
-        { exitCode: 1, stdout: "", stderr: "registry request timed out" },
-        [],
-        TODAY,
-      ),
-    ).toThrow("produced no JSON: registry request timed out");
+  it.each([
+    [
+      "a stale allowance",
+      { exitCode: 0, stdout: "{}", stderr: "" },
+      "Stale dependency audit allowances: vulnerable:GHSA-AAAA-BBBB-CCCC",
+    ],
+    ["malformed output", { exitCode: 1, stdout: "not-json", stderr: "" }, "malformed JSON"],
+    [
+      "a finding of an unknown shape",
+      { exitCode: 1, stdout: JSON.stringify({ vulnerable: [{ severity: "high" }] }), stderr: "" },
+      "invalid schema",
+    ],
+    [
+      "an unavailable audit service",
+      { exitCode: 1, stdout: "", stderr: "registry request timed out" },
+      "produced no JSON: registry request timed out",
+    ],
+  ])("fails closed on %s", (label, result, message) => {
+    // Only the stale-allowance case has an allowance; the others must fail without one.
+    const allowances = label === "a stale allowance" ? [REVIEWED_ALLOWANCE] : [];
+    expect(() => evaluateAuditPolicy(result, allowances, TODAY)).toThrow(message);
   });
 });

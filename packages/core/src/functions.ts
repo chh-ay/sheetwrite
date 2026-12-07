@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { HostFunctionRegistry, invalidFunction, storeFunctions } from "./functions/registry.js";
 import type { FormulaFunction, FormulaFunctionMetadata } from "./functions/types.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
@@ -40,16 +41,19 @@ export type {
 /** Registries by engine, so a store that never registers a function holds none. */
 const registries = new WeakMap<StoreDataEngine, HostFunctionRegistry>();
 
-function engineOf(store: Store): StoreDataEngine {
+function engine_of(store: Store): StoreDataEngine {
   const engine = storeEngine(store);
   if (engine === null) {
-    throw invalidFunction("Host functions need a SheetwriteStore", "");
+    throw invalidFunction(
+      errorMessage("host-functions-need-store", "Host functions need a SheetwriteStore"),
+      "",
+    );
   }
 
   return engine;
 }
 
-function registryOf(engine: StoreDataEngine): HostFunctionRegistry | undefined {
+function registry_of(engine: StoreDataEngine): HostFunctionRegistry | undefined {
   const registry = registries.get(engine);
   registry?.assertIdle();
 
@@ -64,12 +68,15 @@ export interface FormulaFunctionDefinition {
   readonly implementation: FormulaFunction;
 }
 
-/** Register `functions` on the store of a new grid, then recalculate once. */
-function registerFunctions(store: Store, functions: readonly FormulaFunctionDefinition[]): void {
+/**
+ * Register `functions` on the store of a new grid. The engine recalculates as
+ * each function registers; one change event then tells the grid to repaint.
+ */
+function register_functions(store: Store, functions: readonly FormulaFunctionDefinition[]): void {
   if (functions.length === 0) return;
 
-  const engine = engineOf(store);
-  let registry = registryOf(engine);
+  const engine = engine_of(store);
+  let registry = registry_of(engine);
   if (registry === undefined) {
     registry = new HostFunctionRegistry();
     engine.installHostFunctions(registry);
@@ -100,18 +107,15 @@ function registerFunctions(store: Store, functions: readonly FormulaFunctionDefi
  *
  * `createGrid` throws a `SheetwriteError` with code `invalid-function` when a
  * name is a built-in function, a cell reference or not a function name, or the
- * metadata is malformed, and `optional-backend-unavailable` on the default
- * engine, because only the full engine (`@sheetwrite/formulas`) has host
- * functions.
+ * metadata is malformed. `initSheetwrite` loads the engine's `functions`
+ * family for the add-on.
  *
  * @example
  * ```ts
  * import { initSheetwrite } from "@sheetwrite/core";
  * import { functionsAddon } from "@sheetwrite/core/functions";
- * import * as formulas from "@sheetwrite/formulas";
  *
  * await initSheetwrite({
- *   engine: formulas,
  *   addons: [
  *     functionsAddon([
  *       {
@@ -136,23 +140,24 @@ export function functionsAddon(
 ): SheetwriteAddon<readonly FormulaFunctionDefinition[]> {
   return {
     name: "functions",
+    engineFamilies: ["functions"],
     grid({ grid, settings }) {
-      registerFunctions(grid.store, [...functions, ...(settings ?? [])]);
+      register_functions(grid.store, [...functions, ...(settings ?? [])]);
     },
   };
 }
 
 /**
- * Metadata of every function that formulas in `store` can call: the built-in
- * functions of the active engine, then the host functions of `store` in
- * registration order. Formula help reads this one list. The built-in table
- * loads on the first call, so the result is a promise.
+ * Metadata of every function that formulas in `store` can call. The list has
+ * the built-in functions of the active engine, then the host functions of
+ * `store` in registration order. Formula help reads this one list. The
+ * built-in table loads on the first call, so the result is a promise.
  *
  * @returns The metadata, built-in functions first.
  */
 export async function listFunctions(store: Store): Promise<readonly FormulaFunctionMetadata[]> {
   // Only a SheetwriteStore has an engine; for any other store this throws.
-  engineOf(store);
+  engine_of(store);
 
   return storeFunctions(store);
 }

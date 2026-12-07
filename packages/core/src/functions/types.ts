@@ -1,7 +1,10 @@
 /** A scalar passed to or returned from a synchronous host formula function. */
 export type FormulaScalar = number | string | boolean | null;
 
-/** Ranges use row-major nested arrays. Scalar expressions use a scalar. */
+/**
+ * Ranges use row-major nested arrays; a one-cell range arrives as its scalar,
+ * and an empty range as null. Scalar expressions use a scalar.
+ */
 export type FormulaArgument = FormulaScalar | readonly (readonly FormulaScalar[])[];
 
 /** One value an argument takes, as Excel's Formula AutoComplete lists it: `FALSE` - `Exact match`. */
@@ -23,8 +26,8 @@ export interface FormulaArgumentMetadata {
   /** Whether the argument can be given any number of times, like `SUM`'s values. */
   readonly repeating?: boolean;
   /**
-   * The values the argument takes, which formula help lists when the cursor
-   * reaches it, as Excel does for `VLOOKUP`'s `range_lookup`.
+   * The values the argument takes. Formula help lists them when the cursor
+   * reaches the argument, as Excel does for `VLOOKUP`'s `range_lookup`.
    */
   readonly choices?: readonly FormulaArgumentChoice[];
 }

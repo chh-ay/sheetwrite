@@ -12,12 +12,14 @@
 //!   I. A. Stegun, "Handbook of Mathematical Functions" (NBS, 1964),
 //!   formulas 9.8.1 to 9.8.8.
 //! - Higher orders: the recurrence f(n+1) = 2n/x f(n) -/+ f(n-1). It runs
-//!   upward where that is stable, and downward from a high start order,
-//!   normalized by a known sum, where it is not.
+//!   upward where that is stable (Y, K, and J when x is above the order), and
+//!   downward from a high start order where it is not (I, and J when x is at
+//!   or below the order). It normalizes J by a known sum and I by I0.
 //!
 //! The results are accurate to about 1E-8.
 
-use super::super::functions::{number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator};
+use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -35,10 +37,10 @@ const I_SCALE: f64 = 3.75;
 const K_SCALE: f64 = 2.0;
 
 /// The following parameters are chosen to match Excel's published results
-/// to 1E-9: the start of each downward recurrence, n + sqrt(m n) with m 40
-/// for J and 200 for I, and the constants 2/pi, pi/4, 3pi/4 and Euler's
-/// constant rounded to the digits below. The exact constants change the
-/// ninth digit.
+/// to 1E-9: the start orders of the downward recurrences, n + sqrt(40 n)
+/// rounded down to even for J and 2 (n + sqrt(200 n)) for I, and the
+/// constants 2/pi, pi/4, 3pi/4 and Euler's constant rounded to the digits
+/// below. The exact constants change the ninth digit.
 const J_START_FACTOR: f64 = 40.0;
 const I_START_FACTOR: f64 = 200.0;
 #[allow(clippy::approx_constant, reason = "chosen to match Excel's results")]
@@ -48,8 +50,8 @@ const THREE_PI_OVER_FOUR: f64 = 2.356_194_491;
 #[allow(clippy::approx_constant, reason = "chosen to match Excel's results")]
 const EULER_GAMMA: f64 = 0.577_215_66;
 
-/// A downward recurrence scales its values down by this factor when they
-/// pass the bound, to stay in range.
+/// A downward recurrence multiplies its values by `OVERFLOW_SCALE` when one
+/// passes this bound, to stay in range.
 const OVERFLOW_BOUND: f64 = 1e10;
 const OVERFLOW_SCALE: f64 = 1e-10;
 
@@ -432,7 +434,7 @@ fn modified_second_kind(order: u32, x: f64) -> f64 {
 }
 
 /// f(n+1) = 2n/x f(n) + sign f(n-1) from f(0) and f(1): Y with `sign` -1,
-/// K with 1, and J above its order with -1.
+/// K with 1, and J with -1 when x is above the order.
 fn upward(order: u32, x: f64, zero: f64, one: f64, sign: f64) -> f64 {
     if order == 0 {
         return zero;
@@ -485,110 +487,4 @@ fn downward(order: u32, x: f64, start: u32, sign: f64) -> (f64, f64, f64) {
     }
 
     (at_order, value, even_sum)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn call(function: Function, x: f64, order: f64) -> Value {
-        let mut values = FuncAccumulator::default();
-
-        for argument in [x, order] {
-            values.push_scalar(Value::number(argument)).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-
-        evaluate(function, &values)
-    }
-
-    fn number(function: Function, x: f64, order: f64) -> f64 {
-        let Value::Number(actual) = call(function, x, order) else {
-            panic!("{function}({x},{order}) returned an error");
-        };
-
-        actual
-    }
-
-    /// Results from the "Example" table of each Microsoft Support page,
-    /// published to nine decimal places.
-    #[test]
-    fn microsoft_published_examples() {
-        for (function, x, order, published) in [
-            (Function::BESSELI, 1.5, 1.0, 0.981_666_428),
-            (Function::BESSELJ, 1.9, 2.0, 0.329_925_829),
-            (Function::BESSELK, 1.5, 1.0, 0.277_387_804),
-            (Function::BESSELY, 2.5, 1.0, 0.145_918_138),
-        ] {
-            let actual = number(function, x, order);
-
-            assert!(
-                (actual - published).abs() <= 5e-10,
-                "{function}({x},{order}): {actual}"
-            );
-        }
-    }
-
-    /// The approximations stay within 1E-7 of 15-digit values from
-    /// Abramowitz and Stegun, Tables 9.1 and 9.8, on both sides of each
-    /// branch limit.
-    #[test]
-    fn approximations_stay_close_to_reference_tables() {
-        for (function, x, order, expected) in [
-            (Function::BESSELJ, 1.0, 0.0, 0.765_197_686_557_966_6),
-            (Function::BESSELJ, 10.0, 0.0, -0.245_935_764_451_348_3),
-            (Function::BESSELJ, 10.0, 3.0, 0.058_379_379_305_186_81),
-            (Function::BESSELJ, 1.0, 10.0, 2.630_615_123_687_453e-10),
-            (Function::BESSELY, 1.0, 0.0, 0.088_256_964_215_676_96),
-            (Function::BESSELY, 1.0, 1.0, -0.781_212_821_300_288_7),
-            (Function::BESSELY, 10.0, 1.0, 0.249_015_424_206_953_9),
-            (Function::BESSELI, 1.0, 0.0, 1.266_065_877_752_008_4),
-            (Function::BESSELI, 10.0, 1.0, 2_670.988_303_701_254_7),
-            (Function::BESSELI, 1.0, 3.0, 0.022_168_424_924_331_9),
-            (Function::BESSELK, 1.0, 0.0, 0.421_024_438_240_708_3),
-            (Function::BESSELK, 10.0, 0.0, 1.778_006_231_616_917e-5),
-            (Function::BESSELK, 0.5, 2.0, 7.550_183_551_240_869),
-        ] {
-            let actual = number(function, x, order);
-
-            assert!(
-                (actual - expected).abs() <= 1e-7 * expected.abs().max(1.0),
-                "{function}({x},{order}): {actual} != {expected}"
-            );
-        }
-    }
-
-    #[test]
-    fn arguments_follow_the_microsoft_remarks() {
-        assert_eq!(
-            call(Function::BESSELJ, 1.9, 2.9),
-            call(Function::BESSELJ, 1.9, 2.0)
-        );
-        assert_eq!(
-            call(Function::BESSELJ, 1.0, -1.0),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            call(Function::BESSELY, 0.0, 1.0),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            call(Function::BESSELK, -1.0, 1.0),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(call(Function::BESSELJ, 0.0, 2.0), Value::Number(0.0));
-        assert_eq!(call(Function::BESSELI, 0.0, 2.0), Value::Number(0.0));
-        assert_eq!(
-            number(Function::BESSELJ, -2.0, 1.0),
-            -number(Function::BESSELJ, 2.0, 1.0)
-        );
-        assert_eq!(
-            number(Function::BESSELI, -2.0, 3.0),
-            -number(Function::BESSELI, 2.0, 3.0)
-        );
-        assert_eq!(
-            number(Function::BESSELI, -2.0, 2.0),
-            number(Function::BESSELI, 2.0, 2.0)
-        );
-    }
 }

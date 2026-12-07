@@ -1,5 +1,5 @@
 {
-  "about": "Number formats as Excel shows them, read by both formatters: the Rust TEXT() (packages/wasm/src/eval/number_format_case_tests.rs) and the TypeScript formatNumber (packages/core/test/number-format.test.ts). Each case is [value, format code, shown text, note]. The texts follow Microsoft's documented rules, cross-checked with LibreOffice 26.8 headless. A note starting with \"unsure\" marks a case no Excel capture has confirmed: the conformance corpus holds those cases as TEXT formulas, and Excel check 16 (docs/contributing/excel-checks.md) reads them off in Excel.",
+  "about": "Number formats as Excel shows them, read by both formatters: the Rust TEXT() (packages/wasm/src/eval/number_format_case_tests.rs) and the TypeScript formatNumber (packages/core/test/number-format.test.ts). Each case is [value, format code, shown text, note]. The texts follow Microsoft's documented rules, cross-checked with LibreOffice 26.8 headless. A note starting with \"unsure\" marks a case no Excel capture has confirmed: the conformance corpus holds those cases as TEXT formulas, and the Excel check fraction-text-formats (docs/contributing/excel-checks/fraction-text-formats.md) reads them off in Excel.",
   "cases": [
     [0, "# ?/?", "0    ", "unsure: zero"],
     [0.25, "# ?/?", " 1/4", ""],
@@ -445,6 +445,12 @@
     [0.142857, "# ?/?;-# ?/?;\"zero\"", " 1/7", ""],
     [100.03, "# ?/?;-# ?/?;\"zero\"", "100    ", ""],
     [5.25, "# ???/???", "5   1/4  ", "Microsoft's example"],
-    [5.3, "# ???/???", "5   3/10 ", "Microsoft's example"]
+    [5.3, "# ???/???", "5   3/10 ", "Microsoft's example"],
+    [50, "[Red][<=100]0;[Blue][>100]0", "50", ""],
+    [150, "[Red][<=100]0;[Blue][>100]0", "150", ""],
+    [150, "[>=100]0;0.00", "150", ""],
+    [50, "[>=100]0;0.00", "50.00", ""],
+    [1, "[=1]0\" day\";0\" days\"", "1 day", ""],
+    [3, "[=1]0\" day\";0\" days\"", "3 days", ""]
   ]
 }

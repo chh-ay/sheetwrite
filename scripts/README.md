@@ -8,7 +8,7 @@ list, read `package.json`.
 
 ```sh
 bun install --frozen-lockfile     # once
-bun scripts/install-wasm-pack.ts  # once — pinned, checksum-verified wasm-pack
+bun scripts/install-tools.ts wasm-pack  # once — pinned, checksum-verified wasm-pack
 
 bun test path/to/focused.test.ts  # while editing
 bun run verify:ci                 # before you push
@@ -98,11 +98,6 @@ a script nobody will run.
   own builds; readable package files keep stack traces and debugging in
   `node_modules` useful. The size report measures the packed files;
   `size-history.json` records published releases, not unreleased measurements.
-- **`size:first-paint` measures; `size:first-paint:check` decides.** Measurement
-  writes `test-results/bundlers/first-paint.json` for the baseline and the
-  fixture-only deferred-loading candidate. The separate check evaluates that
-  saved evidence against the candidate's size and timing thresholds. A rejected
-  candidate does not fail the measurement command.
 - **Package assembly has one owner: `release-artifacts.ts`.** Packed-consumer
   verification, delivery-size measurement, and bundler fixtures use its release
   file selection and manifest policy, even without `--artifacts`. To pack
@@ -112,6 +107,13 @@ a script nobody will run.
   This writes tarballs only; release preparation additionally builds, checks the
   toolchain/tree, and writes the canonical manifest. Existing `--artifacts`
   inputs continue to consume and verify those canonical tarballs.
+- **Release consumer fixtures have no versions.** `test/consumer`,
+  `test/release-locks/*` and the next, vite and webpack bundler fixtures name
+  each Sheetwrite package as a version-free tarball, such as
+  `file:artifacts/sheetwrite-core.tgz`. Their locks pin only third-party
+  packages; a Sheetwrite entry holds only that `resolved` path.
+  `installCanonicalTarballs` in `release-lock-integrity.mjs` copies the
+  canonical tarballs there and fills the entries, so a release changes no fixture.
 
 - **`docs:generate` owns `docs/src/generated/*`, the API, formula-function,
   Performance and generated reference pages, `docs/public/llms*.txt` and the
@@ -147,9 +149,12 @@ a script nobody will run.
   On failure, the verifier prints the failing family and its measured artifact
   to stderr. The structured error and raw evidence remain in
   `test-results/performance-gates/`.
-- **`compatibility:capture:*` and `compatibility:roundtrip:libreoffice`** need
+- **`compatibility:capture:*`, `compatibility:excel:*` and `compatibility:roundtrip:libreoffice`** need
   external applications or credentials. They are run deliberately, when refreshing
-  the oracle corpus, not as part of a normal change.
+  the oracle corpus, not as part of a normal change. `compatibility:excel:workbook`
+  writes the workbook a maintainer calculates in desktop Excel, and
+  `compatibility:excel:read` records the results Excel saved; see
+  [the compatibility formulas check](../docs/contributing/excel-checks/compatibility-formulas.md).
 - **`release:*` assumes a clean tree and specific artifact layouts.** Running it
   casually produces confusing local state. Contributors only ever need
   `bunx changeset` to add a changelog entry.

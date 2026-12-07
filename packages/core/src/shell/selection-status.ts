@@ -6,9 +6,10 @@
 // this piece stays safe next to any selection size.
 
 import { colToA1 } from "../a1.js";
+import { h } from "../dom.js";
 import { formatNumber } from "../number-format.js";
 import { isAbortError, Scope, ScopeSlot } from "../scope.js";
-import { autoFilterBody } from "../store/autofilter.js";
+import { autoFilterBody, type FilterScope, filterScopes } from "../store/autofilter.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { Range, Selection } from "../types/coordinates.js";
 import type { DocumentOp } from "../types/document.js";
@@ -51,99 +52,210 @@ export function describeSelection(
   return `${selection.ranges.length} ranges`;
 }
 
-/**
- * Excel's rule: totals appear once two or more cells hold values, and
- * Average and Sum only when at least one of them is a number.
- */
-function describeSummary(summary: SelectionSummary | null): string {
-  if (summary === null || summary.count < 2) return "";
-  const parts: string[] = [];
-  if (summary.average !== null) parts.push(`Average: ${formatNumber(summary.average)}`);
-  parts.push(`Count: ${summary.count}`);
-  if (summary.numericCount > 0) parts.push(`Sum: ${formatNumber(summary.sum)}`);
-  return parts.join(STATUS_SEPARATOR);
+/** The status line's totals; each is empty when Excel would not show it. */
+interface Totals {
+  readonly average: string;
+  readonly count: string;
+  readonly sum: string;
 }
 
-/** Runs of spaces collapse in HTML, so parts need a visible separator. */
+const NO_TOTALS: Totals = { average: "", count: "", sum: "" };
+
+/**
+ * Excel's rule: totals appear once two or more cells hold values, and
+ * Average and Sum only when at least one of them is a number and none holds
+ * an error value, which Excel can't total. Average and Sum show in the
+ * active cell's number format, as Excel's status bar does (General when it
+ * has none); Count is a plain count.
+ */
+function describe_summary(summary: SelectionSummary | null, number_format?: string): Totals {
+  if (summary === null || summary.count < 2) return NO_TOTALS;
+  const count = `Count: ${summary.count}`;
+  if (summary.errorCount > 0 || summary.average === null) {
+    return { average: "", count, sum: "" };
+  }
+  return {
+    average: `Average: ${formatNumber(summary.average, number_format)}`,
+    count,
+    sum: `Sum: ${formatNumber(summary.sum, number_format)}`,
+  };
+}
+
+/**
+ * Joins the parts of the screen-reader text. Runs of spaces collapse in HTML,
+ * so the parts need a visible separator. shell.css draws the same separator
+ * between the drawn parts that show.
+ */
 const STATUS_SEPARATOR = " · ";
 
 /** `B2:D9`, or `C5` for one cell, with the sheet's row numbers. */
-function rangeA1({ start, end }: Range): string {
+function range_a1({ start, end }: Range): string {
   const first = `${colToA1(start.col)}${start.row + 1}`;
   const last = `${colToA1(end.col)}${end.row + 1}`;
   return first === last ? first : `${first}:${last}`;
 }
 
 /** "Undo: Paste in B2:D9", or "Redo: Insert Rows" for a step that changed no cells. */
-function describeHistoryStep({ direction, step, range }: GridEvents["history-step"]): string {
-  const place = range ? ` in ${rangeA1(range)}` : "";
+function describe_history_step({ direction, step, range }: GridEvents["history-step"]): string {
+  const place = range ? ` in ${range_a1(range)}` : "";
   return `${direction === "undo" ? "Undo" : "Redo"}: ${step}${place}`;
 }
 
-/** Whether `patch` turns the AutoFilter of `sheet` on or off, or changes its filters. */
-function changesFilter(patch: DocumentOp, sheet: string): boolean {
-  return (
+/**
+ * The filter scope of the active sheet whose AutoFilter `patch` turns on or
+ * off or whose filters it changes: the worksheet's or a table's.
+ */
+function changed_scope(grid: Grid, patch: DocumentOp): FilterScope | undefined {
+  const sheet_id = grid.getActiveSheet();
+  const sheet_changed =
     patch.op === "setSheetMeta" &&
-    patch.sheet === sheet &&
-    (patch.patch.filters !== undefined || patch.patch.autoFilter !== undefined)
+    patch.sheet === sheet_id &&
+    (patch.patch.filters !== undefined || patch.patch.autoFilter !== undefined);
+  const table_id =
+    patch.op === "updateTable" &&
+    patch.sheet === sheet_id &&
+    (patch.patch.columns !== undefined || patch.patch.autoFilter !== undefined)
+      ? patch.tableId
+      : undefined;
+  if (!sheet_changed && table_id === undefined) return undefined;
+
+  const sheet = grid.store.getWorkbook().sheets.find(({ id }) => id === sheet_id);
+  return (
+    sheet &&
+    filterScopes(sheet).find(({ table }) =>
+      table_id === undefined ? table === undefined : table?.id === table_id,
+    )
   );
 }
 
 /**
- * Excel's "12 of 48 records found": how many rows below the header of the
- * active sheet's AutoFilter its filters keep. Empty without an AutoFilter or
- * a filter.
+ * Excel's "12 of 48 records found": how many rows below the header of an
+ * AutoFilter its filters keep. Empty without an AutoFilter or a filter.
  */
-function describeRecords(grid: Grid): string {
-  const autoFilter = grid.getAutoFilter();
-  const filters = grid.getColumnFilters();
+function describe_records(grid: Grid, scope: FilterScope): string {
   const engine = storeEngine(grid.store);
-  if (!autoFilter || filters.size === 0 || !engine) return "";
-  const body = autoFilterBody(autoFilter);
+  if (!scope.autoFilter || scope.filters.size === 0 || !engine) return "";
+  const body = autoFilterBody(scope.autoFilter);
   let found = 0;
-  for (const row of engine.filteredRows(grid.getActiveSheet(), filters)) {
+  for (const row of engine.filteredRows(grid.getActiveSheet(), scope.filters)) {
     if (row >= body.start && row <= body.end) found++;
   }
   return `${found} of ${body.end - body.start + 1} records found`;
 }
 
 /**
- * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit
- * or Point) and follows the grid's selection and its values. After a change
- * to the AutoFilter's filters it shows "12 of 48 records found", as Excel's
+ * Creates a status line for the grid's selection and cell mode. It is an
+ * `<output role="status">` that names Excel's cell mode (Ready, Enter, Edit or
+ * Point) and follows the grid's selection and its values. After a change to
+ * the AutoFilter's filters it shows "12 of 48 records found", as Excel's
  * status bar does, until the next other change or sheet switch. Text only; a
- * polite live region, so screen readers announce changes without
- * interrupting.
+ * polite live region, so screen readers announce changes without interrupting.
+ *
+ * When the line is narrower than its text, it drops whole parts as Excel's
+ * status bar does: the selection size first, then the records found and the
+ * undo step, then Count, then Average, and Sum, the total people read most,
+ * last. The cell mode always stays. Screen readers still hear every part.
  *
  * @param host - Element the status is appended to.
  * @param grid - The grid whose selection and mode the status follows.
  */
 export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece {
-  const output = document.createElement("output");
-  output.className = "sheetwrite-shell-status";
-  output.setAttribute("role", "status");
-  output.setAttribute("aria-live", "polite");
+  const output = h("output", {
+    className: "sheetwrite-shell-status",
+    role: "status",
+    "aria-live": "polite",
+  });
   // Excel names the cell mode first, so the user knows what an arrow key does.
-  const mode = document.createElement("span");
-  mode.className = "sheetwrite-shell-mode";
-  const summary = document.createElement("span");
-  output.append(mode, summary);
+  const mode = h("span", "sheetwrite-shell-mode");
+  // The parts as drawn, which drop out when the line is too narrow. Screen
+  // readers read the whole line from `text` instead.
+  const parts = h("span", { className: "sheetwrite-shell-status-parts", "aria-hidden": "true" });
+  const part = (): HTMLSpanElement => {
+    const element = h("span", "sheetwrite-shell-status-part");
+    parts.append(element);
+    return element;
+  };
+  const history_part = part();
+  const records_part = part();
+  const average_part = part();
+  const count_part = part();
+  const sum_part = part();
+  const geometry_part = part();
+  const drop_order = [
+    geometry_part,
+    records_part,
+    history_part,
+    count_part,
+    average_part,
+    sum_part,
+  ];
+  const text = h("span", "sheetwrite-shell-status-text");
+  output.append(mode, parts, text);
 
   let records = "";
   let geometry = "";
-  let totals = "";
+  let totals = NO_TOTALS;
   // The last undo or redo, shown until the selection changes again.
-  let historyStep = "";
+  let history_step = "";
   const lifetime = new Scope();
   const summaries = new ScopeSlot(lifetime);
 
-  const showMode = (cellMode: CellMode): void => {
-    mode.textContent = MODE_LABELS[cellMode];
+  // Show every part, then drop parts until the rest fit. It reads layout, so it
+  // runs once a frame at most, after a change of text or of the host's size.
+  let fit_frame = 0;
+  const fit = (): void => {
+    fit_frame = 0;
+    // The line may narrow to its cell mode and its end padding, and no
+    // further, so the tab strip beside it narrows and scrolls before the mode
+    // is cut.
+    const mode_right = mode.getBoundingClientRect().right;
+    const end_padding = Number.parseFloat(getComputedStyle(output).paddingInlineEnd) || 0;
+    output.style.minWidth = `${Math.ceil(mode_right - output.getBoundingClientRect().left + end_padding)}px`;
+    for (const element of drop_order) element.classList.remove("sheetwrite-shell-status-dropped");
+    for (const element of drop_order) {
+      if (parts.scrollWidth <= parts.clientWidth) break;
+      if (!element.hidden) element.classList.add("sheetwrite-shell-status-dropped");
+    }
+  };
+  const schedule_fit = (): void => {
+    if (fit_frame === 0) fit_frame = requestAnimationFrame(fit);
+  };
+  lifetime.add(() => {
+    if (fit_frame !== 0) cancelAnimationFrame(fit_frame);
+  });
+  if (typeof ResizeObserver !== "undefined") {
+    const resized = new ResizeObserver(schedule_fit);
+    resized.observe(host);
+    // The line's own width changes too when the parts beside it change, such
+    // as the sheet tabs when a sheet is added.
+    resized.observe(output);
+    lifetime.add(() => resized.disconnect());
+  }
+
+  const show_mode = (cell_mode: CellMode): void => {
+    mode.textContent = MODE_LABELS[cell_mode];
+    schedule_fit();
+  };
+  const set_part = (element: HTMLSpanElement, value: string): void => {
+    element.textContent = value;
+    element.hidden = value === "";
   };
   const show = (): void => {
-    const text = [historyStep, records, totals, geometry].filter(Boolean).join(STATUS_SEPARATOR);
-    summary.textContent = text;
-    summary.hidden = text === "";
+    const values = [history_step, records, totals.average, totals.count, totals.sum, geometry];
+    set_part(history_part, history_step);
+    set_part(records_part, records);
+    set_part(average_part, totals.average);
+    set_part(count_part, totals.count);
+    set_part(sum_part, totals.sum);
+    set_part(geometry_part, geometry);
+    const line = values.filter(Boolean).join(STATUS_SEPARATOR);
+    text.textContent = line;
+    // The drawn line drops parts and can end in an ellipsis; the tooltip keeps it whole.
+    if (line === "") output.removeAttribute("title");
+    else output.title = line;
+    parts.hidden = line === "";
+    text.hidden = line === "";
+    if (line !== "") schedule_fit();
   };
 
   // A newer selection or edit makes an unfinished summary stale: the next
@@ -155,7 +267,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
       (summary) => {
         if (run.closed) return;
         run.close();
-        totals = describeSummary(summary);
+        totals = describe_summary(summary, grid.getFocusCellStyle().numberFormat);
         show();
       },
       (error: unknown) => {
@@ -167,8 +279,8 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
     );
   };
 
-  const onSelection = (selection: Selection | null): void => {
-    historyStep = "";
+  const on_selection = (selection: Selection | null): void => {
+    history_step = "";
     geometry = describeSelection(selection, (row) => grid.sheetRowOf(row));
     show();
     summarize();
@@ -176,18 +288,20 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
 
   // Like Excel, the count shows after the filter changes and goes with the
   // next edit, as edits do not filter again.
-  const onChange = (event: ChangeEvent): void => {
-    const sheet = grid.getActiveSheet();
-    records = event.transaction.patches.some((patch) => changesFilter(patch, sheet))
-      ? describeRecords(grid)
-      : "";
+  const on_change = (event: ChangeEvent): void => {
+    let scope: FilterScope | undefined;
+    for (const patch of event.transaction.patches) {
+      scope = changed_scope(grid, patch);
+      if (scope) break;
+    }
+    records = scope ? describe_records(grid, scope) : "";
     show();
     summarize();
   };
   host.appendChild(output);
   lifetime.add(() => output.remove());
-  lifetime.add(grid.on("selection", (event) => onSelection(event.selection)));
-  lifetime.add(grid.on("change", onChange));
+  lifetime.add(grid.on("selection", (event) => on_selection(event.selection)));
+  lifetime.add(grid.on("change", on_change));
   lifetime.add(
     grid.on("active-sheet", () => {
       records = "";
@@ -197,13 +311,13 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   // Undo and redo select what they changed first, so the step outlives that selection event.
   lifetime.add(
     grid.on("history-step", (event) => {
-      historyStep = describeHistoryStep(event);
+      history_step = describe_history_step(event);
       show();
     }),
   );
-  lifetime.add(grid.on("cell-mode", (event) => showMode(event.mode)));
-  showMode(grid.getCellMode());
-  onSelection(grid.getSelection());
+  lifetime.add(grid.on("cell-mode", (event) => show_mode(event.mode)));
+  show_mode(grid.getCellMode());
+  on_selection(grid.getSelection());
 
   return {
     element: output,

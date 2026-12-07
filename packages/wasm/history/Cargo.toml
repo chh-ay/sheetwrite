@@ -1,6 +1,6 @@
 [package]
 name = "sheetwrite-history"
-version = "0.6.1"
+version = "0.7.4"
 edition = "2021"
 license = "MIT"
 description = "History-only cell diff kernel for Sheetwrite version history (Rust/WASM)."
@@ -25,24 +25,24 @@ panic = "abort"
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ["-Os"]
 
-# The three crates share this lint set; `bun scripts/rust-lint.ts` fails when
-# their `[lints]` tables differ. Policy and examples: docs/contributing/rust.md.
-# A lint at "warn" still fails CI when its count rises above
-# scripts/rust-lint-baseline.json; it moves to "deny" once it reaches zero.
+# The lint set of packages/wasm/Cargo.toml; see the note there.
+
+[lints.cargo]
+unused_dependencies = "deny"
 
 [lints.rust]
 elided_lifetimes_in_paths = "warn"
 explicit_outlives_requirements = "warn"
-missing_debug_implementations = "warn"
+missing_debug_implementations = "deny"
 missing_docs = "warn"
-redundant_imports = "warn"
+redundant_imports = "deny"
 redundant_lifetimes = "warn"
 rust_2018_idioms = { level = "deny", priority = -1 }
 rust_2024_incompatible_pat = "warn"
-unnameable_types = "warn"
+unnameable_types = "deny"
 unreachable_pub = "deny"
 unsafe_code = "deny"
-unsafe_op_in_unsafe_fn = "warn"
+unsafe_op_in_unsafe_fn = "deny"
 unused_extern_crates = "warn"
 unused_lifetimes = "warn"
 unused_must_use = "deny"

@@ -3,22 +3,28 @@ title: Documents and operations
 description: Understand authoritative workbook snapshots, document operations, storage transactions, and cell inputs.
 ---
 
+A Sheetwrite workbook is plain data: a snapshot you can save, and operations
+that change it. This page explains what a snapshot holds, how edits travel as
+operations, and how they reach your server.
+
 ## Document protocol and storage transactions
 
 `WorkbookSnapshot` is the versioned, JSON-safe authoritative document. Schema 1
 contains sheet order and identity, stable column keys, literal/formula/reference
 cell inputs, sparse styles and row metadata, merges, frozen panes, conditional
-formats, validation rules, protected ranges, notes, row groups, hidden document
-metadata, filters, sort keys, and named ranges. Workbook calculation settings
-and retained opaque XLSX source data also travel with the snapshot when present.
-Formula source is authoritative; resolved values are derived caches and are not
-serialized.
+formats, validation rules, protected ranges, notes, hyperlinks, row groups,
+hidden document metadata, filters, sort keys, tables, charts, PivotTables and
+named ranges. Workbook calculation settings, the data model, saved queries,
+external links and retained opaque XLSX source data also travel with the
+snapshot when present. Formula source is authoritative; resolved values are
+derived caches and are not serialized.
 
 `DocumentOp` is the exhaustive plain-data mutation vocabulary for that document.
 Cells, ranges, rows/columns, merges, row metadata, frozen panes, conditional
-formats, validation, protection, notes, row groups, named ranges, workbook
-calculation settings, and sheet lifecycle operations use the same store reducer
-and change-event shape. Local
+formats, validation, protection, notes, hyperlinks, row groups, named ranges,
+tables, charts, PivotTables, the data model, saved queries, external links,
+workbook calculation settings, and sheet lifecycle operations use the same store
+reducer and change-event shape. Local
 operations submitted through `Grid` enter grid undo/redo history;
 `SyncCoordinator` observes each non-empty local transaction and owns its durable
 mutation-ID record. Direct `Store.applyTransaction` calls deliberately bypass
@@ -29,7 +35,7 @@ grid read-only/history policy. Remote operations remain observable with
 const checked = validateWorkbookSnapshot(JSON.parse(payload));
 if (!checked.ok) throw new Error(checked.errors[0]?.message);
 
-const outcome = grid.store.applyTransaction({
+const outcome = grid.applyTransaction({
   patches: [
     {
       op: "set",
@@ -89,9 +95,23 @@ transaction containing any denied operation, while `partial` mode filters denied
 operations and reports them in `rejections`. Protection is client UX policy, not
 server authorization. Remote operations intentionally bypass local protection.
 
-Applied storage transactions emit `change` with the filtered transaction,
-per-cell rollback data, accumulated dirty patches, epoch, commit reason, and an
-explicit `source` (`local` or `remote`). Remote operations still update formulas
+A transaction applies all of its operations or none. When an operation would
+break the workbook's structure, by moving part of a table or PivotTable or
+splitting a merged cell, the whole transaction returns `rejected` with an
+`invalid-operation` issue that names the operation's `operationIndex`. The
+document is left as it was: the operations before it are rolled back, no
+`change` event fires, and nothing is added to undo history. This holds for local
+transactions, remote operations, and undo and redo.
+
+An operation with nothing to change is skipped instead: its target no longer
+exists or lies outside the sheet, or it clears part of a spilled array, which
+Excel also leaves as it is. A remote operation that races a structural edit is
+skipped the same way on every client. A transaction whose operations are all
+skipped returns `noop` with reason `out-of-bounds`.
+
+Applied storage transactions emit `change` with `transaction` (the operations
+that committed), `changes` (per-cell before and after values), `commitReason`,
+`source` (`local` or `remote`) and `epoch`. Remote operations still update formulas
 and rendering, but do not re-enter outgoing persistence. Conflicts and no-ops
 return explicit outcomes rather than throwing.
 
@@ -105,11 +125,20 @@ no-ops when the grid is read-only.
 
 ### Cell values
 
-A cell value is one of three shapes:
+A cell value is one of four shapes:
 
 ```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
 type CellValue =
   | { kind: "literal"; value: string | number | boolean | null }
+  | { kind: "error"; error: CellErrorCode } // a typed error constant such as "#N/A"
   | { kind: "ref"; target: CellAddress } // a plain cross-reference
   | { kind: "formula"; src: string }; // authoritative source; "=" is optional at storage
 ```
+
+An error value is one of Excel's seven error constants (`CELL_ERROR_CODES`):
+`#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` and `#N/A`. It is what
+a user gets by typing `#N/A` into a cell, as in Excel: formulas read it as an
+error (`ISNA` is `TRUE`, `SUM` returns `#N/A`). The text `"#N/A"` is a literal.
+`getCell(addr).error` names the error constant a cell holds; its `resolved`
+value is the error's text. A packed `setBlock` names its error cells in
+`block.errors`, as `[offset, error]` pairs, beside `formulas` and `refs`.

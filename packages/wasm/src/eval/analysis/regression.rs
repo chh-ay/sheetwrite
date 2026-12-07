@@ -1,16 +1,18 @@
 //! Least-squares arrays, FREQUENCY, MODE.MULT, PROB and legacy statistical names.
 
 use super::super::array::{ast_produces_array, Shapes};
-use super::super::functions::{number_arg, numeric_entries, require_arity, FuncAccumulator};
+use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
 use super::super::EvalPass;
+use super::args::number_arg;
 use super::descriptive;
 use crate::calc::{Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
 use std::cmp::Ordering;
 
 family_functions! {
@@ -27,13 +29,30 @@ family_functions! {
     TREND,
 }
 
+/// The arguments of `function` that take one value: `k` of PERCENTILE, `quart` of
+/// QUARTILE, `x` and the significance of PERCENTRANK, and the number and order of
+/// RANK. The other functions return arrays of their own or read whole ranges.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::PERCENTILE | Function::QUARTILE => ValueArgs::at(&[1]),
+        Function::PERCENTRANK => ValueArgs::at(&[1, 2]),
+        Function::RANK => ValueArgs::at(&[0, 2]),
+        Function::FREQUENCY
+        | Function::GROWTH
+        | Function::LINEST
+        | Function::LOGEST
+        | Function::MODE_MULT
+        | Function::PROB
+        | Function::TREND => ValueArgs::NONE,
+    }
+}
+
 const STATS_ROWS: usize = 5;
 const PROBABILITY_TOLERANCE: f64 = 1e-12;
 const QR_DEPENDENCE_FACTOR: f64 = 64.0;
 const QR_WORK_PER_CELL: usize = 4;
 const LINEST_MAX_ARGS: usize = 4;
 const FREQUENCY_ARGS: usize = 2;
-const MODE_MAX_ARGS: usize = 255;
 
 /// The legacy names use the same rules as their current names. The array
 /// functions evaluate through the array hooks only.
@@ -100,7 +119,7 @@ fn argument_shape(
     pass: &mut EvalPass<'_>,
 ) -> Result<(usize, usize, usize), FormulaError> {
     match ast {
-        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) => Ok((1, 1, 1)),
+        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) | Ast::Error(_) => Ok((1, 1, 1)),
         // A scalar expression such as 1/0 or A1*2 gives one value; its
         // error, if any, appears when it is evaluated.
         _ if !is_reference(ast, store.name_scope(sheet))
@@ -128,9 +147,9 @@ fn argument_shape(
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => store.matrix_shape(ast, sheet, pass),
@@ -156,7 +175,7 @@ pub(crate) fn shape(
         validate_frequency_resources(data_cells, bin_cells)?;
         (bin_cells + 1, 1)
     } else if function == Function::MODE_MULT {
-        if args.is_empty() || args.len() > MODE_MAX_ARGS {
+        if args.is_empty() || args.len() > MAX_FUNCTION_ARGS {
             return Err(FormulaError::Value);
         }
         let mut cells = 0usize;
@@ -250,8 +269,9 @@ fn validate_prediction_resources(
     Ok(())
 }
 
-/// MODE.MULT keeps one count per distinct value, so its work and memory are
-/// linear in the number of input cells.
+/// MODE.MULT holds a few words per input cell: the numbers, their sorted positions and
+/// one run per distinct value. Its memory is linear in the input cells, and the cell
+/// count is bounded by the work limit.
 fn validate_mode_resources(cells: usize) -> Result<(), FormulaError> {
     if cells > SPILL_MAX_RECOMPUTE_CELLS {
         return Err(FormulaError::Num);
@@ -476,8 +496,8 @@ fn modes(evaluation: &mut Evaluation<'_, '_>, args: &[Ast]) -> Result<EvalMatrix
             }
         }
     }
-    // Sort positions by value. The sort is stable, so each run of equal values
-    // starts at its first occurrence.
+    // The sort is stable, so each run of equal values starts at its first
+    // occurrence.
     let positions = super::sorted_positions(numbers.len(), &mut |left, right| {
         numbers[left].total_cmp(&numbers[right])
     });
@@ -529,6 +549,7 @@ fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)
@@ -541,9 +562,9 @@ fn is_reference(ast: &Ast, names: NameScope<'_>) -> bool {
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetName { .. }
         | Ast::Array { .. } => false,
     }
@@ -641,8 +662,8 @@ fn fit(
     };
     let mut responses = Vec::with_capacity(observation_count);
     let mut columns = vec![Vec::with_capacity(observation_count); predictor_count];
-    for observation in 0..observation_count {
-        let response = strict_number(&y_matrix.values[observation])?;
+    for (observation, y_value) in y_matrix.values.iter().enumerate() {
+        let response = strict_number(y_value)?;
         if is_exponential && response <= 0.0 {
             return Err(FormulaError::Num);
         }
@@ -863,324 +884,5 @@ impl Fit {
             values[4 * cols + 1] = Value::number(statistics.residual_ss);
         }
         Ok(EvalMatrix::new(rows, cols, values))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sheet_with_columns(columns: &[&[f64]]) -> (CellStore, usize) {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(20, 40);
-        for (col, column) in columns.iter().enumerate() {
-            for (row, &number) in column.iter().enumerate() {
-                store.set_number(sheet, row, col, number, 0);
-            }
-        }
-        (store, sheet)
-    }
-
-    fn close(
-        store: &CellStore,
-        sheet: usize,
-        row: usize,
-        col: usize,
-        expected: f64,
-        tolerance: f64,
-    ) {
-        let actual = store.get_cell(sheet, row, col);
-        assert!(
-            actual.string().is_none(),
-            "unexpected error: {:?}",
-            actual.string()
-        );
-        assert!(
-            (actual.num() - expected).abs() <= tolerance,
-            "({row},{col}): {} != {expected}",
-            actual.num()
-        );
-    }
-
-    #[test]
-    fn microsoft_linest_spills_and_predicts() {
-        // https://support.microsoft.com/en-us/excel/functions/linest-function
-        let (mut store, sheet) =
-            sheet_with_columns(&[&[1.0, 9.0, 5.0, 7.0], &[0.0, 4.0, 2.0, 3.0]]);
-        store.set_formula(sheet, 0, 4, "=LINEST(A1:A4,B1:B4,,FALSE)", 0);
-        store.set_formula(sheet, 3, 4, "=TREND(A1:A4,B1:B4,B1:B4)", 0);
-        store.recompute(sheet);
-        close(&store, sheet, 0, 4, 2.0, 1e-12);
-        close(&store, sheet, 0, 5, 1.0, 1e-12);
-        for (row, expected) in [1.0, 9.0, 5.0, 7.0].iter().enumerate() {
-            close(&store, sheet, row + 3, 4, *expected, 1e-12);
-        }
-    }
-
-    #[test]
-    fn microsoft_multiple_regression_statistics() {
-        // Microsoft LINEST example 3 publishes the first column of all five rows.
-        // https://support.microsoft.com/en-us/excel/functions/linest-function
-        let (mut store, sheet) = sheet_with_columns(&[
-            &[
-                2310.0, 2333.0, 2356.0, 2379.0, 2402.0, 2425.0, 2448.0, 2471.0, 2494.0, 2517.0,
-                2540.0,
-            ],
-            &[2.0, 2.0, 3.0, 3.0, 2.0, 4.0, 2.0, 2.0, 3.0, 4.0, 2.0],
-            &[2.0, 2.0, 1.5, 2.0, 3.0, 2.0, 1.5, 2.0, 3.0, 4.0, 3.0],
-            &[
-                20.0, 12.0, 33.0, 43.0, 53.0, 23.0, 99.0, 34.0, 23.0, 55.0, 22.0,
-            ],
-            &[
-                142000.0, 144000.0, 151000.0, 150000.0, 139000.0, 169000.0, 126000.0, 142900.0,
-                163000.0, 169000.0, 149000.0,
-            ],
-        ]);
-        store.set_formula(sheet, 15, 0, "=LINEST(E1:E11,A1:D11,TRUE,TRUE)", 0);
-        store.recompute(sheet);
-        for (row, expected, tolerance) in [
-            (15, -234.2371645, 1e-6),
-            (16, 13.26801148, 1e-7),
-            (17, 0.996747993, 1e-9),
-            (18, 459.7536742, 1e-6),
-            (19, 1732393319.0, 1.0),
-        ] {
-            close(&store, sheet, row, 0, expected, tolerance);
-        }
-        close(&store, sheet, 18, 1, 6.0, 0.0);
-        assert_eq!(
-            store.get_cell(sheet, 17, 2).string().as_deref(),
-            Some("#N/A")
-        );
-    }
-
-    #[test]
-    fn exponential_and_forced_intercept_arrays() {
-        // LOGEST fits y=b*m^x; GROWTH evaluates this same curve.
-        // https://support.microsoft.com/en-us/excel/functions/logest-function
-        let (mut store, sheet) =
-            sheet_with_columns(&[&[6.0, 12.0, 24.0, 48.0], &[1.0, 2.0, 3.0, 4.0]]);
-        store.set_formula(sheet, 0, 4, "=LOGEST(A1:A4,B1:B4,TRUE,TRUE)", 0);
-        store.set_formula(sheet, 8, 4, "=GROWTH(A1:A4,B1:B4,B1:B4)", 0);
-        store.set_formula(sheet, 15, 4, "=LINEST(B1:B4,,FALSE,TRUE)", 0);
-        store.set_formula(sheet, 23, 4, "=LOGEST(A1:A4,B1:B4,FALSE,TRUE)", 0);
-        store.recompute(sheet);
-        close(&store, sheet, 0, 4, 2.0, 1e-12);
-        close(&store, sheet, 0, 5, 3.0, 1e-12);
-        for (row, expected) in [6.0, 12.0, 24.0, 48.0].iter().enumerate() {
-            close(&store, sheet, row + 8, 4, *expected, 1e-10);
-        }
-        close(&store, sheet, 15, 4, 1.0, 1e-12);
-        close(&store, sheet, 15, 5, 0.0, 0.0);
-        assert_eq!(
-            store.get_cell(sheet, 16, 5).string().as_deref(),
-            Some("#N/A")
-        );
-        close(&store, sheet, 18, 5, 3.0, 0.0);
-        close(&store, sheet, 23, 4, 2.0 * 3.0_f64.powf(1.0 / 3.0), 1e-12);
-        close(&store, sheet, 23, 5, 1.0, 0.0);
-    }
-
-    #[test]
-    fn collinear_columns_are_removed_and_horizontal_arrays_work() {
-        // LINEST documents zero coefficients and errors for redundant columns.
-        // https://support.microsoft.com/en-us/excel/functions/linest-function
-        let (mut store, sheet) = sheet_with_columns(&[
-            &[3.0, 5.0, 7.0, 9.0],
-            &[1.0, 2.0, 3.0, 4.0],
-            &[2.0, 4.0, 6.0, 8.0],
-        ]);
-        store.set_formula(sheet, 8, 0, "=LINEST(A1:A4,B1:C4,TRUE,TRUE)", 0);
-        store.set_formula(
-            sheet,
-            15,
-            0,
-            "=TREND(TRANSPOSE(A1:A4),TRANSPOSE(B1:C4),TRANSPOSE(B1:C4))",
-            0,
-        );
-        store.recompute(sheet);
-        close(&store, sheet, 8, 0, 0.0, 0.0);
-        close(&store, sheet, 9, 0, 0.0, 0.0);
-        close(&store, sheet, 8, 1, 2.0, 1e-12);
-        close(&store, sheet, 11, 1, 2.0, 0.0);
-        for (col, expected) in [3.0, 5.0, 7.0, 9.0].iter().enumerate() {
-            close(&store, sheet, 15, col, *expected, 1e-12);
-        }
-    }
-
-    #[test]
-    fn frequency_and_probability_reference_values() {
-        // https://support.microsoft.com/en-us/office/frequency-function-44e3be2b-eca0-42cd-a3f7-fd9ea898fdb9
-        // https://support.microsoft.com/en-us/office/prob-function-9ac30561-c81c-4259-8253-34f0a238fc49
-        let (mut store, sheet) = sheet_with_columns(&[
-            &[79.0, 85.0, 78.0, 85.0, 50.0, 81.0, 95.0, 88.0, 97.0],
-            &[70.0, 79.0, 89.0],
-            &[0.0, 1.0, 2.0, 3.0],
-            &[0.2, 0.3, 0.1, 0.4],
-        ]);
-        store.set_formula(sheet, 12, 0, "=FREQUENCY(A1:A9,B1:B3)", 0);
-        store.set_formula(sheet, 12, 4, "=PROB(C1:C4,D1:D4,2)", 0);
-        store.set_formula(sheet, 13, 4, "=PROB(C1:C4,D1:D4,1,3)", 0);
-        store.set_formula(sheet, 14, 4, "=RANK(85,A1:A9)", 0);
-        store.set_formula(sheet, 15, 4, "=PERCENTILE(C1:C4,0.5)", 0);
-        store.set_formula(sheet, 16, 4, "=QUARTILE(C1:C4,2)", 0);
-        store.set_formula(sheet, 17, 4, "=PERCENTRANK(C1:C4,1)", 0);
-        store.recompute(sheet);
-        for (row, expected) in [1.0, 2.0, 4.0, 2.0].iter().enumerate() {
-            close(&store, sheet, 12 + row, 0, *expected, 0.0);
-        }
-        for (row, expected) in [
-            (12, 0.1),
-            (13, 0.8),
-            (14, 4.0),
-            (15, 1.5),
-            (16, 1.5),
-            (17, 0.333),
-        ] {
-            close(&store, sheet, row, 4, expected, 1e-12);
-        }
-    }
-
-    #[test]
-    fn documented_domains_and_shape_limits() {
-        let (mut store, sheet) =
-            sheet_with_columns(&[&[1.0, 0.0, 3.0], &[1.0, 2.0, 3.0], &[0.2, 0.3, 0.4]]);
-        for (row, formula, expected) in [
-            (5, "=LOGEST(A1:A3,B1:B3)", "#NUM!"),
-            (6, "=GROWTH(A1:A3,B1:B3)", "#NUM!"),
-            (7, "=LINEST(A1:A3,B1:B2)", "#REF!"),
-            (8, "=PROB(A1:A3,C1:C2,1)", "#N/A"),
-            (9, "=PROB(A1:A3,C1:C3,1)", "#NUM!"),
-            (10, "=RANK(8,A1:A3)", "#N/A"),
-            (11, "=PERCENTILE(A1:A3,2)", "#NUM!"),
-            (12, "=FREQUENCY(A1:A3,SEQUENCE(1000000))", "#NUM!"),
-            (13, "=LINEST(SEQUENCE(300000))", "#NUM!"),
-            (14, "=TREND(B1:B3,B1:B3,SEQUENCE(1000001))", "#NUM!"),
-        ] {
-            store.set_formula(sheet, row, 4, formula, 0);
-            store.recompute(sheet);
-            assert_eq!(
-                store.get_cell(sheet, row, 4).string().as_deref(),
-                Some(expected),
-                "{formula}"
-            );
-        }
-    }
-
-    #[test]
-    fn multiple_exponential_predictors_and_matrix_observations() {
-        // The documented LOGEST model is b*m1^x1*m2^x2.
-        // https://support.microsoft.com/en-us/excel/functions/logest-function
-        let (mut store, sheet) = sheet_with_columns(&[
-            &[6.0, 48.0, 24.0, 192.0],
-            &[1.0, 2.0, 3.0, 4.0],
-            &[0.0, 1.0, 0.0, 1.0],
-        ]);
-        store.set_formula(sheet, 8, 0, "=LOGEST(A1:A4,B1:C4)", 0);
-        store.set_formula(sheet, 10, 0, "=GROWTH(A1:A4,B1:C4,B1:C4)", 0);
-        // A two-dimensional range is one predictor when both shapes agree.
-        store.set_formula(sheet, 16, 0, "=TREND(B1:C4,B1:C4)", 0);
-        store.recompute(sheet);
-        for (col, expected) in [4.0, 2.0, 3.0].iter().enumerate() {
-            close(&store, sheet, 8, col, *expected, 1e-12);
-        }
-        for (row, expected) in [6.0, 48.0, 24.0, 192.0].iter().enumerate() {
-            close(&store, sheet, 10 + row, 0, *expected, 1e-10);
-            close(&store, sheet, 16 + row, 0, row as f64 + 1.0, 1e-12);
-            close(&store, sheet, 16 + row, 1, (row % 2) as f64, 1e-12);
-        }
-    }
-
-    #[test]
-    fn frequency_ignores_non_numbers_and_retries_spill_collisions() {
-        let (mut store, sheet) = sheet_with_columns(&[&[1.0, 2.0, 3.0, 4.0], &[2.0]]);
-        store.set_string(sheet, 1, 1, "ignored", 0);
-        store.set_number(sheet, 9, 4, 99.0, 0);
-        store.set_formula(sheet, 8, 4, "=FREQUENCY(A1:A4,B1:B3)", 0);
-        store.recompute(sheet);
-        assert_eq!(
-            store.get_cell(sheet, 8, 4).string().as_deref(),
-            Some("#SPILL!")
-        );
-        store.clear_cell(sheet, 9, 4, 0);
-        store.recompute(sheet);
-        close(&store, sheet, 8, 4, 2.0, 0.0);
-        close(&store, sheet, 9, 4, 2.0, 0.0);
-        assert_eq!(store.get_cell(sheet, 10, 4).num(), 0.0);
-    }
-
-    #[test]
-    fn regression_inputs_must_be_numbers() {
-        let (mut store, sheet) =
-            sheet_with_columns(&[&[1.0, 9.0, 5.0, 7.0], &[0.0, 4.0, 2.0, 3.0]]);
-        store.set_string(sheet, 2, 2, "text", 0);
-        for (row, formula) in [
-            (10, "=LINEST(A1:A5,B1:B5)"),
-            (11, "=TREND(A1:A4,B1:B4,C1:C4)"),
-            (12, "=LOGEST(A1:A4,C1:C4)"),
-        ] {
-            store.set_formula(sheet, row, 4, formula, 0);
-            store.recompute(sheet);
-            assert_eq!(
-                store.get_cell(sheet, row, 4).string().as_deref(),
-                Some("#VALUE!"),
-                "{formula}"
-            );
-        }
-    }
-
-    #[test]
-    fn mode_mult_returns_every_mode_in_first_occurrence_order() {
-        // https://support.microsoft.com/en-us/office/mode-mult-function-50fd9464-b2ba-4191-b57a-39446689ae8c
-        let (mut store, sheet) = sheet_with_columns(&[
-            &[1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0, 2.0, 3.0, 5.0, 6.0, 1.0],
-            &[7.0, 8.0, 9.0],
-            &[1.0, 0.0, 2.0, 2.0],
-        ]);
-        // A text "1" in a referenced cell is ignored, so only 2 repeats in C1:C4.
-        store.set_string(sheet, 1, 2, "1", 0);
-        store.set_formula(sheet, 0, 4, "=MODE.MULT(A1:A12)", 0);
-        store.set_formula(sheet, 0, 6, "=MODE.MULT(B1:B3)", 0);
-        store.set_formula(sheet, 0, 8, "=MODE.MULT(1,\"1\",TRUE,2)", 0);
-        store.set_formula(sheet, 0, 10, "=MODE.MULT(C1:C4)", 0);
-        store.set_formula(sheet, 0, 12, "=MODE.MULT(A1:A3,1/0)", 0);
-        store.set_formula(sheet, 0, 14, "=MODE.MULT(0,-0,5)", 0);
-        store.recompute(sheet);
-        for (row, expected) in [1.0, 2.0, 3.0].iter().enumerate() {
-            close(&store, sheet, row, 4, *expected, 0.0);
-        }
-        assert!(store.get_cell(sheet, 3, 4).string().is_none());
-        let text = |col| store.get_cell(sheet, 0, col).string();
-        assert_eq!(text(6).as_deref(), Some("#N/A"));
-        // Typed TRUE and "1" count as 1.
-        close(&store, sheet, 0, 8, 1.0, 0.0);
-        close(&store, sheet, 0, 10, 2.0, 0.0);
-        assert_eq!(text(12).as_deref(), Some("#DIV/0!"));
-        close(&store, sheet, 0, 14, 0.0, 0.0);
-    }
-
-    #[test]
-    fn legacy_names_match_current_names() {
-        let (mut store, sheet) =
-            sheet_with_columns(&[&[13.0, 12.0, 11.0, 8.0, 4.0, 3.0, 2.0, 1.0, 1.0, 1.0]]);
-        let pairs = [
-            ("=PERCENTILE(A1:A10,0.3)", "=PERCENTILE.INC(A1:A10,0.3)"),
-            ("=QUARTILE(A1:A10,3)", "=QUARTILE.INC(A1:A10,3)"),
-            ("=QUARTILE(A1:A10,5)", "=QUARTILE.INC(A1:A10,5)"),
-            ("=RANK(8,A1:A10,1)", "=RANK.EQ(8,A1:A10,1)"),
-            ("=RANK(1,A1:A10)", "=RANK.EQ(1,A1:A10)"),
-            ("=PERCENTRANK(A1:A10,5)", "=PERCENTRANK.INC(A1:A10,5)"),
-        ];
-        for (row, (legacy, current)) in pairs.iter().enumerate() {
-            store.set_formula(sheet, row, 2, legacy, 0);
-            store.set_formula(sheet, row, 3, current, 0);
-        }
-        store.recompute(sheet);
-        for (row, (legacy, _)) in pairs.iter().enumerate() {
-            let legacy_cell = store.get_cell(sheet, row, 2);
-            let current_cell = store.get_cell(sheet, row, 3);
-            assert_eq!(legacy_cell.string(), current_cell.string(), "{legacy}");
-            assert_eq!(legacy_cell.num(), current_cell.num(), "{legacy}");
-        }
     }
 }

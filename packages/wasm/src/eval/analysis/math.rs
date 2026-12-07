@@ -5,11 +5,13 @@ use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{CellRange, FORMULA_RECURSION_LIMIT, KIND_EMPTY, KIND_NUMBER};
 
-use super::super::functions::{number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
 use super::super::EvalPass;
+use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -30,8 +32,30 @@ family_functions! {
     SUMXMY2,
 }
 
-/// Functions whose arguments are number lists: a single-cell argument is a
-/// reference, so text and logical values in that cell are ignored.
+/// The arguments of `function` that take one value: every argument, except
+/// the number lists and the coefficients of SERIESSUM.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]),
+        Function::MULTINOMIAL
+        | Function::SUMSQ
+        | Function::SUMX2MY2
+        | Function::SUMX2PY2
+        | Function::SUMXMY2 => ValueArgs::NONE,
+        Function::CEILING_MATH
+        | Function::COMBIN
+        | Function::COMBINA
+        | Function::FACT
+        | Function::FACTDOUBLE
+        | Function::FLOOR_MATH
+        | Function::PERMUT
+        | Function::PERMUTATIONA
+        | Function::SQRTPI => ValueArgs::ALL,
+    }
+}
+
+/// Functions whose arguments are number lists. See
+/// [`super::Family::reference_cells`] for what this changes.
 pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     matches!(function, Function::MULTINOMIAL | Function::SUMSQ)
 }
@@ -46,7 +70,9 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     calculate(function, values).map_or_else(Value::Error, Value::number)
 }
 
-/// Fold a reference directly; literal numbers need no evaluation or value list.
+/// SUMSQ of one range reference, read cell by cell without a value list: a number cell is
+/// read directly, any other cell is evaluated. `None` when the argument is not a range, so
+/// the caller takes the general path.
 pub(in crate::eval) fn streamed_sum_squares(
     store: &CellStore,
     args: &[Ast],
@@ -122,7 +148,8 @@ impl RangeContext<'_, '_> {
     }
 }
 
-/// Callers consume at most the validated range length.
+/// Walks a range in row-major order. It does not check the end: callers read at
+/// most the range length that `RangeReader` validated.
 struct NumberCursor<'a> {
     source: &'a SheetData,
     sheet: usize,
@@ -357,12 +384,12 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
     }
 }
 
-/// The whole, nonnegative item count and chosen count of COMBIN, COMBINA,
-/// PERMUT and PERMUTATIONA.
+/// The item count and the chosen count of COMBIN, COMBINA, PERMUT and
+/// PERMUTATIONA.
 type Choice = (f64, f64);
 
-/// The [`Choice`] arguments of COMBIN, COMBINA, PERMUT and PERMUTATIONA.
-/// Each is whole and nonnegative.
+/// Reads the [`Choice`] arguments. Each one is truncated, and a negative one
+/// is `#NUM!`.
 fn choice_counts(values: &FuncAccumulator) -> Result<Choice, FormulaError> {
     require_arity(values, 2, 2)?;
     let total = number_arg(values, 0, None)?.trunc();
@@ -403,8 +430,8 @@ fn factorial(number: f64, double: bool) -> NumberResult {
     Ok(result)
 }
 
-/// Each factor is at least 1, so the product overflows to #NUM! after a few
-/// hundred steps at most.
+/// Every factor is at least 1, and after k steps the product is at least C(2k, k). So the
+/// loop ends, or overflows to #NUM!, within about 515 steps.
 fn combinations(total: f64, picked: f64) -> NumberResult {
     if picked > total {
         return Err(FormulaError::Num);
@@ -432,176 +459,4 @@ fn permutations(total: f64, chosen: f64) -> NumberResult {
         }
     }
     Ok(result)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scalar(function: Function, arguments: &[f64]) -> Value {
-        let mut values = FuncAccumulator::default();
-        for &argument in arguments {
-            values.push_scalar(Value::number(argument)).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-        evaluate(function, &values)
-    }
-
-    fn paired(function: Function, left: &[Value], right: &[Value]) -> Value {
-        let mut values = FuncAccumulator::default();
-        for column in [left, right] {
-            for value in column {
-                values.push_range(value.clone()).unwrap();
-            }
-            values.finish_arg(column.len(), 1).unwrap();
-        }
-        evaluate(function, &values)
-    }
-
-    fn assert_close(actual: Value, expected: f64, tolerance: f64) {
-        match actual {
-            Value::Number(number) => assert!(
-                (number - expected).abs() <= tolerance,
-                "{number} != {expected}"
-            ),
-            other @ (Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_)) => {
-                panic!("expected {expected}, got {other:?}")
-            }
-        }
-    }
-
-    #[test]
-    fn microsoft_rounding_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/ceiling-math-function
-        assert_close(scalar(Function::CEILING_MATH, &[24.3, 5.0]), 25.0, 0.0);
-        assert_close(scalar(Function::CEILING_MATH, &[6.7]), 7.0, 0.0);
-        assert_close(scalar(Function::CEILING_MATH, &[-8.1, 2.0]), -8.0, 0.0);
-        assert_close(
-            scalar(Function::CEILING_MATH, &[-5.5, 2.0, -1.0]),
-            -6.0,
-            0.0,
-        );
-        // https://support.microsoft.com/en-us/excel/functions/floor-math-function
-        assert_close(scalar(Function::FLOOR_MATH, &[24.3, 5.0]), 20.0, 0.0);
-        assert_close(scalar(Function::FLOOR_MATH, &[6.7]), 6.0, 0.0);
-        assert_close(scalar(Function::FLOOR_MATH, &[-8.1, 2.0]), -10.0, 0.0);
-        assert_close(scalar(Function::FLOOR_MATH, &[-5.5, 2.0, -1.0]), -4.0, 0.0);
-        assert_close(scalar(Function::FLOOR_MATH, &[7.0, 0.0]), 0.0, 0.0);
-        // https://support.microsoft.com/en-us/excel/functions/sqrtpi-function
-        assert_close(scalar(Function::SQRTPI, &[1.0]), 1.772454, 1e-6);
-        assert_close(scalar(Function::SQRTPI, &[2.0]), 2.506628, 1e-6);
-        assert_eq!(
-            scalar(Function::SQRTPI, &[-1.0]),
-            Value::Error(FormulaError::Num)
-        );
-    }
-
-    #[test]
-    fn microsoft_factorial_and_combinatorics_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/fact-function
-        for (argument, expected) in [(5.0, 120.0), (1.9, 1.0), (0.0, 1.0), (1.0, 1.0)] {
-            assert_close(scalar(Function::FACT, &[argument]), expected, 0.0);
-        }
-        assert_eq!(
-            scalar(Function::FACT, &[-1.0]),
-            Value::Error(FormulaError::Num)
-        );
-        // https://support.microsoft.com/en-us/excel/functions/factdouble-function
-        assert_close(scalar(Function::FACTDOUBLE, &[6.0]), 48.0, 0.0);
-        assert_close(scalar(Function::FACTDOUBLE, &[7.0]), 105.0, 0.0);
-        // https://support.microsoft.com/en-us/excel/functions/combin-function
-        assert_close(scalar(Function::COMBIN, &[8.0, 2.0]), 28.0, 0.0);
-        assert_eq!(
-            scalar(Function::COMBIN, &[2.0, 3.0]),
-            Value::Error(FormulaError::Num)
-        );
-        // https://support.microsoft.com/en-us/excel/functions/combina-function
-        assert_close(scalar(Function::COMBINA, &[4.0, 3.0]), 20.0, 0.0);
-        assert_close(scalar(Function::COMBINA, &[10.0, 3.0]), 220.0, 0.0);
-        // https://support.microsoft.com/en-us/excel/functions/permut-function
-        assert_close(scalar(Function::PERMUT, &[100.0, 3.0]), 970_200.0, 0.0);
-        assert_close(scalar(Function::PERMUT, &[3.0, 2.0]), 6.0, 0.0);
-        assert_eq!(
-            scalar(Function::PERMUT, &[2.0, 3.0]),
-            Value::Error(FormulaError::Num)
-        );
-        // https://support.microsoft.com/en-us/excel/functions/permutationa-function
-        assert_close(scalar(Function::PERMUTATIONA, &[3.0, 2.0]), 9.0, 0.0);
-        assert_close(scalar(Function::PERMUTATIONA, &[2.0, 2.0]), 4.0, 0.0);
-        // https://support.microsoft.com/en-us/excel/functions/multinomial-function
-        assert_close(scalar(Function::MULTINOMIAL, &[2.0, 3.0, 4.0]), 1260.0, 0.0);
-        assert_eq!(
-            scalar(Function::MULTINOMIAL, &[-1.0]),
-            Value::Error(FormulaError::Num)
-        );
-    }
-
-    #[test]
-    fn results_beyond_double_range_are_num_errors() {
-        assert_close(
-            scalar(Function::FACT, &[170.0]),
-            7.257_415_615_307_999e306,
-            1e293,
-        );
-        assert_eq!(
-            scalar(Function::FACT, &[171.0]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            scalar(Function::FACTDOUBLE, &[301.0]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            scalar(Function::COMBIN, &[1e9, 5e8]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            scalar(Function::PERMUT, &[1e9, 1e6]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            scalar(Function::PERMUTATIONA, &[10.0, 400.0]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            scalar(Function::FACT, &[]),
-            Value::Error(FormulaError::Value)
-        );
-    }
-
-    #[test]
-    fn microsoft_sum_of_squares_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/sumsq-function
-        assert_close(scalar(Function::SUMSQ, &[3.0, 4.0]), 25.0, 0.0);
-        // https://support.microsoft.com/en-us/excel/functions/sumx2my2-function
-        // https://support.microsoft.com/en-us/excel/functions/sumx2py2-function
-        // https://support.microsoft.com/en-us/excel/functions/sumxmy2-function
-        let left = [2.0, 3.0, 9.0, 1.0, 8.0, 7.0, 5.0].map(Value::number);
-        let right = [6.0, 5.0, 11.0, 7.0, 5.0, 4.0, 4.0].map(Value::number);
-        assert_close(paired(Function::SUMX2MY2, &left, &right), -55.0, 0.0);
-        assert_close(paired(Function::SUMX2PY2, &left, &right), 521.0, 0.0);
-        assert_close(paired(Function::SUMXMY2, &left, &right), 79.0, 0.0);
-        let with_text = [Value::number(2.0), Value::text("skip")];
-        let numbers = [Value::number(6.0), Value::number(5.0)];
-        assert_close(paired(Function::SUMXMY2, &with_text, &numbers), 16.0, 0.0);
-        assert_eq!(
-            paired(Function::SUMXMY2, &left, &right[..6]),
-            Value::Error(FormulaError::Na)
-        );
-    }
-
-    #[test]
-    fn microsoft_series_example_approximates_cosine() {
-        // https://support.microsoft.com/en-us/excel/functions/seriessum-function
-        let mut values = FuncAccumulator::default();
-        for number in [std::f64::consts::FRAC_PI_4, 0.0, 2.0] {
-            values.push_scalar(Value::number(number)).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-        for coefficient in [1.0, -1.0 / 2.0, 1.0 / 24.0, -1.0 / 720.0] {
-            values.push_range(Value::number(coefficient)).unwrap();
-        }
-        values.finish_arg(4, 1).unwrap();
-        assert_close(evaluate(Function::SERIESSUM, &values), 0.707103, 1e-6);
-    }
 }

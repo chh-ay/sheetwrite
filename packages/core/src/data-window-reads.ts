@@ -27,38 +27,69 @@ export interface RowSpan {
 }
 
 /**
- * Visit the resolved values of a column span top to bottom. The scan stops
- * when `visit` returns false.
+ * Visits a cell's resolved value and the number format of the cell's own
+ * style (without its column's default); returns false to stop the scan.
  */
-export function scanColumnValues(
-  store: Store,
-  span: ColumnSpan,
-  visit: (value: CellScalar) => boolean,
-): void {
-  const { sheet, col, startRow, endRow } = span;
+export type CellVisitor = (value: CellScalar, numberFormat: string | undefined) => boolean;
+
+/** Visit the cells of a column span top to bottom. */
+export function scanColumnValues(store: Store, span: ColumnSpan, visit: CellVisitor): void {
+  const { sheet, col, startRow: start_row, endRow: end_row } = span;
   const columns = [col];
 
-  for (let chunkStart = startRow; chunkStart <= endRow; chunkStart += COLUMN_SCAN_CHUNK_ROWS) {
-    const chunkEnd = Math.min(endRow + 1, chunkStart + COLUMN_SCAN_CHUNK_ROWS);
-    const window = store.getDataWindow?.(sheet, { start: chunkStart, end: chunkEnd }, columns);
+  for (let chunk_start = start_row; chunk_start <= end_row; chunk_start += COLUMN_SCAN_CHUNK_ROWS) {
+    const chunk_end = Math.min(end_row + 1, chunk_start + COLUMN_SCAN_CHUNK_ROWS);
+    const window = store.getDataWindow?.(sheet, { start: chunk_start, end: chunk_end }, columns);
 
-    for (let row = chunkStart; row < chunkEnd; row++) {
-      const value = window
-        ? (window.values[row - chunkStart] ?? null)
-        : store.getCell({ sheet, row, col }).resolved;
-      if (!visit(value)) return;
+    for (let row = chunk_start; row < chunk_end; row++) {
+      const index = row - chunk_start;
+      const keep_going = window
+        ? visit(
+            window.values[index] ?? null,
+            window.styles[window.styleIds[index] ?? 0]?.numberFormat,
+          )
+        : visit_cell(store, sheet, row, col, visit);
+      if (!keep_going) return;
     }
+  }
+}
+
+/** Visit the cells of a row span left to right. */
+export function scanRowValues(store: Store, span: RowSpan, visit: CellVisitor): void {
+  const { sheet, row, startCol: start_col, endCol: end_col } = span;
+  const width = Math.max(0, end_col - start_col + 1);
+  const columns = Array.from({ length: width }, (_, offset) => start_col + offset);
+  const window = store.getDataWindow?.(sheet, { start: row, end: row + 1 }, columns);
+
+  for (let offset = 0; offset < width; offset++) {
+    const keep_going = window
+      ? visit(
+          window.values[offset] ?? null,
+          window.styles[window.styleIds[offset] ?? 0]?.numberFormat,
+        )
+      : visit_cell(store, sheet, row, start_col + offset, visit);
+    if (!keep_going) return;
   }
 }
 
 /** Resolved values of a row span, left to right. */
 export function readRowValues(store: Store, span: RowSpan): CellScalar[] {
-  const { sheet, row, startCol, endCol } = span;
-  const width = Math.max(0, endCol - startCol + 1);
-  const columns = Array.from({ length: width }, (_, offset) => startCol + offset);
-  const window = store.getDataWindow?.(sheet, { start: row, end: row + 1 }, columns);
+  const values: CellScalar[] = [];
+  scanRowValues(store, span, (value) => {
+    values.push(value);
+    return true;
+  });
+  return values;
+}
 
-  return columns.map((col, offset) =>
-    window ? (window.values[offset] ?? null) : store.getCell({ sheet, row, col }).resolved,
-  );
+/** `visit` one cell read through `Store.getCell`, for a store without data windows. */
+function visit_cell(
+  store: Store,
+  sheet: SheetId,
+  row: number,
+  col: number,
+  visit: CellVisitor,
+): boolean {
+  const cell = store.getCell({ sheet, row, col });
+  return visit(cell.resolved, cell.style.numberFormat);
 }

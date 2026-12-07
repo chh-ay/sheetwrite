@@ -87,13 +87,18 @@ pub(crate) fn comparison(op: CmpOp, left: &Value, right: &Value) -> Value {
     })
 }
 
-enum Operand {
+/// An element-wise argument: one value, or an array that broadcasts to the
+/// shape of the whole call (operators and the lifted branch functions).
+pub(super) enum Operand {
+    /// One value, the same in every element.
     Scalar(Value),
+    /// An array, read through [`Operand::at`].
     Array(EvalMatrix),
 }
 
 impl Operand {
-    fn bytes(&self) -> usize {
+    /// The bytes the operand holds, charged against the array byte budget.
+    pub(super) fn bytes(&self) -> usize {
         match self {
             Self::Scalar(Value::Text(text)) => text.len(),
             Self::Scalar(_) => 0,
@@ -111,14 +116,17 @@ impl Operand {
         }
     }
 
-    const fn shape(&self) -> (usize, usize) {
+    /// Rows and columns; a value is one cell.
+    pub(super) const fn shape(&self) -> (usize, usize) {
         match self {
             Self::Scalar(_) => (1, 1),
             Self::Array(matrix) => (matrix.rows, matrix.cols),
         }
     }
 
-    fn at(&self, row: usize, col: usize) -> Option<&Value> {
+    /// The element at `row`, `col` of the broadcast shape: a single row or
+    /// column repeats along its axis, and `None` lies outside the operand.
+    pub(super) fn at(&self, row: usize, col: usize) -> Option<&Value> {
         match self {
             Self::Scalar(value) => Some(value),
             Self::Array(matrix) => matrix.get(
@@ -203,22 +211,21 @@ impl CellStore {
     }
 }
 
-/// The operator of a binary node: arithmetic or a comparison.
 #[derive(Clone, Copy)]
 enum BinaryOperator {
     Arithmetic(Op),
     Comparison(CmpOp),
 }
 
-/// The operator and operand of a unary operator node, `None` for any other node.
 fn unary_parts(ast: &Ast) -> Option<(UnaryOp, &Ast)> {
     match ast {
-        Ast::Neg(inner) => Some((UnaryOp::Neg, inner.as_ref())),
-        Ast::Pos(inner) => Some((UnaryOp::Pos, inner.as_ref())),
-        Ast::Percent(inner) => Some((UnaryOp::Percent, inner.as_ref())),
+        Ast::Neg(inner, _) => Some((UnaryOp::Neg, inner.as_ref())),
+        Ast::Pos(inner, _) => Some((UnaryOp::Pos, inner.as_ref())),
+        Ast::Percent(inner, _) => Some((UnaryOp::Percent, inner.as_ref())),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -247,15 +254,14 @@ fn unary_parts(ast: &Ast) -> Option<(UnaryOp, &Ast)> {
 /// A binary operator node's operator and its left and right operands.
 type BinaryParts<'a> = (BinaryOperator, &'a Ast, &'a Ast);
 
-/// The operator and operands of a binary operator node, `None` for any other node.
 fn binary_parts(ast: &Ast) -> Option<BinaryParts<'_>> {
     match ast {
-        Ast::Bin(op, left, right) => Some((
+        Ast::Bin(op, left, right, _) => Some((
             BinaryOperator::Arithmetic(*op),
             left.as_ref(),
             right.as_ref(),
         )),
-        Ast::Cmp(op, left, right) => Some((
+        Ast::Cmp(op, left, right, _) => Some((
             BinaryOperator::Comparison(*op),
             left.as_ref(),
             right.as_ref(),
@@ -263,6 +269,7 @@ fn binary_parts(ast: &Ast) -> Option<BinaryParts<'_>> {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -278,9 +285,9 @@ fn binary_parts(ast: &Ast) -> Option<BinaryParts<'_>> {
         | Ast::InvalidRef
         | Ast::Func(..)
         | Ast::UnknownFunc(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,

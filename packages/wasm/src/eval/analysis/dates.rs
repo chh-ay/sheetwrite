@@ -1,8 +1,10 @@
 //! Extra calendar functions for the full engine.
 
 use super::super::date::{date_parts, date_serial};
-use super::super::functions::{integer_arg, require_arity, text_arg, FuncAccumulator};
+use super::super::functions::{require_arity, text_arg, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
+use super::args::integer_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -11,6 +13,16 @@ family_functions! {
     NETWORKDAYS_INTL = "NETWORKDAYS.INTL",
     WORKDAY_INTL = "WORKDAY.INTL",
 }
+
+/// The arguments of `function` that take one value: every argument, except
+/// the holidays of NETWORKDAYS.INTL and WORKDAY.INTL, which are a range.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::DATEDIF | Function::ISOWEEKNUM => ValueArgs::ALL,
+        Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => ValueArgs::at(&[0, 1, 2]),
+    }
+}
+
 const MAX_SERIAL: i64 = 2_958_465;
 const DAYS_PER_WEEK: i64 = 7;
 const MONTHS_PER_YEAR: i64 = 12;
@@ -88,7 +100,9 @@ fn calculate(function: Function, values: &FuncAccumulator) -> DateResult {
     }
 }
 
-// Masks start on Monday. The serial calendar retains Excel's false leap day.
+// The day of the week, 0 for Monday to 6 for Sunday, as weekend masks index it. It counts
+// Excel serials, which include Excel's false 29 February 1900, so it agrees with Excel's
+// WEEKDAY before March 1900 too.
 const fn weekday(serial: i64) -> usize {
     (serial + 5).rem_euclid(DAYS_PER_WEEK) as usize
 }
@@ -137,9 +151,9 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
             working_holidays.push(serial);
         }
     }
-    working_holidays.sort_unstable();
-    working_holidays.dedup();
-    Ok(working_holidays)
+    let mut sorted = crate::sorting::sort_i64(working_holidays);
+    sorted.dedup();
+    Ok(sorted)
 }
 
 fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) -> i64 {
@@ -149,7 +163,8 @@ fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) ->
     for offset in 0..length % DAYS_PER_WEEK {
         count += i64::from(!weekend[weekday(start + offset)]);
     }
-    // Sorted working-day holidays let every search count its interval in logarithmic time.
+    // The holidays are sorted, deduplicated working days, so two binary searches count
+    // those inside the interval.
     let first = holidays.partition_point(|&holiday| holiday < start);
     let last = holidays.partition_point(|&holiday| holiday <= end);
     count - (last - first) as i64
@@ -253,98 +268,5 @@ fn datedif(start: i64, end: i64, unit: &str) -> DateResult {
             Ok(anniversary - start)
         }
         _ => Err(FormulaError::Num),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::store::CellStore;
-
-    fn results(formulas: &[&str], holidays: &[f64]) -> Vec<crate::store::CellOut> {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(2, formulas.len().max(holidays.len()));
-        for (row, &holiday) in holidays.iter().enumerate() {
-            store.set_number(sheet, row, 0, holiday, 0);
-        }
-        for (row, formula) in formulas.iter().enumerate() {
-            store.set_formula(sheet, row, 1, formula, 0);
-        }
-        store.recompute(sheet);
-        (0..formulas.len())
-            .map(|row| store.get_cell(sheet, row, 1))
-            .collect()
-    }
-
-    #[test]
-    fn microsoft_calendar_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/networkdays-intl-function
-        // https://support.microsoft.com/en-us/office/workday-intl-function-a378391c-9ba7-4678-8a39-39611a9bf81d
-        // https://support.microsoft.com/en-us/office/isoweeknum-function-1c2d0afe-d25b-4ab1-8894-8d0520e90e0e
-        // https://support.microsoft.com/en-us/office/datedif-function-25dba1a4-2812-480b-84dd-8b32a451b35c
-        let actual = results(
-            &[
-                "=NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31))",
-                "=NETWORKDAYS.INTL(DATE(2006,1,1),DATE(2006,1,31),7)",
-                "=WORKDAY.INTL(DATE(2012,1,1),90,11)",
-                "=ISOWEEKNUM(DATE(2012,3,9))",
-                "=DATEDIF(DATE(2001,1,1),DATE(2003,1,1),\"Y\")",
-                "=DATEDIF(DATE(2001,6,1),DATE(2002,8,15),\"D\")",
-            ],
-            &[],
-        );
-        for (value, expected) in actual.iter().zip([22.0, 23.0, 41013.0, 10.0, 2.0, 440.0]) {
-            assert_eq!(value.num(), expected);
-        }
-    }
-
-    #[test]
-    fn holidays_masks_reverse_dates_and_serial_leap_day() {
-        let actual = results(
-            &[
-                "=NETWORKDAYS.INTL(61,67,\"0000011\",A1:A3)",
-                "=NETWORKDAYS.INTL(67,61,1,A1:A3)",
-                "=WORKDAY.INTL(61,1,1,A1:A3)",
-                "=WORKDAY.INTL(65,-1,1,A1:A3)",
-                "=NETWORKDAYS.INTL(59,61,\"0000000\")",
-                "=DATEDIF(59,61,\"D\")",
-                "=DATEDIF(60,61,\"MD\")",
-                "=ISOWEEKNUM(DATE(2021,1,1))",
-                "=DATEDIF(DATE(2020,2,29),DATE(2021,2,28),\"M\")",
-                "=DATEDIF(DATE(2020,2,29),DATE(2021,3,1),\"YM\")",
-                "=DATEDIF(DATE(2020,6,1),DATE(2022,8,15),\"YD\")",
-                "=DATEDIF(\"2001/6/1\",\"2002/8/15\",\"YD\")",
-                "=ISOWEEKNUM(0)",
-                "=NETWORKDAYS.INTL(1,7,\"1111111\")",
-                "=DATEDIF(0,366,\"YD\")",
-            ],
-            &[62.0, 62.0, 64.0],
-        );
-        for (value, expected) in actual.iter().zip([
-            4.0, -4.0, 65.0, 61.0, 3.0, 2.0, 1.0, 53.0, 11.0, 0.0, 75.0, 75.0, 52.0, 0.0, 0.0,
-        ]) {
-            assert_eq!(value.num(), expected);
-        }
-    }
-
-    #[test]
-    fn documented_date_errors() {
-        let actual = results(
-            &[
-                "=NETWORKDAYS.INTL(1,5,0)",
-                "=NETWORKDAYS.INTL(1,5,\"000001\")",
-                "=WORKDAY.INTL(1,1,\"1111111\")",
-                "=WORKDAY.INTL(1,-2)",
-                "=DATEDIF(2,1,\"D\")",
-                "=DATEDIF(1,2,\"Q\")",
-                "=ISOWEEKNUM(-1)",
-                "=NETWORKDAYS.INTL(1,5,1,A1)",
-            ],
-            &[-1.0],
-        );
-        for (value, expected) in actual.iter().zip([
-            "#NUM!", "#VALUE!", "#VALUE!", "#NUM!", "#NUM!", "#NUM!", "#NUM!", "#NUM!",
-        ]) {
-            assert_eq!(value.string().as_deref(), Some(expected));
-        }
     }
 }

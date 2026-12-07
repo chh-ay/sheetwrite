@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { repositorySourceUrl } from "../docs/src/lib/repository.js";
@@ -13,6 +13,7 @@ import {
   type CompatibilityFixture,
   type CompatibilityRecord,
 } from "../docs/src/showcases/compatibility.js";
+import { STORE_MEMORY_PROTOCOL_VERSION } from "../packages/core/src/resource-accounting.js";
 import { compareReviewedObservation } from "./conformance/compare.js";
 import { loadCorpus } from "./conformance/corpus.js";
 import { generateConformanceEvidence, readFormulaInventory } from "./conformance/generate.js";
@@ -20,21 +21,35 @@ import { runOffline } from "./conformance/offline.js";
 import { repositoryRoot } from "./docs-shared.js";
 import { html } from "./evidence-format.js";
 
-let compatibilityResultsPromise: Promise<CompatibilityResults> | undefined;
+let compatibility_results_promise: Promise<CompatibilityResults> | undefined;
+
+/** The version of the packages; the release group keeps every package at the same one. */
+async function sheetwrite_version(): Promise<string> {
+  const package_json: unknown = JSON.parse(
+    await readFile(join(repositoryRoot, "packages/core/package.json"), "utf8"),
+  );
+  if (
+    typeof package_json === "object" &&
+    package_json !== null &&
+    "version" in package_json &&
+    typeof package_json.version === "string"
+  ) {
+    return package_json.version;
+  }
+  throw new Error("packages/core/package.json has no version");
+}
 
 export function compatibilityResults(): Promise<CompatibilityResults> {
-  compatibilityResultsPromise ??= (async () => {
-    const testDirectory = join(repositoryRoot, "test/conformance");
+  compatibility_results_promise ??= (async () => {
+    const test_directory = join(repositoryRoot, "test/conformance");
     const paths = {
-      inventory: join(testDirectory, "formula-contract.inventory.json"),
+      inventory: join(test_directory, "formula-contract.inventory.json"),
       captures: join(repositoryRoot, "scripts/conformance/captures"),
     };
-    const [corpus, inventory, packageJson] = await Promise.all([
+    const [corpus, inventory, library_version] = await Promise.all([
       loadCorpus(undefined, paths),
       readFormulaInventory(paths.inventory),
-      readFile(join(repositoryRoot, "packages/core/package.json"), "utf8").then(
-        (content) => JSON.parse(content) as { version: string },
-      ),
+      sheetwrite_version(),
     ]);
     const { manifest } = generateConformanceEvidence(inventory);
     const offline = await runOffline(corpus, paths);
@@ -42,18 +57,58 @@ export function compatibilityResults(): Promise<CompatibilityResults> {
       corpus,
       manifest,
       offline,
-      libraryVersion: packageJson.version,
+      libraryVersion: library_version,
       compareObservation: compareReviewedObservation,
     });
   })();
-  return compatibilityResultsPromise;
+  return compatibility_results_promise;
 }
 
-function compatibilityCell(value: string): string {
+/** A fixture as the page shows it: every fixture names its producer's version. */
+export type PublishedCompatibilityFixture = CompatibilityFixture & {
+  readonly producerVersion: string;
+};
+
+/**
+ * The fixtures with Sheetwrite's own ones at the package version being built
+ * and the store-memory protocol it speaks, read from their sources so the page
+ * cannot name an old release.
+ */
+export async function publishedCompatibilityFixtures(
+  fixtures: readonly CompatibilityFixture[] = COMPATIBILITY_FIXTURES,
+): Promise<PublishedCompatibilityFixture[]> {
+  const current = `${await sheetwrite_version()} protocol ${STORE_MEMORY_PROTOCOL_VERSION}`;
+  return fixtures.map((fixture) => ({
+    ...fixture,
+    producerVersion: fixture.producerVersion ?? current,
+  }));
+}
+
+const WARNING_CODE = /\bcode: "([a-z-]+)"/gu;
+
+/**
+ * The warning codes `@sheetwrite/xlsx` can emit: each `code: "…"` literal in
+ * its source, where every warning is built.
+ */
+export async function emittedXlsxWarningCodes(root: string = repositoryRoot): Promise<Set<string>> {
+  const directory = join(root, "packages/xlsx/src");
+  const names = (await readdir(directory)).filter((name) => name.endsWith(".ts"));
+  const sources = await Promise.all(names.map((name) => readFile(join(directory, name), "utf8")));
+  const codes = new Set<string>();
+  for (const source of sources) {
+    for (const match of source.matchAll(WARNING_CODE)) {
+      const code = match[1];
+      if (code) codes.add(code);
+    }
+  }
+  return codes;
+}
+
+function compatibility_cell(value: string): string {
   return value.replaceAll("|", "\\|").replaceAll("\n", " ").trim();
 }
 
-function compatibilitySource(source: string): string {
+function compatibility_source(source: string): string {
   return source.startsWith("https://")
     ? `[spec/source](${source})`
     : `[checked source file](${repositorySourceUrl(source)})`;
@@ -64,8 +119,8 @@ export function publicCompatibilitySource(source: string): string {
 }
 
 export function renderCompatibilityResults(
+  fixtures: readonly PublishedCompatibilityFixture[],
   records: readonly CompatibilityRecord[] = COMPATIBILITY_INVENTORY,
-  fixtures: readonly CompatibilityFixture[] = COMPATIBILITY_FIXTURES,
 ): string {
   const lines = [
     "---",
@@ -114,7 +169,7 @@ export function renderCompatibilityResults(
       .filter((record) => record.warningCode !== null)
       .map(
         (record) =>
-          `| ${compatibilityCell(record.label)} | \`${record.warningCode}\` | ${compatibilityCell(record.semantics)} |`,
+          `| ${compatibility_cell(record.label)} | \`${record.warningCode}\` | ${compatibility_cell(record.semantics)} |`,
       ),
     "",
     "<details>",
@@ -143,7 +198,7 @@ export function renderCompatibilityResults(
     "## Exact sources",
     "",
     ...records.map(
-      (record) => `- ${compatibilityCell(record.label)}: ${compatibilitySource(record.source)}`,
+      (record) => `- ${compatibility_cell(record.label)}: ${compatibility_source(record.source)}`,
     ),
     "",
   ];

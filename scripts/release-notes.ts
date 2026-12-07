@@ -1,5 +1,5 @@
 import { RELEASES, releaseHref } from "../docs/src/lib/releases.js";
-import { LLMS_SITE_BASE } from "./docs-llms.js";
+import { SITE_URL } from "../docs/src/lib/seo.js";
 import { PUBLISHABLE_PACKAGE_ORDER, publishableIndex } from "./workspace-tooling.js";
 
 /**
@@ -16,8 +16,8 @@ const SHORT_COMMIT_LENGTH = 7;
 const RELEASE_NOTES_PACKAGE_ORDER: readonly string[] = [
   "@sheetwrite/core",
   "@sheetwrite/wasm",
-  "@sheetwrite/formulas",
   "@sheetwrite/xlsx",
+  "@sheetwrite/queries",
   "@sheetwrite/charts",
   "@sheetwrite/formula-assist",
   "@sheetwrite/react",
@@ -53,7 +53,7 @@ export interface ChangelogEntry {
   readonly authors: readonly string[];
 }
 
-export interface ChangelogGroup {
+interface ChangelogGroup {
   /** The changesets heading, such as `Minor Changes`. */
   readonly heading: string;
   readonly entries: readonly ChangelogEntry[];
@@ -77,14 +77,14 @@ export interface ReleaseNotesLinks {
   readonly previous?: { readonly version: string; readonly compareUrl: string };
 }
 
-function parseEntry(lines: readonly string[]): ChangelogEntry {
-  const [firstLine = "", ...rest] = lines;
+function parse_entry(lines: readonly string[]): ChangelogEntry {
+  const [first_line = "", ...rest] = lines;
   const details = rest.map((line) =>
     line.startsWith(ENTRY_CONTINUATION) ? line.slice(ENTRY_CONTINUATION.length) : line.trim(),
   );
   while (details.length > 0 && details.at(-1) === "") details.pop();
 
-  const github = GITHUB_ENTRY.exec(firstLine)?.groups;
+  const github = GITHUB_ENTRY.exec(first_line)?.groups;
   if (github?.summary !== undefined) {
     return {
       summary: github.summary,
@@ -95,16 +95,25 @@ function parseEntry(lines: readonly string[]): ChangelogEntry {
     };
   }
 
-  const legacy = COMMIT_ENTRY.exec(firstLine)?.groups;
+  const legacy = COMMIT_ENTRY.exec(first_line)?.groups;
   if (legacy?.summary !== undefined && legacy.commit !== undefined) {
-    return { summary: legacy.summary, details, commit: legacy.commit, authors: [] };
+    return {
+      summary: legacy.summary,
+      details,
+      commit: legacy.commit,
+      authors: [],
+    };
   }
 
-  return { summary: firstLine.slice(ENTRY_START.length), details, authors: [] };
+  return {
+    summary: first_line.slice(ENTRY_START.length),
+    details,
+    authors: [],
+  };
 }
 
 /** Splits a group body into entries; each entry starts at a top-level list item. */
-function parseEntries(lines: readonly string[]): ChangelogEntry[] {
+function parse_entries(lines: readonly string[]): ChangelogEntry[] {
   const entries: string[][] = [];
   for (const line of lines) {
     if (line.startsWith(ENTRY_START)) {
@@ -115,8 +124,8 @@ function parseEntries(lines: readonly string[]): ChangelogEntry[] {
   }
 
   return entries
-    .filter(([firstLine = ""]) => !DEPENDENCY_UPDATE_ENTRY.test(firstLine))
-    .map(parseEntry);
+    .filter(([first_line = ""]) => !DEPENDENCY_UPDATE_ENTRY.test(first_line))
+    .map(parse_entry);
 }
 
 /**
@@ -128,35 +137,38 @@ export function changelogSection(changelog: string, version: string): ChangelogS
   const start = lines.findIndex((line) => VERSION_HEADING.exec(line)?.[1] === version);
   if (start === -1) throw new Error(`CHANGELOG has no section for ${version}`);
 
-  const nextIndex = lines.findIndex((line, index) => index > start && VERSION_HEADING.test(line));
-  const end = nextIndex === -1 ? lines.length : nextIndex;
-  const previousVersion =
-    nextIndex === -1 ? undefined : VERSION_HEADING.exec(lines[nextIndex] ?? "")?.[1];
+  const next_index = lines.findIndex((line, index) => index > start && VERSION_HEADING.test(line));
+  const end = next_index === -1 ? lines.length : next_index;
+  const previous_version =
+    next_index === -1 ? undefined : VERSION_HEADING.exec(lines[next_index] ?? "")?.[1];
 
   const groups: ChangelogGroup[] = [];
   let heading: string | undefined;
   let body: string[] = [];
-  const closeGroup = () => {
+  const close_group = () => {
     if (heading === undefined) return;
-    const entries = parseEntries(body);
+    const entries = parse_entries(body);
     if (entries.length > 0) groups.push({ heading, entries });
   };
   for (const line of lines.slice(start + 1, end)) {
-    const groupHeading = GROUP_HEADING.exec(line)?.[1];
-    if (groupHeading === undefined) {
+    const group_heading = GROUP_HEADING.exec(line)?.[1];
+    if (group_heading === undefined) {
       body.push(line);
       continue;
     }
-    closeGroup();
-    heading = groupHeading;
+    close_group();
+    heading = group_heading;
     body = [];
   }
-  closeGroup();
+  close_group();
 
-  return { groups, ...(previousVersion === undefined ? {} : { previousVersion }) };
+  return {
+    groups,
+    ...(previous_version === undefined ? {} : { previousVersion: previous_version }),
+  };
 }
 
-function releaseNotesRank(name: string): number {
+function release_notes_rank(name: string): number {
   const preferred = RELEASE_NOTES_PACKAGE_ORDER.indexOf(name);
   if (preferred !== -1) return preferred;
 
@@ -173,10 +185,10 @@ export function byReleaseNotesOrder(
   left: { readonly name: string },
   right: { readonly name: string },
 ): number {
-  return releaseNotesRank(left.name) - releaseNotesRank(right.name);
+  return release_notes_rank(left.name) - release_notes_rank(right.name);
 }
 
-function entryReference(entry: ChangelogEntry): string {
+function entry_reference(entry: ChangelogEntry): string {
   const source =
     entry.pull !== undefined
       ? `#${entry.pull}`
@@ -191,27 +203,27 @@ function entryReference(entry: ChangelogEntry): string {
   return reference === "" ? "" : ` (${reference})`;
 }
 
-function renderEntry(entry: ChangelogEntry, alsoIn: readonly string[]): string {
+function render_entry(entry: ChangelogEntry, also_in: readonly string[]): string {
   const lines = [
-    `${ENTRY_START}${entry.summary}${entryReference(entry)}`,
+    `${ENTRY_START}${entry.summary}${entry_reference(entry)}`,
     ...entry.details.map((line) => (line === "" ? "" : `${ENTRY_CONTINUATION}${line}`)),
   ];
-  if (alsoIn.length > 0) {
+  if (also_in.length > 0) {
     // Its own paragraph, so it does not read as part of the change's last sentence.
-    lines.push("", `${ENTRY_CONTINUATION}_Also in ${packageList(alsoIn)}._`);
+    lines.push("", `${ENTRY_CONTINUATION}_Also in ${package_list(also_in)}._`);
   }
   return lines.join("\n");
 }
 
 /** "`a`", "`a` and `b`", "`a`, `b` and `c`". */
-function packageList(names: readonly string[]): string {
+function package_list(names: readonly string[]): string {
   const quoted = names.map((name) => `\`${name}\``);
   const last = quoted.pop();
   return quoted.length === 0 ? `${last}` : `${quoted.join(", ")} and ${last}`;
 }
 
 /** One changeset: changesets copies the same text and pull request into every package it names. */
-function changesetIdentity(entry: ChangelogEntry): string {
+function changeset_identity(entry: ChangelogEntry): string {
   return JSON.stringify([entry.pull ?? entry.commit ?? null, entry.summary, entry.details]);
 }
 
@@ -232,16 +244,19 @@ interface NotesSection {
  * goes under "All packages"; any other entry goes under the first package
  * that has it, with the other packages named after it.
  */
-function notesSections(packages: readonly PackageChangelog[]): NotesSection[] {
+function notes_sections(packages: readonly PackageChangelog[]): NotesSection[] {
   const ordered = [...packages].sort(byReleaseNotesOrder);
   const placed = new Map<string, { readonly heading: string; readonly placed: PlacedEntry }>();
   for (const { name, section } of ordered) {
     for (const group of section.groups) {
       for (const entry of group.entries) {
-        const identity = changesetIdentity(entry);
+        const identity = changeset_identity(entry);
         const existing = placed.get(identity);
         if (existing === undefined) {
-          placed.set(identity, { heading: group.heading, placed: { entry, packages: [name] } });
+          placed.set(identity, {
+            heading: group.heading,
+            placed: { entry, packages: [name] },
+          });
         } else if (!existing.placed.packages.includes(name)) {
           existing.placed.packages.push(name);
         }
@@ -256,9 +271,9 @@ function notesSections(packages: readonly PackageChangelog[]): NotesSection[] {
     ]),
   );
   for (const { heading, placed: entry } of placed.values()) {
-    const [firstPackage = ALL_PACKAGES_HEADING] = entry.packages;
-    const isInEveryPackage = ordered.length > 1 && entry.packages.length === ordered.length;
-    const title = isInEveryPackage ? ALL_PACKAGES_HEADING : firstPackage;
+    const [first_package = ALL_PACKAGES_HEADING] = entry.packages;
+    const is_in_every_package = ordered.length > 1 && entry.packages.length === ordered.length;
+    const title = is_in_every_package ? ALL_PACKAGES_HEADING : first_package;
     const groups = sections.get(title)?.groups;
     if (groups === undefined) throw new Error(`No release notes section for ${title}`);
     const entries = groups.get(heading) ?? [];
@@ -268,36 +283,102 @@ function notesSections(packages: readonly PackageChangelog[]): NotesSection[] {
   return [...sections.values()].filter((section) => section.groups.size > 0);
 }
 
-/** Markdown body for the `v<version>` GitHub release. */
+const COUNT_WORDS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+];
+
+/**
+ * Names every package released at this version, since packages without their
+ * own changes have no section below. Packages move together, so a reader who
+ * sees only one section should still update them all.
+ */
+function released_packages_line(packages: readonly PackageChangelog[], version: string): string {
+  const ordered = [...packages].sort(byReleaseNotesOrder);
+  const names = ordered.map(({ name }) => name);
+  if (names.length === 1) return `${package_list(names)} is released at ${version}.`;
+
+  const count = COUNT_WORDS[names.length] ?? String(names.length);
+  const released = `All ${count} packages are released together at ${version}: ${package_list(names)}.`;
+  const changed = ordered
+    .filter(({ section }) => section.groups.length > 0)
+    .map(({ name }) => name);
+  if (changed.length === names.length || changed.length === 0) {
+    return `${released} Update them together.`;
+  }
+  const subject =
+    changed.length === 1
+      ? `Only ${package_list(changed)} has`
+      : `Only ${package_list(changed)} have`;
+  const them = changed.length === 1 ? "it" : "them";
+  return `${released} ${subject} user-facing changes; the others move with ${them} so their versions stay in step. Update them together.`;
+}
+
+/** GitHub rejects a release body longer than this many characters. */
+export const GITHUB_RELEASE_BODY_LIMIT = 125_000;
+
+/** Each package's CHANGELOG at its release tag. */
+export function changelogUrl(name: string, version: string): string {
+  return `${REPOSITORY_URL}/blob/${name}@${version}/packages/${name.replace(/^@sheetwrite\//, "")}/CHANGELOG.md`;
+}
+
+/**
+ * Markdown body for the `v<version>` GitHub release. When the grouped entries
+ * pass GitHub's body limit, the body links each package's CHANGELOG instead.
+ */
 export function renderReleaseNotes(
   packages: readonly PackageChangelog[],
+  version: string,
   links: ReleaseNotesLinks,
 ): string {
-  const blocks: string[] = [];
-  for (const section of notesSections(packages)) {
-    blocks.push(`## ${section.title}`);
-    for (const [heading, entries] of section.groups) {
-      const rendered = entries.map(({ entry, packages: names }) =>
-        renderEntry(entry, section.title === ALL_PACKAGES_HEADING ? [] : names.slice(1)),
-      );
-      blocks.push(`### ${heading}`, rendered.join("\n"));
-    }
-  }
-
   const footer: string[] = [];
   if (links.docs !== undefined) footer.push(`**Release notes:** ${links.docs}`);
   if (links.previous !== undefined) {
     footer.push(`**Changes since ${links.previous.version}:** ${links.previous.compareUrl}`);
   }
-  if (footer.length > 0) blocks.push("---", ...footer);
+  const with_footer = (blocks: readonly string[]): string =>
+    `${[...blocks, ...(footer.length > 0 ? ["---", ...footer] : [])].join("\n\n")}\n`;
 
-  return `${blocks.join("\n\n")}\n`;
+  const released = released_packages_line(packages, version);
+  const blocks: string[] = [released];
+  for (const section of notes_sections(packages)) {
+    blocks.push(`## ${section.title}`);
+    for (const [heading, entries] of section.groups) {
+      const rendered = entries.map(({ entry, packages: names }) =>
+        render_entry(entry, section.title === ALL_PACKAGES_HEADING ? [] : names.slice(1)),
+      );
+      blocks.push(`### ${heading}`, rendered.join("\n"));
+    }
+  }
+  const notes = with_footer(blocks);
+  if (notes.length <= GITHUB_RELEASE_BODY_LIMIT) return notes;
+
+  const changelogs = [...packages]
+    .sort(byReleaseNotesOrder)
+    .map(({ name }) => `${ENTRY_START}[\`${name}\`](${changelogUrl(name, version)})`);
+  return with_footer([
+    released,
+    "## Package changelogs",
+    "This release has more changes than a GitHub release can hold. Each package's CHANGELOG lists them.",
+    changelogs.join("\n"),
+  ]);
 }
 
 /** The docs post URL, only when the docs site has a post for this version. */
 export function docsReleaseUrl(version: string): string | undefined {
   if (!RELEASES.some((release) => release.version === version)) return undefined;
-  return `${LLMS_SITE_BASE}${releaseHref(version)}`;
+  return `${SITE_URL}${releaseHref(version)}`;
 }
 
 export function compareUrl(baseTag: string, headTag: string): string {

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from "bun:test";
 
+import { expectSame } from "../../../test/expect-same.js";
 import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { NOTE_HOVER_DELAY_MS } from "../src/note-popover.js";
 import { SheetwriteStore } from "../src/store.js";
@@ -9,7 +10,7 @@ import { makeColumnarData, makeWorkbook, scrollerOf } from "./fixtures.js";
 
 const NOTED: CellAddress = { sheet: "s1", row: 2, col: 1 };
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 let grid: GridImpl | null = null;
 
 beforeAll(async () => {
@@ -17,7 +18,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
   jest.useFakeTimers();
 });
 
@@ -25,11 +26,21 @@ afterEach(() => {
   grid?.destroy();
   grid = null;
   jest.useRealTimers();
-  restoreStubs();
+  restore_stubs();
 });
 
-function mount(options: { readOnly?: boolean } = {}): { host: HTMLDivElement; grid: GridImpl } {
+function mount(options: { readOnly?: boolean; secondSheet?: boolean; shownA1?: boolean } = {}): {
+  host: HTMLDivElement;
+  grid: GridImpl;
+} {
   const workbook = makeWorkbook(10);
+  const [first] = workbook.sheets;
+  if (options.shownA1 && first) {
+    first.notes = [
+      { addr: { sheet: "s1", row: 0, col: 0 }, text: "Saved as shown", visible: true },
+    ];
+  }
+  if (options.secondSheet && first) workbook.sheets.push({ ...first, id: "s2", name: "Sheet 2" });
   const store = new SheetwriteStore(workbook, makeColumnarData(10));
   const host = document.createElement("div");
   Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
@@ -42,7 +53,7 @@ function mount(options: { readOnly?: boolean } = {}): { host: HTMLDivElement; gr
 }
 
 /** Client point at the center of a cell; the test viewport starts at (0, 0). */
-function cellPoint(addr: CellAddress) {
+function cell_point(addr: CellAddress) {
   const workbook = makeWorkbook(10);
   const columns = workbook.sheets[0]?.columns ?? [];
   let x = DEFAULT_THEME.rowHeaderWidth;
@@ -55,21 +66,26 @@ function cellPoint(addr: CellAddress) {
 
 function hover(host: HTMLElement, addr: CellAddress): void {
   scrollerOf(host).dispatchEvent(
-    new PointerEvent("pointermove", { ...cellPoint(addr), pointerType: "mouse", bubbles: true }),
+    new PointerEvent("pointermove", { ...cell_point(addr), pointerType: "mouse", bubbles: true }),
   );
 }
 
-function noteCard(host: HTMLElement): HTMLElement | null {
+function note_card(host: HTMLElement): HTMLElement | null {
   return host.querySelector<HTMLElement>(".sheetwrite-note");
 }
 
-function noteEditor(host: HTMLElement): HTMLTextAreaElement {
+function note_editor(host: HTMLElement): HTMLTextAreaElement {
   const editor = host.querySelector(".sheetwrite-note-editor");
   if (!(editor instanceof HTMLTextAreaElement)) throw new Error("expected the note editor");
   return editor;
 }
 
-function openEditor(target: GridImpl, addr: CellAddress): void {
+/** The text of each note Show/Hide Note or Show All Notes keeps on screen. */
+function shown_notes(host: HTMLElement): (string | null)[] {
+  return [...host.querySelectorAll(".sheetwrite-note[data-shown]")].map((card) => card.textContent);
+}
+
+function open_editor(target: GridImpl, addr: CellAddress): void {
   target.setSelection({ kind: "cell", addr });
   target.actions.editNote();
 }
@@ -85,13 +101,13 @@ describe("note hover card", () => {
 
     hover(host, NOTED);
     jest.advanceTimersByTime(NOTE_HOVER_DELAY_MS - 1);
-    expect(noteCard(host)).toBeNull();
+    expectSame(note_card(host), null);
 
     jest.advanceTimersByTime(1);
-    const card = noteCard(host);
-    expect(card?.textContent).toBe("Check the totals");
-    expect(card?.getAttribute("role")).toBe("tooltip");
-    expect(document.activeElement).toBe(focused);
+    expect(note_card(host)?.textContent).toBe("Check the totals");
+    expect(note_card(host)?.getAttribute("role")).toBe("tooltip");
+    // The card does not take the focus.
+    expectSame(document.activeElement, focused);
   });
 
   it.each([
@@ -112,11 +128,11 @@ describe("note hover card", () => {
     const { host, grid: target } = mount();
     hover(host, NOTED);
     jest.advanceTimersByTime(NOTE_HOVER_DELAY_MS);
-    expect(noteCard(host)).not.toBeNull();
+    expect(note_card(host) === null).toBe(false);
 
     dismiss(host, target);
 
-    expect(noteCard(host)).toBeNull();
+    expectSame(note_card(host), null);
   });
 });
 
@@ -124,9 +140,9 @@ describe("note editor", () => {
   it("commits the typed text with Ctrl+Enter as one undoable step", () => {
     const { host, grid: target } = mount();
 
-    openEditor(target, NOTED);
-    const editor = noteEditor(host);
-    expect(document.activeElement).toBe(editor);
+    open_editor(target, NOTED);
+    const editor = note_editor(host);
+    expectSame(document.activeElement, editor);
     expect(editor.value).toBe("Check the totals");
 
     editor.value = "Totals checked";
@@ -134,7 +150,7 @@ describe("note editor", () => {
 
     expect(target.getNote(NOTED)).toBe("Totals checked");
     expect(host.querySelector(".sheetwrite-note-editor")).toBeNull();
-    expect(document.activeElement).toBe(host);
+    expectSame(document.activeElement, host);
 
     target.undo();
     expect(target.getNote(NOTED)).toBe("Check the totals");
@@ -143,8 +159,8 @@ describe("note editor", () => {
   it("deletes the note when the committed text is empty", () => {
     const { host, grid: target } = mount();
 
-    openEditor(target, NOTED);
-    const editor = noteEditor(host);
+    open_editor(target, NOTED);
+    const editor = note_editor(host);
     editor.value = "   ";
     press(editor, { key: "Enter", metaKey: true });
 
@@ -154,14 +170,14 @@ describe("note editor", () => {
   it("leaves the note unchanged on Escape and returns focus to the grid", () => {
     const { host, grid: target } = mount();
 
-    openEditor(target, NOTED);
-    const editor = noteEditor(host);
+    open_editor(target, NOTED);
+    const editor = note_editor(host);
     editor.value = "Discard this";
     press(editor, { key: "Escape" });
 
     expect(target.getNote(NOTED)).toBe("Check the totals");
     expect(host.querySelector(".sheetwrite-note-editor")).toBeNull();
-    expect(document.activeElement).toBe(host);
+    expectSame(document.activeElement, host);
   });
 
   it("opens on the focus cell when Shift+F2 is pressed", () => {
@@ -170,28 +186,81 @@ describe("note editor", () => {
 
     press(host, { key: "F2", shiftKey: true });
 
-    const editor = noteEditor(host);
+    const editor = note_editor(host);
     expect(editor.value).toBe("Check the totals");
+    // Named by the cell's A1 reference, as the name box shows it.
+    expect(editor.getAttribute("aria-label")).toContain("B3");
     expect(host.querySelector(".sheetwrite-editor")).toBeNull();
   });
 });
 
 describe("deleteNote", () => {
-  it("removes the focus cell's note", () => {
-    const { grid: target } = mount();
+  it.each([
+    [false, null],
+    [true, "Check the totals"],
+  ] as const)(
+    "removes the focus cell's note unless the grid is read-only (%p)",
+    (read_only, note) => {
+      const { grid: target } = mount({ readOnly: read_only });
+      target.setSelection({ kind: "cell", addr: NOTED });
+      target.actions.deleteNote();
+      expect(target.getNote(NOTED)).toBe(note);
+    },
+  );
+});
+
+describe("Previous Note and Next Note", () => {
+  it("step through the notes by rows and sheets, wrapping at the ends, with the editor open", () => {
+    const { host, grid: target } = mount({ secondSheet: true });
+    target.setNote({ sheet: "s1", row: 1, col: 2 }, "C2");
+    target.setNote({ sheet: "s1", row: 4, col: 0 }, "A5");
+    target.setNote({ sheet: "s2", row: 0, col: 1 }, "Sheet 2 B1");
+    target.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
+
+    const visited: string[] = [];
+    for (let step = 0; step < 5; step += 1) {
+      target.actions.nextNote();
+      visited.push(note_editor(host).value);
+    }
+    expect(visited).toEqual(["C2", "Check the totals", "A5", "Sheet 2 B1", "C2"]);
+    expect(target.getActiveSheetCell()).toEqual({ sheet: "s1", row: 1, col: 2 });
+
+    target.actions.previousNote();
+    expect(note_editor(host).value).toBe("Sheet 2 B1");
+    expect(target.getActiveSheetCell()).toEqual({ sheet: "s2", row: 0, col: 1 });
+  });
+});
+
+describe("Show/Hide Note and Show All Notes", () => {
+  it("shows a note saved as shown, and Show/Hide Note saves a note's visibility as one undoable step", () => {
+    const { host, grid: target } = mount({ shownA1: true });
+    const saved = () =>
+      target.store
+        .getWorkbook()
+        .sheets[0]?.notes?.find(
+          (note) => note.addr.row === NOTED.row && note.addr.col === NOTED.col,
+        );
+    expect(shown_notes(host)).toEqual(["Saved as shown"]);
     target.setSelection({ kind: "cell", addr: NOTED });
 
-    target.actions.deleteNote();
+    target.actions.showHideNote();
+    expect(saved()?.visible).toBe(true);
+    expect(shown_notes(host).toSorted()).toEqual(["Check the totals", "Saved as shown"]);
+    expect(target.getCommandState("showHideNote").activity).toBe("active");
 
-    expect(target.getNote(NOTED)).toBeNull();
+    target.undo();
+    expect(saved()?.visible).toBeUndefined();
+    expect(shown_notes(host)).toEqual(["Saved as shown"]);
   });
 
-  it("keeps the note on a read-only grid", () => {
-    const { grid: target } = mount({ readOnly: true });
-    target.setSelection({ kind: "cell", addr: NOTED });
+  it("Show All Notes shows every note until it runs again", () => {
+    const { host, grid: target } = mount({ shownA1: true });
 
-    target.actions.deleteNote();
+    target.actions.showAllNotes();
+    expect(shown_notes(host).toSorted()).toEqual(["Check the totals", "Saved as shown"]);
+    expect(target.getCommandState("showAllNotes").activity).toBe("active");
 
-    expect(target.getNote(NOTED)).toBe("Check the totals");
+    target.actions.showAllNotes();
+    expect(shown_notes(host)).toEqual(["Saved as shown"]);
   });
 });

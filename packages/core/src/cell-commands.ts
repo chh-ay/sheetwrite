@@ -6,13 +6,14 @@
  * first use.
  */
 
-import type { FormatCellsChange } from "./format-cells.js";
+import type { FormatSelection } from "./format-cells.js";
 import type { SelRect } from "./selection.js";
+import { currentRegion } from "./sort-target.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import type { CellStyle } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
 import type { DocumentOp } from "./types/document.js";
-import type { BorderPreset, Grid, KeyboardAction } from "./types/grid.js";
+import type { BorderPreset, FormatCellsTab, Grid, KeyboardAction } from "./types/grid.js";
 
 /** Excel's number-format keys, Ctrl+Shift+~ ! @ # $ % ^, and the en-US formats they apply. */
 const KEY_NUMBER_FORMATS = {
@@ -58,10 +59,10 @@ export interface CellCommandsHost {
    */
   insertDeleteDialog(insert: boolean, wide: boolean): Promise<string | null>;
   /**
-   * The Format Cells dialog for the selection; resolves to what OK changes,
-   * or null. It loads as the Insert dialog does.
+   * The Format Cells dialog for the selection, on `tab`; resolves to what OK
+   * changes, or null. It loads as the Insert dialog does.
    */
-  formatCellsDialog(): Promise<FormatCellsChange | null>;
+  formatCellsDialog(tab?: FormatCellsTab): Promise<FormatSelection | null>;
 }
 
 /** What to insert or delete in a range that is neither whole rows nor whole columns. */
@@ -71,7 +72,33 @@ type InsertDeleteOptions = {
   readonly ask?: boolean;
 };
 
-/** Run the key's `command` for the grid behind `host`. */
+/**
+ * The range Excel's Sort and Create Table start with: the selected range, or
+ * the current region around the active cell, or the active cell alone.
+ */
+export function selectedRegion(host: CellCommandsHost): Range | null {
+  const rect = host.rect();
+  const deps = host.style;
+  if (rect === null) return null;
+  const sheet = deps.activeSheet();
+  const r0 = deps.toDataRow(rect.r0);
+  const r1 = deps.toDataRow(rect.r1);
+  if (rect.r0 !== rect.r1 || rect.c0 !== rect.c1) {
+    return {
+      sheet,
+      start: { row: Math.min(r0, r1), col: rect.c0 },
+      end: { row: Math.max(r0, r1), col: rect.c1 },
+    };
+  }
+  const focus = deps.selection().focusCell;
+  const addr = {
+    sheet,
+    row: deps.toDataRow(focus?.row ?? rect.r0),
+    col: focus?.col ?? rect.c0,
+  };
+  return currentRegion(deps.store, addr) ?? { sheet, start: addr, end: addr };
+}
+
 export function runCellCommand(host: CellCommandsHost, command: CellCommand): void {
   const { actions } = host.grid;
   switch (command) {
@@ -83,7 +110,7 @@ export function runCellCommand(host: CellCommandsHost, command: CellCommand): vo
       break;
     case "unhideRows":
     case "unhideColumns":
-      unhideInSelection(host, command === "unhideRows");
+      unhide_in_selection(host, command === "unhideRows");
       break;
     case "insertCells":
     case "deleteCells":
@@ -103,20 +130,20 @@ export function runCellCommand(host: CellCommandsHost, command: CellCommand): vo
  * ends at the last shown row also takes the hidden rows beyond it, so the
  * whole sheet selected shows every hidden row.
  */
-function unhideInSelection(host: CellCommandsHost, rows: boolean): void {
+function unhide_in_selection(host: CellCommandsHost, rows: boolean): void {
   const { grid, style } = host;
   const rect = host.rect();
   if (rect === null || style.readOnly()) return;
-  const [rowCount, firstCol, lastCol] = host.bounds();
+  const [row_count, first_col, last_col] = host.bounds();
   if (rows) {
     const first = rect.r0 === 0 ? 0 : style.toDataRow(rect.r0);
-    const last = rect.r1 >= rowCount - 1 ? Infinity : style.toDataRow(rect.r1);
+    const last = rect.r1 >= row_count - 1 ? Infinity : style.toDataRow(rect.r1);
     const hidden = grid.hiddenRows().filter((row) => row >= first && row <= last);
     if (hidden.length > 0) grid.actions.showRows(hidden);
     return;
   }
-  const first = rect.c0 <= firstCol ? 0 : rect.c0;
-  const last = rect.c1 >= lastCol ? Infinity : rect.c1;
+  const first = rect.c0 <= first_col ? 0 : rect.c0;
+  const last = rect.c1 >= last_col ? Infinity : rect.c1;
   const hidden = grid.hiddenColumns().filter((col) => col >= first && col <= last);
   if (hidden.length > 0) grid.actions.showColumns(hidden);
 }
@@ -137,9 +164,9 @@ export function insertOrDelete(
   const { actions } = host.grid;
   const run = (choice: string | null): void => {
     if (choice === "shiftRight" || choice === "right") {
-      shiftCells(host, rect, insert, false);
+      shift_cells(host, rect, insert, false);
     } else if (choice === "shiftDown" || choice === "down") {
-      shiftCells(host, rect, insert, true);
+      shift_cells(host, rect, insert, true);
     } else if (choice === "row") {
       if (insert) actions.insertRowAbove();
       else actions.deleteRow();
@@ -148,11 +175,11 @@ export function insertOrDelete(
       else actions.deleteColumn();
     }
   };
-  const [rowCount, firstCol, lastCol] = host.bounds();
-  const wholeRows = rect.c0 <= firstCol && rect.c1 >= lastCol;
-  const wholeColumns = rect.r0 === 0 && rect.r1 >= rowCount - 1;
-  if (wholeRows || wholeColumns) {
-    run(wholeRows ? "row" : "column");
+  const [row_count, first_col, last_col] = host.bounds();
+  const whole_rows = rect.c0 <= first_col && rect.c1 >= last_col;
+  const whole_columns = rect.r0 === 0 && rect.r1 >= row_count - 1;
+  if (whole_rows || whole_columns) {
+    run(whole_rows ? "row" : "column");
     return;
   }
   // Excel's default choice follows the range's shape.
@@ -163,7 +190,7 @@ export function insertOrDelete(
 }
 
 /** Excel's messages when Insert or Delete cannot shift the cells. */
-const SHIFT_OFF_SHEET =
+export const SHIFT_OFF_SHEET =
   "To prevent possible loss of data, cells that are not blank can't be shifted off the sheet.";
 const SHIFT_BLOCKED =
   "The cells can't be shifted: a table, PivotTable, merged cell or spill range is in the way.";
@@ -174,7 +201,7 @@ const SHIFT_IN_VIEW = "Cells can't be shifted while the sheet is sorted or filte
  * shift down, a row for a shift right), that holds a value or a formula;
  * -1 when none does. `last` is the line's last index.
  */
-function lastUsedAlong(
+function last_used_along(
   host: CellCommandsHost,
   down: boolean,
   line: number,
@@ -203,6 +230,56 @@ function lastUsedAlong(
   return found >= from ? found : -1;
 }
 
+/** The last used cell from `from` on along lines `cross_first`..`cross_last`; -1 when none is. */
+function last_used_across(
+  host: CellCommandsHost,
+  down: boolean,
+  from: number,
+  cross_first: number,
+  cross_last: number,
+): number {
+  const sheet = host.style.sheet();
+  const last_along = down ? sheet.rowCount - 1 : sheet.columns.length - 1;
+  let used = -1;
+  for (let line = cross_first; line <= cross_last; line++) {
+    used = Math.max(used, last_used_along(host, down, line, from, last_along));
+  }
+  return used;
+}
+
+/**
+ * The `moveCells` that makes room for `count` empty lines at `first`, as
+ * Insert's Shift cells down (`down`) or right does, across the lines
+ * `cross_first` to `cross_last`, in data rows. The used cells from `first`
+ * on move; with none, one empty line still carries the references to the
+ * cells after it. `"off-sheet"` when used cells would leave the sheet;
+ * `null` when none would but the lines are at its end, so clearing them is
+ * enough.
+ */
+export function insertShift(
+  host: CellCommandsHost,
+  down: boolean,
+  first: number,
+  count: number,
+  cross_first: number,
+  cross_last: number,
+): DocumentOp | "off-sheet" | null {
+  const sheet = host.style.sheet();
+  const sheet_id = host.style.activeSheet();
+  const last_along = down ? sheet.rowCount - 1 : sheet.columns.length - 1;
+  const used = last_used_across(host, down, first, cross_first, cross_last);
+  const end = Math.max(used, first);
+  if (end + count > last_along) return used >= first ? "off-sheet" : null;
+  const at = (along: number, across: number) =>
+    down ? { row: along, col: across } : { row: across, col: along };
+  return {
+    op: "moveCells",
+    range: { sheet: sheet_id, start: at(first, cross_first), end: at(end, cross_last) },
+    to: { sheet: sheet_id, ...at(first + count, cross_first) },
+    shift: true,
+  };
+}
+
 /**
  * Insert or Delete with Shift cells down (up) or right (left), as Excel
  * does: one `moveCells` with `shift` of the used cells after the selection
@@ -210,10 +287,10 @@ function lastUsedAlong(
  * deleted cells. An insert that would push cells that are not blank off the
  * sheet does nothing, with Excel's message.
  */
-function shiftCells(host: CellCommandsHost, rect: SelRect, insert: boolean, down: boolean): void {
+function shift_cells(host: CellCommandsHost, rect: SelRect, insert: boolean, down: boolean): void {
   const { style } = host;
   const sheet = style.sheet();
-  const sheetId = style.activeSheet();
+  const sheet_id = style.activeSheet();
   const r0 = style.toDataRow(rect.r0);
   const r1 = style.toDataRow(rect.r1);
   if (r1 - r0 !== rect.r1 - rect.r0 || host.bounds()[0] !== sheet.rowCount) {
@@ -222,54 +299,42 @@ function shiftCells(host: CellCommandsHost, rect: SelRect, insert: boolean, down
   }
   // Along the shift, then across it.
   const [first, last] = down ? [r0, r1] : [rect.c0, rect.c1];
-  const [crossFirst, crossLast] = down ? [rect.c0, rect.c1] : [r0, r1];
-  const lastAlong = down ? sheet.rowCount - 1 : sheet.columns.length - 1;
+  const [cross_first, cross_last] = down ? [rect.c0, rect.c1] : [r0, r1];
+  const last_along = down ? sheet.rowCount - 1 : sheet.columns.length - 1;
   const count = last - first + 1;
   const at = (along: number, across: number) =>
     down ? { row: along, col: across } : { row: across, col: along };
   const span = (start: number, end: number): Range => ({
-    sheet: sheetId,
-    start: at(start, crossFirst),
-    end: at(end, crossLast),
+    sheet: sheet_id,
+    start: at(start, cross_first),
+    end: at(end, cross_last),
   });
-  const lastUsed = (from: number): number => {
-    let used = -1;
-    for (let line = crossFirst; line <= crossLast; line++) {
-      used = Math.max(used, lastUsedAlong(host, down, line, from, lastAlong));
-    }
-    return used;
-  };
-
   let patch: DocumentOp;
   if (insert) {
-    // The used cells from the selection on move; with none, one empty line
-    // still carries the references to the cells after it.
-    const used = lastUsed(first);
-    const end = Math.max(used, first);
-    if (end + count > lastAlong) {
-      if (used >= first) host.alert(insert ? "Insert" : "Delete", SHIFT_OFF_SHEET);
-      else host.commit([{ op: "clearRange", range: span(first, last) }]);
+    const shift = insertShift(host, down, first, count, cross_first, cross_last);
+    if (shift === "off-sheet") {
+      host.alert("Insert", SHIFT_OFF_SHEET);
       return;
     }
-    patch = {
-      op: "moveCells",
-      range: span(first, end),
-      to: { sheet: sheetId, ...at(first + count, crossFirst) },
-      shift: true,
-    };
+    if (shift === null) {
+      host.commit([{ op: "clearRange", range: span(first, last) }]);
+      return;
+    }
+    patch = shift;
   } else {
     const below = last + 1;
-    if (below > lastAlong) {
+    if (below > last_along) {
       host.commit([{ op: "clearRange", range: span(first, last) }]);
       return;
     }
     // At least as many cells as are deleted move up, so they cover them;
     // the engine empties what a shorter block at the sheet's edge leaves.
-    const end = Math.min(Math.max(lastUsed(below), below + count - 1), lastAlong);
+    const used = last_used_across(host, down, below, cross_first, cross_last);
+    const end = Math.min(Math.max(used, below + count - 1), last_along);
     patch = {
       op: "moveCells",
       range: span(below, end),
-      to: { sheet: sheetId, ...at(first, crossFirst) },
+      to: { sheet: sheet_id, ...at(first, cross_first) },
       shift: true,
     };
   }
@@ -277,37 +342,45 @@ function shiftCells(host: CellCommandsHost, rect: SelRect, insert: boolean, down
 }
 
 /**
- * Format Cells' OK: merge `style` into the selection's styles and apply the
- * border `preset`, as one undoable step. The style operations come first, so
- * the border runs merge into the styles they leave.
+ * Format Cells' OK: merge `style` into the selection's styles, then apply
+ * the border `preset` (Ctrl+1 with a format) or the Border tab's `borders`
+ * patches, as one undoable step. The style operations come first, so the
+ * border runs merge into the styles they leave.
  */
-function formatSelection(
+function format_selection(
   deps: StyleActionsDeps,
   style: Partial<CellStyle>,
   preset: BorderPreset | null,
+  borders: readonly DocumentOp[] = [],
 ): void {
   const patches: DocumentOp[] = [];
   const collect = new StyleActions({ ...deps, commit: (ops) => patches.push(...ops) });
   if (Object.keys(style).length > 0) collect.applyStyle(style);
   if (preset !== null) collect.setBorders(preset);
+  patches.push(...borders);
   if (patches.length > 0) deps.commit(patches);
 }
 
 /**
- * Ctrl+1: apply `format` to the selection at once, as Format Cells' OK does;
- * without it, open the Format Cells dialog.
+ * Ctrl+1: apply `format.style` and `format.border` to the selection at once,
+ * as Format Cells' OK does; without them, open the Format Cells dialog on
+ * `format.tab`.
  */
 export function formatCells(
   host: CellCommandsHost,
-  format?: { readonly style?: Partial<CellStyle>; readonly border?: BorderPreset },
+  format?: {
+    readonly style?: Partial<CellStyle>;
+    readonly border?: BorderPreset;
+    readonly tab?: FormatCellsTab;
+  },
 ): void {
   const deps = host.style;
   if (deps.selection().focusCell === null || deps.readOnly()) return;
-  if (format) {
-    formatSelection(deps, format.style ?? {}, format.border ?? null);
+  if (format?.style !== undefined || format?.border !== undefined) {
+    format_selection(deps, format.style ?? {}, format.border ?? null);
     return;
   }
-  void host.formatCellsDialog().then((change) => {
-    if (change !== null) formatSelection(deps, change.style, change.border);
+  void host.formatCellsDialog(format?.tab).then((change) => {
+    if (change !== null) format_selection(deps, change.style, null, change.borders);
   });
 }

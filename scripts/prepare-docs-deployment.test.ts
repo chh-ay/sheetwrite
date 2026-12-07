@@ -6,8 +6,8 @@ import { dirname, join } from "node:path";
 import { MOVED_PAGES, MOVED_SHOWCASES, REMOVED_API_PAGES } from "../docs/src/lib/moved-pages.js";
 import { prepareDocsDeployment } from "./prepare-docs-deployment.js";
 
-const fixtureRoots: string[] = [];
-const builtFiles = {
+const fixture_roots: string[] = [];
+const built_files = {
   "index.html": "<h1>Home</h1>",
   "404.html": "<h1>Page not found</h1>",
   "docs/index.html": "<h1>Docs</h1>",
@@ -26,8 +26,8 @@ async function put(root: string, path: string, contents: string | Uint8Array): P
 
 async function fixture(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "sheetwrite-docs-deployment-"));
-  fixtureRoots.push(root);
-  for (const [path, contents] of Object.entries(builtFiles)) {
+  fixture_roots.push(root);
+  for (const [path, contents] of Object.entries(built_files)) {
     await put(root, `docs/dist/client/${path}`, contents);
   }
   await put(root, ".vercel/output/static/old.html", "previous deployment");
@@ -36,7 +36,7 @@ async function fixture(): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(
-    fixtureRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+    fixture_roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
 
@@ -52,23 +52,23 @@ interface PackagedResponse {
   status: number;
 }
 
-async function requestPackagedFile(
+async function request_packaged_file(
   root: string,
   pathname: string,
 ): Promise<PackagedResponse | null> {
-  const outputRoot = join(root, ".vercel/output");
+  const output_root = join(root, ".vercel/output");
   const config: { routes: OutputRoute[] } = JSON.parse(
-    await readFile(join(outputRoot, "config.json"), "utf8"),
+    await readFile(join(output_root, "config.json"), "utf8"),
   );
-  const readStatic = async (path: string): Promise<Buffer | null> => {
-    const file = Bun.file(join(outputRoot, "static", path));
+  const read_static = async (path: string): Promise<Buffer | null> => {
+    const file = Bun.file(join(output_root, "static", path));
     return (await file.exists()) ? Buffer.from(await file.arrayBuffer()) : null;
   };
   const headers: Record<string, string> = {};
   // Exercise route matching against the emitted files, not just the JSON shape.
   for (const route of config.routes) {
     if ("handle" in route) {
-      const contents = await readStatic(pathname);
+      const contents = await read_static(pathname);
       if (contents !== null) return { body: contents, headers, status: 200 };
     } else if ("headers" in route && !("continue" in route)) {
       const match = new RegExp(route.src).exec(pathname);
@@ -88,7 +88,7 @@ async function requestPackagedFile(
     } else {
       const pattern = new RegExp(route.src);
       if (pattern.test(pathname)) {
-        const contents = await readStatic(pathname.replace(pattern, route.dest));
+        const contents = await read_static(pathname.replace(pattern, route.dest));
         return contents === null ? null : { body: contents, headers, status: route.status ?? 200 };
       }
     }
@@ -108,11 +108,11 @@ describe("prebuilt docs deployment", () => {
 
     await prepareDocsDeployment(root);
 
-    const outputRoot = join(root, ".vercel/output");
-    expect((await readdir(outputRoot)).sort()).toEqual(["config.json", "static"]);
-    expect((await readdir(join(outputRoot, "static"), { recursive: true })).sort()).toEqual(
+    const output_root = join(root, ".vercel/output");
+    expect((await readdir(output_root)).sort()).toEqual(["config.json", "static"]);
+    expect((await readdir(join(output_root, "static"), { recursive: true })).sort()).toEqual(
       [
-        ...Object.keys(builtFiles),
+        ...Object.keys(built_files),
         "assets",
         "docs",
         "docs/start",
@@ -121,8 +121,8 @@ describe("prebuilt docs deployment", () => {
         "pagefind/fragment",
       ].sort(),
     );
-    for (const [path, contents] of Object.entries(builtFiles)) {
-      expect(await readFile(join(outputRoot, "static", path))).toEqual(Buffer.from(contents));
+    for (const [path, contents] of Object.entries(built_files)) {
+      expect(await readFile(join(output_root, "static", path))).toEqual(Buffer.from(contents));
     }
     expect(await readFile(join(root, ".vercel/project.json"), "utf8")).toBe(
       '{"projectId":"keep-me"}',
@@ -161,91 +161,59 @@ describe("prebuilt docs deployment", () => {
     },
   );
 
-  it("serves directory indexes and assets with the site fallback for unknown URLs", async () => {
-    const root = await fixture();
-    await prepareDocsDeployment(root);
-    for (const [url, contents] of [
-      ["/", builtFiles["index.html"]],
-      ["/docs/", builtFiles["docs/index.html"]],
-      ["/docs/start/installation/", builtFiles["docs/start/installation/index.html"]],
-      ["/docs/index.html", builtFiles["docs/index.html"]],
-      ["/assets/client.wasm", builtFiles["assets/client.wasm"]],
-      ["/sitemap.xml", builtFiles["sitemap.xml"]],
-      ["/pagefind/pagefind-entry.json", builtFiles["pagefind/pagefind-entry.json"]],
-    ] as const) {
-      expect((await requestPackagedFile(root, url))?.body).toEqual(Buffer.from(contents));
-    }
-    for (const url of ["/missing", "/docs/missing/", "/assets/missing.js"]) {
-      const response = await requestPackagedFile(root, url);
-      expect(response?.body).toEqual(Buffer.from(builtFiles["404.html"]));
-      expect(response?.status).toBe(404);
-    }
-  });
-
-  it("redirects each page's address without its trailing slash to the address with it", async () => {
-    const root = await fixture();
-    await prepareDocsDeployment(root);
-    for (const url of ["/docs", "/docs/start/installation"]) {
-      const response = await requestPackagedFile(root, url);
-      expect(response?.status).toBe(308);
-      expect(response?.headers.Location).toBe(`${url}/`);
-    }
-  });
-
-  it("caches only content-hashed files as immutable", async () => {
-    const root = await fixture();
-    await prepareDocsDeployment(root);
-    const cacheControl = async (url: string) =>
-      (await requestPackagedFile(root, url))?.headers["cache-control"];
-    for (const url of [
-      "/assets/client.wasm",
-      "/pagefind/fragment/en_020da39.pf_fragment",
-      "/pagefind/pagefind.en_6e131784e9.pf_meta",
-    ]) {
-      expect(await cacheControl(url)).toBe("public, max-age=31536000, immutable");
-    }
-    // Stable URLs must revalidate, or a deployment would serve stale pages and search entries.
-    for (const url of [
-      "/",
-      "/docs/",
-      "/docs/start/installation/",
-      "/sitemap.xml",
-      "/pagefind/pagefind-entry.json",
-    ]) {
-      expect(await requestPackagedFile(root, url)).not.toBeNull();
-      expect(await cacheControl(url)).toBeUndefined();
-    }
-  });
-});
-
-describe("feed type", () => {
-  it("serves the changelog feed as RSS", async () => {
+  it("serves pages, assets and the RSS feed with cache headers, redirects and a 404 fallback", async () => {
     const root = await fixture();
     await put(root, "docs/dist/client/changelog/rss.xml", '<rss version="2.0" />');
     await prepareDocsDeployment(root);
-    const response = await requestPackagedFile(root, "/changelog/rss.xml");
-    expect(response?.body).toEqual(Buffer.from('<rss version="2.0" />'));
-    expect(response?.headers["content-type"]).toBe("application/rss+xml; charset=utf-8");
-    expect(
-      (await requestPackagedFile(root, "/sitemap.xml"))?.headers["content-type"],
-    ).toBeUndefined();
-  });
-});
-
-describe("moved docs pages", () => {
-  it("redirects every old page, merged showcase and removed API page, with or without its trailing slash, to its new page", async () => {
-    const root = await fixture();
-    await prepareDocsDeployment(root);
-    const tables = [
+    for (const [url, contents] of [
+      ["/", built_files["index.html"]],
+      ["/docs/", built_files["docs/index.html"]],
+      ["/docs/start/installation/", built_files["docs/start/installation/index.html"]],
+      ["/docs/index.html", built_files["docs/index.html"]],
+      ["/assets/client.wasm", built_files["assets/client.wasm"]],
+      ["/sitemap.xml", built_files["sitemap.xml"]],
+      ["/pagefind/pagefind-entry.json", built_files["pagefind/pagefind-entry.json"]],
+    ] as const) {
+      const response = await request_packaged_file(root, url);
+      expect(response?.body).toEqual(Buffer.from(contents));
+      // Stable URLs must revalidate, or a deployment would serve stale pages and search entries.
+      const hashed = url === "/assets/client.wasm";
+      expect(response?.headers["cache-control"]).toBe(
+        hashed ? "public, max-age=31536000, immutable" : undefined,
+      );
+      expect(response?.headers["content-type"]).toBeUndefined();
+    }
+    for (const url of [
+      "/pagefind/fragment/en_020da39.pf_fragment",
+      "/pagefind/pagefind.en_6e131784e9.pf_meta",
+    ]) {
+      expect((await request_packaged_file(root, url))?.headers["cache-control"]).toBe(
+        "public, max-age=31536000, immutable",
+      );
+    }
+    const feed = await request_packaged_file(root, "/changelog/rss.xml");
+    expect(feed?.body).toEqual(Buffer.from('<rss version="2.0" />'));
+    expect(feed?.headers["content-type"]).toBe("application/rss+xml; charset=utf-8");
+    for (const url of ["/docs", "/docs/start/installation"]) {
+      const response = await request_packaged_file(root, url);
+      expect(response?.status).toBe(308);
+      expect(response?.headers.Location).toBe(`${url}/`);
+    }
+    for (const url of ["/missing", "/docs/missing/", "/assets/missing.js"]) {
+      const response = await request_packaged_file(root, url);
+      expect(response?.body).toEqual(Buffer.from(built_files["404.html"]));
+      expect(response?.status).toBe(404);
+    }
+    // Every old page, merged showcase and removed API page, with or without its trailing slash.
+    for (const redirects of [
       Object.entries(MOVED_PAGES).map(([from, page]) => [from, page.to] as const),
       Object.entries(MOVED_SHOWCASES),
       Object.entries(REMOVED_API_PAGES),
-    ];
-    for (const redirects of tables) {
+    ]) {
       expect(redirects.length).toBeGreaterThan(0);
       for (const [from, to] of redirects) {
         for (const pathname of [from, from.slice(0, -1)]) {
-          const response = await requestPackagedFile(root, pathname);
+          const response = await request_packaged_file(root, pathname);
           expect(response?.status).toBe(308);
           expect(response?.headers.Location).toBe(to);
         }

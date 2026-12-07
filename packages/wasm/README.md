@@ -1,6 +1,6 @@
 # @sheetwrite/wasm
 
-Sheetwrite's default Rust/WASM columnar store and calculation engine. Most consumers receive it transitively through `@sheetwrite/core` or a framework adapter. For analysis functions, use the full engine, [`@sheetwrite/formulas`](https://www.sheetwrite.dev/docs/features/formulas/analysis-formulas/), which has the same API.
+Sheetwrite's Rust/WASM columnar store and calculation engine. It computes every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table and data model. Most consumers receive it transitively through `@sheetwrite/core` or a framework adapter.
 
 ```ts
 import { load } from "@sheetwrite/wasm";
@@ -12,9 +12,23 @@ The package boundary selects a browser loader with no Node imports or a Node loa
 
 `@sheetwrite/wasm/wasm` remains the explicit raw-asset escape hatch for unsupported or custom bundlers; ordinary consumers should use zero-argument initialization.
 
+## Engine families
+
+The primary module holds the common functions. Thirteen families load on demand: `stats`, `finance`, `engineering`, `math`, `array`, `lambda`, `text`, `dates`, `database`, `pivot`, `xlsx`, `memory` and `functions`. A call to a function whose family has not loaded returns `#LOADING!` and records the family; `families.loadPending()` loads what the engine asked for, `families.load(names)` loads named families, and `families.onResident(listener)` reports each arrival so the caller can recalculate. `FAMILY_NAMES` lists the families. In the browser each family is `pkg/families/<name>.wasm`, which bundlers copy through `new URL(..., import.meta.url)`; Node loads every family when the engine loads. Core does this for you; see [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/).
+
+## New in 0.7.2
+
+- **Plain-value engine calls.** `setSparseCells`, `setBlockCells` and `setColumnBlockCells` write cells with one string per cell, and `formulasToXlsx`, `formulasFromXlsx` and `arrayFormulaIndices` take a list of formulas. They build the packed buffers the raw `CellStore` methods and formula functions take, which stay as the low-level transport; `packTexts` builds the text buffer for code that calls the raw methods. See [Call the engine directly](https://www.sheetwrite.dev/docs/start/engine-families/#call-the-engine-directly).
+
+## New in 0.7.0
+
+- **Functions.** Both engines add 30 math functions, `LOOKUP`, `TRIMRANGE`, the `A` statistics such as `AVERAGEA`, and the information functions. Formulas can refer to other workbooks, such as `[Budget.xlsx]Annual!C10`, and to defined-name formulas. See [Excel function coverage](https://www.sheetwrite.dev/docs/reference/excel-function-coverage/).
+- **Version comparison kernel.** `@sheetwrite/wasm/history` exports `loadHistoryKernel(source?)` and `DiffKernel`, which compare two versions for core's version history. The kernel is a separate 17 KB gzip module that loads only when a comparison opens.
+- **Removed bindings.** `CellStore.setColumnNumbers`, `setColumnStrings` and `setColumnStringsPacked` are removed; use `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock`. `formulaToXlsx` and `formulaFromXlsx` are removed; `convertXlsxFormulas` takes a batch and returns only the changed formulas. `setSheetName` now returns whether it named the sheet. See [Direct engine calls](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/#direct-engine-calls).
+
 ## New in 0.6.0
 
-Both engines, `@sheetwrite/wasm` and `@sheetwrite/formulas`, have these features:
+The default and the full engine of 0.6.0 had these features:
 
 - **Volatile functions.** `RAND`, `RANDBETWEEN`, `TODAY`, `NOW` and the formulas that read them recalculate in every transaction that changes a cell, as in Excel. `TODAY` and `NOW` read the clock once in each recalculation. Workbooks without volatile formulas do no extra work. See [Volatile functions](https://www.sheetwrite.dev/docs/features/formulas/volatile-functions/).
 - **New functions.** `RAND`, `RANDBETWEEN`, `FORMULATEXT`, `ISFORMULA`, `HYPERLINK` and `CELL`. `CELL` supports the info types `address`, `col`, `contents`, `row` and `type`. See the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
@@ -23,9 +37,6 @@ Both engines, `@sheetwrite/wasm` and `@sheetwrite/formulas`, have these features
 - **Iterative calculation.** Opt in to calculate circular references until they settle or reach the iteration limit. The defaults are off, 100 iterations and a maximum change of 0.001. Non-converging cycles keep their last values. Multi-cell spills inside a cycle still return `#CYCLE!`. See [Iterative calculation](https://www.sheetwrite.dev/docs/features/formulas/iterative-calculation/).
 
 New `CellStore` methods: `setIterativeCalculation`, `setSheetOrder` and `sheetSpanFormulaCells`. Core calls the last two when tabs are added, moved or restored.
-
-See [Choose an engine](https://www.sheetwrite.dev/docs/start/choose-an-engine/)
-for the default and full engine comparison.
 
 ## Build
 

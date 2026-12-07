@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import { downloadBytesIn } from "./export.js";
 import type { RibbonButtonSpec } from "./ribbon/command-spec.js";
 import { Scope } from "./scope.js";
@@ -16,7 +17,11 @@ export const xlsxImportCommand: RibbonButtonSpec = {
   run: (grid) => grid.actions.importXlsx(),
 };
 
-/** A loader that ignores cancellation must not retain the caller's pending operation. */
+/**
+ * The workbook `source` gives. An abort rejects at once with `signal.reason`,
+ * even when the loader ignores the signal, so a loader that never settles
+ * does not hold the caller's operation.
+ */
 export async function loadWorkbook(
   source: WorkbookSnapshot | ((signal: AbortSignal) => Promise<WorkbookSnapshot>),
   signal: AbortSignal,
@@ -45,11 +50,12 @@ export async function pickXlsxWorkbook(
   lifetime.signal.throwIfAborted();
   const run = lifetime.child();
   const selected = Promise.withResolvers<File | null>();
-  const picker = document.createElement("input");
-  picker.type = "file";
-  picker.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  picker.setAttribute("aria-label", "Import XLSX");
-  picker.hidden = true;
+  const picker = h("input", {
+    type: "file",
+    accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "aria-label": "Import XLSX",
+    hidden: true,
+  });
   host.append(picker);
   run.add(() => {
     picker.remove();
@@ -79,9 +85,11 @@ export async function pickXlsxWorkbook(
 }
 
 /**
- * Export is cold document work; replacement and destruction both cancel it.
- * The grid checks that the active sheet is complete before it loads this
- * module, so this lazy module does not import the store and its dependencies.
+ * Write the grid's workbook, with its active sheet, through `toXlsxTable`
+ * and download the file. Export is rare document work: the grid loads this
+ * module on first use and runs it in `run`, which replacing the document or
+ * destroying the grid cancels. The grid checks that the active sheet is
+ * complete before it loads this module.
  */
 export async function exportWorkbookFile(
   grid: Pick<Grid, "store" | "getActiveSheet">,
@@ -92,12 +100,12 @@ export async function exportWorkbookFile(
   run.signal.throwIfAborted();
 
   const store = grid.store;
-  const storedWorkbook = store.getWorkbook();
-  const activeSheet = grid.getActiveSheet();
+  const stored_workbook = store.getWorkbook();
+  const active_sheet = grid.getActiveSheet();
   const workbook =
-    storedWorkbook.activeSheet === activeSheet
-      ? storedWorkbook
-      : { ...storedWorkbook, activeSheet };
+    stored_workbook.activeSheet === active_sheet
+      ? stored_workbook
+      : { ...stored_workbook, activeSheet: active_sheet };
 
   const bytes = await toXlsxTable(workbook, store, { signal: run.signal });
   run.signal.throwIfAborted();

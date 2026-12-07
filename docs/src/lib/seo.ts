@@ -66,7 +66,7 @@ export function documentStructuredData(page: {
   const url = new URL(page.href, SITE_URL).href;
   // Search engines need a URL on every breadcrumb except the last, so a section
   // without its own page stays in the visible trail but not in the list.
-  const linkedTrail = page.trail.flatMap((crumb, index) => {
+  const linked_trail = page.trail.flatMap((crumb, index) => {
     if (index === page.trail.length - 1) return [{ name: crumb.label, item: url }];
 
     return crumb.href === undefined
@@ -86,7 +86,7 @@ export function documentStructuredData(page: {
     },
     {
       "@type": "BreadcrumbList",
-      itemListElement: linkedTrail.map((crumb, index) => ({
+      itemListElement: linked_trail.map((crumb, index) => ({
         "@type": "ListItem",
         position: index + 1,
         ...crumb,
@@ -99,4 +99,59 @@ export function documentStructuredData(page: {
     "</",
     "<\\/",
   );
+}
+
+/** The site's name as search engines should show it, and the spellings they should match to it. */
+export const SITE_NAME = "Sheetwrite";
+const SITE_ALTERNATE_NAMES = ["SheetWrite", "sheetwrite.dev"];
+const HOME_URL = `${SITE_URL}/`;
+const ORGANIZATION_ID = `${SITE_URL}/#organization`;
+const REPOSITORY_URL = "https://github.com/chh-ay/sheetwrite";
+
+/**
+ * Structured data every page carries: the project as an Organization, the
+ * WebSite it publishes (Google's site-name source, with the spellings people
+ * search for), and the source code. Naming the project as an entity, with
+ * its GitHub and npm profiles, lets search engines treat "Sheetwrite" as a
+ * name rather than a misspelling of "sheet write".
+ */
+export function siteStructuredData(site: { description: string; version: string }): string {
+  const publisher = { "@id": ORGANIZATION_ID };
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": ORGANIZATION_ID,
+        name: SITE_NAME,
+        url: HOME_URL,
+        logo: `${SITE_URL}/favicon.svg`,
+        sameAs: [REPOSITORY_URL, "https://www.npmjs.com/org/sheetwrite"],
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        name: SITE_NAME,
+        alternateName: SITE_ALTERNATE_NAMES,
+        url: HOME_URL,
+        description: site.description,
+        inLanguage: "en",
+        publisher,
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": `${SITE_URL}/#source`,
+        name: SITE_NAME,
+        description: site.description,
+        url: HOME_URL,
+        codeRepository: REPOSITORY_URL,
+        license: "https://opensource.org/license/mit",
+        programmingLanguage: ["TypeScript", "Rust"],
+        runtimePlatform: ["Web", "WebAssembly"],
+        version: site.version,
+        author: publisher,
+        publisher,
+      },
+    ],
+  });
 }

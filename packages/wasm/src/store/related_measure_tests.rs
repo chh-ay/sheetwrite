@@ -4,6 +4,7 @@
 //! and passes the region filter; the month axis and the month filter are on
 //! the many side, so they put no condition on customers.
 
+use super::pivot_tests::output_options;
 use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
@@ -241,7 +242,11 @@ impl Fixture {
         for month in KEPT_MONTHS {
             numbers.extend([FILTER_NUMBER, month]);
         }
+        // No sort, the flags, no label or value filters, groups, calculated
+        // fields, Show Values As, value sorts or date filters, and the layout.
         numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS)]);
+        numbers.extend([0.0; 7]);
+        numbers.extend(output_options(1, 1, ROW_TOTALS | COLUMN_TOTALS));
 
         assert!(
             self.store.set_pivots(self.output, &numbers, strings),
@@ -258,7 +263,7 @@ impl Fixture {
     }
 
     fn expected(&self, measure: usize, region: &Value, month: &Value) -> Value {
-        let total = Value::text("Total");
+        let total = Value::text("Grand Total");
         let in_region = |candidate: &str| {
             KEPT_REGIONS.contains(&candidate)
                 && (*region == total || Value::text(candidate) == *region)
@@ -331,12 +336,22 @@ impl Fixture {
         let status = self.store.pivot_status(self.output);
         assert_eq!(status[0], 0, "the pivot shows output");
         let (rows, cols) = (status[3] as usize, status[4] as usize);
+        let (header_rows, page_rows) = (status[5] as usize, status[7] as usize);
         let mut checked = 0;
-        for row in 2..rows {
+        // The report filter rows, "Column Labels", the column labels, then
+        // the value captions. Each value's grand total column is headed
+        // "Total <caption>".
+        for row in header_rows..rows {
             let row_label = settled(&self.store, self.output, row, 0);
             for col in 1..cols {
                 let slot = (col - 1) % VALUES.len();
-                let col_label = settled(&self.store, self.output, 0, col - slot);
+                let label = settled(&self.store, self.output, page_rows + 1, col - slot);
+                let grand = matches!(&label, Value::Text(text) if text.starts_with("Total "));
+                let col_label = if grand {
+                    Value::text("Grand Total")
+                } else {
+                    label
+                };
                 let (region, month) = if self.transposed {
                     (&col_label, &row_label)
                 } else {
@@ -405,9 +420,9 @@ fn getpivotdata_reads_measure_cells() {
         let region = if measure == CREDIT {
             north.clone()
         } else {
-            Value::text("Total")
+            Value::text("Grand Total")
         };
-        let expected = fixture.expected(measure, &region, &Value::text("Total"));
+        let expected = fixture.expected(measure, &region, &Value::text("Grand Total"));
         assert_eq!(settled(&fixture.store, report, 0, 0), expected, "{formula}");
     }
 }
@@ -426,7 +441,7 @@ fn getpivotdata_follows_related_table_edits() {
     fixture.store.set_formula(report, 0, 0, formula, 0);
     fixture.store.recompute(report);
     let north = Value::text("North");
-    let total = Value::text("Total");
+    let total = Value::text("Grand Total");
     let before = fixture.expected(CREDIT, &north, &total);
     assert_eq!(settled(&fixture.store, report, 0, 0), before);
 

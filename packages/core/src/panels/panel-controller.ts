@@ -1,51 +1,80 @@
-// Opens the Chart panel, the pivot field list, the Explain Formula panel and
-// the Sort panel, and runs the Insert › Chart and Insert › PivotTable
-// commands. This module is the panel chunk: panel-loader.ts loads it on first
-// use and attaches it once per grid. The Sort panel is a chunk of its own
-// (`openLazyPanel`). Everything goes through the public Grid API.
+// Opens the side panels (Chart, PivotTable Fields, Explain Formula, Name
+// Manager, Measures, Data Model, Insert Slicers, Insert KPI Card) and runs
+// the Insert › Chart, Insert › PivotChart and Insert › PivotTable commands.
+// This module is the panel chunk: panel-loader.ts loads it on first use and
+// attaches it once per grid. The Sort, Queries & Connections, Edit Links and
+// Version History panels are chunks of their own (`open_lazy_panel`).
+// Everything goes through the public Grid API, and Insert › Chart also reads
+// the cells in view (visible-cells.ts).
 
-import { MAX_CHART_POINTS } from "../chart-definition.js";
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
-import { readRowValues, scanColumnValues } from "../data-window-reads.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
+import type { PlacedPivot } from "../pivot-ui.js";
+import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
-import type { CellScalar } from "../types/cell.js";
 import type { ChartKind, ChartRef } from "../types/chart.js";
-import type { CellAddress, Range, SheetId } from "../types/coordinates.js";
+import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
-import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
+import type { ContextMenuItem, Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
+import type { SheetSlicer } from "../types/slicer.js";
+import { visibleCellsOf } from "../visible-cells.js";
+import { openChartElements } from "./chart-elements.js";
 import {
+  chartAnchorInView,
   chartFromRange,
+  chartSourceReader,
   DEFAULT_CHART_HEIGHT,
   DEFAULT_CHART_WIDTH,
   nextChartId,
-  selectionRange,
+  selectionRanges,
 } from "./chart-model.js";
 import { chartPanel } from "./chart-panel.js";
 import { explainPanel } from "./explain-panel.js";
+import { type ChartFormatElement, formatChartPanel } from "./format-chart-panel.js";
 import { kpiPanel } from "./kpi-panel.js";
 import { measurePanel } from "./measure-panel.js";
 import { namePanel } from "./name-panel.js";
 import { rejectionMessage } from "./panel-dom.js";
-import { nextPivotIdentity, pivotSourceFor } from "./pivot-model.js";
+import {
+  editPivotCell,
+  groupPivotSelectionAt,
+  type PivotFieldListHooks,
+  pivotDataFormula,
+  pivotDoubleClick,
+  pivotMenuItems,
+  togglePivotItemAt,
+  ungroupPivotAt,
+} from "./pivot-actions.js";
+import { nextPivotIdentity } from "./pivot-model.js";
 import { pivotPanel } from "./pivot-panel.js";
+import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
+import { autofitPivot } from "./pivot-update.js";
 import { parseRangeText } from "./range-text.js";
 import { relationshipPanel } from "./relationship-panel.js";
 import { selectedPivot } from "./selected-pivot.js";
 import { slicerPanel } from "./slicer-panel.js";
+import {
+  insertSlicerPanel,
+  reportConnectionsPanel,
+  slicerSettingsPanel,
+} from "./worksheet-slicer-panel.js";
 
 /** What the open panel shows, so selection changes can switch or close it. */
 type OpenPanel =
-  | { readonly kind: "chart" | "pivot"; readonly sheet: SheetId; readonly id: string }
+  | {
+      readonly kind: "chart" | "formatChart" | "pivot";
+      readonly sheet: SheetId;
+      readonly id: string;
+    }
   | {
       readonly kind:
         | "explain"
         | "names"
         | "queries"
         | "links"
-        | "sort"
         | "dataModel"
         | "measures"
         | "history"
@@ -58,18 +87,83 @@ interface PanelState {
   open: OpenPanel | null;
   /** The latest lazy panel request; an older one that finishes loading later opens nothing. */
   lazyRequest: symbol | null;
+  /** Hide Field List: a selected pivot cell no longer shows the field list until Show Field List. */
+  fieldListHidden: boolean;
 }
 
 const STATES = new WeakMap<Grid, PanelState>();
 
-function stateOf(grid: Grid): PanelState {
+function state_of(grid: Grid): PanelState {
   let state = STATES.get(grid);
   if (state === undefined) {
-    state = { icons: undefined, open: null, lazyRequest: null };
+    state = { icons: undefined, open: null, lazyRequest: null, fieldListHidden: false };
     STATES.set(grid, state);
   }
   return state;
 }
+
+/** The field list as the PivotTable menu and the PivotTable Analyze tab drive it. */
+const FIELD_LIST: PivotFieldListHooks = {
+  open: (grid, sheet, id, placement) => {
+    // Excel's Value Field Settings and Field Settings dialogs, which the grid loads.
+    if (placement?.area === "values") {
+      pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
+      return;
+    }
+    if (placement?.area === "rows" || placement?.area === "columns") {
+      const pivot = grid.getPivots(sheet).find((candidate) => candidate.id === id);
+      const field = pivot?.[placement.area][placement.index];
+      if (field !== undefined && field >= 0) {
+        pivotDialogsOf(grid)?.fieldSettings(sheet, id, field);
+        return;
+      }
+    }
+    state_of(grid).fieldListHidden = false;
+    openPivotPanel(grid, sheet, id);
+  },
+  // Shown is what the user sees, so on a phone, where selecting a pivot
+  // cell opens nothing, the menu offers Show Field List until it opens.
+  shown: (grid) => state_of(grid).open?.kind === "pivot",
+  setShown: (grid, shown) => {
+    const state = state_of(grid);
+    state.fieldListHidden = !shown;
+    const pivot = selectedPivot(grid);
+    if (shown && pivot !== null) {
+      const cell = selectionCell(grid.getSelection());
+      if (cell !== null) openPivotPanel(grid, cell.sheet, pivot.id);
+    } else if (!shown && state.open?.kind === "pivot") {
+      grid.openPanel(null);
+    }
+  },
+};
+
+/** Whether a selected pivot cell shows the field list (Analyze › Show › Field List). */
+export function pivotFieldListShown(grid: Grid): boolean {
+  return FIELD_LIST.shown(grid);
+}
+
+/** Show or hide the field list beside a selected pivot, as Analyze › Field List does. */
+export function setPivotFieldListShown(grid: Grid, shown: boolean): void {
+  FIELD_LIST.setShown(grid, shown);
+}
+
+/** The PivotTable menu of the pivot cell at `cell`, or null outside every pivot (see `pivotMenuItems`). */
+export function pivotMenu(grid: Grid, cell: CellAddress): ContextMenuItem[] | null {
+  return pivotMenuItems(grid, cell, FIELD_LIST);
+}
+
+/** A double-click on a pivot cell (see `pivotDoubleClick` in pivot-actions.ts). */
+export function pivotCellDoubleClick(grid: Grid, cell: CellAddress): void {
+  pivotDoubleClick(grid, cell, FIELD_LIST);
+}
+
+export {
+  editPivotCell,
+  groupPivotSelectionAt,
+  pivotDataFormula,
+  togglePivotItemAt,
+  ungroupPivotAt,
+};
 
 /** Where Excel puts a pivot on a new sheet: A3, which leaves room for filters above it. */
 const NEW_SHEET_ANCHOR = { row: 2, col: 0 };
@@ -77,148 +171,185 @@ const NEW_SHEET_ANCHOR = { row: 2, col: 0 };
 const PIVOT_LOCATION_ERROR = "Enter a cell for the pivot table, for example Sheet1!H2.";
 const NO_SELECTION = "Select the source data first.";
 
-/** Show the Chart panel for `ref`. */
+/** Show the Chart panel for `ref`; with `focus` false the panel does not take the focus. */
 export function openChartPanel(grid: Grid, ref: ChartRef, focus = true): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "chart", sheet: ref.sheet, id: ref.id };
   const panel = chartPanel(grid, ref, state.icons);
   grid.openPanel({
     title: panel.title,
     focus,
-    render: (body) => trackOpen(state, open, panel.render(body)),
+    render: (body) => track_open(state, open, panel.render(body)),
   });
 }
 
-/** Show the field list of the pivot `id` on `sheet`. */
+/** Show the field list of pivot `id`; with `focus` false the panel does not take the focus. */
 export function openPivotPanel(grid: Grid, sheet: SheetId, id: string, focus = true): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "pivot", sheet, id };
   const panel = pivotPanel(grid, sheet, id, focus);
   grid.openPanel({
     ...panel,
-    render: (body) => trackOpen(state, open, panel.render(body)),
+    render: (body) => track_open(state, open, panel.render(body)),
   });
 }
 
 /** Show Formulas › Explain Formula for the focus cell; the panel follows the selection. */
 export function openExplainPanel(grid: Grid): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "explain" };
   const panel = explainPanel(grid);
   grid.openPanel({
     ...panel,
-    render: (body) => trackOpen(state, open, panel.render(body)),
+    render: (body) => track_open(state, open, panel.render(body)),
   });
 }
 
 export function openNamePanel(grid: Grid, define = false): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "names" };
   const panel = namePanel(grid, define);
   grid.openPanel({
     ...panel,
-    render: (body) => trackOpen(state, open, panel.render(body)),
+    render: (body) => track_open(state, open, panel.render(body)),
   });
 }
 
-/** Data › Measures opens the measures panel. */
+/** Data › Measures. */
 export function openMeasurePanel(grid: Grid): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "measures" };
   const panel = measurePanel(grid);
   grid.openPanel({
     ...panel,
-    render: (body) => trackOpen(state, open, panel.render(body)),
+    render: (body) => track_open(state, open, panel.render(body)),
   });
 }
 
 /** Data › Data Model and Data › Relationships open the data model panel. */
 export function openDataModelPanel(grid: Grid): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "dataModel" };
   const panel = relationshipPanel(grid);
   grid.openPanel({
     ...panel,
-    render: (body) => trackOpen(state, open, panel.render(body)),
+    render: (body) => track_open(state, open, panel.render(body)),
   });
 }
 
-/** Insert › Filters › Slicer: the Insert Slicers list for the active dashboard. */
-export function openSlicerPanel(grid: Grid): void {
-  const state = stateOf(grid);
+/**
+ * Insert › Filters › Slicer: the Insert Slicers list for the active
+ * dashboard, or the fields of the PivotTable at the active cell on a
+ * worksheet; Insert › Filters › Timeline: its date fields.
+ */
+export function openSlicerPanel(grid: Grid, kind: SheetSlicer["kind"] = "slicer"): void {
+  const panel = isDashboard(
+    grid.store.getWorkbook().sheets.find((sheet) => sheet.id === grid.getActiveSheet()),
+  )
+    ? slicerPanel(grid, grid.getActiveSheet())
+    : insertSlicerPanel(grid, kind);
+  open_slicer_panel(grid, panel);
+}
+
+/** The Slicer and Timeline tabs' Report Connections. */
+export function openReportConnections(grid: Grid, slicer: SheetSlicer): void {
+  open_slicer_panel(grid, reportConnectionsPanel(grid, slicer));
+}
+
+/** The Slicer tab's Slicer Settings. */
+export function openSlicerSettings(grid: Grid, slicer: SheetSlicer): void {
+  open_slicer_panel(grid, slicerSettingsPanel(grid, slicer));
+}
+
+function open_slicer_panel(grid: Grid, panel: GridPanel): void {
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "slicer" };
-  const panel = slicerPanel(grid, grid.getActiveSheet());
-  grid.openPanel({ ...panel, render: (body) => trackOpen(state, open, panel.render(body)) });
+  grid.openPanel({ ...panel, render: (body) => track_open(state, open, panel.render(body)) });
 }
 
 /** Insert › Dashboard › KPI Card: the measure picker for the active dashboard. */
 export function openKpiPanel(grid: Grid): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const open: OpenPanel = { kind: "kpi" };
   const panel = kpiPanel(grid, grid.getActiveSheet());
-  grid.openPanel({ ...panel, render: (body) => trackOpen(state, open, panel.render(body)) });
-}
-
-/** Show the Sort panel for the selection or the current region. */
-export function openSortPanel(grid: Grid): void {
-  // A dynamic import, so bundlers emit the Sort panel as its own chunk that
-  // loads on first open instead of with every grid.
-  openLazyPanel(grid, { kind: "sort" }, async () => (await import("./sort-panel.js")).sortPanel);
+  grid.openPanel({ ...panel, render: (body) => track_open(state, open, panel.render(body)) });
 }
 
 /** Data › Queries & Connections, or Get Data with the new-query form open. */
 export function openQueryPanel(grid: Grid, create: boolean): void {
-  // Its own chunk, like Sort: only grids with a query session load it.
-  openLazyPanel(grid, { kind: "queries" }, async () => {
-    const { queryPanel } = await import("./query-panel.js");
-    return (target) => queryPanel(target, create);
+  // Only grids with a query session load this chunk.
+  open_lazy_panel(grid, { kind: "queries" }, "Queries & Connections", async () => {
+    const { queryPanel: query_panel } = await import("./query-panel.js");
+    return (target) => query_panel(target, create);
   });
 }
 
-/** Data › Queries & Connections › Edit Links, in its own chunk like Sort. */
+/** Data › Queries & Connections › Edit Links. */
 export function openEditLinksPanel(grid: Grid): void {
-  openLazyPanel(grid, { kind: "links" }, async () => {
-    const { editLinksPanel } = await import("./edit-links-panel.js");
-    return editLinksPanel;
+  open_lazy_panel(grid, { kind: "links" }, "Edit Links", async () => {
+    const { editLinksPanel: edit_links_panel } = await import("./edit-links-panel.js");
+    return edit_links_panel;
   });
 }
 
-/** Open an opted-in history panel in its own lazy chunk. */
+/** Open the opted-in history panel; `load` imports its chunk and returns its builder. */
 export function openHistoryPanel(grid: Grid, load: () => Promise<(grid: Grid) => GridPanel>): void {
-  openLazyPanel(grid, { kind: "history" }, load);
+  open_lazy_panel(grid, { kind: "history" }, "Version History", load);
 }
 
 /**
- * Open a panel whose code is a chunk of its own, loaded on first open. The
- * panel opens once the chunk is ready; until then the grid stays as it is.
- * The latest request wins, so a second command during the load opens only
- * its own panel. A failed load is not cached: the next open tries again, and
- * the failure stays a rejected promise that the host's unhandled-rejection
- * path observes.
+ * Open a panel whose code is a chunk of its own, loaded on first open. Until
+ * the chunk is ready the panel shows `title` over a skeleton body, so a slow
+ * network never leaves the command looking ignored. The latest request wins,
+ * so a second command during the load opens only its own panel, and closing
+ * the skeleton panel cancels its request. A failed load closes it and is not
+ * cached: the next open tries again, and the failure stays a rejected promise
+ * that the host's unhandled-rejection path observes.
  */
-function openLazyPanel(
+function open_lazy_panel(
   grid: Grid,
   open: OpenPanel,
+  title: string,
   load: () => Promise<(grid: Grid) => GridPanel>,
 ): void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   const request = Symbol(open.kind);
   state.lazyRequest = request;
-
-  void load().then((build) => {
-    if (state.lazyRequest !== request) return;
-
-    state.lazyRequest = null;
-    const panel = build(grid);
-    grid.openPanel({
-      ...panel,
-      render: (body) => trackOpen(state, open, panel.render(body)),
-    });
+  grid.openPanel({
+    title,
+    focus: false,
+    render(body) {
+      const skeleton = document.createElement("div");
+      skeleton.className = "sheetwrite-panel-skeleton";
+      skeleton.setAttribute("aria-hidden", "true");
+      body.append(skeleton);
+      body.setAttribute("aria-busy", "true");
+      // Closed by the user, or replaced by another panel, before the chunk arrived.
+      return () => {
+        if (state.lazyRequest === request) state.lazyRequest = null;
+      };
+    },
   });
+
+  void load().then(
+    (build) => {
+      if (state.lazyRequest !== request) return;
+
+      const panel = build(grid);
+      grid.openPanel({
+        ...panel,
+        render: (body) => track_open(state, open, panel.render(body)),
+      });
+    },
+    (error: unknown) => {
+      if (state.lazyRequest === request) grid.openPanel(null);
+      throw error;
+    },
+  );
 }
 
 /** Record the open panel until its cleanup runs, whoever closes it. */
-function trackOpen(state: PanelState, open: OpenPanel, cleanup: () => void): () => void {
+function track_open(state: PanelState, open: OpenPanel, cleanup: () => void): () => void {
   state.open = open;
   return () => {
     cleanup();
@@ -229,51 +360,104 @@ function trackOpen(state: PanelState, open: OpenPanel, cleanup: () => void): () 
 /**
  * The field list follows the cell selection: a cell in a pivot's output shows
  * that pivot's list without taking focus from the cells, and leaving every
- * output closes it, as Excel hides it.
+ * output closes it, as Excel hides it. With `open_new` false (a phone, where
+ * the list opens only on request), an open list switches to the selected
+ * pivot or closes, but a closed one stays closed.
  */
 export function syncPivotPanel(
   grid: Grid,
   hit: { readonly sheet: SheetId; readonly id: string } | null,
+  open_new: boolean,
 ): void {
-  const open = stateOf(grid).open;
+  const open = state_of(grid).open;
   if (hit === null) {
     if (open?.kind === "pivot") grid.openPanel(null);
     return;
   }
+  if (state_of(grid).fieldListHidden || (!open_new && open?.kind !== "pivot")) return;
   if (open?.kind !== "pivot" || open.sheet !== hit.sheet || open.id !== hit.id) {
     openPivotPanel(grid, hit.sheet, hit.id, false);
   }
 }
 
-/** An open Chart panel follows the selected chart; a selection alone never opens it. */
+/** An open Chart panel or Format pane follows the selected chart; a selection alone never opens it. */
 export function followChart(grid: Grid, ref: ChartRef | null): void {
-  const open = stateOf(grid).open;
-  if (ref === null || open?.kind !== "chart") return;
-  if (open.sheet !== ref.sheet || open.id !== ref.id) openChartPanel(grid, ref, false);
+  const open = state_of(grid).open;
+  if (ref === null || (open?.kind !== "chart" && open?.kind !== "formatChart")) return;
+  if (open.sheet === ref.sheet && open.id === ref.id) return;
+  if (open.kind === "chart") openChartPanel(grid, ref, false);
+  else openFormatChartPanel(grid, ref, "chartArea", false);
+}
+
+/** Excel's Format pane of chart `ref`, on `element`. */
+export function openFormatChartPanel(
+  grid: Grid,
+  ref: ChartRef,
+  element: ChartFormatElement = "chartArea",
+  focus = true,
+): void {
+  const state = state_of(grid);
+  const open: OpenPanel = { kind: "formatChart", sheet: ref.sheet, id: ref.id };
+  const panel = formatChartPanel(grid, ref, element, (next) =>
+    openFormatChartPanel(grid, ref, next),
+  );
+  grid.openPanel({
+    title: panel.title,
+    focus,
+    render: (body) => track_open(state, open, panel.render(body)),
+  });
+}
+
+/** The Chart Elements flyout of chart `ref` beside `anchor`; More Options… opens the Format pane. */
+export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement): void {
+  openChartElements(grid, ref, anchor, () => openFormatChartPanel(grid, ref));
 }
 
 /**
- * Insert › Chart: a chart of the selection (a column chart unless the ribbon
- * menu picked another kind), in one undo step. The chart is selected and its
- * panel opens. Returns false when nothing was inserted.
+ * Insert › Chart: a chart of the selection, every range of a multi-range
+ * selection included (a column chart unless the ribbon menu picked another
+ * kind), in one undo step. The chart goes beside the selection, inside the
+ * cells in view once its panel docks (see {@link chartAnchorInView}). The
+ * chart is selected and its panel opens, except where a panel would cover
+ * the grid, as on a phone: there the chart shows, and its menu's Edit chart
+ * opens the panel. With the active cell in a worksheet pivot, the chart is a
+ * PivotChart of that pivot, as Excel inserts one. Returns false when nothing
+ * was inserted.
  */
 export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
+  const pivot = selectedPivot(grid);
+  if (pivot !== null) return insert_worksheet_pivot_chart(grid, pivot, kind);
+
   const sheets = grid.store.getWorkbook().sheets;
-  const range = selectionRange(grid.getSelection(), sheets);
-  const owner = sheets.find((sheet) => sheet.id === range?.sheet);
-  if (range === null || owner === undefined) return false;
+  const source = selectionRanges(grid.getSelection(), sheets);
+  if (source === null) return false;
+  const [{ sheet }] = source;
+  const owner = sheets.find((candidate) => candidate.id === sheet);
+  if (owner === undefined) return false;
 
   const chart = chartFromRange(
-    range,
-    chartSourceReader(grid, range),
-    nextChartId(grid.getCharts(range.sheet)),
+    source,
+    chartSourceReader(grid.store, owner, source),
+    nextChartId(grid.getCharts(sheet)),
     owner.columns.length,
     kind,
   );
-  if (grid.setChart(chart, range.sheet).status !== "applied") return false;
+  const cells = visibleCellsOf(grid);
+  if (cells !== undefined && sheet === grid.getActiveSheet()) {
+    const focus = grid.getActiveSheetCell();
+    const active = focus && { row: grid.viewRowOf(focus.row) ?? focus.row, col: focus.col };
+    const placed = chartAnchorInView(chart.anchor, source, active, cells);
+    if (placed !== chart.anchor) {
+      chart.anchor = { ...placed, row: grid.sheetRowOf(placed.row) ?? placed.row };
+    }
+  }
+  if (grid.setChart(chart, sheet).status !== "applied") return false;
 
-  grid.selectChart(chart.id, range.sheet);
-  openChartPanel(grid, { sheet: range.sheet, id: chart.id });
+  const panel_covers = cells?.panelCovers === true;
+  // A panel open over the grid would hide the new chart too.
+  if (panel_covers) grid.openPanel(null);
+  grid.selectChart(chart.id, sheet);
+  if (!panel_covers) openChartPanel(grid, { sheet, id: chart.id });
   return true;
 }
 
@@ -290,7 +474,10 @@ const PIVOT_CHART_BOX = { w: 6, h: 8 } as const;
 export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolean {
   const sheet = grid.getActiveSheet();
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
-  if (!isDashboard(owner)) return insertWorksheetPivotChart(grid, kind);
+  if (!isDashboard(owner)) {
+    const pivot = selectedPivot(grid);
+    return pivot !== null && insert_worksheet_pivot_chart(grid, pivot, kind);
+  }
 
   const items = owner?.dashboard?.items ?? [];
   const pivots = items.filter((item) => item.kind === "pivot");
@@ -302,7 +489,14 @@ export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolea
   const box = firstFreeBox(items, PIVOT_CHART_BOX.w, PIVOT_CHART_BOX.h);
   const title = grid.getPivots(sheet).find((pivot) => pivot.id === source.pivot)?.name;
   // A dashboard places the chart through its item box, so the anchor stays at the origin.
-  const anchor = { row: 0, col: 0, offsetX: 0, offsetY: 0, width: 480, height: 288 };
+  const anchor = {
+    row: 0,
+    col: 0,
+    offsetX: 0,
+    offsetY: 0,
+    width: DEFAULT_CHART_WIDTH,
+    height: DEFAULT_CHART_HEIGHT,
+  };
   const result = grid.applyTransaction({
     patches: [
       {
@@ -323,12 +517,11 @@ export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolea
   return result.status === "applied";
 }
 
-/** Insert › Charts › PivotChart on a worksheet: a chart over the pivot that holds the active cell. */
-function insertWorksheetPivotChart(grid: Grid, kind: ChartKind): boolean {
-  const hit = selectedPivot(grid);
-  const sheet = hit?.range.sheet;
+/** {@link insertPivotChart} on a worksheet, over the pivot `hit`. */
+function insert_worksheet_pivot_chart(grid: Grid, hit: PlacedPivot, kind: ChartKind): boolean {
+  const sheet = hit.range.sheet;
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
-  if (hit === null || sheet === undefined || owner === undefined) return false;
+  if (owner === undefined) return false;
 
   const id = nextChartId(grid.getCharts(sheet));
   const title = grid.getPivots(sheet).find((pivot) => pivot.id === hit.id)?.name;
@@ -355,37 +548,6 @@ function insertWorksheetPivotChart(grid: Grid, kind: ChartKind): boolean {
   return true;
 }
 
-/**
- * Reader over the cells that chart inference inspects: the first row and the
- * first column up to `MAX_CHART_POINTS` rows below it, each read in bulk.
- */
-function chartSourceReader(grid: Grid, range: Range): (row: number, col: number) => CellScalar {
-  const { sheet, start, end } = range;
-  const header = readRowValues(grid.store, {
-    sheet,
-    row: start.row,
-    startCol: start.col,
-    endCol: end.col,
-  });
-
-  const categories: CellScalar[] = [];
-  const categorySpan = {
-    sheet,
-    col: start.col,
-    startRow: start.row + 1,
-    endRow: Math.min(end.row, start.row + MAX_CHART_POINTS),
-  };
-  scanColumnValues(grid.store, categorySpan, (value) => {
-    categories.push(value);
-    return true;
-  });
-
-  return (row, col) =>
-    row === start.row
-      ? (header[col - start.col] ?? null)
-      : (categories[row - categorySpan.startRow] ?? null);
-}
-
 /** Where Insert › PivotTable puts the new pivot. */
 export type PivotDestination =
   | { readonly kind: "new-sheet" }
@@ -394,20 +556,32 @@ export type PivotDestination =
   | { readonly kind: "dashboard"; readonly table: string };
 
 /**
- * Insert › PivotTable: a pivot with no fields over the selection, or over the
- * table that holds it, at `destination`, in one undo step: a new sheet and
- * its pivot are one transaction, so a rejected pivot leaves no sheet behind.
- * The pivot's anchor is selected and the field list opens. Returns an error
- * message for the form, or null.
+ * Insert › PivotTable: a pivot over the data `choice` names (by default
+ * Excel's Table/Range box: the current region around a single selected
+ * cell, or the table that holds the selection) at `destination`, in one undo
+ * step: a new sheet and its pivot are one transaction, so a rejected pivot
+ * leaves no sheet behind. It has no fields, or the `fields` Recommended
+ * PivotTables chose, whose output then fits its columns. The pivot's anchor
+ * is selected and the field list opens. Returns an error message for the
+ * form, or null.
  */
-export function insertPivot(grid: Grid, destination: PivotDestination): string | null {
-  if (destination.kind === "dashboard") return insertDashboardPivot(grid, destination.table);
-  const workbook = grid.store.getWorkbook();
-  const range = selectionRange(grid.getSelection(), workbook.sheets);
-  if (range === null) return NO_SELECTION;
+export function insertPivot(
+  grid: Grid,
+  destination: PivotDestination,
+  choice: PivotSourceChoice = {
+    data: { kind: "range", text: pivotSourceText(grid) },
+    addToDataModel: false,
+  },
+  fields?: Pick<PivotDefinition, "rows" | "columns" | "values">,
+): string | null {
+  if (destination.kind === "dashboard") return insert_dashboard_pivot(grid, destination.table);
+  if (choice.data.kind === "range" && choice.data.text.trim() === "") return NO_SELECTION;
+  const source = resolvePivotSource(grid, choice);
+  if (typeof source === "string") return source;
 
+  const workbook = grid.store.getWorkbook();
   let anchor: CellAddress;
-  let newSheet: SheetSnapshot | null = null;
+  let new_sheet: SheetSnapshot | null = null;
   if (destination.kind === "cell") {
     const parsed = parseRangeText(destination.text, workbook.sheets, grid.getActiveSheet());
     if ("error" in parsed) {
@@ -421,26 +595,26 @@ export function insertPivot(grid: Grid, destination: PivotDestination): string |
     }
     anchor = { sheet: parsed.range.sheet, ...parsed.range.start };
   } else {
-    newSheet = pivotSheet(workbook.sheets);
-    anchor = { sheet: newSheet.id, ...NEW_SHEET_ANCHOR };
+    new_sheet = pivot_sheet(workbook.sheets, grid.getActiveSheet());
+    anchor = { sheet: new_sheet.id, ...NEW_SHEET_ANCHOR };
   }
 
-  const tables = workbook.sheets.flatMap((sheet) => sheet.tables ?? []);
   const pivot: PivotDefinition = {
     ...nextPivotIdentity(grid.getPivots()),
-    source: pivotSourceFor(range, tables),
+    source,
     anchor: { row: anchor.row, col: anchor.col },
     rows: [],
     columns: [],
     values: [],
+    ...fields,
   };
   const result =
-    newSheet === null
+    new_sheet === null
       ? grid.setPivot(pivot, anchor.sheet)
       : grid.applyTransaction({
           patches: [
-            { op: "addSheet", sheet: newSheet },
-            { op: "setPivot", sheet: newSheet.id, pivot },
+            { op: "addSheet", sheet: new_sheet },
+            { op: "setPivot", sheet: new_sheet.id, pivot },
           ],
         });
   const message = rejectionMessage(result);
@@ -448,6 +622,7 @@ export function insertPivot(grid: Grid, destination: PivotDestination): string |
 
   if (grid.getActiveSheet() !== anchor.sheet) grid.setActiveSheet(anchor.sheet);
   grid.setSelection({ kind: "cell", addr: anchor });
+  if (fields !== undefined) autofitPivot(grid, anchor.sheet, pivot, true);
   openPivotPanel(grid, anchor.sheet, pivot.id);
   return null;
 }
@@ -460,7 +635,7 @@ const NEW_PIVOT_BOX = { w: 6, h: 8 } as const;
  * and an item that shows it in the first free box, in one undo step. The
  * field list opens.
  */
-function insertDashboardPivot(grid: Grid, table: string): string | null {
+function insert_dashboard_pivot(grid: Grid, table: string): string | null {
   const sheet = grid.getActiveSheet();
   const items =
     grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet)?.dashboard?.items ??
@@ -492,18 +667,23 @@ function insertDashboardPivot(grid: Grid, table: string): string | null {
   return null;
 }
 
-/** An empty sheet for a new pivot, with Excel's next free `SheetN` name and a free ID. */
-function pivotSheet(
+/**
+ * An empty sheet for a new pivot, with Excel's next free `SheetN` name and a
+ * free ID, to the left of the `active` sheet as Excel puts it.
+ */
+function pivot_sheet(
   sheets: readonly { readonly id: SheetId; readonly name: string }[],
+  active: SheetId,
 ): SheetSnapshot {
   const ids = new Set(sheets.map((sheet) => sheet.id));
   let suffix = sheets.length + 1;
   while (ids.has(`sheet-${suffix}`)) suffix += 1;
+  const at = sheets.findIndex((sheet) => sheet.id === active);
 
   return {
     id: `sheet-${suffix}`,
     name: nextSheetName(sheets),
-    order: sheets.length,
+    order: at < 0 ? sheets.length : at,
     ...newSheetShape(),
     cells: [],
   };
@@ -511,7 +691,7 @@ function pivotSheet(
 
 /** Attach the loaded panels to one grid. Returns the disposer. */
 export function attachPanels(grid: Grid, icons?: IconOverrides): () => void {
-  const state = stateOf(grid);
+  const state = state_of(grid);
   state.icons = icons;
   return () => {
     // A lazy panel whose chunk loads after the grid is destroyed opens nothing.

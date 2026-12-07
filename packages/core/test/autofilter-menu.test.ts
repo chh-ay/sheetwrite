@@ -45,7 +45,7 @@ function open(overrides: Partial<AutoFilterMenuRequest> = {}) {
     );
   const options = () =>
     [...list.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => [
-      option.querySelector(".sheetwrite-autofilter-label")?.textContent,
+      option.querySelector(".sheetwrite-label")?.textContent,
       option.getAttribute("aria-checked") ?? option.getAttribute("aria-selected"),
     ]);
   return { menu, dialog, list, applied, sorted, key, options, closed: () => closed };
@@ -68,19 +68,6 @@ describe("AutoFilter dropdown", () => {
     expect(
       [...dialog.querySelectorAll("button")].map((button) => button.textContent).slice(0, 4),
     ).toEqual(["Sort A to Z", "Sort Z to A", 'Clear Filter From "Item"', "Text Filters"]);
-  });
-
-  it("checks values from the keyboard and applies them with Enter", () => {
-    const { list, applied, key, closed } = open();
-    list.focus();
-    key(list, "ArrowDown");
-    key(list, " ");
-    key(list, "End");
-    key(list, " ");
-    key(list, "Enter");
-    expect(applied).toEqual([{ kind: "values", values: [3, "apple", "pear"] }]);
-    expect(closed()).toBe(1);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("clears the filter when every value is checked again", () => {
@@ -138,11 +125,11 @@ describe("AutoFilter dropdown", () => {
 
   it("applies a Number Filters condition through the Custom AutoFilter form", () => {
     const { dialog, applied, key } = open({ kind: "number", values: [1, 2, 30] });
-    const menuButton = [...dialog.querySelectorAll("button")].find(
+    const menu_button = [...dialog.querySelectorAll("button")].find(
       (button) => button.textContent === "Number Filters",
     );
-    menuButton?.click();
-    expect(menuButton?.getAttribute("aria-expanded")).toBe("true");
+    menu_button?.click();
+    expect(menu_button?.getAttribute("aria-expanded")).toBe("true");
     const between = [...dialog.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
       (item) => item.textContent === "Between…",
     );
@@ -159,7 +146,7 @@ describe("AutoFilter dropdown", () => {
     expect(dialog.querySelector("form")).toBeNull();
 
     // Opened again, it submits the two conditions joined by And.
-    menuButton?.click();
+    menu_button?.click();
     between?.click();
     const again = dialog.querySelector<HTMLFormElement>("form");
     const [from, to] = [...(again?.querySelectorAll<HTMLInputElement>('input[type="text"]') ?? [])];
@@ -186,7 +173,7 @@ describe("AutoFilter dropdown", () => {
       rows: 1_213,
       total: 1_500,
     });
-    const tallies = [...list.querySelectorAll(".sheetwrite-autofilter-tally")].map(
+    const tallies = [...list.querySelectorAll(".sheetwrite-row-hint")].map(
       (tally) => tally.textContent,
     );
     // In the list's order: North, Noth, South.

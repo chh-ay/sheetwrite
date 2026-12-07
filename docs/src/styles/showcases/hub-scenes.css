@@ -1,0 +1,1656 @@
+/* The showcase cards' scenes (showcases/hub/HubScenes.tsx): each example's
+   product surface in miniature, drawn with the site's tokens so both themes
+   follow, and sized in em from the card's width, so every card shows its
+   scene at the same scale and fills its art area. Text never drops below
+   11px; a narrow card drops the least telling columns instead. */
+
+.sw-hub-art {
+  container: sw-hub-art / inline-size;
+  display: block;
+  min-width: 0;
+  background:
+    linear-gradient(var(--sw-grid-line) 1px, transparent 1px) center / 1.5rem 1.5rem,
+    linear-gradient(90deg, var(--sw-grid-line) 1px, transparent 1px) center / 1.5rem 1.5rem,
+    var(--sw-surface-0);
+}
+
+.sw-hub-scene {
+  --sw-hub-panel: var(--sw-surface-1);
+  --sw-hub-line: var(--sw-border);
+  --sw-hub-tint: color-mix(in srgb, var(--sw-hub-accent) 14%, var(--sw-surface-1));
+
+  display: grid;
+  height: 18em;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0.75em;
+  padding: 1.375em 1.5em 1.125em;
+  color: var(--sw-fg);
+  font: var(--sw-weight-medium) clamp(0.6875rem, 3.1cqi, 0.875rem) / 1.35 var(--sw-font-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-hub-scene__stage {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  align-content: center;
+}
+
+.sw-hub-scene__caption {
+  color: var(--sw-fg-muted);
+  text-wrap: balance;
+}
+
+.sw-hub-scene code,
+.sw-hub-scene kbd {
+  font-family: var(--sw-font-mono);
+  font-size: 1em;
+}
+
+/* ── Shared parts ─────────────────────────────────────────────────────── */
+
+/* A miniature sheet: every row a subgrid of one column template. The markup
+   sets the templates (`--hub-columns`, `--hub-narrow-columns`), as it sets
+   each bar's `--hub-share` or `--hub-bar`: layout values local to a scene,
+   not site tokens. */
+.sw-hub-sheet {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: var(--hub-columns);
+  overflow: hidden;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-sheet__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.sw-hub-sheet__row + .sw-hub-sheet__row {
+  border-top: 1px solid var(--sw-hub-line);
+}
+
+.sw-hub-sheet__cell {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0.3em 0.55em;
+  white-space: nowrap;
+}
+
+.sw-hub-sheet__cell[data-num] {
+  justify-content: flex-end;
+}
+
+.sw-hub-sheet[data-head] > .sw-hub-sheet__row:first-child {
+  background: var(--sw-hub-tint);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* Narrow cards drop the cells marked wide, and their columns. */
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-sheet {
+    grid-template-columns: var(--hub-narrow-columns);
+  }
+
+  .sw-hub-sheet__cell[data-wide] {
+    display: none;
+  }
+}
+
+/* A sort indicator: a small accent triangle after the heading. */
+.sw-hub-scene [data-tone^="sort-"]::after {
+  width: 0.6em;
+  height: 0.45em;
+  margin-left: 0.35em;
+  background: var(--sw-hub-accent);
+  content: "";
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.sw-hub-scene [data-tone="sort-down"]::after {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* A formula bar: name box, fx, formula. */
+.sw-hub-fx {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-fx__cell {
+  flex: none;
+  min-width: 3em;
+  padding: 0.3em 0.55em;
+  border-right: 1px solid var(--sw-hub-line);
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-mono);
+  text-align: center;
+}
+
+.sw-hub-fx__fx {
+  flex: none;
+  padding-inline: 0.5em;
+  color: var(--sw-fg-muted);
+  font: italic var(--sw-weight-semibold) 1em / 1.35 var(--sw-font-display);
+}
+
+/* Inline text, so the spaces between a formula's coloured runs stay. */
+.sw-hub-fx__src {
+  min-width: 0;
+  flex: 1;
+  padding: 0.3em 0.55em 0.3em 0;
+  color: var(--sw-fg-strong);
+  overflow-wrap: anywhere;
+}
+
+/* ── Spreadsheet: the app in miniature ─────────────────────────────────── */
+
+.sw-hub-scene--spreadsheet {
+  height: auto;
+  min-height: 100%;
+  font-size: clamp(0.6875rem, 2.6cqi, 0.9375rem);
+}
+
+.sw-hub-scene--spreadsheet .sw-hub-scene__stage {
+  align-content: stretch;
+}
+
+.sw-hub-app {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: auto auto auto 1fr auto;
+  overflow: hidden;
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 0.5em;
+  background: var(--sw-hub-panel);
+  box-shadow: var(--sw-shadow-sm);
+}
+
+.sw-hub-app__menu {
+  display: flex;
+  gap: 1.1em;
+  padding: 0.45em 0.9em 0;
+  border-bottom: 1px solid var(--sw-hub-line);
+}
+
+.sw-hub-app__menu i {
+  padding-bottom: 0.35em;
+  border-bottom: 2px solid transparent;
+  color: var(--sw-fg-muted);
+  font-style: normal;
+}
+
+.sw-hub-app__menu i[data-on] {
+  border-bottom-color: var(--sw-hub-accent);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-app__ribbon {
+  display: flex;
+  align-items: stretch;
+  padding: 0.5em 0.3em;
+  border-bottom: 1px solid var(--sw-hub-line);
+}
+
+.sw-hub-app__group {
+  display: grid;
+  justify-items: center;
+  gap: 0.35em;
+  padding-inline: 0.65em;
+  border-right: 1px solid var(--sw-hub-line);
+}
+
+.sw-hub-app__group small {
+  color: var(--sw-fg-muted);
+  font-size: 1em;
+}
+
+.sw-hub-app__tools {
+  display: flex;
+  gap: 0.25em;
+}
+
+.sw-hub-app__tools b,
+.sw-hub-app__tools u,
+.sw-hub-app__more {
+  display: grid;
+  min-width: 1.7em;
+  height: 1.7em;
+  place-items: center;
+  border-radius: 0.25em;
+  background: var(--sw-surface-2);
+  color: var(--sw-fg);
+  font: var(--sw-weight-semibold) 1em / 1.35 var(--sw-font-body);
+}
+
+.sw-hub-app__tools u {
+  min-width: 4.5em;
+  justify-items: start;
+  padding-inline: 0.5em;
+  border: 1px solid var(--sw-hub-line);
+  background: var(--sw-hub-panel);
+  font-weight: var(--sw-weight-medium);
+  text-decoration: none;
+}
+
+.sw-hub-app__tools em {
+  font-family: var(--sw-font-display);
+}
+
+.sw-hub-app__tools ins {
+  text-decoration: underline;
+}
+
+/* Tool glyphs drawn as lines: alignment, paste and sort. */
+.sw-hub-app__tools b[data-glyph]::before {
+  width: 0.9em;
+  height: 0.8em;
+  background:
+    linear-gradient(currentColor, currentColor) var(--sw-hub-x, 0) 0 / 100% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) var(--sw-hub-x, 0) 50% / 60% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) var(--sw-hub-x, 0) 100% / 85% 2px no-repeat;
+  content: "";
+}
+
+.sw-hub-app__tools b[data-glyph="center"] {
+  --sw-hub-x: 50%;
+}
+
+.sw-hub-app__tools b[data-glyph="right"] {
+  --sw-hub-x: 100%;
+}
+
+.sw-hub-app__tools b[data-glyph="sort"]::before {
+  background:
+    linear-gradient(currentColor, currentColor) 0 0 / 40% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 50% / 70% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat;
+}
+
+.sw-hub-app__tools b[data-glyph="paste"] {
+  min-width: 2.2em;
+}
+
+.sw-hub-app__tools b[data-glyph="paste"]::before {
+  width: 0.85em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-top-width: 0.25em;
+  border-radius: 0.15em;
+  background: none;
+}
+
+.sw-hub-app__more {
+  display: none;
+  align-self: center;
+  margin-left: 0.5em;
+  padding-inline: 0.4em;
+  color: var(--sw-fg-muted);
+}
+
+/* The ribbon folds its last groups into ⋯ as the card narrows, as the app
+   does; each group's `data-fold` is the width, in rem, below which it goes.
+   The scene's text scales with the card, so the ribbon keeps the same share
+   of it between the size limits: Editing fits only once the text stops
+   growing, and Number and Alignment need room for the font box's long name. */
+@container sw-hub-art (width < 40rem) {
+  .sw-hub-app__group[data-fold="40"] {
+    display: none;
+  }
+
+  .sw-hub-app__more {
+    display: grid;
+  }
+}
+
+@container sw-hub-art (width < 36rem) {
+  .sw-hub-app__group[data-fold="36"] {
+    display: none;
+  }
+}
+
+@container sw-hub-art (width < 24rem) {
+  .sw-hub-app__group[data-fold="24"] {
+    display: none;
+  }
+}
+
+/* On the narrowest phones the menu also drops its last two tabs, and Font
+   its font box. */
+@container sw-hub-art (width < 22rem) {
+  .sw-hub-app__tools > u,
+  .sw-hub-app__menu i:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+.sw-hub-app .sw-hub-fx {
+  border: 0;
+  border-bottom: 1px solid var(--sw-hub-line);
+  border-radius: 0;
+}
+
+.sw-hub-app__sheet {
+  grid-auto-rows: minmax(1.9em, 1fr);
+  border: 0;
+  border-radius: 0;
+}
+
+/* The app's sheet has the workbook's seven columns, so a mid-width card
+   already drops the wide ones, not only a narrow card. */
+@container sw-hub-art (width < 36rem) {
+  .sw-hub-app__sheet {
+    grid-template-columns: var(--hub-narrow-columns);
+  }
+
+  .sw-hub-app__sheet .sw-hub-sheet__cell[data-wide] {
+    display: none;
+  }
+}
+
+/* Column letters and row numbers, centred on the grid's header fill. */
+.sw-hub-sheet[data-letters] > .sw-hub-sheet__row:first-child > .sw-hub-sheet__cell,
+.sw-hub-sheet[data-letters] .sw-hub-sheet__cell:first-child {
+  justify-content: center;
+  background: var(--sw-surface-2);
+  color: var(--sw-fg-muted);
+}
+
+.sw-hub-sheet[data-letters] .sw-hub-sheet__cell + .sw-hub-sheet__cell {
+  border-left: 1px solid var(--sw-hub-line);
+}
+
+.sw-hub-app__sheet > .sw-hub-sheet__row:nth-child(2) {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* Empty rows under the orders, for a pane taller than the scene (hub.css). */
+.sw-hub-app__sheet > .sw-hub-sheet__row[data-tone="spare"] {
+  display: none;
+}
+
+.sw-hub-scene [data-tone="selected"] {
+  outline: 2px solid var(--sw-accent);
+  outline-offset: -2px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-fg-strong);
+}
+
+.sw-hub-app__tabs {
+  display: flex;
+  gap: 0.25em;
+  padding: 0 0.6em;
+  border-top: 1px solid var(--sw-hub-line);
+  background: var(--sw-surface-2);
+}
+
+.sw-hub-app__tabs i {
+  padding: 0.35em 0.8em;
+  color: var(--sw-fg-muted);
+  font-style: normal;
+}
+
+.sw-hub-app__tabs i[data-on] {
+  box-shadow: inset 0 -2px 0 var(--sw-hub-accent);
+  background: var(--sw-hub-panel);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* ── Analysis: a pivot and the chart drawn from it ─────────────────────── */
+
+.sw-hub-analysis {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1em;
+  align-items: center;
+}
+
+.sw-hub-scene [data-tone="series-1"] {
+  color: color-mix(in srgb, var(--sw-hub-accent) 75%, var(--sw-fg-strong));
+}
+
+.sw-hub-scene [data-tone="series-2"] {
+  color: color-mix(in srgb, var(--sw-danger) 80%, var(--sw-fg-strong));
+}
+
+.sw-hub-sheet__row[data-tone="dip"] > .sw-hub-sheet__cell:last-child,
+.sw-hub-scene [data-tone="negative"] {
+  background: color-mix(in srgb, var(--sw-danger) 14%, transparent);
+  color: var(--sw-danger);
+}
+
+.sw-hub-analysis__chart {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  border-bottom: 1px solid var(--sw-border-strong);
+  border-left: 1px solid var(--sw-border-strong);
+}
+
+.sw-hub-analysis__chart line {
+  stroke: var(--sw-hub-line);
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.sw-hub-analysis__chart :is(polyline, circle) {
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* The chart scales with the card; the lines keep their weight. */
+  vector-effect: non-scaling-stroke;
+}
+
+.sw-hub-analysis__chart polyline {
+  fill: none;
+}
+
+.sw-hub-analysis__chart circle {
+  fill: var(--sw-surface-0);
+  stroke-width: 1.75;
+}
+
+.sw-hub-analysis__chart [data-series="1"] {
+  stroke: var(--sw-hub-accent);
+}
+
+/* EMEA carries the dip, so it takes the colour of the dip in the pivot. */
+.sw-hub-analysis__chart [data-series="2"] {
+  stroke: var(--sw-danger);
+}
+
+.sw-hub-analysis__chart circle[data-dip] {
+  fill: var(--sw-danger);
+}
+
+/* ── Data model: related tables and a measure ──────────────────────────── */
+
+.sw-hub-model {
+  display: grid;
+  gap: 0.9em;
+}
+
+.sw-hub-model__tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.5em minmax(0, 1fr);
+  align-items: start;
+}
+
+.sw-hub-model__table {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+  box-shadow: var(--sw-shadow-sm);
+}
+
+.sw-hub-model__name {
+  padding: 0.3em 0.6em;
+  border-bottom: 1px solid var(--sw-hub-line);
+  background: var(--sw-hub-tint);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-model__field {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding: 0.22em 0.6em;
+}
+
+.sw-hub-model__field[data-key] {
+  color: color-mix(in srgb, var(--sw-hub-accent) 75%, var(--sw-fg-strong));
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-model__field b {
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-mono);
+}
+
+/* The one side's mark sits beside the line too, before its field. */
+.sw-hub-model__table:last-child .sw-hub-model__field[data-key] {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+/* The relationship: a line between the two key fields, which share a row. */
+.sw-hub-model__link {
+  height: 2px;
+  margin-top: calc(1px + 0.6em + 1.35em + 1px + 0.22em + 0.675em - 1px);
+  background: var(--sw-hub-accent);
+}
+
+/* A narrow card keeps each table's key and the field the measure reads. */
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-model__field:nth-child(3) {
+    display: none;
+  }
+}
+
+.sw-hub-model__measure {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.25em 0.75em;
+  padding: 0.4em 0.7em;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-model__measure code {
+  color: var(--sw-fg-strong);
+}
+
+.sw-hub-model__measure strong,
+.sw-hub-dash__kpi strong,
+.sw-hub-tele__stats strong,
+.sw-hub-recalc__total strong {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) 1.3em / 1.3 var(--sw-font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Dashboards: KPI cards, a chart, a slicer ──────────────────────────── */
+
+.sw-hub-dash {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.6em;
+}
+
+.sw-hub-dash > span {
+  min-width: 0;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-dash small {
+  color: var(--sw-fg-muted);
+  font-size: 1em;
+}
+
+.sw-hub-dash > .sw-hub-dash__kpi {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 0 0.5em;
+  padding: 0.4em 0.7em;
+  border-top: 2px solid var(--sw-hub-accent);
+}
+
+.sw-hub-dash__kpi strong {
+  grid-column: 1 / -1;
+  font-size: 1.45em;
+}
+
+/* The change sits on the label's line, at the card's right. */
+.sw-hub-dash__kpi em {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
+  color: var(--sw-success);
+  font-style: normal;
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* A narrow card's KPI cards show the figure without its change. */
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-dash__kpi em {
+    display: none;
+  }
+}
+
+.sw-hub-dash__chart {
+  display: grid;
+  grid-column: 1 / 3;
+  gap: 0.25em;
+  padding: 0.4em 0.7em 0.35em;
+}
+
+/* Columns stand on one axis; each value sits on its column, its label under it. */
+.sw-hub-dash__bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75em;
+  align-items: end;
+}
+
+.sw-hub-dash__bars > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15em;
+}
+
+.sw-hub-dash__bars b {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-dash__bars i {
+  width: 72%;
+  height: calc(var(--hub-bar) * 2.8em);
+  border-radius: 0.2em 0.2em 0 0;
+  background: var(--sw-hub-accent);
+}
+
+.sw-hub-dash__bars small {
+  align-self: stretch;
+  margin-top: -0.15em;
+  border-top: 1px solid var(--sw-border-strong);
+  text-align: center;
+}
+
+.sw-hub-dash__slicer {
+  display: grid;
+  grid-row: 1 / 3;
+  grid-column: 3;
+  align-content: start;
+  gap: 0.3em;
+  padding: 0.4em;
+}
+
+.sw-hub-dash__slicer small {
+  padding: 0 0.2em 0.1em;
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-dash__slicer i {
+  padding: 0.25em 0.6em;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.25em;
+  color: var(--sw-fg-muted);
+  font-style: normal;
+}
+
+.sw-hub-dash__slicer i[data-on] {
+  border-color: var(--sw-hub-accent);
+  background: var(--sw-hub-accent);
+  color: var(--sw-accent-ink);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* ── Saved queries: applied steps and the table they refresh ──────────── */
+
+.sw-hub-queries {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75em;
+  align-items: start;
+}
+
+.sw-hub-queries__steps {
+  display: grid;
+  gap: 0.15em;
+  padding: 0.4em;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-queries__steps small {
+  padding: 0 0.4em 0.15em;
+  color: var(--sw-fg-strong);
+  font-size: 1em;
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-queries__steps i {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.22em 0.45em;
+  border-radius: 0.25em;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.sw-hub-queries__steps i::before {
+  width: 0.55em;
+  height: 0.55em;
+  border: 1.5px solid var(--sw-fg-muted);
+  border-radius: 0.12em;
+  content: "";
+}
+
+.sw-hub-queries__steps i[data-on] {
+  background: var(--sw-hub-tint);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-queries__steps i[data-on]::before {
+  border-color: var(--sw-hub-accent);
+  background: var(--sw-hub-accent);
+}
+
+.sw-hub-queries__result {
+  display: grid;
+  min-width: 0;
+  gap: 0.35em;
+}
+
+.sw-hub-queries__title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5em;
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-queries__title b {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  color: var(--sw-success);
+  font-family: var(--sw-font-body);
+  font-weight: var(--sw-weight-medium);
+}
+
+.sw-hub-queries__refresh {
+  width: 0.95em;
+  height: 0.95em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A narrow card keeps the refresh mark, not its word. */
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-queries__status {
+    display: none;
+  }
+}
+
+/* ── Sort: sorted columns and the header's menu ────────────────────────── */
+
+.sw-hub-sort {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6em;
+  align-items: start;
+}
+
+.sw-hub-scene [data-tone="sorted"] {
+  background: color-mix(in srgb, var(--sw-hub-accent) 8%, transparent);
+  color: var(--sw-fg-strong);
+}
+
+.sw-hub-sort__menu {
+  display: grid;
+  margin-top: 1.95em;
+  padding: 0.3em;
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+  box-shadow: var(--sw-shadow-md);
+}
+
+.sw-hub-sort__menu i {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.28em 0.6em 0.28em 0.4em;
+  border-radius: 0.25em;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.sw-hub-sort__menu i::before {
+  width: 0.7em;
+  height: 0.4em;
+  content: "";
+}
+
+.sw-hub-sort__menu i[data-on] {
+  background: var(--sw-hub-tint);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+/* A check mark: two sides of a box, turned. */
+.sw-hub-sort__menu i[data-on]::before {
+  border-bottom: 2px solid var(--sw-hub-accent);
+  border-left: 2px solid var(--sw-hub-accent);
+  transform: translateY(-0.12em) rotate(-45deg);
+}
+
+.sw-hub-sort__menu i:last-child {
+  margin-top: 0.15em;
+  padding-top: 0.4em;
+  border-top: 1px solid var(--sw-hub-line);
+  border-radius: 0;
+  color: var(--sw-fg-muted);
+}
+
+/* ── Functions: categories, a formula, its spill and the signature ────── */
+
+.sw-hub-functions {
+  display: grid;
+  gap: 0.55em;
+}
+
+.sw-hub-functions__categories {
+  display: flex;
+  gap: 0.35em;
+}
+
+.sw-hub-functions__categories i {
+  padding: 0.15em 0.6em;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: var(--sw-radius-round);
+  background: var(--sw-hub-panel);
+  color: var(--sw-fg-muted);
+  font-style: normal;
+}
+
+.sw-hub-functions__categories i[data-on] {
+  border-color: var(--sw-hub-accent);
+  background: var(--sw-hub-accent);
+  color: var(--sw-accent-ink);
+  font-weight: var(--sw-weight-semibold);
+}
+
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-functions__categories i:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+.sw-hub-functions__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75em;
+  align-items: start;
+}
+
+.sw-hub-functions__spill .sw-hub-sheet__cell {
+  font-family: var(--sw-font-mono);
+}
+
+/* The spilled range: Excel's thin blue frame around the result column. */
+.sw-hub-scene [data-tone^="spill"] {
+  --sw-hub-spill: var(--sw-info);
+
+  box-shadow:
+    inset 2px 0 0 var(--sw-hub-spill),
+    inset -2px 0 0 var(--sw-hub-spill);
+  color: var(--sw-fg-strong);
+}
+
+.sw-hub-scene [data-tone="spill-anchor"] {
+  box-shadow:
+    inset 2px 0 0 var(--sw-hub-spill),
+    inset -2px 0 0 var(--sw-hub-spill),
+    inset 0 2px 0 var(--sw-hub-spill);
+  background: color-mix(in srgb, var(--sw-info) 12%, transparent);
+}
+
+.sw-hub-scene [data-tone="spill-end"] {
+  box-shadow:
+    inset 2px 0 0 var(--sw-hub-spill),
+    inset -2px 0 0 var(--sw-hub-spill),
+    inset 0 -2px 0 var(--sw-hub-spill);
+}
+
+.sw-hub-functions__chip {
+  padding: 0.4em 0.6em;
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+  box-shadow: var(--sw-shadow-md);
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-mono);
+}
+
+.sw-hub-functions__chip b {
+  color: var(--sw-code-function);
+}
+
+/* ── Recalculation: an edit and its dependents ─────────────────────────── */
+
+.sw-hub-recalc {
+  display: grid;
+  gap: 0.55em;
+}
+
+.sw-hub-scene [data-tone="edited"] {
+  outline: 2px solid var(--sw-hub-accent);
+  outline-offset: -2px;
+  background: var(--sw-hub-panel);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-bold);
+}
+
+.sw-hub-scene [data-tone="dependent"],
+.sw-hub-recalc__total {
+  background: var(--sw-hub-tint);
+  color: var(--sw-fg-strong);
+}
+
+.sw-hub-recalc__total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.35em 0.7em;
+  border: 1px solid color-mix(in srgb, var(--sw-hub-accent) 45%, var(--sw-hub-line));
+  border-radius: 0.375em;
+}
+
+.sw-hub-recalc__total code {
+  margin-right: auto;
+}
+
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-recalc__total code {
+    display: none;
+  }
+}
+
+/* With motion allowed, the change runs from the price to what reads it. */
+@media (prefers-reduced-motion: no-preference) {
+  .sw-hub-scene--recalculation :is([data-tone="dependent"], .sw-hub-recalc__total) {
+    animation: sw-hub-recalc 4.8s var(--sw-motion-standard) infinite;
+  }
+
+  .sw-hub-scene--recalculation .sw-hub-recalc__total {
+    animation-delay: 0.25s;
+  }
+}
+
+@keyframes sw-hub-recalc {
+  0%,
+  6% {
+    background: var(--sw-hub-panel);
+  }
+
+  14% {
+    background: color-mix(in srgb, var(--sw-hub-accent) 32%, var(--sw-surface-1));
+  }
+
+  40%,
+  100% {
+    background: var(--sw-hub-tint);
+  }
+}
+
+/* ── Version history: versions by author and the cells they changed ───── */
+
+.sw-hub-versions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75em;
+  align-items: center;
+}
+
+.sw-hub-versions__list {
+  display: grid;
+  gap: 0.15em;
+  padding: 0.3em;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-versions__item {
+  --sw-hub-author: var(--sw-accent);
+
+  display: grid;
+  padding: 0.3em 0.6em 0.3em 0.75em;
+  border-radius: 0.25em;
+  box-shadow: inset 3px 0 0 transparent;
+}
+
+.sw-hub-versions__item[data-who="sam"] {
+  --sw-hub-author: var(--sw-violet);
+}
+
+.sw-hub-versions__item b {
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-versions__item small {
+  color: var(--sw-fg-muted);
+  font-size: 1em;
+}
+
+.sw-hub-versions__item[data-on] {
+  box-shadow: inset 3px 0 0 var(--sw-hub-author);
+  background: color-mix(in srgb, var(--sw-hub-author) 12%, transparent);
+}
+
+.sw-hub-versions__item[data-named] b::after {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-left: 0.4em;
+  border-radius: 50%;
+  background: var(--sw-warning);
+  content: "";
+}
+
+.sw-hub-scene [data-tone^="changed-"] {
+  --sw-hub-author: var(--sw-accent);
+
+  box-shadow: inset 3px 0 0 var(--sw-hub-author);
+  background: color-mix(in srgb, var(--sw-hub-author) 14%, transparent);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-scene [data-tone="changed-sam"] {
+  --sw-hub-author: var(--sw-violet);
+}
+
+/* ── Performance: million-row telemetry ────────────────────────────────── */
+
+.sw-hub-tele {
+  display: grid;
+  gap: 1em;
+}
+
+.sw-hub-tele__stats {
+  display: flex;
+  gap: 1.5em;
+}
+
+.sw-hub-tele__stats > span {
+  display: grid;
+}
+
+.sw-hub-tele__stats small {
+  color: var(--sw-fg-muted);
+  font-size: 1em;
+}
+
+.sw-hub-tele__row {
+  margin-left: auto;
+  text-align: right;
+}
+
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-tele__row {
+    display: none;
+  }
+}
+
+.sw-hub-tele__bars {
+  display: flex;
+  height: 4.75em;
+  gap: 0.22em;
+  align-items: end;
+  border-bottom: 1px solid var(--sw-border-strong);
+}
+
+.sw-hub-tele__bars i {
+  flex: 1;
+  height: var(--hub-share);
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, var(--sw-hub-accent) 45%, var(--sw-hub-line));
+}
+
+.sw-hub-tele__bars i[data-long] {
+  background: var(--sw-hub-accent);
+}
+
+/* ── Formulas: one formula and its spill ───────────────────────────────── */
+
+.sw-hub-spill {
+  display: grid;
+  gap: 0.6em;
+}
+
+/* The spilled range in Excel's blue frame, from the formula's cell. */
+.sw-hub-spill__block {
+  border: 2px solid var(--sw-info);
+}
+
+.sw-hub-spill__block .sw-hub-sheet__cell {
+  color: var(--sw-fg-strong);
+}
+
+.sw-hub-spill__block .sw-hub-sheet__cell[data-tone="total"] {
+  font-weight: var(--sw-weight-bold);
+}
+
+/* A narrow card's formula takes two lines, so its spill shows one region fewer. */
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-spill__block > .sw-hub-sheet__row:last-child {
+    display: none;
+  }
+}
+
+/* ── Formula assist: ghost text after what is typed ────────────────────── */
+
+.sw-hub-assist {
+  display: grid;
+  gap: 0.5em;
+}
+
+.sw-hub-assist .sw-hub-fx__src {
+  display: flex;
+  align-items: center;
+}
+
+.sw-hub-assist__caret {
+  width: 1.5px;
+  height: 1.15em;
+  margin-inline: 1px;
+  background: var(--sw-fg-strong);
+}
+
+.sw-hub-assist__ghost {
+  color: color-mix(in srgb, var(--sw-fg) 60%, transparent);
+  text-decoration: underline dotted 1px;
+  text-underline-offset: 0.25em;
+}
+
+.sw-hub-assist kbd {
+  margin-left: auto;
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--sw-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 0.25em;
+  background: var(--sw-surface-2);
+  color: var(--sw-fg);
+  font-family: var(--sw-font-body);
+}
+
+.sw-hub-scene [data-tone="typing"] {
+  outline: 2px solid var(--sw-hub-accent);
+  outline-offset: -2px;
+  color: var(--sw-fg-strong);
+  font-family: var(--sw-font-mono);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sw-hub-assist__caret {
+    animation: sw-hub-caret 1.1s steps(1) infinite;
+  }
+}
+
+@keyframes sw-hub-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ── Collaboration: two clients in one sheet, one sequence ─────────────── */
+
+.sw-hub-scene--collaboration {
+  --sw-hub-peer-a: var(--sw-accent);
+  --sw-hub-peer-b: var(--sw-hub-accent);
+}
+
+.sw-hub-collab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.9em;
+  align-items: center;
+}
+
+/* Each client's cursor in its colour; the cell Ana left keeps a tint. */
+.sw-hub-scene :is([data-tone="peer-a"], [data-tone="peer-b"]) {
+  outline: 2px solid var(--sw-hub-peer);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--sw-hub-peer) 12%, transparent);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-scene :is([data-tone^="peer-a"], [data-client="a"]) {
+  --sw-hub-peer: var(--sw-hub-peer-a);
+  --sw-hub-peer-ink: var(--sw-accent-ink);
+}
+
+.sw-hub-scene :is([data-tone="peer-b"], [data-client="b"]) {
+  --sw-hub-peer: var(--sw-hub-peer-b);
+  --sw-hub-peer-ink: var(--sw-surface-1);
+}
+
+.sw-hub-scene [data-tone="peer-a-done"] {
+  background: color-mix(in srgb, var(--sw-hub-peer) 12%, transparent);
+}
+
+/* Each entry is a subgrid row, so sequence numbers, names and cells line up. */
+.sw-hub-collab__log {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  gap: 0.3em 0.45em;
+  padding: 0.45em;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.375em;
+  background: var(--sw-hub-panel);
+}
+
+.sw-hub-collab__log small {
+  grid-column: 1 / -1;
+  padding-inline: 0.2em;
+  color: var(--sw-fg-muted);
+  font: var(--sw-weight-semibold) 1em / 1.35 var(--sw-font-mono);
+}
+
+.sw-hub-collab__log > span {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  color: var(--sw-fg-strong);
+  white-space: nowrap;
+}
+
+.sw-hub-collab__log b {
+  display: grid;
+  min-width: 2.1em;
+  min-height: 1.7em;
+  place-items: center;
+  border-radius: 0.3em;
+  background: var(--sw-hub-peer);
+  color: var(--sw-hub-peer-ink);
+  font: var(--sw-weight-bold) 1em / 1.35 var(--sw-font-mono);
+}
+
+.sw-hub-collab__log code {
+  justify-self: end;
+  color: var(--sw-fg-muted);
+}
+
+/* ── Database: the commit log ───────────────────────────────────────────── */
+
+.sw-hub-db {
+  display: grid;
+  gap: 1.1em;
+}
+
+/* A timeline from the first node's dot to the last one's: the ends hold
+   their labels to the edges, so the line spans exactly dot to dot. */
+.sw-hub-commits {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+}
+
+.sw-hub-commits::before {
+  position: absolute;
+  top: calc(0.5em - 1px);
+  right: 0.5em;
+  left: 0.5em;
+  height: 2px;
+  background: var(--sw-border-strong);
+  content: "";
+}
+
+.sw-hub-commits__node {
+  position: relative;
+  display: grid;
+  gap: 0.45em;
+  justify-items: center;
+}
+
+.sw-hub-commits__node:first-child {
+  justify-items: start;
+}
+
+.sw-hub-commits__node:last-child {
+  justify-items: end;
+}
+
+.sw-hub-commits__node i {
+  z-index: 1;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: var(--sw-hub-accent);
+  box-shadow: 0 0 0 0.25em var(--sw-surface-0);
+}
+
+.sw-hub-commits__node[data-kind="snapshot"] i {
+  border-radius: 2px;
+  background: var(--sw-fg-muted);
+}
+
+.sw-hub-commits__node[data-kind="compact"] i {
+  border-radius: 2px;
+  background: var(--sw-warning);
+  rotate: 45deg;
+}
+
+.sw-hub-commits__node[data-kind="reload"] i {
+  border: 2px solid var(--sw-hub-accent);
+  background: var(--sw-surface-0);
+}
+
+.sw-hub-commits__node code {
+  color: var(--sw-fg);
+}
+
+.sw-hub-db__log .sw-hub-sheet__cell:first-child {
+  color: color-mix(in srgb, var(--sw-hub-accent) 75%, var(--sw-fg-strong));
+  font-family: var(--sw-font-mono);
+}
+
+/* ── Host rows: records sorted by ARR ──────────────────────────────────── */
+
+.sw-hub-records {
+  display: grid;
+  gap: 0.45em;
+}
+
+.sw-hub-records > span {
+  display: grid;
+  grid-template-columns: 3.75em minmax(0, 1fr) 3em;
+  gap: 0.6em;
+  align-items: center;
+}
+
+.sw-hub-records__head {
+  color: var(--sw-fg-muted);
+  font-weight: var(--sw-weight-semibold);
+}
+
+.sw-hub-records__head > span:last-child {
+  display: flex;
+  grid-column: 2 / -1;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.sw-hub-records code {
+  padding: 0.15em 0.4em;
+  border: 1px solid color-mix(in srgb, var(--sw-hub-accent) 55%, transparent);
+  border-radius: var(--sw-radius-round);
+  color: color-mix(in srgb, var(--sw-hub-accent) 75%, var(--sw-fg-strong));
+  font-weight: var(--sw-weight-semibold);
+  text-align: center;
+}
+
+.sw-hub-records b {
+  width: var(--hub-share);
+  height: 0.7em;
+  border-radius: 0.2em;
+  background: color-mix(in srgb, var(--sw-hub-accent) 35%, transparent);
+}
+
+.sw-hub-records small {
+  color: var(--sw-fg);
+  font-size: 1em;
+  text-align: right;
+}
+
+.sw-hub-records [data-edited] code {
+  background: color-mix(in srgb, var(--sw-hub-accent) 20%, transparent);
+}
+
+.sw-hub-records [data-edited] b {
+  background: var(--sw-hub-accent);
+}
+
+/* ── Interoperability: files in, a workbook, files out ─────────────────── */
+
+.sw-hub-exchange {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.sw-hub-exchange__files {
+  display: grid;
+  gap: 0.45em;
+}
+
+/* A file: a page with a folded corner and its type in the type's colour. */
+.sw-hub-file {
+  --sw-hub-file: var(--sw-accent);
+
+  position: relative;
+  display: grid;
+  width: 3.6em;
+  height: 4.1em;
+  place-items: end center;
+  padding-bottom: 0.5em;
+  border: 1px solid var(--sw-border-strong);
+  border-radius: 0.25em 0.9em 0.25em 0.25em;
+  background:
+    linear-gradient(var(--sw-hub-file), var(--sw-hub-file)) 0.45em 0.7em / 1.4em 2px no-repeat,
+    linear-gradient(var(--sw-hub-line), var(--sw-hub-line)) 0.45em 1.15em / 2.2em 2px no-repeat,
+    linear-gradient(var(--sw-hub-line), var(--sw-hub-line)) 0.45em 1.6em / 1.8em 2px no-repeat,
+    var(--sw-hub-panel);
+  color: var(--sw-hub-file);
+  font: var(--sw-weight-bold) 1em / 1 var(--sw-font-mono);
+}
+
+.sw-hub-file[data-ext="csv"] {
+  --sw-hub-file: var(--sw-info);
+}
+
+.sw-hub-file[data-ext="tsv"] {
+  --sw-hub-file: var(--sw-warning);
+}
+
+.sw-hub-exchange__arrow {
+  position: relative;
+  width: 1.4em;
+  height: 1em;
+}
+
+.sw-hub-exchange__arrow::before {
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 2px;
+  left: 0;
+  height: 2px;
+  background: var(--sw-hub-accent);
+  content: "";
+}
+
+.sw-hub-exchange__arrow::after {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  width: 0.5em;
+  height: 0.5em;
+  border-top: 2px solid var(--sw-hub-accent);
+  border-right: 2px solid var(--sw-hub-accent);
+  content: "";
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.sw-hub-exchange__book {
+  display: grid;
+  min-width: 0;
+  gap: 0.4em;
+}
+
+.sw-hub-exchange__warn {
+  justify-self: start;
+  padding: 0.15em 0.5em;
+  border-radius: var(--sw-radius-round);
+  background: var(--sw-warning-soft);
+  color: var(--sw-warning);
+  font-weight: var(--sw-weight-semibold);
+  white-space: nowrap;
+}
+
+/* ── Formatting: a styled budget ───────────────────────────────────────── */
+
+.sw-hub-format {
+  display: grid;
+  gap: 0.5em;
+}
+
+.sw-hub-format__title {
+  color: var(--sw-fg-strong);
+  font: var(--sw-weight-bold) 1.35em / 1.3 var(--sw-font-display);
+}
+
+.sw-hub-sheet__row + .sw-hub-sheet__row[data-tone="total"] {
+  border-top: 3px double var(--sw-fg-muted);
+  color: var(--sw-fg-strong);
+  font-weight: var(--sw-weight-bold);
+}
+
+.sw-hub-sheet__row[data-tone="total"] > .sw-hub-sheet__cell:first-child {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* ── Data tools: a filtered column and its cells' rules ───────────────── */
+
+.sw-hub-rules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1.1em;
+  align-items: center;
+}
+
+/* The filtered column: a funnel after its heading. */
+.sw-hub-scene [data-tone="filtered"]::after {
+  width: 0.75em;
+  height: 0.75em;
+  margin-left: 0.4em;
+  background: var(--sw-hub-accent);
+  content: "";
+  clip-path: polygon(0 0, 100% 0, 62% 48%, 62% 100%, 38% 86%, 38% 48%);
+}
+
+.sw-hub-scene [data-tone="reject"] {
+  outline: 2px solid var(--sw-danger);
+  outline-offset: -2px;
+  color: var(--sw-danger);
+  font-weight: var(--sw-weight-bold);
+}
+
+.sw-hub-scene [data-tone="warn"],
+.sw-hub-rules__legend [data-state="warn"]::before {
+  background: color-mix(in srgb, var(--sw-warning) 30%, transparent);
+}
+
+.sw-hub-scene [data-tone="lock"],
+.sw-hub-rules__legend [data-state="lock"]::before {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sw-fg) 18%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+}
+
+.sw-hub-rules__legend {
+  display: grid;
+  gap: 0.45em;
+}
+
+.sw-hub-rules__legend span {
+  display: flex;
+  gap: 0.45em;
+  align-items: center;
+  color: var(--sw-fg);
+}
+
+.sw-hub-rules__legend span::before {
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 2px;
+  content: "";
+}
+
+.sw-hub-rules__legend [data-state="reject"]::before {
+  outline: 2px solid var(--sw-danger);
+  outline-offset: -2px;
+}
+
+@container sw-hub-art (width < 25rem) {
+  .sw-hub-rules {
+    grid-template-columns: 1fr;
+    gap: 0.5em;
+  }
+
+  .sw-hub-rules__legend {
+    display: flex;
+    gap: 1em;
+  }
+}
+
+/* ── Framework adapters: the import and the mount ──────────────────────── */
+
+.sw-hub-scene--framework {
+  height: auto;
+  min-height: 9.5em;
+}
+
+.sw-hub-code {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--sw-hub-line);
+  border-radius: 0.5em;
+  background: var(--sw-code-bg);
+  box-shadow: var(--sw-shadow-sm);
+}
+
+.sw-hub-code__file {
+  padding: 0.3em 0.8em;
+  border-bottom: 1px solid var(--sw-hub-line);
+  background: var(--sw-hub-panel);
+  color: var(--sw-fg-muted);
+  font-family: var(--sw-font-mono);
+}
+
+.sw-hub-code code {
+  display: block;
+  padding: 0 0.8em;
+  color: var(--sw-code-fg);
+  line-height: 1.6;
+}
+
+.sw-hub-code .sw-hub-code__import {
+  padding-top: 0.5em;
+}
+
+.sw-hub-code__import span {
+  white-space: nowrap;
+}
+
+.sw-hub-code__import i {
+  color: var(--sw-code-keyword);
+  font-style: normal;
+}
+
+.sw-hub-code__import em {
+  color: var(--sw-code-string);
+  font-style: normal;
+}
+
+.sw-hub-code .sw-hub-code__mount {
+  padding-bottom: 0.55em;
+  color: var(--sw-code-function);
+  font-weight: var(--sw-weight-semibold);
+}

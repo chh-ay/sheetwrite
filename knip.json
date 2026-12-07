@@ -1,22 +1,53 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreWorkspaces": ["bench", "docs", "examples/*", "packages/wasm", "packages/formulas"],
+  "ignoreWorkspaces": ["docs", "packages/wasm"],
+  "ignoreIssues": {
+    "bench/src/dataset.ts": ["exports"],
+    "bench/src/render-gate.ts": ["exports", "types"],
+    "bench/src/render-protocol.ts": ["exports", "types"],
+    "bench/src/render-scenarios.ts": ["exports", "types"],
+    "packages/core/src/dialog.ts": ["nsExports", "nsTypes"],
+    "scripts/conformance/*.ts": ["exports", "types"],
+    "scripts/docs-performance.ts": ["exports"],
+    "scripts/excel-checks/*.ts": ["exports", "types"]
+  },
   "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.test.ts",
+        "scripts/bundle-dist.ts",
+        "scripts/excel-check-fixtures.ts",
+        "scripts/excel-checks-read.ts",
+        "scripts/engine-families.ts",
+        "scripts/excel-checks-workbook.ts",
+        "scripts/formula-contract-probe.ts",
+        "scripts/release-notes-preview.ts",
+        "scripts/wasm-compare.ts",
+        "scripts/wasm-opt-cache.ts",
+        "scripts/wasm-pack.ts"
+      ],
+      "project": ["scripts/**/*.{ts,mjs}"],
+      "ignore": ["scripts/fixtures/**"]
+    },
     "packages/core": {
       "entry": [
         "src/index.ts",
         "src/adapter.ts",
+        "src/codec.ts",
+        "src/dashboards.ts",
         "src/external-links.ts",
         "src/functions.ts",
         "src/history-archive.ts",
         "src/history-indexeddb.ts",
         "src/indexeddb.ts",
+        "src/pivots.ts",
         "src/shell.ts",
+        "src/sync-entry.ts",
         "src/testing.ts",
         "src/worker.ts",
         "test/**/*.test.ts",
         "test/*-probe.ts",
-        "test/*.full-engine.ts"
+        "test/*.own-process.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
@@ -41,7 +72,7 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/charts": {
-      "entry": ["src/index.ts", "test/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/svg.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/formula-assist": {
@@ -52,6 +83,15 @@
         "bench/enron/build.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.ts", "bench/**/*.ts"]
+    },
+    "bench": {
+      "entry": [
+        "test/**/*.test.ts",
+        "src/{render-bench,analytics-page,forced-layout-page,grid-lifetime-page}.ts",
+        "src/xlsx-bench-worker.ts",
+        "src/{adapter-lifetime-bench,engine-memory-release-bench,grid-lifetime-browser-bench,release-comparison}.ts"
+      ],
+      "project": ["src/**/*.{ts,mjs}", "test/**/*.ts"]
     }
   }
 }

@@ -4,6 +4,8 @@
 // and makes the field's own glyphs transparent. The field keeps the caret, the
 // selection and every input event; the layer ignores the pointer.
 
+import { h } from "./dom.js";
+
 /** One run of the mirrored text that gets a colour or an error mark. */
 export interface MirrorMark {
   readonly from: number;
@@ -90,12 +92,14 @@ export class TextMirror {
 
   constructor(private readonly field: HTMLInputElement | HTMLTextAreaElement) {
     const style = getComputedStyle(field);
-    const layer = document.createElement("div");
-    layer.className = "sheetwrite-formula-mirror";
-    layer.setAttribute("aria-hidden", "true");
+    // A token scope, so its error marks read the danger colour outside the grid too.
+    const layer = h("div", {
+      className: "sheetwrite-formula-mirror sheetwrite-scope",
+      "aria-hidden": "true",
+    });
     for (const name of GEOMETRY_STYLES) layer.style[name] = style[name];
     layer.style.color = style.color;
-    layer.style.lineHeight = this.lineHeight(style);
+    layer.style.lineHeight = this.line_height(style);
 
     // The field's glyphs become transparent; its caret keeps the text colour.
     field.style.caretColor = style.color;
@@ -131,7 +135,7 @@ export class TextMirror {
   sync(): void {
     const box = boxIn(this.field, layerParent(this.field));
     const style = this.layer.style;
-    style.lineHeight = this.lineHeight(getComputedStyle(this.field));
+    style.lineHeight = this.line_height(getComputedStyle(this.field));
     style.left = `${box.left}px`;
     style.top = `${box.top}px`;
     style.width = `${box.width}px`;
@@ -150,7 +154,7 @@ export class TextMirror {
    * A one-line input centres its text vertically, which a block does only when
    * its line fills the content box; a textarea keeps its own line height.
    */
-  private lineHeight(style: CSSStyleDeclaration): string {
+  private line_height(style: CSSStyleDeclaration): string {
     if (this.field instanceof HTMLTextAreaElement) return style.lineHeight;
 
     const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);

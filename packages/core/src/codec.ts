@@ -1,0 +1,71 @@
+/**
+ * Plumbing for Sheetwrite's own codecs, such as `@sheetwrite/xlsx`. An
+ * `internal` entry point: no compatibility promise, not for applications.
+ *
+ * It re-exports the values a codec needs from the modules that define them, so
+ * loading a codec does not load the grid and the rest of the main entry point.
+ *
+ * @packageDocumentation
+ */
+
+export { cellA1, colToA1, labelToCol, rangeA1 } from "./a1.js";
+export {
+  isCellFontFamily,
+  isCellIndent,
+  isCellPatternStyle,
+  sanitizeGradientFill,
+} from "./cell-style-fields.js";
+export { CHART_PALETTES } from "./chart-definition.js";
+export {
+  chartCssColor,
+  type ChartPaletteColor,
+  chartPaletteColor,
+  chartPaletteCss,
+  chartPaletteStyle,
+} from "./chart-palette.js";
+export {
+  conditionalPredicateProblem,
+  iconSetSize,
+  isVisualPredicate,
+  mapPredicateFormulas,
+  MAX_CONDITIONAL_FORMAT_AREAS,
+  MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH,
+  MAX_CONDITIONAL_FORMAT_RULES,
+  ruleAreas,
+} from "./conditional-format.js";
+export { predicateFormula } from "./conditional-formulas.js";
+export { dateToSerial, serialToDate } from "./date-serial.js";
+export {
+  DEFAULT_MAX_CHANGE,
+  DEFAULT_MAX_ITERATIONS,
+  MAX_ITERATIONS,
+  MAX_VALIDATION_FORMULA_LENGTH,
+  validateBuiltWorkbookSnapshot,
+  validateWorkbookSnapshot,
+} from "./document-protocol.js";
+export { errorMessage } from "./error-text.js";
+export { isSheetwriteError, SheetwriteError } from "./errors.js";
+export { MAX_EXTERNAL_SHEET_AREA } from "./external-link.js";
+export {
+  isSafeExternalHyperlink,
+  MAX_HYPERLINK_DISPLAY_LENGTH,
+  MAX_HYPERLINKS_PER_SHEET,
+} from "./hyperlink.js";
+export { sheetNameKey } from "./name-key.js";
+export { formatNumber } from "./number-format.js";
+export {
+  PIVOT_CALCULATED_FIELD_BASE,
+  PIVOT_GROUP_FIELD_BASE,
+  pivotValueNumberFormat,
+} from "./pivot-calculations.js";
+export { validateSheetName } from "./sheet-name.js";
+export { isDynamicDateFilter } from "./store/autofilter.js";
+export { MAX_VALIDATION_RULES } from "./store/ranges.js";
+export {
+  DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS,
+  validateWorkbookTableName,
+  validWorkbookTableXmlElement,
+  workbookTableNameKey,
+} from "./workbook-table.js";
+export { withXlsxFormulaEngine } from "./xlsx-formulas.js";
+export { DEFAULT_XLSX_RESOURCE_LIMITS, XlsxResourceError } from "./xlsx-resource-limits.js";

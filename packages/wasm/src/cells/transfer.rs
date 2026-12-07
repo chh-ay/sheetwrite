@@ -4,6 +4,8 @@ use super::*;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
+#[cfg(any(target_arch = "wasm32", test))]
+use crate::types::is_source_kind;
 
 /// The error of a transferred kind that [`source_kind`] refuses.
 #[cfg(any(target_arch = "wasm32", test))]
@@ -15,7 +17,7 @@ pub(super) const INVALID_SOURCE_KIND: &str = "invalid transferred source kind";
 #[cfg(any(target_arch = "wasm32", test))]
 #[inline]
 pub(super) fn source_kind(raw: u32) -> Option<u8> {
-    u8::try_from(raw).ok().filter(|kind| *kind <= KIND_FORMULA)
+    u8::try_from(raw).ok().filter(|kind| is_source_kind(*kind))
 }
 
 /// Whether every kind of a byte-wide slice passes [`source_kind`]. The same rule
@@ -23,7 +25,9 @@ pub(super) fn source_kind(raw: u32) -> Option<u8> {
 #[cfg(any(target_arch = "wasm32", test))]
 #[inline]
 pub(super) fn all_source_kinds(kinds: &[u8]) -> bool {
-    kinds.iter().fold(KIND_EMPTY, |max, &kind| max.max(kind)) <= KIND_FORMULA
+    kinds
+        .iter()
+        .fold(true, |valid, &kind| valid & is_source_kind(kind))
 }
 
 impl CellStorage {
@@ -75,6 +79,7 @@ impl CellStorage {
             }
         }
 
+        values_changed();
         Ok(Self {
             n_cols,
             row_count,

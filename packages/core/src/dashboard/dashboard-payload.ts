@@ -1,13 +1,15 @@
 // What the engine computes for a dashboard. Each slicer keeps the rows whose value
 // in its column is selected, and filters every pivot whose base table reaches
 // the slicer's table through relationships, as an Excel slicer filters the
-// PivotTables connected to it (#231). The result is what the engine computes;
+// PivotTables connected to it. The result is what the engine computes;
 // the saved pivot definitions do not change.
 //
 // A worksheet adds one hidden copy of each pivot that a chart reads, so the
-// chart plots the pivot's leaf items without its totals (#487).
+// chart plots the pivot's leaf items without its totals, and the hidden
+// pivots its slicers and timelines read their items or dates from.
 
 import { baseTable, relatedTables, withModelField } from "../panels/pivot-model.js";
+import { slicerPivots } from "../slicers.js";
 import type { CellScalar } from "../types/cell.js";
 import type {
   DashboardChartItem,
@@ -33,7 +35,7 @@ export function slicerSelection(
 }
 
 /** `filters` with `values` kept on `field`: both keep-lists when the field has one. */
-function withFilter(
+function with_filter(
   filters: readonly PivotFilter[],
   field: number,
   values: readonly CellScalar[],
@@ -62,7 +64,7 @@ function sliced(
       .find((candidate) => candidate.id === base)
       ?.columns.findIndex((candidate) => candidate.id === column);
     if (field === undefined || field < 0) return pivot;
-    return { ...pivot, filters: withFilter(pivot.filters ?? [], field, values) };
+    return { ...pivot, filters: with_filter(pivot.filters ?? [], field, values) };
   }
   const reached =
     table === base || relatedTables(base, tables, relationships).some((t) => t.id === table);
@@ -70,12 +72,12 @@ function sliced(
   if (added === null) return pivot;
   return {
     ...added.pivot,
-    filters: withFilter(added.pivot.filters ?? [], added.field, values),
+    filters: with_filter(added.pivot.filters ?? [], added.field, values),
   };
 }
 
 /** The slicers of `sheet` in item order, with the values each keeps in this view. */
-function slicersOf(sheet: Sheet, overrides: SlicerOverrides) {
+function slicers_of(sheet: Sheet, overrides: SlicerOverrides) {
   return (sheet.dashboard?.items ?? []).flatMap((item) =>
     item.kind === "slicer" ? [{ item, values: slicerSelection(item, overrides) }] : [],
   );
@@ -87,7 +89,7 @@ function slicersOf(sheet: Sheet, overrides: SlicerOverrides) {
  * totals. A value missing from its labels has no data, as Excel's slicer
  * cross filtering shows ([MS-XLSX] 2.3.2.1.7).
  */
-function dataPivot(
+function data_pivot(
   slicer: DashboardSlicerItem,
   others: readonly { item: DashboardSlicerItem; values: readonly CellScalar[] | undefined }[],
   tables: readonly WorkbookTable[],
@@ -130,7 +132,7 @@ const UNPLACED_COL = 2 ** 30;
  * with one label column per row field, as an Excel PivotChart leaves totals
  * out.
  */
-function chartCopy(pivot: PivotDefinition, id: string): PivotDefinition {
+function chart_copy(pivot: PivotDefinition, id: string): PivotDefinition {
   return {
     ...pivot,
     id,
@@ -142,7 +144,7 @@ function chartCopy(pivot: PivotDefinition, id: string): PivotDefinition {
 }
 
 /** The hidden pivot that charts `item`: its chart's pivot, as the slicers filter it. */
-function chartPivot(
+function chart_pivot(
   item: DashboardChartItem,
   sheet: Sheet,
   pivots: readonly PivotDefinition[],
@@ -150,7 +152,7 @@ function chartPivot(
   const chart = sheet.charts?.find((candidate) => candidate.id === item.chart);
   const pivot = pivots.find((candidate) => candidate.id === chart?.pivot);
   if (pivot === undefined) return null;
-  return chartCopy(pivot, `chart-data-${item.id}`);
+  return chart_copy(pivot, `chart-data-${item.id}`);
 }
 
 /**
@@ -158,10 +160,10 @@ function chartPivot(
  * with no rows or columns, filtered by every slicer that reaches that table.
  * Its output is the measure's caption over its one value.
  */
-function kpiPivot(
+function kpi_pivot(
   item: DashboardKpiItem,
   model: DataModel | undefined,
-  slicers: ReturnType<typeof slicersOf>,
+  slicers: ReturnType<typeof slicers_of>,
   tables: readonly WorkbookTable[],
 ): PivotDefinition | null {
   const measure = model?.measures?.find((candidate) => candidate.id === item.measure);
@@ -199,8 +201,8 @@ export interface PivotViewPayload {
  * The definitions the engine computes for the pivots of `sheet`: first its
  * pivots in their order, each with the keep-list of every slicer that
  * reaches it, then one hidden pivot per slicer that marks values with no data
- * and one per chart item and KPI card. Undefined when nothing differs from the saved
- * definitions.
+ * and one per chart item and KPI card. Undefined when the sheet has no
+ * slicer, chart item or KPI card, so the saved definitions apply as they are.
  */
 export function dashboardPayload(
   sheet: Sheet,
@@ -208,7 +210,7 @@ export function dashboardPayload(
   model: DataModel | undefined,
   overrides: SlicerOverrides,
 ): PivotViewPayload | undefined {
-  const slicers = slicersOf(sheet, overrides);
+  const slicers = slicers_of(sheet, overrides);
   const items = sheet.dashboard?.items ?? [];
   const charts = items.filter((item): item is DashboardChartItem => item.kind === "chart");
   const kpis = items.filter((item): item is DashboardKpiItem => item.kind === "kpi");
@@ -233,24 +235,95 @@ export function dashboardPayload(
   };
   for (const { item } of slicers) {
     if (item.itemsWithNoData !== "show")
-      add(item.id, dataPivot(item, slicers, tables, relationships));
+      add(item.id, data_pivot(item, slicers, tables, relationships));
   }
-  for (const item of charts) add(item.id, chartPivot(item, sheet, pivots));
-  for (const item of kpis) add(item.id, kpiPivot(item, model, slicers, tables));
+  for (const item of charts) add(item.id, chart_pivot(item, sheet, pivots));
+  for (const item of kpis) add(item.id, kpi_pivot(item, model, slicers, tables));
   return { pivots: all, hidden };
+}
+
+/** Key in `PivotViewPayload.hidden` of the pivot that lists every item of a slicer, or a timeline's first and last date. */
+export function slicerItemsKey(id: string): string {
+  return `slicer-items:${id}`;
+}
+
+/** Key in `PivotViewPayload.hidden` of the pivot that lists the items of a slicer with data under the other filters. */
+export function slicerDataKey(id: string): string {
+  return `slicer-data:${id}`;
+}
+
+/**
+ * The hidden pivots of the slicers and timelines of `sheet`, read from the
+ * first PivotTable each filters. A slicer lists its field's items, sorted as
+ * it shows them, and, unless it shows items with no data as they are, the
+ * items some row has under that PivotTable's other filters ([MS-XLSX]
+ * 2.3.2.1.7). A timeline reads its field's first and last date.
+ */
+function slicer_pivots(
+  sheet: Sheet,
+  sheets: readonly Sheet[],
+): { key: string; pivot: PivotDefinition }[] {
+  return (sheet.slicers ?? []).flatMap((slicer) => {
+    const first = slicerPivots(sheets, slicer)[0]?.pivot;
+    if (first === undefined) return [];
+    const field = slicer.field;
+    const base = {
+      name: slicer.name,
+      source: first.source,
+      anchor: { row: 0, col: 0 },
+      columns: [],
+      rowTotals: false,
+      columnTotals: false,
+    };
+    if (slicer.kind === "timeline") {
+      const pivot: PivotDefinition = {
+        ...base,
+        id: slicerItemsKey(slicer.id),
+        rows: [],
+        values: [
+          { field, aggregation: "MIN" },
+          { field, aggregation: "MAX" },
+        ],
+      };
+      return [{ key: slicerItemsKey(slicer.id), pivot }];
+    }
+    const items: PivotDefinition = {
+      ...base,
+      id: slicerItemsKey(slicer.id),
+      rows: [field],
+      values: [],
+      ...(slicer.descending ? { sort: [{ axis: "rows", field, descending: true }] } : {}),
+    };
+    if (slicer.itemsWithNoData === "show") return [{ key: items.id, pivot: items }];
+    const data: PivotDefinition = {
+      ...items,
+      id: slicerDataKey(slicer.id),
+      filters: (first.filters ?? []).filter((filter) => filter.field !== field),
+      dateFilters: (first.dateFilters ?? []).filter((filter) => filter.field !== field),
+    };
+    return [
+      { key: items.id, pivot: items },
+      { key: data.id, pivot: data },
+    ];
+  });
 }
 
 /**
  * The definitions the engine computes for the pivots of worksheet `sheet`:
- * its pivots in their order, then one copy of each pivot that a chart reads,
- * which the engine computes without placing it in cells. Charts over the
- * same pivot share its copy. Undefined when no chart reads a pivot.
+ * its pivots in their order, then one copy of each pivot that a chart reads
+ * and the hidden pivots of its slicers and timelines, which the engine
+ * computes without placing them in cells. Charts over the same pivot share
+ * its copy. Undefined when the sheet needs no hidden pivot.
  */
-export function worksheetPayload(sheet: Sheet): PivotViewPayload | undefined {
+export function worksheetPayload(
+  sheet: Sheet,
+  sheets: readonly Sheet[],
+): PivotViewPayload | undefined {
   const pivots = sheet.pivots ?? [];
   const copies = new Map<string, number>();
   const hidden = new Map<string, number>();
   const all = [...pivots];
+  const unplaced = () => ({ row: 0, col: UNPLACED_COL + all.length - pivots.length });
   for (const chart of sheet.charts ?? []) {
     const pivot = pivots.find((candidate) => candidate.id === chart.pivot);
     if (pivot === undefined) continue;
@@ -258,11 +331,15 @@ export function worksheetPayload(sheet: Sheet): PivotViewPayload | undefined {
     let index = copies.get(pivot.id);
     if (index === undefined) {
       index = all.length;
-      const copy = chartCopy(pivot, `chart-data-${pivot.id}`);
-      all.push({ ...copy, anchor: { row: 0, col: UNPLACED_COL + copies.size } });
+      const copy = chart_copy(pivot, `chart-data-${pivot.id}`);
+      all.push({ ...copy, anchor: unplaced() });
       copies.set(pivot.id, index);
     }
     hidden.set(chart.id, index);
+  }
+  for (const { key, pivot } of slicer_pivots(sheet, sheets)) {
+    hidden.set(key, all.length);
+    all.push({ ...pivot, anchor: unplaced() });
   }
   return hidden.size === 0 ? undefined : { pivots: all, hidden };
 }

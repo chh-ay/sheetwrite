@@ -25,7 +25,9 @@ export interface LiveScenarioState<Snapshot, Scenario> {
  * Creates a scenario in the host element once the host comes near the
  * viewport, follows its snapshot (when it has one), and disposes it with the
  * island. `load` imports the module with the scenario's factory, so the
- * engine, the workbook and the grid styles load only then.
+ * engine, the workbook and the grid styles load only then. For the same
+ * reason, the route passes an island the scenario's data as props: the
+ * island imports no scenario code before its grid loads.
  */
 export function createLiveScenario<Scenario extends StartedScenario, Snapshot = never>(
   load: () => Promise<(host: HTMLElement) => Scenario>,
@@ -34,23 +36,23 @@ export function createLiveScenario<Scenario extends StartedScenario, Snapshot = 
     readonly onDispose?: () => void;
   } = {},
 ): LiveScenarioState<Snapshot, Scenario> {
-  let hostElement: HTMLElement | undefined;
-  const [scenario, setScenario] = createSignal<Scenario | null>(null);
-  const [snapshot, setSnapshot] = createSignal<Snapshot | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
+  let host_element: HTMLElement | undefined;
+  const [scenario, set_scenario] = createSignal<Scenario | null>(null);
+  const [snapshot, set_snapshot] = createSignal<Snapshot | null>(null);
+  const [error, set_error] = createSignal<string | null>(null);
 
   onMount(() => {
-    const host = hostElement;
+    const host = host_element;
     if (host === undefined) return;
     let disposed = false;
     let stop: (() => void) | undefined;
-    const stopWaiting = whenNearViewport(host, () => {
+    const stop_waiting = whenNearViewport(host, () => {
       load()
         .then((create) => {
           if (disposed) return;
           const instance = create(host);
           const live = instance as Scenario & Partial<LiveScenario<Snapshot>>;
-          const unsubscribe = live.subscribe?.(() => setSnapshot(() => live.snapshot?.() ?? null));
+          const unsubscribe = live.subscribe?.(() => set_snapshot(() => live.snapshot?.() ?? null));
           stop = () => {
             unsubscribe?.();
             instance.dispose();
@@ -58,26 +60,26 @@ export function createLiveScenario<Scenario extends StartedScenario, Snapshot = 
           };
           return instance.ready.then(() => {
             if (disposed) return;
-            if (live.snapshot) setSnapshot(() => live.snapshot?.() ?? null);
-            setScenario(() => instance);
+            if (live.snapshot) set_snapshot(() => live.snapshot?.() ?? null);
+            set_scenario(() => instance);
             options.onReady?.(instance);
           });
         })
         .catch((cause: unknown) => {
-          if (!disposed) setError(errorText(cause));
+          if (!disposed) set_error(errorText(cause));
         });
     });
     onCleanup(() => {
       disposed = true;
-      stopWaiting();
+      stop_waiting();
       stop?.();
-      setScenario(null);
+      set_scenario(null);
     });
   });
 
   return {
     host: (element) => {
-      hostElement = element;
+      host_element = element;
     },
     scenario,
     snapshot,

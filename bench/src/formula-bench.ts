@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 
-import { initSheetwrite } from "@sheetwrite/core";
-
 import { optionValue } from "./cli-options.js";
 import {
   ALLOCATION_METHOD,
@@ -35,8 +33,6 @@ import {
   validateFormulaBenchmark as checkFormulaBenchmark,
   validateFormulaCapture as checkFormulaCapture,
   validateFormulaRegression as checkFormulaRegression,
-  validateRecordedFormulaCapture as checkRecordedFormulaCapture,
-  type FormulaEnginePackage,
   formulaWorkloadKey,
 } from "./formula-artifact.js";
 import {
@@ -44,8 +40,11 @@ import {
   ENGINE_PACKAGE,
   ENGINE_ROOT,
   CellStore,
+  type FormulaMatrixScenario,
   initSync,
   ENGINE_GLUE_PATH,
+  MATRIX_SCENARIO,
+  RESIDENT_FAMILY_FILES,
   WASM_PATH,
 } from "./formula-engine.js";
 import {
@@ -135,7 +134,8 @@ const CLOSURE_ROW_IDS = [
 ] as const;
 const CLOSURE_ROW_SIZES = [10_000, 100_000] as const;
 
-const FULL_ENGINE_ROWS = [
+/** Rows of functions the 0.7 default engine left out: only the resident scenario runs them. */
+const RESIDENT_ROWS = [
   { id: "groupby-sum", size: 100_000, smokeSize: 1_000 },
   // Here PIVOTBY charges between 29 and 40 units of its 2,000,000-unit work
   // budget per source row: 70,000 rows already give #NUM!.
@@ -162,13 +162,13 @@ interface FormulaWorkload {
   readonly rangeSize?: number;
 }
 
-function formulaWorkloads(
+function formula_workloads(
   smoke: boolean,
-  enginePackage: FormulaEnginePackage = ENGINE_PACKAGE,
+  scenario: FormulaMatrixScenario = MATRIX_SCENARIO,
 ): FormulaWorkload[] {
   const workloads: FormulaWorkload[] = [];
-  const add = (id: string, size: number, rangeSize?: number) =>
-    workloads.push({ id, size, ...(rangeSize === undefined ? {} : { rangeSize }) });
+  const add = (id: string, size: number, range_size?: number) =>
+    workloads.push({ id, size, ...(range_size === undefined ? {} : { rangeSize: range_size }) });
   for (const size of smoke ? ([1_000] as const) : FORMULA_SIZES) {
     add("independent-parse-load", size);
     add("independent-first-recompute", size);
@@ -179,7 +179,7 @@ function formulaWorkloads(
 
   const large = smoke ? 1_000 : 100_000;
   const range = smoke ? 10_000 : 100_000;
-  const lookupFormulas = smoke ? 500 : 1_000;
+  const lookup_formulas = smoke ? 500 : 1_000;
   const topology = smoke ? 1_000 : 10_000;
   add("wide-fan-out-edit", 1_000);
   if (!smoke) add("wide-fan-out-edit", large);
@@ -202,8 +202,8 @@ function formulaWorkloads(
     add("xlookup-mixed-exact", size);
   }
   for (const id of LOOKUP_ROW_IDS) {
-    add(id, lookupFormulas);
-    add(`${id}${LOOKUP_EDIT_SUFFIX}`, lookupFormulas);
+    add(id, lookup_formulas);
+    add(`${id}${LOOKUP_EDIT_SUFFIX}`, lookup_formulas);
   }
   add("spill-filter-resize", range);
   add("spill-filter-same-range", range);
@@ -237,15 +237,15 @@ function formulaWorkloads(
   add("iterative-finance", 1_000);
   add("incremental-dependency-closure-edit", range);
   add("paged-cell-reads", range);
-  const pagedRows = smoke ? PAGED_SMOKE_ROWS : PAGED_ROWS;
-  add("paged-insert-row", pagedRows);
-  add("paged-range-loaded", pagedRows);
-  const evictionPages = smoke ? PAGED_EVICTION_SMOKE_PAGES : PAGED_EVICTION_PAGES;
-  add("paged-eviction", evictionPages);
-  const indexMatchFormulas = smoke ? 50 : INDEX_MATCH_FORMULAS;
-  add("index-match-many", indexMatchFormulas, range);
-  const rankManySize = smoke ? 1_000 : RANK_MANY_SIZE;
-  add("rank-many", rankManySize);
+  const paged_rows = smoke ? PAGED_SMOKE_ROWS : PAGED_ROWS;
+  add("paged-insert-row", paged_rows);
+  add("paged-range-loaded", paged_rows);
+  const eviction_pages = smoke ? PAGED_EVICTION_SMOKE_PAGES : PAGED_EVICTION_PAGES;
+  add("paged-eviction", eviction_pages);
+  const index_match_formulas = smoke ? 50 : INDEX_MATCH_FORMULAS;
+  add("index-match-many", index_match_formulas, range);
+  const rank_many_size = smoke ? 1_000 : RANK_MANY_SIZE;
+  add("rank-many", rank_many_size);
   add("sort-unique-filter", range);
   add("subtotal-filtered", range);
   for (const size of smoke ? [1_000] : SORT_MIXED_BLANKS_SIZES) {
@@ -256,8 +256,8 @@ function formulaWorkloads(
   add("sparse-page-write", range);
   add("spill-sequence-admission", large);
   add("history-diff", HISTORY_CELLS);
-  if (enginePackage === "formulas") {
-    for (const row of FULL_ENGINE_ROWS) {
+  if (scenario === "resident") {
+    for (const row of RESIDENT_ROWS) {
       const size = smoke ? row.smokeSize : row.size;
       add(row.id, size);
     }
@@ -272,9 +272,9 @@ function formulaWorkloads(
 
 export function expectedFormulaWorkloadKeys(
   mode: BenchmarkMode,
-  enginePackage: FormulaEnginePackage = ENGINE_PACKAGE,
+  scenario: FormulaMatrixScenario = MATRIX_SCENARIO,
 ): string[] {
-  return formulaWorkloads(mode === "smoke", enginePackage).map(formulaWorkloadKey);
+  return formula_workloads(mode === "smoke", scenario).map(formulaWorkloadKey);
 }
 
 const EXPANDED_FORMULA_WORKLOAD_IDS = new Set([
@@ -355,8 +355,8 @@ const EXPANDED_FORMULA_WORKLOAD_IDS = new Set([
   "measure-pivot",
 ]);
 
-function legacyFormulaBaselineWorkloadKeys(): string[] {
-  return expectedFormulaWorkloadKeys("full", "wasm").filter((key) => {
+function legacy_formula_baseline_workload_keys(): string[] {
+  return expectedFormulaWorkloadKeys("full", "primary").filter((key) => {
     const id = key.slice("workload=".length, key.indexOf(";size="));
     return !EXPANDED_FORMULA_WORKLOAD_IDS.has(id);
   });
@@ -370,7 +370,7 @@ export function expectedFormulaMemoryKeys(mode: BenchmarkMode): string[] {
 /** The rows above, as the artifact checks read them. */
 const FORMULA_MATRIX: FormulaArtifactMatrix = {
   workloadKeys: expectedFormulaWorkloadKeys,
-  legacyWorkloadKeys: legacyFormulaBaselineWorkloadKeys,
+  legacyWorkloadKeys: legacy_formula_baseline_workload_keys,
   memoryKeys: expectedFormulaMemoryKeys,
   shapeRowIds: SHAPE_ROW_IDS,
 };
@@ -396,31 +396,27 @@ export function validateFormulaCapture(
   checkFormulaCapture(FORMULA_MATRIX, candidate, baseline);
 }
 
-export function validateRecordedFormulaCapture(capture: FormulaBenchmarkResult): void {
-  checkRecordedFormulaCapture(FORMULA_MATRIX, capture);
-}
-
 // Check every entry path before it can load or measure the selected baseline.
 const BASELINE_CONTEXT =
   ENGINE_ROOT === undefined
     ? undefined
     : captureEngineBaselineContext(protocolCaptureMeta().commit, [ENGINE_PACKAGE]);
 
-function allocationAt(store: CellStore): FormulaAllocationSample {
+function allocation_at(store: CellStore): FormulaAllocationSample {
   const memory = Array.from(store.memoryStats());
-  const ownerCount = memory[1];
+  const owner_count = memory[1];
   assert(
     memory[0] === STORE_MEMORY_SCHEMA &&
-      Number.isInteger(ownerCount) &&
-      ownerCount! > 0 &&
-      memory.length === 5 + ownerCount! * 3,
+      Number.isInteger(owner_count) &&
+      owner_count! > 0 &&
+      memory.length === 5 + owner_count! * 3,
     "store memory stats schema",
   );
-  const retainedBytes = memory.at(-1)!;
+  const retained_bytes = memory.at(-1)!;
   const transient = Array.from(store.formulaMatrixResourceStats());
   assert(transient.length === 3, "formula matrix resource stats schema");
   const sample = {
-    retainedBytes,
+    retainedBytes: retained_bytes,
     peakTransientBytes: transient[1]!,
     transientAllocations: transient[2]!,
   };
@@ -430,7 +426,7 @@ function allocationAt(store: CellStore): FormulaAllocationSample {
   return sample;
 }
 
-function summarizeAllocations(samples: readonly FormulaAllocationSample[]): FormulaAllocationStat {
+function summarize_allocations(samples: readonly FormulaAllocationSample[]): FormulaAllocationStat {
   return {
     retainedBytes: summarize(samples.map((sample) => sample.retainedBytes)),
     peakTransientBytes: summarize(samples.map((sample) => sample.peakTransientBytes)),
@@ -440,10 +436,10 @@ function summarizeAllocations(samples: readonly FormulaAllocationSample[]): Form
 
 /** Untimed fixture runs allowed inside one aggregated sample before it is abandoned. */
 export const AGGREGATED_SAMPLE_MAX_ITERATIONS = 1_000_000;
-/** Default aggregation floor (ms) of the single-sample runner used by the matched engine protocol. */
-export const SAMPLE_AGGREGATE_MS = 50;
-/** Default untimed warm-up fixture runs of the single-sample runner. */
-export const SAMPLE_WARMUP_FIXTURES = 3;
+/** Aggregation floor (ms) of one paired-gate sample. */
+const SAMPLE_AGGREGATE_MS = 50;
+/** Untimed warm-up fixture runs of one paired-gate sample. */
+const SAMPLE_WARMUP_FIXTURES = 3;
 
 /** Knobs for one aggregated timing sample: a wall-clock total over repeated fixture runs. */
 export interface AggregatedSampleOptions {
@@ -472,34 +468,34 @@ export interface AggregatedWorkloadSample extends CompleteFormulaWorkloadResult 
 
 /**
  * Run and check the untimed warm-up fixtures, then keep running unchecked
- * warm-ups until they add up to `minimumWarmupMs`. A restorable fixture is
+ * warm-ups until they add up to `minimum_warmup_ms`. A restorable fixture is
  * returned restored, ready for the timed loop.
  */
-function warmUpFixtures(
+function warm_up_fixtures(
   id: string,
   factory: FixtureFactory,
-  warmupFixtures: number,
-  minimumWarmupMs: number,
+  warmup_fixtures: number,
+  minimum_warmup_ms: number,
   expected: FormulaOutput,
 ): TimedFixture | undefined {
-  if (!Number.isInteger(warmupFixtures) || warmupFixtures < 1) {
+  if (!Number.isInteger(warmup_fixtures) || warmup_fixtures < 1) {
     throw new RangeError("warmupFixtures must be a positive integer");
   }
-  if (!Number.isFinite(minimumWarmupMs) || minimumWarmupMs < 0) {
+  if (!Number.isFinite(minimum_warmup_ms) || minimum_warmup_ms < 0) {
     throw new RangeError("minimumWarmupMs must be a non-negative number");
   }
   let fixture: TimedFixture | undefined;
   const started = now();
-  for (let index = 0; index < warmupFixtures || now() - started < minimumWarmupMs; index += 1) {
+  for (let index = 0; index < warmup_fixtures || now() - started < minimum_warmup_ms; index += 1) {
     if (index >= AGGREGATED_SAMPLE_MAX_ITERATIONS) {
-      throw new RangeError(`${id} did not finish its ${minimumWarmupMs} ms warm-up`);
+      throw new RangeError(`${id} did not finish its ${minimum_warmup_ms} ms warm-up`);
     }
     fixture ??= factory();
     fixture.store.resetFormulaMatrixResourceStats();
     fixture.run();
-    if (index < warmupFixtures) {
+    if (index < warmup_fixtures) {
       assert(outputsEqual(fixture.check(), expected), `${id} warmup output`);
-      allocationAt(fixture.store);
+      allocation_at(fixture.store);
     }
     if (fixture.restore === undefined) {
       fixture.dispose();
@@ -536,26 +532,26 @@ export function collectAggregatedSample(
   }
   const expected = expectedOutput ?? expectedFormulaOutput(id, size);
   let fixture =
-    warmUpFixtures(id, factory, options.warmupFixtures, options.minimumWarmupMs ?? 0, expected) ??
+    warm_up_fixtures(id, factory, options.warmupFixtures, options.minimumWarmupMs ?? 0, expected) ??
     factory();
 
   // One forced GC brackets the whole sample: a per-iteration GC would dominate
   // the cheap workloads the aggregate exists to measure.
   forceGc();
-  let totalMs = 0;
+  let total_ms = 0;
   let iterations = 0;
   let allocation: FormulaAllocationSample | undefined;
   for (;;) {
     fixture.store.resetFormulaMatrixResourceStats();
     const started = now();
     fixture.run();
-    totalMs += now() - started;
+    total_ms += now() - started;
     iterations += 1;
     if (allocation === undefined) {
-      allocation = allocationAt(fixture.store);
+      allocation = allocation_at(fixture.store);
       assert(outputsEqual(fixture.check(), expected), `${id} first measured output`);
     }
-    if (totalMs >= options.minimumSampleDurationMs) break;
+    if (total_ms >= options.minimumSampleDurationMs) break;
     if (iterations >= AGGREGATED_SAMPLE_MAX_ITERATIONS) {
       throw new RangeError(
         `${id} did not reach ${options.minimumSampleDurationMs} ms within ${AGGREGATED_SAMPLE_MAX_ITERATIONS} fixture runs`,
@@ -573,40 +569,40 @@ export function collectAggregatedSample(
   assert(allocation !== undefined, `${id} first measured allocation`);
   assert(outputsEqual(fixture.check(), expected), `${id} last measured output`);
   fixture.dispose();
-  assert(Number.isFinite(totalMs), `${id} measured duration`);
+  assert(Number.isFinite(total_ms), `${id} measured duration`);
 
-  const perIterationMs = totalMs / iterations;
+  const per_iteration_ms = total_ms / iterations;
   return {
     id,
     size,
-    samplesMs: [perIterationMs],
-    stat: summarize([perIterationMs]),
+    samplesMs: [per_iteration_ms],
+    stat: summarize([per_iteration_ms]),
     allocationSamples: [allocation],
-    allocationStat: summarizeAllocations([allocation]),
+    allocationStat: summarize_allocations([allocation]),
     output: expected,
     iterations,
-    totalMs,
+    totalMs: total_ms,
     warmupFixtures: options.warmupFixtures,
   };
 }
 
-export function collectFixture(
+function collect_fixture(
   id: string,
   size: number,
   factory: FixtureFactory,
   samples = DEFAULT_SAMPLES,
-  expectedOutput?: FormulaOutput,
+  expected_output?: FormulaOutput,
 ): CompleteFormulaWorkloadResult {
-  const expected = expectedOutput ?? expectedFormulaOutput(id, size);
+  const expected = expected_output ?? expectedFormulaOutput(id, size);
   const warm = factory();
   warm.store.resetFormulaMatrixResourceStats();
   warm.run();
   assert(outputsEqual(warm.check(), expected), `${id} warmup output`);
-  allocationAt(warm.store);
+  allocation_at(warm.store);
   warm.dispose();
 
   const raw = new Array<number>(samples);
-  const allocationSamples = new Array<FormulaAllocationSample>(samples);
+  const allocation_samples = new Array<FormulaAllocationSample>(samples);
   let output = expected;
   for (let index = 0; index < samples; index++) {
     const fixture = factory();
@@ -615,7 +611,7 @@ export function collectFixture(
     const started = now();
     fixture.run();
     raw[index] = now() - started;
-    allocationSamples[index] = allocationAt(fixture.store);
+    allocation_samples[index] = allocation_at(fixture.store);
     output = fixture.check();
     assert(outputsEqual(output, expected), `${id} measured output`);
     fixture.dispose();
@@ -625,8 +621,8 @@ export function collectFixture(
     size,
     samplesMs: raw,
     stat: summarize(raw),
-    allocationSamples,
-    allocationStat: summarizeAllocations(allocationSamples),
+    allocationSamples: allocation_samples,
+    allocationStat: summarize_allocations(allocation_samples),
     output,
   };
 }
@@ -638,13 +634,13 @@ export function collectFixture(
  * the release comparison shows it as new in the candidate. Every engine must
  * run the core rows.
  */
-function runWorkloads(smoke: boolean): CompleteFormulaWorkloadResult[] {
+function run_workloads(smoke: boolean): CompleteFormulaWorkloadResult[] {
   const samples = smoke ? SMOKE_SAMPLES : DEFAULT_SAMPLES;
   const results: CompleteFormulaWorkloadResult[] = [];
-  for (const { id, size, rangeSize } of formulaWorkloads(smoke)) {
+  for (const { id, size, rangeSize: range_size } of formula_workloads(smoke)) {
     try {
       results.push(
-        collectFixture(id, size, () => createFormulaFixture(id, size, rangeSize), samples),
+        collect_fixture(id, size, () => createFormulaFixture(id, size, range_size), samples),
       );
     } catch (error) {
       if (BASELINE_CONTEXT === undefined || !EXPANDED_FORMULA_WORKLOAD_IDS.has(id)) throw error;
@@ -673,7 +669,7 @@ export interface FormulaGateCapture {
  */
 const MISSING_METHOD = /\.(\w+) is not a function/u;
 
-function missingCellStoreMethod(error: unknown): string | undefined {
+function missing_cell_store_method(error: unknown): string | undefined {
   if (!(error instanceof TypeError)) return undefined;
   const method = MISSING_METHOD.exec(error.message)?.[1];
   return method !== undefined && !(method in CellStore.prototype) ? method : undefined;
@@ -697,36 +693,77 @@ function missingCellStoreMethod(error: unknown): string | undefined {
  * sample's result by 10–15% under the gate (30 µs to 34 µs) while both
  * engines ran at 29.2–29.5 µs per edit after warm-up; with 500 ms of warm-up
  * the gate measured the same 1.007.
+ *
+ * `independent-parse-load` at 10,000 formulas measured the same race: until
+ * JavaScriptCore's optimizing tier has compiled the parse path on the pinned
+ * core, a 10,000-formula load takes about 21 ms on Linux; after it, about
+ * 10 ms. Three warm-up fixtures end well before that (a fresh process reaches
+ * steady speed after 1–2 s of loads), so the row swung with the compiler, not
+ * the engine. Two seconds of warm-up make it measure the steady state. The
+ * 1,000-formula row has no entry: about one process in five runs it at about
+ * twice the time of the others, and 5 s of warm-up does not remove that mode,
+ * so it is not tier-up. Its cause is not known yet.
+ *
+ * `linear-chain` at 8 formulas recalculates in a few microseconds, so its
+ * 50 ms sample falls inside the tier-up of the recompute path, as for
+ * `diamond-edit`. A change that adds hot code to the parse path delays that
+ * tier-up on the pinned core and moved the sample by up to 1.46 under the
+ * gate, while both engines ran at 2.9–3.1 µs per recalculation after one
+ * second of warm-up (#625).
+ *
+ * `conditional-format-window` and `xlookup-mixed-exact` at 10,000 cells
+ * measured the same race after #1596 moved the evaluator's call routing
+ * into functions of its own: those functions still reached the optimizing
+ * tier on the pinned core during the 10,000-cell sample. Against develop the
+ * gate measured 1.17 and 1.10 on Linux; in the same row order, after one
+ * second of warm-up, 8 pairs measured 0.95 and 0.99. The 100,000-cell rows,
+ * which run after them, measured 0.94 and 1.00 in the gate. One second of
+ * warm-up makes both rows measure the steady state.
  */
 const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=unicode-text-date-edit;size=1000": 1_000,
   "workload=independent-first-recompute;size=10000": 500,
   "workload=diamond-edit;size=32": 500,
+  "workload=independent-parse-load;size=10000": 2_000,
+  "workload=linear-chain;size=8": 1_000,
+  "workload=conditional-format-window;size=10000": 1_000,
+  "workload=xlookup-mixed-exact;size=10000": 1_000,
 };
+
+/** SHA-256 of the engine glue, WASM binary and resident family modules this process loaded. */
+function engine_digest(): string {
+  return sha256(
+    Buffer.concat(
+      [ENGINE_GLUE_PATH, WASM_PATH, ...Object.values(RESIDENT_FAMILY_FILES)].map((path) =>
+        readFileSync(path),
+      ),
+    ),
+  );
+}
 
 /**
  * Capture one gate side in this process. Every workload is one aggregated
  * sample of at least `SAMPLE_AGGREGATE_MS`, so 1-3 ms rows average dozens of
  * runs instead of resting on a single cold run.
  */
-function captureGateSide(): FormulaGateCapture {
+function capture_gate_side(): FormulaGateCapture {
   const capture: FormulaGateCapture = {
-    engineDigest: sha256(Buffer.concat([readFileSync(ENGINE_GLUE_PATH), readFileSync(WASM_PATH)])),
+    engineDigest: engine_digest(),
     timings: {},
     bytes: {},
     skipped: {},
   };
-  for (const { id, size, rangeSize } of formulaWorkloads(false)) {
+  for (const { id, size, rangeSize: range_size } of formula_workloads(false)) {
     const key = formulaWorkloadKey({ id, size });
     let sample: AggregatedWorkloadSample;
     try {
-      sample = collectAggregatedSample(id, size, () => createFormulaFixture(id, size, rangeSize), {
+      sample = collectAggregatedSample(id, size, () => createFormulaFixture(id, size, range_size), {
         warmupFixtures: SAMPLE_WARMUP_FIXTURES,
         minimumWarmupMs: GATE_TIER_UP_WARMUP_MS[key] ?? 0,
         minimumSampleDurationMs: SAMPLE_AGGREGATE_MS,
       });
     } catch (error) {
-      const method = missingCellStoreMethod(error);
+      const method = missing_cell_store_method(error);
       if (method === undefined) throw error;
       capture.skipped[key] = `CellStore.${method} is missing from this engine`;
       continue;
@@ -742,13 +779,15 @@ function captureGateSide(): FormulaGateCapture {
       capture.bytes[`${key}.allocation.${field}`] = value;
     }
   }
-  for (const { formulas: count, wasmDeltaBytes } of FORMULA_SIZES.map(probeMemory)) {
-    capture.bytes[`memory=formulas=${count}.wasmDeltaBytes`] = wasmDeltaBytes;
+  for (const { formulas: count, wasmDeltaBytes: wasm_delta_bytes } of FORMULA_SIZES.map(
+    probe_memory,
+  )) {
+    capture.bytes[`memory=formulas=${count}.wasmDeltaBytes`] = wasm_delta_bytes;
   }
   return capture;
 }
 
-function probeMemory(formulas: number): FormulaMemoryResult {
+function probe_memory(formulas: number): FormulaMemoryResult {
   const process = Bun.spawnSync(["bun", "run", import.meta.path, "--memory", String(formulas)], {
     cwd: new URL("..", import.meta.url).pathname,
     stdout: "pipe",
@@ -776,7 +815,7 @@ function probeMemory(formulas: number): FormulaMemoryResult {
   return { formulas, wasmDeltaBytes: value.wasmDeltaBytes };
 }
 
-function runMemoryMode(formulas: number): FormulaMemoryResult {
+function run_memory_mode(formulas: number): FormulaMemoryResult {
   const wasm = initSync({ module: readFileSync(WASM_PATH) });
   forceGc();
   const before = wasm.memory.buffer.byteLength;
@@ -823,39 +862,72 @@ function markdown(result: CompleteFormulaBenchmarkResult): string {
   return lines.join("\n");
 }
 
-async function runBenchmark(
+/**
+ * Checks that the report at `path` is a passed paired A/A gate of the engine this process loaded,
+ * and returns its bytes' SHA-256 for the baseline's gate record.
+ */
+async function read_paired_aa_gate(path: string): Promise<string> {
+  if (!/^results\/[\w.-]+\.json$/u.test(path)) {
+    throw new Error("--rebaseline takes a gate report under results/, relative to bench/");
+  }
+  const bytes = readFileSync(path);
+  // Imported here: formula-gate.ts imports this module, so a static import would be circular.
+  const { validatePairedAaReport: validate_paired_aa_report } = await import("./formula-gate.js");
+  validate_paired_aa_report(JSON.parse(bytes.toString("utf8")), engine_digest());
+  return sha256(bytes);
+}
+
+async function run_benchmark(
   smoke: boolean,
-  captureKind: FormulaCaptureKind,
-  outputPath?: string,
+  capture_kind: FormulaCaptureKind,
+  output_path?: string,
+  gate_report_path?: string,
 ): Promise<void> {
-  if (captureKind === "output" && outputPath === undefined) {
+  if (capture_kind === "output" && output_path === undefined) {
     throw new Error("an output capture requires a path");
+  }
+  if (capture_kind === "rebaseline" && (smoke || output_path !== undefined)) {
+    throw new Error("--rebaseline writes the tracked full baseline; drop --smoke and --output");
   }
   const mode: BenchmarkMode = smoke ? "smoke" : "full";
   let baseline: FormulaBenchmarkResult | undefined;
-  if (captureKind === "gated") {
+  if (capture_kind === "gated") {
     baseline = readBaseline(FORMULA_MATRIX);
   }
-
-  await initSheetwrite({ engine: engine });
 
   // Raw CellStore workloads use the published singleton, not core's instance.
   await engine.load();
 
+  const paired_gate_sha256 =
+    gate_report_path === undefined ? undefined : await read_paired_aa_gate(gate_report_path);
   const capture = protocolCaptureMeta();
-  const workloads = runWorkloads(smoke);
-  const memory = smoke ? [probeMemory(1_000)] : FORMULA_SIZES.map(probeMemory);
-  const baselineIdentity = baseline ? formulaRegressionBaselineIdentity(baseline) : undefined;
-  const regression: PassedRegressionGate | BlockedRegressionGate = baselineIdentity
-    ? {
-        status: "passed",
-        baselineCommit: baselineIdentity.commit,
-        baselineSourceDigest: baselineIdentity.sourceDigest,
-      }
-    : {
-        status: "blocked",
-        blocker: captureKind === "output" ? OUTPUT_CAPTURE_BLOCKER : PRELIMINARY_BLOCKER,
-      };
+  const source = currentFormulaSourceProvenance(capture.commit);
+  const workloads = run_workloads(smoke);
+  const memory = smoke ? [probe_memory(1_000)] : FORMULA_SIZES.map(probe_memory);
+  const baseline_identity = baseline ? formulaRegressionBaselineIdentity(baseline) : undefined;
+  let regression: PassedRegressionGate | BlockedRegressionGate;
+  if (paired_gate_sha256 !== undefined) {
+    // A new baseline is gated by the A/A report, so it names itself as the compared capture.
+    regression = {
+      status: "passed",
+      baselineCommit: capture.commit,
+      baselineSourceDigest: source.digest,
+      pairedGateReport: gate_report_path,
+      pairedGateSha256: paired_gate_sha256,
+    };
+  } else if (baseline_identity) {
+    regression = {
+      status: "passed",
+      baselineCommit: baseline_identity.commit,
+      baselineSourceDigest: baseline_identity.sourceDigest,
+    };
+  } else {
+    regression = {
+      status: "blocked",
+      blocker: capture_kind === "output" ? OUTPUT_CAPTURE_BLOCKER : PRELIMINARY_BLOCKER,
+    };
+  }
+  const command_path = output_path ?? gate_report_path;
   const result: CompleteFormulaBenchmarkResult = {
     protocolVersion: PERFORMANCE_GATE_PROTOCOL_VERSION,
     mode,
@@ -867,8 +939,8 @@ async function runBenchmark(
       arch: process.arch,
       ...capture,
     },
-    runner: currentRunnerProvenance(mode, captureKind, outputPath),
-    source: currentFormulaSourceProvenance(capture.commit),
+    runner: currentRunnerProvenance(mode, capture_kind, command_path),
+    source,
     methodology: {
       warmupSamples: 1,
       measuredSamples: smoke ? SMOKE_SAMPLES : DEFAULT_SAMPLES,
@@ -880,22 +952,22 @@ async function runBenchmark(
     blockedWorkloads: [],
     memory,
     gates: {
-      passed: Boolean(baseline),
+      passed: regression.status === "passed",
       tolerance: FORMULA_GATE_TOLERANCE,
       regression,
     },
   };
-  validateCurrentCaptureProvenance(result, captureKind, outputPath);
+  validateCurrentCaptureProvenance(result, capture_kind, command_path);
   validateFormulaCapture(result, baseline);
   const serialized = `${JSON.stringify(result, null, 2)}\n`;
-  if (outputPath === "-") {
+  if (output_path === "-") {
     // Standard output carries the capture alone, so a caller can parse or save it as JSON.
     process.stdout.write(serialized);
     process.stderr.write(`${markdown(result)}\n`);
     return;
   }
-  if (outputPath !== undefined) {
-    await Bun.write(outputPath, serialized);
+  if (capture_kind === "output" && output_path !== undefined) {
+    await Bun.write(output_path, serialized);
   } else if (!smoke) {
     await Bun.write(new URL("../results/formula-results.json", import.meta.url), serialized);
   }
@@ -904,70 +976,35 @@ async function runBenchmark(
 }
 
 if (import.meta.main) {
-  const sampleIndex = process.argv.indexOf("--sample");
   if (process.argv.includes("--grid-constant-edit")) {
-    await initSheetwrite({ engine: engine });
-    process.stdout.write(`${JSON.stringify(gridConstantEditSample(100_000))}\n`);
+    // Core loads this checkout's engine, never the one SHEETWRITE_BENCH_ENGINE_ROOT names. Loaded
+    // here, after formula-engine.ts chose the families, since a static import loads every family.
+    const { initSheetwrite: init_sheetwrite } = await import("@sheetwrite/core");
+    await init_sheetwrite();
+    process.stdout.write(`${JSON.stringify(await gridConstantEditSample(100_000))}\n`);
     process.exit(0);
   }
   if (process.argv.includes("--gate-capture")) {
     await engine.load();
-    process.stdout.write(`${JSON.stringify(captureGateSide())}\n`);
+    process.stdout.write(`${JSON.stringify(capture_gate_side())}\n`);
     process.exit(0);
   }
-  if (sampleIndex >= 0) {
-    const id = process.argv[sampleIndex + 1];
-    const size = Number(process.argv[sampleIndex + 2]);
-    assert(Number.isInteger(size) && size > 0, "invalid sample size");
-    const sampleIds = [
-      "independent-parse-load",
-      "independent-first-recompute",
-      "linear-chain",
-      "wide-fan-out-edit",
-      "scalar-edit-affects-0",
-      "formula-constant-edit",
-      "vlookup-many",
-    ];
-    const factories = Object.fromEntries(
-      sampleIds.map((sampleId) => [sampleId, () => createFormulaFixture(sampleId, size)]),
-    );
-    const factory = id === undefined ? undefined : factories[id];
-    assert(id !== undefined && factory, "unknown single-sample workload");
-    const aggregateText = optionValue(process.argv, "--aggregate-ms");
-    const aggregateMs = aggregateText === undefined ? SAMPLE_AGGREGATE_MS : Number(aggregateText);
-    assert(Number.isFinite(aggregateMs) && aggregateMs > 0, "invalid sample aggregation floor");
-    const warmupText = optionValue(process.argv, "--warmup-fixtures");
-    const warmupFixtures = warmupText === undefined ? SAMPLE_WARMUP_FIXTURES : Number(warmupText);
-    assert(
-      Number.isInteger(warmupFixtures) && warmupFixtures > 0,
-      "invalid sample warm-up fixture count",
-    );
-
-    await engine.load();
-
-    process.stdout.write(
-      `${JSON.stringify(
-        collectAggregatedSample(id, size, factory, {
-          warmupFixtures,
-          minimumSampleDurationMs: aggregateMs,
-        }),
-      )}\n`,
-    );
+  const memory_text = optionValue(process.argv, "--memory");
+  if (memory_text !== undefined) {
+    const formulas = Number(memory_text);
+    assert(Number.isInteger(formulas) && formulas > 0, "invalid memory formula count");
+    console.log(JSON.stringify(run_memory_mode(formulas)));
   } else {
-    const memoryText = optionValue(process.argv, "--memory");
-    if (memoryText !== undefined) {
-      const formulas = Number(memoryText);
-      assert(Number.isInteger(formulas) && formulas > 0, "invalid memory formula count");
-      console.log(JSON.stringify(runMemoryMode(formulas)));
-    } else {
-      const args = process.argv.slice(2).filter((argument) => argument !== "--");
-      const outputPath = optionValue(args, "--output");
-      // A capture written outside the tracked results file is recorded as an output capture; it
-      // skips the baseline comparison too, so the gate stays blocked.
-      let captureKind: FormulaCaptureKind = "gated";
-      if (outputPath !== undefined) captureKind = "output";
-      else if (args.includes("--preliminary")) captureKind = "preliminary";
-      await runBenchmark(args.includes("--smoke"), captureKind, outputPath);
-    }
+    const args = process.argv.slice(2).filter((argument) => argument !== "--");
+    const output_path = optionValue(args, "--output");
+    const gate_report_path = optionValue(args, "--rebaseline");
+    // A capture written outside the tracked results file is recorded as an output capture; it
+    // skips the baseline comparison too, so the gate stays blocked. A rebaseline is gated by a
+    // paired A/A report of its own engine instead of the tracked baseline it replaces.
+    let capture_kind: FormulaCaptureKind = "gated";
+    if (output_path !== undefined) capture_kind = "output";
+    else if (gate_report_path !== undefined) capture_kind = "rebaseline";
+    else if (args.includes("--preliminary")) capture_kind = "preliminary";
+    await run_benchmark(args.includes("--smoke"), capture_kind, output_path, gate_report_path);
   }
 }

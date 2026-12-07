@@ -1,12 +1,20 @@
-// The pivot field list: the source fields with their types, and the Filters,
-// Columns, Rows and Values areas. Fields move by drag and drop, and by
-// keyboard through the menu button on each field. Each change is ONE
-// `grid.setPivot`, so it is one undo step and the output updates at once.
+// The PivotTable Fields panel, laid out as Excel's: a searchable list of the
+// source fields, each with a checkbox, above the Filters, Columns, Rows and
+// Values areas, two by two (stacked on a phone). Ticking a field adds it where
+// Excel does. Fields and area entries also move by drag and drop and, on touch
+// screens and from the keyboard, through the ▾ menu each one has. Each change
+// is ONE `setPivot`, so it is one undo step and the output updates at once,
+// with Excel's update options (pivot-update.ts); Defer Layout Update holds
+// the changes until Update.
 
-import { scanColumnValues } from "../data-window-reads.js";
+import { h } from "../dom.js";
+import { dropdown } from "../dropdown.js";
+import { isEngineFamilyLoaded } from "../engine.js";
+import { patchSheetId } from "../operation-facts.js";
+import { pivotDialogsOf } from "../pivot-dialog-host.js";
+import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
-import { patchSheetId } from "../store/ranges.js";
 import type { CellScalar } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { TableColumnRef } from "../types/data-model.js";
@@ -18,58 +26,69 @@ import type {
   PivotSource,
   PivotSourceField,
 } from "../types/pivot.js";
-import { panelSection, rebuildPanel, rejectionMessage, selectOf } from "./panel-dom.js";
+import type { WorkbookTable } from "../types/table.js";
+import {
+  panelActions,
+  panelButton,
+  panelCheckbox,
+  panelControl,
+  panelField,
+  panelNote,
+  panelSection,
+  panelStatus,
+  panelSubmit,
+  panelTextInput,
+  rebuildPanel,
+  rejectionMessage,
+} from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
+import { pivotFieldItems } from "./pivot-items.js";
 import {
   AGGREGATION_LABELS,
+  AREA_MENU_NAMES,
   areaFields,
+  baseTable,
+  compareScalars,
+  defaultArea,
   isDescending,
   MAX_FILTER_VALUES,
   PIVOT_AREAS,
   placeField,
+  relatedTables,
   removeField,
-  setAggregation,
+  removeFieldEverywhere,
+  pivotFieldCaption,
+  scalarLabel,
   setFilterValues,
   setSortOrder,
-  shiftField,
-  compareScalars,
-  scalarLabel,
-  sourceDataRange,
-  setNumberFormat,
-  VALUE_NUMBER_FORMATS,
-  baseTable,
-  relatedTables,
   valuesType,
   withMeasureValue,
   withModelField,
   type FieldFacts,
   type PivotArea,
+  type PivotFieldKind,
   type PivotPlacement,
 } from "./pivot-model.js";
+import { updatePivot } from "./pivot-update.js";
 
 /** The badge of a measure in the field list, as Excel marks measures with fx. */
 const MEASURE_BADGE = "fx";
-
-const TYPE_BADGES: Readonly<Record<PivotFieldType, string>> = {
-  number: "Number",
-  text: "Text",
-  boolean: "Logical",
-  mixed: "Mixed",
-  blank: "Blank",
-};
 
 const SORT_OPTIONS: readonly (readonly [string, string])[] = [
   ["ascending", "Ascending"],
   ["descending", "Descending"],
 ];
 
-const NEEDS_FULL_ENGINE =
-  "Pivot tables need the full engine. Load @sheetwrite/formulas to edit fields.";
-const MISSING_PIVOT = "This pivot table no longer exists.";
+const FIELDS_UNAVAILABLE = "PivotTable fields can't be edited in this app.";
+/** Shown until the engine's pivot family loads; its arrival refreshes the panel. */
+const FIELDS_LOADING = "Loading the PivotTable fields…";
+const MISSING_PIVOT = "This PivotTable no longer exists.";
 const TOO_MANY_VALUES = `This field has more than ${MAX_FILTER_VALUES.toLocaleString("en-US")} values, so it cannot be a filter.`;
 const EMPTY_AREA = "Drag fields here";
+/** A touch screen does not drag here; fields arrive through the ▾ menus. */
+const EMPTY_AREA_TOUCH = "No fields";
 
-/** What a drag carries: a source field, or an entry that leaves its area. */
+/** What a drag carries: a source field, or an entry that leaves its place. */
 interface DragState {
   readonly field: number;
   readonly from: PivotPlacement | null;
@@ -80,177 +99,218 @@ export function pivotPanel(grid: Grid, sheet: SheetId, id: string, focus = true)
   return {
     title: "PivotTable Fields",
     focus,
-    render: (body) => renderPivotPanel(body, grid, sheet, id),
+    render: (body) => render_pivot_panel(body, grid, sheet, id),
   };
 }
 
-function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: string): () => void {
+function area_label(area: PivotArea): string {
+  return PIVOT_AREAS.find(([candidate]) => candidate === area)?.[1] ?? area;
+}
+
+function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: string): () => void {
+  /**
+   * Excel's Defer Layout Update: while it is ticked, edits change `deferred`,
+   * which the panel shows, and Update commits it as one step.
+   */
+  let deferring = false;
+  let deferred: PivotDefinition | null = null;
   const read = (): PivotDefinition | null =>
-    grid.getPivots(sheet).find((pivot) => pivot.id === id) ?? null;
+    deferred ?? grid.getPivots(sheet).find((pivot) => pivot.id === id) ?? null;
+  const workbook_tables = (): WorkbookTable[] =>
+    grid.store.getWorkbook().sheets.flatMap((candidate) => candidate.tables ?? []);
   // The panel's lifetime: its grid listener and the document listener of an open menu.
   const lifetime = new Scope();
+  // Announces each change, so a screen reader hears what a tick or a menu did.
+  // It is the same element across rebuilds, so the text set after one is read.
+  const status = panelStatus();
+  status.classList.add("sheetwrite-pivot-status");
 
   let drag: DragState | null = null;
   let message: string | null = null;
-  // The value field whose number format form is open.
-  let formatting: number | null = null;
+  /** The area entry whose settings form is open. */
+  let settings: PivotPlacement | null = null;
+  /** The field search; it outlives rebuilds, as the typed text does. */
+  let query = "";
   /** Definition, data model and message the panel was built from, as JSON. */
-  let renderedStructure = "";
-  let renderedFields: readonly PivotSourceField[] = [];
+  let rendered_structure = "";
+  let rendered_fields: readonly PivotSourceField[] = [];
   /** Sheets the pivot reads cells from, as of the last definition read; empty without a pivot. */
-  let sourceSheets: ReadonlySet<SheetId> = new Set();
+  let source_sheets: ReadonlySet<SheetId> = new Set();
   /**
    * Whether the source sheets hold literal cells only, so that only writes to
    * them change the fields. Undefined until checked; a write to one clears it.
    */
-  let sourcesAreLiteral: boolean | undefined;
+  let sources_are_literal: boolean | undefined;
+
+  const focus_on = (focus_key: string): void => {
+    body.querySelector<HTMLElement>(`[data-focus-key="${focus_key}"]`)?.focus();
+  };
+
+  const distinct_values = (pivot: PivotDefinition, field: number): CellScalar[] =>
+    pivotFieldItems(grid, pivot, field);
+
+  /** The kind of a source field: a number field can hold dates (see {@link pivotFieldIsDate}). */
+  const field_kind = (
+    pivot: PivotDefinition,
+    field: number,
+    type: PivotFieldType,
+  ): PivotFieldKind => {
+    if (type !== "number") return type;
+    const sheets = grid.store.getWorkbook().sheets;
+    const own_format = (owner: SheetId, row: number, col: number): string | undefined =>
+      grid.store.getCell({ sheet: owner, row, col }).style.numberFormat;
+    return pivotFieldIsDate(pivot, field, sheets, own_format) ? "date" : type;
+  };
 
   /**
-   * Distinct values of one source field, at most one more than a filter may
-   * keep, so an overflow is visible without reading every row twice.
+   * Commit one edit, then rebuild with focus on `focus_key` when given, and
+   * announce `announcement` once the grid accepted the edit. While the
+   * layout update is deferred, the edit waits for Update.
    */
-  const distinctValues = (pivot: PivotDefinition, field: number): CellScalar[] => {
-    const tables = grid.store.getWorkbook().sheets.flatMap((candidate) => candidate.tables ?? []);
-    const modelField = "model" in pivot.source ? pivot.source.model.fields[field] : undefined;
-    const source = modelField ? { table: modelField.table } : pivot.source;
-    const range = sourceDataRange(source, tables);
-    if (range === null) return [];
-    const offset = modelField
-      ? (tables
-          .find((table) => table.id === modelField.table)
-          ?.columns.findIndex((column) => column.id === modelField.column) ?? -1)
-      : field;
-    if (offset < 0) return [];
-
-    // Related fields can be blank because a fact key has no matching row.
-    const seen = new Set<CellScalar>(modelField ? [null] : []);
-    const col = range.start.col + offset;
-    const keep = (value: CellScalar): boolean => {
-      seen.add(value);
-      return seen.size <= MAX_FILTER_VALUES;
-    };
-
-    // The engine scans the source rows in one call; a custom store, or a
-    // paged sheet that is not fully loaded, is read through data windows.
-    const engine = storeEngine(grid.store);
-    if (engine && engine.queryCapability(range.sheet).status === "complete") {
-      const rows = { start: range.start.row, end: range.end.row + 1 };
-      // The engine keeps 0 and -0 apart and the Set merges them, so one more
-      // value still shows an overflow.
-      const limit = MAX_FILTER_VALUES + 2;
-      for (const value of engine.distinctValues(range.sheet, col, limit, rows)) {
-        if (!keep(value)) break;
-      }
+  const commit = (next: PivotDefinition, focus_key?: string, announcement = ""): void => {
+    if (deferring) {
+      deferred = next;
+      message = null;
     } else {
-      const span = {
-        sheet: range.sheet,
-        col,
-        startRow: range.start.row,
-        endRow: range.end.row,
-      };
-      scanColumnValues(grid.store, span, keep);
+      message = rejectionMessage(updatePivot(grid, sheet, next));
     }
-
-    return [...seen].sort(compareScalars);
-  };
-
-  /** Commit one edit, then rebuild with focus on `focusKey` when given. */
-  const commit = (next: PivotDefinition, focusKey?: string): void => {
-    message = rejectionMessage(grid.setPivot(next, sheet));
+    settings = null;
     refresh(true);
-    if (focusKey !== undefined)
-      body.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`)?.focus();
+    if (focus_key !== undefined) focus_on(focus_key);
+    status.textContent = message === null ? announcement : "";
   };
 
-  /** Move a field, refusing a filter whose keep-list would pass the limit. */
-  const move = (
+  /** Commit the deferred edits as one step, as Excel's Update button does. */
+  const update = (): void => {
+    const next = deferred;
+    deferred = null;
+    if (next !== null) message = rejectionMessage(updatePivot(grid, sheet, next));
+    refresh(true);
+  };
+
+  /**
+   * `pivot` with `field` placed in `to`, or null when nothing changes. A new
+   * filter that would keep more values than the limit is refused with a message.
+   */
+  const place = (
     pivot: PivotDefinition,
     fields: readonly PivotSourceField[],
     field: number,
     to: PivotArea,
     from: PivotPlacement | null,
     at?: number,
-  ): void => {
-    const type = fields.find((candidate) => candidate.index === field)?.type;
+  ): PivotDefinition | null => {
     // Only a new filter reads the source; a moved filter keeps its keep-list.
-    const values = to === "filters" && from?.area !== "filters" ? distinctValues(pivot, field) : [];
+    const values =
+      to === "filters" && from?.area !== "filters" ? distinct_values(pivot, field) : [];
     if (values.length > MAX_FILTER_VALUES) {
       message = TOO_MANY_VALUES;
       refresh(true);
-      return;
+      return null;
     }
-    const next = placeField(pivot, field, to, { type, distinctValues: () => values }, from, at);
-    const index = areaFields(next, to).lastIndexOf(field);
-    const placed = to === "values" ? (at ?? next.values.length - 1) : index;
-    commit(next, `${to}-${placed}-menu`);
+    const type = fields.find((candidate) => candidate.index === field)?.type;
+    // Only a new value field reads the kind, for its default aggregation.
+    const kind =
+      to === "values" && from === null && type !== undefined
+        ? field_kind(pivot, field, type)
+        : type;
+    const next = placeField(
+      pivot,
+      field,
+      to,
+      { type: kind, distinctValues: () => values },
+      from,
+      at,
+    );
+    return next === pivot ? null : next;
+  };
+
+  /** The focus key of the menu of the entry `field` became in `to`. */
+  const placed_key = (next: PivotDefinition, to: PivotArea, field: number, at?: number): string => {
+    const index =
+      to === "values" ? (at ?? next.values.length - 1) : areaFields(next, to).lastIndexOf(field);
+    return `${to}-${index}-menu`;
   };
 
   /**
-   * Add `column` of a related table to `to`. A table source becomes a model
+   * Add `column` of a related table to `to`, or where Excel puts a ticked
+   * field of its kind when `to` is null. A table source becomes a model
    * source in the same change, so it stays one undo step.
    */
-  const addRelated = (pivot: PivotDefinition, column: TableColumnRef, to: PivotArea): void => {
-    const tables = grid.store.getWorkbook().sheets.flatMap((candidate) => candidate.tables ?? []);
-    const added = withModelField(pivot, tables, column);
+  const add_related = (
+    pivot: PivotDefinition,
+    column: TableColumnRef,
+    name: string,
+    to: PivotArea | null,
+    focus_key?: string,
+  ): void => {
+    const added = withModelField(pivot, workbook_tables(), column);
     if (added === null) return;
-    const values = distinctValues(added.pivot, added.field);
-    if (to === "filters" && values.length > MAX_FILTER_VALUES) {
+    const values = distinct_values(added.pivot, added.field);
+    const kind = field_kind(added.pivot, added.field, valuesType(values));
+    const area = to ?? defaultArea(kind);
+    if (area === "filters" && values.length > MAX_FILTER_VALUES) {
       message = TOO_MANY_VALUES;
       refresh(true);
       return;
     }
-    const facts = { type: valuesType(values), distinctValues: () => values };
-    const next = placeField(added.pivot, added.field, to, facts, null);
-    const placed =
-      to === "values" ? next.values.length - 1 : areaFields(next, to).lastIndexOf(added.field);
-    commit(next, `${to}-${placed}-menu`);
+    const facts = { type: kind, distinctValues: () => values };
+    const next = placeField(added.pivot, added.field, area, facts, null);
+    commit(
+      next,
+      focus_key ?? placed_key(next, area, added.field),
+      `${name} added to ${area_label(area)}`,
+    );
   };
 
   /**
-   * One section per table that holds measures, with the measures the pivot
-   * does not show yet, as Excel's Field List lists measures under their
-   * home table. A measure goes to Values only.
+   * One section per table that holds measures, with each measure ticked
+   * while the pivot shows it, as Excel's Field List lists measures under
+   * their home table. A measure goes to Values only.
    */
-  const appendMeasures = (target: HTMLElement, pivot: PivotDefinition): void => {
+  const append_measures = (target: HTMLElement, pivot: PivotDefinition): void => {
     if (baseTable(pivot.source) === undefined) return;
     const workbook = grid.store.getWorkbook();
-    const tables = workbook.sheets.flatMap((candidate) => candidate.tables ?? []);
+    const tables = workbook_tables();
     const shown = new Set(
       pivot.values.flatMap((value) => ("measure" in value ? [value.measure] : [])),
     );
     for (const table of tables) {
       const measures = (workbook.dataModel?.measures ?? []).filter(
-        (measure) => measure.table === table.id && !shown.has(measure.id),
+        (measure) => measure.table === table.id,
       );
       if (measures.length === 0) continue;
       const section = panelSection(`Measures: ${table.name}`);
-      const list = document.createElement("ul");
-      list.className = "sheetwrite-panel-fields";
-      list.setAttribute("aria-label", `${table.name} measures`);
+      const list = field_list(`${table.name} measures`);
       for (const measure of measures) {
-        const item = document.createElement("li");
-        item.className = "sheetwrite-panel-field-item";
-        const name = document.createElement("span");
-        name.className = "sheetwrite-panel-field-name";
-        name.textContent = measure.name;
-        const badge = document.createElement("span");
-        badge.className = "sheetwrite-panel-badge";
-        badge.textContent = MEASURE_BADGE;
+        const add = (focus_key: string): void => {
+          const next = withMeasureValue(pivot, tables, measure.id);
+          if (next !== null) commit(next, focus_key, `${measure.name} added to Values`);
+        };
         const menu = menuButton(
           `${measure.name} measure actions`,
           `measure-${measure.id}-menu`,
           () => [
             {
               label: "Add to Values",
-              run: () => {
-                const next = withMeasureValue(pivot, tables, measure.id);
-                if (next !== null) commit(next, `values-${next.values.length - 1}-menu`);
-              },
+              disabled: shown.has(measure.id),
+              run: () => add(`values-${pivot.values.length}-menu`),
             },
           ],
           lifetime.signal,
         );
-        item.append(name, badge, menu);
+        const box_key = `measure-${measure.id}-box`;
+        const item = field_row(measure.name, shown.has(measure.id), box_key, (checked) => {
+          if (checked) {
+            add(box_key);
+            return;
+          }
+          const values = pivot.values.filter(
+            (value) => !("measure" in value) || value.measure !== measure.id,
+          );
+          commit({ ...pivot, values }, box_key, `${measure.name} removed`);
+        });
+        item.append(h("span", "sheetwrite-panel-badge", MEASURE_BADGE), menu);
         list.appendChild(item);
       }
       section.appendChild(list);
@@ -262,43 +322,62 @@ function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: str
    * One section per table that the pivot's base table reaches through
    * relationships, with the columns the pivot does not read yet.
    */
-  const appendRelatedTables = (target: HTMLElement, pivot: PivotDefinition): void => {
+  const append_related_tables = (target: HTMLElement, pivot: PivotDefinition): void => {
     const base = baseTable(pivot.source);
     if (base === undefined) return;
     const workbook = grid.store.getWorkbook();
-    const tables = workbook.sheets.flatMap((candidate) => candidate.tables ?? []);
     const reads = "model" in pivot.source ? pivot.source.model.fields : [];
-    for (const table of relatedTables(base, tables, workbook.dataModel?.relationships ?? [])) {
+    for (const table of relatedTables(
+      base,
+      workbook_tables(),
+      workbook.dataModel?.relationships ?? [],
+    )) {
       const section = panelSection(`Related: ${table.name}`);
-      const list = document.createElement("ul");
-      list.className = "sheetwrite-panel-fields";
-      list.setAttribute("aria-label", `${table.name} fields`);
+      const list = field_list(`${table.name} fields`);
       for (const column of table.columns) {
         const ref = { table: table.id, column: column.id };
         if (reads.some((field) => field.table === ref.table && field.column === ref.column))
           continue;
-        const item = document.createElement("li");
-        item.className = "sheetwrite-panel-field-item";
-        const name = document.createElement("span");
-        name.className = "sheetwrite-panel-field-name";
-        name.textContent = column.name;
         const label = `${table.name} › ${column.name}`;
-        const menu = menuButton(
-          `${label} field actions`,
-          `related-${table.id}-${column.id}-menu`,
-          () =>
-            PIVOT_AREAS.map(([area, areaLabel]) => ({
-              label: `Add to ${areaLabel}`,
-              run: () => addRelated(pivot, ref, area),
-            })),
-          lifetime.signal,
+        const box_key = `related-${table.id}-${column.id}-box`;
+        const item = field_row(column.name, false, box_key, () =>
+          add_related(pivot, ref, label, null, box_key),
         );
-        item.append(name, menu);
+        item.appendChild(
+          menuButton(
+            `${label} field actions`,
+            `related-${table.id}-${column.id}-menu`,
+            () =>
+              AREA_MENU_NAMES.map(([area, area_name]) => ({
+                label: `Add to ${area_name}`,
+                run: () => add_related(pivot, ref, label, area),
+              })),
+            lifetime.signal,
+          ),
+        );
         list.appendChild(item);
       }
       if (list.childElementCount === 0) continue;
       section.appendChild(list);
       target.appendChild(section);
+    }
+  };
+
+  /** Hide the fields whose names do not contain the search, and the sections left empty. */
+  const apply_search = (target: HTMLElement): void => {
+    const needle = query.trim().toLocaleLowerCase();
+    for (const list of target.querySelectorAll<HTMLElement>(".sheetwrite-panel-fields")) {
+      let any_shown = false;
+      for (const item of list.children) {
+        if (!(item instanceof HTMLElement)) continue;
+        const name = item.querySelector("label")?.textContent ?? "";
+        item.hidden = !name.toLocaleLowerCase().includes(needle);
+        any_shown ||= !item.hidden;
+      }
+      // The source fields have no section of their own; a related table's or
+      // measures' section goes when the search leaves it empty.
+      const section = list.closest<HTMLElement>(".sheetwrite-panel-section");
+      if (section !== null) section.hidden = !any_shown;
     }
   };
 
@@ -311,13 +390,14 @@ function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: str
     const fields = grid.getPivotFields(sheet, id);
     if (message !== null) target.appendChild(note(message, true));
     if (fields.length === 0) {
-      target.appendChild(note(NEEDS_FULL_ENGINE));
+      const loading = storeEngine(grid.store) !== null && !isEngineFamilyLoaded("pivot");
+      target.appendChild(note(loading ? FIELDS_LOADING : FIELDS_UNAVAILABLE));
       return;
     }
-    const tables = grid.store.getWorkbook().sheets.flatMap((candidate) => candidate.tables ?? []);
+    const tables = workbook_tables();
     const model = "model" in pivot.source ? pivot.source.model : undefined;
     // A related field names its table, since two tables can share a column name.
-    const header = (field: number): string => {
+    const source_header = (field: number): string => {
       const name =
         fields.find((candidate) => candidate.index === field)?.header ?? `Field ${field + 1}`;
       const ref = model?.fields[field];
@@ -325,102 +405,169 @@ function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: str
       const table = tables.find((candidate) => candidate.id === ref.table);
       return `${table?.name ?? ref.table} › ${name}`;
     };
+    const header = (field: number): string => pivotFieldCaption(pivot, field, source_header);
 
-    // Source fields. Dropping an entry here removes it from its area.
-    const fieldSection = panelSection("Fields");
-    const fieldList = document.createElement("ul");
-    fieldList.className = "sheetwrite-panel-fields";
-    fieldList.setAttribute("aria-label", "Fields");
+    // Source fields, as Excel's "Choose fields to add to report". Dropping an
+    // area entry here removes it from its area.
+    const field_section = panelSection("Choose fields to add to report");
+    const search = panelControl(panelTextInput(query));
+    search.type = "search";
+    search.classList.add("sheetwrite-pivot-search");
+    search.placeholder = "Search";
+    search.setAttribute("aria-label", "Search fields");
+    search.dataset.focusKey = "search";
+    search.addEventListener("input", () => {
+      query = search.value;
+      apply_search(target);
+    });
+    const list = field_list("Fields");
     const used = new Set(PIVOT_AREAS.flatMap(([area]) => areaFields(pivot, area)));
     for (const field of fields) {
-      const item = document.createElement("li");
-      item.className = "sheetwrite-panel-field-item";
-      item.draggable = true;
-      if (used.has(field.index)) item.dataset.used = "";
-      const name = document.createElement("span");
-      name.className = "sheetwrite-panel-field-name";
-      name.textContent = header(field.index);
-      const badge = document.createElement("span");
-      badge.className = "sheetwrite-panel-badge";
-      badge.textContent = TYPE_BADGES[field.type];
-      const menu = menuButton(
-        `${header(field.index)} field actions`,
-        `field-${field.index}-menu`,
-        () =>
-          PIVOT_AREAS.map(([area, label]) => ({
-            label: `Add to ${label}`,
-            disabled: area !== "values" && areaFields(pivot, area).includes(field.index),
-            run: () => move(pivot, fields, field.index, area, null),
-          })),
-        lifetime.signal,
+      const name = header(field.index);
+      const placement = first_placement(pivot, field.index);
+      const add = (to: PivotArea, focus_key?: string): void => {
+        const next = place(pivot, fields, field.index, to, null);
+        if (next === null) return;
+        commit(
+          next,
+          focus_key ?? placed_key(next, to, field.index),
+          `${name} added to ${area_label(to)}`,
+        );
+      };
+      const box_key = `field-${field.index}-box`;
+      const item = field_row(name, used.has(field.index), box_key, (checked) => {
+        if (checked) add(defaultArea(field_kind(pivot, field.index, field.type)), box_key);
+        else commit(removeFieldEverywhere(pivot, field.index), box_key, `${name} removed`);
+      });
+      item.appendChild(
+        menuButton(
+          `${name} field actions`,
+          `field-${field.index}-menu`,
+          () => [
+            ...AREA_MENU_NAMES.map(([area, area_name]) => ({
+              label: `Add to ${area_name}`,
+              disabled: area !== "values" && areaFields(pivot, area).includes(field.index),
+              run: () => add(area),
+            })),
+            {
+              label: "Field Settings…",
+              disabled: placement === null,
+              run: () => {
+                if (placement !== null) open_settings(placement);
+              },
+            },
+          ],
+          lifetime.signal,
+        ),
       );
-      item.append(name, badge, menu);
+      item.draggable = true;
       item.addEventListener("dragstart", (event) => {
         drag = { field: field.index, from: null };
-        event.dataTransfer?.setData("text/plain", field.header);
+        event.dataTransfer?.setData("text/plain", name);
       });
       item.addEventListener("dragend", () => {
         drag = null;
       });
-      fieldList.appendChild(item);
+      list.appendChild(item);
     }
-    fieldList.addEventListener("dragover", (event) => {
-      if (drag?.from !== null && drag !== null) event.preventDefault();
+    list.addEventListener("dragover", (event) => {
+      if (drag !== null && drag.from !== null) event.preventDefault();
     });
-    fieldList.addEventListener("drop", (event) => {
+    list.addEventListener("drop", (event) => {
       const source = drag;
       drag = null;
       if (source?.from == null) return;
       event.preventDefault();
-      commit(removeField(pivot, source.from));
+      commit(removeField(pivot, source.from), undefined, `${header(source.field)} removed`);
     });
-    fieldSection.appendChild(fieldList);
-    target.appendChild(fieldSection);
-    appendRelatedTables(target, pivot);
-    appendMeasures(target, pivot);
+    field_section.appendChild(search);
+    // The fields scroll on their own between the search and the areas, so
+    // the four areas stay in view, as in Excel's pane.
+    const fields_pane = h("div", "sheetwrite-pivot-fields-pane", list);
+    append_related_tables(fields_pane, pivot);
+    append_measures(fields_pane, pivot);
+    target.append(field_section, fields_pane);
 
+    const areas = h("div", "sheetwrite-pivot-areas");
+    const actions: AreaActions = {
+      dragState: () => drag,
+      startDrag: (state) => {
+        drag = state;
+      },
+      endDrag: () => {
+        const state = drag;
+        drag = null;
+        return state;
+      },
+      move: (field, to, from, at, caption) => {
+        const next = place(pivot, fields, field, to, from, at);
+        if (next !== null) {
+          commit(next, placed_key(next, to, field, at), `${caption} moved to ${area_label(to)}`);
+        }
+      },
+      commit,
+      distinctValues: (field) => distinct_values(pivot, field),
+      settings: () => settings,
+      openSettings: open_settings,
+      closeSettings: () => {
+        const closed = settings;
+        settings = null;
+        refresh(true);
+        if (closed !== null) focus_on(`${closed.area}-${closed.index}-menu`);
+      },
+      measureName: (measure_id) =>
+        grid.store.getWorkbook().dataModel?.measures?.find((measure) => measure.id === measure_id)
+          ?.name ?? measure_id,
+      signal: lifetime.signal,
+    };
     for (const [area, label] of PIVOT_AREAS) {
-      target.appendChild(
-        areaSection(area, label, pivot, header, {
-          dragState: () => drag,
-          startDrag: (state) => {
-            drag = state;
-          },
-          endDrag: () => {
-            const state = drag;
-            drag = null;
-            return state;
-          },
-          move: (field, to, from, at) => move(pivot, fields, field, to, from, at),
-          commit,
-          distinctValues: (field) => distinctValues(pivot, field),
-          formatting: () => formatting,
-          editFormat: (index) => {
-            formatting = index;
-            refresh(true);
-            const focus = index === null ? `values-${index}-menu` : `values-${index}-format`;
-            body.querySelector<HTMLElement>(`[data-focus-key="${focus}"]`)?.focus();
-          },
-          measureName: (measureId) =>
-            grid.store
-              .getWorkbook()
-              .dataModel?.measures?.find((measure) => measure.id === measureId)?.name ?? measureId,
-          signal: lifetime.signal,
-        }),
-      );
+      areas.appendChild(area_section(area, label, pivot, header, actions));
     }
+    // Excel's Defer Layout Update and Update, under the areas.
+    const { element: defer_label, box: defer_box } = panelCheckbox(
+      "Defer Layout Update",
+      deferring,
+      "defer-layout",
+    );
+    defer_box.addEventListener("change", () => {
+      deferring = defer_box.checked;
+      // Unticked, the edits made meanwhile apply at once.
+      if (deferring) refresh(true);
+      else update();
+      focus_on("defer-layout");
+    });
+    const update_button = panelButton("Update", update, "defer-update");
+    update_button.disabled = deferred === null;
+    target.append(areas, panelActions(defer_label, update_button), status);
+    apply_search(target);
   };
 
-  /** Rebuild when the definition, its fields, the relationships or the message changed. */
+  /**
+   * Open the settings of one area entry: Excel's Value Field Settings dialog
+   * for a value field, else its form under the entry, with focus on its first
+   * control.
+   */
+  const open_settings = (placement: PivotPlacement): void => {
+    if (placement.area === "values") {
+      // Excel's Value Field Settings dialog, which the grid loads.
+      pivotDialogsOf(grid)?.valueFieldSettings(sheet, id, placement.index);
+      return;
+    }
+    settings = placement;
+    refresh(true);
+    focus_on(`${placement.area}-${placement.index}-settings`);
+  };
+
+  /** Rebuild when the definition, its fields, the data model or the message changed, or on `force`. */
   const refresh = (force = false): void => {
     const pivot = read();
     const fields = pivot === null ? [] : grid.getPivotFields(sheet, id);
     const structure = JSON.stringify([pivot, grid.store.getWorkbook().dataModel, message]);
-    sourceSheets = pivot === null ? new Set() : pivotSourceSheets(grid, pivot.source);
-    sourcesAreLiteral = undefined;
-    if (!force && structure === renderedStructure && sameFields(fields, renderedFields)) return;
-    renderedStructure = structure;
-    renderedFields = fields;
+    source_sheets = pivot === null ? new Set() : pivot_source_sheets(grid, pivot.source);
+    sources_are_literal = undefined;
+    if (!force && structure === rendered_structure && same_fields(fields, rendered_fields)) return;
+    rendered_structure = structure;
+    rendered_fields = fields;
     rebuildPanel(body, build);
   };
 
@@ -429,21 +576,21 @@ function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: str
    * model are as they were, so only the fields' names and types can change,
    * and only when a written cell or a formula is on a source sheet.
    */
-  const refreshFields = (patches: readonly DocumentOp[]): void => {
-    if (sourceSheets.size === 0) return;
-    const writesSource = patches.some((patch) => {
+  const refresh_fields = (patches: readonly DocumentOp[]): void => {
+    if (source_sheets.size === 0) return;
+    const writes_source = patches.some((patch) => {
       const written = patchSheetId(patch);
-      return written === null || sourceSheets.has(written);
+      return written === null || source_sheets.has(written);
     });
-    if (writesSource) {
-      sourcesAreLiteral = undefined;
+    if (writes_source) {
+      sources_are_literal = undefined;
     } else {
-      sourcesAreLiteral ??= holdsLiteralsOnly(grid, sourceSheets, { sheet, id });
-      if (sourcesAreLiteral) return;
+      sources_are_literal ??= holds_literals_only(grid, source_sheets, { sheet, id });
+      if (sources_are_literal) return;
     }
     const fields = grid.getPivotFields(sheet, id);
-    if (sameFields(fields, renderedFields)) return;
-    renderedFields = fields;
+    if (same_fields(fields, rendered_fields)) return;
+    rendered_fields = fields;
     rebuildPanel(body, build);
   };
 
@@ -451,11 +598,43 @@ function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: str
   lifetime.add(
     grid.on("change", (event) => {
       const { patches } = event.transaction;
-      if (patches.every(writesCellsOnly)) refreshFields(patches);
+      // A commit without patches is a recalculation, such as the arrival of
+      // the engine's pivot family, which computes pivots and their fields.
+      if (patches.length > 0 && patches.every(writes_cells_only)) refresh_fields(patches);
       else refresh();
     }),
   );
   return () => lifetime.close();
+}
+
+/** The first area entry of `field`, in the order Field Settings looks: Rows, Columns, Filters, Values. */
+function first_placement(pivot: PivotDefinition, field: number): PivotPlacement | null {
+  for (const area of ["rows", "columns", "filters", "values"] as const) {
+    const index = areaFields(pivot, area).indexOf(field);
+    if (index >= 0) return { area, index };
+  }
+  return null;
+}
+
+/** A list of field rows; the search reads the names of its rows. */
+function field_list(label: string): HTMLUListElement {
+  return h("ul", { className: "sheetwrite-panel-fields", "aria-label": label });
+}
+
+/**
+ * One row of a field list: a checkbox named by the field, which Space
+ * toggles, as in Excel's field list. The caller appends the row's menu.
+ */
+function field_row(
+  name: string,
+  checked: boolean,
+  focus_key: string,
+  toggle: (checked: boolean) => void,
+): HTMLLIElement {
+  const { element, box } = panelCheckbox(name, checked, focus_key);
+  element.classList.add("sheetwrite-panel-field-name");
+  box.addEventListener("change", () => toggle(box.checked));
+  return h("li", "sheetwrite-panel-field-item", element);
 }
 
 /**
@@ -463,7 +642,7 @@ function renderPivotPanel(body: HTMLElement, grid: Grid, sheet: SheetId, id: str
  * table and, through relationships, other tables, so it counts every sheet
  * that holds a table.
  */
-function pivotSourceSheets(grid: Grid, source: PivotSource): Set<SheetId> {
+function pivot_source_sheets(grid: Grid, source: PivotSource): Set<SheetId> {
   if ("range" in source) return new Set([source.range.sheet]);
   const sheets = grid.store.getWorkbook().sheets;
   return new Set(
@@ -476,7 +655,7 @@ function pivotSourceSheets(grid: Grid, source: PivotSource): Set<SheetId> {
  * reference or other pivot's output. Their values then change only through
  * writes to them. `own` is the panel's pivot, whose output follows its source.
  */
-function holdsLiteralsOnly(
+function holds_literals_only(
   grid: Grid,
   sheets: ReadonlySet<SheetId>,
   own: { readonly sheet: SheetId; readonly id: string },
@@ -485,10 +664,10 @@ function holdsLiteralsOnly(
   if (!engine) return false;
   for (const sheet of sheets) {
     if (engine.isPaged(sheet)) return false;
-    const otherPivot = grid
+    const other_pivot = grid
       .getPivots(sheet)
       .some((pivot) => sheet !== own.sheet || pivot.id !== own.id);
-    if (otherPivot) return false;
+    if (other_pivot) return false;
     const sources = engine.captureSheetSources(sheet);
     if (
       sources === null ||
@@ -505,7 +684,7 @@ function holdsLiteralsOnly(
  * Whether `patch` changes only cell content or formatting. Such a commit
  * leaves pivot definitions, tables and the data model as they were.
  */
-function writesCellsOnly(patch: DocumentOp): boolean {
+function writes_cells_only(patch: DocumentOp): boolean {
   switch (patch.op) {
     case "set":
     case "setRange":
@@ -522,7 +701,7 @@ function writesCellsOnly(patch: DocumentOp): boolean {
   }
 }
 
-function sameFields(
+function same_fields(
   left: readonly PivotSourceField[],
   right: readonly PivotSourceField[],
 ): boolean {
@@ -541,9 +720,7 @@ function sameFields(
 }
 
 function note(text: string, alert = false): HTMLElement {
-  const element = document.createElement("p");
-  element.className = "sheetwrite-panel-note";
-  element.textContent = text;
+  const element = panelNote(text);
   if (alert) element.setAttribute("role", "alert");
   return element;
 }
@@ -552,264 +729,250 @@ interface AreaActions {
   dragState(): DragState | null;
   startDrag(state: DragState): void;
   endDrag(): DragState | null;
-  move(field: number, to: PivotArea, from: PivotPlacement | null, at?: number): void;
-  commit(next: PivotDefinition, focusKey?: string): void;
+  /** Move an entry, or place a dragged field; `caption` names it in the announcement. */
+  move(
+    field: number,
+    to: PivotArea,
+    from: PivotPlacement | null,
+    at: number | undefined,
+    caption: string,
+  ): void;
+  commit(next: PivotDefinition, focusKey?: string, announcement?: string): void;
   distinctValues(field: number): CellScalar[];
   /** The saved name of a measure, or its ID when the measure was removed. */
   measureName(id: string): string;
-  /** The value field whose number format form is open, or null. */
-  formatting(): number | null;
-  /** Open the number format form of value field `index`, or close it with null. */
-  editFormat(index: number | null): void;
-  /** The panel's signal; an open menu stops listening on the document when it aborts. */
+  /** The entry whose settings form is open, or null. */
+  settings(): PivotPlacement | null;
+  openSettings(placement: PivotPlacement): void;
+  closeSettings(): void;
+  /** The panel's signal, for {@link menuButton}. */
   signal: AbortSignal;
 }
 
-function areaSection(
+function area_section(
   area: PivotArea,
   label: string,
   pivot: PivotDefinition,
   header: (field: number) => string,
   actions: AreaActions,
 ): HTMLElement {
-  const section = panelSection(label);
-  const list = document.createElement("ul");
-  list.className = "sheetwrite-panel-area";
-  list.dataset.area = area;
-  list.setAttribute("aria-label", label);
+  const section = h(
+    "section",
+    "sheetwrite-pivot-area",
+    h("h3", "sheetwrite-panel-heading sheetwrite-heading", label),
+  );
+  const list = h("ul", {
+    className: "sheetwrite-panel-area",
+    "data-area": area,
+    "aria-label": label,
+  });
 
   const entries = areaFields(pivot, area);
   if (entries.length === 0) {
-    const empty = document.createElement("li");
-    empty.className = "sheetwrite-panel-area-empty";
-    empty.textContent = EMPTY_AREA;
-    list.appendChild(empty);
+    list.append(
+      h(
+        "li",
+        "sheetwrite-panel-area-empty",
+        globalThis.matchMedia?.("(pointer: coarse)").matches ? EMPTY_AREA_TOUCH : EMPTY_AREA,
+      ),
+    );
   }
 
+  const last = entries.length - 1;
   entries.forEach((field, index) => {
     const placement: PivotPlacement = { area, index };
-    const item = document.createElement("li");
-    item.className = "sheetwrite-panel-area-item";
+    const item = h("li", { className: "sheetwrite-panel-area-item", draggable: true });
     const value = area === "values" ? pivot.values[index] : undefined;
-    // A measure value has no source field, so it cannot move to another
-    // area or shift by field; the list can only remove it.
-    const isMeasure = value !== undefined && "measure" in value;
-    item.draggable = !isMeasure;
-
-    const name = document.createElement("span");
-    name.className = "sheetwrite-panel-field-name";
     const measure = value && "measure" in value ? actions.measureName(value.measure) : undefined;
-    const aggregation =
-      value && "aggregation" in value
-        ? AGGREGATION_LABELS.find(([key]) => key === value.aggregation)?.[1]
-        : undefined;
-    name.textContent =
+    const caption =
       value?.name ??
       measure ??
-      (aggregation === undefined ? header(field) : `${aggregation} of ${header(field)}`);
-    item.appendChild(name);
+      (value && "aggregation" in value
+        ? value_caption(value.aggregation, header(field))
+        : header(field));
 
-    const remove: PanelMenuItem = {
-      label: "Remove",
-      run: () => actions.commit(removeField(pivot, placement)),
-    };
-    // Excel opens Number Format from a value field's settings.
-    const numberFormat: PanelMenuItem[] =
-      area === "values" ? [{ label: "Number Format…", run: () => actions.editFormat(index) }] : [];
-    const menuItems = (): PanelMenuItem[] =>
-      isMeasure
-        ? [...numberFormat, remove]
-        : [
-            ...numberFormat,
-            ...PIVOT_AREAS.map(([to, toLabel]) => ({
-              label: `Move to ${toLabel}`,
-              disabled: to === area,
-              run: () => actions.move(field, to, placement),
-            })),
-            {
-              label: "Move Up",
-              disabled: index === 0,
-              run: () =>
-                actions.commit(
-                  shiftField(pivot, placement, -1, noFacts),
-                  `${area}-${index - 1}-menu`,
-                ),
-            },
-            {
-              label: "Move Down",
-              disabled: index === entries.length - 1,
-              run: () =>
-                actions.commit(
-                  shiftField(pivot, placement, 1, noFacts),
-                  `${area}-${index + 1}-menu`,
-                ),
-            },
-            remove,
-          ];
+    // A narrow chip cuts its caption with an ellipsis; the tooltip has it whole.
+    item.append(h("span", { className: "sheetwrite-panel-field-name", title: caption }, caption));
+
+    // Up, Down, Beginning and End keep the entry in its area, so it needs no
+    // type or values; a measure value moves this way too.
+    const shift = (entry: string, at: number, disabled: boolean, where: string): PanelMenuItem => ({
+      label: entry,
+      disabled,
+      run: () =>
+        actions.commit(
+          placeField(pivot, field, area, no_facts, placement, at),
+          `${area}-${at}-menu`,
+          `${caption} moved ${where}`,
+        ),
+    });
+    const menu_items = (): PanelMenuItem[] => [
+      shift("Move Up", index - 1, index === 0, "up"),
+      shift("Move Down", index + 1, index === last, "down"),
+      shift("Move to Beginning", 0, index === 0, "to the beginning"),
+      shift("Move to End", last, index === last, "to the end"),
+      ...AREA_MENU_NAMES.map(([to, to_name]) => ({
+        label: `Move to ${to_name}`,
+        // A measure value has no source field, so it stays in Values.
+        disabled: to === area || measure !== undefined,
+        run: () => actions.move(field, to, placement, undefined, caption),
+      })),
+      {
+        label: "Remove Field",
+        run: () =>
+          actions.commit(
+            removeField(pivot, placement),
+            `${area}-${index}-menu`,
+            `${caption} removed`,
+          ),
+      },
+      {
+        label: area === "values" ? "Value Field Settings…" : "Field Settings…",
+        run: () => actions.openSettings(placement),
+      },
+    ];
     // The area is part of the name: a field can sit in two areas at once.
-    const actionsLabel = `${name.textContent} in ${label} actions`;
-    item.appendChild(menuButton(actionsLabel, `${area}-${index}-menu`, menuItems, actions.signal));
+    item.appendChild(
+      menuButton(
+        `${caption} in ${label} actions`,
+        `${area}-${index}-menu`,
+        menu_items,
+        actions.signal,
+      ),
+    );
 
-    if (area === "values" && value && "aggregation" in value) {
-      const select = selectOf(AGGREGATION_LABELS, value.aggregation);
-      select.className = "sheetwrite-panel-control";
-      select.dataset.focusKey = `${area}-${index}-aggregation`;
-      select.setAttribute("aria-label", `Summarize ${header(field)} by`);
-      select.addEventListener("change", () => {
-        const choice = AGGREGATION_LABELS.find(([key]) => key === select.value)?.[0];
-        if (choice !== undefined) actions.commit(setAggregation(pivot, index, choice));
-      });
-      item.appendChild(select);
-    } else if (area === "rows" || area === "columns") {
-      const select = selectOf(
-        SORT_OPTIONS,
-        isDescending(pivot, area, field) ? "descending" : "ascending",
-      );
-      select.className = "sheetwrite-panel-control";
-      select.dataset.focusKey = `${area}-${index}-sort`;
-      select.setAttribute("aria-label", `Sort ${header(field)}`);
-      select.addEventListener("change", () =>
-        actions.commit(setSortOrder(pivot, area, field, select.value === "descending")),
-      );
-      item.appendChild(select);
-    } else if (area === "filters") {
-      item.appendChild(filterValues(pivot, index, field, header(field), actions));
-    }
-
-    if (area === "values" && value && actions.formatting() === index) {
+    const open = actions.settings();
+    if (area !== "values" && open?.area === area && open.index === index) {
       item.appendChild(
-        numberFormatForm(pivot, index, value.numberFormat, name.textContent, actions),
+        settings_form(pivot, { area, index }, field, caption, header(field), actions),
       );
     }
 
-    if (!isMeasure)
-      item.addEventListener("dragstart", (event) => {
-        actions.startDrag({ field, from: placement });
-        event.dataTransfer?.setData("text/plain", header(field));
-      });
+    item.addEventListener("dragstart", (event) => {
+      actions.startDrag({ field, from: placement });
+      event.dataTransfer?.setData("text/plain", caption);
+    });
     item.addEventListener("dragend", () => actions.endDrag());
     list.appendChild(item);
   });
 
   list.addEventListener("dragover", (event) => {
-    if (actions.dragState() !== null) event.preventDefault();
+    if (actions.dragState() === null) return;
+    event.preventDefault();
+    list.dataset.dropping = "";
+  });
+  list.addEventListener("dragleave", () => {
+    delete list.dataset.dropping;
   });
   list.addEventListener("drop", (event) => {
+    delete list.dataset.dropping;
     const state = actions.endDrag();
     if (state === null) return;
     event.preventDefault();
 
     // Insert before the first entry whose middle is below the pointer.
     const items = [...list.querySelectorAll<HTMLElement>(".sheetwrite-panel-area-item")];
-    let at = items.findIndex((item) => {
-      const rect = item.getBoundingClientRect();
+    let at = items.findIndex((candidate) => {
+      const rect = candidate.getBoundingClientRect();
       return event.clientY < rect.top + rect.height / 2;
     });
     if (at === -1) at = items.length;
     // The entry leaves its place first, so later slots move up by one.
     if (state.from?.area === area && state.from.index < at) at -= 1;
-    actions.move(state.field, area, state.from, at);
+    actions.move(state.field, area, state.from, at, header(state.field));
   });
 
-  section.appendChild(list);
+  section.append(list);
   return section;
 }
 
-/** Up and Down keep an entry in its area, so it needs no type or values. */
-const noFacts: FieldFacts = { type: undefined, distinctValues: () => [] };
+/** Excel's caption of a value field without a custom name: "Sum of Amount". */
+function value_caption(aggregation: string, field_name: string): string {
+  const word = AGGREGATION_LABELS.find(([key]) => key === aggregation)?.[1] ?? aggregation;
+  return `${word} of ${field_name}`;
+}
 
-/** The keep-list of one filter as checkboxes; each toggle is one change. */
-function filterValues(
+/** Up, Down, Beginning and End keep an entry in its area, so it needs no type or values. */
+const no_facts: FieldFacts = { type: undefined, distinctValues: () => [] };
+
+/**
+ * The settings of a row, column or filter entry, as Excel's Field Settings,
+ * under the entry: a row or column field's sort order, a filter's kept
+ * values. A value field opens Excel's Value Field Settings dialog instead.
+ * OK commits ONE change; Cancel and Escape close it.
+ */
+function settings_form(
+  pivot: PivotDefinition,
+  placement: { readonly area: Exclude<PivotArea, "values">; readonly index: number },
+  field: number,
+  caption: string,
+  field_name: string,
+  actions: AreaActions,
+): HTMLFormElement {
+  const { area, index } = placement;
+  const first_key = `${area}-${index}-settings`;
+  const form = h("form", {
+    className: "sheetwrite-pivot-settings",
+    "aria-label": `${caption} settings`,
+  });
+
+  let apply: () => PivotDefinition;
+  if (area === "filters") {
+    apply = filter_settings(form, pivot, index, field, field_name, first_key, actions);
+  } else {
+    const select = panelControl(
+      dropdown(SORT_OPTIONS, isDescending(pivot, area, field) ? "descending" : "ascending"),
+    );
+    select.setAttribute("aria-label", `Sort ${field_name}`);
+    form.appendChild(panelField("Sort", select, first_key).element);
+    apply = () => setSortOrder(pivot, area, field, select.value === "descending");
+  }
+
+  form.append(panelActions(panelSubmit("OK"), panelButton("Cancel", actions.closeSettings)));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    actions.commit(apply(), `${area}-${index}-menu`);
+  });
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    // Handled here, so the panel's own Escape (close the panel) does not run.
+    event.preventDefault();
+    actions.closeSettings();
+  });
+  return form;
+}
+
+/** A filter's kept values as checkboxes, as Excel's report filter list. Returns what OK commits. */
+function filter_settings(
+  form: HTMLFormElement,
   pivot: PivotDefinition,
   index: number,
   field: number,
-  header: string,
+  field_name: string,
+  first_key: string,
   actions: AreaActions,
-): HTMLElement {
-  const kept = pivot.filters?.[index]?.values ?? [];
-  const keptSet = new Set(kept);
+): () => PivotDefinition {
+  const kept = new Set(pivot.filters?.[index]?.values ?? []);
   const all = [...new Set([...actions.distinctValues(field), ...kept])].sort(compareScalars);
-
-  const details = document.createElement("details");
-  details.className = "sheetwrite-panel-filter";
-  const summary = document.createElement("summary");
-  summary.textContent = `${keptSet.size} of ${all.length} shown`;
-  summary.dataset.focusKey = `filters-${index}-values`;
-  details.appendChild(summary);
-
-  const group = document.createElement("div");
-  group.setAttribute("role", "group");
-  group.setAttribute("aria-label", `Values of ${header} to show`);
-  all.forEach((value, position) => {
-    const label = document.createElement("label");
-    label.className = "sheetwrite-panel-check";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = keptSet.has(value);
-    box.dataset.focusKey = `filters-${index}-value-${position}`;
-    box.addEventListener("change", () => {
-      const next = box.checked ? [...kept, value] : kept.filter((candidate) => candidate !== value);
-      actions.commit(setFilterValues(pivot, index, next), box.dataset.focusKey);
-    });
-    label.append(box, scalarLabel(value));
-    group.appendChild(label);
+  const group = h("div", {
+    className: "sheetwrite-pivot-filter-values",
+    role: "group",
+    "aria-label": `Values of ${field_name} to show`,
   });
-  details.appendChild(group);
-  return details;
-}
-
-/**
- * Excel's Number Format for one value field: a category, or a custom code
- * typed in the field. OK commits one change; Cancel closes the form.
- */
-function numberFormatForm(
-  pivot: PivotDefinition,
-  index: number,
-  current: string | undefined,
-  caption: string,
-  actions: AreaActions,
-): HTMLElement {
-  const form = document.createElement("form");
-  form.className = "sheetwrite-panel-format";
-  form.setAttribute("aria-label", `Number format of ${caption}`);
-
-  const preset = VALUE_NUMBER_FORMATS.find(([code]) => code === (current ?? ""));
-  const select = selectOf([...VALUE_NUMBER_FORMATS, ["custom", "Custom"]], preset?.[0] ?? "custom");
-  select.className = "sheetwrite-panel-control";
-  select.dataset.focusKey = `values-${index}-format`;
-  select.setAttribute("aria-label", "Category");
-  const code = document.createElement("input");
-  code.className = "sheetwrite-panel-control";
-  code.setAttribute("aria-label", "Format code");
-  code.value = current ?? "";
-  code.spellcheck = false;
-  select.addEventListener("change", () => {
-    if (select.value !== "custom") code.value = select.value;
-  });
-  code.addEventListener("input", () => {
-    const match = VALUE_NUMBER_FORMATS.find(([candidate]) => candidate === code.value);
-    select.value = match?.[0] ?? "custom";
-  });
-
-  const ok = document.createElement("button");
-  ok.type = "submit";
-  ok.className = "sheetwrite-panel-control";
-  ok.textContent = "OK";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "sheetwrite-panel-control";
-  cancel.textContent = "Cancel";
-  cancel.addEventListener("click", () => actions.editFormat(null));
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const format = code.value.trim();
-    actions.editFormat(null);
-    actions.commit(
-      setNumberFormat(pivot, index, format === "" ? undefined : format),
-      `values-${index}-menu`,
+  const boxes = all.map((value, position) => {
+    const { element, box } = panelCheckbox(
+      scalarLabel(value),
+      kept.has(value),
+      position === 0 ? first_key : `${first_key}-${position}`,
     );
+    group.appendChild(element);
+    return box;
   });
-
-  form.append(select, code, ok, cancel);
-  return form;
+  form.appendChild(group);
+  return () =>
+    setFilterValues(
+      pivot,
+      index,
+      all.filter((_, position) => boxes[position]?.checked === true),
+    );
 }

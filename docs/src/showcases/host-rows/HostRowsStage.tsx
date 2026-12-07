@@ -5,13 +5,24 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
 import { ActionError } from "../../lib/use-action.js";
-import { ShowcaseControlGroup, ShowcaseReadout, ShowcaseStage } from "../layout/ShowcaseLayout.js";
+import {
+  ShowcaseAction,
+  ShowcaseActions,
+  ShowcaseControlGroup,
+  ShowcaseReadout,
+  ShowcaseStage,
+} from "../layout/ShowcaseLayout.js";
+import { flashCells } from "../lib/grid-view.js";
 import { whenNearViewport } from "../lib/near-viewport.js";
 import { Button } from "../ui/Button.js";
 import { INITIAL_ACCOUNTS, LEAD_IMPORT_ROWS } from "./accounts.js";
 import type { AccountsGrid, ImportTiming } from "./boot.js";
 
 const HOST_PREVIEW_ROWS = 120;
+/** The ARR column and the region column, as the grid numbers them. */
+const ARR_COL = 1;
+const REGION_COL = 2;
+const FILTER_REGION = "North";
 /** Delta log entries kept, newest first. */
 const LOG_LIMIT = 8;
 const money = new Intl.NumberFormat("en-US", {
@@ -27,7 +38,7 @@ interface DeltaLogEntry {
 }
 
 /** One line per projection: what moved, named by account ID. */
-function describeProjection(projection: RowBridgeProjection<string>): string {
+function describe_projection(projection: RowBridgeProjection<string>): string {
   const details = projection.deltas.slice(0, 3).map((delta) => {
     if (delta.kind === "cell") {
       const value = delta.cell.next;
@@ -55,39 +66,43 @@ function describeProjection(projection: RowBridgeProjection<string>): string {
 /** The host rows showcase's island: the accounts grid beside the app's own store. */
 export function HostRowsStage() {
   let host!: HTMLDivElement;
-  const [accounts, setAccounts] = createSignal<AccountsGrid | null>(null);
-  const [error, setError] = createSignal<string | null>(null);
-  const [entities, setEntities] = createSignal(
+  const [accounts, set_accounts] = createSignal<AccountsGrid | null>(null);
+  const [error, set_error] = createSignal<string | null>(null);
+  const [entities, set_entities] = createSignal(
     new Map(INITIAL_ACCOUNTS.map((row) => [row.id, row])),
   );
-  const [log, setLog] = createSignal<DeltaLogEntry[]>([]);
-  const [importResult, setImportResult] = createSignal<ImportTiming | null>(null);
-  let logSequence = 0;
+  const [log, set_log] = createSignal<DeltaLogEntry[]>([]);
+  const [import_result, set_import_result] = createSignal<ImportTiming | null>(null);
+  const [sorted, set_sorted] = createSignal(false);
+  const [filtered, set_filtered] = createSignal(false);
+  let log_sequence = 0;
 
-  const applyProjection = (projection: RowBridgeProjection<string>) => {
-    const text = describeProjection(projection);
-    setLog((entries) =>
-      [{ id: logSequence++, status: projection.status, text }, ...entries].slice(0, LOG_LIMIT),
+  const apply_projection = (projection: RowBridgeProjection<string>) => {
+    const text = describe_projection(projection);
+    set_log((entries) =>
+      [{ id: log_sequence++, status: projection.status, text }, ...entries].slice(0, LOG_LIMIT),
     );
-    setEntities((current) => applyHostProjection(current, projection));
+    set_entities((current) => applyHostProjection(current, projection));
   };
 
   onMount(() => {
     let disposed = false;
-    const stopWaiting = whenNearViewport(host, () => {
+    const stop_waiting = whenNearViewport(host, () => {
       import("./boot.js")
-        .then(({ startAccountsGrid }) => startAccountsGrid(host, { onProjection: applyProjection }))
+        .then(({ startAccountsGrid: start_accounts_grid }) =>
+          start_accounts_grid(host, { onProjection: apply_projection }),
+        )
         .then((started) => {
           if (disposed) return started.dispose();
-          setAccounts(started);
+          set_accounts(started);
         })
         .catch((cause: unknown) => {
-          if (!disposed) setError(errorText(cause));
+          if (!disposed) set_error(errorText(cause));
         });
     });
     onCleanup(() => {
       disposed = true;
-      stopWaiting();
+      stop_waiting();
       accounts()?.dispose();
     });
   });
@@ -95,42 +110,93 @@ export function HostRowsStage() {
   const ready = () => accounts() !== null;
   const grid = () => accounts()?.grid;
   const arr = () => [...entities().values()].reduce((total, row) => total + row.amount, 0);
-  const remoteUpdate = () => {
+  const remote_update = () => {
     const account = entities().get("account-001");
-    if (!account) return;
-    grid()?.applyRemoteOperations([
+    const current = grid();
+    if (!account || !current) return;
+    current.applyRemoteOperations([
       {
         op: "set",
-        addr: { sheet: "sheet1", row: 0, col: 1 },
+        addr: { sheet: "sheet1", row: 0, col: ARR_COL },
         value: { kind: "literal", value: account.amount + 15_000 },
       },
     ]);
+    flashCells(current, [
+      {
+        sheet: "sheet1",
+        start: { row: 0, col: ARR_COL },
+        end: { row: 0, col: ARR_COL },
+      },
+    ]);
   };
-  const importLeads = () => {
+  const sort_view = () => {
+    grid()?.setViewSort(sorted() ? [] : [{ col: ARR_COL, ascending: false }]);
+    set_sorted((current) => !current);
+  };
+  const filter_view = () => {
+    if (filtered()) grid()?.setColumnFilter(REGION_COL, null);
+    else grid()?.filterBy(REGION_COL, FILTER_REGION);
+    set_filtered((current) => !current);
+  };
+  const import_leads = () => {
     const current = accounts();
-    if (!current || importResult()) return;
-    setImportResult(current.importLeads(entities().size));
+    if (!current || import_result()) return;
+    set_import_result(current.importLeads(entities().size));
   };
 
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            disabled={!ready()}
+            icon="sort-desc"
+            label={sorted() ? "Unsort the view" : "Sort the view by ARR"}
+            onClick={sort_view}
+            pressed={sorted()}
+            result={`Store still starts with ${entities().values().next().value?.name ?? "…"}`}
+          />
+          <ShowcaseAction
+            disabled={!ready()}
+            icon="filter"
+            label={`Show ${FILTER_REGION} only`}
+            onClick={filter_view}
+            pressed={filtered()}
+            result={`Store keeps ${entities().size.toLocaleString("en")} accounts`}
+          />
+          <ShowcaseAction
+            disabled={!ready() || !entities().has("account-001")}
+            icon="refresh"
+            label="Send a remote update"
+            onClick={remote_update}
+            result={log()[0]?.text ?? "Or type a new ARR in column B"}
+          />
+          <ShowcaseAction
+            disabled={!ready() || import_result() !== null}
+            icon="upload"
+            label={
+              import_result()
+                ? `${LEAD_IMPORT_ROWS.toLocaleString("en")} leads imported`
+                : `Import ${LEAD_IMPORT_ROWS.toLocaleString("en")} leads`
+            }
+            onClick={import_leads}
+            result={
+              <span data-testid="host-import-timing">
+                {import_result()
+                  ? `${import_result()?.insertMs.toFixed(1)} ms · ${import_result()?.batches} commits`
+                  : "One insert commit, then batched loads"}
+              </span>
+            }
+            testId="host-import-leads"
+          />
+        </ShowcaseActions>
+      }
       controls={
         <>
           <ShowcaseControlGroup
-            description="Each lead gets a stable ID from the row bridge; the insert is one commit."
-            title="Import leads"
+            description="The app's total, summed from its own store, not from the grid."
+            title="Host store"
           >
-            <Button
-              data-testid="host-import-leads"
-              disabled={!ready() || importResult() !== null}
-              onClick={importLeads}
-              variant="primary"
-            >
-              <Icon name="upload" />
-              {importResult()
-                ? `${LEAD_IMPORT_ROWS.toLocaleString("en")} leads imported`
-                : `Import ${LEAD_IMPORT_ROWS.toLocaleString("en")} leads`}
-            </Button>
             <ShowcaseReadout
               items={[
                 {
@@ -142,24 +208,13 @@ export function HostRowsStage() {
                   ),
                 },
                 { label: "Accounts", value: entities().size.toLocaleString("en") },
-                {
-                  label: "Import time",
-                  value: (
-                    <output aria-live="polite" data-testid="host-import-timing">
-                      {importResult()
-                        ? `${importResult()?.insertMs.toFixed(1)} ms · ${importResult()?.batches} commits`
-                        : "Not run"}
-                    </output>
-                  ),
-                },
               ]}
             />
           </ShowcaseControlGroup>
-          <ShowcaseControlGroup title="Host changes">
-            <Button disabled={!ready() || !entities().has("account-001")} onClick={remoteUpdate}>
-              <Icon name="refresh" />
-              Remote update
-            </Button>
+          <ShowcaseControlGroup
+            description="Rows the grid adds or removes get or lose a host ID."
+            title="Rows"
+          >
             <Button disabled={!ready()} onClick={() => grid()?.insertRows(1)}>
               <Icon name="plus" />
               Insert row
@@ -170,26 +225,9 @@ export function HostRowsStage() {
             </Button>
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="Sort and filter change the view, never the account store."
-            title="View only"
+            description="The host can refuse a write, or store another value than the one sent."
+            title="Write policy"
           >
-            <Button
-              disabled={!ready()}
-              onClick={() => grid()?.setViewSort([{ col: 1, ascending: false }])}
-            >
-              <Icon name="sort-desc" />
-              Sort view by amount
-            </Button>
-            <Button disabled={!ready()} onClick={() => grid()?.filterBy(2, "North")}>
-              <Icon name="filter" />
-              Filter North
-            </Button>
-            <Button disabled={!ready()} onClick={() => grid()?.setColumnFilter(2, null)}>
-              <Icon name="close" />
-              Clear filter
-            </Button>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup title="Write policy">
             <Button disabled={!ready()} onClick={() => accounts()?.rejectNextEdit()}>
               <Icon name="shield" />
               Reject next edit
@@ -204,11 +242,10 @@ export function HostRowsStage() {
       demo={
         <div class="host-rows-showcase" data-testid="host-rows-showcase">
           <div
-            class="sheetwrite host-rows-grid"
+            class="sheetwrite host-rows-grid sw-showcase__grid"
             ref={(element) => {
               host = element;
             }}
-            style={{ height: "428px" }}
           />
           <ActionError error={error()} />
           <HostState entities={entities()} log={log()} />

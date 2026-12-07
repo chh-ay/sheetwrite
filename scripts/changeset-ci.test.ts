@@ -1,25 +1,24 @@
 import { describe, expect, it } from "bun:test";
 
-import { changesetComparisonFromBaseRef, unpublishedChangesetPackages } from "./changeset-ci.js";
-
-const CASES = [
-  { githubBaseRef: "0.4.0", expectedBaseRef: "origin/0.4.0" },
-  { githubBaseRef: "develop", expectedBaseRef: "origin/develop" },
-  { githubBaseRef: "release/next", expectedBaseRef: "origin/release/next" },
-  { githubBaseRef: "", expectedBaseRef: "origin/develop" },
-  { githubBaseRef: undefined, expectedBaseRef: "origin/develop" },
-] as const;
+import {
+  changesetComparisonFromBaseRef,
+  changesetRequired,
+  unpublishedChangesetPackages,
+} from "./changeset-ci.js";
 
 describe("changeset comparison base", () => {
-  for (const { githubBaseRef, expectedBaseRef } of CASES) {
-    it(`uses ${expectedBaseRef} for ${githubBaseRef ?? "an absent GITHUB_BASE_REF"}`, () => {
-      expect(changesetComparisonFromBaseRef(githubBaseRef)).toEqual({
-        baseRef: expectedBaseRef,
-        diffRange: `${expectedBaseRef}...HEAD`,
-        sinceArgument: `--since=${expectedBaseRef}`,
-      });
+  it.each([
+    ["0.4.0", "origin/0.4.0"],
+    ["release/next", "origin/release/next"],
+    ["", "origin/develop"],
+    [undefined, "origin/develop"],
+  ])("compares GITHUB_BASE_REF %p against %s", (github_base_ref, base_ref) => {
+    expect(changesetComparisonFromBaseRef(github_base_ref)).toEqual({
+      baseRef: base_ref,
+      diffRange: `${base_ref}...HEAD`,
+      sinceArgument: `--since=${base_ref}`,
     });
-  }
+  });
 });
 
 describe("changeset packages", () => {
@@ -32,5 +31,41 @@ describe("changeset packages", () => {
     ).toEqual(["@sheetwrite/bench"]);
     expect(unpublishedChangesetPackages(changeset(`"@sheetwrite/core": minor`))).toEqual([]);
     expect(unpublishedChangesetPackages("---\n---\n")).toEqual([]);
+  });
+});
+
+describe("changeset requirement", () => {
+  it.each([
+    "packages/core/src/grid.ts",
+    "packages/core/src/testing.ts",
+    "packages/core/styles/grid.css",
+    "packages/core/package.json",
+    "packages/wasm/src/calc.rs",
+    "packages/wasm/Cargo.toml",
+    "packages/wasm/history/src/lib.rs",
+    "packages/queries/engine/src/csv.rs",
+  ])("requires a changeset for published package source %p", (path) => {
+    expect(changesetRequired([path])).toBe(true);
+    expect(changesetRequired(["packages/core/test/grid.test.ts", path])).toBe(true);
+  });
+
+  it.each([
+    "packages/core/test/grid.test.ts",
+    "packages/wasm/src/tests/functions.rs",
+    "packages/wasm/src/move_tests.rs",
+    "packages/queries/engine/src/csv/tests.rs",
+    "packages/formula-assist/bench/enron/build.ts",
+    "packages/wasm/README.md",
+    "bench/src/formula-bench.ts",
+    "bench/test/reader-gate.test.ts",
+    "scripts/excel-checks-read.ts",
+    "scripts/rust-lint-baseline.json",
+    ".github/workflows/ci.yml",
+  ])("needs no changeset when only %p changes", (path) => {
+    expect(changesetRequired([path])).toBe(false);
+  });
+
+  it("needs no changeset when nothing changed", () => {
+    expect(changesetRequired([])).toBe(false);
   });
 });

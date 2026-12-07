@@ -24,7 +24,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
 const DECIMAL = 10;
 const HEXADECIMAL = 16;
 
-function unescapeXml(text: string): string {
+function unescape_xml(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (entity: string, name: string) => {
     if (name.startsWith("#x"))
       return String.fromCodePoint(Number.parseInt(name.slice(2), HEXADECIMAL));
@@ -33,7 +33,7 @@ function unescapeXml(text: string): string {
   });
 }
 
-const localName = (name: string) => name.slice(name.indexOf(":") + 1);
+const local_name = (name: string) => name.slice(name.indexOf(":") + 1);
 
 /** Parse XML into elements; declarations, comments and processing instructions are skipped. */
 export function parseXml(xml: string): XmlNode {
@@ -42,22 +42,22 @@ export function parseXml(xml: string): XmlNode {
   const token =
     /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([^\s/>]+)([^>]*?)(\/?)>|([^<]+)/g;
   for (const match of xml.matchAll(token)) {
-    const [, cdata, closing, name, attributeText, selfClosing, text] = match;
+    const [, cdata, closing, name, attribute_text, self_closing, text] = match;
     const parent = open[open.length - 1];
     if (!parent) throw new Error("XML closes more elements than it opens");
     if (cdata !== undefined) parent.text += cdata;
-    else if (text !== undefined) parent.text += unescapeXml(text);
+    else if (text !== undefined) parent.text += unescape_xml(text);
     else if (name === undefined) continue;
     else if (closing) open.pop();
     else {
       const attributes: Record<string, string> = {};
-      for (const [, key, value] of (attributeText ?? "").matchAll(/([^\s=]+)\s*=\s*"([^"]*)"/g)) {
+      for (const [, key, value] of (attribute_text ?? "").matchAll(/([^\s=]+)\s*=\s*"([^"]*)"/g)) {
         if (key !== undefined && value !== undefined)
-          attributes[localName(key)] = unescapeXml(value);
+          attributes[local_name(key)] = unescape_xml(value);
       }
-      const element: XmlNode = { name: localName(name), attributes, children: [], text: "" };
+      const element: XmlNode = { name: local_name(name), attributes, children: [], text: "" };
       parent.children.push(element);
-      if (!selfClosing) open.push(element);
+      if (!self_closing) open.push(element);
     }
   }
   return root;
@@ -89,6 +89,8 @@ export interface FileCell {
   /** SpreadsheetML cell type: `s`, `str`, `inlineStr`, `b`, `e` or `n`. */
   readonly type: string;
   readonly formula?: string;
+  /** The range a dynamic-array or array formula covers, such as `D4:D6`. */
+  readonly arrayRef?: string;
 }
 
 interface Relationship {
@@ -97,7 +99,7 @@ interface Relationship {
   readonly external: boolean;
 }
 
-function joinPath(base: string, target: string): string {
+function join_path(base: string, target: string): string {
   if (target.startsWith("/")) return target.slice(1);
   const parts = base.split("/").slice(0, -1);
   for (const part of target.split("/")) {
@@ -117,9 +119,34 @@ const LOCAL_HEADER_SIZE = 30;
 const MAX_COMMENT = 0xffff;
 const STORED = 0;
 const DEFLATED = 8;
+const DOS_YEAR_BASE = 1980;
+/** 1980-01-01, the first DOS date; writers that keep no times store it for every entry. */
+const DOS_FIRST_DATE = 0x21;
 
-/** The entries of a ZIP file by path. XLSX files need neither ZIP64 nor encryption. */
-function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
+/**
+ * A DOS date and time (APPNOTE.TXT 4.4.6) in milliseconds since 1970. The
+ * fields carry no time zone, so they are read as UTC. The first DOS date with
+ * no time, or no date at all, means the writer kept no time.
+ */
+function dos_time(date: number, time: number): number | undefined {
+  if (date === 0 || (date === DOS_FIRST_DATE && time === 0)) return undefined;
+  // Date: year since 1980 in bits 9-15, month in 5-8, day in 0-4.
+  // Time: hour in bits 11-15, minute in 5-10, seconds / 2 in 0-4.
+  return Date.UTC(
+    DOS_YEAR_BASE + (date >> 9),
+    ((date >> 5) & 0xf) - 1,
+    date & 0x1f,
+    time >> 11,
+    (time >> 5) & 0x3f,
+    (time & 0x1f) * 2,
+  );
+}
+
+/**
+ * The entries of a ZIP file by path, and the newest entry time it records.
+ * XLSX files need neither ZIP64 nor encryption.
+ */
+function unzip(bytes: Uint8Array): { entries: Map<string, Uint8Array>; newest?: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.byteLength - END_RECORD_SIZE;
   const lowest = Math.max(0, end - MAX_COMMENT);
@@ -129,39 +156,47 @@ function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
   let offset = view.getUint32(end + 16, true);
   const names = new TextDecoder();
   const entries = new Map<string, Uint8Array>();
+  let newest: number | undefined;
   for (let index = 0; index < count; index++) {
     if (view.getUint32(offset, true) !== CENTRAL_HEADER)
       throw new Error("Broken ZIP central directory");
     const method = view.getUint16(offset + 10, true);
-    const compressedSize = view.getUint32(offset + 20, true);
-    const nameLength = view.getUint16(offset + 28, true);
-    const extraLength = view.getUint16(offset + 30, true);
-    const commentLength = view.getUint16(offset + 32, true);
+    const modified = dos_time(view.getUint16(offset + 14, true), view.getUint16(offset + 12, true));
+    if (modified !== undefined && (newest === undefined || modified > newest)) newest = modified;
+    const compressed_size = view.getUint32(offset + 20, true);
+    const name_length = view.getUint16(offset + 28, true);
+    const extra_length = view.getUint16(offset + 30, true);
+    const comment_length = view.getUint16(offset + 32, true);
     const local = view.getUint32(offset + 42, true);
     const name = names.decode(
-      bytes.subarray(offset + CENTRAL_HEADER_SIZE, offset + CENTRAL_HEADER_SIZE + nameLength),
+      bytes.subarray(offset + CENTRAL_HEADER_SIZE, offset + CENTRAL_HEADER_SIZE + name_length),
     );
-    const dataStart =
+    const data_start =
       local +
       LOCAL_HEADER_SIZE +
       view.getUint16(local + 26, true) +
       view.getUint16(local + 28, true);
-    const data = bytes.subarray(dataStart, dataStart + compressedSize);
+    const data = bytes.subarray(data_start, data_start + compressed_size);
     if (method === STORED) entries.set(name, data);
     else if (method === DEFLATED) entries.set(name, new Uint8Array(inflateRawSync(data)));
     else throw new Error(`ZIP entry ${name} uses compression method ${method}`);
-    offset += CENTRAL_HEADER_SIZE + nameLength + extraLength + commentLength;
+    offset += CENTRAL_HEADER_SIZE + name_length + extra_length + comment_length;
   }
-  return entries;
+  return newest === undefined ? { entries } : { entries, newest };
 }
 
 /** An XLSX package, read once. */
 export class XlsxPackage {
   private readonly files: Map<string, Uint8Array>;
-  private sharedStrings: string[] | undefined;
+  private shared_strings: string[] | undefined;
+  private sheet_paths: Map<string, string> | undefined;
+  /** The newest time the ZIP entries record, in milliseconds since 1970, read as UTC. */
+  readonly newestEntryTime: number | undefined;
 
   constructor(bytes: Uint8Array) {
-    this.files = unzip(bytes);
+    const { entries, newest } = unzip(bytes);
+    this.files = entries;
+    this.newestEntryTime = newest;
   }
 
   get paths(): string[] {
@@ -181,13 +216,13 @@ export class XlsxPackage {
   /** The relationships of `path`, by ID, with targets resolved to package paths. */
   relationships(path: string): Map<string, Relationship> {
     const slash = path.lastIndexOf("/");
-    const relsPath = `${path.slice(0, slash + 1)}_rels/${path.slice(slash + 1)}.rels`;
+    const rels_path = `${path.slice(0, slash + 1)}_rels/${path.slice(slash + 1)}.rels`;
     const map = new Map<string, Relationship>();
-    for (const rel of descendants(this.xml(relsPath), "Relationship")) {
+    for (const rel of descendants(this.xml(rels_path), "Relationship")) {
       const { Id: id, Target: target = "", Type: type = "", TargetMode: mode } = rel.attributes;
       if (id === undefined) continue;
       const external = mode === "External";
-      map.set(id, { target: external ? target : joinPath(path, target), type, external });
+      map.set(id, { target: external ? target : join_path(path, target), type, external });
     }
     return map;
   }
@@ -199,18 +234,24 @@ export class XlsxPackage {
 
   /** Worksheet part of the sheet named `name`. */
   sheetPath(name: string): string | undefined {
-    const workbook = this.xml("xl/workbook.xml");
-    const rels = this.relationships("xl/workbook.xml");
-    const sheet = descendants(workbook, "sheet").find(
-      (candidate) => candidate.attributes.name === name,
-    );
-    const id = sheet?.attributes.id;
-    return id === undefined ? undefined : rels.get(id)?.target;
+    // Read the workbook's sheet list once: a capture workbook has one sheet per check.
+    if (this.sheet_paths === undefined) {
+      const rels = this.relationships("xl/workbook.xml");
+      this.sheet_paths = new Map();
+      for (const sheet of descendants(this.xml("xl/workbook.xml"), "sheet")) {
+        const { name: sheet_name, id } = sheet.attributes;
+        const target = id === undefined ? undefined : rels.get(id)?.target;
+        if (sheet_name !== undefined && target !== undefined && !this.sheet_paths.has(sheet_name)) {
+          this.sheet_paths.set(sheet_name, target);
+        }
+      }
+    }
+    return this.sheet_paths.get(name);
   }
 
   private strings(): string[] {
     // A string item is one <t>, or rich text runs <r><t>; phonetic runs <rPh> are not shown.
-    this.sharedStrings ??= childrenOf(childOf(this.xml("xl/sharedStrings.xml"), "sst"), "si").map(
+    this.shared_strings ??= childrenOf(childOf(this.xml("xl/sharedStrings.xml"), "sst"), "si").map(
       (item) =>
         item.children
           .map((part) =>
@@ -222,7 +263,7 @@ export class XlsxPackage {
           )
           .join(""),
     );
-    return this.sharedStrings;
+    return this.shared_strings;
   }
 
   /** The cells of sheet `name` by A1 reference. */
@@ -247,8 +288,16 @@ export class XlsxPackage {
                 ? "TRUE"
                 : "FALSE"
               : raw;
-      const formula = childOf(cell, "f")?.text;
-      cells.set(ref, { value, type, ...(formula ? { formula } : {}) });
+      const formula_element = childOf(cell, "f");
+      const formula = formula_element?.text;
+      const array_ref =
+        formula_element?.attributes.t === "array" ? formula_element.attributes.ref : undefined;
+      cells.set(ref, {
+        value,
+        type,
+        ...(formula ? { formula } : {}),
+        ...(array_ref ? { arrayRef: array_ref } : {}),
+      });
     }
     return cells;
   }

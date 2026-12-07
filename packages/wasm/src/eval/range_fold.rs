@@ -3,10 +3,11 @@
 
 use std::ops::Range;
 
-use super::functions::{treats_cell_as_reference, ReductionFold, MAX_FUNCTION_ARGS};
+use super::areas::has_areas;
+use super::functions::{treats_cell_as_reference, ReductionFold};
 use super::range_reader::RangeReader;
 use super::value::aggregate_number;
-use super::{ast_produces_array, literal_cell_value, EvalPass, Shapes};
+use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
 use crate::cells::{payload_num, CellStorage};
@@ -14,7 +15,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
-    KIND_NUMBER, KIND_STRING,
+    KIND_ERROR, KIND_NUMBER, KIND_STRING, MAX_FUNCTION_ARGS,
 };
 
 impl CellStore {
@@ -24,9 +25,9 @@ impl CellStore {
     ///
     /// The mixed path folds the arguments in order into one running sum, so
     /// the additions happen in the same order as the accumulator's. Errors
-    /// follow the accumulator too: an error in a range, in a scalar or from
-    /// the cell limit returns at once; text that is not a number fails only
-    /// after every argument is read.
+    /// follow the accumulator too: an error in a range or in a scalar returns
+    /// at once; text that is not a number fails only after every argument is
+    /// read.
     #[inline(never)]
     pub(super) fn eval_sum_family(
         &self,
@@ -69,7 +70,7 @@ impl CellStore {
                 .all(|arg| super::matrix::range_from_ast(arg, names).is_some())
             || !args
                 .iter()
-                .all(|arg| sum_scalar_or_range(arg, names, pass.shapes(names)).is_some())
+                .all(|arg| sum_scalar_or_range(arg, names, || pass.shapes(names)).is_some())
         {
             return None;
         }
@@ -77,10 +78,8 @@ impl CellStore {
         let mut fold = ReductionFold::new(Func::Sum)?;
         let mut deferred = None;
         for arg in args {
-            let result = match sum_scalar_or_range(arg, names, pass.shapes(names))? {
-                SumArg::Range(range) => self
-                    .fold_range(range, &mut fold, true, pass, depth)
-                    .map(|_| ()),
+            let result = match sum_scalar_or_range(arg, names, || pass.shapes(names))? {
+                SumArg::Range(range) => self.fold_range(range, &mut fold, pass, depth).map(|_| ()),
                 SumArg::Scalar { reference } => {
                     let value = self.eval_ast(arg, sheet, pass, depth);
                     if let Value::Error(error) = value {
@@ -88,12 +87,12 @@ impl CellStore {
                     }
                     match aggregate_number(&value, reference) {
                         Ok(Some(number)) => fold.push_number(number),
-                        Ok(None) => fold.push_blank(),
+                        Ok(None) => {}
                         Err(error) => {
                             deferred.get_or_insert(error);
-                            fold.push_blank()
                         }
                     }
+                    Ok(())
                 }
             };
             if let Err(error) = result {
@@ -145,7 +144,7 @@ impl CellStore {
             return Value::Error(FormulaError::Value);
         };
         let folded = self
-            .fold_range(range, &mut fold, false, pass, depth)
+            .fold_range(range, &mut fold, pass, depth)
             .and_then(|literal_only| match fold.finish() {
                 Value::Number(sum) => Ok((sum, literal_only)),
                 Value::Error(error) => Err(error),
@@ -162,8 +161,7 @@ impl CellStore {
     }
 
     /// Folds `range` into `fold` in row-major order, with the checks and
-    /// errors of [`RangeReader`]. With `reserve`, the whole range must fit
-    /// under the cell limit before any cell is read, as for the accumulator.
+    /// errors of [`RangeReader`]. Nothing is copied, so no cell limit applies.
     ///
     /// Dense sources are read from their kind and payload arrays: a literal or
     /// empty cell needs no value, and only other cells are evaluated. Returns
@@ -172,15 +170,11 @@ impl CellStore {
         &self,
         range: CellRange,
         fold: &mut ReductionFold,
-        reserve: bool,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<bool, FormulaError> {
         let mut reader = RangeReader::new(self, range, depth)?;
         let (rows, cols) = reader.shape();
-        if reserve {
-            fold.reserve((rows as u64).saturating_mul(cols as u64))?;
-        }
 
         let data = &self.sheets[range.sheet as usize];
         let dense = data.cells.dense_sources();
@@ -193,7 +187,11 @@ impl CellStore {
             }
         }
         let (Some(sources), true) = (dense, depth < FORMULA_RECURSION_LIMIT) else {
-            while let Some(value) = reader.next(pass)? {
+            while let Some(value) = if fold.counts_errors() {
+                reader.next_allow_errors(pass)?
+            } else {
+                reader.next(pass)?
+            } {
                 fold.push(&value)?;
             }
             return Ok(false);
@@ -222,26 +220,26 @@ impl CellStore {
             for col in col_start..col_start + cols {
                 let index = data.cells.idx(row, col);
                 match kinds[index] {
-                    KIND_EMPTY => fold.push_blank()?,
+                    KIND_EMPTY => {}
                     KIND_NUMBER => {
                         let number = payload_num(payloads[index]);
                         if !number.is_finite() {
                             return Err(FormulaError::Num);
                         }
-                        fold.push_number(number)?;
+                        fold.push_number(number);
                     }
-                    kind @ (KIND_STRING | KIND_BOOL) => {
+                    kind @ (KIND_STRING | KIND_BOOL | KIND_ERROR) => {
                         let value = literal_cell_value(&self.strings, kind, payloads[index]);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
                     _ => {
                         literal_only = false;
                         let value = reader.dense_value_at(row, col, pass);
-                        if let Value::Error(error) = value {
-                            return Err(error);
+                        if let (Value::Error(error), false) = (&value, fold.counts_errors()) {
+                            return Err(*error);
                         }
                         fold.push(&value)?;
                     }
@@ -280,13 +278,13 @@ fn fold_paged_number_column(
     while start < column.end {
         let run = cells.run(start, column.end);
         let folded = match run.clean_sources()? {
-            ([], _) => Some(fold.push_blanks((run.end - run.start) as u64)),
+            ([], _) => Some(Ok(())),
             (kinds, payloads) => fold.push_number_column(kinds, payloads),
         };
         match folded {
             Some(Ok(())) => {}
             Some(Err(error)) => return Some(Err(error)),
-            // Only the cell limit is left to refuse a checked column.
+            // The first pass checked every kind, so no run is refused here.
             None => return Some(Err(FormulaError::Num)),
         }
         start = run.end;
@@ -306,25 +304,32 @@ enum SumArg {
 
 /// The accumulator's reading of `arg`, its defined names read through
 /// `names`, or `None` for arguments the mixed path leaves to it: arrays,
-/// unions, sheet spans, intersections and missing arguments.
-fn sum_scalar_or_range(arg: &Ast, names: NameScope<'_>, shapes: Shapes<'_>) -> Option<SumArg> {
+/// unions and names that hold one, sheet spans, intersections and missing
+/// arguments. `shapes` is built only for a node whose shape is decided when
+/// asked ([`produces_array_with`]).
+fn sum_scalar_or_range<'s>(
+    arg: &Ast,
+    names: NameScope<'_>,
+    shapes: impl Fn() -> Shapes<'s>,
+) -> Option<SumArg> {
     match arg {
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(_) => {
             super::matrix::range_from_ast(arg, names).map(SumArg::Range)
         }
         Ast::DefinedName(id, _) => match names.range_family(*id) {
             Some(range) => Some(SumArg::Range(range)),
-            None if ast_produces_array(arg, shapes) => None,
+            None if produces_array_with(arg, &shapes) || has_areas(arg, names) => None,
             None => Some(SumArg::Scalar { reference: false }),
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {
             reference: treats_cell_as_reference(Func::Sum),
         }),
-        Ast::Missing | Ast::Func(Func::Union | Func::Intersect, _) | Ast::SheetSpan(_) => None,
-        _ if ast_produces_array(arg, shapes) => None,
+        Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
+        _ if produces_array_with(arg, &shapes) => None,
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
         | Ast::SheetCell(..)
@@ -334,9 +339,9 @@ fn sum_scalar_or_range(arg: &Ast, names: NameScope<'_>, shapes: Shapes<'_>) -> O
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => Some(SumArg::Scalar { reference: false }),

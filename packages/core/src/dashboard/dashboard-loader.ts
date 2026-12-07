@@ -1,6 +1,7 @@
-// The part of the dashboard view that every grid carries: it decides WHEN the
-// view is needed. The view (dashboard-view.ts and what it imports) loads as
-// its own chunk the first time a dashboard sheet is active (#231).
+// The part of the dashboard view that a grid with the dashboards add-on
+// carries: it decides WHEN the view is needed. The view (dashboard-view.ts
+// and what it imports) loads as its own chunk the first time a dashboard
+// sheet is active.
 
 import { isDashboard } from "../dashboard.js";
 import type { Grid } from "../types/grid.js";
@@ -11,6 +12,12 @@ export interface DashboardViewHook {
   /** Show or hide the view for the active sheet; also called when editability changes. */
   sync(): void;
   dispose(): void;
+}
+
+/** Whether the grid's active sheet is a dashboard. */
+export function activeSheetIsDashboard(grid: Grid): boolean {
+  const sheet = grid.getActiveSheet();
+  return isDashboard(grid.store.getWorkbook().sheets.find((item) => item.id === sheet));
 }
 
 /**
@@ -27,10 +34,9 @@ export function attachDashboardView(
   let disposed = false;
 
   const sync = (): void => {
-    const sheet = grid.getActiveSheet();
-    const active = isDashboard(grid.store.getWorkbook().sheets.find((item) => item.id === sheet));
+    const active = activeSheetIsDashboard(grid);
     if (view !== null) {
-      view.show(active ? sheet : null, readOnly());
+      view.show(active ? grid.getActiveSheet() : null, readOnly());
       return;
     }
     if (!active || loading) return;
@@ -53,13 +59,13 @@ export function attachDashboardView(
   };
 
   // A sheet keeps its kind, so only a change of the active sheet shows or hides the view.
-  const stopSheet = grid.on("active-sheet", sync);
+  const stop_sheet = grid.on("active-sheet", sync);
   sync();
   return {
     sync,
     dispose() {
       disposed = true;
-      stopSheet();
+      stop_sheet();
       view?.dispose();
     },
   };

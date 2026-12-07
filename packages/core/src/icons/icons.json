@@ -109,6 +109,26 @@
       "column": 9,
       "row": 1
     },
+    "angleCounterclockwise": {
+      "column": 10,
+      "row": 1
+    },
+    "angleClockwise": {
+      "column": 11,
+      "row": 1
+    },
+    "verticalText": {
+      "column": 12,
+      "row": 1
+    },
+    "rotateTextUp": {
+      "column": 13,
+      "row": 1
+    },
+    "rotateTextDown": {
+      "column": 14,
+      "row": 1
+    },
     "alignLeft": {
       "column": 0,
       "row": 2
@@ -149,6 +169,14 @@
       "column": 9,
       "row": 2
     },
+    "decreaseIndent": {
+      "column": 10,
+      "row": 2
+    },
+    "increaseIndent": {
+      "column": 11,
+      "row": 2
+    },
     "border": {
       "column": 0,
       "row": 3
@@ -185,6 +213,26 @@
       "column": 8,
       "row": 3
     },
+    "borderInside": {
+      "column": 9,
+      "row": 3
+    },
+    "borderInsideHorizontal": {
+      "column": 10,
+      "row": 3
+    },
+    "borderInsideVertical": {
+      "column": 11,
+      "row": 3
+    },
+    "borderDiagonalUp": {
+      "column": 12,
+      "row": 3
+    },
+    "borderDiagonalDown": {
+      "column": 13,
+      "row": 3
+    },
     "currency": {
       "column": 0,
       "row": 4
@@ -219,6 +267,34 @@
     },
     "exportXlsx": {
       "column": 8,
+      "row": 4
+    },
+    "deleteNote": {
+      "column": 9,
+      "row": 4
+    },
+    "previousNote": {
+      "column": 10,
+      "row": 4
+    },
+    "nextNote": {
+      "column": 11,
+      "row": 4
+    },
+    "showHideNote": {
+      "column": 12,
+      "row": 4
+    },
+    "showAllNotes": {
+      "column": 13,
+      "row": 4
+    },
+    "openHyperlink": {
+      "column": 14,
+      "row": 4
+    },
+    "pivotNumberFormat": {
+      "column": 15,
       "row": 4
     },
     "insert": {
@@ -277,6 +353,14 @@
       "column": 13,
       "row": 5
     },
+    "insertColumns": {
+      "column": 14,
+      "row": 5
+    },
+    "deleteColumns": {
+      "column": 15,
+      "row": 5
+    },
     "sortAsc": {
       "column": 0,
       "row": 6
@@ -315,6 +399,26 @@
     },
     "filterActive": {
       "column": 9,
+      "row": 6
+    },
+    "pivotHideItems": {
+      "column": 10,
+      "row": 6
+    },
+    "pivotExpand": {
+      "column": 11,
+      "row": 6
+    },
+    "pivotCollapse": {
+      "column": 12,
+      "row": 6
+    },
+    "pivotExpandField": {
+      "column": 13,
+      "row": 6
+    },
+    "pivotCollapseField": {
+      "column": 14,
       "row": 6
     },
     "chart": {
@@ -357,6 +461,30 @@
       "column": 9,
       "row": 7
     },
+    "table": {
+      "column": 10,
+      "row": 7
+    },
+    "formatAsTable": {
+      "column": 11,
+      "row": 7
+    },
+    "resizeTable": {
+      "column": 12,
+      "row": 7
+    },
+    "pivotShowDetails": {
+      "column": 13,
+      "row": 7
+    },
+    "pivotFieldSettings": {
+      "column": 14,
+      "row": 7
+    },
+    "pivotRemoveField": {
+      "column": 15,
+      "row": 7
+    },
     "insertFunction": {
       "column": 0,
       "row": 8
@@ -371,6 +499,50 @@
     },
     "explainFormula": {
       "column": 3,
+      "row": 8
+    },
+    "conditionalFormatting": {
+      "column": 4,
+      "row": 8
+    },
+    "highlightCellsRules": {
+      "column": 5,
+      "row": 8
+    },
+    "topBottomRules": {
+      "column": 6,
+      "row": 8
+    },
+    "dataBars": {
+      "column": 7,
+      "row": 8
+    },
+    "colorScales": {
+      "column": 8,
+      "row": 8
+    },
+    "iconSets": {
+      "column": 9,
+      "row": 8
+    },
+    "clearRules": {
+      "column": 10,
+      "row": 8
+    },
+    "newRule": {
+      "column": 11,
+      "row": 8
+    },
+    "manageRules": {
+      "column": 12,
+      "row": 8
+    },
+    "pivotCalculatedField": {
+      "column": 13,
+      "row": 8
+    },
+    "pivotGroupField": {
+      "column": 14,
       "row": 8
     },
     "getData": {
@@ -405,6 +577,38 @@
       "column": 7,
       "row": 9
     },
+    "refreshPivot": {
+      "column": 8,
+      "row": 9
+    },
+    "changeDataSource": {
+      "column": 9,
+      "row": 9
+    },
+    "pivotOutlineForm": {
+      "column": 10,
+      "row": 9
+    },
+    "pivotRepeatLabels": {
+      "column": 11,
+      "row": 9
+    },
+    "pivotNoRepeatLabels": {
+      "column": 12,
+      "row": 9
+    },
+    "pivotBlankRows": {
+      "column": 13,
+      "row": 9
+    },
+    "pivotNoBlankRows": {
+      "column": 14,
+      "row": 9
+    },
+    "pivotFieldHeaders": {
+      "column": 15,
+      "row": 9
+    },
     "dashboard": {
       "column": 0,
       "row": 10
@@ -423,6 +627,46 @@
     },
     "saveVersion": {
       "column": 4,
+      "row": 10
+    },
+    "chartAddElement": {
+      "column": 5,
+      "row": 10
+    },
+    "chartQuickLayout": {
+      "column": 6,
+      "row": 10
+    },
+    "chartChangeColors": {
+      "column": 7,
+      "row": 10
+    },
+    "chartStyles": {
+      "column": 8,
+      "row": 10
+    },
+    "chartElements": {
+      "column": 9,
+      "row": 10
+    },
+    "formatChartArea": {
+      "column": 10,
+      "row": 10
+    },
+    "timeline": {
+      "column": 11,
+      "row": 10
+    },
+    "multiSelect": {
+      "column": 12,
+      "row": 10
+    },
+    "reportConnections": {
+      "column": 13,
+      "row": 10
+    },
+    "slicerSettings": {
+      "column": 14,
       "row": 10
     },
     "importXlsx": {
@@ -449,9 +693,165 @@
       "column": 2,
       "row": 12
     },
+    "renameSheet": {
+      "column": 3,
+      "row": 12
+    },
+    "hideSheet": {
+      "column": 4,
+      "row": 12
+    },
+    "unhideSheet": {
+      "column": 5,
+      "row": 12
+    },
+    "deleteSheet": {
+      "column": 6,
+      "row": 12
+    },
     "pasteVisibleRows": {
       "column": 0,
       "row": 13
+    },
+    "pivotTableOptions": {
+      "column": 1,
+      "row": 13
+    },
+    "clearPivot": {
+      "column": 2,
+      "row": 13
+    },
+    "movePivot": {
+      "column": 3,
+      "row": 13
+    },
+    "pivotFieldList": {
+      "column": 4,
+      "row": 13
+    },
+    "pivotSubtotalsOff": {
+      "column": 5,
+      "row": 13
+    },
+    "pivotSubtotalsTop": {
+      "column": 6,
+      "row": 13
+    },
+    "pivotSubtotalsBottom": {
+      "column": 7,
+      "row": 13
+    },
+    "pivotGrandTotalsOff": {
+      "column": 8,
+      "row": 13
+    },
+    "pivotGrandTotalsOn": {
+      "column": 9,
+      "row": 13
+    },
+    "pivotGrandTotalsRows": {
+      "column": 10,
+      "row": 13
+    },
+    "pivotGrandTotalsColumns": {
+      "column": 11,
+      "row": 13
+    },
+    "pivotCompactForm": {
+      "column": 12,
+      "row": 13
+    },
+    "pivotTabularForm": {
+      "column": 13,
+      "row": 13
+    },
+    "pivotStyles": {
+      "column": 14,
+      "row": 13
+    },
+    "recommendedPivots": {
+      "column": 15,
+      "row": 13
+    },
+    "findPrevious": {
+      "column": 0,
+      "row": 14
+    },
+    "findNext": {
+      "column": 1,
+      "row": 14
+    },
+    "findAll": {
+      "column": 2,
+      "row": 14
+    },
+    "replace": {
+      "column": 3,
+      "row": 14
+    },
+    "close": {
+      "column": 4,
+      "row": 14
+    },
+    "autoFitRowHeight": {
+      "column": 0,
+      "row": 15
+    },
+    "autoFitColumnWidth": {
+      "column": 1,
+      "row": 15
+    },
+    "freezeTopRow": {
+      "column": 2,
+      "row": 15
+    },
+    "freezeFirstColumn": {
+      "column": 3,
+      "row": 15
+    },
+    "unfreezePanes": {
+      "column": 4,
+      "row": 15
+    },
+    "clearContents": {
+      "column": 5,
+      "row": 15
+    },
+    "fillDown": {
+      "column": 6,
+      "row": 15
+    },
+    "fillRight": {
+      "column": 7,
+      "row": 15
+    },
+    "pivotMoveField": {
+      "column": 8,
+      "row": 15
+    },
+    "selectPivotLabelsValues": {
+      "column": 9,
+      "row": 15
+    },
+    "selectPivotValues": {
+      "column": 10,
+      "row": 15
+    },
+    "selectPivotLabels": {
+      "column": 11,
+      "row": 15
+    },
+    "selectPivotEntire": {
+      "column": 12,
+      "row": 15
+    },
+    "sheetRightToLeft": {
+      "column": 13,
+      "row": 15
+    },
+    "split": {
+      "column": 14,
+      "row": 15
     }
   }
 }

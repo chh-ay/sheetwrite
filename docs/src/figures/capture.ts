@@ -72,7 +72,7 @@ function ribbon(tab: string, ...commands: string[]) {
 }
 
 /** Select the first `rows` rows of columns A to E, from A1. */
-async function selectRows(page: Page, rows: number) {
+async function select_rows(page: Page, rows: number) {
   await page.locator(".sheetwrite-shell-grid").click({ position: { x: 80, y: 44 } });
   await page.keyboard.down("Shift");
   for (let row = 1; row < rows; row += 1) await page.keyboard.press("ArrowDown");
@@ -128,7 +128,7 @@ interface CardCrop {
 }
 
 /** A point in the grid element: the middle of a cell by its row and column from 0. */
-function cellPoint(row: number, col: number) {
+function cell_point(row: number, col: number) {
   const left = ORDERS_COLUMN_EDGES[col];
   const right = ORDERS_COLUMN_EDGES[col + 1];
   if (left === undefined || right === undefined) throw new Error(`Orders has no column ${col}`);
@@ -136,7 +136,7 @@ function cellPoint(row: number, col: number) {
 }
 
 /** An inclusive block of the Orders sheet, rows and columns from 0. */
-function ordersRange(top: number, left: number, bottom: number, right: number) {
+function orders_range(top: number, left: number, bottom: number, right: number) {
   return { sheet: "orders", start: { row: top, col: left }, end: { row: bottom, col: right } };
 }
 
@@ -144,6 +144,25 @@ function ordersRange(top: number, left: number, bottom: number, right: number) {
 async function select(page: Page, selection: GridSelection) {
   await page.evaluate((value) => window.__sheetwriteFigureGrid?.setSelection(value), selection);
   await settle(page);
+}
+
+/**
+ * A paste of one row of 16,385 columns, one more than a paste may have: the
+ * grid refuses it before anything is written, and says why.
+ */
+function paste_refused(name: string, size: ShotSize): Shot {
+  return {
+    name,
+    size,
+    query: { sheet: "orders", ribbon: "compact" },
+    steps: async (page) => {
+      await select(page, { kind: "cell", addr: { sheet: "orders", row: 2, col: 1 } });
+      await page.evaluate(() => navigator.clipboard.writeText(`${"1\t".repeat(16_384)}1`));
+      await page.evaluate(() => window.__sheetwriteFigureGrid?.actions.paste());
+      await page.locator(".sheetwrite-action-status", { hasText: "Nothing was pasted" }).waitFor();
+      await settle(page);
+    },
+  };
 }
 
 const PAGE_SHOTS: readonly Shot[] = [
@@ -208,7 +227,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "app",
     query: { sheet: "orders" },
     steps: async (page) => {
-      await selectRows(page, 12);
+      await select_rows(page, 12);
       await ribbon("Data", "Custom Sort")(page);
     },
   },
@@ -268,7 +287,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     name: "grid-overview",
     size: "app",
     query: { sheet: "orders" },
-    steps: (page) => select(page, { kind: "range", range: ordersRange(1, 3, 8, 4) }),
+    steps: (page) => select(page, { kind: "range", range: orders_range(1, 3, 8, 4) }),
   },
   // The grid feature pages use the compact ribbon, so the grid gets the room.
   {
@@ -278,7 +297,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     steps: async (page) => {
       await page
         .locator(".sheetwrite-shell-grid")
-        .click({ button: "right", position: cellPoint(1, 1) });
+        .click({ button: "right", position: cell_point(1, 1) });
       await settle(page);
     },
   },
@@ -287,7 +306,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "panel",
     query: { sheet: "orders", ribbon: "compact" },
     steps: async (page) => {
-      await page.locator(".sheetwrite-shell-grid").dblclick({ position: cellPoint(7, 1) });
+      await page.locator(".sheetwrite-shell-grid").dblclick({ position: cell_point(7, 1) });
       await page.keyboard.press("End");
       await page.keyboard.type(" north");
       await settle(page);
@@ -304,7 +323,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "panel",
     query: { sheet: "orders", ribbon: "compact" },
     steps: async (page) => {
-      await select(page, { kind: "range", range: ordersRange(1, 3, 2, 3) });
+      await select(page, { kind: "range", range: orders_range(1, 3, 2, 3) });
       const grid = await page.locator(".sheetwrite-shell-grid").boundingBox();
       if (grid === null) throw new Error("The grid is not on the stage");
       const handle = {
@@ -323,7 +342,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "panel",
     query: { sheet: "orders", ribbon: "compact" },
     steps: async (page) => {
-      await page.locator(".sheetwrite-shell-grid").click({ position: cellPoint(1, 0) });
+      await page.locator(".sheetwrite-shell-grid").click({ position: cell_point(1, 0) });
       await page.keyboard.press("Control+f");
       // Fill the Find input itself, so the search runs and the matches highlight.
       await page.getByRole("textbox", { name: "Find in sheet" }).fill("EMEA");
@@ -335,13 +354,13 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "panel",
     query: { sheet: "orders", ribbon: "compact" },
     steps: (page) =>
-      select(page, { kind: "multi", ranges: [ordersRange(1, 1, 3, 2), ordersRange(5, 3, 8, 4)] }),
+      select(page, { kind: "multi", ranges: [orders_range(1, 1, 3, 2), orders_range(5, 3, 8, 4)] }),
   },
   {
     name: "status-bar",
     size: "panel",
     query: { sheet: "orders", ribbon: "compact" },
-    steps: (page) => select(page, { kind: "range", range: ordersRange(1, 4, 12, 4) }),
+    steps: (page) => select(page, { kind: "range", range: orders_range(1, 4, 12, 4) }),
   },
   { name: "ribbon", size: "wide", query: { sheet: "orders" } },
   // The formatting, analysis, data and formula pages, on the Report, Pivot and Formulas sheets.
@@ -356,6 +375,10 @@ const PAGE_SHOTS: readonly Shot[] = [
       const comment = { sheet: "report", row: 2, col: 6 };
       await page.evaluate((addr) => window.__sheetwriteFigureGrid?.scrollToCell(addr), comment);
       await select(page, { kind: "cell", addr: comment });
+      // At this width the Alignment group folds into a menu; open it, so its
+      // Wrap Text and Top Align show as on beside the Font group.
+      await page.getByRole("button", { name: "Alignment", exact: true }).first().click();
+      await settle(page);
     },
   },
   {
@@ -390,13 +413,25 @@ const PAGE_SHOTS: readonly Shot[] = [
     query: { sheet: "report", ribbon: "compact" },
     steps: async (page) => {
       await select(page, { kind: "cell", addr: { sheet: "report", row: 3, col: 5 } });
-      // Enter on a list cell opens its list; the grid host needs the keyboard focus first.
+      // Alt+Down on a list cell opens its list, as in Excel; the grid host needs the keyboard focus first.
       await page.locator(".sheetwrite-shell-grid").focus();
-      await page.keyboard.press("Enter");
+      await page.keyboard.press("Alt+ArrowDown");
       await settle(page);
     },
   },
-  { name: "pivot-chart", size: "app", query: { sheet: "pivot" } },
+  // The PivotChart selected, with its frame. A selected PivotChart, like an
+  // active pivot cell, opens the PivotTable Fields pane over the chart, so the
+  // capture closes the pane.
+  {
+    name: "pivot-chart",
+    size: "app",
+    query: { sheet: "pivot" },
+    steps: async (page) => {
+      await page.locator(".sheetwrite-object").first().click();
+      await page.locator(".sheetwrite-panel-header button").first().click();
+      await settle(page);
+    },
+  },
   {
     name: "pivot",
     size: "panel",
@@ -446,7 +481,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "panel",
     query: { sheet: "orders", ribbon: "compact" },
     steps: async (page) => {
-      await select(page, { kind: "range", range: ordersRange(2, 2, 5, 4) });
+      await select(page, { kind: "range", range: orders_range(2, 2, 5, 4) });
       await page.evaluate(() => window.__sheetwriteFigureGrid?.actions.cut());
       // The paste target beside the cut cells, where the move would land.
       await select(page, { kind: "cell", addr: { sheet: "orders", row: 2, col: 5 } });
@@ -457,7 +492,7 @@ const PAGE_SHOTS: readonly Shot[] = [
     size: "app",
     query: { sheet: "orders", ribbon: "compact" },
     steps: async (page) => {
-      await select(page, { kind: "range", range: ordersRange(1, 3, 4, 4) });
+      await select(page, { kind: "range", range: orders_range(1, 3, 4, 4) });
       await page.locator(".sheetwrite-shell-grid").focus();
       await page.keyboard.press("Control+c");
       await select(page, { kind: "cell", addr: { sheet: "orders", row: 1, col: 6 } });
@@ -514,11 +549,30 @@ const PAGE_SHOTS: readonly Shot[] = [
       await settle(page);
     },
   },
+  // The Grid methods page's view sort on the Orders data: the rows shown by
+  // Revenue, largest first, while the cells keep their order.
+  {
+    name: "grid-methods",
+    size: "panel",
+    query: { sheet: "orders", ribbon: "compact", presentation: "data-grid" },
+    steps: async (page) => {
+      await page.evaluate(() =>
+        window.__sheetwriteFigureGrid?.setViewSort([{ col: 4, ascending: false }]),
+      );
+      await select(page, { kind: "cell", addr: { sheet: "orders", row: 0, col: 4 } });
+    },
+  },
+  // The paste refused past its limits, at the page size and at the tablet and
+  // phone sizes: its message is wider than a phone crop of the page size.
+  paste_refused("paste-refused", "panel"),
+  paste_refused("paste-refused-tablet", "sectionTablet"),
+  paste_refused("paste-refused-phone", "sectionPhone"),
   // The formula assist demo's stage and budget: March's total in D13, whose
   // neighbours left and right agree, so `=` in the formula bar shows the rest.
+  // The Formula assist page shows it at the panel size.
   {
     name: "formula-assist",
-    size: "app",
+    size: "panel",
     query: {},
     stagePage: "assist.html",
     steps: async (page) => {
@@ -554,11 +608,16 @@ const SECTION_CROPS: Readonly<
   // The table under its merged title; then its first three columns.
   report: { tablet: { x: 0, y: 100 }, phone: { x: 48, y: 120 } },
   // The PivotChart; then the pivot beside it.
-  "pivot-chart": { tablet: { x: 360, y: 158 }, phone: { x: 48, y: 158 } },
+  "pivot-chart": { tablet: { x: 370, y: 158 }, phone: { x: 48, y: 158 } },
   // The filtered columns; then Month, Region and Product.
   filter: { tablet: { x: 8, y: 0 }, phone: { x: 48, y: 66 } },
   // The formula bar over the sheet; then the formula over the selected cell.
   "formula-bar": { tablet: { x: 0, y: 0 }, phone: { x: 100, y: 66 } },
+  // The formula bar and columns A to E in the view sort; then Product, Units and Revenue.
+  "grid-methods": { tablet: { x: 12, y: 66 }, phone: { x: 248, y: 100 } },
+  // The Sort panel beside the sheet; then the panel from "My data has headers"
+  // to the Sort button.
+  sort: { tablet: { x: 640, y: 158 }, phone: { x: 880, y: 280 } },
 };
 
 /**
@@ -568,11 +627,39 @@ const SECTION_CROPS: Readonly<
 const PANEL = ".sheetwrite-panel-host";
 const PANEL_HEADER = ".sheetwrite-panel-header";
 /**
- * The Format Cells card's dialog width: its fields then fill the card at 1×,
- * 376 px (the card's 400 px less its two 12 px margins) inside the dialog's
- * 16 px padding and 1 px border on each side.
+ * The Format Cells card's dialog width: wide enough that Category stays beside
+ * the Sample, narrow enough that the two fill the card at about 0.75×.
  */
-const FORMAT_CELLS_CARD_DIALOG_WIDTH = 410;
+const FORMAT_CELLS_CARD_DIALOG_WIDTH = 520;
+/** The Format Cells card's Category rows: General to Accounting, with Currency selected. */
+const FORMAT_CELLS_CARD_CATEGORIES = 4;
+/**
+ * The width the Paste Special, Data Validation and Keyboard shortcuts cards lay their dialog out
+ * at: the dialog's rows stay on one line and fill the card at about 0.8×.
+ */
+const NARROW_CARD_DIALOG_WIDTH = 480;
+
+/** Lays out the dialog holding `inside` at the narrow card width. */
+async function narrow_dialog(page: Page, inside: string) {
+  await page.locator(inside).evaluate((element, width) => {
+    const dialog = element.closest<HTMLElement>("[role=dialog]");
+    if (dialog === null) throw new Error("The card's part is not in a dialog");
+    dialog.style.width = `${width}px`;
+  }, NARROW_CARD_DIALOG_WIDTH);
+  await settle(page);
+}
+
+/**
+ * Takes the first panel card's command buttons out of the layout: since 0.7.2
+ * they wrap onto rows of their own, and the card would no longer fit its frame
+ * at a readable size.
+ */
+async function drop_first_card_actions(page: Page) {
+  await page
+    .locator(".sheetwrite-panel-card >> nth=0 >> .sheetwrite-panel-actions")
+    .evaluate((actions) => ((actions as HTMLElement).style.display = "none"));
+  await settle(page);
+}
 const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   // The panel's title and the relationship from Orders to Regions with its key
   // check. The Tables list above it is taken out of the layout, and the
@@ -580,7 +667,7 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   "data-model": {
     parts: [
       PANEL_HEADER,
-      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-note",
+      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-card >> nth=0",
     ],
     steps: async (page) => {
       await page
@@ -588,7 +675,9 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
         .evaluate((tables) => ((tables as HTMLElement).style.display = "none"));
       await settle(page);
     },
-    hide: [".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> button"],
+    hide: [
+      ".sheetwrite-panel-body > .sheetwrite-panel-section >> nth=1 >> .sheetwrite-panel-actions",
+    ],
     across: PANEL,
   },
   // The panel's title, the range and its header row choice.
@@ -596,15 +685,21 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
     parts: [PANEL_HEADER, ".sheetwrite-panel-body .sheetwrite-panel-check >> nth=0"],
     across: PANEL,
   },
-  // The panel's title, Update All, and the linked workbook with its location and status.
+  // The panel's title, Update All, and the linked workbook with its location
+  // and status, without the link's commands.
   "edit-links": {
-    parts: [PANEL_HEADER, ".sheetwrite-panel-body .sheetwrite-panel-note >> nth=1"],
+    parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"],
+    steps: drop_first_card_actions,
     across: PANEL,
   },
-  // The panel's title, Refresh All, and the first saved query with its commands.
-  queries: { parts: [PANEL_HEADER, ".sheetwrite-query-row >> nth=0"], across: PANEL },
+  // The panel's title, Refresh All, and the first saved query, without its commands.
+  queries: {
+    parts: [PANEL_HEADER, ".sheetwrite-panel-card >> nth=0"],
+    steps: drop_first_card_actions,
+    across: PANEL,
+  },
   // The panel's title, Save a version, and the saved Quarter plan.
-  "version-history": { parts: [PANEL_HEADER, ".history-version >> nth=0"], across: PANEL },
+  "version-history": { parts: [PANEL_HEADER, "button[data-version] >> nth=0"], across: PANEL },
   // The formula bar and the argument guide under it, laid out narrower so the
   // guide's signature wraps instead of running past the card.
   "formula-help": {
@@ -627,24 +722,24 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
   },
   // The cut cells' moving border and the cell beside them the paste moves them to.
   "cut-paste": { parts: [], cells: { top: 0, left: 2, bottom: 5, right: 5 } },
-  // Each dialog's tabs or first group.
+  // Each dialog's tabs or first group, on a dialog narrowed so its rows fit
+  // the card at a readable size.
   "paste-special": {
-    parts: [".sheetwrite-dialog-title", ".sheetwrite-paste-special-group >> nth=0"],
+    parts: [".sheetwrite-paste-special-group >> nth=0"],
+    steps: (page) => narrow_dialog(page, ".sheetwrite-paste-special-group >> nth=0"),
   },
   "data-validation": {
     parts: [
-      ".sheetwrite-data-validation-tabs",
+      ".sheetwrite-data-validation .sheetwrite-dialog-tabs",
       ".sheetwrite-dialog-choice:has-text('In-cell dropdown')",
     ],
+    steps: (page) => narrow_dialog(page, ".sheetwrite-data-validation .sheetwrite-dialog-tabs"),
   },
-  // The Number tab's Category list, cut to its first four categories, and the
-  // Sample of the selected cell in that category. The dialog is laid out as
-  // wide as the card, so they show at full size.
+  // The Number tab's Category beside the Sample of the selected cell and the
+  // category's settings. The dialog is laid out as wide as the card, and the
+  // Category list keeps its first rows, so they show at a readable size.
   "format-cells": {
-    parts: [
-      ".sheetwrite-format-cells-panel >> nth=0 >> .sheetwrite-dialog-field >> nth=0",
-      ".sheetwrite-format-cells-panel >> nth=0 >> .sheetwrite-dialog-field >> nth=1",
-    ],
+    parts: [".sheetwrite-format-cells [role=tabpanel] >> nth=0 >> .sheetwrite-dialog-columns"],
     steps: async (page) => {
       await page
         .locator(".sheetwrite-format-cells-dialog")
@@ -653,28 +748,41 @@ const CARD_CROPS: Readonly<Record<string, CardCrop>> = {
           FORMAT_CELLS_CARD_DIALOG_WIDTH,
         );
       await page
-        .locator(".sheetwrite-format-cells-panel >> nth=0 >> select >> nth=0")
-        .evaluate((list) => ((list as HTMLSelectElement).size = 4));
+        .locator(".sheetwrite-format-cells [role=tabpanel] >> nth=0 >> [role=listbox] >> nth=0")
+        .evaluate((list, shown) => {
+          for (const option of [...list.querySelectorAll<HTMLElement>("[role=option]")].slice(
+            shown,
+          ))
+            option.style.display = "none";
+        }, FORMAT_CELLS_CARD_CATEGORIES);
       await settle(page);
     },
-    stage: "sectionTablet",
+    stage: "app",
   },
-  // The search box that takes keys, and the Copy and Cut commands with their keys.
+  // The search box that takes keys, and the Copy and Cut commands with their
+  // keys, across the table's whole bordered box on a narrowed dialog. The hint under the
+  // search box is taken out of the layout, so the card fits at a readable size.
   "keyboard-shortcuts": {
-    parts: [
-      ".sheetwrite-keys-search",
-      ".sheetwrite-keys-table tr[data-action='cut'] .sheetwrite-keys-add",
-    ],
-    hide: [".sheetwrite-keys-filter", ".sheetwrite-keys-count", ".sheetwrite-keys-hint"],
+    parts: [".sheetwrite-keys-search", ".sheetwrite-keys-table tr[data-action='cut']"],
+    hide: [".sheetwrite-keys-filter", ".sheetwrite-keys-count"],
+    steps: async (page) => {
+      await page
+        .locator(".sheetwrite-keys-hint")
+        .evaluate((hint) => ((hint as HTMLElement).style.display = "none"));
+      await narrow_dialog(page, ".sheetwrite-keys-search");
+    },
+    across: ".sheetwrite-keys-scroll",
   },
   // The cell editor with the rest of Americas selected, among the Region entries it matches.
   autocomplete: { parts: [], cells: { top: 0, left: 0, bottom: 4, right: 2 } },
   // The formula bar's ghost text over the first rows of the March column it sums,
-  // faintly filled: the assist grid's columns A to D under the formula bar.
+  // faintly filled: the assist grid's columns A to D under the formula bar, on
+  // the app-sized stage the card was laid out for.
   "formula-assist": {
     parts: [],
     area: { x: 0, y: 67, width: 420, height: 178 },
     cutThrough: [".sheetwrite-shell-formula"],
+    stage: "app",
   },
 };
 
@@ -719,11 +827,13 @@ const SHOTS: readonly Shot[] = [
 
 /** A stage tall enough to show a phone dashboard's items without scrolling. */
 const STAGE_HEIGHT_FOR_CROP = 1000;
-/** The dashboard view's padding around its items. */
-const DASHBOARD_MARGIN = 12;
 
-/** The box around the named dashboard items (every item by default), with the dashboard's margin. */
-async function itemsBox(page: Page, titles?: readonly string[]) {
+/**
+ * The box around the named dashboard items (every item by default), with the
+ * dashboard view's own padding around them. The padding is read from the page:
+ * since 0.7.2 it follows the spacing tokens (13 px at the stage's font size).
+ */
+async function items_box(page: Page, titles?: readonly string[]) {
   const boxes = await page
     .locator(".sheetwrite-dashboard-item")
     .evaluateAll(
@@ -742,15 +852,23 @@ async function itemsBox(page: Page, titles?: readonly string[]) {
   if (boxes.length !== (titles?.length ?? boxes.length) || boxes.length === 0) {
     throw new Error(`The dashboard has no items titled ${titles?.join(", ")}`);
   }
-  const left = Math.min(...boxes.map((box) => box.left)) - DASHBOARD_MARGIN;
-  const top = Math.min(...boxes.map((box) => box.top)) - DASHBOARD_MARGIN;
-  const right = Math.max(...boxes.map((box) => box.right)) + DASHBOARD_MARGIN;
-  const bottom = Math.max(...boxes.map((box) => box.bottom)) + DASHBOARD_MARGIN;
-  return { x: left, y: top, width: Math.round(right - left), height: Math.round(bottom - top) };
+  const margin = await page
+    .locator(".sheetwrite-dashboard")
+    .evaluate((dashboard) => Number.parseFloat(getComputedStyle(dashboard).paddingTop));
+  const left = Math.min(...boxes.map((box) => box.left)) - margin;
+  const top = Math.min(...boxes.map((box) => box.top)) - margin;
+  const right = Math.max(...boxes.map((box) => box.right)) + margin;
+  const bottom = Math.max(...boxes.map((box) => box.bottom)) + margin;
+  return {
+    x: left,
+    y: top,
+    width: Math.round(right - left),
+    height: Math.round(bottom - top),
+    margin,
+  };
 }
 
-/** Hides every dashboard item but the named ones. */
-async function hideOtherItems(page: Page, titles: readonly string[]) {
+async function hide_other_items(page: Page, titles: readonly string[]) {
   await page.locator(".sheetwrite-dashboard-item").evaluateAll((items, kept) => {
     for (const item of items) {
       const title = item.querySelector(".sheetwrite-dashboard-item-title")?.textContent ?? "";
@@ -768,13 +886,13 @@ async function settle(page: Page) {
 }
 
 /** The clip of a `{ x, y }` crop: the shot's size from that point of the stage. */
-async function cropBox(page: Page, crop: ShotPoint, size: ShotSize): Promise<Box> {
+async function crop_box(page: Page, crop: ShotPoint, size: ShotSize): Promise<Box> {
   const { width, height } = SHOT_SIZES[size];
-  const stage = await stageBox(page);
+  const stage = await stage_box(page);
   return { x: stage.x + crop.x, y: stage.y + crop.y, width, height };
 }
 
-async function stageBox(page: Page): Promise<Box> {
+async function stage_box(page: Page): Promise<Box> {
   const box = await page.locator("#stage").boundingBox();
   if (box === null) throw new Error("The stage is not on the page");
   return box;
@@ -793,7 +911,7 @@ const ORDERS_ROWS_CHECKED = 40;
 /** How far past an edge a box may reach and still count as inside: subpixel layout. */
 const EDGE_TOLERANCE = 0.5;
 
-function unionBox(boxes: readonly Box[]): Box {
+function union_box(boxes: readonly Box[]): Box {
   const left = Math.min(...boxes.map((box) => box.x));
   const top = Math.min(...boxes.map((box) => box.y));
   const right = Math.max(...boxes.map((box) => box.x + box.width));
@@ -802,7 +920,7 @@ function unionBox(boxes: readonly Box[]): Box {
 }
 
 /** The box of a block of Orders cells, from the site theme's grid geometry. */
-async function ordersCellsBox(page: Page, cells: CellBlock): Promise<Box> {
+async function orders_cells_box(page: Page, cells: CellBlock): Promise<Box> {
   const grid = await page.locator(".sheetwrite-shell-grid").boundingBox();
   if (grid === null) throw new Error("The grid is not on the page");
   const left = ORDERS_COLUMN_EDGES[cells.left];
@@ -819,7 +937,7 @@ async function ordersCellsBox(page: Page, cells: CellBlock): Promise<Box> {
 }
 
 /** The box around a card's parts, cells and area. */
-async function cardBox(page: Page, crop: CardCrop): Promise<Box> {
+async function card_box(page: Page, crop: CardCrop): Promise<Box> {
   const boxes: Box[] = [];
   for (const selector of crop.parts) {
     const part = page.locator(selector);
@@ -829,13 +947,13 @@ async function cardBox(page: Page, crop: CardCrop): Promise<Box> {
     if (box === null) throw new Error(`The card part ${selector} is not shown`);
     boxes.push(box);
   }
-  if (crop.cells !== undefined) boxes.push(await ordersCellsBox(page, crop.cells));
+  if (crop.cells !== undefined) boxes.push(await orders_cells_box(page, crop.cells));
   if (crop.area !== undefined) {
-    const stage = await stageBox(page);
+    const stage = await stage_box(page);
     boxes.push({ ...crop.area, x: stage.x + crop.area.x, y: stage.y + crop.area.y });
   }
   if (boxes.length === 0) throw new Error("A card crop needs parts, cells or an area");
-  const box = unionBox(boxes);
+  const box = union_box(boxes);
   if (crop.across === undefined) return box;
   const span = await page.locator(crop.across).boundingBox();
   if (span === null) throw new Error(`The card's span ${crop.across} is not shown`);
@@ -843,12 +961,12 @@ async function cardBox(page: Page, crop: CardCrop): Promise<Box> {
 }
 
 /** Every Orders cell, column header and row number, labelled, for the cut check. */
-async function ordersCellBoxes(page: Page): Promise<(Box & { label: string })[]> {
+async function orders_cell_boxes(page: Page): Promise<(Box & { label: string })[]> {
   const grid = await page.locator(".sheetwrite-shell-grid").boundingBox();
   if (grid === null) throw new Error("The grid is not on the page");
-  const [rowNumbersRight = 0, ...edges] = ORDERS_COLUMN_EDGES;
+  const [row_numbers_right = 0, ...edges] = ORDERS_COLUMN_EDGES;
   const boxes: (Box & { label: string })[] = [];
-  let left = rowNumbersRight;
+  let left = row_numbers_right;
   for (const [col, right] of edges.entries()) {
     const letter = String.fromCharCode("A".charCodeAt(0) + col);
     const x = grid.x + left;
@@ -861,7 +979,7 @@ async function ordersCellBoxes(page: Page): Promise<(Box & { label: string })[]>
         boxes.push({
           x: grid.x,
           y,
-          width: rowNumbersRight,
+          width: row_numbers_right,
           height: ROW_HEIGHT,
           label: `row ${row + 1}`,
         });
@@ -875,20 +993,20 @@ async function ordersCellBoxes(page: Page): Promise<(Box & { label: string })[]>
 /**
  * What `box` cuts through: each visible text, control and, on the Orders
  * sheet, each grid cell that is partly inside it. A thing covered at that
- * point (by a dialog or a menu) is not cut; nor is a `cutThrough` field,
+ * point (by a dialog or a menu) is not cut; nor is a `cut_through` field,
  * though its own text is.
  */
-async function cutByBox(
+async function cut_by_box(
   page: Page,
   box: Box,
-  cutThrough: readonly string[],
+  cut_through: readonly string[],
   cells: readonly (Box & { label: string })[],
 ): Promise<string[]> {
   return page.evaluate(
-    ({ box, cutThrough, cells, tolerance }) => {
+    ({ box, cutThrough: cut_through, cells, tolerance }) => {
       const right = box.x + box.width;
       const bottom = box.y + box.height;
-      const isCut = (rect: DOMRect) =>
+      const is_cut = (rect: DOMRect) =>
         rect.width > 0 &&
         rect.height > 0 &&
         rect.left < right - tolerance &&
@@ -900,16 +1018,16 @@ async function cutByBox(
           rect.top < box.y - tolerance ||
           rect.bottom > bottom + tolerance);
       // The element on top where `rect` meets the box: tells a shown thing from a covered one.
-      const topmostInside = (rect: DOMRect) =>
+      const topmost_inside = (rect: DOMRect) =>
         document.elementFromPoint(
           (Math.max(rect.left, box.x) + Math.min(rect.right, right)) / 2,
           (Math.max(rect.top, box.y) + Math.min(rect.bottom, bottom)) / 2,
         );
-      const exempt = cutThrough.flatMap((selector) => [...document.querySelectorAll(selector)]);
+      const exempt = cut_through.flatMap((selector) => [...document.querySelectorAll(selector)]);
       const cut: string[] = [];
       // Hidden text and fields: screen-reader-only (a 1 px box clipped out of
       // sight) or hidden with visibility, as the card's `hide` does.
-      const isVisuallyHidden = (element: Element) => {
+      const is_visually_hidden = (element: Element) => {
         const rect = element.getBoundingClientRect();
         return (
           rect.width <= 1 || rect.height <= 1 || getComputedStyle(element).visibility !== "visible"
@@ -920,23 +1038,24 @@ async function cutByBox(
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         const text = node.textContent?.trim();
         const owner = node.parentElement;
-        if (!text || owner === null || isVisuallyHidden(owner)) continue;
+        if (!text || owner === null || is_visually_hidden(owner)) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
-        const shownAndCut = [...range.getClientRects()].some((rect) => {
-          if (!isCut(rect)) return false;
-          const hit = topmostInside(rect);
+        const shown_and_cut = [...range.getClientRects()].some((rect) => {
+          if (!is_cut(rect)) return false;
+          const hit = topmost_inside(rect);
           return hit !== null && (owner.contains(hit) || hit.contains(owner));
         });
-        if (shownAndCut) cut.push(`"${text.slice(0, 40)}"`);
+        if (shown_and_cut) cut.push(`"${text.slice(0, 40)}"`);
       }
 
       const controls = "button, input, select, textarea, [role=button], [role=tab], [role=option]";
       for (const control of document.querySelectorAll(controls)) {
-        if (exempt.some((field) => field.contains(control)) || isVisuallyHidden(control)) continue;
+        if (exempt.some((field) => field.contains(control)) || is_visually_hidden(control))
+          continue;
         const rect = control.getBoundingClientRect();
-        if (!isCut(rect)) continue;
-        const hit = topmostInside(rect);
+        if (!is_cut(rect)) continue;
+        const hit = topmost_inside(rect);
         if (hit !== null && (control.contains(hit) || hit.contains(control))) {
           const name = `${control.tagName.toLowerCase()}.${[...control.classList].join(".")}`;
           cut.push(`<${name}> ${control.textContent?.trim().slice(0, 30) ?? ""}`);
@@ -945,11 +1064,11 @@ async function cutByBox(
 
       for (const cell of cells) {
         const rect = DOMRect.fromRect(cell);
-        if (!isCut(rect)) continue;
+        if (!is_cut(rect)) continue;
         // The grid draws its cells on a canvas under transparent overlay
         // layers; a cell shows unless something with a background (a menu,
         // a dialog, a panel) is on top of it there.
-        const hit = topmostInside(rect);
+        const hit = topmost_inside(rect);
         const grid = hit?.closest(".sheetwrite-shell-grid");
         let covered = hit === null || grid === null || grid === undefined;
         for (
@@ -964,12 +1083,12 @@ async function cutByBox(
       }
       return cut;
     },
-    { box, cutThrough, cells, tolerance: EDGE_TOLERANCE },
+    { box, cutThrough: cut_through, cells, tolerance: EDGE_TOLERANCE },
   );
 }
 
 /** The background the nearest painted ancestor of `selector`'s element shows. */
-async function backgroundBehind(page: Page, selector: string): Promise<string> {
+async function background_behind(page: Page, selector: string): Promise<string> {
   return page
     .locator(selector)
     .first()
@@ -986,7 +1105,7 @@ async function backgroundBehind(page: Page, selector: string): Promise<string> {
  * Writes a highlight card: the parts' box, checked to cut nothing, fitted
  * into the card's frame on the background behind them.
  */
-async function captureCard(
+async function capture_card(
   browser: Browser,
   page: Page,
   shot: Shot,
@@ -1000,9 +1119,9 @@ async function captureCard(
       for (const element of elements) (element as HTMLElement).style.visibility = "hidden";
     });
   }
-  const box = await cardBox(page, crop);
-  const cells = shot.query.sheet === "orders" ? await ordersCellBoxes(page) : [];
-  const cut = await cutByBox(page, box, crop.cutThrough ?? [], cells);
+  const box = await card_box(page, crop);
+  const cells = shot.query.sheet === "orders" ? await orders_cell_boxes(page) : [];
+  const cut = await cut_by_box(page, box, crop.cutThrough ?? [], cells);
   if (cut.length > 0) throw new Error(`${shot.name} crops through ${cut.join(", ")}`);
 
   const card = SHOT_SIZES.highlight;
@@ -1016,7 +1135,7 @@ async function captureCard(
       `${shot.name}'s ${Math.round(box.width)}×${Math.round(box.height)} px parts fit its card only at ${fit.toFixed(2)}×; show fewer parts`,
     );
   }
-  const background = await backgroundBehind(page, crop.parts[0] ?? ".sheetwrite-shell-grid");
+  const background = await background_behind(page, crop.parts[0] ?? ".sheetwrite-shell-grid");
   const image = await page.screenshot({ clip: box, animations: "disabled" });
   const frame = await browser.newPage({ viewport: card, deviceScaleFactor: scale });
   try {
@@ -1031,7 +1150,7 @@ async function captureCard(
   }
 }
 
-function isCardCrop(crop: Shot["crop"]): crop is CardCrop {
+function is_card_crop(crop: Shot["crop"]): crop is CardCrop {
   return typeof crop === "object" && "parts" in crop;
 }
 
@@ -1047,7 +1166,7 @@ async function capture(shot: Shot, origin: string, scratch: string) {
       for (const scale of SCALES) {
         const page = await browser.newPage({
           viewport: { width, height },
-          deviceScaleFactor: isCardCrop(shot.crop) ? scale * CARD_OVERSAMPLING : scale,
+          deviceScaleFactor: is_card_crop(shot.crop) ? scale * CARD_OVERSAMPLING : scale,
           colorScheme: theme,
           locale: "en-US",
           timezoneId: "UTC",
@@ -1079,19 +1198,26 @@ async function capture(shot: Shot, origin: string, scratch: string) {
         await shot.steps?.(page);
         const png = join(scratch, `${shot.name}-${theme}-${scale}x.png`);
         if (shot.crop === "items") {
-          const clip = await itemsBox(page, shot.cropItems);
+          const { margin, ...items } = await items_box(page, shot.cropItems);
           // The crop's margin reaches into the neighbouring items; hide them, so
           // it shows the dashboard's background as an all-items crop does.
-          if (shot.cropItems !== undefined) await hideOtherItems(page, shot.cropItems);
+          if (shot.cropItems !== undefined) await hide_other_items(page, shot.cropItems);
           const expected = SHOT_SIZES[shot.size];
-          if (clip.width !== expected.width || clip.height !== expected.height) {
-            throw new Error(`${shot.name} crops to ${clip.width}×${clip.height}, not its size`);
+          // Rows grow to their content, so the items can come out a few pixels
+          // off the shot's height. Short: the crop runs on into the dashboard's
+          // background below them. Tall, for some of the items: the margin above
+          // them, over hidden items, gives up the difference.
+          const overflow = items.height - expected.height;
+          const spare = shot.cropItems === undefined ? 0 : margin / 2;
+          if (items.width !== expected.width || overflow > spare) {
+            throw new Error(`${shot.name} crops to ${items.width}×${items.height}, not its size`);
           }
+          const clip = { ...items, y: items.y + Math.max(overflow, 0), height: expected.height };
           await page.screenshot({ path: png, clip, animations: "disabled" });
-        } else if (isCardCrop(shot.crop)) {
-          await captureCard(browser, page, shot, shot.crop, scale, png);
+        } else if (is_card_crop(shot.crop)) {
+          await capture_card(browser, page, shot, shot.crop, scale, png);
         } else if (shot.crop !== undefined) {
-          const clip = await cropBox(page, shot.crop, shot.size);
+          const clip = await crop_box(page, shot.crop, shot.size);
           await page.screenshot({ path: png, clip, animations: "disabled" });
         } else {
           await page.locator("#stage").screenshot({ path: png, animations: "disabled" });

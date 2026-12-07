@@ -1,27 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { FAMILY_NAMES } from "@sheetwrite/wasm";
 
-import { siteUrl } from "./playwright.config.js";
+import { expect, test } from "./fixtures.js";
 
-for (const engine of ["default", "full"] as const) {
-  test(`a real Grid evaluates distributions with the ${engine} engine`, async ({ page }) => {
-    const errors: string[] = [];
-    const wasmRequests: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("request", (request) => {
-      if (new URL(request.url()).pathname.endsWith(".wasm")) wasmRequests.push(request.url());
-    });
-    await page.goto(siteUrl(`/test/formulas-engine/?engine=${engine}`));
-    await expect(page.locator("#formula-engine-status")).toHaveAttribute("data-status", "ready");
-    const value = await page.locator("#formula-engine-value").textContent();
-    if (engine === "full") {
-      // Abramowitz and Stegun, Handbook of Mathematical Functions, Table 26.1:
-      // the standard normal cumulative probability P(1.0) is 0.841344746068543.
-      expect(Number(value)).toBeCloseTo(0.841344746068543, 12);
-    } else {
-      expect(value).toBe("#NAME?");
-    }
-    expect(wasmRequests).toHaveLength(1);
-    expect(errors).toEqual([]);
-    await expect(page.locator('[aria-label="Distribution grid"] canvas')).toBeVisible();
+/**
+ * Each family module the engine fetches, by its file name: `stats.wasm` as
+ * published, or `stats-<hash>.wasm` once a bundler emits it as an asset.
+ */
+const FAMILY_PATH = new RegExp(`/(${FAMILY_NAMES.join("|")})(?:-[\\w-]+)?\\.wasm$`);
+
+test("a real Grid loads the stats family on demand and evaluates the distribution @fixture", async ({
+  page,
+}) => {
+  const wasm_paths: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith(".wasm")) wasm_paths.push(path);
   });
-}
+  await page.goto("/test/formulas-engine/");
+  await expect(page.locator("#formula-engine-status")).toHaveAttribute("data-status", "ready");
+  // Abramowitz and Stegun, Handbook of Mathematical Functions, Table 26.1:
+  // the standard normal cumulative probability P(1.0) is 0.841344746068543.
+  const value = await page.locator("#formula-engine-value").textContent();
+  expect(Number(value)).toBeCloseTo(0.841344746068543, 12);
+  // The primary module and the one family the formula needs, nothing else.
+  const families = wasm_paths.flatMap((path) => FAMILY_PATH.exec(path)?.[1] ?? []);
+  expect(families).toEqual(["stats"]);
+  expect(wasm_paths.filter((path) => FAMILY_PATH.exec(path) === null)).toHaveLength(1);
+  await expect(page.locator('[aria-label="Distribution grid"] canvas')).toBeVisible();
+});

@@ -280,12 +280,10 @@ fn kept_run(
     (entry, ancestors[entry].run(cache, groups))
 }
 
-/// The local name of calculation `index` in a prepared measure.
 fn calculation_name(index: usize) -> String {
     format!("{CALCULATION_PREFIX}{index}")
 }
 
-/// A 32-bit hash of a sequence of keys.
 fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
     let mut hasher = FxHasher::default();
     for key in keys {
@@ -319,7 +317,7 @@ impl CellStore {
             .collect();
         // A CALCULATE over the base table that only removes inner axis
         // levels sees the rows of the cell's ancestor group pair at the kept
-        // depths, which the pivot cache groups already (C2).
+        // depths, which the pivot cache already groups.
         let kept: Vec<KeptDepths> = slots
             .iter()
             .map(|(table, context)| {
@@ -567,23 +565,24 @@ impl CellStore {
                 *expression = self.inlined_measure(measure, stack)?;
                 Ok(())
             }
-            Ast::Func(_, arguments) => arguments
+            Ast::Func(_, arguments, _) => arguments
                 .iter_mut()
                 .try_for_each(|argument| self.inline_references(argument, stack)),
             Ast::UnknownFunc(call) => call
                 .args
                 .iter_mut()
                 .try_for_each(|argument| self.inline_references(argument, stack)),
-            Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => {
+            Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
                 self.inline_references(left, stack)?;
                 self.inline_references(right, stack)
             }
-            Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => {
+            Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.inline_references(inner, stack)
             }
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Parameter { .. }
             | Ast::Lambda(_)
@@ -695,7 +694,7 @@ impl CellStore {
     }
 
     /// Evaluates the expression of a prepared measure that `owner` names
-    /// (0 for the measure's own, `k + 1` for calculation `k`), binding each
+    /// (numbered as in [`PreparedMeasure::owners`]), binding each
     /// of its column names to the settled values of its table's rows in the
     /// cell (`rows_of(table)`), as LAMBDA binds parameters. The measure's
     /// own expression also reads the `calculated` values. A measure returns
@@ -860,7 +859,7 @@ impl CellStore {
                 | Func::Column
                 | Func::Cell
                 | Func::AnchorArray,
-                _,
+                ..,
             )
             | Ast::Parameter { .. }
             | Ast::Lambda(_)
@@ -877,19 +876,20 @@ impl CellStore {
             | Ast::AbsRange(..)
             | Ast::SheetSpan(_)
             | Ast::InvalidRef
+            | Ast::Error(_)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. } => Err(FormulaError::Value),
-            Ast::Func(_, arguments) => arguments.iter_mut().try_for_each(|argument| {
+            Ast::Func(_, arguments, _) => arguments.iter_mut().try_for_each(|argument| {
                 self.name_columns(argument, columns, context, contexts, calculations)
             }),
             Ast::UnknownFunc(call) => call.args.iter_mut().try_for_each(|argument| {
                 self.name_columns(argument, columns, context, contexts, calculations)
             }),
-            Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => {
+            Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
                 self.name_columns(left, columns, context, contexts, calculations)?;
                 self.name_columns(right, columns, context, contexts, calculations)
             }
-            Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => {
+            Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
                 self.name_columns(inner, columns, context, contexts, calculations)
             }
             Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Missing | Ast::Array(_) => Ok(()),
@@ -915,7 +915,7 @@ impl CellStore {
                         _ => return Err(FormulaError::Value),
                     }
                 }
-                Ast::Cmp(op, left, right) => match (&**left, &**right) {
+                Ast::Cmp(op, left, right, _) => match (&**left, &**right) {
                     (Ast::Structured(column), value) => (column, *op, value),
                     (value, Ast::Structured(column)) => (column, swapped(*op), value),
                     _ => return Err(FormulaError::Value),
@@ -923,6 +923,7 @@ impl CellStore {
                 Ast::Num(_)
                 | Ast::Str(_)
                 | Ast::Bool(_)
+                | Ast::Error(_)
                 | Ast::Missing
                 | Ast::Parameter { .. }
                 | Ast::Lambda(_)
@@ -942,9 +943,9 @@ impl CellStore {
                 | Ast::Func(..)
                 | Ast::UnknownFunc(..)
                 | Ast::Bin(..)
-                | Ast::Neg(_)
-                | Ast::Pos(_)
-                | Ast::Percent(_)
+                | Ast::Neg(..)
+                | Ast::Pos(..)
+                | Ast::Percent(..)
                 | Ast::LetSlot { .. }
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => return Err(FormulaError::Value),
@@ -980,9 +981,9 @@ impl CellStore {
 }
 
 /// Turns the local names of a prepared expression into parameters of its
-/// cell's call: expression `owner` (0 the measure's own, `k + 1` calculation
-/// `k`) binds its columns in order, then, for the measure's own, the
-/// `calculated` values of its calculations.
+/// cell's call: expression `owner` (see [`PreparedMeasure::owners`]) binds
+/// its columns in order, then, for the measure's own, the `calculated`
+/// values of its calculations.
 fn number_parameters(ast: &mut Ast, owner: usize, owners: &[usize], calculated: usize) {
     let read_here = |read_by: &&usize| **read_by == owner;
     let columns = owners.iter().filter(read_here).count();

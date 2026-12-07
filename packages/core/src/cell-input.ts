@@ -1,10 +1,7 @@
+import { cellErrorCode } from "./cell-error.js";
 import { parseDateInput } from "./date-serial.js";
-import {
-  mayBeGeneralNumber,
-  numberFormatDateKind,
-  parseGeneralNumber,
-  shortDateOf,
-} from "./general-entry.js";
+import { mayBeGeneralNumber, parseGeneralNumber, shortDateOf } from "./general-entry.js";
+import { numberFormatDateKind } from "./number-format-kind.js";
 import { formatNumber } from "./number-format.js";
 import type { CellFormat, CellScalar, CellValue } from "./types/cell.js";
 
@@ -35,17 +32,18 @@ export function cellDisplayText(value: CellScalar, numberFormat?: string, locale
 const DATE_EDIT_CODES = ["yyyy-mm-dd", "yyyy-mm-dd hh:mm", "yyyy-mm-dd hh:mm:ss"] as const;
 
 /**
- * The text the cell editor opens with for a resolved scalar. In a `date` column a
- * number opens as the first `yyyy-mm-dd`, `yyyy-mm-dd hh:mm` or
- * `yyyy-mm-dd hh:mm:ss` text that {@link parseDateInput} reads back as exactly
- * that serial, so committing the editor unchanged keeps the value. Any other value,
- * or a serial no such text reproduces, opens as {@link cellScalarToText}.
+ * The text the cell editor and the formula bar open with for a resolved
+ * scalar, as Excel's formula bar shows it. A number in a date, time or
+ * percent format opens as `1/15/2026`, `1/15/2026 9:30:00 AM`, `9:30:00 PM`
+ * or `12%` ({@link formulaBarText}), in any column but a text one, when that
+ * text reads back as the same number; a `date` column without a format counts
+ * as a date one. A time is on the clock of `locale` (US English when unset)
+ * whatever the cell's format. Other numbers open as stored; in a `date`
+ * column a serial no such text reproduces opens as the first `yyyy-mm-dd`,
+ * `yyyy-mm-dd hh:mm` or `yyyy-mm-dd hh:mm:ss` text that reads back exactly.
  *
- * In a `general` column, a number in a date, time or percent format opens as
- * Excel's formula bar shows it (`1/15/2026`, `9:30:00 PM`, `12%`): a time is
- * on the clock of `locale` (US English when unset) whatever the cell's
- * format. Text that would read back as a number opens with Excel's leading
- * apostrophe (`'007`).
+ * In a `general` column, text that would read back as a number opens with
+ * Excel's leading apostrophe (`'007`).
  */
 export function cellEditText(
   value: CellScalar,
@@ -53,8 +51,19 @@ export function cellEditText(
   numberFormat?: string,
   locale?: string,
 ): string {
-  if (type === "general") return generalEditText(value, numberFormat, locale);
-  if (type !== "date" || typeof value !== "number") return cellScalarToText(value);
+  if (type === "general") return general_edit_text(value, numberFormat, locale);
+  if (type === "text" || typeof value !== "number") return cellScalarToText(value);
+
+  const shown = formulaBarText(
+    value,
+    numberFormat ?? (type === "date" ? "m/d/yyyy" : undefined),
+    locale,
+  );
+  if (shown !== null) {
+    const reread = parseCellInput(shown, type, numberFormat, locale);
+    if (reread.kind === "literal" && reread.value === value) return shown;
+  }
+  if (type !== "date") return cellScalarToText(value);
 
   for (const code of DATE_EDIT_CODES) {
     const text = formatNumber(value, code);
@@ -65,9 +74,9 @@ export function cellEditText(
 }
 
 /** {@link cellEditText} in a `general` column: text that reads back as the same value. */
-function generalEditText(
+function general_edit_text(
   value: CellScalar,
-  numberFormat: string | undefined,
+  number_format: string | undefined,
   locale: string | undefined,
 ): string {
   if (typeof value === "string") {
@@ -75,7 +84,7 @@ function generalEditText(
     return reread.kind === "literal" && reread.value === value ? value : `'${value}`;
   }
   if (typeof value !== "number") return cellScalarToText(value);
-  const text = formulaBarText(value, numberFormat, locale);
+  const text = formulaBarText(value, number_format, locale);
   if (text === null) return cellScalarToText(value);
   const reread = parseCellEntry(text, "general", undefined, locale).value;
   return reread.kind === "literal" && reread.value === value ? text : cellScalarToText(value);
@@ -83,33 +92,33 @@ function generalEditText(
 
 /** Each format code's date kind; a workbook uses few codes, and Find asks once per cell. */
 const DATE_KIND_LIMIT = 256;
-const dateKinds = new Map<string, "date" | "time" | null>();
+const date_kinds = new Map<string, "date" | "time" | null>();
 
-function dateKindOf(format: string | undefined): "date" | "time" | null {
+function date_kind_of(format: string | undefined): "date" | "time" | null {
   if (format === undefined) return null;
-  let kind = dateKinds.get(format);
+  let kind = date_kinds.get(format);
   if (kind === undefined) {
     kind = numberFormatDateKind(format);
-    if (dateKinds.size >= DATE_KIND_LIMIT) dateKinds.clear();
-    dateKinds.set(format, kind);
+    if (date_kinds.size >= DATE_KIND_LIMIT) date_kinds.clear();
+    date_kinds.set(format, kind);
   }
   return kind;
 }
 
 /** Whether each locale writes a time on the 12-hour clock; a workbook uses few locales. */
-const twelveHourLocales = new Map<string, boolean>();
+const twelve_hour_locales = new Map<string, boolean>();
 
 /**
  * Whether `locale` writes a time on the 12-hour clock, as `Intl` resolves its
  * hour cycle: `en-US` does, `de-DE` and `en-GB` do not. US English when unset.
  */
-function twelveHourClock(locale: string | undefined): boolean {
+function twelve_hour_clock(locale: string | undefined): boolean {
   if (locale === undefined || locale === "en-US") return true;
-  let twelve = twelveHourLocales.get(locale);
+  let twelve = twelve_hour_locales.get(locale);
   if (twelve === undefined) {
     const cycle = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hourCycle;
     twelve = cycle === "h11" || cycle === "h12";
-    twelveHourLocales.set(locale, twelve);
+    twelve_hour_locales.set(locale, twelve);
   }
   return twelve;
 }
@@ -126,11 +135,11 @@ export function formulaBarText(
   numberFormat: string | undefined,
   locale?: string,
 ): string | null {
-  const kind = dateKindOf(numberFormat);
+  const kind = date_kind_of(numberFormat);
   if (kind === null) {
     return numberFormat?.endsWith("%") ? `${Number((value * 100).toPrecision(15))}%` : null;
   }
-  const time = twelveHourClock(locale) ? "h:mm:ss AM/PM" : "h:mm:ss";
+  const time = twelve_hour_clock(locale) ? "h:mm:ss AM/PM" : "h:mm:ss";
   if (kind === "date" || (kind === "time" && value >= 1)) {
     const date = shortDateOf(locale).code;
     return formatNumber(value, Number.isInteger(value) ? date : `${date} ${time}`);
@@ -148,12 +157,17 @@ export function formulaBarText(
  * - in a `general` column, the entry reads as Excel's General format reads it:
  *   numbers, percentages, amounts, dates and times, and `'` keeps text;
  * - text longer than one character beginning with `=` becomes a formula;
+ * - one of Excel's seven error constants (`CELL_ERROR_CODES`), such as
+ *   `#N/A` in any letter case, becomes that error value;
  * - in a `number`, `currency` or `date` column a finite numeric string becomes a
  *   number literal (in a `date` column, that number is the date serial);
  * - in a `date` column a recognized date string ({@link parseDateInput}) becomes
  *   its serial-number literal;
  * - in a `currency` column a currency string ({@link parseCurrencyInput}) becomes
  *   a plain number literal;
+ * - in a `number`, `currency` or `date` column a percentage, date or time that
+ *   Excel reads (`12%`, `1/15/2026`, `1/15/2026 9:30:00 AM`) becomes its number,
+ *   so the text the formula bar shows reads back;
  * - anything else is stored verbatim as a text literal (the untrimmed `raw`).
  *
  * Shared by the grid's inline editor and any host-built formula bar, so input
@@ -191,6 +205,9 @@ export function parseCellInput(
     return { kind: "literal", value: trimmed.toUpperCase() === "TRUE" };
   }
 
+  const error = cellErrorCode(trimmed);
+  if (error !== null) return { kind: "error", error };
+
   if (type === "number" || type === "currency" || type === "date") {
     const parsed = Number(trimmed);
     if (Number.isFinite(parsed)) {
@@ -210,6 +227,12 @@ export function parseCellInput(
     if (amount !== null) {
       return { kind: "literal", value: amount };
     }
+  }
+
+  // A date, time or percentage reads as Excel reads it in any number format.
+  if (type === "number" || type === "currency" || type === "date") {
+    const entry = parseCellEntry(raw, "general", undefined, locale).value;
+    if (entry.kind === "literal" && typeof entry.value === "number") return entry;
   }
 
   return { kind: "literal", value: raw };
@@ -248,6 +271,8 @@ export function parseCellEntry(
   if ((trimmed.length === 4 || trimmed.length === 5) && BOOLEAN_TEXT.test(trimmed)) {
     return { value: { kind: "literal", value: trimmed.toUpperCase() === "TRUE" } };
   }
+  const error = cellErrorCode(trimmed);
+  if (error !== null) return { value: { kind: "error", error } };
   // Most text cannot be a number, date or time from its first character.
   if (!mayBeGeneralNumber(trimmed)) return { value: { kind: "literal", value: raw } };
   // Plain decimals and percentages, the common numbers, need no other reading
@@ -347,28 +372,28 @@ export function parsePlainDecimal(
   const negative = sign === MINUS_CODE_UNIT;
   if (negative || sign === PLUS_CODE_UNIT) index += 1;
   let mantissa = 0;
-  let significantDigits = 0;
+  let significant_digits = 0;
   let decimals = 0;
-  let hasDigit = false;
-  let hasPoint = false;
+  let has_digit = false;
+  let has_point = false;
   for (; index < end; index += 1) {
     const code = text.charCodeAt(index);
     if (code >= ZERO_CODE_UNIT && code <= NINE_CODE_UNIT) {
-      hasDigit = true;
-      if (hasPoint) decimals += 1;
+      has_digit = true;
+      if (has_point) decimals += 1;
       // Leading zeros are not significant.
       if (mantissa === 0 && code === ZERO_CODE_UNIT) continue;
-      significantDigits += 1;
-      if (significantDigits > MAX_EXACT_DIGITS) return undefined;
+      significant_digits += 1;
+      if (significant_digits > MAX_EXACT_DIGITS) return undefined;
       mantissa = mantissa * 10 + (code - ZERO_CODE_UNIT);
-    } else if (code === DOT_CODE_UNIT && !hasPoint) {
-      hasPoint = true;
+    } else if (code === DOT_CODE_UNIT && !has_point) {
+      has_point = true;
     } else {
       return undefined;
     }
   }
   const scale = EXACT_POWERS_OF_TEN[decimals + shift];
-  if (!hasDigit || scale === undefined) return undefined;
+  if (!has_digit || scale === undefined) return undefined;
   const magnitude = mantissa / scale;
   return negative ? -magnitude : magnitude;
 }
@@ -377,8 +402,8 @@ export function parsePlainDecimal(
  * Parse a currency-formatted string into a plain number, or `null` when the
  * remaining text is not numeric. Strips currency symbols (`$ € £ ¥ ¤`), thousands
  * grouping (`,`), and whitespace, and reads accounting-style parentheses
- * (`(1,234.50)`) as a negative amount. Grouping/decimals follow the US locale the
- * renderer uses.
+ * (`(1,234.50)`) as a negative amount. Grouping and decimals follow US English:
+ * `,` groups digits and `.` is the decimal point.
  *
  * @param raw - Text such as `$1,234.50` or `(1,234.50)`.
  * @returns The amount, such as `1234.5` or `-1234.5`, or `null`.

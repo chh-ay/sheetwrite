@@ -6,11 +6,12 @@ use crate::calc::{Ast, Func};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, RANGE_CELL_LIMIT,
+    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, MAX_FUNCTION_ARGS,
+    RANGE_CELL_LIMIT,
 };
 
+use super::areas::has_areas;
 use super::array::ast_produces_array;
-use super::functions::MAX_FUNCTION_ARGS;
 use super::math::{SubtotalCode, SubtotalFold};
 use super::matrix::{argument_range, range_from_ast};
 use super::range_view::{CellSink, RangeView};
@@ -25,23 +26,20 @@ use crate::sheet::SheetData;
 pub(crate) fn ast_calls_subtotal(ast: &Ast, names: NameScope<'_>) -> bool {
     let calls = move |child: &Ast| ast_calls_subtotal(child, names);
     match ast {
-        Ast::Func(Func::Subtotal, _) => true,
+        Ast::Func(Func::Subtotal, ..) => true,
         #[cfg(feature = "analysis")]
-        Ast::Func(Func::Analysis(super::analysis::AGGREGATE_ID), _) => true,
-        Ast::Func(_, args) => args.iter().any(calls),
+        Ast::Func(Func::Analysis(super::analysis::AGGREGATE_ID), ..) => true,
+        Ast::Func(_, args, _) => args.iter().any(calls),
         #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => calls(&definition.body),
         Ast::UnknownFunc(call) => {
             let args = &call.args;
             args.iter().any(calls)
         }
-        Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => calls(left) || calls(right),
-        Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => calls(inner),
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => calls(left) || calls(right),
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => calls(inner),
         Ast::LetSlot { expression, .. } => calls(expression),
-        Ast::DefinedName(id, _) => names.facts(*id).map_or_else(
-            || names.formula_satisfies_family(*id, ast_calls_subtotal),
-            |facts| facts.has(NameFacts::CALLS_SUBTOTAL),
-        ),
+        Ast::DefinedName(id, _) => names.facts(*id).has(NameFacts::CALLS_SUBTOTAL),
         _ => false,
     }
 }
@@ -89,6 +87,10 @@ impl CellSink for SubtotalFold {
     fn other(&mut self) {
         self.push_other();
     }
+
+    fn error(&mut self, error: FormulaError) -> Result<(), FormulaError> {
+        self.push_error(error)
+    }
 }
 
 /// The function and hidden rows of a SUBTOTAL code, or the error a code that
@@ -112,8 +114,8 @@ impl CellStore {
     /// SUBTOTAL, with its references read in place: hidden rows are stepped
     /// over run by run, and only formula cells are checked for a nested
     /// SUBTOTAL. Every argument is read in order, as the function accumulator
-    /// reads it, so the same error wins. See `eval_func` for why families
-    /// live in out-of-line `*_family` handlers.
+    /// reads it, so the same error wins. See `eval_func_family` for why
+    /// families live in out-of-line `*_family` handlers.
     #[inline(never)]
     pub(super) fn eval_subtotal_family(
         &self,
@@ -197,15 +199,22 @@ impl SubtotalReader<'_> {
         // A cell after the code is a one-cell reference, so its row can be
         // hidden.
         let names = self.store.name_scope(self.sheet);
-        let reference = if index > 0 && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..)) {
+        let written = if index > 0 && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..)) {
             range_from_ast(arg, names)
         } else {
             argument_range(arg, names)
         };
+        // A LAMBDA's parameter bound to a range is that range, as in Excel.
+        #[cfg(feature = "analysis")]
+        let reference = written.or_else(|| {
+            super::analysis::lambda::parameter_reference(pass.results.call_frame(), arg)
+        });
+        #[cfg(not(feature = "analysis"))]
+        let reference = written;
         if let Some(range) = reference {
             return self.range(range, index > 0, pass, depth + 1);
         }
-        if matches!(arg, Ast::Func(Func::Union, _) | Ast::SheetSpan(_)) {
+        if has_areas(arg, names) {
             return self.areas(arg, pass, depth + 1);
         }
         self.value(arg, pass, depth)
@@ -324,67 +333,5 @@ impl SubtotalReader<'_> {
         }
         self.cells += cells;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{subtotal_code, SubtotalFold};
-    use crate::types::{FormulaError, Value};
-
-    /// SUBTOTAL with `code` over one reference holding `range`.
-    fn subtotal(code: f64, range: &[Value]) -> Value {
-        match subtotal_code(&Value::number(code), false) {
-            Ok((function, _)) => {
-                let mut fold = SubtotalFold::new(function);
-                for value in range {
-                    fold.push(value, true);
-                }
-                fold.finish()
-            }
-            Err(error) => Value::Error(error),
-        }
-    }
-
-    fn assert_number(value: Value, expected: f64) {
-        let Value::Number(actual) = value else {
-            panic!("expected {expected}, got {value:?}");
-        };
-        assert!((actual - expected).abs() <= 1e-12 * expected.abs().max(1.0));
-    }
-
-    #[test]
-    fn subtotal_uses_function_specific_error_and_coercion_rules() {
-        let range = vec![
-            Value::number(2.0),
-            Value::number(4.0),
-            Value::Error(FormulaError::DivZero),
-            Value::text("6"),
-            Value::Bool(true),
-            Value::Blank,
-        ];
-        assert_number(subtotal(2.0, &range), 2.0);
-        assert_number(subtotal(3.0, &range), 5.0);
-        assert_eq!(subtotal(9.0, &range), Value::Error(FormulaError::DivZero));
-
-        let variance = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0].map(Value::number);
-        assert_number(subtotal(11.0, &variance), 4.0);
-        assert_number(
-            subtotal(1.0, &[Value::number(1e308), Value::number(1e308)]),
-            1e308,
-        );
-
-        assert_eq!(
-            subtotal(12.0, &[Value::number(1.0)]),
-            Value::Error(FormulaError::Value)
-        );
-        assert_number(
-            subtotal(109.0, &[Value::number(1.0), Value::number(2.0)]),
-            3.0,
-        );
-        assert_eq!(
-            subtotal(112.0, &[Value::number(1.0)]),
-            Value::Error(FormulaError::Value)
-        );
     }
 }

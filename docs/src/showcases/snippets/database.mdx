@@ -1,9 +1,20 @@
-```ts prelude="collaboration" title="database.ts"
-import { createGridFromSnapshot, SyncCoordinator } from "@sheetwrite/core";
+```ts compile title="database.ts"
+import "@sheetwrite/core/styles.css";
+import { createGridFromSnapshot, initSheetwrite, type PersistenceAdapter } from "@sheetwrite/core";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 
-// Load the stored snapshot, then mount the Grid at its version
-const stored = await adapter.load(documentId, signal);
+// Your adapter: it loads snapshots from your database and commits changes to it
+declare const adapter: PersistenceAdapter;
+const documentId = "revenue";
+
+// Load the stored snapshot, then mount the grid at its version
+await initSheetwrite();
+const stored = await adapter.load(documentId);
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
 const grid = createGridFromSnapshot(host, stored);
 
 // Each local transaction becomes a commit against the adapter. Commits that
@@ -15,4 +26,6 @@ const sync = new SyncCoordinator(grid, adapter, {
   pendingStorage,
 });
 await sync.ready();
+
+// When the page removes the host: sync.destroy(); grid.destroy();
 ```

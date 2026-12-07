@@ -10,7 +10,16 @@ beforeAll(async () => {
   await initSheetwrite();
 });
 
+const ROWS = 6;
+/** Row 1 is the only row that is not hidden, not in the collapsed group and is in Tokyo. */
+const VISIBLE_ROW = 1;
+
 const stores: SheetwriteStore[] = [];
+
+function keep(store: SheetwriteStore): SheetwriteStore {
+  stores.push(store);
+  return store;
+}
 
 afterEach(() => {
   for (const store of stores.splice(0)) store.dispose();
@@ -20,7 +29,7 @@ afterEach(() => {
  * Sheet 1 holds the fixture rows (amounts 0.5, 10.5, … 50.5; cities Phnom
  * Penh, Tokyo, Berlin repeating); sheet s2 holds the subtotals over them.
  */
-function storeWithSubtotals(workbook: Workbook = makeWorkbook(6)): SheetwriteStore {
+function store_with_subtotals(workbook: Workbook = makeWorkbook(ROWS)): SheetwriteStore {
   workbook.sheets.push(sheet("s2", 2));
   const store = new SheetwriteStore(workbook, makeColumnarData(workbook.sheets[0]?.rowCount));
   stores.push(store);
@@ -41,13 +50,34 @@ function storeWithSubtotals(workbook: Workbook = makeWorkbook(6)): SheetwriteSto
   return store;
 }
 
+/** Tokyo rows 1 and 4 pass the filter; row 0 is hidden and rows 4-5 are a collapsed group. */
+function workbook_with_saved_view(): Workbook {
+  const workbook = makeWorkbook(ROWS);
+  const [data] = workbook.sheets;
+  if (!data) throw new Error("fixture has a first sheet");
+
+  data.hiddenRows = new Set([0]);
+  data.rowGroups = [{ start: 4, end: 5, collapsed: true }];
+  data.filters = [[2, { kind: "values", values: ["Tokyo"] }]];
+  return workbook;
+}
+
+function visible_data_rows(store: SheetwriteStore, sheet_id: string): number[] {
+  const rows: number[] = [];
+  for (let row = 0; row < ROWS; row++) {
+    if (store.viewRowOf(sheet_id, row) !== null) rows.push(row);
+  }
+
+  return rows;
+}
+
 function subtotals(store: SheetwriteStore): unknown[] {
   return [0, 1].map((row) => store.getCell({ sheet: "s2", row, col: 0 }).resolved);
 }
 
 describe("SUBTOTAL over hidden rows", () => {
   it("skips filtered rows for every code and rows hidden by hand or by a group for 101-111", () => {
-    const store = storeWithSubtotals();
+    const store = store_with_subtotals();
     expect(subtotals(store)).toEqual([153, 153]);
 
     store.hideRows("s1", [1]);
@@ -67,20 +97,14 @@ describe("SUBTOTAL over hidden rows", () => {
     expect(subtotals(store)).toEqual([153, 153]);
   });
 
-  it("reads the hidden rows that the workbook was loaded with", () => {
-    const workbook = makeWorkbook(6);
-    const [data] = workbook.sheets;
-    if (!data) throw new Error("fixture has a first sheet");
-    data.hiddenRows = new Set([0]);
-    data.rowGroups = [{ start: 4, end: 5, collapsed: true }];
-
-    expect(subtotals(storeWithSubtotals(workbook))).toEqual([153, 61.5]);
+  it("reads the hidden rows and filters that the workbook was loaded with", () => {
+    expect(subtotals(store_with_subtotals(workbook_with_saved_view()))).toEqual([51, 10.5]);
   });
 
   it("closes the mutation when the engine rejects the hidden rows", () => {
-    const store = storeWithSubtotals();
-    const setHiddenRows = spyOn(getEngine().CellStore.prototype, "setHiddenRows");
-    setHiddenRows.mockReturnValue(false);
+    const store = store_with_subtotals();
+    const set_hidden_rows = spyOn(getEngine().CellStore.prototype, "setRowVisibility");
+    set_hidden_rows.mockReturnValue(false);
     try {
       expect(() =>
         store.applyTransaction({
@@ -97,7 +121,71 @@ describe("SUBTOTAL over hidden rows", () => {
       // The barrier still ran, so the edit of B1 (0.5 to 100) is recalculated.
       expect(subtotals(store)).toEqual([252.5, 252.5]);
     } finally {
-      setHiddenRows.mockRestore();
+      set_hidden_rows.mockRestore();
     }
+  });
+
+  it("reads the rows a filter hides in a conditional-format rule, with no SUBTOTAL in a cell", () => {
+    const store = keep(new SheetwriteStore(makeWorkbook(ROWS), makeColumnarData(ROWS)));
+    store.applyTransaction({
+      patches: [
+        {
+          op: "setSheetMeta",
+          sheet: "s1",
+          patch: {
+            conditionalFormats: [
+              {
+                range: { sheet: "s1", start: { row: 0, col: 1 }, end: { row: ROWS - 1, col: 1 } },
+                when: { kind: "formula", source: "=SUBTOTAL(9,$B$1:$B$6)<100" },
+                style: { bold: true },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const first_shown_is_bold = (): boolean | undefined => {
+      const view = store.getVisibleWindow("s1", { start: 0, end: 1 }, [1]);
+      const [style_id] = view.styleIds;
+      return style_id === undefined ? undefined : view.styles[style_id]?.bold;
+    };
+    expect(first_shown_is_bold()).toBeUndefined();
+
+    // Keeps Phnom Penh and Tokyo, whose amounts add up to 82.
+    store.setColumnFilter("s1", 2, { kind: "values", values: ["Phnom Penh", "Tokyo"] });
+    expect(first_shown_is_bold()).toBe(true);
+  });
+});
+
+describe("saved view state at load", () => {
+  it("applies saved hidden rows, collapsed groups and filters when the store is built", () => {
+    const store = keep(new SheetwriteStore(workbook_with_saved_view(), makeColumnarData(ROWS)));
+
+    expect(store.hasView("s1")).toBe(true);
+    expect(store.viewRowCount("s1")).toBe(1);
+    expect(visible_data_rows(store, "s1")).toEqual([VISIBLE_ROW]);
+  });
+
+  it("applies the saved view of a snapshot after its cells load", () => {
+    const source = keep(new SheetwriteStore(workbook_with_saved_view(), makeColumnarData(ROWS)));
+    const loaded = keep(SheetwriteStore.fromSnapshot(source.exportSnapshot()));
+
+    expect(loaded.hasView("s1")).toBe(true);
+    expect(visible_data_rows(loaded, "s1")).toEqual([VISIBLE_ROW]);
+  });
+
+  it("applies the saved view of a sheet added from a snapshot", () => {
+    const source = keep(new SheetwriteStore(workbook_with_saved_view(), makeColumnarData(ROWS)));
+    const [saved] = source.exportSnapshot().sheets;
+    if (!saved) throw new Error("snapshot has a first sheet");
+
+    const store = keep(new SheetwriteStore(makeWorkbook(ROWS), makeColumnarData(ROWS)));
+    const outcome = store.applyTransaction({
+      patches: [{ op: "addSheet", sheet: { ...saved, id: "s2", name: "Copy", order: 1 } }],
+    });
+
+    expect(outcome.status).toBe("applied");
+    expect(store.hasView("s2")).toBe(true);
+    expect(visible_data_rows(store, "s2")).toEqual([VISIBLE_ROW]);
   });
 });

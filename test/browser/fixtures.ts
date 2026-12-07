@@ -1,7 +1,6 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
 import type { Grid } from "../../packages/core/src/types.js";
-import { hasOpaqueForeground } from "./canvas-assertions.js";
 
 export { expect };
 export { siteUrl } from "./playwright.config.js";
@@ -13,7 +12,7 @@ export { siteUrl } from "./playwright.config.js";
  */
 export const test = base.extend<{ allowErrors: boolean }>({
   allowErrors: [false, { option: true }],
-  page: async ({ page, allowErrors }, use) => {
+  page: async ({ page, allowErrors: allow_errors }, use) => {
     const errors: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(`console: ${message.text()}`);
@@ -21,7 +20,7 @@ export const test = base.extend<{ allowErrors: boolean }>({
     page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
     page.context().on("weberror", (error) => errors.push(`worker: ${error.error().message}`));
     await use(page);
-    if (!allowErrors) expect(errors).toEqual([]);
+    if (!allow_errors) expect(errors).toEqual([]);
   },
 });
 
@@ -45,6 +44,17 @@ export function nextFrames(page: Page): Promise<unknown> {
     return promise;
   });
 }
+
+/**
+ * The key that moves focus to the next control. WebKit on macOS, as Safari by
+ * default, tabs only to text fields and lists; Option+Tab reaches buttons too.
+ */
+export function tabKey(browser_name: string): "Tab" | "Alt+Tab" {
+  return browser_name === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+}
+
+/** Layout rounds boxes to device pixels, so a measured edge or length can be off by this much. */
+export const BOX_ROUNDING_PX = 1;
 
 /** Text of the cells in a grid's ARIA mirror. */
 export function gridCellTexts(page: Page, grid = ".sheetwrite"): Promise<string[]> {
@@ -113,4 +123,45 @@ export async function screenshotPixels(page: Page, image: Buffer): Promise<Uint8
     context.drawImage(source, 0, 0);
     return context.getImageData(0, 0, canvas.width, canvas.height).data;
   }, image.toString("base64"));
+}
+
+/**
+ * Returns whether an RGBA sample contains fully opaque paint that differs from
+ * its background. The most frequent opaque color is treated as the background.
+ */
+export function hasOpaqueForeground(rgba: ArrayLike<number>): boolean {
+  const opaque_colors = new Map<string, number>();
+  let opaque_pixels = 0;
+  for (let offset = 0; offset + 3 < rgba.length; offset += 4) {
+    if (rgba[offset + 3] !== 255) continue;
+    opaque_pixels += 1;
+    const key = `${rgba[offset]},${rgba[offset + 1]},${rgba[offset + 2]}`;
+    opaque_colors.set(key, (opaque_colors.get(key) ?? 0) + 1);
+  }
+  if (opaque_colors.size < 2) return false;
+  let dominant_count = 0;
+  for (const count of opaque_colors.values()) dominant_count = Math.max(dominant_count, count);
+  return dominant_count < opaque_pixels;
+}
+
+/**
+ * Where the focus is against the grid host `grid`: on it, inside it, inside
+ * the shell part `part`, before or after it in the document, or nowhere.
+ */
+export function focusAt(page: Page, grid: string, part?: string): Promise<string> {
+  return page.evaluate(
+    ([grid_selector, part_selector]) => {
+      const active = document.activeElement;
+      const host = document.querySelector(grid_selector);
+      const region = part_selector === undefined ? null : document.querySelector(part_selector);
+      if (host === null || active === null || active === document.body) return "none";
+      if (active === host) return "grid";
+      if (region?.contains(active)) return "part";
+      if (host.contains(active)) return "inside";
+      return host.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? "after"
+        : "before";
+    },
+    [grid, part] as const,
+  );
 }

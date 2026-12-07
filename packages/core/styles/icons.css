@@ -13,19 +13,18 @@
 .sheetwrite-icon {
   display: block;
   flex: none;
-  width: var(--sheetwrite-icon-size, 16px);
-  height: var(--sheetwrite-icon-size, 16px);
+  width: var(--sheetwrite-icon-size, 1lh);
+  height: var(--sheetwrite-icon-size, 1lh);
   background-color: currentColor;
   -webkit-mask: var(--sheetwrite-icon-sheet, url("./icons.svg")) no-repeat;
   mask: var(--sheetwrite-icon-sheet, url("./icons.svg")) no-repeat;
-  -webkit-mask-size: calc(var(--sheetwrite-icon-size, 16px) * 24)
-    calc(var(--sheetwrite-icon-size, 16px) * 24);
-  mask-size: calc(var(--sheetwrite-icon-size, 16px) * 24)
-    calc(var(--sheetwrite-icon-size, 16px) * 24);
-  -webkit-mask-position: calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-x, 0))
-    calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-y, 0));
-  mask-position: calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-x, 0))
-    calc(var(--sheetwrite-icon-size, 16px) * var(--sheetwrite-icon-y, 0));
+  -webkit-mask-size: calc(var(--sheetwrite-icon-size, 1lh) * 24)
+    calc(var(--sheetwrite-icon-size, 1lh) * 24);
+  mask-size: calc(var(--sheetwrite-icon-size, 1lh) * 24) calc(var(--sheetwrite-icon-size, 1lh) * 24);
+  -webkit-mask-position: calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-x, 0))
+    calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-y, 0));
+  mask-position: calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-x, 0))
+    calc(var(--sheetwrite-icon-size, 1lh) * var(--sheetwrite-icon-y, 0));
 }
 /* High Contrast replaces background colours; keep the glyph in the text colour. */
 @media (forced-colors: active) {
@@ -138,6 +137,26 @@
   --sheetwrite-icon-x: -13.5;
   --sheetwrite-icon-y: -1.5;
 }
+.sheetwrite-icon[data-icon="angleCounterclockwise"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -1.5;
+}
+.sheetwrite-icon[data-icon="angleClockwise"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -1.5;
+}
+.sheetwrite-icon[data-icon="verticalText"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -1.5;
+}
+.sheetwrite-icon[data-icon="rotateTextUp"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -1.5;
+}
+.sheetwrite-icon[data-icon="rotateTextDown"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -1.5;
+}
 .sheetwrite-icon[data-icon="alignLeft"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -3;
@@ -178,6 +197,14 @@
   --sheetwrite-icon-x: -13.5;
   --sheetwrite-icon-y: -3;
 }
+.sheetwrite-icon[data-icon="decreaseIndent"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -3;
+}
+.sheetwrite-icon[data-icon="increaseIndent"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -3;
+}
 .sheetwrite-icon[data-icon="border"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -4.5;
@@ -214,6 +241,26 @@
   --sheetwrite-icon-x: -12;
   --sheetwrite-icon-y: -4.5;
 }
+.sheetwrite-icon[data-icon="borderInside"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -4.5;
+}
+.sheetwrite-icon[data-icon="borderInsideHorizontal"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -4.5;
+}
+.sheetwrite-icon[data-icon="borderInsideVertical"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -4.5;
+}
+.sheetwrite-icon[data-icon="borderDiagonalUp"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -4.5;
+}
+.sheetwrite-icon[data-icon="borderDiagonalDown"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -4.5;
+}
 .sheetwrite-icon[data-icon="currency"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -6;
@@ -248,6 +295,34 @@
 }
 .sheetwrite-icon[data-icon="exportXlsx"] {
   --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="deleteNote"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="previousNote"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="nextNote"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="showHideNote"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="showAllNotes"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="openHyperlink"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -6;
+}
+.sheetwrite-icon[data-icon="pivotNumberFormat"] {
+  --sheetwrite-icon-x: -22.5;
   --sheetwrite-icon-y: -6;
 }
 .sheetwrite-icon[data-icon="insert"] {
@@ -306,6 +381,14 @@
   --sheetwrite-icon-x: -19.5;
   --sheetwrite-icon-y: -7.5;
 }
+.sheetwrite-icon[data-icon="insertColumns"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -7.5;
+}
+.sheetwrite-icon[data-icon="deleteColumns"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -7.5;
+}
 .sheetwrite-icon[data-icon="sortAsc"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -9;
@@ -344,6 +427,26 @@
 }
 .sheetwrite-icon[data-icon="filterActive"] {
   --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotHideItems"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotExpand"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotCollapse"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotExpandField"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -9;
+}
+.sheetwrite-icon[data-icon="pivotCollapseField"] {
+  --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -9;
 }
 .sheetwrite-icon[data-icon="chart"] {
@@ -386,6 +489,30 @@
   --sheetwrite-icon-x: -13.5;
   --sheetwrite-icon-y: -10.5;
 }
+.sheetwrite-icon[data-icon="table"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="formatAsTable"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="resizeTable"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="pivotShowDetails"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="pivotFieldSettings"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -10.5;
+}
+.sheetwrite-icon[data-icon="pivotRemoveField"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -10.5;
+}
 .sheetwrite-icon[data-icon="insertFunction"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -12;
@@ -400,6 +527,50 @@
 }
 .sheetwrite-icon[data-icon="explainFormula"] {
   --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="conditionalFormatting"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="highlightCellsRules"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="topBottomRules"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="dataBars"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="colorScales"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="iconSets"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="clearRules"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="newRule"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="manageRules"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="pivotCalculatedField"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -12;
+}
+.sheetwrite-icon[data-icon="pivotGroupField"] {
+  --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -12;
 }
 .sheetwrite-icon[data-icon="getData"] {
@@ -434,6 +605,38 @@
   --sheetwrite-icon-x: -10.5;
   --sheetwrite-icon-y: -13.5;
 }
+.sheetwrite-icon[data-icon="refreshPivot"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="changeDataSource"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotOutlineForm"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotRepeatLabels"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotNoRepeatLabels"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotBlankRows"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotNoBlankRows"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -13.5;
+}
+.sheetwrite-icon[data-icon="pivotFieldHeaders"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -13.5;
+}
 .sheetwrite-icon[data-icon="dashboard"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -15;
@@ -452,6 +655,46 @@
 }
 .sheetwrite-icon[data-icon="saveVersion"] {
   --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="chartAddElement"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="chartQuickLayout"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="chartChangeColors"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="chartStyles"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="chartElements"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="formatChartArea"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="timeline"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="multiSelect"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="reportConnections"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -15;
+}
+.sheetwrite-icon[data-icon="slicerSettings"] {
+  --sheetwrite-icon-x: -21;
   --sheetwrite-icon-y: -15;
 }
 .sheetwrite-icon[data-icon="importXlsx"] {
@@ -478,7 +721,163 @@
   --sheetwrite-icon-x: -3;
   --sheetwrite-icon-y: -18;
 }
+.sheetwrite-icon[data-icon="renameSheet"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="hideSheet"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="unhideSheet"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -18;
+}
+.sheetwrite-icon[data-icon="deleteSheet"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -18;
+}
 .sheetwrite-icon[data-icon="pasteVisibleRows"] {
   --sheetwrite-icon-x: 0;
   --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotTableOptions"] {
+  --sheetwrite-icon-x: -1.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="clearPivot"] {
+  --sheetwrite-icon-x: -3;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="movePivot"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotFieldList"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotSubtotalsOff"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotSubtotalsTop"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotSubtotalsBottom"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotGrandTotalsOff"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotGrandTotalsOn"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotGrandTotalsRows"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotGrandTotalsColumns"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotCompactForm"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotTabularForm"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="pivotStyles"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="recommendedPivots"] {
+  --sheetwrite-icon-x: -22.5;
+  --sheetwrite-icon-y: -19.5;
+}
+.sheetwrite-icon[data-icon="findPrevious"] {
+  --sheetwrite-icon-x: 0;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="findNext"] {
+  --sheetwrite-icon-x: -1.5;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="findAll"] {
+  --sheetwrite-icon-x: -3;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="replace"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="close"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -21;
+}
+.sheetwrite-icon[data-icon="autoFitRowHeight"] {
+  --sheetwrite-icon-x: 0;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="autoFitColumnWidth"] {
+  --sheetwrite-icon-x: -1.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="freezeTopRow"] {
+  --sheetwrite-icon-x: -3;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="freezeFirstColumn"] {
+  --sheetwrite-icon-x: -4.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="unfreezePanes"] {
+  --sheetwrite-icon-x: -6;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="clearContents"] {
+  --sheetwrite-icon-x: -7.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="fillDown"] {
+  --sheetwrite-icon-x: -9;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="fillRight"] {
+  --sheetwrite-icon-x: -10.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="pivotMoveField"] {
+  --sheetwrite-icon-x: -12;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="selectPivotLabelsValues"] {
+  --sheetwrite-icon-x: -13.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="selectPivotValues"] {
+  --sheetwrite-icon-x: -15;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="selectPivotLabels"] {
+  --sheetwrite-icon-x: -16.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="selectPivotEntire"] {
+  --sheetwrite-icon-x: -18;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="sheetRightToLeft"] {
+  --sheetwrite-icon-x: -19.5;
+  --sheetwrite-icon-y: -22.5;
+}
+.sheetwrite-icon[data-icon="split"] {
+  --sheetwrite-icon-x: -21;
+  --sheetwrite-icon-y: -22.5;
 }

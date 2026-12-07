@@ -1,12 +1,29 @@
 /**
  * Releases with a release post, newest first. The release pull request adds
  * one entry together with its `releases/<version>.md` post; the header
- * version link, the sidebar and the version strip on each post read this
- * list, so a new version shows everywhere at once. The next release may be
- * listed ahead of its publication with `unreleased: true`: its post and the
- * release list show it as "(next)", while the header, the latest-release card
- * and the landing keep the newest published release.
+ * version link, the sidebar, the version strip on each post and the release
+ * figures read this list, so a new version shows everywhere at once. The next
+ * release may be listed ahead of its publication with `unreleased: true`: its
+ * post and the release list show it as "(next)", while the header, the
+ * latest-release card and the landing keep the newest published release.
  */
+
+/** One highlight in a post's summary figure: its number or one-word change, its title and up to two short lines. */
+type ReleaseTile = readonly [lead: string, title: string, lines: readonly string[]];
+
+/**
+ * A release's figures, drawn by `art/docs-release-art.tsx`. Every number and
+ * claim comes from the post's Highlights and Changes sections.
+ */
+interface ReleaseFigure {
+  /** Its card on the Releases index: a title and up to two lines that read without the post. */
+  readonly headline: readonly [title: string, lines: readonly string[]];
+  /** The post's summary figure: one tile per highlight. */
+  readonly tiles: readonly ReleaseTile[];
+  /** The heading id the summary follows; the lead paragraph when absent. */
+  readonly after?: string;
+}
+
 interface PublishedRelease {
   readonly version: string;
   readonly unreleased?: false;
@@ -16,6 +33,7 @@ interface PublishedRelease {
   readonly summary: string;
   /** The changes a minor release leads with; the landing lists the newest set. */
   readonly highlights?: readonly string[];
+  readonly figure: ReleaseFigure;
 }
 
 /** The next release, before the release pull request dates it. */
@@ -24,21 +42,157 @@ interface UnreleasedRelease {
   readonly unreleased: true;
   readonly summary: string;
   readonly highlights?: readonly string[];
+  readonly figure: ReleaseFigure;
 }
 
 type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.7.4",
+    date: "2026-12-01",
+    summary:
+      "Excel's chart split and name box, colour pickers inside Format Cells, and dashboard slicers that show every value.",
+    highlights: [
+      "Insert › Chart splits and places the selection as Excel does, including multi-range selections",
+      "A name box that takes unions, goes to and defines names, and shows the name of a selected range",
+      "Presence flags that keep a collaborator's name off cell text",
+      "Format Cells colour pickers that open inside the dialog",
+      "Dashboard slicers that show every value, and PIVOTBY and GROUPBY blanks as in Excel",
+    ],
+    figure: {
+      headline: ["Excel's behaviour", ["Charts and the name box", "work as Excel's do"]],
+      tiles: [
+        ["Categories", "Charts", ["Leading date or text columns", "label the categories"]],
+        ["Names", "Name box", ["Go to and define names,", "Excel's invalid-reference alert"]],
+        ["Inside", "Format Cells", ["Colour pickers open under", "the Color box, in the dialog"]],
+        ["Every value", "Slicers", ["Values beside Clear,", "no row cut off"]],
+      ],
+    },
+  },
+  {
+    version: "0.7.3",
+    date: "2026-11-30",
+    summary:
+      "Fixes for two 0.7.2 regressions, a usable phone layout, and Excel's menu names and alerts.",
+    highlights: [
+      "The formula bar and name box keep their one-line size outside the shell again",
+      "Format Cells' Alignment, Font, Border and Fill tabs laid out as Excel's, with a live preview",
+      "A ribbon, find bar, menus, sheet tabs, AutoFilter and Format Cells that fit a phone screen",
+      "Formula assist that keeps its suggestion when you type before it has loaded",
+      "A glyph and Excel's name for every menu command, and Excel's merged-sort and delete-sheet alerts",
+    ],
+    figure: {
+      headline: [
+        "Fixes and phones",
+        ["Two 0.7.2 regressions fixed,", "and a layout that fits phones"],
+      ],
+      tiles: [
+        ["Fixed", "Formula bar", ["One line again when mounted", "outside the shell"]],
+        [
+          "Excel's layout",
+          "Format Cells",
+          ["Alignment, Font, Border and", "Fill, with a live preview"],
+        ],
+        ["Touch", "Phones", ["Ribbon, menus, find bar and", "Format Cells fit the screen"]],
+        ["Excel's names", "Menus", ["A glyph for every command,", "and Excel's alerts"]],
+      ],
+    },
+  },
+  {
+    version: "0.7.2",
+    date: "2026-11-29",
+    summary:
+      "One design system for every control, redesigned dialogs, and skeletons on slow devices.",
+    highlights: [
+      "Dialogs on one layout, each with a header, a close button and one primary button",
+      "A redesigned Find & Replace bar with the match count in the field and Find All results in a table",
+      "Skeletons and loading states, so slow devices show no blank screen",
+      "One set of CSS tokens that sizes and colors every control, and a Theme accent color",
+    ],
+    figure: {
+      headline: ["One design system", ["Every control from a few", "CSS tokens, with an accent"]],
+      tiles: [
+        [
+          "1 layout",
+          "Dialogs",
+          ["Scrim, header and one primary", "button; new Keyboard shortcuts"],
+        ],
+        ["Icons", "Find & Replace", ["Match count in the field,", "Find all in a table"]],
+        ["94 s → 2 s", "Skeletons", ["Blank time of a 1 MB XLSX", "import at 6× CPU slowdown"]],
+        ["py · px · accent", "CSS tokens", ["A few inputs size and", "colour every control"]],
+      ],
+    },
+  },
+  {
+    version: "0.7.1",
+    date: "2026-11-29",
+    summary: "Redesigned side panels, Version History in plain words, and resizable panels.",
+    highlights: [
+      "One layout for every side panel, with a header, titled sections and cards",
+      "Version History that names sheet settings in words and shows values in the cell's number format",
+      "Side panels you can resize, and full-width panels on phones",
+      "A taller name box and formula bar: 32 px, and 44 px on touch screens",
+    ],
+    figure: {
+      headline: ["Side panels", ["One layout, resizable,", "full width on phones"]],
+      tiles: [
+        ["1 layout", "Side panels", ["Header, sections and cards,", "in both themes"]],
+        [
+          "Plain words",
+          "Version History",
+          ["Settings by name, values", "in the cell's number format"],
+        ],
+        ["280–720 px", "Resizable panels", ["Drag the inner edge,", "or use the keyboard"]],
+        ["Full width", "Panels on phones", ["A panel covers a grid", "narrower than 600 px"]],
+      ],
+    },
+  },
+  {
     version: "0.7.0",
-    unreleased: true,
+    date: "2026-11-28",
     summary:
       "Dashboards, a data model with measures, in-place sort, linked workbooks and version history.",
+    highlights: [
+      "Dashboards with pivots, slicers, PivotCharts and KPI cards over a data model with measures",
+      "Sort that moves the cells, linked workbooks, saved queries and version history",
+      "Excel's editing: AutoFilter, cut and paste that moves cells, Paste Special and Data Validation",
+      "Formula assist, which suggests the rest of a formula from the workbook",
+    ],
+    figure: {
+      headline: ["Dashboards", ["Pivots, slicers, PivotCharts and", "KPI cards on one sheet"]],
+      tiles: [
+        [
+          "12 columns",
+          "Dashboards",
+          ["Pivots, slicers, PivotCharts and", "KPI cards on one sheet"],
+        ],
+        ["CALCULATE", "Data model", ["Related tables, and", "measures in pivots"]],
+        ["In place", "Sort", ["Moves the cells, as", "Excel's Sort does"]],
+        ["[Budget.xlsx]", "Linked workbooks", ["Formulas read the", "values a link saved"]],
+        ["Power Query M", "Saved queries", ["Refresh tables from", "CSV, JSON or your data"]],
+        ["Restore", "Version history", ["Save, compare and", "restore versions"]],
+      ],
+      after: "highlights",
+    },
   },
   {
     version: "0.6.1",
     date: "2026-10-30",
     summary: "Faster data-grid edits, paged scrolling, text lookups and XLSX rejects.",
+    figure: {
+      headline: ["Data-grid edits", ["As fast as 0.5.4 again"]],
+      tiles: [
+        ["0.79×", "Data-grid edits", ["The time of 0.6.0,", "the same as 0.5.4"]],
+        ["0.60×", "Paged scrolling", ["Back to evicted pages,", "the time of 0.6.0"]],
+        ["9–17%", "Faster text lookups", ["Over 1,000 text cells,", "against 0.5.4"]],
+        [
+          "0.84×",
+          "XLSX safety rejects",
+          ["Too much expansion is rejected", "before any part is read"],
+        ],
+      ],
+    },
   },
   {
     version: "0.6.0",
@@ -51,26 +205,69 @@ const RELEASES: readonly Release[] = [
       "Reference operators, OFFSET and INDIRECT, and iterative calculation",
       "An Excel-style ribbon, and XLSX files that keep the parts Sheetwrite does not model",
     ],
+    figure: {
+      headline: ["Charts", ["Column, bar, line, area, pie,", "doughnut and scatter"]],
+      tiles: [
+        ["7", "Chart types", ["Column, bar, line, area, pie,", "doughnut and scatter"]],
+        ["Pivots", "Pivot tables", ["Insert and edit from the ribbon;", "kept in XLSX files"]],
+        ["3-D", "More formulas", ["Intersection, union, 3-D", "references, OFFSET, INDIRECT"]],
+        ["Cycles", "Iterative calculation", ["Circular references", "with Excel's settings"]],
+        ["Ribbon", "Excel-style ribbon", ["A grouped context menu, notes,", "status line totals"]],
+        ["Kept", "XLSX parts", ["Charts, pivots, images and VBA", "written back unchanged"]],
+      ],
+    },
   },
   {
     version: "0.5.4",
     date: "2026-10-24",
     summary: "No more references to unpublished source maps.",
+    figure: {
+      headline: ["Source maps", ["No references to source map", "files the packages don't ship"]],
+      tiles: [
+        ["0", "Missing source maps", ["No .map references to files", "the packages don't ship"]],
+        ["Bars", "Size charts", ["Before and after bars", "for each package"]],
+      ],
+    },
   },
   {
     version: "0.5.3",
     date: "2026-10-24",
     summary: "Readable published JavaScript and package READMEs for every package manager.",
+    figure: {
+      headline: ["Readable package code", ["Stack traces point", "to real lines"]],
+      tiles: [
+        ["Readable", "Package code", ["Stack traces point", "to real lines"]],
+        ["4", "Install commands", ["npm, pnpm, Yarn and Bun on", "every package README"]],
+      ],
+    },
   },
   {
     version: "0.5.2",
     date: "2026-10-23",
     summary: "Smaller packages, lower CSV import memory and shifted shortcuts.",
+    figure: {
+      headline: ["Smaller packages", ["Downloads 4.5% smaller,", "installs 13.2% smaller"]],
+      tiles: [
+        ["4.5%", "Smaller downloads", ["Installs are 13.2% smaller too"]],
+        ["21 MiB", "Less CSV memory", ["Peak for a 1,000,000-row import,", "9.6% lower"]],
+        ["Fixed", "Shifted shortcuts", ["Mod+Shift+1 runs when the", "browser reports !"]],
+        ["Patched", "Build runtimes", ["Bun 1.4.4 and Node 26.12.1", "fix a Brotli vulnerability"]],
+      ],
+    },
   },
   {
     version: "0.5.1",
     date: "2026-10-18",
     summary: "Typed shortcuts, command feedback and faster column sums.",
+    figure: {
+      headline: ["Typed shortcuts", ["Platform-aware labels", "in menus and toolbars"]],
+      tiles: [
+        ["⌘⇧K", "Typed shortcuts", ["Platform-aware labels", "in menus and toolbars"]],
+        ["Busy", "Command feedback", ["Busy states and visible errors", "on built-in buttons"]],
+        ["2×", "Faster column sums", ["About twice as fast as 0.5.0"]],
+        ["Docs", "Redesigned docs", ["A task-focused home", "and grouped navigation"]],
+      ],
+    },
   },
   {
     version: "0.5.0",
@@ -82,6 +279,28 @@ const RELEASES: readonly Release[] = [
       "Host-owned rows with stable IDs and per-record deltas",
       "Faster formula kernels, bulk loading, and streamed CSV and XLSX imports",
     ],
+    figure: {
+      headline: [
+        "Full formula engine",
+        ["Grouping, pivots, stats, finance,", "regex and reshaping functions"],
+      ],
+      tiles: [
+        [
+          "LAMBDA",
+          "Full formula engine",
+          ["Grouping, pivots, stats, finance,", "regex and reshaping functions"],
+        ],
+        ["A1#", "Spill references", ["=SUM(A1#) and ={1,2;3,4}", "in both engines"]],
+        ["1 step", "Large undo", ["A very large clear undoes", "as one history step"]],
+        [
+          "No reload",
+          "Conflict recovery",
+          ["recoverConflict() recovers a", "conflict on the live Grid"],
+        ],
+        ["38 MiB", "Engine memory", ["Down from 173 MiB once a", "million-row sheet is cleared"]],
+        ["52%", "Faster CSV import", ["XLSX import 38% faster;", "loading 26–35% faster"]],
+      ],
+    },
   },
 ];
 
@@ -106,17 +325,18 @@ const PUBLISHED_RELEASES = RELEASES.filter(
   (release): release is PublishedRelease => release.unreleased !== true,
 );
 
-/** The newest published release: the header, the release card and the landing name it. */
+/**
+ * The newest published release: the header, the release card and the landing
+ * name it, and the landing lists its highlights.
+ */
 const LATEST_RELEASE = PUBLISHED_RELEASES[0] as PublishedRelease;
 
-/**
- * The newest published release that lists highlights. Patch releases have
- * none, so the landing keeps naming the minor release until the next one ships.
- */
-const LATEST_HIGHLIGHTED_RELEASE = PUBLISHED_RELEASES.find(
-  (release): release is PublishedRelease & { highlights: readonly string[] } =>
-    release.highlights !== undefined,
-);
+if (LATEST_RELEASE.highlights === undefined) {
+  throw new Error(
+    `Release ${LATEST_RELEASE.version} needs highlights: the landing lists the newest release's highlights.`,
+  );
+}
+const LATEST_HIGHLIGHTS: readonly string[] = LATEST_RELEASE.highlights;
 
 const RELEASES_HREF: string = "/docs/releases/";
 
@@ -136,8 +356,8 @@ interface ReleaseContext {
 }
 
 /** The release a docs path belongs to, with its neighbours in time. */
-function releaseContext(activeHref: string | undefined): ReleaseContext | undefined {
-  const index = RELEASES.findIndex((release) => releaseHref(release.version) === activeHref);
+function releaseContext(active_href: string | undefined): ReleaseContext | undefined {
+  const index = RELEASES.findIndex((release) => releaseHref(release.version) === active_href);
   if (index === -1) return undefined;
   return {
     release: RELEASES[index] as Release,
@@ -163,14 +383,11 @@ function releaseFacts() {
       summary: LATEST_RELEASE.summary,
       href: releaseHref(LATEST_RELEASE.version),
     },
-    highlighted:
-      LATEST_HIGHLIGHTED_RELEASE === undefined
-        ? null
-        : {
-            minor: minorVersion(LATEST_HIGHLIGHTED_RELEASE.version),
-            highlights: LATEST_HIGHLIGHTED_RELEASE.highlights,
-            href: releaseHref(LATEST_HIGHLIGHTED_RELEASE.version),
-          },
+    highlighted: {
+      version: LATEST_RELEASE.version,
+      highlights: LATEST_HIGHLIGHTS,
+      href: releaseHref(LATEST_RELEASE.version),
+    },
     links: [
       { label: "All releases", href: RELEASES_HREF },
       ...RELEASES.map((release) => ({
@@ -182,7 +399,6 @@ function releaseFacts() {
 }
 
 export {
-  LATEST_HIGHLIGHTED_RELEASE,
   LATEST_RELEASE,
   RELEASES,
   RELEASES_HREF,

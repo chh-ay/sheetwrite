@@ -1,13 +1,33 @@
-import type { CellBorder, CellStyle, CellVerticalAlign } from "@sheetwrite/core";
-import { isCellFontFamily } from "@sheetwrite/core";
-
-import { DRAWINGML_NAMESPACES, MAIN_NAMESPACES, MAIN_NS } from "./format.js";
+import type {
+  CellAlign,
+  CellBorder,
+  CellDiagonalBorder,
+  CellGradientFill,
+  CellPatternStyle,
+  CellStyle,
+  CellTextRotation,
+  CellUnderline,
+  CellVerticalAlign,
+  SheetSnapshot,
+  WorkbookFont,
+} from "@sheetwrite/core";
 import {
-  assertResource,
-  boundedErrorText,
-  emitWarning,
-  type XlsxCodecContext,
-} from "./resources.js";
+  isCellFontFamily,
+  isCellIndent,
+  isCellPatternStyle,
+  sanitizeGradientFill,
+} from "@sheetwrite/core/codec";
+
+import {
+  type DefaultFontMetrics,
+  defaultFontMetrics,
+  DRAWINGML_NAMESPACES,
+  FALLBACK_DEFAULT_FONT,
+  MAIN_NAMESPACES,
+  MAIN_NS,
+} from "./format.js";
+import { readerFailure } from "./reader-values.js";
+import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import {
   assertXmlRoot,
   escapeXml,
@@ -120,15 +140,19 @@ const INDEXED_COLORS = [
 interface FontRecord {
   readonly bold?: boolean;
   readonly italic?: boolean;
-  readonly underline?: boolean;
+  readonly underline?: boolean | CellUnderline;
   readonly strikethrough?: boolean;
   readonly fontSize?: number;
   readonly fontFamily?: string;
   readonly color?: string;
 }
 
+/** A cell's fill: a solid color, a pattern over a color, or a gradient. */
 interface FillRecord {
   readonly backgroundColor?: string;
+  readonly patternStyle?: CellPatternStyle;
+  readonly patternColor?: string;
+  readonly gradientFill?: CellGradientFill;
 }
 
 interface BorderRecord {
@@ -136,7 +160,18 @@ interface BorderRecord {
   right?: CellBorder;
   bottom?: CellBorder;
   left?: CellBorder;
+  diagonal?: CellDiagonalBorder;
 }
+
+const GRADIENT_INSETS = ["left", "right", "top", "bottom"] as const;
+
+/** Cell underlines by their XLSX `<u val>`; `single` is Sheetwrite's `true`. */
+const XLSX_UNDERLINES: Readonly<Record<string, true | CellUnderline>> = {
+  single: true,
+  double: "double",
+  singleAccounting: "singleAccounting",
+  doubleAccounting: "doubleAccounting",
+};
 
 export interface ParsedCellStyle {
   readonly style?: CellStyle;
@@ -158,12 +193,12 @@ function argb(value: string | undefined): string | undefined {
   return undefined;
 }
 
-function sheetwriteColor(value: string | undefined): string | undefined {
+function sheetwrite_color(value: string | undefined): string | undefined {
   if (!value || !/^[\da-f]{8}$/i.test(value)) return undefined;
   return `#${value.slice(2).toUpperCase()}`;
 }
 
-function tintColor(value: string, tint: number): string {
+function tint_color(value: string, tint: number): string {
   const red = Number.parseInt(value.slice(0, 2), 16) / 255;
   const green = Number.parseInt(value.slice(2, 4), 16) / 255;
   const blue = Number.parseInt(value.slice(4, 6), 16) / 255;
@@ -185,7 +220,7 @@ function tintColor(value: string, tint: number): string {
   lightness = Math.round(lightness * 240);
   lightness =
     Math.round(tint < 0 ? lightness * (1 + tint) : lightness * (1 - tint) + 240 * tint) / 240;
-  const hueChannel = (first: number, second: number, offset: number): number => {
+  const hue_channel = (first: number, second: number, offset: number): number => {
     let normalized = offset;
     if (normalized < 0) normalized += 1;
     if (normalized > 1) normalized -= 1;
@@ -204,9 +239,9 @@ function tintColor(value: string, tint: number): string {
               : lightness + saturation - lightness * saturation;
           const first = 2 * lightness - second;
           return [
-            hueChannel(first, second, hue + 1 / 3),
-            hueChannel(first, second, hue),
-            hueChannel(first, second, hue - 1 / 3),
+            hue_channel(first, second, hue + 1 / 3),
+            hue_channel(first, second, hue),
+            hue_channel(first, second, hue - 1 / 3),
           ];
         })();
   return output
@@ -219,7 +254,7 @@ function tintColor(value: string, tint: number): string {
     .toUpperCase();
 }
 
-function parsedThemeColors(
+function parsed_theme_colors(
   root: XmlElement | undefined,
   part: string,
 ): ReadonlyMap<number, string> {
@@ -255,7 +290,7 @@ function parsedThemeColors(
   return colors;
 }
 
-function resolvedColor(
+function resolved_color(
   element: XmlElement | undefined,
   theme: ReadonlyMap<number, string>,
   context: XlsxCodecContext,
@@ -263,15 +298,15 @@ function resolvedColor(
   part: string,
 ): string | undefined {
   if (!element) return undefined;
-  const rgb = sheetwriteColor(xmlAttribute(element, "rgb"));
-  let sixDigit = rgb?.slice(1);
-  const themeIndex = Number(xmlAttribute(element, "theme"));
+  const rgb = sheetwrite_color(xmlAttribute(element, "rgb"));
+  let six_digit = rgb?.slice(1);
+  const theme_index = Number(xmlAttribute(element, "theme"));
   const indexed = Number(xmlAttribute(element, "indexed"));
-  if (!sixDigit && Number.isInteger(themeIndex)) sixDigit = theme.get(themeIndex);
-  if (!sixDigit && Number.isInteger(indexed) && indexed >= 0 && indexed < INDEXED_COLORS.length) {
-    sixDigit = INDEXED_COLORS[indexed];
+  if (!six_digit && Number.isInteger(theme_index)) six_digit = theme.get(theme_index);
+  if (!six_digit && Number.isInteger(indexed) && indexed >= 0 && indexed < INDEXED_COLORS.length) {
+    six_digit = INDEXED_COLORS[indexed];
   }
-  if (!sixDigit) {
+  if (!six_digit) {
     const key = JSON.stringify(element.attributes);
     if (!warnings.has(key)) {
       warnings.add(key);
@@ -283,32 +318,33 @@ function resolvedColor(
     }
     return undefined;
   }
-  const rawTint = xmlAttribute(element, "tint");
-  if (rawTint !== undefined) {
-    const tint = Number(rawTint);
+  const raw_tint = xmlAttribute(element, "tint");
+  if (raw_tint !== undefined) {
+    const tint = Number(raw_tint);
     if (!Number.isFinite(tint) || tint < -1 || tint > 1) {
       emitWarning(context, {
         code: "format-loss",
-        message: `Invalid style color tint ${rawTint} was ignored`,
+        message: `Invalid style color tint ${raw_tint} was ignored`,
         part,
       });
     } else {
-      sixDigit = tintColor(sixDigit, tint);
+      six_digit = tint_color(six_digit, tint);
     }
   }
-  return `#${sixDigit}`;
+  return `#${six_digit}`;
 }
 
-function canonicalStyle(style: CellStyle | undefined): CellStyle | undefined {
+function canonical_style(style: CellStyle | undefined): CellStyle | undefined {
   if (!style) return undefined;
   const border = style.border;
-  const orderedBorder = border
+  const ordered_border = border
     ? {
         ...(border.all ? { all: { ...border.all } } : {}),
         ...(border.top ? { top: { ...border.top } } : {}),
         ...(border.right ? { right: { ...border.right } } : {}),
         ...(border.bottom ? { bottom: { ...border.bottom } } : {}),
         ...(border.left ? { left: { ...border.left } } : {}),
+        ...(border.diagonal ? { diagonal: { ...border.diagonal } } : {}),
       }
     : undefined;
   const ordered: CellStyle = {
@@ -320,22 +356,28 @@ function canonicalStyle(style: CellStyle | undefined): CellStyle | undefined {
     ...(style.fontFamily !== undefined ? { fontFamily: style.fontFamily } : {}),
     ...(style.color !== undefined ? { color: style.color } : {}),
     ...(style.backgroundColor !== undefined ? { backgroundColor: style.backgroundColor } : {}),
+    ...(style.patternStyle !== undefined ? { patternStyle: style.patternStyle } : {}),
+    ...(style.patternColor !== undefined ? { patternColor: style.patternColor } : {}),
+    ...(style.gradientFill !== undefined ? { gradientFill: style.gradientFill } : {}),
     ...(style.align !== undefined ? { align: style.align } : {}),
     ...(style.verticalAlign !== undefined ? { verticalAlign: style.verticalAlign } : {}),
+    ...(style.indent ? { indent: style.indent } : {}),
+    ...(style.shrinkToFit !== undefined ? { shrinkToFit: style.shrinkToFit } : {}),
+    ...(style.textRotation ? { textRotation: style.textRotation } : {}),
     ...(style.wrap !== undefined ? { wrap: style.wrap } : {}),
-    ...(orderedBorder && Object.keys(orderedBorder).length > 0 ? { border: orderedBorder } : {}),
+    ...(ordered_border && Object.keys(ordered_border).length > 0 ? { border: ordered_border } : {}),
   };
   return Object.keys(ordered).length > 0 ? ordered : undefined;
 }
 
-function borderStyle(border: CellBorder | undefined): string | undefined {
+function border_style(border: CellBorder | undefined): string | undefined {
   if (!border) return undefined;
   if (border.style === "dashed") return (border.width ?? 1) >= 2 ? "mediumDashed" : "dashed";
   if (border.style === "dotted") return "dotted";
   return (border.width ?? 1) >= 2 ? "medium" : "thin";
 }
 
-function importedBorder(
+function imported_border(
   element: XmlElement | undefined,
   theme: ReadonlyMap<number, string>,
   context: XlsxCodecContext,
@@ -343,36 +385,36 @@ function importedBorder(
   part: string,
 ): CellBorder | undefined {
   if (!element) return undefined;
-  const rawStyle = xmlAttribute(element, "style");
-  const color = resolvedColor(xmlChild(element, "color"), theme, context, warnings, part);
-  if (!rawStyle && !color) return undefined;
+  const raw_style = xmlAttribute(element, "style");
+  const color = resolved_color(xmlChild(element, "color"), theme, context, warnings, part);
+  if (!raw_style && !color) return undefined;
   const border: CellBorder = {};
-  if (rawStyle === "dashed" || rawStyle?.includes("Dash")) border.style = "dashed";
-  else if (rawStyle === "dotted") border.style = "dotted";
-  else if (rawStyle) border.style = "solid";
+  if (raw_style === "dashed" || raw_style?.includes("Dash")) border.style = "dashed";
+  else if (raw_style === "dotted") border.style = "dotted";
+  else if (raw_style) border.style = "solid";
   if (
-    rawStyle === "medium" ||
-    rawStyle === "thick" ||
-    rawStyle === "double" ||
-    rawStyle?.startsWith("medium")
+    raw_style === "medium" ||
+    raw_style === "thick" ||
+    raw_style === "double" ||
+    raw_style?.startsWith("medium")
   ) {
     border.width = 2;
-  } else if (rawStyle) {
+  } else if (raw_style) {
     border.width = 1;
   }
   if (color) border.color = color;
   return border;
 }
 
-function styleKey(style: CellStyle | undefined, numberFormat: string | undefined): string {
-  return JSON.stringify([canonicalStyle(style) ?? null, numberFormat ?? null]);
+function style_key(style: CellStyle | undefined, number_format: string | undefined): string {
+  return JSON.stringify([canonical_style(style) ?? null, number_format ?? null]);
 }
 
-function dateNumberFormat(format: string | undefined): boolean {
+function date_number_format(format: string | undefined): boolean {
   if (!format) return false;
-  const hasElapsedTime = /\[(?:h+|m+|s+)\]/i.test(format);
+  const has_elapsed_time = /\[(?:h+|m+|s+)\]/i.test(format);
   const stripped = format.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "").toLowerCase();
-  return hasElapsedTime || /[ymdhis]/.test(stripped);
+  return has_elapsed_time || /[ymdhis]/.test(stripped);
 }
 
 /** XLSX spells the centered vertical alignment `center`; cell styles say `middle`. */
@@ -380,13 +422,56 @@ const XLSX_VERTICAL: Readonly<Record<CellVerticalAlign, string>> = {
   top: "top",
   middle: "center",
   bottom: "bottom",
+  justify: "justify",
+  distributed: "distributed",
 };
 
-function hasAlignment(style: CellStyle): boolean {
-  return style.align !== undefined || style.verticalAlign !== undefined || style.wrap !== undefined;
+/** XLSX spells Center Across Selection `centerContinuous`; the other names are the same. */
+const XLSX_HORIZONTAL: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "fill",
+  justify: "justify",
+  centerAcrossSelection: "centerContinuous",
+  distributed: "distributed",
+};
+
+const IMPORTED_HORIZONTAL: ReadonlyMap<string, CellAlign> = new Map(
+  Object.entries(XLSX_HORIZONTAL).map(([align, xlsx]) => [xlsx, align as CellAlign]),
+);
+
+/** `textRotation="255"` stacks the letters, Excel's Vertical Text. */
+const XLSX_VERTICAL_TEXT = 255;
+
+/**
+ * XLSX writes an angle below zero as 90 plus its size: -45 degrees is 135,
+ * -90 is 180.
+ */
+function xlsx_text_rotation(rotation: CellTextRotation): number {
+  if (rotation === "vertical") return XLSX_VERTICAL_TEXT;
+  return rotation < 0 ? 90 - rotation : rotation;
 }
 
-function alignmentXml(style: CellStyle | undefined, differential = false): string {
+function imported_text_rotation(raw: string | undefined): CellTextRotation | undefined {
+  const value = Number(raw ?? 0);
+  if (value === XLSX_VERTICAL_TEXT) return "vertical";
+  if (!Number.isInteger(value) || value <= 0 || value > 180) return undefined;
+  return value > 90 ? 90 - value : value;
+}
+
+function has_alignment(style: CellStyle): boolean {
+  return (
+    style.align !== undefined ||
+    style.verticalAlign !== undefined ||
+    style.wrap !== undefined ||
+    style.shrinkToFit !== undefined ||
+    Boolean(style.indent) ||
+    Boolean(style.textRotation)
+  );
+}
+
+function alignment_xml(style: CellStyle | undefined, differential = false): string {
   // Ordinary cells default to center in Sheetwrite, but bottom in OOXML.
   // A differential style instead leaves unspecified fields untouched.
   const vertical = differential
@@ -394,63 +479,121 @@ function alignmentXml(style: CellStyle | undefined, differential = false): strin
     : style?.verticalAlign === "bottom"
       ? undefined
       : XLSX_VERTICAL[style?.verticalAlign ?? "middle"];
-  return `<alignment${style?.align ? ` horizontal="${style.align}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}/>`;
+  const horizontal = style?.align && XLSX_HORIZONTAL[style.align];
+  const rotation = style?.textRotation ? xlsx_text_rotation(style.textRotation) : 0;
+  return `<alignment${horizontal ? ` horizontal="${horizontal}"` : ""}${vertical ? ` vertical="${vertical}"` : ""}${rotation ? ` textRotation="${rotation}"` : ""}${style?.wrap ? ' wrapText="1"' : ""}${style?.indent ? ` indent="${style.indent}"` : ""}${style?.shrinkToFit ? ' shrinkToFit="1"' : ""}/>`;
 }
 
 /** Alignment fields of a cell or differential style from its `<alignment>` element. */
-function importedAlignment(alignment: XmlElement | undefined, differential = false): CellStyle {
+function imported_alignment(alignment: XmlElement | undefined, differential = false): CellStyle {
   const style: CellStyle = differential ? {} : { verticalAlign: "bottom" };
   if (!alignment) return style;
-  const horizontal = xmlAttribute(alignment, "horizontal");
-  if (horizontal === "left" || horizontal === "center" || horizontal === "right") {
-    style.align = horizontal;
-  }
+  const horizontal = IMPORTED_HORIZONTAL.get(xmlAttribute(alignment, "horizontal") ?? "");
+  if (horizontal !== undefined) style.align = horizontal;
   const vertical = xmlAttribute(alignment, "vertical");
-  if (vertical === "top" || vertical === "bottom") style.verticalAlign = vertical;
-  else if (vertical === "center") {
+  if (
+    vertical === "top" ||
+    vertical === "bottom" ||
+    vertical === "justify" ||
+    vertical === "distributed"
+  ) {
+    style.verticalAlign = vertical;
+  } else if (vertical === "center") {
     if (differential) style.verticalAlign = "middle";
     else delete style.verticalAlign;
   }
+  const indent = Number(xmlAttribute(alignment, "indent") ?? 0);
+  if (isCellIndent(indent) && indent > 0) style.indent = indent;
+  const rotation = imported_text_rotation(xmlAttribute(alignment, "textRotation"));
+  if (rotation !== undefined) style.textRotation = rotation;
   if (xmlBoolean(xmlAttribute(alignment, "wrapText"))) style.wrap = true;
+  if (xmlBoolean(xmlAttribute(alignment, "shrinkToFit"))) style.shrinkToFit = true;
   return style;
 }
 
-// Column widths use the seven-pixel maximum digit width of Calibri 11pt.
-// An unnamed font lets producers choose a different metric and resize columns.
-const DEFAULT_CELL_FONT: FontRecord = {
-  fontFamily: "Calibri",
-  fontSize: (11 * 96) / 72,
-};
-
-function fontXml(font: FontRecord, defaults?: FontRecord): string {
+function font_xml(font: FontRecord, defaults?: FontRecord): string {
   let xml = "<font>";
   if (font.bold) xml += "<b/>";
   if (font.italic) xml += "<i/>";
-  if (font.underline) xml += "<u/>";
+  if (font.underline) xml += font.underline === true ? "<u/>" : `<u val="${font.underline}"/>`;
   if (font.strikethrough) xml += "<strike/>";
-  const fontSize = font.fontSize ?? defaults?.fontSize;
-  if (fontSize !== undefined) xml += `<sz val="${(fontSize * 72) / 96}"/>`;
+  const font_size = font.fontSize ?? defaults?.fontSize;
+  if (font_size !== undefined) xml += `<sz val="${(font_size * 72) / 96}"/>`;
   const color = argb(font.color);
   if (color) xml += `<color rgb="${color}"/>`;
   // Validated cell families need no escaping; XML-escape anyway as the boundary rule.
-  const fontFamily = font.fontFamily ?? defaults?.fontFamily;
-  if (fontFamily !== undefined) xml += `<name val="${escapeXml(fontFamily)}"/>`;
+  const font_family = font.fontFamily ?? defaults?.fontFamily;
+  if (font_family !== undefined) xml += `<name val="${escapeXml(font_family)}"/>`;
   return `${xml}</font>`;
 }
 
-function borderSideXml(name: string, border: CellBorder | undefined): string {
-  const style = borderStyle(border);
+function border_side_xml(name: string, border: CellBorder | undefined): string {
+  const style = border_style(border);
   if (!style) return `<${name}/>`;
   const color = argb(border?.color);
   return `<${name} style="${style}">${color ? `<color rgb="${color}"/>` : ""}</${name}>`;
 }
 
-function styleFont(style: CellStyle | undefined): FontRecord {
+function border_xml(border: BorderRecord): string {
+  const diagonal = border.diagonal;
+  return `<border${diagonal?.up ? ' diagonalUp="1"' : ""}${diagonal?.down ? ' diagonalDown="1"' : ""}>${border_side_xml("left", border.left)}${border_side_xml("right", border.right)}${border_side_xml("top", border.top)}${border_side_xml("bottom", border.bottom)}${border_side_xml("diagonal", diagonal)}</border>`;
+}
+
+/**
+ * A fill as Excel writes it: a gradient with its stops; a pattern in its
+ * pattern color (`fgColor`) over its background (`bgColor`), either left out
+ * for Excel's Automatic; or a solid fill in `fgColor`.
+ */
+function fill_xml(fill: FillRecord): string {
+  const gradient = fill.gradientFill;
+  if (gradient) {
+    let xml = `<fill><gradientFill${gradient.type === "path" ? ' type="path"' : ""}${gradient.degree ? ` degree="${gradient.degree}"` : ""}`;
+    for (const inset of GRADIENT_INSETS) {
+      if (gradient[inset]) xml += ` ${inset}="${gradient[inset]}"`;
+    }
+
+    xml += ">";
+    for (const stop of gradient.stops) {
+      xml += `<stop position="${stop.position}"><color rgb="${argb(stop.color)}"/></stop>`;
+    }
+    return `${xml}</gradientFill></fill>`;
+  }
+
+  const background = argb(fill.backgroundColor);
+  if (fill.patternStyle) {
+    const pattern = argb(fill.patternColor);
+    return `<fill><patternFill patternType="${fill.patternStyle}">${pattern ? `<fgColor rgb="${pattern}"/>` : ""}${background ? `<bgColor rgb="${background}"/>` : ""}</patternFill></fill>`;
+  }
+
+  if (background === undefined) throw new TypeError("Sheetwrite: XLSX fill has no valid color");
+  return `<fill><patternFill patternType="solid"><fgColor rgb="${background}"/><bgColor indexed="64"/></patternFill></fill>`;
+}
+
+function style_fill(style: CellStyle | undefined): FillRecord {
+  if (style?.gradientFill) return { gradientFill: style.gradientFill };
+  const background_color =
+    style?.backgroundColor !== undefined && argb(style.backgroundColor)
+      ? style.backgroundColor
+      : undefined;
+  if (style?.patternStyle) {
+    const pattern_color = style.patternColor;
+    return {
+      patternStyle: style.patternStyle,
+      ...(pattern_color !== undefined && argb(pattern_color)
+        ? { patternColor: pattern_color }
+        : {}),
+      ...(background_color !== undefined ? { backgroundColor: background_color } : {}),
+    };
+  }
+  return background_color !== undefined ? { backgroundColor: background_color } : {};
+}
+
+function style_font(style: CellStyle | undefined): FontRecord {
   const color = style?.color;
   return {
     ...(style?.bold ? { bold: true } : {}),
     ...(style?.italic ? { italic: true } : {}),
-    ...(style?.underline ? { underline: true } : {}),
+    ...(style?.underline ? { underline: style.underline } : {}),
     ...(style?.strikethrough ? { strikethrough: true } : {}),
     ...(style?.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
     ...(style?.fontFamily !== undefined ? { fontFamily: style.fontFamily } : {}),
@@ -458,43 +601,62 @@ function styleFont(style: CellStyle | undefined): FontRecord {
   };
 }
 
-function styleBorder(style: CellStyle | undefined): BorderRecord {
+function style_border(style: CellStyle | undefined): BorderRecord {
   const result: BorderRecord = {};
   for (const side of ["top", "right", "bottom", "left"] as const) {
     const value = style?.border?.[side] ?? style?.border?.all;
-    if (value && (borderStyle(value) || argb(value.color))) result[side] = value;
+    if (value && (border_style(value) || argb(value.color))) result[side] = value;
   }
+  // Excel draws the diagonal line only toward the corners it names.
+  const diagonal = style?.border?.diagonal;
+  if (diagonal?.up || diagonal?.down) result.diagonal = diagonal;
   return result;
 }
 
-function differentialXml(style: CellStyle): string {
-  const font = styleFont(style);
-  const border = styleBorder(style);
+function differential_xml(style: CellStyle): string {
+  const font = style_font(style);
+  const border = style_border(style);
   let xml = "<dxf>";
-  if (Object.keys(font).length > 0) xml += fontXml(font);
-  const fillColor = argb(style.backgroundColor);
-  if (fillColor) {
-    xml += `<fill><patternFill><bgColor rgb="${fillColor}"/></patternFill></fill>`;
+  if (Object.keys(font).length > 0) xml += font_xml(font);
+  const fill_color = argb(style.backgroundColor);
+  if (fill_color) {
+    xml += `<fill><patternFill><bgColor rgb="${fill_color}"/></patternFill></fill>`;
   }
   if (Object.keys(border).length > 0) {
-    xml += `<border>${borderSideXml("left", border.left)}${borderSideXml("right", border.right)}${borderSideXml("top", border.top)}${borderSideXml("bottom", border.bottom)}</border>`;
+    xml += `<border>${border_side_xml("left", border.left)}${border_side_xml("right", border.right)}${border_side_xml("top", border.top)}${border_side_xml("bottom", border.bottom)}</border>`;
   }
-  if (hasAlignment(style)) xml += alignmentXml(style, true);
+  if (has_alignment(style)) xml += alignment_xml(style, true);
   return `${xml}</dxf>`;
+}
+
+type SheetColumn = SheetSnapshot["columns"][number];
+
+/** One column's cell style ids: without a cell style, and by cell style object. */
+interface ColumnStyleIds {
+  plain?: number;
+  readonly styled: WeakMap<CellStyle, number>;
 }
 
 /** Deterministic style table shared by table and workbook writers. */
 export class StylesRegistry {
   readonly #context: XlsxCodecContext;
+  /** Font 0, which every cell font without a family or size takes them from. */
+  readonly #default_font: WorkbookFont;
+  /** Excel's metrics of the default font: the units of column widths and the default row height. */
+  readonly metrics: DefaultFontMetrics;
   readonly #styles: { style?: CellStyle; numberFormat?: string }[] = [{}];
-  readonly #styleIds = new Map<string, number>([[styleKey(undefined, undefined), 0]]);
+  readonly #style_ids = new Map<string, number>([[style_key(undefined, undefined), 0]]);
   readonly #differentials: CellStyle[] = [];
-  readonly #differentialIds = new Map<string, number>();
-  readonly #customFormats: string[] = [];
-  readonly #customFormatIds = new Map<string, number>();
+  readonly #differential_ids = new Map<string, number>();
+  readonly #custom_formats: string[] = [];
+  readonly #custom_format_ids = new Map<string, number>();
+  readonly #column_style_ids = new WeakMap<SheetColumn, ColumnStyleIds>();
 
-  constructor(context: XlsxCodecContext) {
+  /** `defaultFont` is the workbook's; a workbook without one is written in Calibri 11. */
+  constructor(context: XlsxCodecContext, defaultFont: WorkbookFont = FALLBACK_DEFAULT_FONT) {
     this.#context = context;
+    this.#default_font = defaultFont;
+    this.metrics = defaultFontMetrics(defaultFont);
   }
 
   /**
@@ -504,22 +666,22 @@ export class StylesRegistry {
   numberFormatId(format: string): number {
     const builtin = Object.entries(BUILTIN_NUMBER_FORMATS).find(([, value]) => value === format);
     if (builtin) return Number(builtin[0]);
-    let custom = this.#customFormatIds.get(format);
+    let custom = this.#custom_format_ids.get(format);
     if (custom === undefined) {
-      custom = 164 + this.#customFormats.length;
-      this.#customFormats.push(format);
-      this.#customFormatIds.set(format, custom);
+      custom = 164 + this.#custom_formats.length;
+      this.#custom_formats.push(format);
+      this.#custom_format_ids.set(format, custom);
     }
     return custom;
   }
 
   register(style: CellStyle | undefined, numberFormat: string | undefined): number {
-    const cleanedStyle = canonicalStyle(style);
-    const cleanedFormat = numberFormat && numberFormat !== "General" ? numberFormat : undefined;
-    const key = styleKey(cleanedStyle, cleanedFormat);
-    const existing = this.#styleIds.get(key);
+    const cleaned_style = canonical_style(style);
+    const cleaned_format = numberFormat && numberFormat !== "General" ? numberFormat : undefined;
+    const key = style_key(cleaned_style, cleaned_format);
+    const existing = this.#style_ids.get(key);
     if (existing !== undefined) return existing;
-    for (const [side, border] of Object.entries(cleanedStyle?.border ?? {})) {
+    for (const [side, border] of Object.entries(cleaned_style?.border ?? {})) {
       if (border?.width !== undefined && border.width !== 1 && border.width !== 2) {
         emitWarning(this.#context, {
           code: "format-loss",
@@ -530,15 +692,44 @@ export class StylesRegistry {
     }
     const id = this.#styles.length;
     assertResource(this.#context, "maxStyles", id + 1);
-    this.#styles.push({ style: cleanedStyle, numberFormat: cleanedFormat });
-    this.#styleIds.set(key, id);
+    this.#styles.push({ style: cleaned_style, numberFormat: cleaned_format });
+    this.#style_ids.set(key, id);
     return id;
   }
 
+  /**
+   * The style id of a cell in `column`: the cell's style over the column's.
+   * Snapshots share style objects between cells, so each pair of column and
+   * style object is registered once.
+   */
+  cellStyleId(column: SheetColumn, style: CellStyle | undefined): number {
+    let ids = this.#column_style_ids.get(column);
+    if (ids === undefined) {
+      ids = { styled: new WeakMap() };
+      this.#column_style_ids.set(column, ids);
+    }
+    if (style === undefined) return (ids.plain ??= this.#register_cell(column, undefined));
+    let id = ids.styled.get(style);
+    if (id === undefined) {
+      id = this.#register_cell(column, style);
+      ids.styled.set(style, id);
+    }
+    return id;
+  }
+
+  #register_cell(column: SheetColumn, style: CellStyle | undefined): number {
+    const merged: CellStyle = { ...column.cellStyle, ...style };
+    const has_style = Object.keys(merged).length > 0;
+    return this.register(
+      has_style ? merged : undefined,
+      merged.numberFormat ?? column.numberFormat,
+    );
+  }
+
   registerDifferential(style: CellStyle): number {
-    const cleaned = canonicalStyle(style) ?? {};
+    const cleaned = canonical_style(style) ?? {};
     const key = JSON.stringify(cleaned);
-    const existing = this.#differentialIds.get(key);
+    const existing = this.#differential_ids.get(key);
     if (existing !== undefined) return existing;
     for (const [side, border] of Object.entries(cleaned.border ?? {})) {
       if (border?.width !== undefined && border.width !== 1 && border.width !== 2) {
@@ -552,7 +743,7 @@ export class StylesRegistry {
     const id = this.#differentials.length;
     assertResource(this.#context, "maxStyles", this.#styles.length + id + 1);
     this.#differentials.push(cleaned);
-    this.#differentialIds.set(key, id);
+    this.#differential_ids.set(key, id);
     return id;
   }
 
@@ -560,9 +751,9 @@ export class StylesRegistry {
     const fonts: FontRecord[] = [{}];
     const fills: FillRecord[] = [{}, {}];
     const borders: BorderRecord[] = [{}];
-    const fontIds = new Map<string, number>([["{}", 0]]);
-    const fillIds = new Map<string, number>([["{}", 0]]);
-    const borderIds = new Map<string, number>([["{}", 0]]);
+    const font_ids = new Map<string, number>([["{}", 0]]);
+    const fill_ids = new Map<string, number>([["{}", 0]]);
+    const border_ids = new Map<string, number>([["{}", 0]]);
     const xfs: {
       fontId: number;
       fillId: number;
@@ -573,68 +764,63 @@ export class StylesRegistry {
 
     for (const record of this.#styles) {
       const style = record.style;
-      const font = styleFont(style);
-      const backgroundColor = style?.backgroundColor;
-      const fill: FillRecord =
-        backgroundColor !== undefined && argb(backgroundColor) ? { backgroundColor } : {};
-      const border = styleBorder(style);
-      const fontKey = JSON.stringify(font);
-      const fillKey = JSON.stringify(fill);
-      const borderKey = JSON.stringify(border);
-      let fontId = fontIds.get(fontKey);
-      if (fontId === undefined) {
-        fontId = fonts.length;
+      const font = style_font(style);
+      const fill = style_fill(style);
+      const border = style_border(style);
+      const font_key = JSON.stringify(font);
+      const fill_key = JSON.stringify(fill);
+      const border_key = JSON.stringify(border);
+      let font_id = font_ids.get(font_key);
+      if (font_id === undefined) {
+        font_id = fonts.length;
         fonts.push(font);
-        fontIds.set(fontKey, fontId);
+        font_ids.set(font_key, font_id);
       }
-      let fillId = fillIds.get(fillKey);
-      if (fillId === undefined) {
-        fillId = fills.length;
+      let fill_id = fill_ids.get(fill_key);
+      if (fill_id === undefined) {
+        fill_id = fills.length;
         fills.push(fill);
-        fillIds.set(fillKey, fillId);
+        fill_ids.set(fill_key, fill_id);
       }
-      let borderId = borderIds.get(borderKey);
-      if (borderId === undefined) {
-        borderId = borders.length;
+      let border_id = border_ids.get(border_key);
+      if (border_id === undefined) {
+        border_id = borders.length;
         borders.push(border);
-        borderIds.set(borderKey, borderId);
+        border_ids.set(border_key, border_id);
       }
-      const numFmtId = record.numberFormat ? this.numberFormatId(record.numberFormat) : 0;
-      xfs.push({ fontId, fillId, borderId, numFmtId, alignment: style });
+      const num_fmt_id = record.numberFormat ? this.numberFormatId(record.numberFormat) : 0;
+      xfs.push({
+        fontId: font_id,
+        fillId: fill_id,
+        borderId: border_id,
+        numFmtId: num_fmt_id,
+        alignment: style,
+      });
     }
 
     const xml = new XmlBuffer(this.#context);
     xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
     xml.append(`<styleSheet xmlns="${MAIN_NS}">`);
-    const customFormats = this.#customFormats;
-    if (customFormats.length > 0) {
-      xml.append(`<numFmts count="${customFormats.length}">`);
-      for (const [index, format] of customFormats.entries()) {
+    const custom_formats = this.#custom_formats;
+    if (custom_formats.length > 0) {
+      xml.append(`<numFmts count="${custom_formats.length}">`);
+      for (const [index, format] of custom_formats.entries()) {
         xml.append(`<numFmt numFmtId="${164 + index}" formatCode="${escapeXml(format)}"/>`);
       }
       xml.append("</numFmts>");
     }
     xml.append(`<fonts count="${fonts.length}">`);
-    for (const font of fonts) xml.append(fontXml(font, DEFAULT_CELL_FONT));
+    for (const font of fonts) xml.append(font_xml(font, this.#default_font));
     xml.append("</fonts>");
     xml.append(
       `<fills count="${fills.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`,
     );
     for (const [index, fill] of fills.entries()) {
-      if (index < 2) continue;
-      const color = argb(fill.backgroundColor);
-      if (color === undefined) throw new TypeError("Sheetwrite: XLSX fill has no valid color");
-      xml.append(
-        `<fill><patternFill patternType="solid"><fgColor rgb="${color}"/><bgColor indexed="64"/></patternFill></fill>`,
-      );
+      if (index >= 2) xml.append(fill_xml(fill));
     }
     xml.append("</fills>");
     xml.append(`<borders count="${borders.length}">`);
-    for (const border of borders) {
-      xml.append(
-        `<border>${borderSideXml("left", border.left)}${borderSideXml("right", border.right)}${borderSideXml("top", border.top)}${borderSideXml("bottom", border.bottom)}<diagonal/></border>`,
-      );
-    }
+    for (const border of borders) xml.append(border_xml(border));
     xml.append("</borders>");
     xml.append(
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment vertical="center"/></xf></cellStyleXfs>',
@@ -642,11 +828,12 @@ export class StylesRegistry {
     xml.append(`<cellXfs count="${xfs.length}">`);
     for (const xf of xfs) {
       const alignment = xf.alignment;
-      // Include xf0: otherwise unstyled Sheetwrite cells render bottom-aligned.
+      // Every xf writes its alignment, xf0 included. Without it, unstyled cells
+      // take the OOXML default and render bottom-aligned, not centered.
       xml.append(
         `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}" xfId="0"${xf.numFmtId ? ' applyNumberFormat="1"' : ""}${xf.fontId ? ' applyFont="1"' : ""}${xf.fillId > 1 ? ' applyFill="1"' : ""}${xf.borderId ? ' applyBorder="1"' : ""} applyAlignment="1">`,
       );
-      xml.append(alignmentXml(alignment));
+      xml.append(alignment_xml(alignment));
       xml.append("</xf>");
     }
     xml.append("</cellXfs>");
@@ -655,7 +842,7 @@ export class StylesRegistry {
     );
     if (this.#differentials.length > 0) {
       xml.append(`<dxfs count="${this.#differentials.length}">`);
-      for (const style of this.#differentials) xml.append(differentialXml(style));
+      for (const style of this.#differentials) xml.append(differential_xml(style));
       xml.append("</dxfs>");
     }
     xml.append("</styleSheet>");
@@ -663,25 +850,133 @@ export class StylesRegistry {
   }
 }
 
-function integerAttribute(element: XmlElement, name: string, fallback = 0): number {
+function integer_attribute(element: XmlElement, name: string, fallback = 0): number {
   const raw = xmlAttribute(element, name);
   if (raw === undefined) return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0) {
-    throw new TypeError(
-      boundedErrorText(`Sheetwrite: invalid XLSX style ${name}=${JSON.stringify(raw)}`),
-    );
+    return readerFailure(`style attribute ${name}=${JSON.stringify(raw)} is invalid`);
   }
   return value;
 }
 
-function fontPropertyEnabled(element: XmlElement | undefined): boolean {
+function font_property_enabled(element: XmlElement | undefined): boolean {
   if (!element) return false;
   const value = xmlAttribute(element, "val");
   return value === undefined || xmlBoolean(value);
 }
 
-function parsedDifferentialStyle(
+/** A font's `<u>` as a cell underline: without `val` it is Single; `none` or a false flag is none. */
+function imported_underline(font: XmlElement | undefined): CellStyle["underline"] {
+  const underline = font ? xmlChild(font, "u") : undefined;
+  if (!underline) return undefined;
+  const value = xmlAttribute(underline, "val");
+  if (value === undefined || xmlBoolean(value)) return true;
+  return Object.hasOwn(XLSX_UNDERLINES, value) ? XLSX_UNDERLINES[value] : undefined;
+}
+
+/** A pattern's color, or undefined for Excel's Automatic: `auto`, or system color 64 or 65. */
+function pattern_color(
+  element: XmlElement | undefined,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): string | undefined {
+  if (!element || xmlBoolean(xmlAttribute(element, "auto"))) return undefined;
+  const indexed = xmlAttribute(element, "indexed");
+  if (indexed === "64" || indexed === "65") return undefined;
+  return resolved_color(element, theme, context, warnings, part);
+}
+
+/** A `<gradientFill>`, or undefined when a stop has no color or the gradient breaks a rule. */
+function imported_gradient(
+  element: XmlElement,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): CellGradientFill | undefined {
+  const degree = Number(xmlAttribute(element, "degree") ?? 0);
+  const gradient: Record<string, unknown> = {
+    ...(xmlAttribute(element, "type") === "path" ? { type: "path" } : {}),
+    ...(degree ? { degree } : {}),
+    stops: xmlChildren(element, "stop").map((stop) => ({
+      position: Number(xmlAttribute(stop, "position")),
+      color: resolved_color(xmlChild(stop, "color"), theme, context, warnings, part),
+    })),
+  };
+  for (const inset of GRADIENT_INSETS) {
+    const value = Number(xmlAttribute(element, inset) ?? 0);
+    if (value) gradient[inset] = value;
+  }
+  return sanitizeGradientFill(gradient) ?? undefined;
+}
+
+/** The fill of a cell: solid, patterned or gradient. */
+function imported_fill(
+  fill: XmlElement,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): CellStyle {
+  const gradient = xmlChild(fill, "gradientFill");
+  if (gradient) {
+    const gradient_fill = imported_gradient(gradient, theme, context, warnings, part);
+    if (gradient_fill) return { gradientFill: gradient_fill };
+    emitWarning(context, {
+      code: "format-loss",
+      message: "A gradient fill without valid stops was dropped",
+      part,
+    });
+    return {};
+  }
+
+  const pattern = xmlChild(fill, "patternFill");
+  if (!pattern) return {};
+  const pattern_type = xmlAttribute(pattern, "patternType") ?? "none";
+  if (pattern_type === "solid") {
+    const color = resolved_color(xmlChild(pattern, "fgColor"), theme, context, warnings, part);
+    return color ? { backgroundColor: color } : {};
+  }
+
+  if (!isCellPatternStyle(pattern_type)) {
+    if (pattern_type !== "none") {
+      emitWarning(context, {
+        code: "format-loss",
+        message: `Fill pattern ${pattern_type} is not one of Excel's and was dropped`,
+        part,
+      });
+    }
+    return {};
+  }
+
+  const foreground = pattern_color(xmlChild(pattern, "fgColor"), theme, context, warnings, part);
+  const background = pattern_color(xmlChild(pattern, "bgColor"), theme, context, warnings, part);
+  return {
+    patternStyle: pattern_type,
+    ...(foreground ? { patternColor: foreground } : {}),
+    ...(background ? { backgroundColor: background } : {}),
+  };
+}
+
+/** A border's diagonal line, drawn toward the corners `diagonalUp` and `diagonalDown` name. */
+function imported_diagonal(
+  border: XmlElement,
+  theme: ReadonlyMap<number, string>,
+  context: XlsxCodecContext,
+  warnings: Set<string>,
+  part: string,
+): CellDiagonalBorder | undefined {
+  const up = xmlBoolean(xmlAttribute(border, "diagonalUp"));
+  const down = xmlBoolean(xmlAttribute(border, "diagonalDown"));
+  if (!up && !down) return undefined;
+  const line = imported_border(xmlChild(border, "diagonal"), theme, context, warnings, part);
+  return line && { ...line, ...(up ? { up } : {}), ...(down ? { down } : {}) };
+}
+
+function parsed_differential_style(
   dxf: XmlElement,
   theme: ReadonlyMap<number, string>,
   context: XlsxCodecContext,
@@ -690,59 +985,51 @@ function parsedDifferentialStyle(
 ): CellStyle {
   const style: CellStyle = {};
   const font = xmlChild(dxf, "font");
-  if (fontPropertyEnabled(font ? xmlChild(font, "b") : undefined)) style.bold = true;
-  if (fontPropertyEnabled(font ? xmlChild(font, "i") : undefined)) style.italic = true;
-  const underline = font ? xmlChild(font, "u") : undefined;
-  const underlineValue = underline ? xmlAttribute(underline, "val") : undefined;
-  if (
-    underline &&
-    underlineValue !== "none" &&
-    underlineValue !== "0" &&
-    underlineValue?.toLowerCase() !== "false"
-  ) {
-    style.underline = true;
-  }
-  if (fontPropertyEnabled(font ? xmlChild(font, "strike") : undefined)) {
+  if (font_property_enabled(font ? xmlChild(font, "b") : undefined)) style.bold = true;
+  if (font_property_enabled(font ? xmlChild(font, "i") : undefined)) style.italic = true;
+  const underline = imported_underline(font);
+  if (underline) style.underline = underline;
+  if (font_property_enabled(font ? xmlChild(font, "strike") : undefined)) {
     style.strikethrough = true;
   }
-  const fontSize = Number(font ? xmlAttribute(xmlChild(font, "sz") ?? font, "val") : undefined);
-  if (Number.isFinite(fontSize) && fontSize > 0) style.fontSize = (fontSize * 96) / 72;
-  const fontColor = resolvedColor(
+  const font_size = Number(font ? xmlAttribute(xmlChild(font, "sz") ?? font, "val") : undefined);
+  if (Number.isFinite(font_size) && font_size > 0) style.fontSize = (font_size * 96) / 72;
+  const font_color = resolved_color(
     font ? xmlChild(font, "color") : undefined,
     theme,
     context,
     warnings,
     part,
   );
-  if (fontColor) style.color = fontColor;
+  if (font_color) style.color = font_color;
   const fill = xmlChild(dxf, "fill");
   const pattern = fill ? xmlChild(fill, "patternFill") : undefined;
-  const patternType = pattern ? xmlAttribute(pattern, "patternType") : undefined;
-  const differentialFill = pattern
-    ? resolvedColor(
-        xmlChild(pattern, patternType === "solid" ? "fgColor" : "bgColor"),
+  const pattern_type = pattern ? xmlAttribute(pattern, "patternType") : undefined;
+  const differential_fill = pattern
+    ? resolved_color(
+        xmlChild(pattern, pattern_type === "solid" ? "fgColor" : "bgColor"),
         theme,
         context,
         warnings,
         part,
       )
     : undefined;
-  if (differentialFill) {
-    style.backgroundColor = differentialFill;
-  } else if (patternType && patternType !== "none" && patternType !== "gray125") {
+  if (differential_fill) {
+    style.backgroundColor = differential_fill;
+  } else if (pattern_type && pattern_type !== "none" && pattern_type !== "gray125") {
     emitWarning(context, {
       code: "format-loss",
-      message: `Non-solid conditional-format fill pattern ${patternType} cannot be represented and was dropped`,
+      message: `Non-solid conditional-format fill pattern ${pattern_type} cannot be represented and was dropped`,
       part,
     });
   }
   const border = xmlChild(dxf, "border");
   if (border) {
     const parsed = {
-      top: importedBorder(xmlChild(border, "top"), theme, context, warnings, part),
-      right: importedBorder(xmlChild(border, "right"), theme, context, warnings, part),
-      bottom: importedBorder(xmlChild(border, "bottom"), theme, context, warnings, part),
-      left: importedBorder(xmlChild(border, "left"), theme, context, warnings, part),
+      top: imported_border(xmlChild(border, "top"), theme, context, warnings, part),
+      right: imported_border(xmlChild(border, "right"), theme, context, warnings, part),
+      bottom: imported_border(xmlChild(border, "bottom"), theme, context, warnings, part),
+      left: imported_border(xmlChild(border, "left"), theme, context, warnings, part),
     };
     if (parsed.top || parsed.right || parsed.bottom || parsed.left) {
       style.border = {};
@@ -753,14 +1040,39 @@ function parsedDifferentialStyle(
     }
   }
   const alignment = xmlChild(dxf, "alignment");
-  Object.assign(style, importedAlignment(alignment, true));
+  Object.assign(style, imported_alignment(alignment, true));
   return style;
+}
+
+/**
+ * The font of Excel's Normal cell style (`builtinId` 0): the font of its
+ * `cellStyleXfs` record. A file without one, or with a broken reference,
+ * gets font 0, which Excel writes for it.
+ */
+function normal_font_id(root: XmlElement): number {
+  const cell_styles = xmlChild(root, "cellStyles");
+  const normal = cell_styles
+    ? xmlChildren(cell_styles, "cellStyle").find(
+        (style) => xmlAttribute(style, "builtinId") === "0",
+      )
+    : undefined;
+  const style_xfs = xmlChild(root, "cellStyleXfs");
+  const xf = style_xfs
+    ? xmlChildren(style_xfs, "xf")[Number(normal ? xmlAttribute(normal, "xfId") : 0)]
+    : undefined;
+  const font_id = Number(xf ? xmlAttribute(xf, "fontId") : 0);
+  return Number.isInteger(font_id) && font_id >= 0 ? font_id : 0;
 }
 
 export class ParsedStyles {
   readonly #styles: ParsedCellStyle[];
   readonly #differentials: CellStyle[];
   readonly #formats = new Map<number, string>();
+  #theme: ReadonlyMap<number, string> = new Map();
+  /** The Normal style font, when a cell style could name its family. */
+  readonly defaultFont: WorkbookFont | undefined;
+  /** Maximum digit width of the Normal style font: the unit of column widths. */
+  readonly digitWidth: number;
 
   /** The format code of `numFmtId`, or undefined for an unknown id or General. */
   numberFormat(numFmtId: number): string | undefined {
@@ -778,24 +1090,26 @@ export class ParsedStyles {
     if (!root) {
       this.#styles = [{ date: false, style: { verticalAlign: "bottom" } }];
       this.#differentials = [];
+      this.digitWidth = defaultFontMetrics(FALLBACK_DEFAULT_FONT).digitWidth;
       return;
     }
     assertXmlRoot(root, "styleSheet", MAIN_NAMESPACES, part);
-    const theme = parsedThemeColors(themeRoot, themePart);
+    const theme = parsed_theme_colors(themeRoot, themePart);
+    this.#theme = theme;
     const formats = this.#formats;
     for (const [id, value] of Object.entries(BUILTIN_NUMBER_FORMATS)) {
       formats.set(Number(id), value);
     }
-    const numberFormats = xmlChildren(
+    const number_formats = xmlChildren(
       xmlChild(root, "numFmts") ?? { attributes: {}, children: [], name: "", text: "" },
       "numFmt",
     );
-    assertResource(context, "maxStyles", numberFormats.length);
-    for (const format of numberFormats) {
-      const id = integerAttribute(format, "numFmtId", -1);
+    assertResource(context, "maxStyles", number_formats.length);
+    for (const format of number_formats) {
+      const id = integer_attribute(format, "numFmtId", -1);
       const code = xmlAttribute(format, "formatCode");
       if (id < 0 || code === undefined) {
-        throw new TypeError("Sheetwrite: invalid XLSX custom number format");
+        readerFailure("a custom number format has no valid numFmtId or formatCode");
       }
       formats.set(id, code);
     }
@@ -803,17 +1117,32 @@ export class ParsedStyles {
       xmlChild(root, "fonts") ?? { attributes: {}, children: [], name: "", text: "" },
       "font",
     );
-    // Every XLSX font names a family and size, usually the workbook default.
+    // Every XLSX font names a family and size, usually the Normal style's.
     // Only a different family or size becomes a cell style, so ordinary text
-    // keeps the grid's theme font.
-    const defaultNameElement = fonts[0] ? xmlChild(fonts[0], "name") : undefined;
-    const defaultFontName = defaultNameElement
-      ? xmlAttribute(defaultNameElement, "val")
+    // keeps the workbook default font.
+    const normal_font = fonts[normal_font_id(root)] ?? fonts[0];
+    const default_name_element = normal_font ? xmlChild(normal_font, "name") : undefined;
+    const default_font_name = default_name_element
+      ? xmlAttribute(default_name_element, "val")
       : undefined;
-    const defaultSizeElement = fonts[0] ? xmlChild(fonts[0], "sz") : undefined;
-    const defaultFontSize = defaultSizeElement
-      ? Number(xmlAttribute(defaultSizeElement, "val"))
+    const default_size_element = normal_font ? xmlChild(normal_font, "sz") : undefined;
+    const default_font_size = default_size_element
+      ? Number(xmlAttribute(default_size_element, "val"))
       : undefined;
+    const default_font_px =
+      default_font_size !== undefined && Number.isFinite(default_font_size) && default_font_size > 0
+        ? (default_font_size * 96) / 72
+        : undefined;
+    this.defaultFont =
+      default_font_name !== undefined &&
+      isCellFontFamily(default_font_name) &&
+      default_font_px !== undefined
+        ? { fontFamily: default_font_name, fontSize: default_font_px }
+        : undefined;
+    this.digitWidth = defaultFontMetrics({
+      fontFamily: default_font_name ?? FALLBACK_DEFAULT_FONT.fontFamily,
+      fontSize: default_font_px ?? FALLBACK_DEFAULT_FONT.fontSize,
+    }).digitWidth;
     const fills = xmlChildren(
       xmlChild(root, "fills") ?? { attributes: {}, children: [], name: "", text: "" },
       "fill",
@@ -836,7 +1165,7 @@ export class ParsedStyles {
       "maxStyles",
       Math.max(fonts.length, fills.length, borders.length, xfs.length),
     );
-    const colorWarnings = new Set<string>();
+    const color_warnings = new Set<string>();
     for (const [index, expected] of ["none", "gray125"].entries()) {
       const fill = fills[index];
       const pattern = fill ? xmlChild(fill, "patternFill") : undefined;
@@ -849,138 +1178,85 @@ export class ParsedStyles {
         });
       }
     }
-    this.#styles = xfs.map((xf, styleIndex) => {
-      const fontId = integerAttribute(xf, "fontId");
-      const fillId = integerAttribute(xf, "fillId");
-      const borderId = integerAttribute(xf, "borderId");
-      const numFmtId = integerAttribute(xf, "numFmtId");
-      const font = fonts[fontId];
-      const fill = fills[fillId];
-      const border = borders[borderId];
+    this.#styles = xfs.map((xf, style_index) => {
+      const font_id = integer_attribute(xf, "fontId");
+      const fill_id = integer_attribute(xf, "fillId");
+      const border_id = integer_attribute(xf, "borderId");
+      const num_fmt_id = integer_attribute(xf, "numFmtId");
+      const font = fonts[font_id];
+      const fill = fills[fill_id];
+      const border = borders[border_id];
       if (!font || !fill || !border) {
-        throw new TypeError(
-          `Sheetwrite: invalid XLSX style ${styleIndex} references font ${fontId}, fill ${fillId}, or border ${borderId}`,
+        return readerFailure(
+          `style ${style_index} references font ${font_id}, fill ${fill_id}, or border ${border_id}, which does not exist`,
         );
       }
       const style: CellStyle = {};
-      if (fontPropertyEnabled(xmlChild(font, "b"))) style.bold = true;
-      if (fontPropertyEnabled(xmlChild(font, "i"))) style.italic = true;
-      const underline = xmlChild(font, "u");
-      const underlineValue = underline ? xmlAttribute(underline, "val") : undefined;
-      if (
-        underline &&
-        underlineValue !== "none" &&
-        underlineValue !== "0" &&
-        underlineValue?.toLowerCase() !== "false"
-      ) {
-        style.underline = true;
-      }
-      if (
-        underlineValue &&
-        ["double", "singleAccounting", "doubleAccounting"].includes(underlineValue) &&
-        !colorWarnings.has(`underline:${fontId}`)
-      ) {
-        colorWarnings.add(`underline:${fontId}`);
-        emitWarning(context, {
-          code: "format-loss",
-          message: `Excel ${underlineValue} underline was reduced to boolean underline`,
-          part,
-        });
-      }
-      if (fontPropertyEnabled(xmlChild(font, "strike"))) style.strikethrough = true;
+      if (font_property_enabled(xmlChild(font, "b"))) style.bold = true;
+      if (font_property_enabled(xmlChild(font, "i"))) style.italic = true;
+      const underline = imported_underline(font);
+      if (underline) style.underline = underline;
+      if (font_property_enabled(xmlChild(font, "strike"))) style.strikethrough = true;
       const size = Number(
         xmlAttribute(
           xmlChild(font, "sz") ?? { attributes: {}, children: [], name: "", text: "" },
           "val",
         ),
       );
-      if (Number.isFinite(size) && size > 0 && size !== defaultFontSize) {
+      if (Number.isFinite(size) && size > 0 && size !== default_font_size) {
         style.fontSize = (size * 96) / 72;
       }
-      const fontColor = resolvedColor(xmlChild(font, "color"), theme, context, colorWarnings, part);
-      if (fontColor) style.color = fontColor;
-      const nameElement = xmlChild(font, "name");
-      const fontName = nameElement ? xmlAttribute(nameElement, "val") : undefined;
-      if (fontName !== undefined && fontName !== defaultFontName) {
-        if (isCellFontFamily(fontName)) {
-          style.fontFamily = fontName;
-        } else if (!colorWarnings.has(`font-name:${fontId}`)) {
-          colorWarnings.add(`font-name:${fontId}`);
+      const font_color = resolved_color(
+        xmlChild(font, "color"),
+        theme,
+        context,
+        color_warnings,
+        part,
+      );
+      if (font_color) style.color = font_color;
+      const name_element = xmlChild(font, "name");
+      const font_name = name_element ? xmlAttribute(name_element, "val") : undefined;
+      if (font_name !== undefined && font_name !== default_font_name) {
+        if (isCellFontFamily(font_name)) {
+          style.fontFamily = font_name;
+        } else if (!color_warnings.has(`font-name:${font_id}`)) {
+          color_warnings.add(`font-name:${font_id}`);
           emitWarning(context, {
             code: "format-loss",
-            message: `Font "${fontName.slice(0, 64)}" cannot be represented and was dropped`,
+            message: `Font "${font_name.slice(0, 64)}" cannot be represented and was dropped`,
             part,
           });
         }
       }
 
-      if (fillId > 1) {
-        const pattern = xmlChild(fill, "patternFill");
-        const patternType = pattern ? (xmlAttribute(pattern, "patternType") ?? "none") : undefined;
-        if (pattern && patternType === "solid") {
-          const color = resolvedColor(
-            xmlChild(pattern, "fgColor"),
-            theme,
-            context,
-            colorWarnings,
-            part,
-          );
-          if (color) style.backgroundColor = color;
-        } else if (
-          patternType !== undefined &&
-          patternType !== "none" &&
-          patternType !== "gray125"
-        ) {
-          emitWarning(context, {
-            code: "format-loss",
-            message: `Non-solid fill pattern ${patternType} cannot be represented and was dropped`,
-            part,
-          });
-        } else if (xmlChild(fill, "gradientFill")) {
-          emitWarning(context, {
-            code: "format-loss",
-            message: "Gradient fill cannot be represented and was dropped",
-            part,
-          });
-        }
-      }
+      if (fill_id > 1)
+        Object.assign(style, imported_fill(fill, theme, context, color_warnings, part));
 
-      if (
-        (xmlBoolean(xmlAttribute(border, "diagonalUp")) ||
-          xmlBoolean(xmlAttribute(border, "diagonalDown")) ||
-          xmlAttribute(xmlChild(border, "diagonal") ?? border, "style")) &&
-        !colorWarnings.has(`diagonal:${borderId}`)
-      ) {
-        colorWarnings.add(`diagonal:${borderId}`);
-        emitWarning(context, {
-          code: "format-loss",
-          message: "Diagonal border presentation cannot be represented and was dropped",
-          part,
-        });
-      }
       const parsed = {
-        top: importedBorder(xmlChild(border, "top"), theme, context, colorWarnings, part),
-        right: importedBorder(xmlChild(border, "right"), theme, context, colorWarnings, part),
-        bottom: importedBorder(xmlChild(border, "bottom"), theme, context, colorWarnings, part),
-        left: importedBorder(xmlChild(border, "left"), theme, context, colorWarnings, part),
+        top: imported_border(xmlChild(border, "top"), theme, context, color_warnings, part),
+        right: imported_border(xmlChild(border, "right"), theme, context, color_warnings, part),
+        bottom: imported_border(xmlChild(border, "bottom"), theme, context, color_warnings, part),
+        left: imported_border(xmlChild(border, "left"), theme, context, color_warnings, part),
+        diagonal: imported_diagonal(border, theme, context, color_warnings, part),
       };
-      if (parsed.top || parsed.right || parsed.bottom || parsed.left) {
+      if (parsed.top || parsed.right || parsed.bottom || parsed.left || parsed.diagonal) {
         style.border = {};
         if (parsed.top) style.border.top = parsed.top;
         if (parsed.right) style.border.right = parsed.right;
         if (parsed.bottom) style.border.bottom = parsed.bottom;
         if (parsed.left) style.border.left = parsed.left;
+        if (parsed.diagonal) style.border.diagonal = parsed.diagonal;
       }
-      Object.assign(style, importedAlignment(xmlChild(xf, "alignment")));
-      const numberFormat = formats.get(numFmtId);
+      Object.assign(style, imported_alignment(xmlChild(xf, "alignment")));
+      const number_format = formats.get(num_fmt_id);
       return {
         ...(Object.keys(style).length > 0 ? { style } : {}),
-        ...(numberFormat && numberFormat !== "General" ? { numberFormat } : {}),
-        date: dateNumberFormat(numberFormat),
+        ...(number_format && number_format !== "General" ? { numberFormat: number_format } : {}),
+        date: date_number_format(number_format),
       };
     });
     this.#differentials = differentials.map((dxf) =>
-      parsedDifferentialStyle(dxf, theme, context, colorWarnings, part),
+      parsed_differential_style(dxf, theme, context, color_warnings, part),
     );
     if (this.#styles.length === 0) {
       this.#styles.push({ date: false, style: { verticalAlign: "bottom" } });
@@ -989,12 +1265,25 @@ export class ParsedStyles {
 
   at(index: number): ParsedCellStyle {
     const style = this.#styles[index];
-    if (!style) throw new TypeError(`Sheetwrite: XLSX cell style index ${index} is out of range`);
+    if (!style) return readerFailure(`cell style index ${index} is out of range`);
     return style;
   }
 
   /** The differential style at `index`, or undefined when the file has none there. */
   differentialAt(index: number): CellStyle | undefined {
     return this.#differentials[index];
+  }
+
+  /**
+   * The `#RRGGBB` colour of a `<color>`-shaped element (rgb, theme with
+   * tint, or indexed), such as a conditional format's scale or bar colour;
+   * undefined, with a warning, when it names none.
+   */
+  colorOf(
+    element: XmlElement | undefined,
+    context: XlsxCodecContext,
+    part: string,
+  ): string | undefined {
+    return resolved_color(element, this.#theme, context, new Set(), part);
   }
 }

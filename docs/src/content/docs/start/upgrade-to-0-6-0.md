@@ -9,7 +9,7 @@ added: "0.6.0"
 Update the Sheetwrite packages your app uses to the same release. Keep XLSX and
 the full engine explicit: install `@sheetwrite/xlsx` for XLSX and select
 `@sheetwrite/formulas` before mounting when analysis functions are needed.
-See [Choose an engine](/docs/start/choose-an-engine/).
+From 0.8.0, `@sheetwrite/wasm` computes every function; see [Engine families](/docs/start/engine-families/).
 
 ## Review changed results
 
@@ -75,7 +75,8 @@ claimed from that result.
 ## Opt into UI additions
 
 The flat toolbar stays the default. Enable `config.ribbon: true` for the Home,
-Insert, Data, and View ribbon. The ribbon loads as a separate chunk and reserves
+Insert, Data, and View ribbon (0.7 adds the Formulas tab, plus File and Review
+when their commands are on). The ribbon loads as a separate chunk and reserves
 its height during loading. A failed chunk falls back to the flat toolbar and
 reports the error.
 

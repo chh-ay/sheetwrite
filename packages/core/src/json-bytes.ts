@@ -4,7 +4,8 @@
  * building the encoded text.
  */
 
-import { SheetwriteError } from "./errors.js";
+import { errorMessage } from "./error-text.js";
+import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import { utf8CodePointBytes, utf8CodePointUnits } from "./utf8.js";
 
 /** Keys from the root to a value: numbers index arrays, strings name object fields. */
@@ -29,11 +30,17 @@ interface JsonMeasure {
 export interface JsonMeasureOptions {
   /** Match JSON object encoding by omitting own properties whose value is undefined. */
   omitUndefinedProperties?: boolean;
+  /**
+   * The caller built `value` in this call from plain data no other code has
+   * reached: no getters, holes, named array fields or symbol keys. Fields
+   * are then read directly instead of being proven data properties; every
+   * other check stays.
+   */
+  builtByCaller?: boolean;
 }
 
 /** Bytes of `null` and `true`. */
 const FOUR_LETTER_LITERAL_BYTES = 4;
-/** Bytes of `false`. */
 const FALSE_BYTES = 5;
 /** Bytes of a pair of quotes, brackets or braces. */
 const DELIMITER_PAIR_BYTES = 2;
@@ -70,11 +77,35 @@ class JsonWalkStop {
   constructor(readonly issue: JsonIssue) {}
 }
 
+/**
+ * Thrown by a walk that keeps no path or ancestors: a built walk nested deeper
+ * than `UNTRACKED_DEPTH_LIMIT`, or the quick exact walk at its first issue.
+ * `measureJson` then walks again with tracking, which reports the issue.
+ */
+class JsonWalkRetry {}
+
+/** The quick exact walk carries no report, so one instance serves every throw. */
+const RETRY_WITH_TRACKING = new JsonWalkRetry();
+
+/**
+ * Nesting a built walk allows before it looks for cycles. A workbook snapshot
+ * nests about ten levels (a border colour of a cell style); a cycle nests
+ * without end and passes this limit.
+ */
+const UNTRACKED_DEPTH_LIMIT = 64;
+
 interface JsonWalk {
   readonly limit: number;
   readonly options: JsonMeasureOptions;
   readonly segments: JsonPathSegments;
+  /**
+   * The objects and arrays above the current value, kept when `trackAncestors`
+   * is set. A built walk first runs without them: a Set entry added and
+   * removed per object costs about a fifth of the time to measure an imported
+   * workbook.
+   */
   readonly ancestors: Set<object>;
+  readonly trackAncestors: boolean;
   bytes: number;
 }
 
@@ -91,9 +122,39 @@ export function measureJson(
   limit: number,
   options: JsonMeasureOptions = {},
 ): JsonMeasure {
-  const walk: JsonWalk = { limit, options, segments: [], ancestors: new Set(), bytes: 0 };
   try {
-    visitJson(walk, value);
+    if (!options.builtByCaller) {
+      return {
+        bytes: quick_exact_json_bytes(value, limit, options.omitUndefinedProperties === true, 0),
+      };
+    }
+    const untracked = run_walk(value, limit, options, false);
+    if (untracked.issue === undefined) return untracked;
+  } catch (retry) {
+    if (!(retry instanceof JsonWalkRetry)) throw retry;
+  }
+  // A deep, cyclic or refused value: the tracked walk reports the issue with
+  // its path, and a cycle as a cycle even when going round it passed the limit.
+  return run_walk(value, limit, options, true);
+}
+
+function run_walk(
+  value: unknown,
+  limit: number,
+  options: JsonMeasureOptions,
+  track_ancestors: boolean,
+): JsonMeasure {
+  const walk: JsonWalk = {
+    limit,
+    options,
+    segments: [],
+    ancestors: new Set(),
+    trackAncestors: track_ancestors,
+    bytes: 0,
+  };
+  try {
+    if (options.builtByCaller) visit_built_json(walk, value);
+    else visit_json(walk, value);
     return { bytes: walk.bytes };
   } catch (stop) {
     if (!(stop instanceof JsonWalkStop)) throw stop;
@@ -102,11 +163,11 @@ export function measureJson(
   }
 }
 
-function stopInvalid(walk: JsonWalk, message: string): never {
+function stop_invalid(walk: JsonWalk, message: string): never {
   throw new JsonWalkStop({ kind: "invalid", message, segments: [...walk.segments] });
 }
 
-function addBytes(walk: JsonWalk, amount: number): void {
+function add_bytes(walk: JsonWalk, amount: number): void {
   walk.bytes += amount;
   if (walk.bytes <= walk.limit) return;
 
@@ -117,13 +178,13 @@ function addBytes(walk: JsonWalk, amount: number): void {
   });
 }
 
-function isPlainAscii(code: number): boolean {
+function is_plain_ascii(code: number): boolean {
   return (
     code >= FIRST_PRINTABLE && code <= ONE_BYTE_MAX && code !== DOUBLE_QUOTE && code !== BACKSLASH
   );
 }
 
-function isShortEscape(code: number): boolean {
+function is_short_escape(code: number): boolean {
   return (
     code === DOUBLE_QUOTE ||
     code === BACKSLASH ||
@@ -136,35 +197,35 @@ function isShortEscape(code: number): boolean {
 }
 
 /** Encoded bytes of the code point at `index`, sized like `utf8CodePointBytes`. */
-function encodedCodePointBytes(text: string, index: number): number {
+function encoded_code_point_bytes(text: string, index: number): number {
   const code = text.charCodeAt(index);
-  if (isShortEscape(code)) return SHORT_ESCAPE_BYTES;
+  if (is_short_escape(code)) return SHORT_ESCAPE_BYTES;
   if (code < FIRST_PRINTABLE) return UNICODE_ESCAPE_BYTES;
 
   const bytes = utf8CodePointBytes(text, index);
-  const isLoneSurrogate =
+  const is_lone_surrogate =
     code >= SURROGATE_MIN && code <= SURROGATE_MAX && utf8CodePointUnits(bytes) === 1;
   // JSON.stringify writes a lone surrogate as a \uXXXX escape.
-  return isLoneSurrogate ? UNICODE_ESCAPE_BYTES : bytes;
+  return is_lone_surrogate ? UNICODE_ESCAPE_BYTES : bytes;
 }
 
-function addJsonString(walk: JsonWalk, text: string): void {
-  addBytes(walk, DELIMITER_PAIR_BYTES);
+function add_json_string(walk: JsonWalk, text: string): void {
+  add_bytes(walk, DELIMITER_PAIR_BYTES);
 
   let index = 0;
   while (index < text.length) {
-    if (isPlainAscii(text.charCodeAt(index))) {
+    if (is_plain_ascii(text.charCodeAt(index))) {
       // Batch plain ASCII, but stop scanning at the first overflowing byte.
-      const runLimit = Math.min(text.length, index + Math.floor(walk.limit - walk.bytes) + 1);
-      let runEnd = index + 1;
-      while (runEnd < runLimit && isPlainAscii(text.charCodeAt(runEnd))) runEnd += 1;
-      addBytes(walk, runEnd - index);
-      index = runEnd;
+      const run_limit = Math.min(text.length, index + Math.floor(walk.limit - walk.bytes) + 1);
+      let run_end = index + 1;
+      while (run_end < run_limit && is_plain_ascii(text.charCodeAt(run_end))) run_end += 1;
+      add_bytes(walk, run_end - index);
+      index = run_end;
       continue;
     }
 
-    const bytes = encodedCodePointBytes(text, index);
-    addBytes(walk, bytes);
+    const bytes = encoded_code_point_bytes(text, index);
+    add_bytes(walk, bytes);
     index += utf8CodePointUnits(bytes);
   }
 }
@@ -173,19 +234,19 @@ function addJsonString(walk: JsonWalk, text: string): void {
  * Encoded bytes of `text` as a JSON string, or a total above `budget` as soon
  * as the count passes it, so an oversized string is never scanned to its end.
  */
-function jsonStringBytes(text: string, budget: number): number {
+function json_string_bytes(text: string, budget: number): number {
   let bytes = DELIMITER_PAIR_BYTES;
   let index = 0;
   while (index < text.length && bytes <= budget) {
-    if (isPlainAscii(text.charCodeAt(index))) {
+    if (is_plain_ascii(text.charCodeAt(index))) {
       bytes += 1;
       index += 1;
       continue;
     }
 
-    const codePointBytes = encodedCodePointBytes(text, index);
-    bytes += codePointBytes;
-    index += utf8CodePointUnits(codePointBytes);
+    const code_point_bytes = encoded_code_point_bytes(text, index);
+    bytes += code_point_bytes;
+    index += utf8CodePointUnits(code_point_bytes);
   }
   return bytes;
 }
@@ -209,72 +270,133 @@ export function jsonNumberLength(value: number): number {
   return length;
 }
 
-function visitJson(walk: JsonWalk, value: unknown): void {
+/** Count `value` when it is a JSON scalar and return true; return false for an object or array. */
+function add_json_scalar(walk: JsonWalk, value: unknown): boolean {
   if (value === null) {
-    addBytes(walk, FOUR_LETTER_LITERAL_BYTES);
-    return;
+    add_bytes(walk, FOUR_LETTER_LITERAL_BYTES);
+    return true;
   }
 
   switch (typeof value) {
     case "string":
-      addJsonString(walk, value);
-      return;
+      add_json_string(walk, value);
+      return true;
     case "boolean":
-      addBytes(walk, value ? FOUR_LETTER_LITERAL_BYTES : FALSE_BYTES);
-      return;
+      add_bytes(walk, value ? FOUR_LETTER_LITERAL_BYTES : FALSE_BYTES);
+      return true;
     case "number":
-      if (!Number.isFinite(value)) stopInvalid(walk, "JSON numbers must be finite");
-      addBytes(walk, jsonNumberLength(value));
-      return;
+      if (!Number.isFinite(value)) stop_invalid(walk, "JSON numbers must be finite");
+      add_bytes(walk, jsonNumberLength(value));
+      return true;
     case "object":
-      break;
+      return false;
     default:
-      stopInvalid(walk, `${typeof value} values are not JSON-safe`);
+      stop_invalid(walk, `${typeof value} values are not JSON-safe`);
   }
-
-  if (walk.ancestors.has(value)) stopInvalid(walk, "JSON values cannot contain cycles");
-  if (Object.getOwnPropertySymbols(value).length > 0) {
-    stopInvalid(walk, "Symbol-keyed properties are not JSON-safe");
-  }
-
-  walk.ancestors.add(value);
-  if (Array.isArray(value)) visitJsonArray(walk, value);
-  else visitJsonObject(walk, value);
-  walk.ancestors.delete(value);
 }
 
-function visitJsonArray(walk: JsonWalk, array: unknown[]): void {
-  if (Object.getPrototypeOf(array) !== Array.prototype) {
-    stopInvalid(walk, "Arrays with custom prototypes are not JSON-safe");
+function visit_json(walk: JsonWalk, value: unknown): void {
+  if (add_json_scalar(walk, value)) return;
+  const record = value as object;
+  if (walk.ancestors.has(record)) stop_invalid(walk, "JSON values cannot contain cycles");
+  if (Object.getOwnPropertySymbols(record).length > 0) {
+    stop_invalid(walk, "Symbol-keyed properties are not JSON-safe");
   }
-  if (ownedArrays.get(array) === ownedGeneration && addOwnedScalarArray(walk, array)) return;
+
+  walk.ancestors.add(record);
+  if (Array.isArray(record)) visit_json_array(walk, record);
+  else visit_json_object(walk, record);
+  walk.ancestors.delete(record);
+}
+
+function visit_json_array(walk: JsonWalk, array: unknown[]): void {
+  if (Object.getPrototypeOf(array) !== Array.prototype) {
+    stop_invalid(walk, "Arrays with custom prototypes are not JSON-safe");
+  }
+  const owned_bytes =
+    owned_arrays.get(array) === owned_generation
+      ? owned_scalar_array_bytes(array, walk.limit - walk.bytes)
+      : undefined;
+  if (owned_bytes !== undefined) {
+    walk.bytes += owned_bytes;
+    return;
+  }
 
   for (const key in array) {
     if (!Object.hasOwn(array, key)) continue;
     if (!CANONICAL_ARRAY_INDEX.test(key) || Number(key) >= array.length) {
       walk.segments.push(key);
-      stopInvalid(walk, "Arrays may contain only indexed data properties");
+      stop_invalid(walk, "Arrays may contain only indexed data properties");
     }
   }
 
-  addBytes(walk, DELIMITER_PAIR_BYTES);
+  add_bytes(walk, DELIMITER_PAIR_BYTES);
   for (let index = 0; index < array.length; index++) {
-    if (index > 0) addBytes(walk, 1);
+    if (index > 0) add_bytes(walk, 1);
     walk.segments.push(index);
     const descriptor = Object.getOwnPropertyDescriptor(array, String(index));
     if (!descriptor?.enumerable || !("value" in descriptor)) {
-      stopInvalid(walk, "Array entries must be enumerable data properties");
+      stop_invalid(walk, "Array entries must be enumerable data properties");
     }
 
-    visitJson(walk, descriptor.value);
+    visit_json(walk, descriptor.value);
     walk.segments.pop();
   }
 }
 
+/**
+ * `visit_json` for a value the caller built (`builtByCaller`): fields and
+ * entries are read directly, and symbol keys are not looked for. It does not
+ * share functions with the exact walk, so neither makes the other's property
+ * reads polymorphic.
+ */
+function visit_built_json(walk: JsonWalk, value: unknown): void {
+  if (add_json_scalar(walk, value)) return;
+  const record = value as object;
+  if (walk.trackAncestors) {
+    if (walk.ancestors.has(record)) stop_invalid(walk, "JSON values cannot contain cycles");
+    walk.ancestors.add(record);
+  } else if (walk.segments.length > UNTRACKED_DEPTH_LIMIT) {
+    throw RETRY_WITH_TRACKING;
+  }
+  if (Array.isArray(record)) {
+    if (Object.getPrototypeOf(record) !== Array.prototype) {
+      stop_invalid(walk, "Arrays with custom prototypes are not JSON-safe");
+    }
+    add_bytes(walk, DELIMITER_PAIR_BYTES);
+    for (let index = 0; index < record.length; index++) {
+      if (index > 0) add_bytes(walk, 1);
+      walk.segments.push(index);
+      // A hole reads as undefined, which the walk refuses.
+      visit_built_json(walk, record[index]);
+      walk.segments.pop();
+    }
+  } else {
+    if (Object.getPrototypeOf(record) !== Object.prototype) {
+      stop_invalid(walk, "Only plain objects are JSON-safe");
+    }
+    add_bytes(walk, DELIMITER_PAIR_BYTES);
+    let is_first_field = true;
+    for (const key in record) {
+      if (!Object.hasOwn(record, key)) continue;
+      const field: unknown = record[key as keyof object];
+      if (field === undefined && walk.options.omitUndefinedProperties) continue;
+      walk.segments.push(key);
+      if (!is_first_field) add_bytes(walk, 1);
+      is_first_field = false;
+      add_json_string(walk, key);
+      add_bytes(walk, 1);
+      visit_built_json(walk, field);
+      walk.segments.pop();
+    }
+  }
+  if (walk.trackAncestors) walk.ancestors.delete(record);
+}
+
 /** Arrays Sheetwrite built itself from values it read once, by the generation they were built in. */
-const ownedArrays = new WeakMap<unknown[], number>();
+const owned_arrays = new WeakMap<unknown[], number>();
 /** Only arrays marked in this generation are trusted; `releaseOwnedArrays` starts the next one. */
-let ownedGeneration = 0;
+let owned_generation = 0;
 
 /**
  * Record that `array` is a dense array of plain data properties that only
@@ -282,12 +404,12 @@ let ownedGeneration = 0;
  * the next `releaseOwnedArrays`.
  */
 export function markOwnedArray(array: unknown[]): void {
-  ownedArrays.set(array, ownedGeneration);
+  owned_arrays.set(array, owned_generation);
 }
 
 /** Whether `value` was recorded by `markOwnedArray` since the last `releaseOwnedArrays`. */
 export function isOwnedArray(value: unknown): boolean {
-  return Array.isArray(value) && ownedArrays.get(value) === ownedGeneration;
+  return Array.isArray(value) && owned_arrays.get(value) === owned_generation;
 }
 
 /**
@@ -298,62 +420,58 @@ export function isOwnedArray(value: unknown): boolean {
  * costs more than copying them again.
  */
 export function releaseOwnedArrays(): void {
-  ownedGeneration++;
+  owned_generation++;
 }
 
 /**
- * Measure an owned array whose entries are all JSON scalars in one pass.
- * Returns false without counting anything at the first entry that is not a
- * finite number, string, boolean or null, or when the array would pass the
- * byte limit; the general walk then measures it and reports the exact issue.
+ * Bytes of an owned array whose entries are all JSON scalars, measured in one
+ * pass. Undefined at the first entry that is not a finite number, string,
+ * boolean or null, or when the array passes `budget`; the general walk then
+ * measures it and reports the exact issue.
  */
-function addOwnedScalarArray(walk: JsonWalk, array: readonly unknown[]): boolean {
-  const budget = walk.limit - walk.bytes;
+function owned_scalar_array_bytes(array: readonly unknown[], budget: number): number | undefined {
   let bytes = DELIMITER_PAIR_BYTES + Math.max(0, array.length - 1);
   // Repeated text is common in a block, so one measurement covers each run.
-  let previousText: string | undefined;
-  let previousTextBytes = 0;
+  let previous_text: string | undefined;
+  let previous_text_bytes = 0;
   for (let index = 0; index < array.length && bytes <= budget; index++) {
     const value = array[index];
     switch (typeof value) {
       case "number":
-        if (!Number.isFinite(value)) return false;
+        if (!Number.isFinite(value)) return undefined;
         bytes += jsonNumberLength(value);
         break;
       case "string":
-        if (value !== previousText) {
-          previousText = value;
-          previousTextBytes = jsonStringBytes(value, budget - bytes);
+        if (value !== previous_text) {
+          previous_text = value;
+          previous_text_bytes = json_string_bytes(value, budget - bytes);
         }
-        bytes += previousTextBytes;
+        bytes += previous_text_bytes;
         break;
       case "boolean":
         bytes += value ? FOUR_LETTER_LITERAL_BYTES : FALSE_BYTES;
         break;
       default:
-        if (value !== null) return false;
+        if (value !== null) return undefined;
         bytes += FOUR_LETTER_LITERAL_BYTES;
     }
   }
-  if (bytes > budget) return false;
-
-  walk.bytes += bytes;
-  return true;
+  return bytes > budget ? undefined : bytes;
 }
 
-function visitJsonObject(walk: JsonWalk, record: object): void {
+function visit_json_object(walk: JsonWalk, record: object): void {
   if (Object.getPrototypeOf(record) !== Object.prototype) {
-    stopInvalid(walk, "Only plain objects are JSON-safe");
+    stop_invalid(walk, "Only plain objects are JSON-safe");
   }
 
-  addBytes(walk, DELIMITER_PAIR_BYTES);
-  let isFirstField = true;
+  add_bytes(walk, DELIMITER_PAIR_BYTES);
+  let is_first_field = true;
   for (const key in record) {
     if (!Object.hasOwn(record, key)) continue;
     walk.segments.push(key);
     const descriptor = Object.getOwnPropertyDescriptor(record, key);
     if (!descriptor?.enumerable || !("value" in descriptor)) {
-      stopInvalid(walk, "Object properties must be enumerable data properties");
+      stop_invalid(walk, "Object properties must be enumerable data properties");
     }
 
     if (descriptor.value === undefined && walk.options.omitUndefinedProperties) {
@@ -361,13 +479,108 @@ function visitJsonObject(walk: JsonWalk, record: object): void {
       continue;
     }
 
-    if (!isFirstField) addBytes(walk, 1);
-    isFirstField = false;
-    addJsonString(walk, key);
-    addBytes(walk, 1);
-    visitJson(walk, descriptor.value);
+    if (!is_first_field) add_bytes(walk, 1);
+    is_first_field = false;
+    add_json_string(walk, key);
+    add_bytes(walk, 1);
+    visit_json(walk, descriptor.value);
     walk.segments.pop();
   }
+}
+
+/**
+ * The exact walk's checks without the path and ancestors it keeps for its
+ * report: bytes of `value`, or `RETRY_WITH_TRACKING` at the first issue, past
+ * `budget` or nested past `UNTRACKED_DEPTH_LIMIT` (a cycle nests without end).
+ * Most values pass, and the bookkeeping costs more than the checks on the
+ * small operations of an edit.
+ */
+function quick_exact_json_bytes(
+  value: unknown,
+  budget: number,
+  omit_undefined: boolean,
+  depth: number,
+): number {
+  switch (typeof value) {
+    case "string": {
+      const bytes = json_string_bytes(value, budget);
+      if (bytes > budget) throw RETRY_WITH_TRACKING;
+      return bytes;
+    }
+    case "number":
+      if (!Number.isFinite(value)) throw RETRY_WITH_TRACKING;
+      return jsonNumberLength(value);
+    case "boolean":
+      return value ? FOUR_LETTER_LITERAL_BYTES : FALSE_BYTES;
+    case "object":
+      if (value === null) return FOUR_LETTER_LITERAL_BYTES;
+      if (depth > UNTRACKED_DEPTH_LIMIT || Object.getOwnPropertySymbols(value).length > 0) {
+        throw RETRY_WITH_TRACKING;
+      }
+      return Array.isArray(value)
+        ? quick_array_bytes(value, budget, omit_undefined, depth)
+        : quick_object_bytes(value, budget, omit_undefined, depth);
+    default:
+      throw RETRY_WITH_TRACKING;
+  }
+}
+
+function quick_array_bytes(
+  array: unknown[],
+  budget: number,
+  omit_undefined: boolean,
+  depth: number,
+): number {
+  if (Object.getPrototypeOf(array) !== Array.prototype) throw RETRY_WITH_TRACKING;
+  if (owned_arrays.get(array) === owned_generation) {
+    const owned_bytes = owned_scalar_array_bytes(array, budget);
+    if (owned_bytes !== undefined) return owned_bytes;
+  }
+
+  let bytes = DELIMITER_PAIR_BYTES + Math.max(0, array.length - 1);
+  for (let index = 0; index < array.length; index++) {
+    const descriptor = Object.getOwnPropertyDescriptor(array, index);
+    if (!descriptor?.enumerable || !("value" in descriptor)) throw RETRY_WITH_TRACKING;
+    bytes += quick_exact_json_bytes(descriptor.value, budget - bytes, omit_undefined, depth + 1);
+    if (bytes > budget) throw RETRY_WITH_TRACKING;
+  }
+
+  // Every index is an own enumerable field, so one more own enumerable key
+  // is a named field or an index past the end.
+  let own_keys = 0;
+  for (const key in array) {
+    if (Object.hasOwn(array, key)) own_keys += 1;
+  }
+  if (own_keys !== array.length) throw RETRY_WITH_TRACKING;
+  return bytes;
+}
+
+function quick_object_bytes(
+  record: object,
+  budget: number,
+  omit_undefined: boolean,
+  depth: number,
+): number {
+  if (Object.getPrototypeOf(record) !== Object.prototype) throw RETRY_WITH_TRACKING;
+
+  let bytes = DELIMITER_PAIR_BYTES;
+  let is_first_field = true;
+  for (const key in record) {
+    // An inherited key has no own descriptor and is skipped.
+    const descriptor = Object.getOwnPropertyDescriptor(record, key);
+    if (descriptor === undefined) continue;
+    if (!descriptor.enumerable || !("value" in descriptor)) throw RETRY_WITH_TRACKING;
+
+    const field: unknown = descriptor.value;
+    if (field === undefined && omit_undefined) continue;
+    if (!is_first_field) bytes += 1;
+    is_first_field = false;
+    // The key's quotes and the colon after it.
+    bytes += json_string_bytes(key, budget - bytes) + 1;
+    bytes += quick_exact_json_bytes(field, budget - bytes, omit_undefined, depth + 1);
+    if (bytes > budget) throw RETRY_WITH_TRACKING;
+  }
+  return bytes;
 }
 
 /**
@@ -381,7 +594,7 @@ export class JsonByteLengthError extends SheetwriteError {
 
   constructor(
     code: "payload-limit" | "invalid-operations",
-    message: string,
+    message: string | SheetwriteErrorMessage,
     readonly actual?: number,
     readonly limit?: number,
   ) {
@@ -404,7 +617,15 @@ export function boundedJsonByteLength(
   if (issue === undefined) return bytes;
 
   if (issue.kind === "limit") {
-    throw new JsonByteLengthError("payload-limit", issue.message, bytes, limit);
+    throw new JsonByteLengthError(
+      "payload-limit",
+      errorMessage("json-payload-limit-exceeded", `Encoded JSON exceeds the ${limit} byte limit`),
+      bytes,
+      limit,
+    );
   }
-  throw new JsonByteLengthError("invalid-operations", issue.message);
+  throw new JsonByteLengthError(
+    "invalid-operations",
+    errorMessage("json-value-invalid", `${issue.message}`),
+  );
 }

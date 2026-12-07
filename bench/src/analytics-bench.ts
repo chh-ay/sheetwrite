@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { cpus, hostname } from "node:os";
+import { cpus } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -7,10 +7,11 @@ import { parseArgs } from "node:util";
 import { type Browser, chromium } from "@playwright/test";
 
 import pageHtml from "./analytics-bench.html";
+import { machineLabel } from "./machine-label.js";
 import { protocolCaptureMeta } from "./protocol-meta.js";
 import { summarize, type Stat } from "./stats.js";
 
-// Charts, PivotCharts, pivots, measures and dashboards in Chromium (#625).
+// Charts, PivotCharts, pivots, measures and dashboards in Chromium.
 // Each run starts a fresh browser and page; the page builds one scenario's
 // workbook in a grid with the full engine and the charts add-on, runs the
 // warm-ups, then times each sample (see analytics-page.ts).
@@ -94,7 +95,7 @@ class PageReports {
   }
 }
 
-async function measureRun(browser: Browser, options: RunOptions): Promise<ScenarioRun> {
+async function measure_run(browser: Browser, options: RunOptions): Promise<ScenarioRun> {
   const page = await browser.newPage({ viewport: { width: 1_280, height: 800 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -137,7 +138,7 @@ async function measureRun(browser: Browser, options: RunOptions): Promise<Scenar
   };
 }
 
-function queryParams(values: readonly string[]): URLSearchParams {
+function query_params(values: readonly string[]): URLSearchParams {
   const query = new URLSearchParams();
   for (const entry of values) {
     const [key, value] = entry.split("=", 2);
@@ -168,7 +169,7 @@ async function main(): Promise<void> {
     }
   }
   const runs = Number(values.runs);
-  const query = queryParams(values.param ?? []);
+  const query = query_params(values.param ?? []);
   query.set("samples", values.samples);
   query.set("warmups", values.warmups);
 
@@ -179,8 +180,8 @@ async function main(): Promise<void> {
     routes: {
       "/": pageHtml,
       "/favicon.ico": new Response(null, { status: 204 }),
-      "/formulas.wasm": new Response(
-        Bun.file(resolve(REPOSITORY_ROOT, "packages/formulas/pkg/sheetwrite_wasm_bg.wasm")),
+      "/engine.wasm": new Response(
+        Bun.file(resolve(REPOSITORY_ROOT, "packages/wasm/pkg/sheetwrite_wasm_bg.wasm")),
         { headers: { "content-type": "application/wasm" } },
       ),
     },
@@ -192,7 +193,7 @@ async function main(): Promise<void> {
         // A fresh browser per scenario and run: no compiled code or heap carries over.
         const browser = await chromium.launch({ headless: true });
         try {
-          const result = await measureRun(browser, {
+          const result = await measure_run(browser, {
             baseUrl: `http://${server.hostname}:${server.port}/`,
             scenario,
             run,
@@ -215,7 +216,7 @@ async function main(): Promise<void> {
   const artifact = {
     schemaVersion: 1,
     protocol: "sheetwrite-analytics-v1",
-    meta: { ...protocolCaptureMeta(), machine: hostname(), cpu: cpus()[0]?.model ?? "unknown" },
+    meta: { ...protocolCaptureMeta(), machine: machineLabel(), cpu: cpus()[0]?.model ?? "unknown" },
     query: Object.fromEntries(query),
     runs: results,
   };

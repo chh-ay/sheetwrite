@@ -30,10 +30,10 @@ export function makeDatabaseSeedSnapshot(): WorkbookSnapshot {
     ["Fieldstone Group", 35, 79, 22],
   ];
   const months = ["Jan", "Feb", "Mar"];
-  const lines = months.flatMap((month, monthIndex) =>
+  const lines = months.flatMap((month, month_index) =>
     accounts.map(([account, seats, rate, cost], index) => ({
       account: `${month} · ${account}`,
-      seats: seats + monthIndex * (2 + (index % 4)),
+      seats: seats + month_index * (2 + (index % 4)),
       rate,
       cost,
     })),
@@ -49,15 +49,15 @@ export function makeDatabaseSeedSnapshot(): WorkbookSnapshot {
         name: "Subscription revenue · Q1",
         order: 0,
         rowCount: DATABASE_REVENUE_ROWS + 2,
-        // Widths total 810, so every column stays visible beside the commit
-        // journal down to a 1,280 px viewport; wider stages leave free space.
+        // Widths total 1,080: the grid spans the stage, and every column stays
+        // in view down to a 1,280 px viewport; narrower, the grid scrolls.
         columns: [
-          { key: "account", header: "Month / account", width: 210, type: "text" },
-          { key: "seats", header: "Seats", width: 90, type: "number" },
-          { key: "rate", header: "Monthly rate", width: 120, type: "number" },
-          { key: "revenue", header: "Revenue", width: 130, type: "number" },
-          { key: "cost", header: "Service cost", width: 130, type: "number" },
-          { key: "margin", header: "Gross margin", width: 130, type: "number" },
+          { key: "account", header: "Month / account", width: 220, type: "text" },
+          { key: "seats", header: "Seats", width: 140, type: "number" },
+          { key: "rate", header: "Monthly rate", width: 170, type: "number" },
+          { key: "revenue", header: "Revenue", width: 180, type: "number" },
+          { key: "cost", header: "Service cost", width: 180, type: "number" },
+          { key: "margin", header: "Gross margin", width: 190, type: "number" },
         ],
         cells: [
           {

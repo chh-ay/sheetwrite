@@ -1,100 +1,38 @@
-import type { Page } from "@playwright/test";
-
 import { expect, test } from "./fixtures.js";
 
-// The formula assist showcase (#801): ghost text in the formula bar, its keys,
-// and the recorded demo, which loads only when the reader reaches it.
+// The formula assist showcase: ghost text in the formula bar, its keys, and
+// "Watch it", which types through the bar's own input path.
 
-const MEDIA = /\/media\/formula-assist\/.+\.(mp4|webm)$/;
-
-async function openShowcase(page: Page, width: number, height: number): Promise<void> {
-  await page.setViewportSize({ width, height });
-  await page.goto("/showcases/formula-assist/");
-  await expect(page.getByRole("button", { name: "Finance's total" })).toBeEnabled();
-}
-
-test("suggests a row total from its neighbours, Tab takes it, and = on the filled cell starts again @portability", async ({
+test("suggests the empty total from its neighbours, Tab takes it, and = on the filled cell starts again @portability", async ({
   page,
 }) => {
-  await openShowcase(page, 1440, 900);
-  const target = page.getByRole("button", { name: "Finance's total" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/showcases/formula-assist/");
+  const target = page.getByRole("button", { name: "Click the empty total C14" });
   const bar = page.getByRole("textbox", { name: "Formula bar" });
   const ghost = page.locator(".sheetwrite-formula-ghost");
   await target.click();
   await expect(bar).toBeFocused();
   await page.keyboard.type("=");
-  await expect(ghost).toHaveText("SUM(B6:G6)");
+  await expect(ghost).toHaveText("SUM(C2:C13)");
   await page.keyboard.press("Tab");
-  await expect(bar).toHaveValue("=SUM(B6:G6)");
+  await expect(bar).toHaveValue("=SUM(C2:C13)");
   await expect(ghost).toHaveCount(0);
   await page.keyboard.press("Enter");
-  await expect(bar).toHaveValue("=SUM(B6:G6)");
+  await expect(page.getByTestId("formula-assist-saved")).toHaveText("Keystrokes saved: 10");
 
   await target.click();
   await page.keyboard.type("=");
   await expect(bar).toHaveValue("=");
-  await expect(ghost).toHaveText("SUM(B6:G6)");
+  await expect(ghost).toHaveText("SUM(C2:C13)");
 });
 
-test("loads the demo video only when the reader reaches it, without layout shift", async ({
-  page,
-}) => {
-  const requested: string[] = [];
-  page.on("request", (request) => {
-    if (MEDIA.test(request.url())) requested.push(request.url());
-  });
-  await openShowcase(page, 1440, 900);
-  await page.evaluate(() => {
-    const shifts: number[] = [];
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        if ("value" in entry && typeof entry.value === "number") shifts.push(entry.value);
-      }
-    }).observe({ type: "layout-shift", buffered: true });
-    Object.assign(window, { __layoutShifts: shifts });
-  });
-  expect(requested).toEqual([]);
-
-  const frame = page.locator(".sw-demo-video__frame");
-  await frame.scrollIntoViewIfNeeded();
-  await expect(page.locator("video.sw-demo-video__video")).toBeAttached();
-  await expect.poll(() => requested.length).toBeGreaterThan(0);
-  expect(requested.every((url) => url.includes("wide-loop"))).toBe(true);
-
-  const shift = await page.evaluate(() =>
-    Reflect.get(window, "__layoutShifts").reduce((sum: number, value: number) => sum + value, 0),
-  );
-  expect(shift).toBe(0);
-});
-
-test("plays the narrow take at 390 px", async ({ page }) => {
-  const requested: string[] = [];
-  page.on("request", (request) => {
-    if (MEDIA.test(request.url())) requested.push(request.url());
-  });
-  await openShowcase(page, 390, 844);
-  await page.locator(".sw-demo-video__frame").scrollIntoViewIfNeeded();
-  await expect.poll(() => requested.length).toBeGreaterThan(0);
-  expect(requested.every((url) => url.includes("narrow-loop"))).toBe(true);
-  await expect(
-    page.locator(".sw-demo-video__poster--narrow.sw-demo-video__poster--light"),
-  ).toBeVisible();
-});
-
-test("in the dark theme the demo shows and plays the dark take", async ({ page }) => {
-  const requested: string[] = [];
-  page.on("request", (request) => {
-    if (MEDIA.test(request.url())) requested.push(request.url());
-  });
-  await page.emulateMedia({ colorScheme: "dark" });
-  await openShowcase(page, 1440, 900);
-  await page.locator(".sw-demo-video__frame").scrollIntoViewIfNeeded();
-  await expect(
-    page.locator(".sw-demo-video__poster--wide.sw-demo-video__poster--dark"),
-  ).toBeVisible();
-  await expect(
-    page.locator(".sw-demo-video__poster--wide.sw-demo-video__poster--light"),
-  ).toBeHidden();
-  await expect.poll(() => requested.length).toBeGreaterThan(0);
-  expect(requested.every((url) => url.includes("wide-dark-"))).toBe(true);
+test("Watch it types the total and the margin and takes both suggestions", async ({ page }) => {
+  await page.goto("/showcases/formula-assist/");
+  const watch = page.getByTestId("formula-assist-watch");
+  await expect(watch).toBeEnabled({ timeout: 30_000 });
+  await watch.click();
+  await expect(page.getByText("C14 =SUM(C2:C13) →")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("D8 =B8-C8 →")).toBeVisible({ timeout: 20_000 });
+  await expect(watch).toBeEnabled();
 });

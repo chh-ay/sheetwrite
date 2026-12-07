@@ -4,6 +4,10 @@ description: Understand Sheetwrite runtime, renderer, store, virtualization, and
 ---
 import RuntimeArchitecture from "../../../components/RuntimeArchitecture";
 
+This page explains which part of Sheetwrite owns what: the engine owns cell
+data, the renderer only paints, and the grid connects them. Read it before you
+write a custom store or move rendering to a worker.
+
 ## Architecture at a glance
 
 Sheetwrite splits cleanly into a **data engine** (Rust → WASM) and a **renderer**
@@ -16,15 +20,19 @@ The renderer never owns document cells. Each frame requests one bulk resolved
 window per painted pane; an unfrozen sheet uses one window, while frozen panes
 use up to four clipped windows.
 
-`GridImpl` is the composition root rather than the owner of every subsystem.
-`DocumentController` owns document commits and history, `DatasourceController`
-owns paged request generations and cancellation, `GeometryLayoutController`
-owns row/column indexes and frozen-window mapping, and `ReadWindowController` is
-the sole animation-frame and paint-cache owner. The grid's store-change path
-reconciles displayed rows, selection, and scrolling before notifying change
-listeners, including transaction, remote, and history commits. Interaction-specific
-controllers remain separate. These are internal ownership boundaries; the public
-API stays the `Grid` and `Store` contracts.
+<details>
+<summary>Internals: how the grid is split inside</summary>
+
+`GridImpl` creates the grid's parts and connects them; it does not own them.
+`DocumentController` owns document commits and undo history,
+`DatasourceController` owns page requests and their cancellation,
+`GeometryLayoutController` owns row and column positions and frozen panes, and
+`ReadWindowController` alone schedules frames and caches painted cells. When the
+store changes, the grid updates displayed rows, selection and scrolling before it
+notifies `change` listeners. These names are internal and can change; the public
+API is the `Grid` and `Store` interfaces.
+
+</details>
 
 ## Canvas rendering and the WASM columnar store
 
@@ -42,10 +50,21 @@ Because the engine is columnar and WASM-resident:
 - The same snapshot can be transferred to a worker for off-thread painting (see
   [Worker rendering](/docs/features/worker-rendering/)).
 
-The same engine calculates formulas. The default build is `@sheetwrite/wasm`, and
-the optional full build `@sheetwrite/formulas` adds the analysis functions. See
+The same engine, `@sheetwrite/wasm`, calculates formulas. Its function families
+load the first time a formula needs them; see
+[Engine families](/docs/start/engine-families/). See
 [Calculation engine](/docs/concepts/calculation-engine/) for recalculation,
 spills, and limits.
+
+`grid.getRuntimeResourceSnapshot(operation, phase)` and the store's method of
+the same name return a promise of the memory each owner holds. The first call
+waits for the engine's `memory` family, so read the report from a timer or a
+diagnostics action, never on an input or render path:
+
+```ts prelude="core" partial="requires an initialized grid" title="Read the resource report"
+const report = await grid.getRuntimeResourceSnapshot("scroll", "settled");
+console.info(report.jsOwners);
+```
 
 ## Virtualization & scaled scroll
 
@@ -98,20 +117,26 @@ deliberately different:
 a shared `styles` dictionary) so it is worker-transferable, and it is valid only
 until the next store mutation or window refresh.
 
-The full interface:
+The members a custom store must implement (optional members are left out; see
+the [`Store` reference](/docs/api/core/store/) for all of them):
 
 ```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
-interface StoreContract {
+interface RequiredStoreMembers {
   getWorkbook(): Workbook;
   getCell(addr: CellAddress): ResolvedCell;
+  getFormula(addr: CellAddress): string | null;
+  getSpillAnchor(addr: CellAddress): CellAddress | null;
+  getRefTarget(addr: CellAddress): CellAddress | null;
+  recalculateVolatile(now?: Date): void;
   getVisibleWindow(
     sheet: SheetId,
     rows: { start: number; end: number },
     cols: readonly number[],
   ): VisibleWindowView;
+  ensureColumns(sheet: SheetId, columns: readonly Column[]): void;
   applyTransaction: Store["applyTransaction"];
   on: Store["on"];
-  acknowledgeOperations?(operations: readonly DocumentOp[]): void;
+  viewRowCount(sheet: SheetId): number;
 }
 ```
 
@@ -132,19 +157,23 @@ the document protocol, storage transactions, and cell value shapes.
 The grid chrome is a real spreadsheet: the top band shows **column letters**
 (A, B, C, … AA) centered, and the left gutter shows **row numbers** (its width is
 `theme.rowHeaderWidth`; set it to `0` to hide the gutter). These letters are the
-column headers the renderer draws — the `header` you set on a `Column` is metadata
-(it is what CSV/XLSX export writes), not the on-canvas header.
+column headers the renderer draws. The `header` you set on a `Column` is not drawn
+on the canvas: it is metadata, and CSV export always writes it as the first line
+of the file.
 
 Named **field** titles are therefore not chrome. The convention, exactly as in a
 real sheet, is to put them in **row 0** (the first data row) and style them
-yourself. The live [Vanilla example](/vanilla/) reserves row 0 and writes a
-styled header band over it once the initial page loads:
+yourself. CSV export still writes the `header` line first, so titles in row 0
+appear twice in the file; set each `header` to the same title and skip the first
+data line when you read the file back, or keep the titles only in `header`. The live
+[Vanilla example](/vanilla/) reserves row 0 and writes a styled header band over
+it once the initial page loads:
 
 ```ts prelude="architecture" partial="requires surrounding host state" title="Partial example"
 const FIELD_HEADERS = ["ID", "Date", "Customer", "City", "Amount"];
 
 function applyFieldHeader(): void {
-  grid.store.applyTransaction({
+  grid.applyTransaction({
     patches: FIELD_HEADERS.map((label, col) => ({
       op: "set",
       addr: { sheet: "sales", row: 0, col },

@@ -29,7 +29,7 @@ Start with the host and initialization in [Your first grid](/docs/start/first-gr
 <summary>Datasource adapter setup — requires your server endpoint</summary>
 
 ```ts prelude="core" partial="requires a server endpoint and workbook" title="Paged datasource with formulas and styles"
-import type { RowData } from "@sheetwrite/core";
+import type { DataSource, RowData } from "@sheetwrite/core";
 
 interface ApiRow {
   label: string;
@@ -105,6 +105,8 @@ The cancellable request API owns one visible-window generation. Pages can carry 
 | `dirtyCellLimit` | 1,000,000 | Maximum sparse local edits retained outside the clean page cache. |
 
 Full-sheet queries and exports report incomplete data until all required pages are loaded. `Store.queryCapability(sheet)` and `getCellLoadState(addr)` expose that state. Default chunk and cache values and eviction behavior are also listed in [Compatibility and limits](/docs/reference/compatibility-limits/#rendering-interaction-and-paged-data).
+
+Before its rows arrive, a cell shows a static placeholder bar in both storage modes, and the grid emits `loading-change` while the rows it shows wait on `getRows`. [Loading states and skeletons](/docs/frameworks/lifecycle/#loading-states-and-skeletons) shows how unloaded cells look and read, how to size the host and show a skeleton before the grid mounts, and how to follow load state.
 
 ## Cells that visible formulas read
 

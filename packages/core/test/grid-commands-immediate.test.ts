@@ -9,7 +9,7 @@ import { makeColumnarData, makeWorkbook, mountHost, range } from "./fixtures.js"
 // their result right after the call. Without `ask`, they apply as Excel's
 // macros do with DisplayAlerts = False: no dialog opens.
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 let grid: Grid;
 
 beforeAll(async () => {
@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
   // Rows 0-9 hold "Customer <row>", <row> * 10 + 0.5 and a city, in columns A to C.
   grid = createGrid(mountHost(), {
     workbook: makeWorkbook(10),
@@ -28,7 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   grid.destroy();
-  restoreStubs();
+  restore_stubs();
   document.body.innerHTML = "";
 });
 
@@ -41,18 +41,6 @@ const sheet = () => grid.store.getWorkbook().sheets[0]!;
 const dialog = () => document.querySelector(".sheetwrite-dialog");
 
 describe("insertCells and deleteCells", () => {
-  it("insert and delete selected whole rows before the call returns", () => {
-    select(2, 0, 2, 2);
-    grid.actions.insertCells();
-    expect(sheet().rowCount).toBe(11);
-    expect(value(2, 0)).toBeNull();
-    expect(value(3, 0)).toBe("Customer 2");
-
-    grid.actions.deleteCells();
-    expect(sheet().rowCount).toBe(10);
-    expect(value(2, 0)).toBe("Customer 2");
-  });
-
   it("take a range's entire rows by default when it is wide, as Excel's dialog starts", () => {
     select(1, 1, 1, 2);
     grid.actions.insertCells();

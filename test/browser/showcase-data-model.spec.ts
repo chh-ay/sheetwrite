@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures.js";
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("the model pivot regroups by related fields and reports broken keys", async ({ page }) => {
   await page.goto("/showcases/data-model/");
@@ -18,14 +19,40 @@ test("the model pivot regroups by related fields and reports broken keys", async
   await page.getByRole("button", { name: "Repeat a product ID" }).click();
   await expect(products.getByText("A lookup key repeats")).toBeVisible();
   await expect(revenue).not.toHaveText(total);
-  await page
-    .getByRole("complementary", { name: "Controls" })
-    .getByRole("button", { name: "Undo" })
-    .click();
+  await page.getByRole("group", { name: "Try it" }).getByRole("button", { name: "Undo" }).click();
   await expect(products.getByText("Keys match")).toBeVisible();
   await expect(revenue).toHaveText(total);
 
   // An order whose product is in no row of Products is counted as unmatched.
   await page.getByRole("button", { name: /Order product/ }).click();
   await expect(products.getByText("1 order without a match")).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("the formula bar shows the opening GETPIVOTDATA read whole", async ({ page }) => {
+    await page.goto("/showcases/data-model/");
+    const formula_bar = page.getByRole("textbox", { name: "Formula bar" });
+    await expect(formula_bar).toHaveValue(/^=GETPIVOTDATA\(/, { timeout: 30_000 });
+    const hidden_width = await formula_bar.evaluate(
+      (field) => field.scrollWidth - field.clientWidth,
+    );
+    expect(hidden_width).toBeLessThanOrEqual(0);
+  });
+});
+
+test("Download .xlsx writes the model pivot as cells, without a data model", async ({ page }) => {
+  await page.goto("/showcases/data-model/");
+  await expect(
+    page.getByTestId("model-relationship-orders-products").getByText("Keys match"),
+  ).toBeVisible({ timeout: 30_000 });
+
+  const parts = await downloadShowcaseXlsx(page, "sheetwrite-data-model.xlsx");
+  const names = [...parts.keys()];
+  expect(names.filter((name) => name.startsWith("xl/tables/"))).toHaveLength(3);
+  expect(names.some((name) => /pivot|model/i.test(name))).toBe(false);
+  await expect(page.getByTestId("excel-download-warnings")).toContainText(
+    "its current values were written as cells",
+  );
 });

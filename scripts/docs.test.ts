@@ -11,11 +11,15 @@ import {
   prepareDeclarationShapes,
   renderEntryPage,
   renderSymbolPage,
-  symbolDescription,
   undocumentedApi,
 } from "./docs-api.js";
-import { renderCompatibilityResults } from "./docs-compatibility.js";
-import { parseFences, trackerReferenceIssues, unresolvedSiteLinks } from "./docs-content-checks.js";
+import {
+  parseFences,
+  signatureExcerptIssues,
+  trackerReferenceIssues,
+  unhighlightedFenceIssues,
+  unresolvedSiteLinks,
+} from "./docs-content-checks.js";
 import {
   landingBenchPayload,
   landingDownloads,
@@ -23,18 +27,18 @@ import {
   runCompletionSummary,
   splitPerformancePages,
 } from "./docs-performance.js";
-import { ADAPTER_DOC_CONTRACT, adapterContractIssues } from "./docs.js";
+import { adapterContractIssues } from "./docs.js";
 import { headingAnchors } from "./markdown-anchors.js";
 import { extractFigureAssets, perfFigure } from "./perf-figures.js";
 import type { ApiEntryPoint, ApiExport, ApiPackage, PublicApiManifest } from "./public-api.js";
 import { PUBLISHABLE_PACKAGE_ORDER } from "./workspace-tooling.js";
 
-function apiExport(
+function api_export(
   name: string,
   kind: string,
   signature: string,
   documentation = `${name} summary.`,
-  memberDocs: ApiExport["memberDocs"] = [],
+  member_docs: ApiExport["memberDocs"] = [],
 ): ApiExport {
   return {
     name,
@@ -44,11 +48,11 @@ function apiExport(
     source: "src/index.ts#L1",
     jsDocTags: [],
     documentation,
-    memberDocs,
+    memberDocs: member_docs,
   };
 }
 
-function entryPoint(subpath: string, exports: ApiExport[]): ApiEntryPoint {
+function entry_point(subpath: string, exports: ApiExport[]): ApiEntryPoint {
   return {
     subpath,
     target: "./dist/index.d.ts",
@@ -59,7 +63,7 @@ function entryPoint(subpath: string, exports: ApiExport[]): ApiEntryPoint {
   };
 }
 
-function exportNamed(entry: ApiEntryPoint, name: string): ApiExport {
+function export_named(entry: ApiEntryPoint, name: string): ApiExport {
   const found = entry.exports.find((item) => item.name === name);
   if (found === undefined) throw new Error(`fixture has no export ${name}`);
   return found;
@@ -69,8 +73,8 @@ function section(page: string, pattern: RegExp): string {
   return pattern.exec(page)?.[0] ?? "";
 }
 
-const coreEntry = entryPoint(".", [
-  apiExport(
+const core_entry = entry_point(".", [
+  api_export(
     "Grid",
     "interface",
     'interface Grid { applyTransaction(tx: unknown): unknown; rendererKind(): "canvas" | "worker"; parse(x: string): number; parse(x: number): number; }',
@@ -82,8 +86,8 @@ const coreEntry = entryPoint(".", [
       },
     ],
   ),
-  apiExport("CommitReason", "type", 'type CommitReason = "api" | "edit-enter";'),
-  apiExport(
+  api_export("CommitReason", "type", 'type CommitReason = "api" | "edit-enter";'),
+  api_export(
     "ChangeEvent",
     "interface",
     "interface ChangeEvent { commitReason: CommitReason; }",
@@ -96,40 +100,43 @@ const coreEntry = entryPoint(".", [
     ],
   ),
 ]);
-const corePackage: ApiPackage = { name: "@sheetwrite/core", entryPoints: [coreEntry] };
+const core_package: ApiPackage = {
+  name: "@sheetwrite/core",
+  entryPoints: [core_entry],
+};
 
 describe("API reference pages", () => {
   it("links symbols and gives every member and overload row a unique anchor", async () => {
-    const symbolPage = await renderSymbolPage(
-      corePackage,
-      coreEntry,
-      exportNamed(coreEntry, "Grid"),
+    const symbol_page = await renderSymbolPage(
+      core_package,
+      core_entry,
+      export_named(core_entry, "Grid"),
     );
-    expect(renderEntryPage(corePackage, coreEntry)).toContain('href="/docs/api/core/grid/"');
+    expect(renderEntryPage(core_package, core_entry)).toContain('href="/docs/api/core/grid/"');
 
-    const anchors = [...symbolPage.matchAll(/\sid="([^"]+)"/gu)].map((match) => match[1]);
+    const anchors = [...symbol_page.matchAll(/\sid="([^"]+)"/gu)].map((match) => match[1]);
     expect(new Set(anchors).size).toBe(anchors.length);
     expect(anchors).toEqual(expect.arrayContaining(["applytransaction", "rendererkind"]));
     const members = [
-      ...symbolPage.matchAll(/<article class="api-card api-member" id="([^"]+)"/gu),
+      ...symbol_page.matchAll(/<article class="api-card api-member" id="([^"]+)"/gu),
     ].map((match) => match[1]);
     expect(members.filter((id) => id?.startsWith("grid-parse"))).toHaveLength(2);
     expect(members).toContain("grid-parse");
-    expect(symbolPage).toContain("Bypasses history.");
-    expect(symbolPage).toContain('<a href="/docs/api/core/grid/"><code>Grid</code></a>');
-    const changeEventPage = await renderSymbolPage(
-      corePackage,
-      coreEntry,
-      exportNamed(coreEntry, "ChangeEvent"),
+    expect(symbol_page).toContain("Bypasses history.");
+    expect(symbol_page).toContain('<a href="/docs/api/core/grid/"><code>Grid</code></a>');
+    const change_event_page = await renderSymbolPage(
+      core_package,
+      core_entry,
+      export_named(core_entry, "ChangeEvent"),
     );
-    expect(changeEventPage).toContain(
+    expect(change_event_page).toContain(
       '<a href="/docs/api/core/commit-reason/"><code>CommitReason</code></a>',
     );
   });
 
   it("renders examples and related links on symbols and member rows", async () => {
     const grid: ApiExport = {
-      ...exportNamed(coreEntry, "Grid"),
+      ...export_named(core_entry, "Grid"),
       documentation: [
         "Imperative grid handle.",
         "@example",
@@ -153,9 +160,12 @@ describe("API reference pages", () => {
         },
       ],
     };
-    const entry = entryPoint(".", [grid, ...coreEntry.exports.slice(1)]);
-    const pkg = { ...corePackage, entryPoints: [entry] };
-    const routes = documentationLinkRoutes({ formatVersion: 2, packages: [pkg] });
+    const entry = entry_point(".", [grid, ...core_entry.exports.slice(1)]);
+    const pkg = { ...core_package, entryPoints: [entry] };
+    const routes = documentationLinkRoutes({
+      formatVersion: 2,
+      packages: [pkg],
+    });
 
     const page = await renderSymbolPage(pkg, entry, grid, routes);
     expect(page).toContain("```tsx compile\nconst view = <div />;\n```");
@@ -170,31 +180,32 @@ describe("API reference pages", () => {
       page,
       /<article class="api-card api-member" id="grid-apply-transaction"[\s\S]*?<\/article>/,
     );
-    expect(member).toContain(
-      "#### Examples\n\n```ts compile\ngrid.applyTransaction({ patches: [] });",
+    // Anchored to the line start: "##### Examples" would contain "#### Examples".
+    expect(member).toMatch(
+      /^#### Examples\n\n```ts compile\ngrid\.applyTransaction\(\{ patches: \[\] \}\);/m,
     );
     expect(member).toContain("[Renderer](/docs/api/core/grid/#grid-renderer-kind)");
     expect(page).not.toMatch(/@(?:example|see)\b/);
   });
 
   it("lists members, parameters and return values the reference shows without a description", async () => {
-    const shape = apiExport(
+    const shape = api_export(
       "CountShape",
       "interface",
       "interface CountShape {\n  documented: number;\n  bare: string;\n  call(x: number): void;\n  call(x: string): void;\n}",
       "CountShape summary.",
       [{ name: "documented", documentation: "Has docs." }],
     );
-    const make = apiExport(
+    const make = api_export(
       "makeThing",
       "function",
       "(shape: CountShape, size: number, label?: string): number",
       "Makes a thing.\n@param size - How big.",
     );
-    const run = apiExport("runThing", "function", "(): Promise<void>", "Runs a thing.");
-    const entry = entryPoint(".", [shape, make, run]);
+    const run = api_export("runThing", "function", "(): Promise<void>", "Runs a thing.");
+    const entry = entry_point(".", [shape, make, run]);
     // A re-export from a second entry point counts once.
-    const adapter = entryPoint("./adapter", [make]);
+    const adapter = entry_point("./adapter", [make]);
     const manifest: PublicApiManifest = {
       formatVersion: 2,
       packages: [{ name: "@sheetwrite/core", entryPoints: [entry, adapter] }],
@@ -211,18 +222,18 @@ describe("API reference pages", () => {
         returns: ["makeThing"],
       },
     ]);
-    const runPage = await renderSymbolPage(manifest.packages[0]!, entry, run);
-    expect(runPage).not.toContain("## Returns");
+    const run_page = await renderSymbolPage(manifest.packages[0]!, entry, run);
+    expect(run_page).not.toContain("## Returns");
   });
 
   it("shows @throws on function pages and param, returns and throws as lines on member cards", async () => {
-    const resolve = apiExport(
+    const resolve = api_export(
       "resolveLimits",
       "function",
       "(overrides?: object): object",
       "Merge limits.\n@param overrides Limits to change.\n@returns A frozen copy.\n@throws SheetwriteError with code `invalid-limits` when a value is negative.",
     );
-    const backend = apiExport(
+    const backend = api_export(
       "Backend",
       "interface",
       "interface Backend {\n  write(workbook: object): Promise<Uint8Array>;\n}",
@@ -235,7 +246,7 @@ describe("API reference pages", () => {
         },
       ],
     );
-    const entry = entryPoint(".", [resolve, backend]);
+    const entry = entry_point(".", [resolve, backend]);
     const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
     const page = await renderSymbolPage(pkg, entry, resolve);
     expect(section(page, /## Throws[\s\S]*?<\/div>\n/)).toContain(
@@ -254,112 +265,36 @@ describe("API reference pages", () => {
   });
 
   it("leaves wasm-bindgen glue off the count: InitOutput's members, and free() on generated classes", async () => {
-    const output = apiExport(
+    const output = api_export(
       "InitOutput",
       "interface",
       "interface InitOutput {\n  readonly memory: WebAssembly.Memory;\n  readonly cellstore_new: () => number;\n}",
     );
     const generated = {
-      ...apiExport("CellOut", "class", "class CellOut {\n  free(): void;\n}"),
+      ...api_export("CellOut", "class", "class CellOut {\n  free(): void;\n}"),
       source: "pkg/sheetwrite_wasm.d.ts#L7",
     };
-    const entry = entryPoint(".", [output, generated]);
+    const entry = entry_point(".", [output, generated]);
     const pkg: ApiPackage = { name: "@sheetwrite/wasm", entryPoints: [entry] };
     const page = await renderSymbolPage(pkg, entry, output);
     expect(page).not.toContain("## Members");
     // The declaration still shows the whole type.
     expect(page).toContain("cellstore_new");
-    expect(await renderSymbolPage(pkg, entry, generated)).toContain(
-      "Releases the object's WASM memory",
+    const generated_page = await renderSymbolPage(pkg, entry, generated);
+    expect(generated_page).toContain("Releases the object's WASM memory");
+    // wasm-bindgen writes the source file at build time; the repository has no copy.
+    expect(generated_page).toContain(
+      "<div><dt>Source</dt><dd><code>packages/wasm/pkg/sheetwrite_wasm.d.ts#L7</code> (generated at build time)</dd></div>",
     );
+    expect(generated_page).not.toContain("blob/develop/packages/wasm/pkg/");
     expect(undocumentedApi({ formatVersion: 2, packages: [pkg] })).toEqual([
-      { packageName: "@sheetwrite/wasm", members: [], parameters: [], returns: [] },
+      {
+        packageName: "@sheetwrite/wasm",
+        members: [],
+        parameters: [],
+        returns: [],
+      },
     ]);
-  });
-
-  it("groups members into properties, methods and events, function-typed properties as methods", async () => {
-    const shape = apiExport(
-      "ShapeExample",
-      "interface",
-      [
-        "interface ShapeExample {",
-        "  readonly size: number;",
-        "  run: (count: number) => void;",
-        "  maybe: (() => void) | undefined;",
-        "  apply(value: string): boolean;",
-        "  onChange?: (value: string) => void;",
-        "}",
-      ].join("\n"),
-    );
-    const entry = entryPoint(".", [shape]);
-    const pkg: ApiPackage = { name: "@sheetwrite/core", entryPoints: [entry] };
-    const page = await renderSymbolPage(pkg, entry, shape);
-    const group = (name: string) =>
-      section(
-        page,
-        new RegExp(
-          `<h3 class="api-member-group">${name}</h3>[\\s\\S]*?(?=<h3 class="api-member-group">|$)`,
-        ),
-      );
-    expect(group("Properties")).toContain('id="shape-example-size"');
-    expect(group("Properties")).toContain('id="shape-example-maybe"');
-    expect(group("Methods")).toContain('id="shape-example-run"');
-    expect(group("Methods")).toContain('id="shape-example-apply"');
-    expect(group("Events")).toContain('id="shape-example-on-change"');
-    expect(section(page, /<article[^>]*id="shape-example-size"[\s\S]*?<\/article>/)).toContain(
-      "<span>read-only</span>",
-    );
-  });
-
-  it("links an expanded union member to the alias that names it", async () => {
-    const aliasExports = () => [
-      apiExport("STORAGE_MODES", "variable", 'readonly ["memory", "session"]'),
-      apiExport("StorageMode", "type", "export type StorageMode = (typeof STORAGE_MODES)[number];"),
-    ];
-    const options = apiExport(
-      "StorageOptions",
-      "interface",
-      'interface StorageOptions {\n  mode: "memory" | "session";\n  storage?: StorageMode;\n}',
-    );
-    const entry = entryPoint(".", [...aliasExports(), options]);
-    const pkg: ApiPackage = {
-      name: "@sheetwrite/core",
-      entryPoints: [entry, entryPoint("./adapter", aliasExports())],
-    };
-    const routes = documentationLinkRoutes({ formatVersion: 2, packages: [pkg] });
-
-    const page = await renderSymbolPage(pkg, entry, options, routes);
-
-    const memberRow = section(
-      page,
-      /<article class="api-card api-member" id="storage-options-mode"[\s\S]*?<\/article>/,
-    );
-    // The member row names the alias of its own entry point, not the adapter's re-export.
-    expect(memberRow).toContain(
-      '<a href="/docs/api/core/storage-mode/"><code>StorageMode</code></a>',
-    );
-    expect(memberRow).not.toContain('"memory"');
-    // The full expansion stays in the collapsed Declaration section.
-    expect(section(page, /<details class="api-declaration"[\s\S]*?<\/details>/)).toContain(
-      'mode: "memory" | "session"',
-    );
-    expect(page).not.toContain("core-adapter/storage-mode");
-  });
-
-  it("describes a symbol by kind and package, clipped on a word", () => {
-    const summary = "Chart families that the document model supports.";
-    const core = symbolDescription("ChartKind", "type", "@sheetwrite/core", summary);
-    expect(core).toBe(`ChartKind type in @sheetwrite/core: ${summary}`);
-    expect(core).not.toBe(symbolDescription("ChartKind", "type", "@sheetwrite/charts", summary));
-
-    const long = symbolDescription(
-      "Grid",
-      "interface",
-      "@sheetwrite/core",
-      `The imperative grid handle. ${"It reads, edits and renders a workbook. ".repeat(8)}`,
-    );
-    expect(long.length).toBeLessThanOrEqual(160);
-    expect(long).toMatch(/\S…$/);
   });
 
   it("reads parameters and the return type from a recorded signature", () => {
@@ -371,7 +306,11 @@ describe("API reference pages", () => {
     ).toEqual({
       parameters: [
         { name: "map", type: "Map<string, T>", optional: false },
-        { name: "pick", type: "(value: T, key: string) => boolean", optional: true },
+        {
+          name: "pick",
+          type: "(value: T, key: string) => boolean",
+          optional: true,
+        },
         { name: "...rest", type: "T[]", optional: false },
       ],
       returns: "Promise<T[]>",
@@ -379,36 +318,30 @@ describe("API reference pages", () => {
   });
 
   it("links Source to a file in the repository, never to build output", async () => {
-    const chartAnchor: ApiExport = {
-      ...apiExport("ChartAnchor", "interface", "interface ChartAnchor { row: number; }"),
+    const chart_anchor: ApiExport = {
+      ...api_export("ChartAnchor", "interface", "interface ChartAnchor { row: number; }"),
       // A re-export resolves to the declaration file of the package it comes from.
       source: "../core/dist/types/chart.d.ts#L7",
     };
-    const chartsEntry = entryPoint(".", [chartAnchor]);
-    const chartsPage = await renderSymbolPage(
-      { name: "@sheetwrite/charts", entryPoints: [chartsEntry] },
-      chartsEntry,
-      chartAnchor,
+    const charts_entry = entry_point(".", [chart_anchor]);
+    const charts_page = await renderSymbolPage(
+      { name: "@sheetwrite/charts", entryPoints: [charts_entry] },
+      charts_entry,
+      chart_anchor,
     );
-    expect(chartsPage).toContain(
-      '<a href="https://github.com/chh-ay/sheetwrite/blob/develop/packages/core/src/types/chart.ts#L10"><code>packages/core/src/types/chart.ts#L10</code></a>',
+    // The link names the line that declares the symbol in the repository source.
+    const chart_source = await readFile(
+      resolve(import.meta.dir, "../packages/core/src/types/chart.ts"),
+      "utf8",
     );
-
-    const cellOut: ApiExport = {
-      ...apiExport("CellOut", "class", "class CellOut {}"),
-      // wasm-bindgen writes this file at build time; the repository has no copy.
-      source: "pkg/sheetwrite_wasm.d.ts#L7",
-    };
-    const wasmEntry = entryPoint(".", [cellOut]);
-    const wasmPage = await renderSymbolPage(
-      { name: "@sheetwrite/wasm", entryPoints: [wasmEntry] },
-      wasmEntry,
-      cellOut,
+    const line =
+      chart_source
+        .split("\n")
+        .findIndex((text) => text.startsWith("export interface ChartAnchor")) + 1;
+    expect(line).toBeGreaterThan(0);
+    expect(charts_page).toContain(
+      `<a href="https://github.com/chh-ay/sheetwrite/blob/develop/packages/core/src/types/chart.ts#L${line}"><code>packages/core/src/types/chart.ts#L${line}</code></a>`,
     );
-    expect(wasmPage).toContain(
-      "<div><dt>Source</dt><dd><code>packages/wasm/pkg/sheetwrite_wasm.d.ts#L7</code> (generated at build time)</dd></div>",
-    );
-    expect(wasmPage).not.toContain("blob/develop/packages/wasm/pkg/");
   });
 });
 
@@ -430,7 +363,12 @@ describe("documentation content", () => {
 
     expect(parseFences(content)).toEqual([
       { language: "md", meta: "compile", code: "```ts\ninner\n```", line: 1 },
-      { language: "ts", meta: "compile", code: "const value: number = 'text';", line: 7 },
+      {
+        language: "ts",
+        meta: "compile",
+        code: "const value: number = 'text';",
+        line: 7,
+      },
     ]);
     expect([...headingAnchors("## Example\n\n## Example\n\n## Example\n")]).toEqual([
       "example",
@@ -450,7 +388,10 @@ describe("documentation content", () => {
       const readme = await readFile(resolve(root, "packages", directory, "README.md"), "utf8");
       for (const [, link] of readme.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
         // The link is in the compared value, so a failure names it.
-        expect({ link, allowed: allowed.some((prefix) => link?.startsWith(prefix)) }).toEqual({
+        expect({
+          link,
+          allowed: allowed.some((prefix) => link?.startsWith(prefix)),
+        }).toEqual({
           link,
           allowed: true,
         });
@@ -458,16 +399,14 @@ describe("documentation content", () => {
     }
   });
 
-  it("leaves the page title as the compatibility results page's only H1", () => {
-    // The docs shell renders the frontmatter title as the H1.
-    expect(renderCompatibilityResults()).not.toMatch(/^# /m);
-  });
-
   it("rejects moved pages, moved headings and site links that resolve nowhere", () => {
-    const contentRoot = resolve(import.meta.dir, "../docs/src/content/docs");
+    const content_root = resolve(import.meta.dir, "../docs/src/content/docs");
     const documents = [
-      { path: `${contentRoot}/features/grid/search.md`, content: "## Replace\n\nText.\n" },
-      { path: `${contentRoot}/guides/kept.md`, content: "Kept.\n" },
+      {
+        path: `${content_root}/features/grid/search.md`,
+        content: "## Replace\n\nText.\n",
+      },
+      { path: `${content_root}/guides/kept.md`, content: "Kept.\n" },
     ];
     const moved = {
       "/docs/guides/old/": {
@@ -477,13 +416,13 @@ describe("documentation content", () => {
     };
     expect(movedPageIssues(moved, documents)).toEqual([]);
 
-    const keptContent = {
+    const kept_content = {
       "/docs/guides/kept/": {
         to: "/docs/features/grid/search/",
         anchors: { gone: "/docs/features/grid/search/#gone" },
       },
     };
-    expect(movedPageIssues(keptContent, documents)).toEqual([
+    expect(movedPageIssues(kept_content, documents)).toEqual([
       "moved page still has content: /docs/guides/kept/",
       "moved page /docs/guides/kept/#gone forwards to a missing target: /docs/features/grid/search/#gone",
     ]);
@@ -540,29 +479,98 @@ describe("documentation content", () => {
       "docs/src/content/docs/a.md:4 cites the tracker (#228); describe the change instead",
     ]);
   });
+
+  it("rejects code fences that the site renders without highlighting", () => {
+    const content = [
+      "```ts compile",
+      "const ok = 1;",
+      "```",
+      "",
+      "```",
+      "no language",
+      "```",
+      "",
+      '```text partial="0.6 code"',
+      'import "@sheetwrite/xlsx/register";',
+      "```",
+      "",
+      "```rust",
+      "fn main() {}",
+      "```",
+    ].join("\n");
+    const path = resolve(import.meta.dir, "../docs/src/content/docs/a.md");
+
+    expect(
+      unhighlightedFenceIssues([{ path, content }]).map((issue) => issue.split(";")[0]),
+    ).toEqual([
+      "docs/src/content/docs/a.md:5 code fence with no language renders unhighlighted",
+      "docs/src/content/docs/a.md:9 code fence with language text renders unhighlighted",
+      "docs/src/content/docs/a.md:13 code fence with language rust renders unhighlighted",
+    ]);
+  });
+
+  it("checks a signatures fence against every member of the exported interface", () => {
+    const manifest: PublicApiManifest = {
+      formatVersion: 2,
+      packages: [
+        {
+          name: "@sheetwrite/core",
+          entryPoints: [
+            entry_point(".", [
+              api_export(
+                "Grid",
+                "interface",
+                "export interface Grid { sortBy( col: number, ascending?: boolean, ): ApplyTransactionResult; undo(): void; refresh(): void; }",
+              ),
+            ]),
+          ],
+        },
+      ],
+    };
+    const content = [
+      '```ts signatures="@sheetwrite/core#Grid"',
+      "interface Grid {",
+      "  // History",
+      "  undo(): void;",
+      "  sortBy(col: number, ascending?: boolean): void;",
+      "}",
+      "```",
+    ].join("\n");
+    const path = resolve(import.meta.dir, "../docs/src/content/docs/a.md");
+
+    expect(signatureExcerptIssues([{ path, content }], manifest)).toEqual([
+      "docs/src/content/docs/a.md:1 Grid has no member `sortBy(col: number, ascending?: boolean): void;`",
+      "docs/src/content/docs/a.md:1 Grid excerpt misses `sortBy(col: number, ascending?: boolean): ApplyTransactionResult;`",
+      "docs/src/content/docs/a.md:1 Grid excerpt misses `refresh(): void;`",
+    ]);
+  });
 });
 
 describe("landing benchmark data", () => {
-  const benchResult = (
+  const bench_result = (
     engine: string,
-    scenarioId: string,
+    scenario_id: string,
     round: number,
     rows: number,
-    medianMs: number,
+    median_ms: number,
     status = "success",
   ) => ({
     engine,
-    scenarioId,
+    scenarioId: scenario_id,
     round,
     rows,
     status,
-    medianMs,
-    p95Ms: medianMs * 1.1,
+    medianMs: median_ms,
+    p95Ms: median_ms * 1.1,
     madMs: 0.01,
-    memory: { beforeBytes: 1_000_000, afterBytes: 2_000_000, deltaBytes: 1_000_000 },
+    memory: {
+      beforeBytes: 1_000_000,
+      afterBytes: 2_000_000,
+      deltaBytes: 1_000_000,
+    },
     validation: [],
   });
-  const benchEvidence = (results: ReturnType<typeof benchResult>[], scenarios = ["a", "b"]) => ({
+  const bench_evidence = (results: ReturnType<typeof bench_result>[], scenarios = ["a", "b"]) => ({
     protocolVersion: 1,
     metadata: {
       commit: "c".repeat(40),
@@ -578,10 +586,14 @@ describe("landing benchmark data", () => {
       rounds: 2,
       launchAttempts: [],
     },
-    config: { engines: ["sheetwrite", "handsontable"], rows: [1_000, 1_000_000], scenarios },
+    config: {
+      engines: ["sheetwrite", "handsontable"],
+      rows: [1_000, 1_000_000],
+      scenarios,
+    },
     results,
   });
-  const payloadOf = (evidence: ReturnType<typeof benchEvidence>) =>
+  const payload_of = (evidence: ReturnType<typeof bench_evidence>) =>
     JSON.parse(landingBenchPayload({ evidence, source: "x" }));
 
   it("never double-counts failed runs in the completion summary", () => {
@@ -592,29 +604,37 @@ describe("landing benchmark data", () => {
     ];
     // results[] already contains the failures; adding failedKeys on top
     // published 1120/1140 for a 1120-cell matrix.
-    expect(runCompletionSummary(results)).toEqual({ successes: 5, total: 7, failures: 2 });
-    expect(runCompletionSummary([])).toEqual({ successes: 0, total: 0, failures: 0 });
+    expect(runCompletionSummary(results)).toEqual({
+      successes: 5,
+      total: 7,
+      failures: 2,
+    });
+    expect(runCompletionSummary([])).toEqual({
+      successes: 0,
+      total: 0,
+      failures: 0,
+    });
   });
 
   it("omits partial-round pairs and never publishes non-finite landing values", () => {
     const results = [
       // scenario a at 1k: Handsontable completes only 1 of 2 rounds.
-      benchResult("sheetwrite", "a", 1, 1_000, 1),
-      benchResult("sheetwrite", "a", 2, 1_000, 1),
-      benchResult("handsontable", "a", 1, 1_000, 10),
-      benchResult("handsontable", "a", 2, 1_000, 10, "failed"),
+      bench_result("sheetwrite", "a", 1, 1_000, 1),
+      bench_result("sheetwrite", "a", 2, 1_000, 1),
+      bench_result("handsontable", "a", 1, 1_000, 10),
+      bench_result("handsontable", "a", 2, 1_000, 10, "failed"),
       // scenario b at 1k: full-round pair with a 5x gap.
-      benchResult("sheetwrite", "b", 1, 1_000, 1),
-      benchResult("sheetwrite", "b", 2, 1_000, 1),
-      benchResult("handsontable", "b", 1, 1_000, 5),
-      benchResult("handsontable", "b", 2, 1_000, 5),
+      bench_result("sheetwrite", "b", 1, 1_000, 1),
+      bench_result("sheetwrite", "b", 2, 1_000, 1),
+      bench_result("handsontable", "b", 1, 1_000, 5),
+      bench_result("handsontable", "b", 2, 1_000, 5),
       // 1M: Sheetwrite full rounds, no Handsontable at all.
-      benchResult("sheetwrite", "a", 1, 1_000_000, 2),
-      benchResult("sheetwrite", "a", 2, 1_000_000, 2),
-      benchResult("sheetwrite", "b", 1, 1_000_000, 2),
-      benchResult("sheetwrite", "b", 2, 1_000_000, 2),
+      bench_result("sheetwrite", "a", 1, 1_000_000, 2),
+      bench_result("sheetwrite", "a", 2, 1_000_000, 2),
+      bench_result("sheetwrite", "b", 1, 1_000_000, 2),
+      bench_result("sheetwrite", "b", 2, 1_000_000, 2),
     ];
-    const payload = payloadOf(benchEvidence(results));
+    const payload = payload_of(bench_evidence(results));
     // The 1M size has zero full-round pairs and must be omitted, not NaN.
     expect(payload.sizes).toEqual([
       expect.objectContaining({
@@ -624,39 +644,62 @@ describe("landing benchmark data", () => {
         handsontableIncomplete: 1,
       }),
     ]);
-    expect(payload.heroStats).toMatchObject({ millionRowScenarios: 2, millionRowMedianMs: 2 });
+    expect(payload.heroStats).toMatchObject({
+      millionRowScenarios: 2,
+      millionRowMedianMs: 2,
+    });
 
     // No comparable pairs downgrades to the placeholder: null must never reach the landing.
-    const none = landingBenchPayload({ evidence: benchEvidence(results.slice(0, 4)), source: "x" });
+    const none = landingBenchPayload({
+      evidence: bench_evidence(results.slice(0, 4)),
+      source: "x",
+    });
     expect(JSON.parse(none).available).toBe(false);
     expect(none).not.toContain("null");
   });
 
   it("publishes download sizes only when every part is known", () => {
-    const firstLoad = (javascript: number, wasm: number, css: number) => ({
+    const first_load = (javascript: number, wasm: number, css: number) => ({
       "bundler.vite.coreInitial.javascript.brotliBytes": { actual: javascript },
       "bundler.vite.coreInitial.wasm.brotliBytes": { actual: wasm },
       "bundler.vite.coreInitial.css.brotliBytes": { actual: css },
     });
-    const engines = [
-      { engine: "default", wasm: { brotliBytes: 250 } },
-      { engine: "full", wasm: { brotliBytes: 340 } },
-    ];
-    const downloads = landingDownloads(firstLoad(130, 256, 2), engines);
+    const module = (name: string, brotli_bytes: number) => ({
+      name,
+      path: `pkg/${name}.wasm`,
+      brotliBytes: brotli_bytes,
+      budgetBytes: brotli_bytes,
+    });
+    const engine = {
+      modules: [module("primary", 390), module("stats", 28), module("dates", 7)],
+    };
+    const downloads = landingDownloads({ metrics: first_load(130, 256, 2), engine });
     expect(downloads).toEqual({
       coreFirstLoadBrotliBytes: 388,
-      defaultEngineBrotliBytes: 250,
-      fullEngineBrotliBytes: 340,
+      primaryEngineBrotliBytes: 390,
+      smallestFamilyBrotliBytes: 7,
+      largestFamilyBrotliBytes: 28,
     });
 
     // A partial report would understate the download, so the landing shows none.
-    const { "bundler.vite.coreInitial.css.brotliBytes": _css, ...noCss } = firstLoad(1, 1, 1);
-    expect(landingDownloads(noCss, engines)).toBeUndefined();
-    expect(landingDownloads(firstLoad(130, 256, 2), engines.slice(0, 1))).toBeUndefined();
-    expect(landingDownloads(firstLoad(130, Number.NaN, 2), engines)).toBeUndefined();
+    const { "bundler.vite.coreInitial.css.brotliBytes": _css, ...no_css } = first_load(1, 1, 1);
+    expect(landingDownloads({ metrics: no_css, engine })).toBeUndefined();
+    expect(landingDownloads({ metrics: first_load(130, 256, 2) })).toBeUndefined();
+    expect(
+      landingDownloads({
+        metrics: first_load(130, 256, 2),
+        engine: { modules: engine.modules.slice(0, 1) },
+      }),
+    ).toBeUndefined();
+    expect(landingDownloads({ metrics: first_load(130, Number.NaN, 2), engine })).toBeUndefined();
 
     // Sizes are published even when no benchmark capture is available.
-    const missing = { available: false as const, reason: "x", source: "x", reproduction: "x" };
+    const missing = {
+      available: false as const,
+      reason: "x",
+      source: "x",
+      reproduction: "x",
+    };
     expect(JSON.parse(landingBenchPayload(missing, downloads))).toEqual({
       available: false,
       reason: "x",
@@ -669,21 +712,26 @@ describe("performance pages", () => {
   const evidence = PERFORMANCE_PAGES.flatMap((page) => page.sections)
     .map((heading) => `## ${heading}\n\n${heading} body.\n`)
     .join("\n");
-  const pagesOf = (markdown: string) =>
-    new Map(splitPerformancePages(markdown).map((page) => [page.route, page.content]));
+  const pages_of = (markdown: string) =>
+    new Map(
+      splitPerformancePages(markdown, {
+        measured: "1.0.0",
+        current: "1.0.0",
+      }).map((page) => [page.route, page.content]),
+    );
 
   it("splits sections onto their pages and rejects a section no page lists", () => {
-    const pages = pagesOf(evidence);
+    const pages = pages_of(evidence);
     expect(pages.get("performance/memory.md")).toContain("## Grid lifetime and trimMemory");
     expect(pages.get("performance/index.md")).toContain("](/docs/performance/memory/)");
-    expect(() => splitPerformancePages(`${evidence}\n## New benchmark\n\nBody.\n`)).toThrow(
+    expect(() => pages_of(`${evidence}\n## New benchmark\n\nBody.\n`)).toThrow(
       "performance section has no page: New benchmark",
     );
   });
 
   it("lifts a one-section page's headings to sit right under its title", () => {
     const fenced = "```md\n### Not a heading\n<h4>Literal</h4>\n```\n";
-    const pages = pagesOf(
+    const pages = pages_of(
       evidence
         .replace(
           "Formula engine benchmark body.\n",
@@ -713,7 +761,12 @@ describe("performance pages", () => {
       groups: [
         {
           label: "Linux",
-          rows: [{ label: "1k rows", bars: [{ label: "", role: "measured", stat: { value: 2 } }] }],
+          rows: [
+            {
+              label: "1k rows",
+              bars: [{ label: "", role: "measured", stat: { value: 2 } }],
+            },
+          ],
         },
       ],
     });
@@ -731,96 +784,24 @@ describe("performance pages", () => {
 });
 
 describe("adapter documentation contract", () => {
-  const documented = (names: readonly string[]) =>
-    names.map((name) => ({ name, documentation: `${name} documentation.` }));
-  const propsSignature = (members: readonly string[]) =>
-    `export interface SheetwriteGridProps { ${members
-      .map((name) => (name.includes("-") ? `"${name}"?: unknown;` : `${name}?: unknown;`))
-      .join(" ")} }`;
-  const props = (members: readonly string[]) =>
-    apiExport(
-      "SheetwriteGridProps",
-      "interface",
-      propsSignature(members),
-      undefined,
-      documented(members),
-    );
-  const readyEvent = () =>
-    apiExport(
-      "GridReadyEvent",
-      "interface",
-      "export interface GridReadyEvent { grid: Grid; generation: number; reason: GridReadyReason; }",
-      undefined,
-      documented(["grid", "generation", "reason"]),
-    );
-  const { inputs, handlerEvents, vueEvents } = ADAPTER_DOC_CONTRACT;
-  const optionInputs = inputs.filter((name) => name !== "wasmSource");
-
-  const conformingManifest = (): PublicApiManifest => ({
-    formatVersion: 2,
-    packages: [
-      {
-        name: "@sheetwrite/core",
-        entryPoints: [
-          entryPoint(".", [
-            apiExport(
-              "GridOptions",
-              "interface",
-              propsSignature(optionInputs),
-              undefined,
-              documented(optionInputs),
-            ),
-          ]),
-          entryPoint("./adapter", [
-            apiExport(
-              "GridReadyReason",
-              "type",
-              'export type GridReadyReason = "initial" | GridResetReason;',
-            ),
-            apiExport(
-              "GridResetReason",
-              "type",
-              'export type GridResetReason = "input-reset" | "renderer-reset";',
-            ),
-          ]),
-        ],
-      },
-      ...(["@sheetwrite/react", "@sheetwrite/svelte"] as const).map((name) => ({
-        name,
-        entryPoints: [entryPoint(".", [props([...inputs, ...handlerEvents]), readyEvent()])],
-      })),
-      {
-        name: "@sheetwrite/vue",
-        entryPoints: [
-          entryPoint(".", [
-            props([...inputs]),
-            apiExport(
-              "SheetwriteGridEmits",
-              "interface",
-              `export interface SheetwriteGridEmits { ${vueEvents
-                .map((name) => `"${name}": unknown;`)
-                .join(" ")} }`,
-              undefined,
-              documented(vueEvents),
-            ),
-            readyEvent(),
-          ]),
-        ],
-      },
-    ],
-  });
-
   it("fails when GridOptions or the Vue emits drift from the contract", () => {
-    const manifest = conformingManifest();
-    const [core, , , vue] = manifest.packages;
-    const [coreRoot] = core?.entryPoints ?? [];
-    const [vueRoot] = vue?.entryPoints ?? [];
-    if (coreRoot === undefined || vueRoot === undefined) throw new Error("fixture shape changed");
-    exportNamed(coreRoot, "GridOptions").memberDocs.push({
-      name: "uncoveredInput",
-      documentation: "Uncovered input.",
-    });
-    vueRoot.exports = vueRoot.exports.filter((item) => item.name !== "SheetwriteGridEmits");
+    const grid_options = api_export(
+      "GridOptions",
+      "interface",
+      "interface GridOptions { uncoveredInput?: unknown; }",
+      undefined,
+      [{ name: "uncoveredInput", documentation: "Uncovered input." }],
+    );
+    const manifest: PublicApiManifest = {
+      formatVersion: 2,
+      packages: [
+        {
+          name: "@sheetwrite/core",
+          entryPoints: [entry_point(".", [grid_options])],
+        },
+        { name: "@sheetwrite/vue", entryPoints: [entry_point(".", [])] },
+      ],
+    };
 
     expect(adapterContractIssues(manifest)).toEqual(
       expect.arrayContaining([
@@ -828,5 +809,41 @@ describe("adapter documentation contract", () => {
         "@sheetwrite/vue does not export SheetwriteGridEmits",
       ]),
     );
+  });
+});
+
+describe("API page paths", () => {
+  /** The page route of each export of one `@sheetwrite/core/testing` entry. */
+  const page_routes = (exports: ApiExport[]): Map<string, string> => {
+    const entry = entry_point("./testing", exports);
+    const routes = documentationLinkRoutes({
+      formatVersion: 2,
+      packages: [{ name: "@sheetwrite/core", entryPoints: [entry] }],
+    });
+    return new Map(exports.map((item) => [item.name, routes.get(item.name)?.[0]?.route ?? ""]));
+  };
+
+  it("gives two names that differ only in letter case their own pages, the type's with its kind", () => {
+    const routes = page_routes([
+      api_export("ShownSuggestion", "interface", "interface ShownSuggestion { text: string; }"),
+      api_export("shownSuggestion", "function", "function shownSuggestion(): ShownSuggestion;"),
+      api_export("GhostOnScreen", "interface", "interface GhostOnScreen { text: string; }"),
+    ]);
+    // The function keeps the address it had before the type was exported.
+    expect(routes.get("shownSuggestion")).toBe("/docs/api/core-testing/shown-suggestion/");
+    expect(routes.get("ShownSuggestion")).toBe(
+      "/docs/api/core-testing/shown-suggestion-interface/",
+    );
+    expect(routes.get("GhostOnScreen")).toBe("/docs/api/core-testing/ghost-on-screen/");
+  });
+
+  it("fails when names still fold to one page after the kind", () => {
+    expect(() =>
+      page_routes([
+        api_export("fooBar", "function", "function fooBar(): void;"),
+        api_export("foo_bar", "function", "function foo_bar(): void;"),
+        api_export("FOO_BAR", "function", "function FOO_BAR(): void;"),
+      ]),
+    ).toThrow(/fold to the same path "foo-bar-function"/);
   });
 });

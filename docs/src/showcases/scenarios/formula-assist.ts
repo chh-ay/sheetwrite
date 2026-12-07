@@ -1,214 +1,412 @@
-import type { DocumentOp, Grid, Workbook } from "@sheetwrite/core";
+import { cellA1, formatNumber, type DocumentOp, type Grid, type Workbook } from "@sheetwrite/core";
 import { formulaAssistAddon } from "@sheetwrite/formula-assist";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
-// The formula assist showcase: a six-month budget with row totals, shares and
-// column totals, and a Rates sheet to look prices up in. A few totals and
-// shares are left empty, so typing them in the formula bar shows what the
-// add-on predicts from their neighbours.
+// The formula assist showcase: a year of sales with a margin, a margin share
+// and a running total per month, and a totals row. Three cells are left empty:
+// a total, a margin and a running total. Their neighbours agree on a formula,
+// so typing `=` in the formula bar shows the rest of it as ghost text.
 
-export const BUDGET_SHEET = "budget";
-export const RATES_SHEET = "rates";
+export const SALES_SHEET = "sales";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"] as const;
-export const DEPARTMENTS = [
-  "Sales",
-  "Marketing",
-  "Support",
-  "Engineering",
-  "Finance",
-  "Legal",
-  "Operations",
-  "People",
-  "Facilities",
-  "Research",
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ] as const;
-
-/** Columns: Department, the six months, Total, Share, Category, Rate. */
-export const TOTAL_COL = 1 + MONTHS.length;
-export const SHARE_COL = TOTAL_COL + 1;
-/** 0-based rows: the header, one row per department, a blank row, then the totals row. */
+const HEADERS = ["Month", "Revenue", "Cost", "Margin", "Margin %", "Running revenue"] as const;
+const MONEY = "$#,##0";
+const PERCENT = "0.0%";
+/** 0-based: the header row, one row per month, then the totals row. */
 const FIRST_ROW = 1;
-const LAST_ROW = FIRST_ROW + DEPARTMENTS.length - 1;
-export const TOTALS_ROW = LAST_ROW + 2;
+const LAST_ROW = FIRST_ROW + MONTHS.length - 1;
+const TOTALS_ROW = LAST_ROW + 1;
 
 /**
- * Cells left empty for the reader (and the demo) to type: two row totals, two
- * shares and a month total. Each has neighbours that agree, so the formula bar
- * suggests the formula as soon as `=` is typed.
+ * The cells left empty, with the formula their neighbours agree on: the cost
+ * total between the revenue and margin totals, July's margin and July's
+ * running total between June's and August's.
  */
 export const OPEN_CELLS = {
-  rowTotal: { row: FIRST_ROW + 4, col: TOTAL_COL },
-  share: { row: FIRST_ROW + 4, col: SHARE_COL },
-  monthTotal: { row: TOTALS_ROW, col: 3 },
-  secondRowTotal: { row: FIRST_ROW + 7, col: TOTAL_COL },
-  secondShare: { row: FIRST_ROW + 7, col: SHARE_COL },
+  total: { row: TOTALS_ROW, col: 2, formula: `=SUM(C${FIRST_ROW + 1}:C${LAST_ROW + 1})` },
+  margin: { row: FIRST_ROW + 6, col: 3, formula: "=B8-C8" },
+  running: { row: FIRST_ROW + 6, col: 5, formula: "=F7+B8" },
 } as const;
 
-/** The 1-based row of a 0-based one, as formulas write it. */
-const line = (row: number): number => row + 1;
-const letter = (col: number): string => String.fromCharCode(65 + col);
+export type OpenCellId = keyof typeof OPEN_CELLS;
+const OPEN_IDS = Object.keys(OPEN_CELLS) as OpenCellId[];
 
-/** Every formula the budget holds once the open cells are filled in. */
-export const FORMULA_COUNT = DEPARTMENTS.length * 2 + MONTHS.length + 1;
+/** The A1 name of an open cell, as the steps and the name box show it. */
+export function openCellName(id: OpenCellId): string {
+  return cellA1(OPEN_CELLS[id].row, OPEN_CELLS[id].col);
+}
 
-/** The budget's sheets; the recorded demo's stage (docs/src/figures/assist-stage.ts) uses it too. */
-export function budgetWorkbook(): Workbook {
-  const money = { type: "number", numberFormat: "$#,##0" } as const;
+/** Every formula the sheet holds once the open cells are filled in. */
+export const FORMULA_COUNT = MONTHS.length * 3 + 4;
+
+/** The sales sheet, its columns widened to end at the host's right edge. */
+function sales_workbook(host_width: number): Workbook {
+  const money = { type: "number", numberFormat: MONEY } as const;
+  const row_count = TOTALS_ROW + 8;
+  const columns = [
+    { key: "month", header: "A", width: 72, type: "text" as const },
+    { key: "revenue", header: "B", width: 96, ...money },
+    { key: "cost", header: "C", width: 96, ...money },
+    { key: "margin", header: "D", width: 96, ...money },
+    { key: "share", header: "E", width: 88, type: "number" as const, numberFormat: PERCENT },
+    { key: "running", header: "F", width: 136, ...money },
+  ];
+  fitColumnsToHost(columns, host_width, row_count);
   return {
-    activeSheet: BUDGET_SHEET,
-    sheets: [
-      {
-        id: BUDGET_SHEET,
-        name: "Budget",
-        rowCount: TOTALS_ROW + 6,
-        columns: [
-          { key: "department", header: "A", width: 120, type: "text" },
-          ...MONTHS.map((month) => ({
-            key: month.toLowerCase(),
-            header: month,
-            width: 84,
-            ...money,
-          })),
-          { key: "total", header: "Total", width: 96, ...money },
-          { key: "share", header: "Share", width: 80, type: "number", numberFormat: "0.0%" },
-          { key: "notes", header: "Notes", width: 160, type: "text" },
-        ],
-      },
-      {
-        id: RATES_SHEET,
-        name: "Rates",
-        rowCount: DEPARTMENTS.length + 1,
-        columns: [
-          { key: "department", header: "A", width: 120, type: "text" },
-          { key: "rate", header: "B", width: 96, type: "number", numberFormat: "0.0%" },
-        ],
-      },
-    ],
+    activeSheet: SALES_SHEET,
+    sheets: [{ id: SALES_SHEET, name: "Sales", rowCount: row_count, columns }],
   };
 }
 
-function isOpen(row: number, col: number): boolean {
-  return Object.values(OPEN_CELLS).some((cell) => cell.row === row && cell.col === col);
-}
-
-/** The budget's values and formulas, with the open cells left empty. */
-export function budgetOperations(): DocumentOp[] {
+/** The sheet's values and formulas, with the open cells left empty. */
+function sales_operations(): DocumentOp[] {
   const operations: DocumentOp[] = [];
-  const put = (sheet: string, row: number, col: number, value: string | number): void => {
-    if (isOpen(row, col) && sheet === BUDGET_SHEET) return;
+  const put = (row: number, col: number, value: string | number): void => {
+    if (OPEN_IDS.some((id) => OPEN_CELLS[id].row === row && OPEN_CELLS[id].col === col)) return;
     const cell =
       typeof value === "string" && value.startsWith("=")
         ? { kind: "formula" as const, src: value }
         : { kind: "literal" as const, value };
-    operations.push({ op: "set", addr: { sheet, row, col }, value: cell });
+    operations.push({ op: "set", addr: { sheet: SALES_SHEET, row, col }, value: cell });
   };
 
-  put(BUDGET_SHEET, 0, 0, "Department");
-  MONTHS.forEach((month, index) => put(BUDGET_SHEET, 0, 1 + index, month));
-  put(BUDGET_SHEET, 0, TOTAL_COL, "Total");
-  put(BUDGET_SHEET, 0, SHARE_COL, "Share");
-  const totalsLine = line(TOTALS_ROW);
-  DEPARTMENTS.forEach((department, index) => {
+  HEADERS.forEach((header, col) => put(0, col, header));
+  MONTHS.forEach((month, index) => {
     const row = FIRST_ROW + index;
-    put(BUDGET_SHEET, row, 0, department);
-    MONTHS.forEach((_, month) => {
-      put(BUDGET_SHEET, row, 1 + month, 4_000 + ((index * 1_733 + month * 911) % 9_000));
-    });
-    put(BUDGET_SHEET, row, TOTAL_COL, `=SUM(B${line(row)}:${letter(TOTAL_COL - 1)}${line(row)})`);
-    put(
-      BUDGET_SHEET,
-      row,
-      SHARE_COL,
-      `=${letter(TOTAL_COL)}${line(row)}/${letter(TOTAL_COL)}$${totalsLine}`,
-    );
-    put(RATES_SHEET, index, 0, department);
-    put(RATES_SHEET, index, 1, 0.02 + (index % 5) * 0.01);
+    const line = row + 1;
+    put(row, 0, month);
+    put(row, 1, 38_000 + ((index * 7_919) % 21_000));
+    put(row, 2, 22_000 + ((index * 5_003) % 9_000));
+    put(row, 3, `=B${line}-C${line}`);
+    put(row, 4, `=D${line}/B${line}`);
+    put(row, 5, index === 0 ? `=B${line}` : `=F${line - 1}+B${line}`);
   });
-  put(BUDGET_SHEET, TOTALS_ROW, 0, "Total");
-  for (let col = 1; col <= TOTAL_COL; col++) {
-    put(
-      BUDGET_SHEET,
-      TOTALS_ROW,
-      col,
-      `=SUM(${letter(col)}${line(FIRST_ROW)}:${letter(col)}${line(LAST_ROW)})`,
-    );
+  put(TOTALS_ROW, 0, "Total");
+  for (const col of [1, 2, 3]) {
+    const letter = "ABCD".charAt(col);
+    put(TOTALS_ROW, col, `=SUM(${letter}${FIRST_ROW + 1}:${letter}${LAST_ROW + 1})`);
   }
+  put(TOTALS_ROW, 4, `=D${TOTALS_ROW + 1}/B${TOTALS_ROW + 1}`);
   return operations;
 }
 
+/** One open cell as the steps show it. */
+export interface OpenCellReading {
+  /** The formula the cell holds; null while it is empty. */
+  readonly formula: string | null;
+  /** Its value as the sheet formats it. */
+  readonly value: string;
+}
+
 export interface FormulaAssistSnapshot {
-  /** The open cells the reader has filled in, of all of them. */
-  readonly filled: number;
+  /** The selected cell in A1, as the name box shows it. */
+  readonly selected: string | null;
+  /** The ghost text on screen; empty while there is none. */
+  readonly suggestion: string;
+  readonly cells: Readonly<Record<OpenCellId, OpenCellReading>>;
+  /** Characters that Tab or a word key wrote beyond the one key pressed. */
+  readonly keystrokesSaved: number;
+  /** Whether "Watch it" is typing. */
+  readonly watching: boolean;
 }
 
 export interface FormulaAssistScenario extends LiveScenario<FormulaAssistSnapshot> {
   /** Select an open cell and put the caret in the formula bar, ready to type. */
-  focusCell(id: keyof typeof OPEN_CELLS): void;
-  /** Put the open cells back to empty. */
+  select(id: OpenCellId): void;
+  /** Press Tab in the formula bar, as a keyboard would; for screens without one. */
+  pressTab(): Promise<void>;
+  /** Fill the empty total and margin by typing in the formula bar, key by key. */
+  watch(): Promise<void>;
+  /** Empty the open cells again and zero the readout. */
   reset(): void;
 }
 
-/** Mount the budget in the spreadsheet shell, with formula assist installed. */
+/** Pause between the keys "Watch it" types, and how long it shows a suggestion before Tab. */
+const KEY_PAUSE_MS = 260;
+const SUGGESTION_HOLD_MS = 1_400;
+const AFTER_ACCEPT_MS = 700;
+/** How long "Watch it" waits for the predictor's first suggestion. */
+const SUGGESTION_TIMEOUT_MS = 5_000;
+const POLL_MS = 50;
+
+function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, milliseconds);
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    },
+    { once: true },
+  );
+  return promise;
+}
+
+/** A key as the field receives it from a keyboard: keydown first, so the bar's own keys run. */
+function press(field: HTMLTextAreaElement, key: string): void {
+  field.dispatchEvent(
+    new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true }),
+  );
+}
+
+/** Type `char` at the caret as a keyboard would: the text changes, then the field's input event. */
+function type_char(field: HTMLTextAreaElement, char: string): void {
+  field.setRangeText(char, field.selectionStart, field.selectionEnd, "end");
+  field.dispatchEvent(
+    new InputEvent("input", { bubbles: true, inputType: "insertText", data: char }),
+  );
+}
+
+/** Mount the sales sheet in the spreadsheet shell, with formula assist installed. */
 export function createFormulaAssistScenario(host: HTMLElement): FormulaAssistScenario {
   const controller = new AbortController();
   const listeners = createListeners();
   let grid: Grid | null = null;
   let dispose = () => {};
+  let selected: string | null = null;
+  let suggestion = "";
+  let keystrokes_saved = 0;
+  /** Aborts the running "Watch it"; null while it doesn't run. */
+  let watching: AbortController | null = null;
+  /** The open cells that hold a formula, to tint each one as it gets it. */
+  const filled = new Set<OpenCellId>();
+  let stop_flash = () => {};
 
-  const snapshot = (): FormulaAssistSnapshot => ({
-    filled: Object.values(OPEN_CELLS).filter(
-      (cell) => grid?.store.getCell({ sheet: BUDGET_SHEET, ...cell }).resolved !== null,
-    ).length,
+  const formula_bar = (): HTMLTextAreaElement => {
+    const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Formula bar"]');
+    if (field === null) throw new Error("The spreadsheet shell has no formula bar");
+    return field;
+  };
+
+  const read_cell = (id: OpenCellId): OpenCellReading => {
+    const { row, col } = OPEN_CELLS[id];
+    const addr = { sheet: SALES_SHEET, row, col };
+    const value = grid?.store.getCell(addr).resolved;
+    const source = grid?.store.getFormula(addr) ?? null;
+    const formula = source === null ? null : `=${source.replace(/^=/, "")}`;
+    return {
+      formula,
+      value: typeof value === "number" ? formatNumber(value, MONEY) : String(value ?? ""),
+    };
+  };
+
+  const select = (id: OpenCellId): void => {
+    const current = grid;
+    if (current === null) throw new Error("The sheet is still loading");
+    const { row, col } = OPEN_CELLS[id];
+    current.setSelection({ kind: "cell", addr: { sheet: SALES_SHEET, row, col } });
+    current.scrollToCell({ sheet: SALES_SHEET, row, col });
+    // Select the bar's text, so a formula typed into a filled cell replaces it.
+    const field = formula_bar();
+    field.focus();
+    field.select();
+  };
+
+  // A pointer that selects an empty open cell moves the caret to the formula
+  // bar, where suggestions show: typing `=` in the cell opens the cell editor,
+  // which keeps Excel's AutoComplete only.
+  const on_pointer_up = (event: PointerEvent): void => {
+    const current = grid;
+    if (current === null || watching !== null || !(event.target instanceof Element)) return;
+    if (event.target.closest("textarea, input, button, [role='dialog']") !== null) return;
+    const selection = current.getSelection();
+    if (selection?.kind !== "cell") return;
+    const { row, col } = selection.addr;
+    const open = OPEN_IDS.find(
+      (id) => OPEN_CELLS[id].row === row && OPEN_CELLS[id].col === col && !read_cell(id).formula,
+    );
+    if (open === undefined) return;
+    requestAnimationFrame(() => formula_bar().focus());
+  };
+
+  // Tab and the word keys write the suggestion; what they wrote beyond the
+  // one key is what the reader didn't type.
+  const on_key_down = (event: KeyboardEvent): void => {
+    const field = event.target;
+    if (
+      !(field instanceof HTMLTextAreaElement) ||
+      field.getAttribute("aria-label") !== "Formula bar"
+    )
+      return;
+    const takes_word = event.key === "ArrowRight" && (event.ctrlKey || event.altKey);
+    if ((event.key !== "Tab" && !takes_word) || suggestion === "") return;
+    const before = field.value.length;
+    setTimeout(() => {
+      const written = field.value.length - before;
+      if (written <= 1) return;
+      keystrokes_saved += written - 1;
+      listeners.notify();
+    });
+  };
+
+  // The formula bar draws the ghost text in a mirror layer on <body>, over
+  // the field; follow it so the steps can show what it suggests.
+  const ghost_observer = new MutationObserver(() => {
+    const ghost = document.querySelector(".sheetwrite-formula-ghost")?.textContent ?? "";
+    if (ghost === suggestion) return;
+    suggestion = ghost;
+    listeners.notify();
   });
+
+  const stop_watching_on_input = (event: Event): void => {
+    if (event.isTrusted) watching?.abort(new DOMException("The reader took over", "AbortError"));
+  };
 
   const ready = (async () => {
     const shell = await mountShowcaseShell(
       host,
-      { workbook: budgetWorkbook() },
+      { workbook: sales_workbook(host.clientWidth) },
       controller.signal,
       [formulaAssistAddon()],
     );
     if (!shell) return;
     grid = shell.grid;
-    requireApplied(grid.applyRemoteOperations(budgetOperations()), "The budget");
-    const stopChanges = grid.on("change", () => listeners.notify());
+    requireApplied(grid.applyRemoteOperations(sales_operations()), "The sales sheet");
+    const stop_changes = grid.on("change", () => {
+      const current = grid;
+      if (current === null) return;
+      // Tint each open cell as it gets its formula, so the fill is easy to see.
+      const newly_filled = OPEN_IDS.filter((id) => !filled.has(id) && read_cell(id).formula);
+      for (const id of OPEN_IDS) {
+        if (read_cell(id).formula) filled.add(id);
+        else filled.delete(id);
+      }
+      if (newly_filled.length > 0) {
+        stop_flash();
+        stop_flash = flashCells(
+          current,
+          newly_filled.map((id) => {
+            const { row, col } = OPEN_CELLS[id];
+            return { sheet: SALES_SHEET, start: { row, col }, end: { row, col } };
+          }),
+        );
+      }
+      listeners.notify();
+    });
+    const stop_selection = grid.on("selection", ({ sheetFocus: focus }) => {
+      selected = focus === null ? null : cellA1(focus.row, focus.col);
+      listeners.notify();
+    });
+    openAtTopLeft(grid);
+    ghost_observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    const options = { capture: true, signal: controller.signal };
+    host.addEventListener("pointerup", on_pointer_up, options);
+    host.addEventListener("keydown", on_key_down, options);
+    document.addEventListener("pointerdown", stop_watching_on_input, options);
+    document.addEventListener("keydown", stop_watching_on_input, options);
     dispose = () => {
-      stopChanges();
+      stop_changes();
+      stop_flash();
+      stop_selection();
+      ghost_observer.disconnect();
       shell.dispose();
     };
     listeners.notify();
   })();
 
+  const wait_for_suggestion = async (signal: AbortSignal): Promise<void> => {
+    const deadline = performance.now() + SUGGESTION_TIMEOUT_MS;
+    while (suggestion === "") {
+      if (performance.now() > deadline) throw new Error("No suggestion showed for this cell");
+      await pause(POLL_MS, signal);
+    }
+  };
+
+  /**
+   * Type `=` into an open cell's formula bar, wait for the suggestion, and
+   * take it. Only `=`: a letter would open the function list, which hides a
+   * suggestion that no list entry starts.
+   */
+  const fill_by_typing = async (id: OpenCellId, signal: AbortSignal) => {
+    select(id);
+    const field = formula_bar();
+    await pause(KEY_PAUSE_MS, signal);
+    type_char(field, "=");
+    await wait_for_suggestion(signal);
+    await pause(SUGGESTION_HOLD_MS, signal);
+    press(field, "Tab");
+    await pause(AFTER_ACCEPT_MS, signal);
+    press(field, "Enter");
+    await pause(AFTER_ACCEPT_MS, signal);
+  };
+
   return {
     ready,
     subscribe: listeners.subscribe,
-    snapshot,
-    focusCell(id) {
-      const cell = OPEN_CELLS[id];
-      grid?.setSelection({
-        kind: "cell",
-        addr: { sheet: BUDGET_SHEET, row: cell.row, col: cell.col },
-      });
-      // Select the bar's text, so a formula typed into a filled cell replaces it.
-      const bar = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Formula bar"]');
-      bar?.focus();
-      bar?.select();
+    snapshot: () => ({
+      selected,
+      suggestion,
+      cells: {
+        total: read_cell("total"),
+        margin: read_cell("margin"),
+        running: read_cell("running"),
+      },
+      keystrokesSaved: keystrokes_saved,
+      watching: watching !== null,
+    }),
+    select,
+    async pressTab() {
+      // Pressing the step's button moved the focus off the bar, which hides
+      // the suggestion. Give the bar the focus back with the caret at the end,
+      // wait for the suggestion to show again, then press Tab.
+      const field = formula_bar();
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+      await wait_for_suggestion(controller.signal);
+      press(field, "Tab");
+    },
+    async watch() {
+      if (watching !== null) return;
+      const run = new AbortController();
+      watching = run;
+      listeners.notify();
+      try {
+        await fill_by_typing("total", run.signal);
+        await fill_by_typing("margin", run.signal);
+      } catch (cause) {
+        // The reader pressing a key or the pointer stops the demo where it is.
+        if (!run.signal.aborted) throw cause;
+      } finally {
+        watching = null;
+        listeners.notify();
+      }
     },
     reset() {
       const current = grid;
       if (current === null) return;
+      watching?.abort(new DOMException("Start over", "AbortError"));
       current.applyTransaction({
-        patches: Object.values(OPEN_CELLS).map((cell) => ({
+        patches: OPEN_IDS.map((id) => ({
           op: "set",
-          addr: { sheet: BUDGET_SHEET, ...cell },
+          addr: { sheet: SALES_SHEET, row: OPEN_CELLS[id].row, col: OPEN_CELLS[id].col },
           value: { kind: "literal", value: null },
         })),
       });
+      openAtTopLeft(current);
+      keystrokes_saved = 0;
+      listeners.notify();
     },
     dispose() {
+      watching?.abort(new DOMException("Disposed", "AbortError"));
       controller.abort();
       dispose();
     },

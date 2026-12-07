@@ -8,6 +8,8 @@ Several people can edit one workbook at the same time (real-time collaboration) 
 
 <CollaborationFlow />
 
+`SyncCoordinator`, `CommentCoordinator`, `PresenceCoordinator` and `rebaseDocumentOperations` come from `@sheetwrite/core/sync`, so a grid that does not sync never loads them. Before 0.8.0 they came from `@sheetwrite/core`; see [Upgrade to 0.8.0](/docs/start/upgrade-to-0-8-0/).
+
 ## Load, mount, queue, and acknowledge
 
 ```ts prelude="collaboration" partial="requires the grid and sync from Full setup, loaded at server version 41" title="Queue two edits, then flush them"
@@ -37,17 +39,28 @@ Result with a server that applies both commits: the grid shows both edits at onc
 <details>
 <summary>Full setup</summary>
 
-```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
+```ts prelude="collaboration" partial="requires the persistenceAdapter shown below, a remoteOperationSource from your transport, and a #grid host and #save button in the page" title="Load, mount and sync a grid"
 import {
   createGridFromSnapshot,
-  SyncCoordinator,
+  initSheetwrite,
   type PersistenceAdapter,
   type RemoteOperationSource,
 } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
+import "@sheetwrite/core/styles.css";
 
+declare const persistenceAdapter: PersistenceAdapter; // see the HTTP adapter below
+declare const remoteOperationSource: RemoteOperationSource; // your server's push channel
+
+const host = document.querySelector<HTMLElement>("#grid");
+const saveButton = document.querySelector<HTMLButtonElement>("#save");
+if (host === null || saveButton === null) throw new Error("Missing #grid or #save");
+host.style.height = "320px";
+
+await initSheetwrite();
 const documentId = "workbook-42";
 const snapshot = await persistenceAdapter.load(documentId);
-const grid = createGridFromSnapshot(document.querySelector("#grid")!, snapshot);
+const grid = createGridFromSnapshot(host, snapshot);
 const sync = new SyncCoordinator(grid, persistenceAdapter, {
   documentId,
   serverVersion: snapshot.version ?? 0,
@@ -186,7 +199,7 @@ even that does not fit one version, the Grid splits the restore into an atomic
 batch of up to 16 versions and 64 MiB. Undo stays one history step and one
 `change` event.
 
-Before you accept 0.5.0 clients, make sure that your server:
+Before you accept clients that send `restoreBlock` (Sheetwrite 0.5.0 and later), make sure that your server:
 
 1. accepts `restoreBlock` wherever it switches over the `DocumentOp` union, and
    decodes it as untrusted input. `@sheetwrite/core` does not export a server
@@ -212,7 +225,7 @@ Before you accept 0.5.0 clients, make sure that your server:
 The [document operations reference](/docs/reference/document-operations/#atomic-multi-version-batches)
 has the exact field rules, limits, and error codes. When an undo is above the
 transaction limits even after this, the Grid changes nothing and reports it;
-see [Interaction](/docs/features/grid/editing-and-clipboard/#undo-and-redo).
+see [Editing and clipboard](/docs/features/grid/editing-and-clipboard/#undo-and-redo).
 
 ## Durable pending commits
 
@@ -229,7 +242,7 @@ Await `coordinator.ready()` before declaring startup synchronized. Use `initialC
 The browser IndexedDB implementation is intentionally isolated from Node and SSR entrypoints:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import { SyncCoordinator } from "@sheetwrite/core";
+import { SyncCoordinator } from "@sheetwrite/core/sync";
 import { IndexedDbPendingCommitStorage } from "@sheetwrite/core/browser";
 
 const pendingStorage = new IndexedDbPendingCommitStorage({
@@ -297,7 +310,8 @@ moves the queue onto the server head, and emits `recovered`; call
 `sync.flush()` to resend:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import type { PersistenceCommitResponse, SyncConflictReloadReason } from "@sheetwrite/core";
+import type { PersistenceCommitResponse } from "@sheetwrite/core";
+import type { SyncConflictReloadReason } from "@sheetwrite/core/sync";
 
 /** Host fallback: the rebase-and-remount recipe below. */
 declare function reloadSession(
@@ -321,13 +335,8 @@ clear the old durable IDs, remount, and submit the safe results as new
 mutations:
 
 ```ts prelude="collaboration" partial="requires surrounding host state" title="Partial example"
-import {
-  createGridFromSnapshot,
-  rebaseDocumentOperations,
-  SyncCoordinator,
-  type Grid,
-  type PersistenceCommitResponse,
-} from "@sheetwrite/core";
+import { createGridFromSnapshot, type Grid, type PersistenceCommitResponse } from "@sheetwrite/core";
+import { rebaseDocumentOperations, SyncCoordinator } from "@sheetwrite/core/sync";
 
 type ConflictResponse = Extract<PersistenceCommitResponse, { status: "conflict" }>;
 interface SyncSession {
@@ -423,7 +432,8 @@ Two ordering rules keep recovery from losing work:
 - expires according to local heartbeat receipt time;
 - is bounded by actor and range limits;
 - clamps ranges to valid visible grid geometry and hides other-sheet or filtered selections;
-- reuses the grid overlay element pool rather than mutating canvas cells; and
+- reuses the grid overlay element pool rather than mutating canvas cells;
+- outlines each remote selection and marks it with a small flag in the collaborator's color on its top border, at its right end, clear of cell text and never over the column headers; the flag shows the collaborator's name for two seconds when they arrive or move and when the active cell enters their selection, and while the mouse points at their cells; and
 - supports privacy controls for display name, selections, inbound presence, and actor filtering.
 
 Presence is advisory UI state. Do not use it for authorization, locking, or conflict prevention.
@@ -455,7 +465,7 @@ Sheetwrite uses deterministic server ordering plus conservative rebase. It is no
 - conflicting sheet lifecycle operations; and
 - metadata families that need domain-specific transforms.
 
-This also applies to defined-name formulas in 0.7.0. A concurrent structural
+This also applies to defined-name formulas. A concurrent structural
 edit and a `setNamedRange` operation that holds a formula report a conflict.
 The client must reload the document and keep the pending edit for host recovery.
 The client does not rewrite that formula across the remote structural edit.

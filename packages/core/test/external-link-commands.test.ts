@@ -13,14 +13,14 @@ beforeAll(async () => {
   await initSheetwrite();
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 const grids: Grid[] = [];
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 });
 afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
-  restoreStubs();
+  restore_stubs();
 });
 
 const link = (book: string, value: number): ExternalLink => ({
@@ -30,7 +30,7 @@ const link = (book: string, value: number): ExternalLink => ({
 });
 
 /** A grid whose B1 and B2 read the A1 cell of two linked workbooks. */
-function linkedGrid(): Grid {
+function linked_grid(): Grid {
   const workbook = makeWorkbook(4);
   workbook.externalLinks = [link("Budget.xlsx", 7), link("Sales.xlsx", 5)];
   const host = document.createElement("div");
@@ -55,7 +55,7 @@ const shown = (grid: Grid, row: number) => grid.store.getCell(at(row)).resolved;
 
 describe("external link commands", () => {
   it("updates values from the resolver in one undoable change", async () => {
-    const grid = linkedGrid();
+    const grid = linked_grid();
     const updates = await updateExternalLinks(grid, async ({ book, sheets }) => {
       if (book === "Sales.xlsx") return null;
       expect(sheets).toEqual(["Annual"]);
@@ -82,7 +82,7 @@ describe("external link commands", () => {
   });
 
   it("points formulas at another workbook and keeps the saved values", () => {
-    const grid = linkedGrid();
+    const grid = linked_grid();
     expect(
       changeExternalLinkSource(grid, "sales.xlsx", { book: "Q1.xlsx", target: "Q1.xlsx" }),
     ).toBe(true);
@@ -101,7 +101,7 @@ describe("external link commands", () => {
   });
 
   it("replaces formulas with their values and removes the link", () => {
-    const grid = linkedGrid();
+    const grid = linked_grid();
     expect(breakExternalLinks(grid, ["Budget.xlsx"])).toBe(true);
 
     expect(grid.store.getFormula(at(0))).toBeNull();
@@ -116,7 +116,7 @@ describe("external link commands", () => {
   });
 
   it("changes the source of and breaks formulas that use a name of the link", () => {
-    const grid = linkedGrid();
+    const grid = linked_grid();
     const links = grid.store.getWorkbook().externalLinks ?? [];
     grid.applyTransaction({
       patches: [
@@ -144,7 +144,7 @@ describe("external link commands", () => {
   });
 
   it("reads a link that is added after the formula", () => {
-    const grid = linkedGrid();
+    const grid = linked_grid();
     grid.applyTransaction({
       patches: [
         { op: "set", addr: at(2), value: { kind: "formula", src: "=[New.xlsx]Annual!A1+1" } },
@@ -158,5 +158,74 @@ describe("external link commands", () => {
     });
     expect(shown(grid, 2)).toBe(4);
     expect(grid.store.getFormula(at(2))).toBe("=[New.xlsx]Annual!A1+1");
+  });
+
+  it("gives a refreshed link new, cleared and error values, and undoes them", () => {
+    const grid = linked_grid();
+    const sales = link("Sales.xlsx", 5);
+    const budget = (
+      cells: Array<[number, ExternalLink["sheets"][number]["cells"][number]["value"]]>,
+    ) => ({
+      ...link("Budget.xlsx", 0),
+      sheets: [{ name: "Annual", cells: cells.map(([row, value]) => ({ row, col: 0, value })) }],
+    });
+    const refresh = (links: ExternalLink[]) =>
+      grid.applyTransaction({ patches: [{ op: "setExternalLinks", links }] }).status;
+    expect(
+      refresh([
+        budget([
+          [0, 7],
+          [1, 8],
+          [2, 9],
+        ]),
+        sales,
+      ]),
+    ).toBe("applied");
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: at(2), value: { kind: "formula", src: "=[Budget.xlsx]Annual!A2" } },
+        { op: "set", addr: at(3), value: { kind: "formula", src: "=[Budget.xlsx]Annual!A3" } },
+      ],
+    });
+    expect([shown(grid, 0), shown(grid, 2), shown(grid, 3)]).toEqual([7, 8, 9]);
+
+    // Same sheets and extent: A1 becomes an error, A2 is left out and reads as 0, A3 changes.
+    expect(
+      refresh([
+        budget([
+          [0, { error: "#N/A" }],
+          [2, 19],
+        ]),
+        sales,
+      ]),
+    ).toBe("applied");
+    expect([shown(grid, 0), shown(grid, 2), shown(grid, 3), shown(grid, 1)]).toEqual([
+      "#N/A",
+      0,
+      19,
+      10,
+    ]);
+
+    grid.undo();
+    expect([shown(grid, 0), shown(grid, 2), shown(grid, 3)]).toEqual([7, 8, 9]);
+  });
+
+  it("reads a refreshed link whose values reach past its old extent", () => {
+    const grid = linked_grid();
+    grid.applyTransaction({
+      patches: [
+        { op: "set", addr: at(2), value: { kind: "formula", src: "=[Budget.xlsx]Annual!A3" } },
+      ],
+    });
+    expect(shown(grid, 2)).toBe("#REF!");
+
+    const links = grid.store.getWorkbook().externalLinks ?? [];
+    const grown = links.map((entry) =>
+      entry.book === "Budget.xlsx"
+        ? { ...entry, sheets: [{ name: "Annual", cells: [{ row: 2, col: 0, value: 4 }] }] }
+        : entry,
+    );
+    grid.applyTransaction({ patches: [{ op: "setExternalLinks", links: grown }] });
+    expect([shown(grid, 0), shown(grid, 2)]).toEqual([0, 4]);
   });
 });

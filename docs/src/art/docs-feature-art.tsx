@@ -10,7 +10,7 @@ import { FanFigure, FlowFigure, PairsFigure, TileFigure } from "./blueprint-layo
 export function ContextMenuDiagram() {
   return (
     <FlowFigure
-      note="With contextMenu: false, no menu opens: bind contextmenu on the host and call grid.getCellAtPoint."
+      note="With `contextMenu: false`, no menu opens. Bind `contextmenu` on the host and call `grid.getCellAtPoint`."
       steps={[
         { title: "Right-click", lines: ["The browser's own", "menu is prevented"] },
         { title: "Hit-test", lines: ["The cell under the", "pointer is selected"] },
@@ -34,7 +34,7 @@ export function ContextMenuDiagram() {
 export function PasteFormatsDiagram() {
   return (
     <FlowFigure
-      note="Copy and cut always write TSV, and also HTML and the Sheetwrite payload where the browser has ClipboardItem."
+      note="Copy and cut always write TSV. Where the browser has `ClipboardItem`, they also write HTML and the Sheetwrite payload."
       steps={[
         {
           eyebrow: "First",
@@ -62,7 +62,7 @@ export function PasteFormatsDiagram() {
 export function CellRendererHooksDiagram() {
   return (
     <FlowFigure
-      note="A renderer with only dom is created again when the value, style, theme or size changes."
+      note="A renderer with only `dom` is created again when the value, style, theme or size changes."
       steps={[
         { title: "dom", lines: ["The cell enters the", "rendered window"], tone: "accent" },
         { title: "update", lines: ["Value, style, theme,", "zoom, size or scroll"] },
@@ -102,25 +102,25 @@ export function FillDiagram() {
           sheet: {
             cols: 2,
             rows: 4,
-            cells: [...source, [0, 2, "10"], [1, 2, "30"], [0, 3, "20"], [1, 3, "40"]],
+            cells: [...source, [0, 2, "30"], [1, 2, "50"], [0, 3, "40"], [1, 3, "60"]],
             ranges: [
               { from: [0, 0], to: [1, 1], tone: "accent" },
               { from: [0, 2], to: [1, 3], tone: "muted" },
             ],
           },
-          lines: ["The block repeats;", "it is not a series"],
+          lines: ["Each column continues", "its step"],
           tone: "accent",
         },
         {
           title: "Formulas shift",
-          code: ["=A1 + $B$1", "one column right:", "=B1 + $B$1"],
-          lines: ["Relative parts move;", "$ parts stay"],
+          code: ["=A1 + $B$1 → =B1 + $B$1"],
+          lines: ["One column right: $ parts stay"],
         },
       ]}
       text={{
         title: "What dragging the fill handle does",
         description:
-          "Select A1:B2, holding 10 and 20 in column A and 30 and 40 in column B, and drag the fill handle down through row 4. Rows 3 and 4 repeat the block, 10 and 30, then 20 and 40; it does not become a numeric series. Filled formulas shift their relative references by the fill offset and keep the absolute ones: =A1 + $B$1 filled one column right becomes =B1 + $B$1.",
+          "Select A1:B2, holding 10 and 20 in column A and 30 and 40 in column B, and drag the fill handle down through row 4. Each column continues its step: column A goes on with 30 and 40, and column B with 50 and 60. Filled formulas shift their relative references by the fill offset and keep the absolute ones: =A1 + $B$1 filled one column right becomes =B1 + $B$1.",
       }}
     />
   );
@@ -146,16 +146,16 @@ export function SearchStepsDiagram() {
         {
           title: 'search("error")',
           sheet: log("B2"),
-          lines: ["2 matches; B2 is", "the active one"],
+          lines: ["2 matches; B2 is the active one"],
         },
         {
           title: "findNext()",
           sheet: log("D7"),
-          lines: ["D7 is active and", "scrolled into view"],
+          lines: ["D7 is active and scrolled into view"],
         },
         {
           title: "replaceAll(text)",
-          lines: ["Replaces every match", "as an undoable change;", "clearSearch() ends it"],
+          lines: ["One undoable change for all matches;", "clearSearch() ends it"],
           tone: "accent",
         },
       ]}
@@ -196,7 +196,7 @@ export function SelectionShapesDiagram() {
       text={{
         title: "The five shapes of a selection",
         description:
-          "A selection is one cell, a range, a multi selection of several ranges made with Ctrl or Cmd, a whole column, or a whole row. A click on a column letter selects the column; a row is selected only from code, with setSelection.",
+          "A selection is one cell, a range, a multi selection of several ranges made with Ctrl or Cmd, a whole column, or a whole row. A click on a column letter or a row number selects that column or row.",
       }}
     />
   );
@@ -206,6 +206,7 @@ export function SelectionShapesDiagram() {
 export function StatusTotalsDiagram() {
   return (
     <FlowFigure
+      note="The status bar updates on each selection and change."
       steps={[
         {
           title: "Select B1:B3",
@@ -223,7 +224,6 @@ export function StatusTotalsDiagram() {
         {
           title: "The status bar",
           code: ["Average: 8 · Count: 3", "Sum: 24 · 3 × 1 cells"],
-          lines: ["Updates on each", "selection and change"],
           tone: "accent",
         },
       ]}
@@ -242,7 +242,7 @@ export function RibbonCommandsDiagram() {
     <FanFigure
       source={{
         title: "One command model",
-        lines: ["The same commands, glyphs and enabled", "state, read from getCommandState"],
+        lines: ["One set of commands and glyphs;", "getCommandState gives their state"],
       }}
       text={{
         title: "The toolbar, the ribbons and your own controls share one command model",
@@ -303,7 +303,7 @@ export function FontFieldsDiagram() {
         },
         {
           from: { title: "Wrap", code: ["wrap: true"] },
-          to: { title: "Long text wraps onto more lines in the cell" },
+          to: { title: "Long text wraps in the cell" },
         },
       ]}
       text={{
@@ -393,8 +393,8 @@ export function ChartRangesDiagram() {
           },
         },
         {
-          title: "setChart",
-          code: ['kind: "line"', "categories: A2:A4", "values: B2:B4", "nameRange: B1"],
+          title: 'setChart: kind "line"',
+          code: ["categories: A2:A4", "values: B2:B4, nameRange: B1"],
         },
         {
           title: "A line chart, Revenue",
@@ -411,49 +411,13 @@ export function ChartRangesDiagram() {
   );
 }
 
-/** Pivot tables: the source rows and the output setPivot writes at the anchor. */
-export function PivotOutputDiagram() {
-  return (
-    <FlowFigure
-      steps={[
-        {
-          title: "Source, Orders A1:C5",
-          code: [
-            "Month    Region    Revenue",
-            "2026-01  Americas      120",
-            "2026-01  EMEA           80",
-            "2026-02  Americas      140",
-            "2026-02  EMEA           60",
-          ],
-        },
-        { title: "setPivot", code: ["rows: Month", "columns: Region", "values: SUM(Revenue)"] },
-        {
-          title: "Output at the anchor",
-          code: [
-            "Month    Americas  EMEA  Total",
-            "2026-01       120    80    200",
-            "2026-02       140    60    200",
-            "Total         260   140    400",
-          ],
-          tone: "accent",
-        },
-      ]}
-      text={{
-        title: "From source rows to a pivot table",
-        description:
-          "Four orders: 2026-01 Americas 120, 2026-01 EMEA 80, 2026-02 Americas 140 and 2026-02 EMEA 60. A pivot with Month as rows, Region as columns and the sum of Revenue as values writes, at its anchor: 2026-01 120, 80, total 200; 2026-02 140, 60, total 200; and a total row of 260, 140 and 400.",
-      }}
-    />
-  );
-}
-
 /** The Analysis section: cells, the pivots over them and the charts over either. */
 export function AnalysisSectionDiagram() {
   return (
     <FlowFigure
       steps={[
         { title: "Cells or a table", lines: ["Your rows, a range", "or a workbook table"] },
-        { title: "Pivot table", lines: ["Groups and sums,", "with the full engine"] },
+        { title: "Pivot table", lines: ["Groups and sums", "the rows"] },
         {
           title: "Chart",
           lines: ["Reads cells or a pivot,", "redraws when they change"],
@@ -464,7 +428,7 @@ export function AnalysisSectionDiagram() {
       text={{
         title: "How the Analysis features build on each other",
         description:
-          "A pivot table groups and sums the rows of a range or a workbook table; the full engine computes it. A chart reads cell ranges, or a pivot, and redraws when they change. Dashboards put pivots, slicers, charts and KPI cards on one sheet.",
+          "A pivot table groups and sums the rows of a range or a workbook table. A chart reads cell ranges, or a pivot, and redraws when they change. Dashboards put pivots, slicers, charts and KPI cards on one sheet.",
       }}
     />
   );
@@ -476,7 +440,7 @@ export function WriteChecksDiagram() {
     <FanFigure
       source={{
         title: "A local write",
-        lines: ["An edit, paste, fill or clear, or a host transaction"],
+        lines: ["An edit, paste, fill or clear,", "or a host transaction"],
       }}
       text={{
         title: "What checks a local write, and what doesn't",
@@ -486,7 +450,7 @@ export function WriteChecksDiagram() {
       tiles={[
         {
           title: "Validation rule",
-          code: ["list, number, date,", "textLength, checkbox"],
+          code: ["list · number · date · …"],
           lines: ["reject, warn or allow"],
           tone: "accent",
         },
@@ -499,7 +463,7 @@ export function WriteChecksDiagram() {
         {
           title: "Note",
           code: ["setNote(addr, text)"],
-          lines: ["Plain text; checks", "nothing"],
+          lines: ["Plain text; checks nothing"],
           tone: "muted",
           unreached: true,
         },
@@ -546,23 +510,23 @@ export function DataSectionDiagram() {
 export function GroupBySpillDiagram() {
   return (
     <FlowFigure
-      note="With the default engine these functions return #NAME?; they need the full engine."
+      note="The first GROUPBY loads the array family; the cell shows `#LOADING!` until it arrives."
       steps={[
         { title: "Orders A1:G12", lines: ["Region in column A,", "Revenue in column E"] },
         {
           title: "One formula",
-          code: ["=GROUPBY(A1:A12,", "  E1:E12, SUM)"],
+          code: ["=GROUPBY(A1:A12, E1:E12, SUM)"],
         },
         {
           title: "Spills a summary",
-          code: ["East     1550", "North    3090", "South    2720", "Total    7360"],
+          code: ["East 1550 · North 3090", "South 2720 · Total 7360"],
           tone: "accent",
         },
       ]}
       text={{
         title: "A GROUPBY formula spills one row per region",
         description:
-          "Over 12 orders in A1:G12, with the region in column A and revenue in column E, =GROUPBY(A1:A12, E1:E12, SUM) spills East 1550, North 3090, South 2720 and a total of 7360. The function needs the full engine; with the default engine it returns #NAME?.",
+          "Over 12 orders in A1:G12, with the region in column A and revenue in column E, =GROUPBY(A1:A12, E1:E12, SUM) spills East 1550, North 3090, South 2720 and a total of 7360. The first GROUPBY of a page loads the engine's array family, and the cell shows #LOADING! until it arrives.",
       }}
     />
   );
@@ -577,22 +541,22 @@ export function FormulaHelpPartsDiagram() {
       text={{
         title: "What formula help shows while you type",
         description:
-          "While a cell editor or the formula bar holds a formula, the grid shows autocomplete for the function name at the caret, the argument guide with the current argument in bold, live errors underlined in the text, a colour for each reference and its range, and a preview of the result when the formula has no problem.",
+          "While a cell editor or the formula bar holds a formula, the grid shows autocomplete for the function name at the caret, the argument guide with the current argument in bold, live errors underlined in the text, a color for each reference and its range, and a preview of the result when the formula has no problem.",
       }}
       tiles={[
         { title: "Autocomplete", lines: ["Functions that start", "with the name at the caret"] },
         {
           title: "Argument guide",
-          code: ["ROUND(number, digits)"],
-          lines: ["The current argument", "in bold"],
+          code: ["ROUND(number, num_digits)"],
+          lines: ["The current argument in bold"],
           tone: "accent",
         },
         { title: "Live errors", lines: ["Underlined where the", "engine's parser fails"] },
-        { title: "Coloured references", lines: ["Each reference and its", "range share a colour"] },
+        { title: "Colored references", lines: ["Each reference and its", "range share a color"] },
         {
           title: "Result preview",
           code: ["= 0.99"],
-          lines: ["When the formula has", "no problem"],
+          lines: ["When the formula has no problem"],
         },
       ]}
     />
@@ -608,7 +572,7 @@ export function FormulasSectionDiagram() {
       text={{
         title: "What the Formulas pages cover",
         description:
-          "Writing formulas and references, with formula help. Dynamic arrays and spills. Lookups, criteria, finance and the analysis functions of the full engine. Custom functions. Recalculation: iterative calculation and volatile functions.",
+          "Writing formulas and references, with formula help. Dynamic arrays and spills. Lookups, criteria, finance and the analysis functions. Custom functions. Recalculation: iterative calculation and volatile functions.",
       }}
       tiles={[
         { eyebrow: "Write", title: "References", lines: ["Point mode, help", "and operators"] },
@@ -633,46 +597,13 @@ export function FormulasSectionDiagram() {
   );
 }
 
-/** Grid methods: the handle createGrid returns, its methods grouped by task. */
-export function GridHandleDiagram() {
-  return (
-    <FanFigure
-      source={{
-        title: "createGrid(host, options) returns a Grid handle",
-        lines: ["Its methods, grouped by the task they do"],
-      }}
-      text={{
-        title: "The Grid handle's methods by task",
-        description:
-          "createGrid returns a Grid handle. Document and sheets: applyTransaction, insertRows, styleRange, undo. Selection, editing and search: setSelection, beginEdit, search, findNext. Views: sortBy, setViewSort, filterBy, hideRows, groupRows. Layout and appearance: setFrozen, setZoom, setColumnWidth, setTheme. Lifecycle: on, refresh, destroy.",
-      }}
-      tiles={[
-        {
-          title: "Document",
-          code: ["applyTransaction", "insertRows", "styleRange", "undo · redo"],
-        },
-        { title: "Selection", code: ["setSelection", "beginEdit", "search", "findNext"] },
-        {
-          title: "Views",
-          code: ["sortBy", "setViewSort", "filterBy", "hideRows", "groupRows"],
-          tone: "muted",
-        },
-        {
-          title: "Layout and lifecycle",
-          code: ["setFrozen", "setZoom", "setColumnWidth", "setTheme", "on · refresh", "destroy"],
-        },
-      ]}
-    />
-  );
-}
-
 /** Touch: where a touch pointer goes down decides what the gesture does. */
 export function TouchGesturesDiagram() {
   return (
     <FanFigure
       source={{
         title: "A touch pointer goes down",
-        lines: ["Where it starts decides what the gesture does"],
+        lines: ["Where it starts decides", "what the gesture does"],
       }}
       text={{
         title: "What each touch gesture does",
@@ -680,16 +611,16 @@ export function TouchGesturesDiagram() {
           "A tap on a cell selects it, and a tap on a column header selects the column. A double-tap on a cell begins editing. A drag that starts on a plain cell scrolls natively: the grid neither captures the pointer nor prevents the default. A drag that starts on the fill handle fills, on a row or column boundary resizes, and on the border of a multi-cell selection extends it; these capture the pointer.",
       }}
       tiles={[
-        { title: "Tap", lines: ["Selects the cell;", "on a header, the", "column"] },
-        { title: "Double-tap", lines: ["Begins editing", "the cell"] },
+        { title: "Tap", lines: ["Selects the cell;", "on a header, the column"] },
+        { title: "Double-tap", lines: ["Begins editing the cell"] },
         {
           title: "Drag on a cell",
-          lines: ["Native scroll:", "no capture, no", "preventDefault"],
+          lines: ["Native scroll: no pointer capture,", "no preventDefault"],
           tone: "muted",
         },
         {
           title: "Drag on a handle",
-          lines: ["Fill handle: fill", "Boundary: resize", "Border: extend"],
+          lines: ["Fill handle fills; boundary resizes;", "selection border extends"],
         },
       ]}
     />
@@ -704,10 +635,7 @@ export function EditorLifecycleDiagram() {
         from: 1,
         step: {
           title: "Escape: cancel()",
-          lines: [
-            "context.signal aborts first; destroy()",
-            "runs once, and focus returns to the grid",
-          ],
+          lines: ["Aborts context.signal first;", "destroy() runs once; grid gets focus"],
           tone: "muted",
         },
       }}
@@ -741,17 +669,17 @@ export function EditorLifecycleDiagram() {
 export function ThemeLayersDiagram() {
   return (
     <FlowFigure
-      note="setTheme and replaceTheme repaint the grid and emit theme-change."
+      note="`setTheme` and `replaceTheme` repaint the grid and emit `theme-change`."
       steps={[
         { title: "DEFAULT_THEME", lines: ["The built-in values,", "such as rowHeight 28"] },
         {
           title: "CSS custom properties",
           code: ["--sheetwrite-*"],
-          lines: ["read by resolveThemeFromCss", "from the host's style"],
+          lines: ["resolveThemeFromCss reads them"],
         },
         {
           title: "opts.theme · setTheme",
-          lines: ["A Partial<Theme> that", "wins last"],
+          lines: ["A Partial<Theme> that wins last"],
           tone: "accent",
         },
       ]}
@@ -845,11 +773,7 @@ export function KeyboardShortcutsDiagram() {
         from: 2,
         step: {
           title: "key-bindings-change",
-          lines: [
-            "The host stores the",
-            "bindings and passes them back",
-            "as config.keyboard.bindings",
-          ],
+          lines: ["The host stores them and passes", "config.keyboard.bindings back"],
           tone: "muted",
         },
       }}
@@ -870,7 +794,7 @@ export function PasteSpecialDiagram() {
   ] as const;
   return (
     <FlowFigure
-      note="Transpose pastes rows as columns, and Paste Link writes formulas such as =$A$1 instead of the contents."
+      note="Transpose pastes rows as columns. Paste Link writes formulas such as `=$A$1` instead of the contents."
       steps={[
         {
           title: "Copy A1:A3",
@@ -887,7 +811,7 @@ export function PasteSpecialDiagram() {
         },
         {
           title: "Paste Special on C1",
-          lines: ["Paste: Values", "Operation: Add", "Skip blanks"],
+          lines: ["Paste: Values · Operation: Add", "Skip blanks"],
           tone: "accent",
         },
         {
@@ -922,13 +846,13 @@ export function FindAllDiagram() {
           lines: ["Every visible sheet,", "in tab order"],
           tone: "accent",
         },
-        { title: "12 cells found", lines: ["Sheet, cell, value", "and formula of each"] },
+        { title: "12 cells found", lines: ["Sheet, cell and value;", "formula when there is one"] },
         { title: "Click a result", lines: ["Its sheet shows and", "the cell is selected"] },
       ]}
       text={{
         title: "How Find All searches a workbook",
         description:
-          "In the find bar's Options, set Within to Workbook and Look in to Values. Find All then searches every visible sheet in tab order, skipping hidden sheets, and lists each match with its sheet, cell, value and formula, counted as, for example, 12 cells found. Clicking a result shows its sheet and selects the cell. Find Next also goes on to the next sheet that has a match.",
+          "In the find bar's Options, set Within to Workbook and Look in to Values. Find All then searches every visible sheet in tab order, skipping hidden sheets, and lists each match with its sheet, cell and value, and its formula when it has one, counted as, for example, 12 cells found. Clicking a result shows its sheet and selects the cell. Find Next also goes on to the next sheet that has a match.",
       }}
     />
   );
@@ -963,7 +887,6 @@ export function ValidationAlertsDiagram() {
 
 /** Feature diagrams by the name a placement uses. */
 export const FEATURE_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
-  "grid-handle": GridHandleDiagram,
   "touch-gestures": TouchGesturesDiagram,
   "editor-lifecycle": EditorLifecycleDiagram,
   "theme-layers": ThemeLayersDiagram,
@@ -980,7 +903,6 @@ export const FEATURE_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
   "number-format-codes": NumberFormatCodesDiagram,
   "formatting-section": FormattingSectionDiagram,
   "chart-ranges": ChartRangesDiagram,
-  "pivot-output": PivotOutputDiagram,
   "analysis-section": AnalysisSectionDiagram,
   "write-checks": WriteChecksDiagram,
   "data-section": DataSectionDiagram,

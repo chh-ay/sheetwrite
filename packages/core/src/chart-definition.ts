@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import {
   dataProperties,
@@ -11,6 +12,7 @@ import type {
   ChartDefinition,
   ChartKind,
   ChartRange,
+  ChartColors,
   ChartSeries,
 } from "./types/chart.js";
 import type { Range, SheetId } from "./types/coordinates.js";
@@ -42,6 +44,152 @@ export const CHART_KIND_LABELS: Readonly<Record<ChartKind, string>> = {
   scatter: "Scatter",
 };
 
+/** Copies a valid field value, or returns null when it is invalid. */
+type FieldCheck = (value: unknown) => unknown;
+type FieldChecks = Readonly<Record<string, FieldCheck>>;
+
+/** Excel's widest line, in points. */
+const MAX_LINE_POINTS = 1584;
+/** Excel's smallest and largest marker sizes, in points. */
+const MIN_MARKER_POINTS = 2;
+const MAX_MARKER_POINTS = 72;
+/** The largest `xsd:unsignedInt`. */
+const MAX_STYLE_ID = 0xffff_ffff;
+/** ECMA-376's `c:style` runs from 1 to 48. */
+const MAX_LEGACY_STYLE = 48;
+const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/i;
+/** Every `ChartColors` palette, in the order of Chart Design › Change Colors. */
+export const CHART_PALETTES: readonly ChartColors[] = [
+  "colorful2",
+  "colorful3",
+  "colorful4",
+  ...Array.from({ length: 13 }, (_, index) => `monochromatic${index + 1}` as ChartColors),
+];
+
+const one_of =
+  (values: readonly unknown[]): FieldCheck =>
+  (value) =>
+    values.includes(value) ? value : null;
+const flag: FieldCheck = (value) => (typeof value === "boolean" ? value : null);
+const color: FieldCheck = (value) =>
+  value === "none" || (typeof value === "string" && CHART_COLOR.test(value)) ? value : null;
+const format_code: FieldCheck = (value) => (valid_chart_text(value) && value !== "" ? value : null);
+
+/** Copy the fields of `source` that `checks` names; false when one is invalid. */
+function copy_fields(
+  source: Record<string, unknown>,
+  checks: FieldChecks,
+  target: object,
+): boolean {
+  for (const key in checks) {
+    if (source[key] === undefined) continue;
+    const value = checks[key]?.(source[key]);
+    if (value === null) return false;
+    (target as Record<string, unknown>)[key] = value;
+  }
+  return true;
+}
+
+/** A check that copies an object holding only the fields of `checks`. */
+function record(checks: FieldChecks, valid = (_copy: Record<string, number>) => true): FieldCheck {
+  const keys = new Set(Object.keys(checks));
+  return (value) => {
+    const source = dataProperties(value, keys);
+    const copy = {};
+    return source && copy_fields(source, checks, copy) && valid(copy) ? copy : null;
+  };
+}
+
+const SHAPE_CHECKS: FieldChecks = {
+  fill: color,
+  line: record({
+    color,
+    width: (value) =>
+      typeof value === "number" && value >= 0 && value <= MAX_LINE_POINTS ? value : null,
+    dash: one_of([
+      "solid",
+      "roundDot",
+      "squareDot",
+      "dash",
+      "dashDot",
+      "longDash",
+      "longDashDot",
+      "longDashDotDot",
+    ]),
+  }),
+};
+const shape = record(SHAPE_CHECKS);
+const data_labels = record({
+  value: flag,
+  category: flag,
+  seriesName: flag,
+  percent: flag,
+  position: one_of([
+    "center",
+    "insideEnd",
+    "insideBase",
+    "outsideEnd",
+    "left",
+    "right",
+    "above",
+    "below",
+    "bestFit",
+  ]),
+  numberFormat: format_code,
+});
+const axis = record(
+  {
+    min: (value) => (Number.isFinite(value) ? value : null),
+    max: (value) => (Number.isFinite(value) ? value : null),
+    majorUnit: (value) =>
+      typeof value === "number" && value > 0 && value < Infinity ? value : null,
+    numberFormat: format_code,
+    majorGridlines: flag,
+    minorGridlines: flag,
+  },
+  ({ min, max }) => min === undefined || max === undefined || min < max,
+);
+const SERIES_FORMAT_CHECKS: FieldChecks = {
+  ...SHAPE_CHECKS,
+  marker: record({
+    symbol: one_of([
+      "none",
+      "circle",
+      "square",
+      "diamond",
+      "triangle",
+      "x",
+      "star",
+      "dash",
+      "dot",
+      "plus",
+    ]),
+    size: (value) =>
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= MIN_MARKER_POINTS &&
+      value <= MAX_MARKER_POINTS
+        ? value
+        : null,
+  }),
+  dataLabels: data_labels,
+};
+const CHART_FORMAT_CHECKS: FieldChecks = {
+  dataLabels: data_labels,
+  colors: one_of(CHART_PALETTES),
+  // An `xsd:unsignedInt`, as the Chart Style part's `id`.
+  style: (value) =>
+    Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_STYLE_ID
+      ? value
+      : null,
+  legacyStyle: (value) =>
+    Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_LEGACY_STYLE
+      ? value
+      : null,
+  chartArea: shape,
+  plotArea: shape,
+};
+
 const LEGEND_POSITIONS: ReadonlySet<unknown> = new Set(["none", "top", "right", "bottom", "left"]);
 const CHART_KEYS = new Set([
   "id",
@@ -53,10 +201,17 @@ const CHART_KEYS = new Set([
   "series",
   "pivot",
   "pivotValues",
+  ...Object.keys(CHART_FORMAT_CHECKS),
 ]);
-const AXES_KEYS = new Set(["xTitle", "yTitle", "multiLevelLabels"]);
+const AXES_KEYS = new Set(["xTitle", "yTitle", "multiLevelLabels", "x", "y"]);
 const ANCHOR_KEYS = new Set(["row", "col", "offsetX", "offsetY", "width", "height"]);
-const SERIES_KEYS = new Set(["name", "nameRange", "values", "categories"]);
+const SERIES_KEYS = new Set([
+  "name",
+  "nameRange",
+  "values",
+  "categories",
+  ...Object.keys(SERIES_FORMAT_CHECKS),
+]);
 
 /** The worksheet dimensions a chart is checked against. */
 export interface ChartSheetBounds {
@@ -65,15 +220,15 @@ export interface ChartSheetBounds {
   readonly columns: { readonly length: number };
 }
 
-function isChartKind(value: unknown): value is ChartKind {
+function is_chart_kind(value: unknown): value is ChartKind {
   return typeof value === "string" && Object.hasOwn(CHART_KIND_LABELS, value);
 }
 
-function isLegendPosition(value: unknown): value is NonNullable<ChartDefinition["legend"]> {
+function is_legend_position(value: unknown): value is NonNullable<ChartDefinition["legend"]> {
   return LEGEND_POSITIONS.has(value);
 }
 
-function validChartId(value: unknown): value is string {
+function valid_chart_id(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length > 0 &&
@@ -83,7 +238,7 @@ function validChartId(value: unknown): value is string {
   );
 }
 
-function validChartText(value: unknown): value is string {
+function valid_chart_text(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length <= MAX_CHART_TEXT_LENGTH &&
@@ -100,11 +255,12 @@ function pixels(value: unknown, positive: boolean): value is number {
   );
 }
 
-function sanitizeChartRange(value: unknown): ChartRange | null {
+function sanitize_chart_range(value: unknown): ChartRange | null {
   return value === "#REF!" ? value : sanitizeRange(value);
 }
 
-function sanitizeAnchor(value: unknown): ChartAnchor | null {
+/** A copy of a valid chart, slicer or timeline anchor; null for anything else. */
+export function sanitizeChartAnchor(value: unknown): ChartAnchor | null {
   const anchor = dataProperties(value, ANCHOR_KEYS);
   if (
     !anchor ||
@@ -132,48 +288,50 @@ function sanitizeAnchor(value: unknown): ChartAnchor | null {
   };
 }
 
-function sanitizeSeries(value: unknown): ChartSeries | null {
+function sanitize_series(value: unknown): ChartSeries | null {
   const series = dataProperties(value, SERIES_KEYS);
   if (!series) return null;
 
-  const values = sanitizeChartRange(series.values);
-  const nameRange =
-    series.nameRange === undefined ? undefined : sanitizeChartRange(series.nameRange);
+  const values = sanitize_chart_range(series.values);
+  const name_range =
+    series.nameRange === undefined ? undefined : sanitize_chart_range(series.nameRange);
   const categories =
-    series.categories === undefined ? undefined : sanitizeChartRange(series.categories);
+    series.categories === undefined ? undefined : sanitize_chart_range(series.categories);
   if (
     !values ||
-    nameRange === null ||
+    name_range === null ||
     categories === null ||
-    (series.name !== undefined && !validChartText(series.name))
+    (series.name !== undefined && !valid_chart_text(series.name))
   ) {
     return null;
   }
 
-  return {
+  const copy: ChartSeries = {
     ...(series.name !== undefined ? { name: series.name } : {}),
-    ...(nameRange !== undefined ? { nameRange } : {}),
+    ...(name_range !== undefined ? { nameRange: name_range } : {}),
     values,
     ...(categories !== undefined ? { categories } : {}),
   };
+  return copy_fields(series, SERIES_FORMAT_CHECKS, copy) ? copy : null;
 }
 
-function sanitizeAxes(value: unknown): ChartDefinition["axes"] | null {
+function sanitize_axes(value: unknown): ChartDefinition["axes"] | null {
   const axes = dataProperties(value, AXES_KEYS);
   if (
     !axes ||
-    (axes.xTitle !== undefined && !validChartText(axes.xTitle)) ||
-    (axes.yTitle !== undefined && !validChartText(axes.yTitle)) ||
+    (axes.xTitle !== undefined && !valid_chart_text(axes.xTitle)) ||
+    (axes.yTitle !== undefined && !valid_chart_text(axes.yTitle)) ||
     (axes.multiLevelLabels !== undefined && typeof axes.multiLevelLabels !== "boolean")
   ) {
     return null;
   }
 
-  return {
+  const copy = {
     ...(axes.xTitle !== undefined ? { xTitle: axes.xTitle } : {}),
     ...(axes.yTitle !== undefined ? { yTitle: axes.yTitle } : {}),
     ...(axes.multiLevelLabels !== undefined ? { multiLevelLabels: axes.multiLevelLabels } : {}),
   };
+  return copy_fields(axes, { x: axis, y: axis }, copy) ? copy : null;
 }
 
 /**
@@ -181,7 +339,7 @@ function sanitizeAxes(value: unknown): ChartDefinition["axes"] | null {
  * `MAX_CHART_SERIES` distinct whole numbers below `MAX_CHART_SERIES`, or
  * null when `value` is not one.
  */
-function sanitizePivotValues(value: unknown): number[] | null {
+function sanitize_pivot_values(value: unknown): number[] | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CHART_SERIES) return null;
   const positions: number[] = [];
   for (const position of value) {
@@ -208,45 +366,46 @@ export function sanitizeChartDefinition(value: unknown): ChartDefinition | null 
     const chart = dataProperties(value, CHART_KEYS);
     if (
       !chart ||
-      !validChartId(chart.id) ||
-      !isChartKind(chart.kind) ||
-      (chart.title !== undefined && !validChartText(chart.title)) ||
-      (chart.legend !== undefined && !isLegendPosition(chart.legend)) ||
-      (chart.pivot !== undefined && !validChartText(chart.pivot)) ||
+      !valid_chart_id(chart.id) ||
+      !is_chart_kind(chart.kind) ||
+      (chart.title !== undefined && !valid_chart_text(chart.title)) ||
+      (chart.legend !== undefined && !is_legend_position(chart.legend)) ||
+      (chart.pivot !== undefined && !valid_chart_text(chart.pivot)) ||
       !Array.isArray(chart.series) ||
       chart.series.length > MAX_CHART_SERIES
     ) {
       return null;
     }
 
-    const anchor = sanitizeAnchor(chart.anchor);
-    const axes = chart.axes === undefined ? undefined : sanitizeAxes(chart.axes);
+    const anchor = sanitizeChartAnchor(chart.anchor);
+    const axes = chart.axes === undefined ? undefined : sanitize_axes(chart.axes);
     // Value positions only mean something for a chart over a pivot.
-    const pivotValues =
+    const pivot_values =
       chart.pivotValues === undefined || chart.pivot === undefined
         ? undefined
-        : sanitizePivotValues(chart.pivotValues);
-    if (!anchor || axes === null || pivotValues === null) return null;
+        : sanitize_pivot_values(chart.pivotValues);
+    if (!anchor || axes === null || pivot_values === null) return null;
     if (chart.pivotValues !== undefined && chart.pivot === undefined) return null;
 
     const series: ChartSeries[] = [];
     for (const entry of chart.series) {
-      const sanitized = sanitizeSeries(entry);
+      const sanitized = sanitize_series(entry);
       if (!sanitized) return null;
       series.push(sanitized);
     }
 
-    return {
+    const copy: ChartDefinition = {
       id: chart.id,
       kind: chart.kind,
       ...(chart.title !== undefined ? { title: chart.title } : {}),
       ...(axes !== undefined ? { axes } : {}),
       ...(chart.legend !== undefined ? { legend: chart.legend } : {}),
       ...(chart.pivot !== undefined ? { pivot: chart.pivot } : {}),
-      ...(pivotValues !== undefined ? { pivotValues } : {}),
+      ...(pivot_values !== undefined ? { pivotValues: pivot_values } : {}),
       anchor,
       series,
     };
+    return copy_fields(chart, CHART_FORMAT_CHECKS, copy) ? copy : null;
   } catch {
     // Hostile series arrays, including proxies and custom iterators, can throw during iteration.
     return null;
@@ -343,7 +502,7 @@ export function assertWorkbookCharts(
       throw new SheetwriteError(
         "invalid-snapshot",
         "snapshot-allocate",
-        `Sheetwrite: invalid chart on sheet ${sheet.id}`,
+        errorMessage("sheet-chart-invalid", `Sheetwrite: invalid chart on sheet ${sheet.id}`),
         { context: { sheet: sheet.id } },
       );
     }
@@ -361,7 +520,7 @@ export function mapChartSources(
   map: (range: Range) => ChartRange,
 ): ChartDefinition {
   let changed = false;
-  const mapRange = (range: ChartRange): ChartRange => {
+  const map_range = (range: ChartRange): ChartRange => {
     if (range === "#REF!") return range;
     const next = map(range);
     if (next !== range) changed = true;
@@ -369,9 +528,9 @@ export function mapChartSources(
   };
 
   const series = chart.series.map((entry) => {
-    const next: ChartSeries = { ...entry, values: mapRange(entry.values) };
-    if (entry.nameRange !== undefined) next.nameRange = mapRange(entry.nameRange);
-    if (entry.categories !== undefined) next.categories = mapRange(entry.categories);
+    const next: ChartSeries = { ...entry, values: map_range(entry.values) };
+    if (entry.nameRange !== undefined) next.nameRange = map_range(entry.nameRange);
+    if (entry.categories !== undefined) next.categories = map_range(entry.categories);
     return next;
   });
   return changed ? { ...chart, series } : chart;
@@ -411,7 +570,7 @@ export type ChartAxisEdit =
  * The new inclusive span of `[start, end]`, or null when every index was deleted.
  * Insert and delete are O(1) from the edit; only moves walk the endpoints.
  */
-function rebaseSpan(start: number, end: number, edit: ChartAxisEdit): [number, number] | null {
+function rebase_span(start: number, end: number, edit: ChartAxisEdit): [number, number] | null {
   const low = Math.min(start, end);
   const high = Math.max(start, end);
   if (edit.kind === "insert") {
@@ -423,20 +582,30 @@ function rebaseSpan(start: number, end: number, edit: ChartAxisEdit): [number, n
     if (low >= edit.at && high < after) return null;
 
     // A deleted endpoint clamps to the nearest surviving index inside the span.
-    const nextLow = low < edit.at ? low : low < after ? edit.at : low - edit.count;
-    const nextHigh = high < edit.at ? high : high < after ? edit.at - 1 : high - edit.count;
-    return [nextLow, nextHigh];
+    const next_low = low < edit.at ? low : low < after ? edit.at : low - edit.count;
+    const next_high = high < edit.at ? high : high < after ? edit.at - 1 : high - edit.count;
+    return [next_low, next_high];
   }
 
   return remapSpan(low, high, (index) => moveIndex(index, edit.from, edit.count, edit.to));
 }
 
-function rebaseAnchorIndex(index: number, edit: ChartAxisEdit): number {
-  if (edit.kind === "insert") return index >= edit.at ? index + edit.count : index;
-  if (edit.kind === "move") return moveIndex(index, edit.from, edit.count, edit.to);
-  if (index < edit.at) return index;
-  if (index >= edit.at + edit.count) return index - edit.count;
-  return Math.max(0, Math.min(edit.at, edit.remaining - 1));
+/**
+ * `anchor` after one row or column edit of its own sheet: an anchor cell
+ * that was deleted pins to the first surviving index at the deletion
+ * position. An unchanged anchor keeps its identity.
+ */
+export function rebaseChartAnchor(anchor: ChartAnchor, edit: ChartAxisEdit): ChartAnchor {
+  const rows = edit.axis === "row";
+  const index = rows ? anchor.row : anchor.col;
+  let mapped: number;
+  if (edit.kind === "insert") mapped = index >= edit.at ? index + edit.count : index;
+  else if (edit.kind === "move") mapped = moveIndex(index, edit.from, edit.count, edit.to);
+  else if (index < edit.at) mapped = index;
+  else if (index >= edit.at + edit.count) mapped = index - edit.count;
+  else mapped = Math.max(0, Math.min(edit.at, edit.remaining - 1));
+  if (mapped === index) return anchor;
+  return rows ? { ...anchor, row: mapped } : { ...anchor, col: mapped };
 }
 
 /**
@@ -456,7 +625,7 @@ export function rebaseChartAxis(
 
     const start = rows ? range.start.row : range.start.col;
     const end = rows ? range.end.row : range.end.col;
-    const span = rebaseSpan(start, end, edit);
+    const span = rebase_span(start, end, edit);
     if (!span) return "#REF!";
     if (span[0] === Math.min(start, end) && span[1] === Math.max(start, end)) return range;
 
@@ -474,14 +643,8 @@ export function rebaseChartAxis(
   });
   if (owner !== edit.sheet) return rebased;
 
-  const index = rows ? chart.anchor.row : chart.anchor.col;
-  const mapped = rebaseAnchorIndex(index, edit);
-  if (mapped === index) return rebased;
-
-  return {
-    ...rebased,
-    anchor: rows ? { ...chart.anchor, row: mapped } : { ...chart.anchor, col: mapped },
-  };
+  const anchor = rebaseChartAnchor(chart.anchor, edit);
+  return anchor === chart.anchor ? rebased : { ...rebased, anchor };
 }
 
 /** Rewrite every source on a removed sheet to `#REF!`. */

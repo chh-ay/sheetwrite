@@ -61,7 +61,7 @@ grid.store.applyTransaction({
 
 ## Array constants
 
-Both engines accept array constants in braces. Commas separate columns and semicolons separate rows: `={1,2;3,4}` spills into two rows and two columns. `={1,2,3}` is one row; `={1;2;3}` is one column. Normal spill limits and collision rules apply.
+Formulas accept array constants in braces. Commas separate columns and semicolons separate rows: `={1,2;3,4}` spills into two rows and two columns. `={1,2,3}` is one row; `={1;2;3}` is one column. Normal spill limits and collision rules apply.
 
 Elements can be numbers with an optional sign, quoted text, `TRUE`, `FALSE`, or error constants such as `#N/A`. Every row must have the same length. Empty arrays, references, and expressions inside braces are invalid and return `#VALUE!`.
 
@@ -71,7 +71,7 @@ Functions that accept arrays can use these values directly, for example `=SUM({1
 
 Put `#` after a cell reference to refer to the whole spill of the formula in that cell. If `A1` contains `=SEQUENCE(D1)`, then `=SUM(A1#)` adds all the values in the spill, and `=SORT(A1#,1,-1)` spills them in reverse order. When the spill changes size, formulas that use `A1#` use the new range. A sheet name is permitted: `='Report'!B2#`.
 
-`A1#` returns `#REF!` when the cell does not hold a spill: for example, the cell contains a value, or a collision blocks the spill (`#SPILL!`). If you delete the row or column of the anchor cell, the reference becomes `#REF!`. Both engines support spill references. XLSX files store `A1#` as `_xlfn.ANCHORARRAY(A1)`; import and export convert between the two forms.
+`A1#` returns `#REF!` when the cell does not hold a spill: for example, the cell contains a value, or a collision blocks the spill (`#SPILL!`). If you delete the row or column of the anchor cell, the reference becomes `#REF!`. XLSX files store `A1#` as `_xlfn.ANCHORARRAY(A1)`; import and export convert between the two forms.
 
 Arithmetic on a whole spill applies to each element. For example, `=A1#*10` multiplies each value in the spill by 10 and spills the result.
 
@@ -85,12 +85,30 @@ A scalar applies to every element. Rows and columns expand separately. A size of
 
 Each element uses the scalar rules for values and errors. An error affects its element, not the whole array. Functions that accept arrays use the results directly. For example, `=SUM(A1:A3*B1:B3)` returns one sum. A top-level array result spills into adjacent cells. A blocked spill returns `#SPILL!`. Array size and memory limits still apply.
 
+## Conditions over arrays
+
+`IF`, `IFERROR`, `IFNA`, `IFS`, `SWITCH`, and `CHOOSE` take arrays and ranges as Excel does. When the condition of `IF` or `IFS`, the value that `IFERROR` or `IFNA` tests, the expression or a case of `SWITCH`, or the index of `CHOOSE` is an array, the function runs once for each element and returns an array. For example, `=IF(A1:A3>1,"big","small")` spills three results, and `=SUM(IF(A1:A3>1,B1:B3))` adds the values in column B whose condition is TRUE.
+
+The other arguments expand with the same rules as operators: `=IF({TRUE,FALSE},B1:B3,A1:A3)` and `=CHOOSE({1,2},B1:B3,A1:A3)` return a two-column table. A missing `value_if_false` gives `FALSE` and an empty argument gives `0` in each element. An error in the condition stays in its element.
+
+When the condition is one value, the function returns the argument it takes, which can be a range or an array. For example, `=IF(A1>0,A1:A3,0)` spills `A1:A3` when `A1` is positive. The other argument is not evaluated.
+
+## Functions over arrays
+
+A function that takes one value runs once for each element when it gets an array or a range there, as in Excel, and returns an array of the same shape. For example, `=LEN(A1:A3)` spills three lengths, `=ROUND(B1:B3,{0,1})` spills a three-by-two table, and `=SUM(LEN(A1:A3))` adds the lengths. This covers the math, trigonometry, text, date, logical and IS functions, the financial functions `PV`, `FV`, `PMT`, `IPMT`, `PPMT` and `RATE`, and `RANDBETWEEN`, which draws once for each element.
+
+Arguments that take a range are never expanded. `SUM(A1:A3)` adds the range. In `COUNTIF`, `SUMIF` and `AVERAGEIF` only the criteria expand, in `LARGE`, `SMALL`, `PERCENTILE.INC` and `QUARTILE.INC` only `k`, in `LOOKUP` only the lookup value, and in `MATCH`, `XMATCH`, `VLOOKUP` and `HLOOKUP` the lookup value and the number arguments. For example, `=LARGE(A1:A10,{1,2,3})` returns the three largest values.
+
+The arguments expand with the same rules as operators: a single row repeats down, a single column across, and an array with fewer rows or columns than the result, and more than one, gives `#N/A` in the cells outside it. An error stays in its own element: `=ISERROR(A1:A3)` tests each cell.
+
+The functions in the engine's [families](/docs/start/engine-families/) apply the same rule: for example `=FACT({3,4})`, `=BITAND(A1:A3,12)`, `=TEXTBEFORE(A1:A3,"-")` and the statistical distributions spill one result for each element. Arguments that are lists are not expanded: the delimiters of `TEXTBEFORE` and `TEXTAFTER` are a set to match any of, and `IMSUM`, `SUMSQ` and the regression functions read their whole ranges.
+
 ## Dynamic arrays and spills
 
 `FILTER`, `SORT`, `UNIQUE`, `TRANSPOSE`, `SEQUENCE`, `TAKE`, `DROP`, `CHOOSECOLS`, and `CHOOSEROWS` return rectangular values. A direct range formula such as `=A1:B4` also spills:
 
 - `FILTER(array, include, [if_empty])` accepts a one-column include range matching the array's rows or a one-row include range matching its columns. Shape mismatches are `#VALUE!`. No selected values returns `if_empty`, or `#CALC!` when omitted.
-- `SORT(array, [sort_index], [sort_order], [by_col])` defaults to the first column, ascending. `sort_index` selects the row/column key; `sort_order` is `1` or `-1`; `by_col=TRUE` sorts columns instead of rows. For several keys, use `SORTBY` in the full engine.
+- `SORT(array, [sort_index], [sort_order], [by_col])` defaults to the first column, ascending. `sort_index` selects the row/column key; `sort_order` is `1` or `-1`; `by_col=TRUE` sorts columns instead of rows. For several keys, use `SORTBY`.
 - `UNIQUE(array, [by_col], [exactly_once])` preserves first-seen order. `by_col=TRUE` compares columns; `exactly_once=TRUE` keeps only items occurring once. An empty result is `#CALC!`.
 - `TRANSPOSE(array)` swaps rows and columns.
 - `SEQUENCE(rows, [columns], [start], [step])` requires positive integer dimensions and defaults to one column, start `1`, step `1`; values fill row-major.
@@ -119,9 +137,12 @@ children's values, as Excel does; XLSX import reads Excel's dynamic arrays back 
 formulas and drops those values. Internal rich copy preserves the anchor formula while treating children as
 derived blanks on paste; external TSV receives the displayed spill values. History snapshots
 likewise restore the anchor and recompute children, so undo never persists stale projections.
-Legacy OOXML array formulas (Ctrl+Shift+Enter, without the dynamic-array flag) and data-table
-formula records remain inert source text with an explicit warning rather than being silently
-treated as Sheetwrite spills.
+Legacy OOXML array formulas (Ctrl+Shift+Enter, without the dynamic-array flag) import as
+anchor formulas that spill from their first cell, and drop the values saved in their range.
+Excel fills exactly the formula's range instead, so a result of another size differs; an
+array formula over more than one cell imports with an `unsupported-feature` warning. Export
+writes such a formula as a dynamic array. A data table (What-If Analysis) keeps the values
+Excel saved, which do not recalculate, with a warning.
 
 ## Editing a spill
 

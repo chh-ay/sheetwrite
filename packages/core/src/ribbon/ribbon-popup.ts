@@ -3,10 +3,20 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
-import { type PopupPlacement, popupPosition } from "../menu-surface.js";
+import { h } from "../dom.js";
+import { listStep } from "../list-step.js";
+import {
+  drillsDown,
+  fitPopup,
+  type PopupPlacement,
+  popupPosition,
+  showInSurface,
+} from "../menu-surface.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
+/** How far a submenu overlaps its parent menu, as the context menu's do. */
+const SUBMENU_OVERLAP_PX = 2;
 
 /** Elements arrow keys move between inside an open popup. */
 const NAVIGABLE =
@@ -14,7 +24,7 @@ const NAVIGABLE =
 
 /** Tab stops inside a dialog surface; of a radio group only the checked radio is one. */
 const DIALOG_TAB_STOPS =
-  'input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled)';
+  'input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
 
 export interface PopupOptions {
   /** ARIA role of the surface: "menu", "listbox", "dialog" or "group". */
@@ -24,6 +34,18 @@ export interface PopupOptions {
   readonly focus: boolean;
   /** Runs after the popup closes, e.g. to move a borrowed group body back. */
   readonly onClose?: () => void;
+  /**
+   * On a phone or touch screen (`drillsDown`), a popup opened from inside
+   * another takes its place, with Back first, as the context menu's submenus
+   * do, instead of stacking over it.
+   */
+  readonly drillIn?: boolean;
+  /**
+   * Beside the trigger instead of below it, its first row level with the
+   * trigger, as a submenu flies out beside its row; flipped to the other
+   * side when it does not fit.
+   */
+  readonly beside?: boolean;
 }
 
 interface OpenPopup {
@@ -35,27 +57,16 @@ interface OpenPopup {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
   readonly onClose: (() => void) | undefined;
+  /** The parent a drill-in popup covers; it shows again when this one closes. */
+  readonly covers: HTMLElement | undefined;
 }
 
 /** Whether the trigger left the position its popup was placed against. */
-function triggerMoved(popup: OpenPopup): boolean {
+function trigger_moved(popup: OpenPopup): boolean {
   const rect = popup.trigger.getBoundingClientRect();
   return (
     Math.abs(rect.left - popup.anchor.left) >= 0.5 || Math.abs(rect.top - popup.anchor.top) >= 0.5
   );
-}
-
-/**
- * Scroll only the surface to show an element of a popup, when the surface is
- * taller than its maximum height. `scrollIntoView` and a focus scroll can also
- * scroll the document (WebKit does, even for a fixed surface); that moves the
- * trigger, which closes the popup.
- */
-export function showInSurface(surface: HTMLElement, element: HTMLElement): void {
-  const shown = surface.getBoundingClientRect();
-  const box = element.getBoundingClientRect();
-  if (box.top < shown.top) surface.scrollTop -= shown.top - box.top;
-  else if (box.bottom > shown.bottom) surface.scrollTop += box.bottom - shown.bottom;
 }
 
 /** Focus an element of a popup without a document scroll; see `showInSurface`. */
@@ -64,7 +75,7 @@ export function focusInSurface(surface: HTMLElement, element: HTMLElement): void
   showInSurface(surface, element);
 }
 
-let popupSerial = 0;
+let popup_serial = 0;
 
 export class RibbonPopup {
   /** Open popups, outermost first. */
@@ -73,14 +84,25 @@ export class RibbonPopup {
 
   constructor(private readonly host: HTMLElement) {
     const signal = this.listeners.signal;
-    document.addEventListener("pointerdown", this.onOutsidePointer, { capture: true, signal });
-    // Ignore delayed events when the popup already uses the current geometry.
-    window.addEventListener("resize", this.onResize, { signal });
-    document.addEventListener("scroll", this.onScroll, { capture: true, signal });
+    document.addEventListener("pointerdown", this.on_outside_pointer, { capture: true, signal });
+    // Resize and scroll close a popup only when the geometry it was placed
+    // against changed, so a late event does not close it.
+    window.addEventListener("resize", this.on_resize, { signal });
+    document.addEventListener("scroll", this.on_scroll, { capture: true, signal });
   }
 
   isOpen(trigger: HTMLElement): boolean {
     return this.stack.some((popup) => popup.trigger === trigger);
+  }
+
+  /** Whether `node` is inside an open popup. */
+  contains(node: Node | null): boolean {
+    return node !== null && this.stack.some((popup) => popup.surface.contains(node));
+  }
+
+  /** The innermost open popup's surface. */
+  top(): HTMLElement | undefined {
+    return this.stack.at(-1)?.surface;
   }
 
   /**
@@ -90,19 +112,30 @@ export class RibbonPopup {
   open(trigger: HTMLElement, surface: HTMLElement, options: PopupOptions): void {
     let parents = this.stack.length;
     while (parents > 0 && !this.stack[parents - 1]?.surface.contains(trigger)) parents -= 1;
-    this.closeAbove(parents, false);
+    this.close_above(parents, false);
+    const parent = parents > 0 ? this.stack[parents - 1]?.surface : undefined;
+    const covers = options.drillIn === true && drillsDown() ? parent : undefined;
 
-    popupSerial += 1;
-    surface.id = `sheetwrite-ribbon-popup-${popupSerial}`;
-    surface.classList.add("sheetwrite-ribbon-popup");
+    popup_serial += 1;
+    surface.id = `sheetwrite-ribbon-popup-${popup_serial}`;
+    // Every popup is a menu surface with the ribbon's dense rows and controls.
+    surface.classList.add("sheetwrite-ribbon-popup", "sheetwrite-menu", "sheetwrite-scope");
+    surface.dataset.size = "sm";
     surface.setAttribute("role", options.role);
     surface.setAttribute("aria-label", options.label);
-    surface.addEventListener("keydown", this.onKeydown);
+    surface.addEventListener("keydown", this.on_keydown);
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", surface.id);
+    if (covers !== undefined) surface.prepend(this.back_row(trigger, covers));
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
+    // Fixed before it is attached: a surface in the page's flow, even for one
+    // layout, makes the browser's scroll anchoring scroll the page, which
+    // moves the trigger and closes the popup.
+    surface.style.position = "fixed";
+    surface.style.left = "0px";
+    surface.style.top = "0px";
     this.host.appendChild(surface);
     this.stack.push({
       surface,
@@ -111,22 +144,95 @@ export class RibbonPopup {
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
       onClose: options.onClose,
+      covers,
     });
-    this.place(anchor, surface);
+    if (covers !== undefined) this.place_over(covers, surface);
+    else if (options.beside === true && parent !== undefined) {
+      this.place_beside(parent, anchor, surface);
+    } else this.place(anchor, surface);
 
-    const first = options.focus ? surface.querySelector<HTMLElement>(NAVIGABLE) : null;
-    if (first !== null) focusInSurface(surface, first);
+    if (options.focus) this.focus_first(surface);
+  }
+
+  /** Focus the first row of the popup `trigger` opened. */
+  focusFirst(trigger: HTMLElement): void {
+    const popup = this.stack.find((candidate) => candidate.trigger === trigger);
+    if (popup !== undefined) this.focus_first(popup.surface);
+  }
+
+  /** The first row, not a drill-in popup's Back: the next press acts on the list. */
+  private focus_first(surface: HTMLElement): void {
+    const rows = [...surface.querySelectorAll<HTMLElement>(NAVIGABLE)];
+    const first = rows.find((row) => !row.matches(".sheetwrite-ribbon-back")) ?? rows[0];
+    if (first !== undefined) focusInSurface(surface, first);
+  }
+
+  /** A drill-in popup's first row: Back, which shows the popup it covers again. */
+  private back_row(trigger: HTMLElement, covers: HTMLElement): HTMLButtonElement {
+    const back = h(
+      "button",
+      {
+        type: "button",
+        className: "sheetwrite-row sheetwrite-ribbon-back",
+        "aria-label": `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`,
+      },
+      h("span", "sheetwrite-label", "‹ Back"),
+    );
+    back.addEventListener("click", () => this.closeFrom(trigger, true));
+    return back;
+  }
+
+  /**
+   * In the place of the popup it covers, at least as wide, which hides until
+   * Back. It keeps its box, so the trigger inside it keeps its place too.
+   */
+  private place_over(covers: HTMLElement, surface: HTMLElement): void {
+    const box = covers.getBoundingClientRect();
+    surface.style.position = "fixed";
+    surface.style.left = covers.style.left;
+    surface.style.top = covers.style.top;
+    surface.style.minWidth = `${box.width}px`;
+    covers.style.visibility = "hidden";
+  }
+
+  /**
+   * Beside `parent`, overlapping it a little so the pointer crosses without
+   * leaving both; flipped to the left when the right edge would clip it, as
+   * the context menu's submenus are (context-menu.ts).
+   */
+  private place_beside(parent: HTMLElement, anchor: DOMRect, surface: HTMLElement): void {
+    const box = parent.getBoundingClientRect();
+    const width = surface.offsetWidth;
+    let left = box.right - SUBMENU_OVERLAP_PX;
+    if (left + width > window.innerWidth) {
+      left = Math.max(0, box.left - width + SUBMENU_OVERLAP_PX);
+    }
+    // The first row lines up with the trigger row: up by the surface's inset.
+    const inset = Number.parseFloat(getComputedStyle(surface).paddingTop) || 0;
+    const top = Math.max(
+      0,
+      Math.min(anchor.top - inset, window.innerHeight - surface.offsetHeight),
+    );
+    // Where (0, 0) lands, for a transformed ancestor, as `place` measures it.
+    const origin = surface.getBoundingClientRect();
+    surface.style.left = `${left - origin.left}px`;
+    surface.style.top = `${top - origin.top}px`;
   }
 
   /** Close the popup `trigger` opened, and any popups opened from inside it. */
   closeFrom(trigger: HTMLElement, returnFocus: boolean): void {
     const index = this.stack.findIndex((popup) => popup.trigger === trigger);
-    if (index !== -1) this.closeAbove(index, returnFocus);
+    if (index !== -1) this.close_above(index, returnFocus);
   }
 
   /** Close every popup, e.g. after a command ran. */
   closeAll(returnFocus: boolean): void {
-    this.closeAbove(0, returnFocus);
+    this.close_above(0, returnFocus);
+  }
+
+  /** Close the innermost popup only, as Esc does. */
+  closeTop(returnFocus: boolean): void {
+    this.close_above(Math.max(0, this.stack.length - 1), returnFocus);
   }
 
   destroy(): void {
@@ -135,24 +241,25 @@ export class RibbonPopup {
   }
 
   /**
-   * Close popups from the top down until `keep` remain. With `returnFocus`,
+   * Close popups from the top down until `keep` remain. With `return_focus`,
    * focus goes to the trigger of the last popup closed, which is still on
    * screen because everything above it is gone. The trigger can be in a parent
    * popup, so the focus must not scroll the page (see `focusInSurface`).
    */
-  private closeAbove(keep: number, returnFocus: boolean): void {
-    let focusTarget: HTMLElement | null = null;
+  private close_above(keep: number, return_focus: boolean): void {
+    let focus_target: HTMLElement | null = null;
     while (this.stack.length > keep) {
       const popup = this.stack.pop();
       if (popup === undefined) break;
-      popup.surface.removeEventListener("keydown", this.onKeydown);
+      popup.surface.removeEventListener("keydown", this.on_keydown);
       popup.surface.remove();
       popup.trigger.setAttribute("aria-expanded", "false");
       popup.trigger.removeAttribute("aria-controls");
+      popup.covers?.style.removeProperty("visibility");
       popup.onClose?.();
-      focusTarget = popup.trigger;
+      focus_target = popup.trigger;
     }
-    if (returnFocus) focusTarget?.focus({ preventScroll: true });
+    if (return_focus) focus_target?.focus({ preventScroll: true });
   }
 
   /**
@@ -160,19 +267,18 @@ export class RibbonPopup {
    * surface is fixed so the grid host's `overflow: hidden` cannot clip it. A
    * transformed ancestor would make "fixed" relative to that ancestor instead
    * of the viewport, so measure where (0, 0) actually lands and subtract it.
+   * The surface is never wider than the viewport, so its contents wrap
+   * (ribbon.css), and scrolls when it is too tall for either side (`fitPopup`).
    */
   private place(anchor: DOMRect, surface: HTMLElement): void {
-    surface.style.position = "fixed";
-    surface.style.left = "0px";
-    surface.style.top = "0px";
-    const origin = surface.getBoundingClientRect();
+    const origin = fitPopup(surface, anchor, POPUP_PLACEMENT);
     const { left, top } = popupPosition(anchor, origin, POPUP_PLACEMENT);
     surface.style.left = `${left - origin.left}px`;
     surface.style.top = `${top - origin.top}px`;
   }
 
   /** A press outside closes every popup it is not inside. */
-  private readonly onOutsidePointer = (event: PointerEvent): void => {
+  private readonly on_outside_pointer = (event: PointerEvent): void => {
     const target = event.target;
     if (!(target instanceof Node)) return;
     let keep = this.stack.length;
@@ -183,7 +289,7 @@ export class RibbonPopup {
       }
       keep -= 1;
     }
-    this.closeAbove(keep, false);
+    this.close_above(keep, false);
   };
 
   /**
@@ -192,24 +298,25 @@ export class RibbonPopup {
    * a page scroll event that WebKit delivers after the popup opened, for a
    * scroll that happened before.
    */
-  private readonly onScroll = (): void => {
-    const moved = this.stack.findIndex(triggerMoved);
-    if (moved !== -1) this.closeAbove(moved, false);
+  private readonly on_scroll = (): void => {
+    const moved = this.stack.findIndex(trigger_moved);
+    if (moved !== -1) this.close_above(moved, false);
   };
 
   /** A late resize must not dismiss a popup placed after that resize. */
-  private readonly onResize = (): void => {
+  private readonly on_resize = (): void => {
     const changed = this.stack.findIndex(
       (popup) =>
         popup.viewportWidth !== window.innerWidth ||
         popup.viewportHeight !== window.innerHeight ||
-        triggerMoved(popup),
+        trigger_moved(popup),
     );
-    if (changed !== -1) this.closeAbove(changed, false);
+    if (changed !== -1) this.close_above(changed, false);
   };
 
-  private readonly onKeydown = (event: KeyboardEvent): void => {
-    // Popups are mounted in the grid host too; see Ribbon.onKeydown.
+  private readonly on_keydown = (event: KeyboardEvent): void => {
+    // Popups are mounted in the grid host too, so plain keys stop here, as in
+    // `Ribbon.on_keydown`.
     if (!event.ctrlKey && !event.metaKey) event.stopPropagation();
     // Nested surfaces both hear the key; only the innermost one acts on it.
     const surface = event.currentTarget;
@@ -235,26 +342,19 @@ export class RibbonPopup {
     }
     if (event.key === "Escape" || event.key === "Tab") {
       if (event.key === "Escape") event.preventDefault();
-      this.closeAbove(this.stack.length - 1, true);
+      this.close_above(this.stack.length - 1, true);
       return;
     }
 
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    const edge = event.key === "Home" || event.key === "End";
-    if (step === undefined && !edge) return;
     // Text fields keep their own caret keys.
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
       return;
     }
 
     const items = [...surface.querySelectorAll<HTMLElement>(NAVIGABLE)];
-    if (items.length === 0) return;
     const current = items.findIndex((element) => element === document.activeElement);
-    let next: number;
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = items.length - 1;
-    else if (current === -1) next = step === 1 ? 0 : items.length - 1;
-    else next = (current + (step ?? 0) + items.length) % items.length;
+    const next = listStep(event.key, current, items.length, { wrap: true, orientation: "both" });
+    if (next === null) return;
     event.preventDefault();
     const target = items[next];
     if (target !== undefined) focusInSurface(surface, target);

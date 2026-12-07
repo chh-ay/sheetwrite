@@ -36,18 +36,18 @@ const table = (
   id,
   name,
   range: range("data", 0, col, 2, col + 1),
-  columns: columns.map(([columnId, columnName]) => ({ id: columnId, name: columnName })),
+  columns: columns.map(([column_id, column_name]) => ({ id: column_id, name: column_name })),
   headerRow: true,
   totalsRow: false,
 });
 
-const ordersToCustomers: TableRelationship = {
+const orders_to_customers: TableRelationship = {
   id: "orders-customers",
   from: { table: "orders", column: "customer" },
   to: { table: "customers", column: "id" },
 };
 
-const byRegion: PivotDefinition = {
+const by_region: PivotDefinition = {
   id: "by-region",
   name: "By region",
   source: {
@@ -65,10 +65,14 @@ const byRegion: PivotDefinition = {
   values: [{ field: 1, aggregation: "SUM" }],
 };
 
-/** Orders and Customers tables on Data, with `dataModel` and `pivots` when given. */
+/**
+ * Orders and Customers tables on Data, with `data_model` and `pivots` when given;
+ * `customers_name` renames the Customers table.
+ */
 function authored(
-  dataModel?: WorkbookSnapshot["workbook"]["dataModel"],
+  data_model?: WorkbookSnapshot["workbook"]["dataModel"],
   pivots: PivotDefinition[] = [],
+  customers_name = "Customers",
 ): WorkbookSnapshot {
   return book(
     [
@@ -79,7 +83,7 @@ function authored(
             ["customer", "Customer"],
             ["amount", "Amount"],
           ]),
-          table("customers", "Customers", 3, [
+          table("customers", customers_name, 3, [
             ["id", "ID"],
             ["region", "Region"],
           ]),
@@ -87,22 +91,22 @@ function authored(
         ...(pivots.length > 0 ? { pivots } : {}),
       }),
     ],
-    dataModel ? { dataModel } : {},
+    data_model ? { dataModel: data_model } : {},
   );
 }
 
 it("round-trips relationships, measures and model pivots through Sheetwrite metadata", async () => {
   const measure = { id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" };
-  const { warnings, onWarning } = collectWarnings();
-  for (const dataModel of [
-    { relationships: [ordersToCustomers], measures: [measure] },
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  for (const data_model of [
+    { relationships: [orders_to_customers], measures: [measure] },
     { relationships: [], measures: [measure] },
   ]) {
-    const pivots = dataModel.relationships.length > 0 ? [byRegion] : [];
+    const pivots = data_model.relationships.length > 0 ? [by_region] : [];
     const reopened = await fromXlsxWorkbook(
-      await toXlsxWorkbook(authored(dataModel, pivots), { onWarning }),
+      await toXlsxWorkbook(authored(data_model, pivots), { onWarning: on_warning }),
     );
-    expect(reopened.workbook.dataModel).toEqual(dataModel);
+    expect(reopened.workbook.dataModel).toEqual(data_model);
     expect(sheetAt(reopened).pivots).toEqual(pivots.length > 0 ? pivots : undefined);
   }
   expect(warnings.map((warning) => warning.message)).toEqual([
@@ -112,18 +116,18 @@ it("round-trips relationships, measures and model pivots through Sheetwrite meta
 
 it("writes a model pivot's current output as cells, and reopens it as the pivot", async () => {
   const pivot: PivotDefinition = {
-    ...byRegion,
+    ...by_region,
     values: [{ field: 1, aggregation: "SUM", numberFormat: "0.00" }, { measure: "share" }],
   };
   const input = authored(
     {
-      relationships: [ordersToCustomers],
+      relationships: [orders_to_customers],
       measures: [{ id: "share", name: "Share", table: "orders", formula: "=SUM(Orders[Amount])" }],
     },
     [pivot],
   );
   // What core computes for the pivot: a header row, one region and the total.
-  const pivotOutputs = [
+  const pivot_outputs = [
     {
       sheet: "data",
       items: [
@@ -143,11 +147,11 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
       ],
     },
   ];
-  const { warnings, onWarning } = collectWarnings();
+  const { warnings, onWarning: on_warning } = collectWarnings();
   const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
     input,
-    { onWarning },
-    { pivotOutputs },
+    { onWarning: on_warning },
+    { pivotOutputs: pivot_outputs },
   );
 
   const xml = partText(saved, "xl/worksheets/sheet1.xml");
@@ -180,12 +184,12 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
 
 it("keeps a cell another application changed inside a kept pivot's output", async () => {
   const pivot: PivotDefinition = {
-    ...byRegion,
+    ...by_region,
     source: { model: { table: "orders", fields: [{ table: "orders", column: "amount" }] } },
     rows: [],
     values: [{ field: 0, aggregation: "SUM" }],
   };
-  const pivotOutputs = [
+  const pivot_outputs = [
     {
       sheet: "data",
       items: [
@@ -196,7 +200,7 @@ it("keeps a cell another application changed inside a kept pivot's output", asyn
   const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
     authored(undefined, [pivot]),
     {},
-    { pivotOutputs },
+    { pivotOutputs: pivot_outputs },
   );
   // Excel saves 9 over the value 7.
   const edited = editParts(saved, {
@@ -217,30 +221,36 @@ const connection = (name: string, source: string, id: number) =>
   `<connection id="${id}" name="${name}" type="102" refreshedVersion="6" minRefreshableVersion="5"><extLst><ext uri="{DE250136-89BD-433C-8126-D09CA5730AF9}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:connection id=""><x15:rangePr sourceName="${source}"/></x15:connection></ext></extLst></connection>`;
 
 it("imports Excel's active relationships between worksheet tables and reports the rest", async () => {
-  // An Excel data model that relates the worksheet tables, as Excel writes it.
-  const saved = editParts(await toXlsxWorkbook(authored()), {
-    "xl/workbook.xml": (xml) => xml.replace("</workbook>", `${DATA_MODEL_EXTENSION}</workbook>`),
-    "xl/connections.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${connection("WorksheetConnection_Orders", "Orders", 1)}${connection("WorksheetConnection_Customers", "Customers", 2)}</connections>`,
-    "xl/_rels/workbook.xml.rels": (xml) =>
-      xml.replace(
-        "</Relationships>",
-        '<Relationship Id="rIdModel1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="connections.xml"/></Relationships>',
-      ),
-    "[Content_Types].xml": (xml) =>
-      xml.replace(
-        "</Types>",
-        '<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/></Types>',
-      ),
-  });
-  const { warnings, onWarning } = collectWarnings();
-  const reopened = await fromXlsxWorkbook(saved, { onWarning });
+  // The connection names the worksheet table, also in another case and Unicode form.
+  for (const [table_name, source_name] of [
+    ["Customers", "Customers"],
+    ["\u00C4rzte", "A\u0308RZTE"],
+  ] as const) {
+    // An Excel data model that relates the worksheet tables, as Excel writes it.
+    const saved = editParts(await toXlsxWorkbook(authored(undefined, [], table_name)), {
+      "xl/workbook.xml": (xml) => xml.replace("</workbook>", `${DATA_MODEL_EXTENSION}</workbook>`),
+      "xl/connections.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${connection("WorksheetConnection_Orders", "Orders", 1)}${connection("WorksheetConnection_Customers", source_name, 2)}</connections>`,
+      "xl/_rels/workbook.xml.rels": (xml) =>
+        xml.replace(
+          "</Relationships>",
+          '<Relationship Id="rIdModel1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="connections.xml"/></Relationships>',
+        ),
+      "[Content_Types].xml": (xml) =>
+        xml.replace(
+          "</Types>",
+          '<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/></Types>',
+        ),
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const reopened = await fromXlsxWorkbook(saved, { onWarning: on_warning });
 
-  // The model table "Clients" loads the worksheet table "Customers" through its connection.
-  expect(reopened.workbook.dataModel).toEqual({
-    relationships: [{ ...ordersToCustomers, id: "excel-relationship-1" }],
-  });
-  expect(warnings.map((warning) => warning.message)).toEqual([
-    "Excel data model relationship Orders[Amount] → Clients[Region] was not imported because it would join two tables a second time",
-    "Excel data model relationship Orders[Customer] → Calendar[Date] was not imported because a table is not a worksheet table",
-  ]);
+    // The model table "Clients" loads the worksheet table through its connection.
+    expect(reopened.workbook.dataModel).toEqual({
+      relationships: [{ ...orders_to_customers, id: "excel-relationship-1" }],
+    });
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      "Excel data model relationship Orders[Amount] → Clients[Region] was not imported because it would join two tables a second time",
+      "Excel data model relationship Orders[Customer] → Calendar[Date] was not imported because a table is not a worksheet table",
+    ]);
+  }
 });

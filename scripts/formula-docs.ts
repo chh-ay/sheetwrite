@@ -31,7 +31,6 @@ interface SignatureProfile {
 interface FormulaRecord {
   readonly canonical: string;
   readonly aliases: readonly string[];
-  readonly builds: readonly string[];
   readonly family: string;
   readonly contractStatus: "required-supported" | "supported";
   readonly signature: string;
@@ -53,14 +52,14 @@ function string(value: unknown, label: string): string {
   return value;
 }
 
-function stringArray(value: unknown, label: string): string[] {
+function string_array(value: unknown, label: string): string[] {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
     throw new Error(`${label} must be a string array`);
   }
   return value as string[];
 }
 
-function recordMap(value: unknown, label: string): Record<string, JsonObject> {
+function record_map(value: unknown, label: string): Record<string, JsonObject> {
   const source = object(value, label);
   return Object.fromEntries(
     Object.entries(source).map(([key, entry]) => [key, object(entry, `${label}.${key}`)]),
@@ -78,13 +77,13 @@ function anchor(value: string): string {
     .replaceAll(/(^-|-$)/gu, "");
 }
 
-function parseSignatureProfiles(value: unknown): Record<string, SignatureProfile> {
+function parse_signature_profiles(value: unknown): Record<string, SignatureProfile> {
   return Object.fromEntries(
-    Object.entries(recordMap(value, "signatureProfiles")).map(([id, raw]) => {
-      const argumentsValue = raw.arguments;
-      if (!Array.isArray(argumentsValue))
+    Object.entries(record_map(value, "signatureProfiles")).map(([id, raw]) => {
+      const arguments_value = raw.arguments;
+      if (!Array.isArray(arguments_value))
         throw new Error(`signatureProfiles.${id}.arguments must be an array`);
-      const args = argumentsValue.map((entry, index): FormulaArgument => {
+      const args = arguments_value.map((entry, index): FormulaArgument => {
         const argument = object(entry, `signatureProfiles.${id}.arguments[${index}]`);
         if (typeof argument.required !== "boolean") {
           throw new Error(`signatureProfiles.${id}.arguments[${index}].required must be boolean`);
@@ -93,7 +92,7 @@ function parseSignatureProfiles(value: unknown): Record<string, SignatureProfile
           name: string(argument.name, `signatureProfiles.${id}.arguments[${index}].name`),
           required: argument.required,
           default: argument.default,
-          accepts: stringArray(
+          accepts: string_array(
             argument.accepts,
             `signatureProfiles.${id}.arguments[${index}].accepts`,
           ),
@@ -115,26 +114,26 @@ const SYNTAX_TOKEN = /(\[|\]|\(|\)|,\s*|\.\.\.|…|[^[\](),.…]+)/g;
  * Inline code in a static table, classed as the docs build classes inline
  * code in pages (short code stays on one line).
  */
-function inlineCode(text: string): string {
-  const className = text.length <= SHORT_CODE_LENGTH ? ` class="${SHORT_CODE_CLASS}"` : "";
-  return `<code${className}>${html(text)}</code>`;
+function inline_code(text: string): string {
+  const class_name = text.length <= SHORT_CODE_LENGTH ? ` class="${SHORT_CODE_CLASS}"` : "";
+  return `<code${class_name}>${html(text)}</code>`;
 }
 
 /** The top-level arguments of a syntax line: `[value2, ...]` and `lambda(row, col)` stay one argument. */
-function syntaxArguments(argumentsText: string): string[] {
+function syntax_arguments(arguments_text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
-  for (let index = 0; index < argumentsText.length; index++) {
-    const char = argumentsText[index];
+  for (let index = 0; index < arguments_text.length; index++) {
+    const char = arguments_text[index];
     if (char === "(" || char === "[") depth++;
     else if (char === ")" || char === "]") depth--;
     else if (char === "," && depth === 0) {
-      parts.push(argumentsText.slice(start, index).trim());
+      parts.push(arguments_text.slice(start, index).trim());
       start = index + 1;
     }
   }
-  parts.push(argumentsText.slice(start).trim());
+  parts.push(arguments_text.slice(start).trim());
   return parts.filter((part) => part !== "");
 }
 
@@ -146,11 +145,11 @@ function syntaxArguments(argumentsText: string): string[] {
  * inside one; optional arguments and the trailing ellipsis are marked so they
  * read quieter.
  */
-function excelSyntaxHtml(name: string, syntax: string): string {
+function excel_syntax_html(name: string, syntax: string): string {
   const open = syntax.indexOf("(");
   const close = syntax.lastIndexOf(")");
-  const argumentsText = open < 0 || close < open ? "" : syntax.slice(open + 1, close);
-  const parts = syntaxArguments(argumentsText).map((argument) => {
+  const arguments_text = open < 0 || close < open ? "" : syntax.slice(open + 1, close);
+  const parts = syntax_arguments(arguments_text).map((argument) => {
     // Argument names are `<var>` elements; punctuation stays bare text in the
     // code element's punctuation colour.
     const tokens = [...argument.matchAll(SYNTAX_TOKEN)].map(([token]) =>
@@ -166,22 +165,21 @@ function excelSyntaxHtml(name: string, syntax: string): string {
   return `<code class="sw-formula-syntax"><span class="sw-code-function" data-pagefind-weight="10">${html(name)}</span>(${parts.join(", ")})</code>`;
 }
 
-function parseFunctions(value: unknown): FormulaRecord[] {
+function parse_functions(value: unknown): FormulaRecord[] {
   if (!Array.isArray(value)) throw new Error("functions must be an array");
   return value.map((entry, index): FormulaRecord => {
     const formula = object(entry, `functions[${index}]`);
-    const contractStatus = string(formula.contractStatus, `functions[${index}].contractStatus`);
-    if (contractStatus !== "required-supported" && contractStatus !== "supported") {
-      throw new Error(`functions[${index}].contractStatus is unsupported: ${contractStatus}`);
+    const contract_status = string(formula.contractStatus, `functions[${index}].contractStatus`);
+    if (contract_status !== "required-supported" && contract_status !== "supported") {
+      throw new Error(`functions[${index}].contractStatus is unsupported: ${contract_status}`);
     }
     if (typeof formula.version !== "number")
       throw new Error(`functions[${index}].version must be numeric`);
     return {
       canonical: string(formula.canonical, `functions[${index}].canonical`),
-      aliases: stringArray(formula.aliases, `functions[${index}].aliases`),
+      aliases: string_array(formula.aliases, `functions[${index}].aliases`),
       family: string(formula.family, `functions[${index}].family`),
-      builds: stringArray(formula.builds, `functions[${index}].builds`),
-      contractStatus,
+      contractStatus: contract_status,
       signature: string(formula.signature, `functions[${index}].signature`),
       semantics: string(formula.semantics, `functions[${index}].semantics`),
       dialects: string(formula.dialects, `functions[${index}].dialects`),
@@ -191,23 +189,17 @@ function parseFunctions(value: unknown): FormulaRecord[] {
   });
 }
 
-/** Flag bits of one generated built-in function row; core reads the same bits. */
+/** Flag bit of one generated built-in function row; core reads the same bit. */
 const FUNCTION_FLAG_VOLATILE = 1;
-const FUNCTION_FLAG_DEFAULT_ENGINE = 2;
-const FUNCTION_FLAG_FULL_ENGINE = 4;
-const BUILD_FLAGS: Readonly<Record<string, number>> = {
-  "@sheetwrite/wasm": FUNCTION_FLAG_DEFAULT_ENGINE,
-  "@sheetwrite/formulas": FUNCTION_FLAG_FULL_ENGINE,
-};
 
 /** An argument name from a part of a syntax line: `[sum_range]` is `sum_range`; a repeating `number1` is `number`. */
-function excelArgumentName(part: string, repeating: boolean): string {
+function excel_argument_name(part: string, repeating: boolean): string {
   const name = part.replaceAll(/[[\]]/g, "").trim();
   return repeating ? name.replace(/\d+$/, "") : name;
 }
 
 /** `instanceNum` as `instance_num`, for an argument the syntax line gives no single name. */
-function snakeCase(name: string): string {
+function snake_case(name: string): string {
   return name.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 }
 
@@ -219,15 +211,15 @@ function snakeCase(name: string): string {
  * both names (`criteria_range, criteria`), and an argument after the
  * repeating one the name at the same place from the end of the line.
  */
-function excelArgumentNames(args: readonly FormulaArgument[], syntax: string): string[] {
-  const parts = syntaxArguments(
+function excel_argument_names(args: readonly FormulaArgument[], syntax: string): string[] {
+  const parts = syntax_arguments(
     syntax.slice(syntax.indexOf("(") + 1, syntax.lastIndexOf(")")),
   ).filter((part) => part !== "…");
   const repeating = args.findIndex((argument) => argument.repeat !== "once");
   const single = (part: string | undefined, argument: FormulaArgument, repeats = false) =>
     part === undefined || part.includes(",")
-      ? snakeCase(argument.name)
-      : excelArgumentName(part, repeats);
+      ? snake_case(argument.name)
+      : excel_argument_name(part, repeats);
 
   return args.map((argument, index) => {
     if (repeating < 0 || index < repeating) return single(parts[index], argument);
@@ -236,11 +228,11 @@ function excelArgumentNames(args: readonly FormulaArgument[], syntax: string): s
 
     const part = parts[index] ?? "";
     const pair = part.includes(",")
-      ? syntaxArguments(part.replaceAll(/[[\]]/g, ""))
+      ? syntax_arguments(part.replaceAll(/[[\]]/g, ""))
       : [part, parts[index + 1] ?? ""];
     return pair
       .slice(0, 2)
-      .map((name) => excelArgumentName(name, true))
+      .map((name) => excel_argument_name(name, true))
       .join(", ");
   });
 }
@@ -258,40 +250,35 @@ export function renderFunctionMetadata(
   reference: Readonly<Record<string, FormulaReferenceEntry>>,
 ): string {
   const inventory = object(inventoryValue, "formula inventory");
-  const signatures = parseSignatureProfiles(inventory.signatureProfiles);
-  const families = recordMap(inventory.families, "families");
-  const familyIds = Object.keys(families);
-  const signatureIds = Object.keys(signatures);
-  const argumentNames = new Map<string, number>();
+  const signatures = parse_signature_profiles(inventory.signatureProfiles);
+  const families = record_map(inventory.families, "families");
+  const family_ids = Object.keys(families);
+  const signature_ids = Object.keys(signatures);
+  const argument_names = new Map<string, number>();
 
-  const rows = parseFunctions(inventory.functions).flatMap((formula) => {
-    const familyIndex = familyIds.indexOf(formula.family);
-    const profileIndex = signatureIds.indexOf(formula.signature);
+  const rows = parse_functions(inventory.functions).flatMap((formula) => {
+    const family_index = family_ids.indexOf(formula.family);
+    const profile_index = signature_ids.indexOf(formula.signature);
     const profile = signatures[formula.signature];
     const syntax = reference[formula.canonical]?.syntax;
-    if (familyIndex < 0 || profile === undefined || syntax === undefined) {
+    if (family_index < 0 || profile === undefined || syntax === undefined) {
       throw new Error(`Missing metadata for ${formula.canonical}`);
     }
-    const names = JSON.stringify(excelArgumentNames(profile.arguments, syntax));
-    const namesIndex = argumentNames.get(names) ?? argumentNames.size;
-    argumentNames.set(names, namesIndex);
+    const names = JSON.stringify(excel_argument_names(profile.arguments, syntax));
+    const names_index = argument_names.get(names) ?? argument_names.size;
+    argument_names.set(names, names_index);
 
-    let flags = volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0;
-    for (const build of formula.builds) {
-      const flag = BUILD_FLAGS[build];
-      if (flag === undefined) throw new Error(`${formula.canonical} has unknown build ${build}`);
-      flags |= flag;
-    }
+    const flags = volatileNames.has(formula.canonical) ? FUNCTION_FLAG_VOLATILE : 0;
 
     return [formula.canonical, ...formula.aliases].map((name) =>
-      JSON.stringify([name, familyIndex, profileIndex, flags, namesIndex]),
+      JSON.stringify([name, family_index, profile_index, flags, names_index]),
     );
   });
 
-  const familyTitles = familyIds.map((id) =>
+  const family_titles = family_ids.map((id) =>
     JSON.stringify(string(families[id]?.title, `families.${id}.title`)),
   );
-  const profiles = signatureIds.map((id) => {
+  const profiles = signature_ids.map((id) => {
     const signature = signatures[id];
     if (!signature) throw new Error(`Missing signature ${id}`);
 
@@ -316,9 +303,9 @@ export function renderFunctionMetadata(
     'export { ARGUMENT_CHOICES } from "../functions/argument-choices.js";',
     "",
     "export const BUILT_IN_FUNCTIONS: BuiltInFunctionTable = {",
-    `  families: [\n    ${familyTitles.join(",\n    ")},\n  ],`,
+    `  families: [\n    ${family_titles.join(",\n    ")},\n  ],`,
     `  profiles: [\n    ${profiles.join(",\n    ")},\n  ],`,
-    `  argumentNames: [\n    ${[...argumentNames.keys()].join(",\n    ")},\n  ],`,
+    `  argumentNames: [\n    ${[...argument_names.keys()].join(",\n    ")},\n  ],`,
     `  functions: [\n    ${rows.join(",\n    ")},\n  ],`,
     "};",
     "",
@@ -344,8 +331,8 @@ export async function loadFormulaReferenceEntries(
 ): Promise<Readonly<Record<string, FormulaReferenceEntry>>> {
   const value: unknown = JSON.parse(await readFile(resolve(root, REFERENCE_PATH), "utf8"));
   const entries = object(value, REFERENCE_PATH);
-  for (const [name, entryValue] of Object.entries(entries)) {
-    const entry = object(entryValue, `${REFERENCE_PATH}.${name}`);
+  for (const [name, entry_value] of Object.entries(entries)) {
+    const entry = object(entry_value, `${REFERENCE_PATH}.${name}`);
     string(entry.summary, `${REFERENCE_PATH}.${name}.summary`);
     const syntax = string(entry.syntax, `${REFERENCE_PATH}.${name}.syntax`);
     if (!syntax.startsWith(`${name}(`) || !syntax.endsWith(")")) {
@@ -373,6 +360,7 @@ const LAMBDA_ARGUMENT = /lambda\(([^()]*)\)/g;
 /**
  * The arguments of a syntax line that are not argument names: example values
  * such as numbers, quoted text or cell references, and prompt text.
+ * @public `docs/test` checks the reference pages with it.
  */
 export function syntaxLiterals(argumentsText: string): string[] {
   const names = argumentsText
@@ -401,7 +389,7 @@ export async function loadFormulaContractInventory(
  * the page's script carries no table rows: the server render inlines it, and
  * a client-side navigation fetches it.
  */
-export interface FormulaTable {
+interface FormulaTable {
   /** The family's route slug, which also names the table file. */
   readonly family: string;
   readonly html: string;
@@ -434,12 +422,12 @@ export function renderFormulaFunctionPages(
   if (typeof inventory.version !== "number")
     throw new Error("formula inventory version must be numeric");
 
-  const families = recordMap(inventory.families, "families");
-  const signatures = parseSignatureProfiles(inventory.signatureProfiles);
-  const semantics = recordMap(inventory.semanticsProfiles, "semanticsProfiles");
-  const dialects = recordMap(inventory.dialectProfiles, "dialectProfiles");
-  const implementations = recordMap(inventory.implementationProfiles, "implementationProfiles");
-  const functions = parseFunctions(inventory.functions);
+  const families = record_map(inventory.families, "families");
+  const signatures = parse_signature_profiles(inventory.signatureProfiles);
+  const semantics = record_map(inventory.semanticsProfiles, "semanticsProfiles");
+  const dialects = record_map(inventory.dialectProfiles, "dialectProfiles");
+  const implementations = record_map(inventory.implementationProfiles, "implementationProfiles");
+  const functions = parse_functions(inventory.functions);
   if (!Array.isArray(inventory.unsupportedCategories)) {
     throw new Error("unsupportedCategories must be an array");
   }
@@ -447,14 +435,13 @@ export function renderFormulaFunctionPages(
     object(entry, `unsupportedCategories[${index}]`),
   );
 
-  const duplicateNames = functions
+  const duplicate_names = functions
     .map((formula) => formula.canonical)
     .filter((name, index, names) => names.indexOf(name) !== index);
-  if (duplicateNames.length > 0)
-    throw new Error(`duplicate formula names: ${duplicateNames.join(", ")}`);
+  if (duplicate_names.length > 0)
+    throw new Error(`duplicate formula names: ${duplicate_names.join(", ")}`);
 
   const required = functions.filter((formula) => formula.contractStatus === "required-supported");
-  const extension = functions.filter((formula) => !formula.builds.includes("@sheetwrite/wasm"));
   if (required.length !== REQUIRED_SUPPORTED_COUNT) {
     throw new Error(
       `formula documentation requires ${REQUIRED_SUPPORTED_COUNT} required-supported functions; found ${required.length}`,
@@ -467,8 +454,8 @@ export function renderFormulaFunctionPages(
       `${REFERENCE_PATH} has no entry for ${undescribed.map((formula) => formula.canonical).join(", ")}`,
     );
   }
-  const canonicalNames = new Set(functions.map((formula) => formula.canonical));
-  const unknown = Object.keys(entries).filter((name) => !canonicalNames.has(name));
+  const canonical_names = new Set(functions.map((formula) => formula.canonical));
+  const unknown = Object.keys(entries).filter((name) => !canonical_names.has(name));
   if (unknown.length > 0) {
     throw new Error(`${REFERENCE_PATH} describes unknown functions: ${unknown.join(", ")}`);
   }
@@ -490,51 +477,47 @@ export function renderFormulaFunctionPages(
     }
   }
 
-  // A family with no functions has nothing to publish.
-  const publishedFamilies = Object.entries(families).flatMap(([familyId, family]) => {
-    const familyFunctions = functions.filter((formula) => formula.family === familyId);
-    if (familyFunctions.length === 0) return [];
+  const published_families = Object.entries(families).flatMap(([family_id, family]) => {
+    const family_functions = functions.filter((formula) => formula.family === family_id);
+    if (family_functions.length === 0) return [];
     return [
       {
-        id: familyId,
-        title: string(family.title, `families.${familyId}.title`),
-        functions: familyFunctions,
+        id: family_id,
+        title: string(family.title, `families.${family_id}.title`),
+        functions: family_functions,
       },
     ];
   });
-  const familyRoute = (id: string): string => `${FORMULA_FUNCTIONS_ROUTE}${anchor(id)}/`;
-  const entryHref = (formula: FormulaRecord): string =>
-    `${familyRoute(formula.family)}#${functionAnchor(formula.canonical)}`;
-  const inDefaultEngine = (formula: FormulaRecord): boolean =>
-    formula.builds.includes("@sheetwrite/wasm");
-  const summaryOf = (formula: FormulaRecord): string => entries[formula.canonical]?.summary ?? "";
+  const family_route = (id: string): string => `${FORMULA_FUNCTIONS_ROUTE}${anchor(id)}/`;
+  const entry_href = (formula: FormulaRecord): string =>
+    `${family_route(formula.family)}#${function_anchor(formula.canonical)}`;
+  const summary_of = (formula: FormulaRecord): string => entries[formula.canonical]?.summary ?? "";
 
   const overview = [
     "---",
     'title: "Formula functions"',
-    'description: "Every formula function Sheetwrite runs, by category and from A to Z, which engine has it, and the functions it does not run."',
+    'description: "Every formula function Sheetwrite runs, by category and from A to Z, and the functions it does not run."',
     "---",
     "",
-    `Sheetwrite runs **${functions.length} functions**. The default engine has ${functions.length - extension.length} of them; the full engine adds ${extension.length} analysis functions. [Excel function coverage](/docs/reference/excel-function-coverage/) compares this list with every function in Excel.`,
+    `Sheetwrite runs **${functions.length} functions**, all in the one engine, \`@sheetwrite/wasm\`. [Excel function coverage](/docs/reference/excel-function-coverage/) compares this list with every function in Excel.`,
     "",
     "## Functions by category",
     "",
-    familyCards(publishedFamilies, { familyRoute, entryHref, inDefaultEngine }),
+    family_cards(published_families, { familyRoute: family_route, entryHref: entry_href }),
     "",
     "## Function index",
     "",
-    "Every function from A to Z. Type a name to narrow the list. **Full build** marks a function that only the full engine has.",
+    "Every function from A to Z. Type a name to narrow the list.",
     "",
     // The open tag alone on its line starts an HTML block, so the filter is
     // not wrapped in a paragraph.
     `<FormulaReference family="${FUNCTION_INDEX}">`,
     "</FormulaReference>",
     "",
-    "## Engine builds",
+    "## Engine families",
     "",
-    "- `@sheetwrite/wasm` is the default engine. Functions marked **Full build** are only in `@sheetwrite/formulas`.",
-    '- `@sheetwrite/formulas` is the full engine. It adds the analysis families marked on the family pages: distributions and statistics, regression, finance, dates, text and regex, database, math and matrices, reshaping, LAMBDA helpers, and grouping. Select it before creating any stores: `import * as formulas from "@sheetwrite/formulas"; await initSheetwrite({ engine: formulas });`.',
-    "- The active engine's registered names drive formula assist. Optional names are not suggested by the default engine and evaluate to `#NAME?` there; merely importing the optional package does not enable them.",
+    "- The engine loads its primary module first and each function family the first time a formula calls one of its functions. Until the family arrives, the formula shows `#LOADING!`; it then recalculates. To load families up front, see [Engine families](/docs/start/engine-families/).",
+    "- Formula assist suggests every function on this page, whether its family has loaded or not.",
     "- Numeric functions use binary64 arithmetic with function-specific domains and bounded numerical algorithms. Results do not promise unlimited tail accuracy or complete Excel, Google Sheets or OpenFormula parity.",
     "",
     "## Bounded evaluation contract",
@@ -551,18 +534,18 @@ export function renderFormulaFunctionPages(
     "",
     "Some Excel functions need a network, a service or another file. Sheetwrite does not run them. It keeps the formula as written, so the workbook saves and opens again unchanged.",
     "",
-    unsupportedList(unsupported),
+    unsupported_list(unsupported),
     "",
     "`OFFSET`, `INDIRECT`, `RAND`, `RANDBETWEEN`, `TODAY` and `NOW` are volatile and recalculate after each edit. `OFFSET` and `INDIRECT` return references that can feed reference-taking functions or spill their values. `INDIRECT` reference text is not rewritten by fill, copy, or structural edits.",
     "",
   ];
 
-  const indexHtml = functionIndexHtml(
+  const index_html = function_index_html(
     [...functions].sort((left, right) => left.canonical.localeCompare(right.canonical)),
-    { entryHref, inDefaultEngine, summaryOf },
+    { entryHref: entry_href, summaryOf: summary_of },
   );
 
-  const familyPages = publishedFamilies.map((family): FormulaReferencePage => {
+  const family_pages = published_families.map((family): FormulaReferencePage => {
     const slug = anchor(family.id);
     // Each dialect profile that differs from Excel, with this family's functions that use it.
     const differences = [...new Set(family.functions.map((formula) => formula.dialects))].flatMap(
@@ -572,43 +555,37 @@ export function renderFormulaFunctionPages(
         const members = family.functions.filter((formula) => formula.dialects === id);
         const [first] = members;
         if (first === undefined) return [];
-        const { partial, notes } = excelDifference(first, dialect);
+        const { partial, notes } = excel_difference(first, dialect);
         return partial ? [{ id, names: members.map((formula) => formula.canonical), notes }] : [];
       },
     );
     const differing = new Set(differences.map((difference) => difference.id));
-    const tableHtml = [
+    const table_html = [
       '<section class="sw-formula-family"><table class="sw-formula-table"><thead><tr><th>Function and syntax</th><th>What it does</th></tr></thead><tbody>',
       ...family.functions.map((formula) => {
         const names = [formula.canonical, ...formula.aliases];
-        const aliases = formula.aliases.map((name) => inlineCode(name)).join(", ");
-        const isDefault = inDefaultEngine(formula);
-        const syntax = excelSyntaxHtml(
+        const aliases = formula.aliases.map((name) => inline_code(name)).join(", ");
+        const syntax = excel_syntax_html(
           formula.canonical,
           entries[formula.canonical]?.syntax ?? `${formula.canonical}()`,
         );
-        const badges = [
-          isDefault ? "" : FULL_BUILD_BADGE,
-          differing.has(formula.dialects)
-            ? `<a class="sw-formula-differs" href="#${differenceAnchor(formula.dialects)}">Differs from Excel</a>`
-            : "",
-        ].join("");
-        return `<tr id="${functionAnchor(formula.canonical)}" data-formula-name="${html(names.join(" "))}" data-engine="${isDefault ? "default" : "full"}"><td>${syntax}${aliases ? `<small>Also ${aliases}</small>` : ""}${badges === "" ? "" : `<span class="sw-formula-badges">${badges}</span>`}</td><td class="sw-formula-summary">${html(summaryOf(formula))}</td></tr>`;
+        const badges = differing.has(formula.dialects)
+          ? `<a class="sw-formula-differs" href="#${difference_anchor(formula.dialects)}">Differs from Excel</a>`
+          : "";
+        return `<tr id="${function_anchor(formula.canonical)}" data-formula-name="${html(names.join(" "))}"><td>${syntax}${aliases ? `<small>Also ${aliases}</small>` : ""}${badges === "" ? "" : `<span class="sw-formula-badges">${badges}</span>`}</td><td class="sw-formula-summary">${html(summary_of(formula))}</td></tr>`;
       }),
       "</tbody></table></section>",
     ].join("");
     const lines = [
       "---",
       `title: ${JSON.stringify(`${family.title} functions`)}`,
-      `description: ${JSON.stringify(`Every ${family.title.toLowerCase()} formula function: its syntax, what it does, and which engine has it.`)}`,
+      `description: ${JSON.stringify(`Every ${family.title.toLowerCase()} formula function: its syntax and what it does.`)}`,
       "---",
       "",
-      `This page lists the ${family.functions.length} ${family.title.toLowerCase()} functions. **Full build** marks a function that only the full engine has; see [engine builds](${FORMULA_FUNCTIONS_ROUTE}#engine-builds). The [formula functions overview](${FORMULA_FUNCTIONS_ROUTE}) has every category and an A to Z index.`,
+      `This page lists the ${family.functions.length} ${family.title.toLowerCase()} functions. The [formula functions overview](${FORMULA_FUNCTIONS_ROUTE}) has every category and an A to Z index.`,
       "",
       "## Functions",
       "",
-      // The open tag alone on its line starts an HTML block, so the filter is
-      // not wrapped in a paragraph.
       `<FormulaReference family="${slug}">`,
       "</FormulaReference>",
       "",
@@ -622,7 +599,7 @@ export function renderFormulaFunctionPages(
         `<ul class="sw-formula-differences">${differences
           .map(
             (difference) =>
-              `<li id="${differenceAnchor(difference.id)}"><b>${html(difference.names.join(", "))}</b> ${html(difference.notes.join(" "))}</li>`,
+              `<li id="${difference_anchor(difference.id)}"><b>${html(difference.names.join(", "))}</b> ${html(difference.notes.join(" "))}</li>`,
           )
           .join("")}</ul>`,
         "",
@@ -631,7 +608,7 @@ export function renderFormulaFunctionPages(
     return {
       route: `reference/formula-functions/${slug}.md`,
       content: `${lines.join("\n").trimEnd()}\n`,
-      table: { family: slug, html: `${tableHtml}\n` },
+      table: { family: slug, html: `${table_html}\n` },
     };
   });
 
@@ -639,35 +616,32 @@ export function renderFormulaFunctionPages(
     {
       route: "reference/formula-functions.md",
       content: `${overview.join("\n").trimEnd()}\n`,
-      table: { family: FUNCTION_INDEX, html: `${indexHtml}\n` },
+      table: { family: FUNCTION_INDEX, html: `${index_html}\n` },
     },
-    ...familyPages,
+    ...family_pages,
   ];
 }
 
 /** The table name of the overview's A to Z index (`<FormulaReference family>`). */
 const FUNCTION_INDEX = "index";
 
-const FULL_BUILD_BADGE = '<span class="sw-formula-build" data-build="full">Full build</span>';
-
 /** The id of a function's row on its family page: `fn-sum`. */
-function functionAnchor(name: string): string {
+function function_anchor(name: string): string {
   return `fn-${anchor(name)}`;
 }
 
 /** The id of one Excel difference on a family page. */
-function differenceAnchor(dialect: string): string {
+function difference_anchor(dialect: string): string {
   return `excel-difference-${anchor(dialect)}`;
 }
 
 interface FamilyLinks {
   readonly familyRoute: (id: string) => string;
   readonly entryHref: (formula: FormulaRecord) => string;
-  readonly inDefaultEngine: (formula: FormulaRecord) => boolean;
 }
 
 /** One card per family: what it is for, how many functions it has, and its most used ones. */
-function familyCards(
+function family_cards(
   families: ReadonlyArray<{
     readonly id: string;
     readonly title: string;
@@ -687,13 +661,6 @@ function familyCards(
       throw new Error(`docs/src/lib/formula-overview.ts has a card for unknown family ${id}`);
     }
     const total = family.functions.length;
-    const inDefault = family.functions.filter(links.inDefaultEngine).length;
-    const builds =
-      inDefault === 0
-        ? "full build only"
-        : inDefault === total
-          ? "all in the default build"
-          : `${inDefault} in the default build`;
     const common = card.common.map((name) => {
       const formula = family.functions.find((entry) => entry.canonical === name);
       if (formula === undefined)
@@ -702,14 +669,14 @@ function familyCards(
     });
     const href = links.familyRoute(id);
     return [
-      `<li class="sw-function-family"><a class="sw-function-family__title" href="${href}">${inlineIcon(card.icon, "md")}<span>${html(family.title)}</span></a><p class="sw-function-family__purpose">${html(card.purpose)}</p><p class="sw-function-family__count">${total} functions · ${builds}</p><p class="sw-function-family__common">${common.join("")}</p><a class="sw-function-family__more" href="${href}">See all ${total}<span aria-hidden="true"> →</span></a></li>`,
+      `<li class="sw-function-family"><a class="sw-function-family__title" href="${href}">${inlineIcon(card.icon, "md")}<span>${html(family.title)}</span></a><p class="sw-function-family__purpose">${html(card.purpose)}</p><p class="sw-function-family__count">${total} functions</p><p class="sw-function-family__common">${common.join("")}</p><a class="sw-function-family__more" href="${href}">See all ${total}<span aria-hidden="true"> →</span></a></li>`,
     ];
   });
   return `<ul class="sw-function-families">${cards.join("")}</ul>`;
 }
 
 /** Every function from A to Z, one group per first letter, for the overview's filter. */
-function functionIndexHtml(
+function function_index_html(
   sorted: readonly FormulaRecord[],
   links: Omit<FamilyLinks, "familyRoute"> & {
     readonly summaryOf: (formula: FormulaRecord) => string;
@@ -726,10 +693,9 @@ function functionIndexHtml(
       ([letter, group]) =>
         `<section class="sw-formula-family sw-function-index"><h3>${html(letter)}</h3><ul>${group
           .map((formula) => {
-            const isDefault = links.inDefaultEngine(formula);
             // The first sentence is enough to tell functions apart.
             const [summary = ""] = links.summaryOf(formula).split(/(?<=\.)\s/u);
-            return `<li data-formula-name="${html([formula.canonical, ...formula.aliases].join(" "))}" data-engine="${isDefault ? "default" : "full"}"><a href="${links.entryHref(formula)}">${html(formula.canonical)}</a><span>${html(summary)}</span>${isDefault ? "" : FULL_BUILD_BADGE}</li>`;
+            return `<li data-formula-name="${html([formula.canonical, ...formula.aliases].join(" "))}"><a href="${links.entryHref(formula)}">${html(formula.canonical)}</a><span>${html(summary)}</span></li>`;
           })
           .join("")}</ul></section>`,
     )
@@ -737,14 +703,14 @@ function functionIndexHtml(
 }
 
 /** The unsupported categories in plain words: why, examples, what the cell shows, and where to read more. */
-function unsupportedList(categories: readonly JsonObject[]): string {
+function unsupported_list(categories: readonly JsonObject[]): string {
   const items = categories.map((category, index) => {
     const id = string(category.id, `unsupportedCategories[${index}].id`);
     const group = UNSUPPORTED_FORMULA_GROUPS[id];
     if (group === undefined) {
       throw new Error(`docs/src/lib/formula-overview.ts does not describe unsupported group ${id}`);
     }
-    const examples = stringArray(category.examples, `unsupportedCategories[${index}].examples`);
+    const examples = string_array(category.examples, `unsupportedCategories[${index}].examples`);
     return `<li><p class="sw-unsupported__name">${html(group.name)}</p><p>${html(group.why)}</p><p class="sw-unsupported__facts"><span>Examples: ${html(examples.join(", "))}</span><span>The cell shows <code>${html(group.shows)}</code>${group.when === undefined ? "" : ` ${html(group.when)}`}</span></p><a class="sw-unsupported__more" href="${group.see.href}">${html(group.see.label)}</a></li>`;
   });
   return `<ul class="sw-unsupported">${items.join("")}</ul>`;
@@ -771,7 +737,7 @@ interface ExcelCoverageContext {
   readonly summary: { supported: number; partial: number; missing: number };
 }
 
-function excelDifference(
+function excel_difference(
   formula: FormulaRecord,
   dialect: JsonObject,
 ): {
@@ -779,7 +745,7 @@ function excelDifference(
   readonly notes: readonly string[];
 } {
   const partial = dialect.excel === "divergent";
-  const notes = stringArray(dialect.divergences, `${formula.dialects}.divergences`)
+  const notes = string_array(dialect.divergences, `${formula.dialects}.divergences`)
     .filter((note) => !note.startsWith("Google Sheets and OpenFormula"))
     .map((note) => note.replace(/^Available only[^.]*\.\s*/u, ""))
     .filter((note) => note.length > 0);
@@ -790,7 +756,7 @@ function excelDifference(
   return { partial, notes };
 }
 
-function renderExcelCoverageRow(value: unknown, context: ExcelCoverageContext): string {
+function render_excel_coverage_row(value: unknown, context: ExcelCoverageContext): string {
   const entry = object(value, "Excel function");
   const name = string(entry.name, "Excel function name");
   const url = string(entry.url, `${name} URL`);
@@ -807,29 +773,23 @@ function renderExcelCoverageRow(value: unknown, context: ExcelCoverageContext): 
     context.summary.missing++;
     const exclusion = context.exclusions.get(name);
     const note =
-      exclusion === undefined
-        ? "Not registered in either engine."
-        : `Unsupported by design: ${exclusion}`;
-    return `| [\`${name}\`](${url}) | Not supported | Not supported | ${cell(note)} |`;
+      exclusion === undefined ? "Not registered." : `Unsupported by design: ${exclusion}`;
+    return `| [\`${name}\`](${url}) | Not supported | ${cell(note)} |`;
   }
 
   const dialect = context.dialects[formula.dialects];
   if (dialect === undefined) throw new Error(`${name} has unknown dialect ${formula.dialects}`);
-  const { partial, notes } = excelDifference(formula, dialect);
+  const { partial, notes } = excel_difference(formula, dialect);
   const status = partial ? "Partly supported" : "Supported";
-  const isFull = formula.builds.includes("@sheetwrite/formulas");
-  const isLite = formula.builds.includes("@sheetwrite/wasm");
-  if (!isFull) throw new Error(`${name} is registered without full-engine support`);
   context.summary[partial ? "partial" : "supported"]++;
 
-  const referenceLink = `${FORMULA_FUNCTIONS_ROUTE}${anchor(formula.family)}/`;
+  const reference_link = `${FORMULA_FUNCTIONS_ROUTE}${anchor(formula.family)}/`;
   const alias = name === formula.canonical ? "" : `Alias of \`${formula.canonical}\`. `;
-  const availability = isLite ? "" : "Lite engine: not registered. ";
   const detail = notes.length > 0 ? `${notes.join(" ")} ` : "";
-  return `| [\`${name}\`](${url}) | ${status} | ${isLite ? status : "Not supported"} | ${cell(`${alias}${availability}${detail}[Reference](${referenceLink})`)} |`;
+  return `| [\`${name}\`](${url}) | ${status} | ${cell(`${alias}${detail}[Reference](${reference_link})`)} |`;
 }
 
-function renderExcelCoverageFamilies(
+function render_excel_coverage_families(
   families: readonly unknown[],
   context: ExcelCoverageContext,
 ): string[] {
@@ -841,22 +801,22 @@ function renderExcelCoverageFamilies(
     return [
       `## ${title}`,
       "",
-      "| Excel function | Full engine | Lite engine | Notes and differences |",
-      "| --- | --- | --- | --- |",
-      ...family.functions.map((entry) => renderExcelCoverageRow(entry, context)),
+      "| Excel function | Sheetwrite | Notes and differences |",
+      "| --- | --- | --- |",
+      ...family.functions.map((entry) => render_excel_coverage_row(entry, context)),
       "",
     ];
   });
 }
 
-function unsupportedExamples(value: unknown): Map<string, string> {
+function unsupported_examples(value: unknown): Map<string, string> {
   if (!Array.isArray(value)) throw new Error("unsupportedCategories must be an array");
 
   return new Map(
     value.flatMap((entry, index) => {
       const category = object(entry, `unsupportedCategories[${index}]`);
       const scope = string(category.scope, `unsupportedCategories[${index}].scope`);
-      return stringArray(category.examples, `unsupportedCategories[${index}].examples`).map(
+      return string_array(category.examples, `unsupportedCategories[${index}].examples`).map(
         (name) => [name, scope] as const,
       );
     }),
@@ -872,7 +832,7 @@ export function renderExcelCoveragePage(
   catalogValue: unknown,
 ): FormulaReferencePage {
   const inventory = object(inventoryValue, "formula inventory");
-  const functions = parseFunctions(inventory.functions);
+  const functions = parse_functions(inventory.functions);
   const catalog = object(catalogValue, "Excel catalog");
   if (!Array.isArray(catalog.families)) throw new Error("Excel catalog families must be an array");
 
@@ -882,12 +842,12 @@ export function renderExcelCoveragePage(
         [formula.canonical, ...formula.aliases].map((name) => [name, formula] as const),
       ),
     ),
-    dialects: recordMap(inventory.dialectProfiles, "dialectProfiles"),
-    exclusions: unsupportedExamples(inventory.unsupportedCategories),
+    dialects: record_map(inventory.dialectProfiles, "dialectProfiles"),
+    exclusions: unsupported_examples(inventory.unsupportedCategories),
     seen: new Set<string>(),
     summary: { supported: 0, partial: 0, missing: 0 },
   };
-  const familyLines = renderExcelCoverageFamilies(catalog.families, context);
+  const family_lines = render_excel_coverage_families(catalog.families, context);
   const { seen, summary } = context;
 
   return {
@@ -895,24 +855,24 @@ export function renderExcelCoveragePage(
     content: [
       "---",
       'title: "Excel function coverage"',
-      'description: "Every function in the pinned Microsoft Excel catalog, with full and lite engine availability and known differences."',
+      'description: "Every function in the pinned Microsoft Excel catalog, whether Sheetwrite runs it, and known differences."',
       "---",
       "",
       `This table covers **${seen.size} distinct Excel function names** from [Microsoft's category catalog](${string(catalog.source, "Excel catalog source")}), updated ${string(catalog.sourceUpdated, "Excel catalog sourceUpdated")} and retrieved ${string(catalog.retrievedOn, "Excel catalog retrievedOn")}. It includes compatibility names and add-in functions. It is a pinned catalog, not a claim to cover functions Microsoft adds after that date.`,
       "",
-      `The full engine has **${summary.supported} supported**, **${summary.partial} partly supported**, and **${summary.missing} not supported** names in this catalog. Aliases count as separate Excel names. Functions outside the catalog remain in the [function contract](${FORMULA_FUNCTIONS_ROUTE}).`,
+      `Sheetwrite has **${summary.supported} supported**, **${summary.partial} partly supported**, and **${summary.missing} not supported** names in this catalog. Aliases count as separate Excel names. Functions outside the catalog remain in the [function contract](${FORMULA_FUNCTIONS_ROUTE}).`,
       "",
       "## How to read the table",
       "",
-      "- **Full engine** is `@sheetwrite/formulas`. **Lite engine** is the default `@sheetwrite/wasm` package. Importing the full package alone does not select it; see [engine builds](/docs/reference/formula-functions/#engine-builds).",
+      "- Every function is in the one engine, `@sheetwrite/wasm`, and loads with its family; see [Engine families](/docs/start/engine-families/).",
       "- **Supported** means registered and implemented as its reference page describes. It does not mean complete Excel parity, array broadcasting for every scalar function, unlimited numerical precision, or reviewed external results.",
       "- **Partly supported** means implemented with a known Excel difference, marked as divergent in the formula contract. The row states the difference. Shared resource limits are documented in the [bounded evaluation contract](/docs/reference/formula-functions/#bounded-evaluation-contract).",
-      "- **Not supported** means not registered in that engine; the call evaluates to `#NAME?`. A function that is only in the full engine is not a broken lite implementation. **Unsupported by design** marks a name that Sheetwrite leaves out on purpose; see [unsupported functions](/docs/reference/formula-functions/#unsupported-functions). Other missing names are open gaps.",
-      "- Availability and aliases come from the formula contract, checked against the Rust parser registry and the full engine's analysis registries every time this page is generated or checked. The Microsoft catalog stores names, categories and source links only.",
+      "- **Not supported** means not registered; the call evaluates to `#NAME?`. **Unsupported by design** marks a name that Sheetwrite leaves out on purpose; see [unsupported functions](/docs/reference/formula-functions/#unsupported-functions). Other missing names are open gaps.",
+      "- Availability and aliases come from the formula contract, checked against the Rust parser registry and the engine's analysis registries every time this page is generated or checked. The Microsoft catalog stores names, categories and source links only.",
       "- To refresh the baseline, update `scripts/excel-functions.json` from the linked Microsoft catalog. Keep one row per name, split compound names, omit the featured-function duplicates, and prefer a function's current category over its compatibility duplicate. Run `bun run docs:generate`, then `bun run docs:check`.",
       "- Reviewed external workbook results are separate from registry coverage; see [compatibility results](/docs/reference/compatibility-results/).",
       "",
-      ...familyLines,
+      ...family_lines,
     ].join("\n"),
   };
 }

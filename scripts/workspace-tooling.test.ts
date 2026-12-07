@@ -15,118 +15,57 @@ import {
   COVERED_PACKAGE_TEST_ROOTS,
   PUBLISHABLE_PACKAGE_ORDER,
   RUST_BUILD_NODES,
-  TOOLING_TEST_PATHS,
   TYPECHECK_NODES,
   UNIT_TEST_PATHS,
   validateWorkspaceGraph,
 } from "./workspace-tooling.js";
 
-const fixtureRoots: string[] = [];
-
-async function graphFixture(extraPackage?: { readonly name: string; readonly build?: boolean }) {
-  const root = await mkdtemp(join(tmpdir(), "sheetwrite-workspace-graph-"));
-  fixtureRoots.push(root);
-  await mkdir(join(root, "packages"), { recursive: true });
-  await mkdir(join(root, "bench"), { recursive: true });
-  await mkdir(join(root, "docs"), { recursive: true });
-  const dependencies: Readonly<Record<string, readonly string[]>> = {
-    "@sheetwrite/wasm": [],
-    "@sheetwrite/formulas": [],
-    "@sheetwrite/core": ["@sheetwrite/wasm"],
-    "@sheetwrite/xlsx": ["@sheetwrite/core"],
-    "@sheetwrite/charts": ["@sheetwrite/core"],
-    "@sheetwrite/react": ["@sheetwrite/core"],
-    "@sheetwrite/vue": ["@sheetwrite/core"],
-    "@sheetwrite/svelte": ["@sheetwrite/core"],
-  };
-  for (const name of PUBLISHABLE_PACKAGE_ORDER) {
-    const directory = name.slice("@sheetwrite/".length);
-    await mkdir(join(root, "packages", directory), { recursive: true });
-    await writeFile(
-      join(root, "packages", directory, "package.json"),
-      `${JSON.stringify({
-        name,
-        publishConfig: { access: "public" },
-        scripts: { build: "build", typecheck: "typecheck" },
-        dependencies: Object.fromEntries(
-          (dependencies[name] ?? []).map((item) => [item, "workspace:*"]),
-        ),
-      })}\n`,
-    );
-  }
-  if (extraPackage) {
-    const directory = extraPackage.name.slice("@sheetwrite/".length);
-    await mkdir(join(root, "packages", directory), { recursive: true });
-    await writeFile(
-      join(root, "packages", directory, "package.json"),
-      `${JSON.stringify({
-        name: extraPackage.name,
-        publishConfig: { access: "public" },
-        scripts: {
-          ...(extraPackage.build === false ? {} : { build: "build" }),
-          typecheck: "typecheck",
-        },
-      })}\n`,
-    );
-  }
-  await writeFile(
-    join(root, "bench/package.json"),
-    `${JSON.stringify({ name: "@sheetwrite/bench", scripts: { typecheck: "typecheck" } })}\n`,
-  );
-  await writeFile(
-    join(root, "docs/package.json"),
-    `${JSON.stringify({ name: "@sheetwrite/docs", scripts: { typecheck: "typecheck" } })}\n`,
-  );
-  return root;
-}
+const fixture_roots: string[] = [];
 
 afterEach(async () => {
   await Promise.all(
-    fixtureRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+    fixture_roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
 
 describe("canonical workspace graph", () => {
-  it("rejects an unlisted publishable workspace package", async () => {
-    const root = await graphFixture({ name: "@sheetwrite/new-package" });
-    expect(() => validateWorkspaceGraph(root)).toThrow("missing: @sheetwrite/new-package");
-  });
-
-  it("rejects a dependency order inversion", async () => {
-    const root = await graphFixture();
+  it("rejects an unlisted publishable package and a dependency order inversion", () => {
+    const root = resolve(import.meta.dir, "..");
+    const [first, ...rest] = PUBLISHABLE_PACKAGE_ORDER;
+    expect(() => validateWorkspaceGraph(root, rest)).toThrow(`missing: ${first}`);
     const reversed = [...PUBLISHABLE_PACKAGE_ORDER].reverse();
     expect(() => validateWorkspaceGraph(root, reversed)).toThrow("must run after its dependency");
   });
 
   it("covers every discovered workspace and verification typecheck exactly once", async () => {
     const root = resolve(import.meta.dir, "..");
-    const rootManifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
+    const root_manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
       readonly workspaces: readonly string[];
       readonly scripts: Readonly<Record<string, string>>;
     };
-    const workspaceNames: string[] = [];
-    for (const workspace of rootManifest.workspaces) {
+    const workspace_names: string[] = [];
+    for (const workspace of root_manifest.workspaces) {
       const glob = new Bun.Glob(`${workspace}/package.json`);
       for await (const path of glob.scan({ cwd: root, onlyFiles: true })) {
-        const workspaceManifest = JSON.parse(await readFile(join(root, path), "utf8")) as {
+        const workspace_manifest = JSON.parse(await readFile(join(root, path), "utf8")) as {
           readonly name?: string;
           readonly scripts?: Readonly<Record<string, string>>;
         };
-        if (workspaceManifest.name && typeof workspaceManifest.scripts?.typecheck === "string") {
-          workspaceNames.push(workspaceManifest.name);
+        if (workspace_manifest.name && typeof workspace_manifest.scripts?.typecheck === "string") {
+          workspace_names.push(workspace_manifest.name);
         }
       }
     }
 
-    for (const name of workspaceNames) {
+    for (const name of workspace_names) {
       expect(TYPECHECK_NODES.filter((node) => node.id === `typecheck:${name}`)).toHaveLength(1);
     }
 
-    const verificationProjects = Object.values(rootManifest.scripts).flatMap((command) => {
+    const verification_projects = Object.values(root_manifest.scripts).flatMap((command) => {
       const match = /\btsc\b.*(?:^|\s)-p\s+(\S+)/u.exec(command);
       return match?.[1] ? [match[1]] : [];
     });
-    for (const project of verificationProjects) {
+    for (const project of verification_projects) {
       expect(
         TYPECHECK_NODES.filter((node) =>
           node.command.some(
@@ -135,26 +74,13 @@ describe("canonical workspace graph", () => {
         ),
       ).toHaveLength(1);
     }
-    const nodeProjects = TYPECHECK_NODES.flatMap((node) => {
+    const node_projects = TYPECHECK_NODES.flatMap((node) => {
       const index = node.command.indexOf("-p");
       return index >= 0 ? [node.command[index + 1] ?? ""] : [];
     });
-    expect(nodeProjects.filter((project) => !existsSync(join(root, project)))).toEqual([]);
-    expect(new Set(nodeProjects).size).toBe(nodeProjects.length);
-    expect(TYPECHECK_NODES).toHaveLength(workspaceNames.length + nodeProjects.length);
-  });
-
-  it("runs every script test suite from exactly one test list", async () => {
-    const root = resolve(import.meta.dir, "..");
-    const listed: readonly string[] = [...TOOLING_TEST_PATHS, ...UNIT_TEST_PATHS];
-    const suites: string[] = [];
-    for await (const path of new Bun.Glob("scripts/*.test.ts").scan({ cwd: root })) {
-      suites.push(path);
-    }
-
-    expect(listed.filter((path, index) => listed.indexOf(path) !== index)).toEqual([]);
-    expect(suites.filter((suite) => !listed.includes(suite)).sort()).toEqual([]);
-    expect(listed.filter((path) => !existsSync(join(root, path)))).toEqual([]);
+    expect(node_projects.filter((project) => !existsSync(join(root, project)))).toEqual([]);
+    expect(new Set(node_projects).size).toBe(node_projects.length);
+    expect(TYPECHECK_NODES).toHaveLength(workspace_names.length + node_projects.length);
   });
 
   it("runs every unit suite in CI once, either uncovered or under coverage", async () => {
@@ -176,18 +102,18 @@ describe("canonical workspace graph", () => {
       .slice(2)
       .map((argument) => JSON.parse(argument) as string);
 
-    const packageTestDirectories: string[] = [];
+    const package_test_directories: string[] = [];
     for await (const path of new Bun.Glob("packages/*/test").scan({
       cwd: root,
       onlyFiles: false,
     })) {
-      packageTestDirectories.push(path);
+      package_test_directories.push(path);
     }
-    const packageRuns = [
+    const package_runs = [
       ...paths.filter((path) => path.startsWith("packages/")),
       ...COVERED_PACKAGE_TEST_ROOTS,
     ];
-    expect(packageRuns.sort()).toEqual(packageTestDirectories.sort());
+    expect(package_runs.sort()).toEqual(package_test_directories.sort());
     expect(paths.filter((path) => !path.startsWith("packages/"))).toEqual(
       UNIT_TEST_PATHS.filter((path) => path !== "packages"),
     );
@@ -195,30 +121,36 @@ describe("canonical workspace graph", () => {
 
   it("runs one cargo build up front for each wasm-pack package build", async () => {
     const root = resolve(import.meta.dir, "..");
-    const wasmPackBuilds: string[] = [];
+    const wasm_pack_builds: [packageName: string, command: string][] = [];
     for await (const path of new Bun.Glob("packages/*/package.json").scan({ cwd: root })) {
       const manifest = JSON.parse(await readFile(join(root, path), "utf8")) as {
+        readonly name: string;
         readonly scripts?: { readonly build?: string };
       };
       for (const command of manifest.scripts?.build?.split("&&") ?? []) {
-        if (command.includes("wasm-pack build")) wasmPackBuilds.push(command.trim());
+        if (!command.includes("wasm-pack")) continue;
+        // Through the runner, so wasm-opt goes through its output cache.
+        expect(command).toContain("bun ../../scripts/wasm-pack.ts build");
+        wasm_pack_builds.push([manifest.name, command]);
       }
     }
 
     expect(BUILD_NODES[0]?.command).toEqual(["bun", "scripts/workspace-tooling.ts", "build-rust"]);
-    expect(RUST_BUILD_NODES).toHaveLength(wasmPackBuilds.length);
-    // The full engine's wasm-pack build uses the target directory its cargo build fills.
-    expect(wasmPackBuilds).toContain(
-      "CARGO_TARGET_DIR=../wasm/target/analysis wasm-pack build ../wasm --target web --out-dir ../formulas/pkg -- --features analysis",
-    );
-    const formulas = RUST_BUILD_NODES.find((node) => node.id === "cargo:@sheetwrite/formulas");
-    expect(formulas?.cwd).toBe("packages/wasm");
-    expect(formulas?.command.slice(-4)).toEqual([
-      "--features",
-      "analysis",
-      "--target-dir",
-      "target/analysis",
-    ]);
+    expect(RUST_BUILD_NODES).toHaveLength(wasm_pack_builds.length);
+    // The engine's wasm-pack build reuses the cargo build only when the features and the
+    // link map path its build script passes to the linker are the same.
+    const wasm_pack =
+      wasm_pack_builds.find(
+        ([name, command]) => name === "@sheetwrite/wasm" && command.includes("--features"),
+      )?.[1] ?? "";
+    const cargo = RUST_BUILD_NODES.find((node) => node.id === "cargo:@sheetwrite/wasm");
+    if (cargo === undefined) throw new Error("No cargo build for @sheetwrite/wasm");
+    const cargo_command = cargo.command.join(" ");
+    for (const setting of [/--features (\S+)/, /SHEETWRITE_LINK_MAP=(\S+)/]) {
+      const expected = setting.exec(wasm_pack)?.[1] ?? "";
+      expect(expected).not.toBe("");
+      expect(setting.exec(cargo_command)?.[1]).toBe(expected);
+    }
   });
 });
 
@@ -233,51 +165,42 @@ describe("changeset workspace contract", () => {
     expect(packageSizeHistoryVersionFromHeadRef("automation/package-size-history-next")).toBe(
       undefined,
     );
-    expect(isGeneratedPackageSizeHistoryChange(["scripts/size-history.json"])).toBeTrue();
-    expect(
-      isGeneratedPackageSizeHistoryChange([
-        "scripts/size-history.json",
-        "scripts/size-report.json",
-      ]),
-    ).toBeTrue();
-    expect(
-      isGeneratedPackageSizeHistoryChange(["scripts/changeset-ci.ts", "scripts/size-history.json"]),
-    ).toBeFalse();
-    // The docs build renders the landing data, so a branch committing it needs a changeset.
-    expect(
-      isGeneratedPackageSizeHistoryChange([
-        "docs/src/generated/landing-bench.json",
-        "scripts/size-history.json",
-      ]),
-    ).toBeFalse();
-    expect(isGeneratedPackageSizeHistoryChange(["scripts/size-report.json"])).toBeFalse();
-    expect(
-      isGeneratedPackageSizeHistoryChange([
-        "scripts/size-history.json",
-        "scripts/size-history.json",
-      ]),
-    ).toBeFalse();
+    const history = "scripts/size-history.json";
+    for (const [changes, generated] of [
+      [[history], true],
+      [[history, "scripts/size-report.json"], true],
+      [["scripts/changeset-ci.ts", history], false],
+      // The docs build renders the landing data, so a branch committing it needs a changeset.
+      [["docs/src/generated/landing-bench.json", history], false],
+      [["scripts/size-report.json"], false],
+      [[history, history], false],
+    ] as const) {
+      expect({ changes, generated: isGeneratedPackageSizeHistoryChange(changes) }).toEqual({
+        changes,
+        generated,
+      });
+    }
   });
 
   it("requires every publishable package to match the release branch version", async () => {
     const root = await mkdtemp(join(tmpdir(), "sheetwrite-release-versions-"));
-    fixtureRoots.push(root);
-    const writeVersions = async (versionOf: (name: string) => string) => {
+    fixture_roots.push(root);
+    const write_versions = async (version_of: (name: string) => string) => {
       for (const name of PUBLISHABLE_PACKAGE_ORDER) {
         const directory = join(root, "packages", name.slice("@sheetwrite/".length));
         await mkdir(directory, { recursive: true });
         await writeFile(
           join(directory, "package.json"),
-          JSON.stringify({ name, version: versionOf(name) }),
+          JSON.stringify({ name, version: version_of(name) }),
         );
       }
     };
 
-    await writeVersions(() => "7.8.9");
+    await write_versions(() => "7.8.9");
     expect(() => validateReleasePackageVersions("7.8.9", root)).not.toThrow();
     expect(() => validateReleasePackageVersions("7.8.10", root)).toThrow("7.8.10");
     const last = PUBLISHABLE_PACKAGE_ORDER.at(-1)!;
-    await writeVersions((name) => (name === last ? "7.8.8" : "7.8.9"));
+    await write_versions((name) => (name === last ? "7.8.8" : "7.8.9"));
     expect(() => validateReleasePackageVersions("7.8.9", root)).toThrow(last);
 
     // The CLI takes the release shortcut for the checkout's own version.

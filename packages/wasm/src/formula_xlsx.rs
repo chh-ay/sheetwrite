@@ -1,7 +1,13 @@
-//! OOXML spelling belongs beside the lexer, not in the workbook transport.
+//! Formula text to and from XLSX (OOXML) spelling: the `_xlfn.`, `_xlws.`
+//! and `_xlpm.` prefixes, `_xlfn.ANCHORARRAY(A1)` for the spill `A1#` and
+//! `_xlfn.SINGLE(A1:A9)` for the implicit intersection `@A1:A9`; where Excel
+//! reads a formula without dynamic-array metadata with implicit
+//! intersection; and the check of which formulas an XLSX file marks as
+//! dynamic arrays. The conversion works on the lexer's tokens, so it lives
+//! beside the lexer, not in the workbook transport.
 
-use crate::calc::{parse, parse_a1, Tok};
-use crate::eval::{ast_produces_array, Shapes};
+use crate::calc::{lookup_func, parse, parse_a1, Ast, Func, TableSection, Tok};
+use crate::eval::{ast_produces_array, value_args, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::store::names::{Bindings, NameScope};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -205,7 +211,9 @@ fn is_qualified(tokens: &[Spanned<'_>], index: usize) -> bool {
         .is_some_and(|previous| matches!(tokens[previous].tok, Ok(Tok::Bang)))
 }
 
-/// Include a sheet qualifier without interpreting its spelling as a function.
+/// Where the cell reference at token `cell` starts, its sheet qualifier
+/// (`Sheet1!A1`) included, so the qualifier is copied as written and never
+/// read as a function name. `None` when the token is not a cell reference.
 fn reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
     let token = tokens.get(cell)?;
     parse_a1(identifier(token)?)?;
@@ -232,8 +240,6 @@ fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<(usize, u
     matches!(close.tok, Ok(Tok::RParen)).then_some((start, end.end, close.end))
 }
 
-/// Remove only identifier prefixes. Quoted text, sheet names and structured
-/// references are not function or parameter names and must remain unchanged.
 /// Append unchanged source text before a rewritten token, starting the output on the first change.
 fn changed_output<'a>(
     result: &'a mut Option<String>,
@@ -246,7 +252,656 @@ fn changed_output<'a>(
     output
 }
 
+/// One text edit: the bytes from the first offset to the second, replaced by
+/// the text.
+type Edit<'a> = (usize, usize, &'a str);
+
+/// Adds `edit` to `edits`, which stay in text order; edits do not overlap.
+/// An insertion sorts before an edit that starts where it is.
+fn add_edit<'a>(edits: &mut Vec<Edit<'a>>, edit: Edit<'a>) {
+    let at = edits.partition_point(|&(start, end, _)| (start, end) <= (edit.0, edit.1));
+    edits.insert(at, edit);
+}
+
+/// `source[from..to]` with `edits`, in text order, applied; the edits lie
+/// inside that range. `None` when an edit is not on character boundaries.
+fn edited(source: &str, from: usize, to: usize, edits: &[Edit<'_>]) -> Option<String> {
+    let mut output = String::with_capacity(to - from);
+    let mut previous = from;
+    for &(start, end, text) in edits {
+        output.push_str(source.get(previous..start)?);
+        output.push_str(text);
+        previous = end;
+    }
+    output.push_str(source.get(previous..to)?);
+    Some(output)
+}
+
+/// `source` with `edits`, in text order, applied; `None` without edits.
+fn replaced(source: &str, edits: &[Edit<'_>]) -> Option<String> {
+    if edits.is_empty() {
+        return None;
+    }
+    edited(source, 0, source.len(), edits)
+}
+
+/// A formula's tokens and where each bracket closes, for finding operands
+/// without a parse.
+struct TokenView<'t, 's> {
+    tokens: &'t [Spanned<'s>],
+    /// For each `(` and `{`, the index of the token that closes it;
+    /// `usize::MAX` for every other token and for a bracket left open.
+    closes: Vec<usize>,
+}
+
+impl<'t, 's> TokenView<'t, 's> {
+    fn new(tokens: &'t [Spanned<'s>]) -> Self {
+        let mut closes = vec![usize::MAX; tokens.len()];
+        let mut open = Vec::new();
+        for (index, token) in tokens.iter().enumerate() {
+            if matches!(token.tok, Ok(Tok::LParen | Tok::LBrace)) {
+                open.push(index);
+            } else if matches!(token.tok, Ok(Tok::RParen | Tok::RBrace)) {
+                if let Some(slot) = open.pop().and_then(|start| closes.get_mut(start)) {
+                    *slot = index;
+                }
+            }
+        }
+        Self { tokens, closes }
+    }
+
+    fn tok(&self, index: usize) -> Option<&Tok<'s>> {
+        self.tokens
+            .get(index)
+            .and_then(|token| token.tok.as_ref().ok())
+    }
+
+    fn close(&self, open: usize) -> Option<usize> {
+        self.closes
+            .get(open)
+            .copied()
+            .filter(|&close| close != usize::MAX)
+    }
+
+    /// The bytes of the tokens from `start` to `end`, exclusive.
+    fn bytes(&self, start: usize, end: usize) -> Option<(usize, usize)> {
+        let first = self.tokens.get(start)?;
+        let last = self.tokens.get(end.checked_sub(1)?)?;
+        Some((first.start, last.end))
+    }
+
+    /// Whether the token at `index` calls `name`: the name, then `(`.
+    fn calls(&self, index: usize, name: &str) -> bool {
+        matches!(self.tok(index), Some(Tok::Ident(called, false)) if called.eq_ignore_ascii_case(name))
+            && matches!(self.tok(index + 1), Some(Tok::LParen))
+    }
+
+    /// The name that the token at `index` calls, in upper case: a name
+    /// followed by `(`.
+    fn called_name(&self, index: usize) -> Option<String> {
+        let Some(Tok::Ident(name, false)) = self.tok(index) else {
+            return None;
+        };
+        matches!(self.tok(index + 1), Some(Tok::LParen)).then(|| name.to_ascii_uppercase())
+    }
+
+    /// The index after the primary at `start`: a group, an array constant, a
+    /// call, text, or a run of reference tokens such as `'Q1'!A1:B2` or
+    /// `A1#`. `None` when no primary starts there.
+    fn primary_end(&self, start: usize) -> Option<usize> {
+        let tok = self.tok(start)?;
+        if matches!(tok, Tok::LParen | Tok::LBrace) {
+            return Some(self.close(start)? + 1);
+        }
+        if matches!(tok, Tok::Ident(_, false)) && matches!(self.tok(start + 1), Some(Tok::LParen)) {
+            return Some(self.close(start + 1)? + 1);
+        }
+        if matches!(tok, Tok::Str(_)) {
+            return Some(start + 1);
+        }
+        if !matches!(
+            tok,
+            Tok::Num(_) | Tok::Error(_) | Tok::Ident(..) | Tok::Structured(_)
+        ) {
+            return None;
+        }
+        let mut end = start + 1;
+        while self.continues_reference(end) {
+            end += 1;
+        }
+        Some(end)
+    }
+
+    /// Whether the token at `index` continues the reference before it, as
+    /// `!`, `:`, `#` and the names, numbers and brackets between them do.
+    fn continues_reference(&self, index: usize) -> bool {
+        match self.tok(index) {
+            Some(Tok::Ident(..)) => !matches!(self.tok(index + 1), Some(Tok::LParen)),
+            token => matches!(
+                token,
+                Some(
+                    Tok::Bang
+                        | Tok::Colon
+                        | Tok::Hash
+                        | Tok::Num(_)
+                        | Tok::Error(_)
+                        | Tok::Structured(_)
+                )
+            ),
+        }
+    }
+
+    /// The index after the primary at `start` and the primaries it
+    /// intersects with, as in `A1:C3 B2:D4`.
+    fn intersection_end(&self, start: usize) -> Option<usize> {
+        let mut end = self.primary_end(start)?;
+        while matches!(self.tok(end), Some(Tok::Intersect)) {
+            end = self.primary_end(end + 1)?;
+        }
+        Some(end)
+    }
+
+    /// The index after the operand at `start`: its signs and `@`, an
+    /// intersection of primaries, then its `%` signs.
+    fn operand_end(&self, start: usize) -> Option<usize> {
+        let mut end = start;
+        while matches!(self.tok(end), Some(Tok::Op('+' | '-' | '@'))) {
+            end += 1;
+        }
+        end = self.intersection_end(end)?;
+        while matches!(self.tok(end), Some(Tok::Op('%'))) {
+            end += 1;
+        }
+        Some(end)
+    }
+
+    /// The arguments from `start` to the call's closing `close`, each up to
+    /// the `,` or `)` after it; none for `F()`.
+    fn arguments(&self, start: usize, close: usize) -> Option<Vec<TokenSpan>> {
+        let mut arguments = Vec::new();
+        if start == close {
+            return Some(arguments);
+        }
+        let mut first = start;
+        let mut at = start;
+        while at < close {
+            let tok = self.tok(at)?;
+            if matches!(tok, Tok::LParen | Tok::LBrace) {
+                at = self.close(at)?;
+            } else if matches!(tok, Tok::Comma) {
+                arguments.push((first, at));
+                first = at + 1;
+            }
+            at += 1;
+        }
+        arguments.push((first, close));
+        Some(arguments)
+    }
+}
+
+/// The tokens from the first index to the second, exclusive.
+type TokenSpan = (usize, usize);
+
+/// Where an operand stands for Excel's legacy evaluation, which reads a
+/// formula without dynamic-array metadata: the value, reference and array
+/// operand classes of [MS-XLS] 2.2.2 (formulas).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Position {
+    /// The formula's result, an operator's operand or an argument that takes
+    /// one value: a range or an array here is intersected.
+    Value,
+    /// An argument that takes a range as it is, such as SUM's.
+    Reference,
+    /// An argument that Excel evaluates as an array, such as SUMPRODUCT's:
+    /// nothing inside it is intersected.
+    Array,
+}
+
+impl Position {
+    /// Where an operator's operand stands when the operator is here.
+    const fn of_operand(self) -> Self {
+        match self {
+            Self::Array => Self::Array,
+            Self::Value | Self::Reference => Self::Value,
+        }
+    }
+}
+
+/// Excel's functions that can return a range of several cells whatever their
+/// arguments; legacy evaluation intersects each call at a value position, as
+/// `=@INDEX(A1:A10,B1)` shows ([functions that return ranges or
+/// arrays](https://support.microsoft.com/en-us/office/excel-functions-that-return-ranges-or-arrays-7d1970e2-cbaa-4279-b59c-b9dd3900fc69)).
+const REFERENCE_FUNCTIONS: [&str; 3] = ["INDEX", "INDIRECT", "OFFSET"];
+
+/// A function's name, then the first and last index of its arguments that
+/// Excel evaluates as arrays.
+type ArrayArguments = (&'static str, u8, u8);
+
+/// The arguments that Excel evaluates as arrays even in a legacy formula, so
+/// nothing inside them is intersected: SUMPRODUCT's, the matrix and paired
+/// statistics functions', LOOKUP's vectors and INDEX's array (the
+/// array-class parameters of Excel's function table).
+const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
+    ("AGGREGATE", 2, u8::MAX),
+    ("CHISQ.TEST", 0, u8::MAX),
+    ("CHITEST", 0, u8::MAX),
+    ("CORREL", 0, u8::MAX),
+    ("COVAR", 0, u8::MAX),
+    ("COVARIANCE.P", 0, u8::MAX),
+    ("COVARIANCE.S", 0, u8::MAX),
+    ("F.TEST", 0, u8::MAX),
+    ("FORECAST", 1, u8::MAX),
+    ("FORECAST.LINEAR", 1, u8::MAX),
+    ("FREQUENCY", 0, u8::MAX),
+    ("FTEST", 0, u8::MAX),
+    ("GROWTH", 0, 2),
+    ("INDEX", 0, 0),
+    ("INTERCEPT", 0, u8::MAX),
+    ("IRR", 0, 0),
+    ("LINEST", 0, 2),
+    ("LOGEST", 0, 2),
+    ("LOOKUP", 1, u8::MAX),
+    ("MDETERM", 0, u8::MAX),
+    ("MINVERSE", 0, u8::MAX),
+    ("MIRR", 0, 0),
+    ("MMULT", 0, u8::MAX),
+    ("MODE", 0, u8::MAX),
+    ("MODE.MULT", 0, u8::MAX),
+    ("MODE.SNGL", 0, u8::MAX),
+    ("PEARSON", 0, u8::MAX),
+    ("PROB", 0, 1),
+    ("RSQ", 0, u8::MAX),
+    ("SLOPE", 0, u8::MAX),
+    ("STEYX", 0, u8::MAX),
+    ("SUMPRODUCT", 0, u8::MAX),
+    ("SUMX2MY2", 0, u8::MAX),
+    ("SUMX2PY2", 0, u8::MAX),
+    ("SUMXMY2", 0, u8::MAX),
+    ("T.TEST", 0, 1),
+    ("TRANSPOSE", 0, u8::MAX),
+    ("TREND", 0, 2),
+    ("TTEST", 0, 1),
+];
+
+/// Whether Excel evaluates the argument at `index` of a call of `name` as an
+/// array ([`ARRAY_ARGUMENTS`]).
+fn array_argument(name: &str, index: usize) -> bool {
+    ARRAY_ARGUMENTS.iter().any(|&(function, first, last)| {
+        function == name && usize::from(first) <= index && index <= usize::from(last)
+    })
+}
+
+/// Where the argument at `index` of a call of `name` stands when the call
+/// stands at `call`. A branch of IF, CHOOSE, IFS, SWITCH, IFERROR or IFNA is
+/// what the call returns, so it stands where the call does.
+fn argument_position(name: &str, func: Option<Func>, index: usize, call: Position) -> Position {
+    if call == Position::Array || array_argument(name, index) {
+        return Position::Array;
+    }
+    let branch = match name {
+        "IF" | "CHOOSE" | "SWITCH" => index > 0,
+        "IFS" => index % 2 == 1,
+        "IFERROR" | "IFNA" => true,
+        _ => false,
+    };
+    if branch {
+        return call;
+    }
+    let takes_value = match name {
+        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "CONCATENATE" => true,
+        "INDEX" | "OFFSET" => index > 0,
+        _ => func.is_some_and(|known| value_args(known).takes(index)),
+    };
+    if takes_value {
+        Position::Value
+    } else {
+        Position::Reference
+    }
+}
+
+/// Whether a parsed operand can stand for more than one value: a range of
+/// several cells, a table column, a spill or an array of several values.
+#[allow(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other node is as the shape check says; listing them adds nothing"
+)]
+fn stands_for_many(ast: &Ast, shapes: Shapes<'_>) -> bool {
+    match ast {
+        Ast::Range(row_start, col_start, row_end, col_end, _)
+        | Ast::AbsRange(_, row_start, col_start, row_end, col_end, _) => {
+            row_start != row_end || col_start != col_end
+        }
+        Ast::SheetRange(range) => {
+            range.row_start != range.row_end || range.col_start != range.col_end
+        }
+        Ast::UnresolvedStructured(reference) => reference.section == TableSection::Body,
+        Ast::Array(array) => array.values.len() > 1,
+        _ => ast_produces_array(ast, shapes),
+    }
+}
+
+/// An `@` that a formula writes.
+struct ExplicitIntersection {
+    /// The byte where the `@` is.
+    at: usize,
+    /// Whether legacy evaluation intersects its operand anyway: it stands at
+    /// a value position and can stand for more than one value, so a legacy
+    /// import puts the `@` back.
+    restored: bool,
+}
+
+/// How Excel's legacy evaluation reads a formula: where it intersects, which
+/// dynamic-array Excel shows with `@` ([implicit intersection
+/// operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)).
+struct LegacyReading {
+    /// The operands that legacy evaluation intersects and that have no `@`.
+    implicit: Vec<ImplicitIntersection>,
+    /// The `@` the formula writes.
+    explicit: Vec<ExplicitIntersection>,
+}
+
+/// An operand that legacy evaluation intersects and that has no `@`.
+struct ImplicitIntersection {
+    /// The byte where the operand starts.
+    start: usize,
+    /// The byte where the operand ends.
+    end: usize,
+    /// Whether `@` needs parentheses to take all of the operand, an
+    /// intersection such as `A1:C3 B2:D4`.
+    grouped: bool,
+}
+
+impl LegacyReading {
+    /// The reading of the formula in `view`, or `None` when its tokens are
+    /// not one formula that this reading follows.
+    fn of(view: &TokenView<'_, '_>, source: &str, shapes: Shapes<'_>) -> Option<Self> {
+        if view.tokens.iter().any(|token| token.tok.is_err()) {
+            return None;
+        }
+        let mut walk = LegacyWalk {
+            view,
+            source,
+            shapes,
+            reading: Self {
+                implicit: Vec::new(),
+                explicit: Vec::new(),
+            },
+        };
+        walk.expression(0, view.tokens.len(), Position::Value)?;
+        Some(walk.reading)
+    }
+
+    /// Whether Excel must read the formula as a dynamic array: legacy
+    /// evaluation would intersect an operand that has no `@`.
+    const fn is_dynamic(&self) -> bool {
+        !self.implicit.is_empty()
+    }
+
+    /// Whether a legacy import puts back the `@` at byte `at`.
+    fn restores(&self, at: usize) -> bool {
+        self.explicit
+            .iter()
+            .any(|explicit| explicit.at == at && explicit.restored)
+    }
+
+    /// The `@` to insert before each intersected operand from byte `from`
+    /// to byte `to`.
+    fn insertions(&self, from: usize, to: usize) -> Vec<Edit<'static>> {
+        let mut edits = Vec::new();
+        for &ImplicitIntersection {
+            start,
+            end,
+            grouped,
+        } in &self.implicit
+        {
+            if start < from || end > to {
+                continue;
+            }
+            add_edit(&mut edits, (start, start, if grouped { "@(" } else { "@" }));
+            if grouped {
+                add_edit(&mut edits, (end, end, ")"));
+            }
+        }
+        edits
+    }
+}
+
+/// The walk behind [`LegacyReading::of`], from the formula's result inward.
+struct LegacyWalk<'a, 'n> {
+    view: &'a TokenView<'a, 'a>,
+    source: &'a str,
+    shapes: Shapes<'n>,
+    reading: LegacyReading,
+}
+
+impl LegacyWalk<'_, '_> {
+    /// The tokens from `start` to `end` as one expression at `position`. An
+    /// empty argument is an expression with nothing to intersect.
+    fn expression(&mut self, start: usize, end: usize, position: Position) -> Option<()> {
+        if start == end {
+            return Some(());
+        }
+        let mut operands = Vec::new();
+        let mut at = start;
+        loop {
+            let operand_end = self.view.operand_end(at).filter(|&found| found <= end)?;
+            operands.push((at, operand_end));
+            if operand_end == end {
+                break;
+            }
+            let binary = matches!(
+                self.view.tok(operand_end),
+                Some(Tok::Op('+' | '-' | '*' | '/' | '^' | '&') | Tok::Cmp(_))
+            );
+            if !binary {
+                return None;
+            }
+            at = operand_end + 1;
+        }
+
+        let each = if operands.len() > 1 {
+            position.of_operand()
+        } else {
+            position
+        };
+        operands
+            .into_iter()
+            .try_for_each(|(first, last)| self.operand(first, last, each))
+    }
+
+    fn operand(&mut self, start: usize, end: usize, position: Position) -> Option<()> {
+        let mut first = start;
+        let mut last = end;
+        let mut inner = position;
+        while matches!(self.view.tok(first), Some(Tok::Op('+' | '-'))) {
+            first += 1;
+            inner = inner.of_operand();
+        }
+        while last > first && matches!(self.view.tok(last - 1), Some(Tok::Op('%'))) {
+            last -= 1;
+            inner = inner.of_operand();
+        }
+
+        if matches!(self.view.tok(first), Some(Tok::Op('@'))) {
+            return self.explicit(first, last, inner);
+        }
+        if self.view.primary_end(first)? == last {
+            return self.primary(first, last, inner);
+        }
+        // An intersection such as `A1:C3 B2:D4`, of references only.
+        if inner == Position::Value && self.reads_many(first, last) {
+            self.record(first, last, true);
+        }
+        Some(())
+    }
+
+    /// The `@` at token `at` and its operand up to `end`. The operand is one
+    /// value already; the arguments inside it stand where they do, and an
+    /// intersection holds references only.
+    fn explicit(&mut self, at: usize, end: usize, position: Position) -> Option<()> {
+        if self.view.intersection_end(at + 1)? != end {
+            return None;
+        }
+        let restored = position == Position::Value && self.intersects(at + 1, end);
+        self.reading.explicit.push(ExplicitIntersection {
+            at: self.view.tokens.get(at)?.start,
+            restored,
+        });
+        if self.view.primary_end(at + 1)? != end {
+            return Some(());
+        }
+        let operand = if position == Position::Array {
+            Position::Array
+        } else {
+            Position::Reference
+        };
+        self.primary(at + 1, end, operand)
+    }
+
+    fn primary(&mut self, start: usize, end: usize, position: Position) -> Option<()> {
+        let tok = self.view.tok(start)?;
+        if matches!(tok, Tok::LParen) {
+            // `(A1:B2,D1)`, a union, is one reference of several areas.
+            return match self.view.arguments(start + 1, end - 1)?.as_slice() {
+                &[(first, last)] => self.expression(first, last, position),
+                _ => Some(()),
+            };
+        }
+        if let Some(name) = self.view.called_name(start) {
+            return self.call(&name, start, end, position);
+        }
+        if position == Position::Value && self.intersects(start, end) {
+            self.record(start, end, false);
+        }
+        Some(())
+    }
+
+    /// The call of `name` from `start` to `end`.
+    fn call(&mut self, name: &str, start: usize, end: usize, position: Position) -> Option<()> {
+        let func = lookup_func(name);
+        let arguments = self.view.arguments(start + 2, end - 1)?;
+        for (index, &(first, last)) in arguments.iter().enumerate() {
+            self.expression(first, last, argument_position(name, func, index, position))?;
+        }
+
+        if position == Position::Value && self.intersects(start, end) {
+            self.record(start, end, false);
+        }
+        Some(())
+    }
+
+    /// Whether legacy evaluation intersects the operand from `start` to
+    /// `end` at a value position: a call that can return a range of several
+    /// cells, or an operand that can stand for more than one value.
+    fn intersects(&self, start: usize, end: usize) -> bool {
+        if let Some(name) = self.view.called_name(start) {
+            if REFERENCE_FUNCTIONS.contains(&name.as_str()) {
+                return true;
+            }
+            // In Excel, ROW and COLUMN of a range give one number per row or
+            // column of it.
+            let first_argument = self
+                .view
+                .arguments(start + 2, end - 1)
+                .and_then(|arguments| arguments.first().copied());
+            if matches!(name.as_str(), "ROW" | "COLUMN")
+                && first_argument.is_some_and(|(first, last)| self.reads_many(first, last))
+            {
+                return true;
+            }
+        }
+        self.reads_many(start, end)
+    }
+
+    /// Whether the operand from `start` to `end`, with the `@` recorded
+    /// inside it, can stand for more than one value. One token other than a
+    /// table column is one value, a cell or a name.
+    fn reads_many(&self, start: usize, end: usize) -> bool {
+        if end == start + 1 && !matches!(self.view.tok(start), Some(Tok::Structured(_))) {
+            return false;
+        }
+        let Some((from, to)) = self.view.bytes(start, end) else {
+            return false;
+        };
+        let edits = self.reading.insertions(from, to);
+        edited(self.source, from, to, &edits)
+            .and_then(|text| parse(&text).ok())
+            .is_some_and(|ast| stands_for_many(&ast, self.shapes))
+    }
+
+    fn record(&mut self, start: usize, end: usize, grouped: bool) {
+        if let Some((from, to)) = self.view.bytes(start, end) {
+            self.reading.implicit.push(ImplicitIntersection {
+                start: from,
+                end: to,
+                grouped,
+            });
+        }
+    }
+}
+
+/// `_xlfn.SINGLE(A1:A9)` as `@A1:A9`; an operand that `@` would not take
+/// whole keeps its parentheses, as in `@(A1:C3 B2:D4)`. `None` when the
+/// formula calls no `_xlfn.SINGLE`.
+fn changed_singles_from_xlsx(source: &str) -> Option<String> {
+    const SINGLE: &str = "_xlfn.SINGLE";
+
+    if !source
+        .as_bytes()
+        .windows(SINGLE.len())
+        .any(|window| window.eq_ignore_ascii_case(SINGLE.as_bytes()))
+    {
+        return None;
+    }
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    let mut edits = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if !view.calls(index, SINGLE) || is_qualified(&tokens, index) {
+            continue;
+        }
+        let (Some(open), Some(close)) = (tokens.get(index + 1), view.close(index + 1)) else {
+            continue;
+        };
+        let bare = view.primary_end(index + 2) == Some(close);
+        add_edit(
+            &mut edits,
+            (token.start, open.end, if bare { "@" } else { "@(" }),
+        );
+        if let Some(closing) = tokens.get(close).filter(|_| bare) {
+            add_edit(&mut edits, (closing.start, closing.end, ""));
+        }
+    }
+    replaced(source, &edits)
+}
+
+/// Read XLSX spelling: remove the `_xlfn.`, `_xlws.` and `_xlpm.` prefixes
+/// of names, and write `_xlfn.ANCHORARRAY(A1)` as `A1#` and
+/// `_xlfn.SINGLE(A1:A9)` as `@A1:A9`. Quoted text, sheet names and
+/// structured references are not function or parameter names and must
+/// remain unchanged. `None` when nothing changes.
 fn changed_formula_from_xlsx(source: &str) -> Option<String> {
+    let singles = changed_singles_from_xlsx(source);
+    let text = singles.as_deref().unwrap_or(source);
+    changed_names_from_xlsx(text).or(singles)
+}
+
+/// Read a legacy XLSX formula, one without dynamic-array metadata, as
+/// dynamic-array Excel shows it: in editor spelling, with `@` where legacy
+/// evaluation intersects (`=A1:A10` reads as `=@A1:A10`), so it gives the
+/// one value Excel gives instead of spilling. `None` when nothing changes.
+fn changed_formula_from_legacy_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
+    let spelled = changed_formula_from_xlsx(source);
+    let text = spelled.as_deref().unwrap_or(source);
+    let tokens = lex_tolerant(text);
+    let view = TokenView::new(&tokens);
+    LegacyReading::of(&view, text, shapes)
+        .and_then(|reading| replaced(text, &reading.insertions(0, text.len())))
+        .or(spelled)
+}
+
+/// The prefixes and spill references of [`changed_formula_from_xlsx`].
+fn changed_names_from_xlsx(source: &str) -> Option<String> {
     let tokens = lex_tolerant(source);
     let mut result = None;
     let mut previous = 0;
@@ -373,10 +1028,94 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
     bindings
 }
 
-/// Write future-function, local-binding and spill spellings for OOXML formulas.
-/// This is lexical: unknown future functions and incomplete formulas still
+/// The XLSX prefix of a call of the function `bare`: `_xlfn._xlws.` for a
+/// worksheet-only future function, `_xlfn.` for another future function.
+fn future_prefix(bare: &str) -> &'static str {
+    if ["FILTER", "SORT", "PY"]
+        .iter()
+        .any(|function| function.eq_ignore_ascii_case(bare))
+    {
+        "_xlfn._xlws."
+    } else if FUTURE_FUNCTIONS
+        .binary_search_by(|function| {
+            function
+                .bytes()
+                .cmp(bare.bytes().map(|byte| byte.to_ascii_uppercase()))
+        })
+        .is_ok()
+    {
+        "_xlfn."
+    } else {
+        ""
+    }
+}
+
+/// Excel's name for a function that Sheetwrite also calls by a name of its
+/// own: AVG is AVERAGE and POW is POWER, the only names Excel knows.
+const fn excel_function_name(bare: &str) -> &str {
+    if bare.eq_ignore_ascii_case("AVG") {
+        "AVERAGE"
+    } else if bare.eq_ignore_ascii_case("POW") {
+        "POWER"
+    } else {
+        bare
+    }
+}
+
+/// Write each `@` of a formula as Excel stores it. A formula that is no
+/// dynamic array is read with legacy evaluation, so an `@` that legacy
+/// evaluation applies anyway is left out, and Excel and a legacy import show
+/// it again; every other `@` is `_xlfn.SINGLE(...)`, as Excel writes a mixed
+/// formula
+/// ([implicit intersection
+/// operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34)).
+fn changed_singles_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
+    if !source.contains('@') {
+        return None;
+    }
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    let reading = LegacyReading::of(&view, source, shapes);
+    let legacy = reading.as_ref().is_some_and(|read| !read.is_dynamic());
+    let mut edits = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if !matches!(token.tok, Ok(Tok::Op('@'))) {
+            continue;
+        }
+        let Some(end) = view.intersection_end(index + 1) else {
+            continue;
+        };
+        let grouped = matches!(view.tok(index + 1), Some(Tok::LParen))
+            && view.primary_end(index + 1) == Some(end);
+        if legacy
+            && reading
+                .as_ref()
+                .is_some_and(|read| read.restores(token.start))
+        {
+            add_edit(&mut edits, (token.start, token.end, ""));
+        } else if grouped {
+            add_edit(&mut edits, (token.start, token.end, "_xlfn.SINGLE"));
+        } else if let Some((_, operand_end)) = view.bytes(index + 1, end) {
+            add_edit(&mut edits, (token.start, token.end, "_xlfn.SINGLE("));
+            add_edit(&mut edits, (operand_end, operand_end, ")"));
+        }
+    }
+    replaced(source, &edits)
+}
+
+/// Write future-function, local-binding, spill and implicit intersection
+/// spellings for OOXML formulas, and Excel's names for AVG and POW. This is
+/// lexical: unknown future functions and incomplete formulas still
 /// round-trip without a parse/serialize pass changing their source text.
-fn changed_formula_to_xlsx(source: &str) -> Option<String> {
+fn changed_formula_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
+    let singles = changed_singles_to_xlsx(source, shapes);
+    let text = singles.as_deref().unwrap_or(source);
+    changed_names_to_xlsx(text).or(singles)
+}
+
+/// The prefixes, spill references and function names of
+/// [`changed_formula_to_xlsx`].
+fn changed_names_to_xlsx(source: &str) -> Option<String> {
     let tokens = lex_tolerant(source);
     let bindings = bindings(&tokens);
     let mut result = None;
@@ -405,46 +1144,33 @@ fn changed_formula_to_xlsx(source: &str) -> Option<String> {
             continue;
         }
         let bare = strip_prefix(name);
-        let binding = bindings
-            .iter()
-            .filter(|binding| {
-                binding.name.eq_ignore_ascii_case(bare)
-                    && (binding.declaration == index
-                        || (index >= binding.start && index < binding.end))
-            })
-            .max_by_key(|binding| binding.declaration);
-        let prefix = if binding.is_some() {
+        let bound = bindings.iter().any(|binding| {
+            binding.name.eq_ignore_ascii_case(bare)
+                && (binding.declaration == index || (index >= binding.start && index < binding.end))
+        });
+        let calls = !bound
+            && matches!(
+                tokens.get(index + 1).map(|token| &token.tok),
+                Some(Ok(Tok::LParen))
+            );
+        let prefix = if bound {
             "_xlpm."
-        } else if matches!(
-            tokens.get(index + 1).map(|token| &token.tok),
-            Some(Ok(Tok::LParen))
-        ) {
-            if ["FILTER", "SORT", "PY"]
-                .iter()
-                .any(|function| function.eq_ignore_ascii_case(bare))
-            {
-                "_xlfn._xlws."
-            } else if FUTURE_FUNCTIONS
-                .binary_search_by(|function| {
-                    function
-                        .bytes()
-                        .cmp(bare.bytes().map(|byte| byte.to_ascii_uppercase()))
-                })
-                .is_ok()
-            {
-                "_xlfn."
-            } else {
-                ""
-            }
+        } else if calls {
+            future_prefix(bare)
         } else {
             ""
         };
-        if prefix.is_empty() || name.starts_with(prefix) {
+        let spelled = if calls {
+            excel_function_name(bare)
+        } else {
+            bare
+        };
+        if spelled == bare && (prefix.is_empty() || name.starts_with(prefix)) {
             continue;
         }
         let output = changed_output(&mut result, source, previous, token.start);
         output.push_str(prefix);
-        output.push_str(bare);
+        output.push_str(spelled);
         previous = token.end;
     }
     result.map(|mut output| {
@@ -493,27 +1219,43 @@ fn batch_source<'a>(
     Ok(source)
 }
 
+/// Which way a batch converts its formulas.
+#[derive(Clone, Copy)]
+enum Conversion {
+    /// Editor spelling to XLSX spelling.
+    Export,
+    /// XLSX spelling to editor spelling, for formulas that Excel marks as
+    /// dynamic arrays and defined names.
+    Import,
+    /// XLSX spelling to editor spelling, for cell formulas without
+    /// dynamic-array metadata, which Excel reads with implicit intersection.
+    ImportLegacy,
+}
+
 /// The changed formulas of a joined batch; their input indices go to the front of `changed_indices`.
 fn changed_formula_batch(
     joined: &str,
     ends: &[u32],
-    exporting: bool,
+    conversion: Conversion,
     changed_indices: &mut [u32],
 ) -> Result<Vec<String>, &'static str> {
     if changed_indices.len() < ends.len() {
         return Err("XLSX changed formula indices are shorter than the batch");
     }
-    let convert = if exporting {
-        changed_formula_to_xlsx
-    } else {
-        changed_formula_from_xlsx
-    };
+    // With no workbook, a name stands for nothing.
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, 0));
     let ascii = joined.is_ascii();
     let mut previous = (0, 0);
     let mut formulas = Vec::new();
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
-        if let Some(converted) = convert(source) {
+        let changed = match conversion {
+            Conversion::Export => changed_formula_to_xlsx(source, shapes),
+            Conversion::Import => changed_formula_from_xlsx(source),
+            Conversion::ImportLegacy => changed_formula_from_legacy_xlsx(source, shapes),
+        };
+        if let Some(converted) = changed {
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX changed formula indices are shorter than the batch");
             };
@@ -549,17 +1291,40 @@ pub fn convert_xlsx_formulas(
     )]
     exporting: bool,
     #[wasm_bindgen(
+        param_description = "When reading, `true` for cell formulas without dynamic-array metadata (no `cm`), which Excel reads with implicit intersection: they gain `@` where it applies, as `=A1:A10` reads as `=@A1:A10`."
+    )]
+    legacy: bool,
+    #[wasm_bindgen(
         param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
     )]
     changed_indices: &mut [u32],
 ) -> Result<Vec<String>, wasm_bindgen::JsError> {
-    changed_formula_batch(joined, ends, exporting, changed_indices)
+    let conversion = if exporting {
+        Conversion::Export
+    } else if legacy {
+        Conversion::ImportLegacy
+    } else {
+        Conversion::Import
+    };
+    changed_formula_batch(joined, ends, conversion, changed_indices)
         .map_err(wasm_bindgen::JsError::new)
 }
 
-/// The input indices of the batch's sources whose result is an array, in
-/// order. A source that does not parse is not one, and with no workbook a
-/// name stands for nothing.
+/// Whether Excel must read `source` as a dynamic array: its legacy reading
+/// would intersect an operand that has no `@`, such as the result of
+/// `=SEQUENCE(3)` or the ranges of `=SUM(A1:A3*B1:B3)`. A formula that the
+/// reading does not follow counts when its result is an array.
+fn is_dynamic_array(source: &str, shapes: Shapes<'_>) -> bool {
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    LegacyReading::of(&view, source, shapes).map_or_else(
+        || parse(source).is_ok_and(|ast| ast_produces_array(&ast, shapes)),
+        |reading| reading.is_dynamic(),
+    )
+}
+
+/// The input indices of the batch's sources that Excel must read as dynamic
+/// arrays, in order. With no workbook a name stands for nothing.
 fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static str> {
     let ascii = joined.is_ascii();
     let bindings = Bindings::default();
@@ -568,7 +1333,7 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     let mut arrays = Vec::new();
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
-        if parse(source).is_ok_and(|ast| ast_produces_array(&ast, shapes)) {
+        if is_dynamic_array(source, shapes) {
             arrays.push(
                 u32::try_from(index)
                     .map_err(|_overflow| "XLSX formula batch has too many sources")?,
@@ -581,14 +1346,16 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     Ok(arrays)
 }
 
-/// Find the formulas of a joined batch whose result is an array, such as
-/// `=SEQUENCE(3)` or `=A1:A3`, which an XLSX file marks as dynamic arrays so
-/// Excel spills them. Each formula is read on its own, without a workbook, so
-/// a name that stands for a range does not count. The batch is split as in
-/// `convertXlsxFormulas`.
+/// Find the formulas of a joined batch that an XLSX file must mark as
+/// dynamic arrays: those whose result is an array, such as `=SEQUENCE(3)` or
+/// `=A1:A3`, which Excel spills, and those that read a range as an array
+/// where Excel's legacy evaluation would intersect it, such as
+/// `=SUM(A1:A3*B1:B3)`. Each formula is read on its own, without a
+/// workbook, so a name that stands for a range does not count. The batch is
+/// split as in `convertXlsxFormulas`.
 #[wasm_bindgen(
     js_name = xlsxArrayFormulas,
-    return_description = "The input index of each formula whose result is an array, ascending; throws when an end splits a surrogate pair or falls outside `joined`."
+    return_description = "The input index of each formula that Excel must read as a dynamic array, ascending; throws when an end splits a surrogate pair or falls outside `joined`."
 )]
 pub fn xlsx_array_formulas(
     #[wasm_bindgen(
@@ -603,14 +1370,26 @@ pub fn xlsx_array_formulas(
 
 #[cfg(test)]
 mod tests {
-    use super::{changed_formula_batch, changed_formula_from_xlsx, changed_formula_to_xlsx};
+    use super::{
+        changed_formula_batch, changed_formula_from_legacy_xlsx, changed_formula_from_xlsx,
+        changed_formula_to_xlsx, is_dynamic_array, Conversion,
+    };
+    use crate::eval::Shapes;
+    use crate::store::names::{Bindings, NameScope};
+
+    /// Runs `read` with the shapes of formulas outside any workbook.
+    fn without_workbook<R>(read: impl FnOnce(Shapes<'_>) -> R) -> R {
+        let bindings = Bindings::default();
+        read(Shapes::top(NameScope::new(&bindings, 0)))
+    }
 
     fn formula_from_xlsx(source: &str) -> String {
         changed_formula_from_xlsx(source).unwrap_or_else(|| source.to_owned())
     }
 
     fn formula_to_xlsx(source: &str) -> String {
-        changed_formula_to_xlsx(source).unwrap_or_else(|| source.to_owned())
+        without_workbook(|shapes| changed_formula_to_xlsx(source, shapes))
+            .unwrap_or_else(|| source.to_owned())
     }
 
     #[test]
@@ -653,6 +1432,20 @@ mod tests {
                 "=LAMBDA(value,\"_xlpm.value\"&'value'!A1&Table[value])",
                 "=_xlfn.LAMBDA(_xlpm.value,\"_xlpm.value\"&'value'!A1&Table[value])",
             ),
+            ("=SUM(@A1:A10)", "=SUM(_xlfn.SINGLE(A1:A10))"),
+            (
+                "=COUNT(@A1#)",
+                "=COUNT(_xlfn.SINGLE(_xlfn.ANCHORARRAY(A1)))",
+            ),
+            ("=SUM(@(A1:C3 B2:D4))", "=SUM(_xlfn.SINGLE(A1:C3 B2:D4))"),
+            // A mixed formula is a dynamic array, so its `@` stays.
+            (
+                "=A1:A10+@INDEX(A1:B10,0,1)",
+                "=A1:A10+_xlfn.SINGLE(INDEX(A1:B10,0,1))",
+            ),
+            // A legacy import cannot tell a name of several cells, so it
+            // would not put this `@` back.
+            ("=@Data+1", "=_xlfn.SINGLE(Data)+1"),
         ];
         for (plain, xlsx) in cases {
             assert_eq!(formula_to_xlsx(plain), xlsx);
@@ -663,6 +1456,67 @@ mod tests {
             formula_from_xlsx("='_xlfn.Sheet'!A1+_xlfn.FUTURE(1)"),
             "='_xlfn.Sheet'!A1+FUTURE(1)"
         );
+        // Only Excel's names reach Excel, which knows no AVG or POW.
+        assert_eq!(
+            formula_to_xlsx("=AVG(A1:A3)+pow(2,3)+LET(avg,1,avg)"),
+            "=AVERAGE(A1:A3)+POWER(2,3)+_xlfn.LET(_xlpm.avg,1,_xlpm.avg)"
+        );
+    }
+
+    #[test]
+    fn legacy_formulas_show_where_excel_intersects_them() {
+        // A formula as a file without dynamic-array metadata holds it, and as
+        // dynamic-array Excel shows it.
+        let cases = [
+            ("=SUM(A1:A10)", "=SUM(A1:A10)"),
+            ("=A1+A2", "=A1+A2"),
+            ("=A1:A10", "=@A1:A10"),
+            ("=INDEX(A1:A10,B1)", "=@INDEX(A1:A10,B1)"),
+            ("=OFFSET(A1:A2,1,1)", "=@OFFSET(A1:A2,1,1)"),
+            ("=_xlfn.SEQUENCE(3)", "=@SEQUENCE(3)"),
+            ("=-A:A%", "=-@A:A%"),
+            ("=Sheet2!A1:A3&\"x\"", "=@Sheet2!A1:A3&\"x\""),
+            (
+                "=Table1[Sales]*Table1[@Sales]",
+                "=@Table1[Sales]*Table1[@Sales]",
+            ),
+            ("=SUM(A1:A3*B1:B3)", "=SUM(@A1:A3*@B1:B3)"),
+            (
+                "=IF(A1:A3>0,B1:B3,ROW(C1:C3))",
+                "=IF(@A1:A3>0,@B1:B3,@ROW(C1:C3))",
+            ),
+            (
+                "=VLOOKUP(A1:A3,C:D,2,FALSE)",
+                "=VLOOKUP(@A1:A3,C:D,2,FALSE)",
+            ),
+            (
+                "=SUMPRODUCT((A1:A3>0)*B1:B3)",
+                "=SUMPRODUCT((A1:A3>0)*B1:B3)",
+            ),
+            (
+                "=LOOKUP(2,1/(A1:A9<>\"\"),A1:A9)",
+                "=LOOKUP(2,1/(A1:A9<>\"\"),A1:A9)",
+            ),
+            ("=SUM(_xlfn.SINGLE(A1:A3))", "=SUM(@A1:A3)"),
+        ];
+        without_workbook(|shapes| {
+            for (xlsx, shown) in cases {
+                let read = changed_formula_from_legacy_xlsx(xlsx, shapes)
+                    .unwrap_or_else(|| xlsx.to_owned());
+                assert_eq!(read, shown, "{xlsx}");
+                assert!(!is_dynamic_array(shown, shapes), "{shown}");
+                assert_eq!(formula_to_xlsx(shown), xlsx, "{shown}");
+            }
+            for formula in [
+                "=A1:A10",
+                "=SEQUENCE(3)",
+                "=SUM(A1:A3*B1:B3)",
+                "=INDEX(A1:A10,B1)",
+                "=A1:A10+@A1:A10",
+            ] {
+                assert!(is_dynamic_array(formula, shapes), "{formula}");
+            }
+        });
     }
     #[test]
     fn joined_batches_return_only_changed_sources() {
@@ -687,7 +1541,8 @@ mod tests {
             let joined = sources.concat();
             let mut changed_indices = vec![u32::MAX; ends.len()];
             let changed =
-                changed_formula_batch(&joined, &ends, true, &mut changed_indices).unwrap();
+                changed_formula_batch(&joined, &ends, Conversion::Export, &mut changed_indices)
+                    .unwrap();
             assert_eq!(changed_indices[..changed.len()], indices);
             assert_eq!(changed, formulas);
         }
@@ -695,7 +1550,7 @@ mod tests {
         let imported = changed_formula_batch(
             "=\"😀\"=_xlfn.IFNA(1,2)",
             &[5, 21],
-            false,
+            Conversion::Import,
             &mut imported_indices,
         )
         .unwrap();
@@ -714,8 +1569,11 @@ mod tests {
             ("😀=A1", vec![6]),
         ] {
             let mut changed_indices = vec![0; ends.len()];
-            assert!(changed_formula_batch(source, &ends, true, &mut changed_indices).is_err());
+            assert!(
+                changed_formula_batch(source, &ends, Conversion::Export, &mut changed_indices)
+                    .is_err()
+            );
         }
-        assert!(changed_formula_batch("=IFNA(1,2)", &[10], true, &mut []).is_err());
+        assert!(changed_formula_batch("=IFNA(1,2)", &[10], Conversion::Export, &mut []).is_err());
     }
 }

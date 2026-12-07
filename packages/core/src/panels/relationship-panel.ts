@@ -3,20 +3,34 @@
 // relationships through document operations, so undo, sync and the
 // admission rules (no cycle, one relationship per pair of tables) apply.
 
+import { h } from "../dom.js";
+import { dropdown, type Dropdown } from "../dropdown.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { RelationshipStatus, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
-import { panelField, panelSection, rejectionMessage, selectOf } from "./panel-dom.js";
+import { countText } from "./field-words.js";
+import {
+  panelActions,
+  panelButton,
+  panelCard,
+  panelField,
+  panelList,
+  panelMeta,
+  panelNote,
+  panelSection,
+  panelSubmit,
+  rejectionMessage,
+} from "./panel-dom.js";
 
 /** What `RelationshipStatus` means to a user; rows count from 1 below the header. */
-function statusText(status: RelationshipStatus): string {
+function status_text(status: RelationshipStatus): string {
   switch (status.status) {
     case "ok":
       return status.unmatched === 0
         ? "Every key matches."
-        : `${status.unmatched} keys match no row and show as blank.`;
+        : `No lookup row matches ${countText(status.unmatched, "key")}; those rows show blanks.`;
     case "missingTable":
       return "A table was removed.";
     case "missingColumn":
@@ -26,29 +40,24 @@ function statusText(status: RelationshipStatus): string {
     case "duplicateKey":
       return `The lookup table repeats a key in rows ${status.rows[0] + 1} and ${status.rows[1] + 1}.`;
     case "unavailable":
-      return "Key checks need the full engine.";
+      // The engine checks keys once its pivot family loads; a custom store never does.
+      return "The keys aren't checked yet.";
   }
 }
 
-function controlButton(label: string, run: () => void, focusKey?: string): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = "sheetwrite-panel-control";
-  control.textContent = label;
-  if (focusKey !== undefined) control.dataset.focusKey = focusKey;
-  control.addEventListener("click", run);
-  return control;
-}
-
 /** `Table[Column]` for one side of a relationship. */
-function columnLabel(tables: readonly WorkbookTable[], tableId: string, columnId: string): string {
-  const table = tables.find((candidate) => candidate.id === tableId);
-  const column = table?.columns.find((candidate) => candidate.id === columnId);
-  return `${table?.name ?? tableId}[${column?.name ?? columnId}]`;
+function column_label(
+  tables: readonly WorkbookTable[],
+  table_id: string,
+  column_id: string,
+): string {
+  const table = tables.find((candidate) => candidate.id === table_id);
+  const column = table?.columns.find((candidate) => candidate.id === column_id);
+  return `${table?.name ?? table_id}[${column?.name ?? column_id}]`;
 }
 
 /** The first `relationship-N` ID that no relationship uses. */
-function nextRelationshipId(relationships: readonly TableRelationship[]): string {
+function next_relationship_id(relationships: readonly TableRelationship[]): string {
   const ids = new Set(relationships.map((relationship) => relationship.id));
   let index = 1;
   while (ids.has(`relationship-${index}`)) index += 1;
@@ -64,25 +73,22 @@ export function relationshipPanel(grid: Grid): GridPanel {
   return {
     title: "Data Model",
     render(body) {
-      const tablesSection = panelSection("Tables");
-      const tableList = document.createElement("ul");
-      tablesSection.append(tableList);
+      const tables_section = panelSection("Tables");
+      const table_list = panelList("Tables");
+      tables_section.append(table_list);
 
-      const listSection = panelSection("Relationships");
-      const entries = document.createElement("div");
-      listSection.append(entries);
+      const list_section = panelSection("Relationships");
+      const empty = panelNote("No relationships yet. Pick two tables and their key columns below.");
+      const entries = panelList("Relationships");
+      list_section.append(empty, entries);
 
-      const editorSection = panelSection("Relationship");
-      const form = document.createElement("form");
-      const fromTable = panelField("Data table", selectOf([], ""), "from-table");
-      const fromColumn = panelField("Key column", selectOf([], ""), "from-column");
-      const toTable = panelField("Lookup table", selectOf([], ""), "to-table");
-      const toColumn = panelField("Key column", selectOf([], ""), "to-column");
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.textContent = "Save";
-      save.dataset.focusKey = "save-relationship";
+      const editor_section = panelSection("Relationship");
+      const form = h("form", "sheetwrite-panel-form");
+      const from_table = panelField("Data table", dropdown([], ""), "from-table");
+      const from_column = panelField("Key column", dropdown([], ""), "from-column");
+      const to_table = panelField("Lookup table", dropdown([], ""), "to-table");
+      const to_column = panelField("Key column", dropdown([], ""), "to-column");
+      const save = panelSubmit("Save", "save-relationship");
       let editing: string | undefined;
 
       const tables = (): WorkbookTable[] =>
@@ -91,141 +97,133 @@ export function relationshipPanel(grid: Grid): GridPanel {
         grid.store.getWorkbook().dataModel?.relationships ?? [];
 
       /** Fill a column picker from the table that `table` selects, keeping a valid choice. */
-      const fillColumns = (table: HTMLSelectElement, column: HTMLSelectElement): void => {
+      const fill_columns = (table: Dropdown, column: Dropdown): void => {
         const chosen = tables().find((candidate) => candidate.id === table.value);
-        const options = (chosen?.columns ?? []).map((entry): [string, string] => [
-          entry.id,
-          entry.name,
-        ]);
-        const value = options.some(([id]) => id === column.value)
-          ? column.value
-          : (options[0]?.[0] ?? "");
-        column.replaceChildren(...selectOf(options, value).childNodes);
-        column.value = value;
+        column.setOptions(
+          (chosen?.columns ?? []).map((entry): [string, string] => [entry.id, entry.name]),
+        );
       };
 
-      const fillTables = (): void => {
+      const fill_tables = (): void => {
         const options = tables().map((table): [string, string] => [table.id, table.name]);
-        for (const picker of [fromTable.control, toTable.control]) {
-          const value = options.some(([id]) => id === picker.value)
-            ? picker.value
-            : (options[0]?.[0] ?? "");
-          picker.replaceChildren(...selectOf(options, value).childNodes);
-          picker.value = value;
+        for (const picker of [from_table.control, to_table.control]) picker.setOptions(options);
+        if (to_table.control.value === from_table.control.value && options[1] !== undefined) {
+          to_table.control.value = options[1][0];
         }
-        if (toTable.control.value === fromTable.control.value && options[1] !== undefined) {
-          toTable.control.value = options[1][0];
-        }
-        fillColumns(fromTable.control, fromColumn.control);
-        fillColumns(toTable.control, toColumn.control);
+        fill_columns(from_table.control, from_column.control);
+        fill_columns(to_table.control, to_column.control);
       };
 
       const edit = (relationship: TableRelationship | undefined): void => {
         editing = relationship?.id;
         if (relationship !== undefined) {
-          fromTable.control.value = relationship.from.table;
-          fillColumns(fromTable.control, fromColumn.control);
-          fromColumn.control.value = relationship.from.column;
-          toTable.control.value = relationship.to.table;
-          fillColumns(toTable.control, toColumn.control);
-          toColumn.control.value = relationship.to.column;
+          from_table.control.value = relationship.from.table;
+          fill_columns(from_table.control, from_column.control);
+          from_column.control.value = relationship.from.column;
+          to_table.control.value = relationship.to.table;
+          fill_columns(to_table.control, to_column.control);
+          to_column.control.value = relationship.to.column;
         }
-        toColumn.setError(null);
-        fromTable.control.focus();
+        to_column.setError(null);
+        from_table.control.focus();
       };
 
-      fromTable.control.addEventListener("change", () =>
-        fillColumns(fromTable.control, fromColumn.control),
+      from_table.control.addEventListener("change", () =>
+        fill_columns(from_table.control, from_column.control),
       );
-      toTable.control.addEventListener("change", () =>
-        fillColumns(toTable.control, toColumn.control),
+      to_table.control.addEventListener("change", () =>
+        fill_columns(to_table.control, to_column.control),
       );
       form.append(
-        fromTable.element,
-        fromColumn.element,
-        toTable.element,
-        toColumn.element,
-        save,
-        controlButton("New relationship", () => edit(undefined), "new-relationship"),
+        from_table.element,
+        from_column.element,
+        to_table.element,
+        to_column.element,
+        panelActions(
+          save,
+          panelButton("New relationship", () => edit(undefined), "new-relationship"),
+        ),
       );
-      editorSection.append(form);
-      body.append(tablesSection, listSection, editorSection);
+      editor_section.append(form);
+      body.append(tables_section, list_section, editor_section);
 
       const draw = (): void => {
-        const workbookTables = tables();
-        tableList.replaceChildren(
-          ...workbookTables.map((table) => {
-            const item = document.createElement("li");
+        const workbook_tables = tables();
+        table_list.replaceChildren(
+          ...workbook_tables.map((table) => {
+            const item = panelCard(table.name);
             const rows =
               table.range.end.row -
               table.range.start.row +
               1 -
               (table.headerRow ? 1 : 0) -
               (table.totalsRow ? 1 : 0);
-            item.textContent = `${table.name}: ${table.columns.length} columns, ${rows} rows`;
+            item.append(
+              panelMeta(`${countText(table.columns.length, "column")} · ${countText(rows, "row")}`),
+            );
             return item;
           }),
         );
 
         const engine = storeEngine(grid.store);
         entries.replaceChildren();
-        if (relationships().length === 0) {
-          const empty = document.createElement("p");
-          empty.className = "sheetwrite-panel-note";
-          empty.textContent = "No relationships yet. Pick two tables and their key columns below.";
-          entries.append(empty);
-        }
+        empty.hidden = relationships().length > 0;
         for (const relationship of relationships()) {
-          const label = `${columnLabel(workbookTables, relationship.from.table, relationship.from.column)} → ${columnLabel(workbookTables, relationship.to.table, relationship.to.column)}`;
-          const row = panelSection(label);
-          const status = document.createElement("p");
-          status.className = "sheetwrite-panel-note";
-          status.textContent = statusText(
-            engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
-          );
-          const change = controlButton("Edit", () => edit(relationship));
+          const label = `${column_label(workbook_tables, relationship.from.table, relationship.from.column)} → ${column_label(workbook_tables, relationship.to.table, relationship.to.column)}`;
+          const row = panelCard(label);
+          const change = panelButton("Edit", () => edit(relationship));
           change.setAttribute("aria-label", `Edit ${label}`);
-          const remove = controlButton("Delete", () => {
+          const remove = panelButton("Delete", () => {
             const result = grid.applyTransaction({
               patches: [{ op: "removeRelationship", id: relationship.id }],
             });
-            toColumn.setError(rejectionMessage(result));
+            to_column.setError(rejectionMessage(result));
           });
           remove.setAttribute("aria-label", `Delete ${label}`);
-          row.append(status, change, remove);
+          row.append(
+            panelMeta(
+              status_text(
+                engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
+              ),
+            ),
+            panelActions(change, remove),
+          );
           entries.append(row);
         }
-        fillTables();
+        fill_tables();
       };
 
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         const relationship: TableRelationship = {
-          id: editing ?? nextRelationshipId(relationships()),
-          from: { table: fromTable.control.value, column: fromColumn.control.value },
-          to: { table: toTable.control.value, column: toColumn.control.value },
+          id: editing ?? next_relationship_id(relationships()),
+          from: { table: from_table.control.value, column: from_column.control.value },
+          to: { table: to_table.control.value, column: to_column.control.value },
         };
         if (relationship.from.table === relationship.to.table) {
-          toColumn.setError("Choose two different tables.");
-          return;
-        }
-        const patch: DocumentOp = { op: "setRelationship", relationship };
-        const message = rejectionMessage(grid.applyTransaction({ patches: [patch] }));
-        if (message !== null) {
-          toColumn.setError("Each pair of tables can have one relationship, without a cycle.");
+          to_column.setError("Choose two different tables.");
           return;
         }
 
         // As in Excel, the panel does not keep a relationship whose keys
-        // cannot resolve; the API admits one, because cells change later.
-        const status = storeEngine(grid.store)?.getRelationshipStatus(relationship.id);
+        // cannot resolve; the API admits one, because cells change later. The
+        // keys are checked before the commit, so a refused one leaves no trace.
+        const status = storeEngine(grid.store)?.getRelationshipKeyStatus(relationship);
         if (status !== undefined && status.status !== "ok" && status.status !== "unavailable") {
-          grid.undo();
-          toColumn.setError(statusText(status));
+          to_column.setError(status_text(status));
           return;
         }
 
-        toColumn.setError(null);
+        const patch: DocumentOp = { op: "setRelationship", relationship };
+        const message = rejectionMessage(grid.applyTransaction({ patches: [patch] }));
+        if (message !== null) {
+          to_column.setError(
+            "Two tables can have only one relationship, and relationships can't form a loop.",
+          );
+          return;
+        }
+
+        to_column.setError(null);
         editing = relationship.id;
       });
 

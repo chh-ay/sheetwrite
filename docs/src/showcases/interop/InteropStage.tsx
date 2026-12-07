@@ -1,9 +1,12 @@
+import { reviewedResults } from "@docs/generated/compatibility-summary.json";
 import { formatBytes } from "@docs/lib/format.js";
 import { For, onCleanup, onMount, Show } from "solid-js";
 
 import { Icon } from "../../components/Icon.js";
-import { ActionError, pendingProps } from "../../lib/use-action.js";
+import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -35,7 +38,7 @@ import {
 const NOT_RUN = "Not run";
 
 /** "pass" when every cell, formula, sheet, merge and frozen row came back. */
-function roundTripOutcome(report: RoundTripReport): "pass" | "partial" {
+function round_trip_outcome(report: RoundTripReport): "pass" | "partial" {
   return report.formulasPreserved === report.formulasBefore &&
     report.sheetsPreserved &&
     report.mergePreserved &&
@@ -45,7 +48,7 @@ function roundTripOutcome(report: RoundTripReport): "pass" | "partial" {
     : "partial";
 }
 
-function formatCurrency(value: number | null): string {
+function format_currency(value: number | null): string {
   return value === null
     ? "Unavailable"
     : new Intl.NumberFormat("en-US", {
@@ -55,13 +58,13 @@ function formatCurrency(value: number | null): string {
       }).format(value);
 }
 
-function formatPercent(value: number | null): string {
+function format_percent(value: number | null): string {
   return value === null
     ? "Unavailable"
     : new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 }).format(value);
 }
 
-function formatSerialDate(value: number | null): string {
+function format_serial_date(value: number | null): string {
   if (value === null) return "Unavailable";
   return new Date(Date.UTC(1899, 11, 30) + Math.trunc(value) * 86_400_000)
     .toISOString()
@@ -84,13 +87,13 @@ function ExchangeSource() {
 function FormulaModel() {
   const model = modelReadout;
   const results = () => [
-    ["XLOOKUP rate", "interop-model-rate", formatPercent(model()?.selectedRate ?? null)],
-    ["PMT / month", "interop-model-payment", formatCurrency(model()?.payment ?? null)],
-    ["NPV", "interop-model-npv", formatCurrency(model()?.npv ?? null)],
-    ["IRR", "interop-model-irr", formatPercent(model()?.irr ?? null)],
-    ["STDEV.S", "interop-model-statistical", formatCurrency(model()?.statistical ?? null)],
-    ["LET remaining payments", "interop-model-let", formatCurrency(model()?.letResult ?? null)],
-    ["Schedule end", "interop-model-date", formatSerialDate(model()?.scheduleEnd ?? null)],
+    ["XLOOKUP rate", "interop-model-rate", format_percent(model()?.selectedRate ?? null)],
+    ["PMT / month", "interop-model-payment", format_currency(model()?.payment ?? null)],
+    ["NPV", "interop-model-npv", format_currency(model()?.npv ?? null)],
+    ["IRR", "interop-model-irr", format_percent(model()?.irr ?? null)],
+    ["STDEV.S", "interop-model-statistical", format_currency(model()?.statistical ?? null)],
+    ["LET remaining payments", "interop-model-let", format_currency(model()?.letResult ?? null)],
+    ["Schedule end", "interop-model-date", format_serial_date(model()?.scheduleEnd ?? null)],
     [
       "SEQUENCE output",
       "interop-model-spill",
@@ -109,8 +112,11 @@ function FormulaModel() {
         Change the lease model's inputs and read its formula results
       </summary>
       <p class="sw-si-model__evidence" data-testid="interop-model-evidence">
-        The local engine evaluates the model now; the compatibility results below are the checked
-        record from other spreadsheet apps.
+        The local engine evaluates the model now; the compatibility results below compare Sheetwrite
+        with expected values its check generator wrote from cited sources
+        {reviewedResults === 0
+          ? ", and no other app's results are recorded yet."
+          : ` and ${reviewedResults.toLocaleString("en-US")} recorded results from other spreadsheet apps.`}
       </p>
       <fieldset class="sw-si-model__controls">
         <legend class="sw-visually-hidden">Analytical model inputs</legend>
@@ -167,10 +173,10 @@ function FormulaModel() {
       </fieldset>
       <dl class="sw-si-model__results" data-testid="interop-model-readout">
         <For each={results()}>
-          {([label, testId, value]) => (
+          {([label, test_id, value]) => (
             <div>
               <dt>{label}</dt>
-              <dd data-testid={testId}>{value}</dd>
+              <dd data-testid={test_id}>{value}</dd>
             </div>
           )}
         </For>
@@ -193,7 +199,93 @@ function FormulaModel() {
   );
 }
 
-/** The side panel: the round trip and its result, your own file, and the streamed import. */
+/** The "Try it" bar: the round trip, your own file, a download and the streamed import. */
+function ExchangeActions() {
+  const report = roundTrip;
+  return (
+    <ShowcaseActions
+      extra={
+        <Button
+          data-testid="interop-reset"
+          disabled={actionPending()}
+          onClick={() => engine()?.resetWorkbench()}
+          variant="quiet"
+        >
+          <Icon name="restore" />
+          Reset workbench
+        </Button>
+      }
+    >
+      <ShowcaseAction
+        disabled={!gridReady() || actionPending()}
+        icon="refresh"
+        label={actionPending() ? "Comparing workbook…" : "Export, re-import and compare"}
+        onClick={() => run((current) => current.handleRoundTrip())}
+        result={(() => {
+          const current = report();
+          return current
+            ? `${current.cellsMatched}/${current.cellsCompared} cells · ${current.formulasPreserved}/${current.formulasBefore} formulas`
+            : "Every cell compared after the trip";
+        })()}
+        testId="interop-roundtrip"
+      />
+      <ShowcaseAction
+        label="Open your own file"
+        result={
+          <Show fallback="Or drop an .xlsx or .csv on the workbook" when={fileReport()}>
+            {(file) =>
+              `${file().name}: ${file().cells.toLocaleString("en")} cells · ${file().ms.toFixed(0)} ms`
+            }
+          </Show>
+        }
+      >
+        <label class="sw-button sw-si-file" data-variant="default">
+          <Icon name="upload" />
+          {actionPending() ? "Importing file…" : "Choose .xlsx or .csv"}
+          <input
+            accept=".xlsx,.csv"
+            aria-busy={actionPending() || undefined}
+            data-testid="interop-file-input"
+            disabled={actionPending()}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0] ?? null;
+              event.currentTarget.value = "";
+              run((current) => current.handleFile(file));
+            }}
+            type="file"
+          />
+        </label>
+      </ShowcaseAction>
+      <ShowcaseAction
+        disabled={actionPending()}
+        icon="download"
+        label={actionPending() ? "Exporting XLSX…" : "Download as .xlsx"}
+        onClick={() => run((current) => current.handleDownload())}
+        result="Written as a standard .xlsx file"
+        testId="interop-download"
+      />
+      <ShowcaseAction
+        disabled={actionPending()}
+        icon="bolt"
+        label={actionPending() ? "Importing rows…" : "Import 200,000 generated rows"}
+        onClick={() => run((current) => current.handleBulkImport())}
+        result={
+          <Show fallback="Streamed through the CSV importer" when={bulkReport()}>
+            {(bulk) => (
+              <span data-testid="interop-bulk-report">
+                {bulk().rows.toLocaleString("en")} rows × {bulk().columns} columns ·{" "}
+                {bulk().ms.toFixed(0)} ms CSV parse
+              </span>
+            )}
+          </Show>
+        }
+        testId="interop-bulk-import"
+      />
+    </ShowcaseActions>
+  );
+}
+
+/** The band under the stage: the full round-trip report and the last file's details. */
 function ExchangeControls() {
   const report = roundTrip;
   return (
@@ -202,21 +294,11 @@ function ExchangeControls() {
         description="Export the workbook to XLSX, import the bytes again and compare every cell."
         title="Round trip"
       >
-        <Button
-          data-testid="interop-roundtrip"
-          {...pendingProps(actionPending())}
-          disabled={!gridReady() || actionPending()}
-          onClick={() => run((current) => current.handleRoundTrip())}
-          variant="primary"
-        >
-          <Icon name="refresh" />
-          {actionPending() ? "Comparing workbook…" : "Export, re-import & compare"}
-        </Button>
         <div
           aria-live="polite"
           data-state={(() => {
             const current = report();
-            return current ? roundTripOutcome(current) : "ready";
+            return current ? round_trip_outcome(current) : "ready";
           })()}
           data-testid={report() ? "interop-roundtrip-report" : "interop-fidelity-ledger"}
         >
@@ -288,102 +370,46 @@ function ExchangeControls() {
           {status()}
         </p>
       </ShowcaseControlGroup>
-      <ShowcaseControlGroup
-        description="Drop an .xlsx or .csv on the workbook, or pick one. Download the current workbook as .xlsx."
-        title="Your own file"
-      >
-        <div class="sw-si-actions">
-          <label class="sw-button sw-si-file" data-variant="default">
-            <Icon name="upload" />
-            {actionPending() ? "Importing file…" : "Open .xlsx or .csv"}
-            <input
-              accept=".xlsx,.csv"
-              aria-busy={actionPending() || undefined}
-              data-testid="interop-file-input"
-              disabled={actionPending()}
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0] ?? null;
-                event.currentTarget.value = "";
-                run((current) => current.handleFile(file));
-              }}
-              type="file"
-            />
-          </label>
-          <Button
-            data-testid="interop-download"
-            {...pendingProps(actionPending())}
-            onClick={() => run((current) => current.handleDownload())}
-          >
-            <Icon name="download" />
-            {actionPending() ? "Exporting XLSX…" : "Download .xlsx"}
-          </Button>
-          <Button
-            data-testid="interop-reset"
-            disabled={actionPending()}
-            onClick={() => engine()?.resetWorkbench()}
-            variant="quiet"
-          >
-            <Icon name="restore" />
-            Reset workbench
-          </Button>
-        </div>
-        <Show when={fileReport()}>
-          {(file) => (
+      <Show when={fileReport()}>
+        {(file) => (
+          <ShowcaseControlGroup title="Your file">
             <p class="sw-si-report-line" data-testid="interop-file-report" role="status">
               <strong>{file().name}</strong>: {file().sheets}{" "}
               {file().sheets === 1 ? "sheet" : "sheets"} · {file().cells.toLocaleString("en")}{" "}
               stored cells · {file().formulas} formula sources · {file().warnings} import warnings ·{" "}
               {file().bytes.toLocaleString("en")} bytes · {file().ms.toFixed(0)} ms.
             </p>
-          )}
-        </Show>
-      </ShowcaseControlGroup>
-      <ShowcaseControlGroup
-        description="Generate 200,000 sales records and put them through the CSV importer into typed columns. The time is the CSV parse."
-        title="Streamed import"
-      >
-        <Button
-          aria-busy={actionPending() || undefined}
-          data-testid="interop-bulk-import"
-          disabled={actionPending()}
-          onClick={() => run((current) => current.handleBulkImport())}
-        >
-          <Icon name="bolt" />
-          {actionPending() ? "Importing rows…" : "Generate & import 200,000 rows"}
-        </Button>
-        <Show when={bulkReport()}>
-          {(bulk) => (
-            <p class="sw-si-report-line" data-testid="interop-bulk-report" role="status">
-              <strong>
-                {bulk().rows.toLocaleString("en")} rows × {bulk().columns} columns
-              </strong>{" "}
-              · {bulk().ms.toFixed(0)} ms CSV parse · {bulk().bytes.toLocaleString("en")} bytes
-            </p>
-          )}
-        </Show>
-      </ShowcaseControlGroup>
+          </ShowcaseControlGroup>
+        )}
+      </Show>
     </>
   );
 }
 
 /** The interoperability showcase's island: the exchange workbook and its panel. */
 export function InteropStage() {
-  let gridHost!: HTMLDivElement;
-  let formulaRow!: HTMLDivElement;
-  let statusRow!: HTMLDivElement;
+  let grid_host!: HTMLDivElement;
+  let formula_row!: HTMLDivElement;
+  let status_row!: HTMLDivElement;
 
   onMount(() => {
     let disposed = false;
-    const stopWaiting = whenNearViewport(gridHost, () => {
-      void import("./engine.js").then(({ createInteropEngine }) => {
+    const stop_waiting = whenNearViewport(grid_host, () => {
+      void import("./engine.js").then(({ createInteropEngine: create_interop_engine }) => {
         if (!disposed) {
-          setEngine(createInteropEngine({ grid: gridHost, formulaRow, statusRow }));
+          setEngine(
+            create_interop_engine({
+              grid: grid_host,
+              formulaRow: formula_row,
+              statusRow: status_row,
+            }),
+          );
         }
       });
     });
     onCleanup(() => {
       disposed = true;
-      stopWaiting();
+      stop_waiting();
       engine()?.dispose();
       setEngine(null);
     });
@@ -391,6 +417,7 @@ export function InteropStage() {
 
   return (
     <ShowcaseStage
+      actions={<ExchangeActions />}
       controls={<ExchangeControls />}
       demo={
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a file drop target; the file picker is the keyboard path.
@@ -421,7 +448,7 @@ export function InteropStage() {
               <div
                 class="sheetwrite-shell-row sheetwrite-shell-formula-row"
                 ref={(element) => {
-                  formulaRow = element;
+                  formula_row = element;
                 }}
               />
               {/* Sheetwrite upgrades this host into a virtualized ARIA grid. */}
@@ -429,14 +456,14 @@ export function InteropStage() {
                 aria-label="Interoperability workbench grid"
                 class="sheetwrite-shell-grid sw-si-grid"
                 ref={(element) => {
-                  gridHost = element;
+                  grid_host = element;
                 }}
                 role="group"
               />
               <div
                 class="sheetwrite-shell-row sheetwrite-shell-bottom-row"
                 ref={(element) => {
-                  statusRow = element;
+                  status_row = element;
                 }}
               />
             </div>

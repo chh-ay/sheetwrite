@@ -1,15 +1,25 @@
-import type { EngineInstance } from "@sheetwrite/wasm";
+import type * as defaultEngine from "@sheetwrite/wasm";
+import { arrayFormulaIndices, formulasFromXlsx, formulasToXlsx } from "@sheetwrite/wasm";
 
-import { lendEngine } from "./engine.js";
+import { lendEngine, loadEngineFamilies } from "./engine.js";
 import { formulaLexes } from "./formula-token-kinds.js";
+import type { NamedRangeSnapshot, WorkbookSnapshot } from "./types/document.js";
 
 /** The engine's formula text operations that one XLSX read or write uses. */
 export interface XlsxFormulaEngine {
-  /** Convert formulas between editor and OOXML spelling, in input order. */
-  convert(formulas: string[], direction: "import" | "export"): string[];
   /**
-   * The indices of the editor-spelling `formulas` whose result is an array,
-   * ascending. Each is read without a workbook, so a name never counts.
+   * Convert formulas between editor and OOXML spelling, in input order.
+   * `"import-legacy"` reads cell formulas that the file does not mark as
+   * dynamic arrays, which Excel reads with implicit intersection: they gain
+   * `@` where it applies, as `=A1:A10` reads as `=@A1:A10`.
+   */
+  convert(formulas: string[], direction: "import" | "import-legacy" | "export"): string[];
+  /**
+   * The indices of the editor-spelling `formulas` that Excel must read as
+   * dynamic arrays, ascending: those whose result is an array, and those
+   * that read a range as an array where Excel's legacy evaluation would
+   * intersect it, such as `=SUM(A1:A3*B1:B3)`. Each is read without a
+   * workbook, so a name never counts.
    */
   arrayFormulas(formulas: string[]): Uint32Array;
   /** Whether the engine's lexer reads all of `formula`; `copy` changes nothing in text it cannot read. */
@@ -21,67 +31,94 @@ export interface XlsxFormulaEngine {
    * their columns, and a reference that leaves the sheet becomes `#REF!`.
    */
   copy(formula: string, rowDelta: number, colDelta: number): string;
-}
-
-/** The formulas as one string and the UTF-16 end of each, as the engine's batch calls take them. */
-function joinedSources(formulas: string[]): { joined: string; ends: Uint32Array } {
-  const ends = new Uint32Array(formulas.length);
-  let length = 0;
-  let position = 0;
-  for (const source of formulas) {
-    length += source.length;
-    ends[position++] = length;
-  }
-  if (length > 0xffff_ffff) {
-    throw new RangeError("Sheetwrite: XLSX formula batch exceeds UTF-16 offset capacity");
-  }
-  return { joined: formulas.join(""), ends };
-}
-
-/** Adapt the engine's sparse joined batch without round-tripping unchanged strings through WASM. */
-function convertSources(
-  engine: EngineInstance,
-  formulas: string[],
-  direction: "import" | "export",
-): string[] {
-  if (formulas.length === 0) return [];
-
-  const { joined, ends } = joinedSources(formulas);
-  const indices = new Uint32Array(formulas.length);
-  const converted = engine.convertXlsxFormulas(joined, ends, direction === "export", indices);
-
-  const results = formulas.slice();
-  let indexPosition = 0;
-  for (const source of converted) {
-    const index = indices[indexPosition++];
-    if (index === undefined || index >= results.length) {
-      throw new Error("Sheetwrite: XLSX formula change has no input source");
-    }
-    results[index] = source;
-  }
-  return results;
+  /**
+   * Why a store would refuse each defined name of `snapshot` that it would
+   * refuse, keyed by the snapshot's own entries; names it accepts are absent.
+   * Sheetwrite's XLSX reader calls it; your code does not need to.
+   *
+   * @internal
+   */
+  refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
 }
 
 /**
  * Run `use` with the engine's formula text operations, in one engine
- * session. XLSX codecs can run before `initSheetwrite()`: an initialized
- * document lends its engine, and otherwise a temporary instance releases its
- * memory when `use` returns.
+ * session, once the engine's XLSX family has loaded. XLSX codecs can run
+ * before `initSheetwrite()`: an initialized document lends its engine, and
+ * otherwise a temporary instance releases its memory when `use` returns.
  *
  * @param use - Called once with the formula operations; do not keep them after it returns.
  * @returns A promise of what `use` returned.
  */
-export function withXlsxFormulaEngine<T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T> {
+export async function withXlsxFormulaEngine<T>(
+  use: (formulas: XlsxFormulaEngine) => T,
+): Promise<T> {
+  await loadEngineFamilies(["xlsx"]);
   return lendEngine((engine) =>
     use({
-      convert: (formulas, direction) => convertSources(engine, formulas, direction),
-      arrayFormulas: (formulas) => {
-        if (formulas.length === 0) return new Uint32Array();
-        const { joined, ends } = joinedSources(formulas);
-        return engine.xlsxArrayFormulas(joined, ends);
-      },
+      convert: (formulas, direction) =>
+        direction === "export"
+          ? formulasToXlsx(engine, formulas)
+          : formulasFromXlsx(engine, formulas, direction === "import-legacy"),
+      arrayFormulas: (formulas) => arrayFormulaIndices(engine, formulas),
       lexes: (formula) => formulaLexes(engine, formula),
-      copy: (formula, rowDelta, colDelta) => engine.translateFormula(formula, rowDelta, colDelta),
+      copy: (formula, row_delta, col_delta) =>
+        engine.translateFormula(formula, row_delta, col_delta),
+      refusedNames: (snapshot) => refused_names(engine, snapshot),
     }),
   );
+}
+
+/**
+ * Defines each name of `snapshot` in a scratch store that holds the
+ * workbook's sheets by name, one cell each: a formula resolves its sheets
+ * there as in the real store. A range name is checked against its sheet's
+ * size here, and its spelling by defining it on the first sheet's first cell.
+ */
+function refused_names(
+  engine: defaultEngine.EngineInstance,
+  snapshot: WorkbookSnapshot,
+): Map<NamedRangeSnapshot, string> {
+  const refused = new Map<NamedRangeSnapshot, string>();
+  const named_ranges = snapshot.workbook.namedRanges ?? [];
+  if (named_ranges.length === 0) return refused;
+
+  const scratch = new engine.CellStore();
+  try {
+    const handles = new Map<string, number>();
+    for (const sheet of snapshot.sheets) {
+      const handle = scratch.addSheet(1, 1);
+      scratch.setSheetName(handle, sheet.id, sheet.name);
+      handles.set(sheet.id, handle);
+    }
+    const refusal = (named: NamedRangeSnapshot): string | undefined => {
+      const scope = named.scope === undefined ? -1 : (handles.get(named.scope) ?? -1);
+      if (named.range === undefined) {
+        if (scratch.setNamedFormula(named.name, scope, named.formula)) return undefined;
+        const syntax = engine.checkFormulaSyntax(named.formula);
+        if (syntax !== undefined) {
+          return `its formula ${named.formula} does not parse: ${syntax.message}`;
+        }
+      }
+      if (!scratch.setNamedRange(named.name, scope, 0, 0, 0, 0, 0)) {
+        return `Sheetwrite does not accept ${named.name} as a name`;
+      }
+      if (named.range === undefined) {
+        return `its formula ${named.formula} refers to a sheet the workbook does not have`;
+      }
+      const { sheet: sheet_id, end } = named.range;
+      const sheet = snapshot.sheets.find((candidate) => candidate.id === sheet_id);
+      if (sheet === undefined) return "its range is on no sheet of the workbook";
+      return end.row < sheet.rowCount && end.col < sheet.columns.length
+        ? undefined
+        : `its range ends outside sheet ${sheet.name}`;
+    };
+    for (const named of named_ranges) {
+      const reason = refusal(named);
+      if (reason !== undefined) refused.set(named, reason);
+    }
+  } finally {
+    scratch.free();
+  }
+  return refused;
 }

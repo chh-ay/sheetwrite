@@ -9,7 +9,7 @@
     "harnessPatchSha256": "350a7073f76f6dca899e1b31aacb6550dc852360914cc4afabadcd6adff6d8b7",
     "purpose": "capture",
     "timestamp": "2026-10-28T17:42:41.415Z",
-    "machine": "hypr-zephyrus",
+    "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
     "node": "v26.12.1",

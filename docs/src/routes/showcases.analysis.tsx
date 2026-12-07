@@ -13,7 +13,7 @@ import AnalysisSetupSnippetSource from "@docs/showcases/snippets/analysis-setup.
 import { createFileRoute } from "@tanstack/solid-router";
 import { NoHydration } from "solid-js/web";
 
-import { ChartReadsCellsDiagram } from "../art/explain-diagrams.js";
+import { PivotChartDiagram } from "../art/explain-diagrams.js";
 import { Island } from "../islands/Island.js";
 import { AnalysisStage } from "../showcases/analysis/AnalysisStage.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
@@ -40,7 +40,7 @@ export const Route = createFileRoute("/showcases/analysis")({
 });
 
 /** `2026-03` as "March 2026", for the story text. */
-function monthName(month: string): string {
+function month_name(month: string): string {
   const [year, index] = month.split("-").map(Number);
   return new Date(Date.UTC(year ?? 0, (index ?? 1) - 1)).toLocaleString("en", {
     month: "long",
@@ -56,12 +56,13 @@ function AnalysisShowcase() {
         explain={
           <ShowcaseSection
             id="analysis-chart"
-            figure={<ChartReadsCellsDiagram />}
-            title="The chart reads cells"
+            figure={<PivotChartDiagram />}
+            title="The chart is the pivot's PivotChart"
           >
             <p>
-              The chart reads cells, not the pivot: point it at any range, and it redraws when those
-              cells change. Pivots over related tables and measures live on the{" "}
+              The chart reads the pivot, not its cells, as an Excel PivotChart does. It plots each
+              month that the pivot's filters keep, one line per region, and never a subtotal or a
+              grand total. Pivots over related tables and measures live on the{" "}
               <a href="/showcases/data-model/">data model showcase</a>.
             </p>
           </ShowcaseSection>
@@ -75,7 +76,7 @@ function AnalysisShowcase() {
         facts={[
           { label: "Orders", value: STORY_ORDER_ROWS.toLocaleString("en") },
           { label: "Months", value: String(STORY_MONTHS) },
-          { label: "Pivot", value: "Revenue by month and region" },
+          { label: "Pivots", value: "Revenue by month and region; Quarterly channel mix" },
         ]}
         guide={{
           href: "/docs/features/analysis/pivot-tables/",
@@ -89,10 +90,10 @@ function AnalysisShowcase() {
             props={{
               workbookTitle: ANALYSIS_WORKBOOK_TITLE,
               dipRegion: DIP_REGION,
-              priceChangeMonth: monthName(PRICE_CHANGE_MONTH),
+              priceChangeMonth: month_name(PRICE_CHANGE_MONTH),
               priceChangePercent: Math.round(PRICE_CHANGE_RATE * 100),
               launchProduct: LAUNCH_PRODUCT,
-              launchMonth: monthName(LAUNCH_MONTH),
+              launchMonth: month_name(LAUNCH_MONTH),
             }}
           />
         }

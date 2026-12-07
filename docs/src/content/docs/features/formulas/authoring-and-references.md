@@ -4,7 +4,7 @@ description: Store formula sources, use references and local names, and handle s
 ---
 
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add a range"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
       value: { kind: "formula", src: "=SUM(A1:A3)" } },
@@ -49,7 +49,7 @@ const grid = createGrid(host, {
   data: { rowCount: 3, columns: { a: [2, 4, 6], result: [null, null, null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
       value: { kind: "formula", src: "=SUM(A1:A3)" } },
@@ -70,7 +70,7 @@ See the generated [formula function contract](/docs/reference/formula-functions/
 A formula is a `CellValue` with `kind: "formula"`. The leading `=` is optional at the storage API, although UI input conventionally includes it.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     {
       op: "set",
@@ -85,7 +85,7 @@ grid.store.applyTransaction({
 
 ## Supported formulas
 
-The checked, versioned `sheetwrite.formula-capabilities` contract is the source of truth for function registration. Its generated reference lists every function in both engines, grouped by family, with aliases, exact signature and semantic profiles, implementation and evidence paths, source links, and behavior status. Do not infer support from an Excel, Google Sheets, or OpenFormula function with a similar name.
+The checked, versioned `sheetwrite.formula-capabilities` contract is the source of truth for function registration. Its generated reference lists every function, grouped by family, with aliases, exact signature and semantic profiles, implementation and evidence paths, source links, and behavior status. Do not infer support from an Excel, Google Sheets, or OpenFormula function with a similar name.
 
 [Browse the generated formula function contract →](/docs/reference/formula-functions/)
 
@@ -106,8 +106,8 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#NUM!` | Non-finite numeric result, excessive recursion, or an oversized range. |
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
-| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet. |
+| `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
+| `#LOADING!` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
@@ -126,7 +126,7 @@ Coercion follows these documented rules:
 
 Bindings are lazy. Only names reachable from `calculation` are expanded and evaluated, so an unused cell read, error, or `NOW()` does not become a dependency, error, or volatile marker. A used binding preserves ordinary formula dependency, spill, copy/fill, and structural-reference behavior. `LET(x,1/0,7)` therefore returns `7`, while `LET(x,A1,x+1)` tracks `A1`.
 
-One `LET` admits at most 126 bindings. Expansion admits at most 16,384 AST nodes across reachable bindings. Invalid name/arity/binding structure returns `#VALUE!`; expansion beyond the node ceiling returns `#NUM!`. In the full engine, a `LET` value can be a `LAMBDA`; see [Full formula engine](/docs/features/formulas/analysis-formulas/#full-formula-engine).
+One `LET` admits at most 126 bindings. Expansion admits at most 16,384 AST nodes across reachable bindings. Invalid name/arity/binding structure returns `#VALUE!`; expansion beyond the node ceiling returns `#NUM!`. A `LET` value can be a `LAMBDA`; see [Function families](/docs/features/formulas/analysis-formulas/#function-families).
 
 ## References, ranges, and named ranges
 
@@ -154,7 +154,7 @@ In the grid, **Data › Queries & Connections › Edit Links** lists each link w
 Named ranges are document operations and snapshot metadata:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Partial example"
-store.applyTransaction({
+grid.applyTransaction({
   patches: [
     {
       op: "setNamedRange",
@@ -183,7 +183,9 @@ store.applyTransaction({
 });
 ```
 
-A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive, must be formula-safe identifiers, and cannot look like A1 cells or boolean literals. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
+A formula on `summary` resolves the sheet-scoped `Revenue`; formulas on other sheets resolve the workbook definition. Names are case-insensitive and follow [Excel's rule](https://support.microsoft.com/office/4d0f13ac-53b7-422e-afd2-abd7ff379c64): a name starts with a letter, `_` or `\`, goes on with letters, digits, `_`, `.` and `\`, has at most 255 characters, and is not `TRUE`, `FALSE` or a cell reference. Only references within Excel's sheet count, so `Sales2026` and `XFE1` are names (columns end at `XFD`), while `XFD1`, `R1C1`, `R` and `C` are not. The name box and Name Manager define only such names; a document saved by an earlier version keeps the names it has, such as `R`, and they load, undo and sync as before. Row/column insertions, removals, and moves rebase their rectangles. Deleting the complete target or its scope removes the definition; formulas then fall back to a workbook definition or evaluate to `#NAME?`.
+
+A formula on any sheet reads another sheet's name through that sheet, as in Excel: `=summary!Revenue` (or `='5 Day Roll'!RollLiquids` for a name that needs quotes) reads the name scoped to that sheet, and the workbook definition when the sheet has none of its own. A name the sheet does not have reads `#NAME?`. The formula follows a rename of the sheet and reads `#REF!` once the sheet is deleted. The shell's name box takes the same form, such as `summary!Revenue`.
 
 ### Defined-name formulas and Name Manager
 
@@ -193,8 +195,26 @@ The full ribbon, compact ribbon, and toolbar share these commands. The panel
 loads on first use. Each save or delete is one undo step and uses the same
 document operations as collaboration.
 
+The shell's name box works with names as Excel's does. Type a defined name and
+press Enter to select the range it refers to, on its sheet: a name scoped to the
+active sheet comes before a workbook name, and a table name selects the table's
+data rows. While the selection is exactly the range a defined name refers to,
+the name box shows that name, a sheet-scoped one first, in place of the cell's
+address. Type a new name to define it as a workbook name for the selection,
+as one undo step that Name Manager lists. Type a union of references, such as
+`A1:A12,E1:E12,G1:G12`, to select each range as one multi-range selection; the
+first range's top-left cell is the active cell, and a part can also be the name
+of a range on the active sheet. R1C1 references work too, as in Excel: `R2C3`
+goes to C2, `R[1]C` to the cell below, and `R` or `C` alone selects the active
+cell's row or column. A reference past the sheet's last row adds the rows it
+needs, as one undo step, since Excel's sheet always has 1,048,576 rows; a data
+grid keeps its rows. Text that is neither a reference nor a valid name, or a
+name that holds no single range (such as `Rate` below), shows Excel's
+"Reference isn't valid." in an alert. After Enter the grid has the keys, also
+when you place the name box yourself without a `focusGrid` callback.
+
 A definition holds either `range` or `formula`, never both. Plain named formulas
-work in both engines: constants, calculated values, ranges, relative references,
+cover constants, calculated values, ranges, relative references,
 and sheet-scoped names. Relative references are based on A1: a name defined as
 `=A1*2`, used in C5, reads C5. Use `$` markers for fixed references.
 
@@ -209,8 +229,8 @@ grid.applyTransaction({
 });
 ```
 
-Named `LAMBDA` calls require `@sheetwrite/formulas`. The default engine stores,
-syncs, and round-trips the same definitions, but a call returns `#NAME?`.
+Named `LAMBDA` calls load the engine's `lambda` family, and show `#LOADING!`
+until it arrives.
 Recursive named functions stop after 64 nested calls with `#NUM!`. This differs
 from Excel, whose recursion allowance depends on the parameter count (about
 1024 divided by parameters plus one).
@@ -239,7 +259,7 @@ Dates are numbers: whole days since the spreadsheet epoch, with a fractional day
 - `DATE` treats 1900 as a leap year for this serial boundary and normalizes month/day overflow; `DATE(2024,13,1)` is 2025-01-01
 - `DATEVALUE` is locale-neutral: it accepts the documented ISO `yyyy-mm-dd` form and fixed slash-delimited numeric forms; it never consults the host locale
 
-Basic `TEXT` date patterns are `yyyy-mm-dd`, `yyyy/mm/dd`, `mm/dd/yyyy`, `dd/mm/yyyy`, `m/d/yyyy`, `yyyy-mm-dd hh:mm`, `yyyy-mm-dd hh:mm:ss`, `hh:mm`, and `hh:mm:ss`.
+`TEXT` takes the same format codes as cell number formats, such as `yyyy-mm-dd` or `hh:mm:ss`; see [Number formats](/docs/features/formatting/number-formats/).
 
 Text evaluation is host-locale neutral. Function argument separators stay commas; `VALUE` uses `.` decimal and `,` grouping, and `NUMBERVALUE(text, [decimal_separator], [group_separator])` uses those same defaults unless the separators are supplied explicitly. Case conversion uses Unicode mappings, not browser locale. `LEN`, `LEFT`, `RIGHT`, and `MID` count Unicode scalar values rather than UTF-16 code units. Generated text is capped at 16 MiB and bounded searches at 4,000,000 steps; excess work returns `#NUM!`.
 
@@ -254,13 +274,13 @@ Cells inside a spilled range and host-linked reference cells hold no formula. A 
 
 ## Unsupported categories
 
-Formula evaluation performs no network request. It runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). `RANDARRAY`, network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook. Database functions such as `DSUM` and `LAMBDA` helpers such as `MAP` are in the full engine only.
+A formula reads no data over the network: the only download it can start is the engine's own [function family](/docs/start/engine-families/), from the page's assets, the first time it needs one. Formula evaluation runs no JavaScript from the document, only the functions that the host installs with [`functionsAddon`](/docs/features/formulas/custom-functions/). `RANDARRAY`, network functions, external/live-data providers and cube/OLAP functions are unsupported. Examples include `WEBSERVICE`, `GOOGLEFINANCE`, `IMPORT*`, `RTD`, and `CUBEVALUE`. A reference to another workbook shows the values saved for its link, as described above; it never opens that workbook.
 
 Unsupported names evaluate to `#NAME?` while preserving source for snapshots and interchange. There is no compatibility shim or side-effecting fallback. [Unsupported functions](/docs/reference/formula-functions/#unsupported-functions) lists each group, why it is unsupported, and what its cells show.
 
 ## Performance evidence
 
-The [engine guide](/docs/performance/formula-engine/#choose-a-formula-engine) shows function coverage, download size, and analysis workloads. Shared functions use the same implementation in both builds. Small timing differences do not show that one package is faster. Follow the [performance evidence guide](/docs/performance/) to capture and check measurements; resource ceilings are not benchmark results.
+The [engine guide](/docs/performance/formula-engine/) shows function coverage, download size, and analysis workloads. Small timing differences do not show that one function is faster. Follow the [performance evidence guide](/docs/performance/) to capture and check measurements; resource ceilings are not benchmark results.
 
 ## Point mode and reference rewriting
 

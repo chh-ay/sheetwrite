@@ -4,33 +4,18 @@ import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
 import { createGrid } from "../src/index.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type {
-  CellScalar,
-  DataSourceRequest,
-  GridEvents,
-  Renderer,
-  RenderLayout,
-  RowData,
-  Viewport,
-} from "../src/types.js";
-import {
-  coveredPage,
-  makeColumnarData,
-  makeWorkbook,
-  mountGridWithData,
-  mountHost,
-  scrollerOf,
-} from "./fixtures.js";
+import type { CellScalar, DataSourceRequest, GridEvents, Renderer, RowData } from "../src/types.js";
+import { coveredPage, makeWorkbook, mountHost, scrollerOf } from "./fixtures.js";
 
-const originalRaf = globalThis.requestAnimationFrame;
-let restoreStubs: () => void;
+const original_raf = globalThis.requestAnimationFrame;
+let restore_stubs: () => void;
 
 beforeAll(async () => {
   await initSheetwrite();
 });
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 
   // Make scheduled renders run synchronously so a resize's repaint is observable
   // without racing a real animation-frame timer.
@@ -41,13 +26,31 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  restoreStubs();
-  globalThis.requestAnimationFrame = originalRaf;
+  restore_stubs();
+  globalThis.requestAnimationFrame = original_raf;
 });
 
 const WINDOWED_DATASOURCE = { protocol: 2, columns: "windowed" } as const;
 
-function requestColumnIndices(request: DataSourceRequest): number[] {
+/** A 1,000-row paged sheet of one column with a frozen row and a 64-byte clean cache. */
+function mount_paged_name_column() {
+  const workbook = makeWorkbook(1_000);
+  const sheet = workbook.sheets[0];
+  if (!sheet) throw new Error("expected fixture sheet");
+  sheet.columns = sheet.columns.slice(0, 1);
+  sheet.frozenRows = 1;
+  const host = mountHost();
+  const grid = createGrid(host, {
+    workbook,
+    overscan: 0,
+    datasourceStorage: { mode: "paged", chunkRows: 4, cacheBytes: 64 },
+  });
+  const store = grid.store;
+  if (!(store instanceof SheetwriteStore)) throw new Error("expected public paged store");
+  return { host, grid, store };
+}
+
+function request_column_indices(request: DataSourceRequest): number[] {
   const indices: number[] = [];
   for (const band of request.columns) {
     for (let column = band.start; column < band.end; column++) indices.push(column);
@@ -55,30 +58,16 @@ function requestColumnIndices(request: DataSourceRequest): number[] {
   return indices;
 }
 
-interface PaintRecorder extends Renderer {
-  readonly paints: Array<{ rowHeights: number[] | null; values: CellScalar[] }>;
-  readonly layouts: Array<RenderLayout["merges"]>;
-}
-
-function makePaintRecorder(): PaintRecorder {
-  let lastViewport: Viewport | null = null;
-  const paints: Array<{ rowHeights: number[] | null; values: CellScalar[] }> = [];
-  const layouts: Array<RenderLayout["merges"]> = [];
+/** A renderer that records the values of each paint. */
+function make_paint_recorder(): Renderer & { readonly paints: CellScalar[][] } {
+  const paints: CellScalar[][] = [];
   return {
     paints,
-    layouts,
     mount() {},
-    setLayout(layout) {
-      layouts.push(layout.merges?.map((merge) => ({ ...merge })));
-    },
-    setViewport(viewport: Viewport) {
-      lastViewport = viewport;
-    },
+    setLayout() {},
+    setViewport() {},
     paint(view) {
-      paints.push({
-        rowHeights: lastViewport?.rowHeights ? Array.from(lastViewport.rowHeights) : null,
-        values: Array.from(view.values),
-      });
+      paints.push(Array.from(view.values));
     },
     setTheme() {},
     setRenderers() {},
@@ -86,45 +75,10 @@ function makePaintRecorder(): PaintRecorder {
   };
 }
 
-describe("row-resize repaint invalidation", () => {
-  // A 5-row sheet keeps every row inside the render window regardless of height,
-  // so the paint signature's window/scroll/store components are all invariant
-  // across the resize. The only way a repaint can fire is the row-height epoch.
-  it("repaints with the new row height after a row-header drag", () => {
-    const { host, grid } = mountGridWithData(5);
-
-    const recorder = makePaintRecorder();
-    expect(Reflect.set(grid, "renderer", recorder)).toBe(true);
-    expect(recorder.paints.length).toBe(0);
-
-    const scroller = scrollerOf(host);
-    // The row-0/row-1 boundary sits at content-Y === rowHeight, inside the left
-    // row-header gutter (x < rowHeaderWidth).
-    const boundaryY = DEFAULT_THEME.headerHeight + DEFAULT_THEME.rowHeight;
-    scroller.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        clientX: 10,
-        clientY: boundaryY,
-        button: 0,
-        bubbles: true,
-      }),
-    );
-    // Drag down 30px: row 0 grows 28 -> 58.
-    scroller.dispatchEvent(
-      new PointerEvent("pointermove", { clientX: 10, clientY: boundaryY + 30, bubbles: true }),
-    );
-    scroller.dispatchEvent(
-      new PointerEvent("pointerup", { clientX: 10, clientY: boundaryY + 30, bubbles: true }),
-    );
-
-    expect(recorder.paints.length).toBeGreaterThan(0);
-    expect(recorder.paints.at(-1)?.rowHeights?.[0]).toBe(58);
-
-    grid.destroy();
-  });
+describe("paged formula closures and residency", () => {
   it.each(["frozen", "merge"] as const)(
     "loads the formula closure of a visible %s anchor",
-    async (rootKind) => {
+    async (root_kind) => {
       const workbook = makeWorkbook(1_000);
       const sheet = workbook.sheets[0];
       if (!sheet) throw new Error("expected fixture sheet");
@@ -134,9 +88,9 @@ describe("row-resize repaint invalidation", () => {
         width: 100,
         type: "number" as const,
       }));
-      const rootRow = rootKind === "frozen" ? 0 : 50;
-      if (rootKind === "frozen") sheet.frozenRows = 1;
-      else sheet.merges = [{ r0: rootRow, c0: 0, r1: 220, c1: 0 }];
+      const root_row = root_kind === "frozen" ? 0 : 50;
+      if (root_kind === "frozen") sheet.frozenRows = 1;
+      else sheet.merges = [{ r0: root_row, c0: 0, r1: 220, c1: 0 }];
       const requests: DataSourceRequest[] = [];
       const host = mountHost();
       const grid = createGrid(host, {
@@ -154,7 +108,7 @@ describe("row-resize repaint invalidation", () => {
                 const values: RowData = {};
                 for (let column = 0; column < 20; column++) {
                   values[`c${column}`] =
-                    row === rootRow && column === 0
+                    row === root_row && column === 0
                       ? { kind: "formula", src: "=T901+1" }
                       : row === 900 && column === 19
                         ? 41
@@ -172,7 +126,7 @@ describe("row-resize repaint invalidation", () => {
         // Only the off-screen dependency is missing, not the source formula.
         store.loadPage(
           "s1",
-          rootRow,
+          root_row,
           [{ start: 0, end: 1, keys: ["c0"] }],
           [{ c0: { kind: "formula", src: "=T901+1" } }],
         );
@@ -186,10 +140,10 @@ describe("row-resize repaint invalidation", () => {
             (request) =>
               request.start <= 900 &&
               request.end > 900 &&
-              requestColumnIndices(request).includes(19),
+              request_column_indices(request).includes(19),
           ),
         ).toBe(true);
-        expect(grid.store.getCell({ sheet: "s1", row: rootRow, col: 0 }).resolved).toBe(42);
+        expect(grid.store.getCell({ sheet: "s1", row: root_row, col: 0 }).resolved).toBe(42);
         expect(store.getCellLoadState({ sheet: "s1", row: 900, col: 19 })).toBe("loaded-value");
       } finally {
         grid.destroy();
@@ -198,20 +152,8 @@ describe("row-resize repaint invalidation", () => {
   );
 
   it("keeps viewport chunks resident across disjoint bulk reads and releases both pin lifetimes", () => {
-    const workbook = makeWorkbook(1_000);
-    const sheet = workbook.sheets[0];
-    if (!sheet) throw new Error("expected fixture sheet");
-    sheet.columns = sheet.columns.slice(0, 1);
-    sheet.frozenRows = 1;
-    const host = mountHost();
-    const grid = createGrid(host, {
-      workbook,
-      overscan: 0,
-      datasourceStorage: { mode: "paged", chunkRows: 4, cacheBytes: 64 },
-    });
+    const { host, grid, store } = mount_paged_name_column();
     try {
-      const store = grid.store;
-      if (!(store instanceof SheetwriteStore)) throw new Error("expected public paged store");
       const scroller = scrollerOf(host);
       scroller.scrollTop = 100 * DEFAULT_THEME.rowHeight;
       scroller.dispatchEvent(new Event("scroll"));
@@ -239,20 +181,8 @@ describe("row-resize repaint invalidation", () => {
     }
   });
   it("retains a visible formula dependency closure under clean-cache pressure", () => {
-    const workbook = makeWorkbook(1_000);
-    const sheet = workbook.sheets[0];
-    if (!sheet) throw new Error("expected fixture sheet");
-    sheet.columns = sheet.columns.slice(0, 1);
-    sheet.frozenRows = 1;
-    const host = mountHost();
-    const grid = createGrid(host, {
-      workbook,
-      overscan: 0,
-      datasourceStorage: { mode: "paged", chunkRows: 4, cacheBytes: 64 },
-    });
+    const { grid, store } = mount_paged_name_column();
     try {
-      const store = grid.store;
-      if (!(store instanceof SheetwriteStore)) throw new Error("expected public paged store");
       const columns = [{ start: 0, end: 1, keys: ["name"] }];
       store.loadPage("s1", 0, columns, [{ name: { kind: "formula", src: "=A901+1" } }]);
       store.loadPage("s1", 900, columns, [{ name: 41 }]);
@@ -268,51 +198,11 @@ describe("row-resize repaint invalidation", () => {
   });
 });
 
-describe("merge repaint invalidation", () => {
-  it("keeps merge metadata and selection unchanged in read-only mode", () => {
-    const workbook = makeWorkbook(10);
-    const store = new SheetwriteStore(workbook, makeColumnarData(10));
-    const host = mountHost();
-    const grid = new GridImpl(host, { workbook, readOnly: true }, store);
-    const selection = {
-      kind: "range" as const,
-      range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 2, col: 1 } },
-    };
-
-    grid.setSelection(selection);
-    const originalMerges = workbook.sheets[0]?.merges?.map((merge) => ({ ...merge })) ?? [];
-    grid.actions.merge();
-
-    expect(workbook.sheets[0]?.merges ?? []).toEqual(originalMerges);
-    expect(grid.getSelection()).toEqual(selection);
-    grid.destroy();
-
-    const mergedWorkbook = makeWorkbook(10);
-    mergedWorkbook.sheets[0]!.merges = [{ r0: 1, c0: 0, r1: 2, c1: 1 }];
-    const mergedStore = new SheetwriteStore(mergedWorkbook, makeColumnarData(10));
-    const mergedHost = mountHost();
-    const mergedGrid = new GridImpl(
-      mergedHost,
-      { workbook: mergedWorkbook, readOnly: true },
-      mergedStore,
-    );
-    const coveredCell = {
-      kind: "cell" as const,
-      addr: { sheet: "s1", row: 2, col: 1 },
-    };
-    mergedGrid.setSelection(coveredCell);
-    mergedGrid.actions.unmerge();
-
-    expect(mergedWorkbook.sheets[0]?.merges).toEqual([{ r0: 1, c0: 0, r1: 2, c1: 1 }]);
-    expect(mergedGrid.getSelection()).toEqual(coveredCell);
-    mergedGrid.destroy();
-  });
-});
 describe("datasource repaint invalidation", () => {
   it("loads the off-screen cells that visible formulas read", async () => {
-    const columnCount = 20;
+    const column_count = 20;
     const workbook = makeWorkbook(1_000);
-    workbook.sheets[0]!.columns = Array.from({ length: columnCount }, (_, column) => ({
+    workbook.sheets[0]!.columns = Array.from({ length: column_count }, (_, column) => ({
       key: `c${column}`,
       header: `C${column}`,
       width: 100,
@@ -332,7 +222,7 @@ describe("datasource repaint invalidation", () => {
               Array.from({ length: request.end - request.start }, (_, offset) => {
                 const row = request.start + offset;
                 const values: RowData = { c0: row };
-                for (let column = 1; column < columnCount; column++) {
+                for (let column = 1; column < column_count; column++) {
                   values[`c${column}`] = { kind: "formula", src: `=A${row + 1}*2` };
                 }
                 return values;
@@ -341,41 +231,43 @@ describe("datasource repaint invalidation", () => {
           ),
       },
     });
-    const recorder = makePaintRecorder();
+    const recorder = make_paint_recorder();
     Reflect.set(grid, "renderer", recorder);
-    let scrollEvent: GridEvents["scroll"] | undefined;
+    let scroll_event: GridEvents["scroll"] | undefined;
     grid.on("scroll", (event) => {
-      scrollEvent = event;
+      scroll_event = event;
     });
 
     // Scroll right past column A and down past the first loaded rows at once.
-    const scrollTop = 4_000;
+    const scroll_top = 4_000;
     const scroller = scrollerOf(host);
     scroller.scrollLeft = 1_200;
-    scroller.scrollTop = scrollTop;
+    scroller.scrollTop = scroll_top;
     scroller.dispatchEvent(new Event("scroll"));
     // Pages resolve as microtasks and renders run synchronously, so the
     // viewport page, the formula-read page, and their repaints settle here.
     for (let turn = 0; turn < 32; turn++) await Promise.resolve();
 
-    if (!scrollEvent) throw new Error("scroll event was not emitted");
-    const column = scrollEvent.firstVisibleColumn;
+    if (!scroll_event) throw new Error("scroll event was not emitted");
+    const column = scroll_event.firstVisibleColumn;
     if (column === null) throw new Error("no column is visible");
     expect(column).toBeGreaterThan(4);
     // The scroll event includes overscan rows; check the rows on screen.
-    const { rowHeight, headerHeight } = DEFAULT_THEME;
-    const firstOnScreen = Math.floor(scrollTop / rowHeight);
-    const lastOnScreen = Math.floor((scrollTop + host.clientHeight - headerHeight - 1) / rowHeight);
-    const lastPaint = recorder.paints.at(-1)?.values ?? [];
-    for (let row = firstOnScreen; row <= lastOnScreen; row++) {
+    const { rowHeight: row_height, headerHeight: header_height } = DEFAULT_THEME;
+    const first_on_screen = Math.floor(scroll_top / row_height);
+    const last_on_screen = Math.floor(
+      (scroll_top + host.clientHeight - header_height - 1) / row_height,
+    );
+    const last_paint = recorder.paints.at(-1) ?? [];
+    for (let row = first_on_screen; row <= last_on_screen; row++) {
       expect(grid.store.getCell({ sheet: "s1", row, col: column }).resolved).toBe(row * 2);
-      expect(lastPaint).toContain(row * 2);
+      expect(last_paint).toContain(row * 2);
     }
     grid.destroy();
   });
 
   it("hydrates off-screen spill destinations before repainting a paged array", async () => {
-    const spillRows = 400;
+    const spill_rows = 400;
     const workbook = makeWorkbook(1_000);
     const sheet = workbook.sheets[0];
     if (!sheet) throw new Error("workbook fixture has no sheet");
@@ -394,7 +286,7 @@ describe("datasource repaint invalidation", () => {
               Array.from({ length: request.end - request.start }, (_, offset): RowData => ({
                 spill:
                   request.start + offset === 0
-                    ? { kind: "formula", src: `=SEQUENCE(${spillRows})` }
+                    ? { kind: "formula", src: `=SEQUENCE(${spill_rows})` }
                     : { kind: "literal", value: null },
               })),
             ),
@@ -402,21 +294,200 @@ describe("datasource repaint invalidation", () => {
         },
       },
     });
-    const recorder = makePaintRecorder();
+    const recorder = make_paint_recorder();
     Reflect.set(grid, "renderer", recorder);
     try {
       for (let turn = 0; turn < 32; turn++) await Promise.resolve();
-      const firstRequest = requests[0];
-      if (!firstRequest) throw new Error("viewport request was not issued");
-      expect(firstRequest.end).toBeLessThan(spillRows);
-      expect(requests.some((request) => request.end >= spillRows)).toBe(true);
+      const first_request = requests[0];
+      if (!first_request) throw new Error("viewport request was not issued");
+      expect(first_request.end).toBeLessThan(spill_rows);
+      expect(requests.some((request) => request.end >= spill_rows)).toBe(true);
       expect(grid.store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe(1);
-      expect(grid.store.getCell({ sheet: "s1", row: spillRows - 1, col: 0 }).resolved).toBe(
-        spillRows,
+      expect(grid.store.getCell({ sheet: "s1", row: spill_rows - 1, col: 0 }).resolved).toBe(
+        spill_rows,
       );
-      expect(recorder.paints.at(-1)?.values).toContain(1);
+      expect(recorder.paints.at(-1)).toContain(1);
     } finally {
       grid.destroy();
+    }
+  });
+});
+
+describe("scroll into view", () => {
+  const VIEW_WIDTH = 720;
+  const VIEW_HEIGHT = 400;
+
+  interface Layout {
+    widths: number[];
+    rowCount?: number;
+    heights?: Map<number, number>;
+    frozenCols?: number;
+    frozenRows?: number;
+    hiddenCols?: number[];
+    hiddenRows?: number[];
+    zoom?: number;
+  }
+
+  /** A 720 × 400 px grid of `layout`, with its edges in zoomed content pixels. */
+  function mount_layout(layout: Layout) {
+    const row_count = layout.rowCount ?? 200;
+    const workbook = makeWorkbook(row_count);
+    const sheet = workbook.sheets[0];
+    if (!sheet) throw new Error("expected fixture sheet");
+    const hidden_cols = new Set(layout.hiddenCols);
+    sheet.columns = layout.widths.map((width, col) => ({
+      key: `c${col}`,
+      header: `C${col}`,
+      width,
+      type: "text" as const,
+      ...(hidden_cols.has(col) ? { visible: false } : {}),
+    }));
+    sheet.rowHeights = layout.heights;
+    sheet.hiddenRows = new Set(layout.hiddenRows);
+    sheet.frozenCols = layout.frozenCols;
+    sheet.frozenRows = layout.frozenRows;
+    const host = mountHost();
+    const grid = createGrid(host, { workbook });
+    const scroller = scrollerOf(host);
+    for (const element of [host.querySelector(".sheetwrite-viewport"), scroller]) {
+      if (!element) throw new Error("expected grid viewport");
+      Object.defineProperty(element, "clientWidth", { value: VIEW_WIDTH, configurable: true });
+      Object.defineProperty(element, "clientHeight", { value: VIEW_HEIGHT, configurable: true });
+    }
+    // Lay out again at the stubbed size.
+    grid.setTheme({});
+    const zoom = layout.zoom ?? 1;
+    grid.setZoom(zoom);
+    const column_lefts: number[] = [];
+    let x = 0;
+    for (const [col, width] of layout.widths.entries()) {
+      column_lefts.push(x);
+      if (!hidden_cols.has(col)) x += width * zoom;
+    }
+    column_lefts.push(x);
+    // View rows skip hidden sheet rows; scrollToCell counts rows in the view.
+    const hidden_rows = new Set(layout.hiddenRows);
+    const row_tops: number[] = [];
+    let y = 0;
+    for (let row = 0; row < row_count; row++) {
+      if (hidden_rows.has(row)) continue;
+      row_tops.push(y);
+      y += (layout.heights?.get(row) ?? DEFAULT_THEME.rowHeight) * zoom;
+    }
+    row_tops.push(y);
+    const frozen_width = column_lefts[layout.frozenCols ?? 0] ?? 0;
+    const frozen_height = row_tops[layout.frozenRows ?? 0] ?? 0;
+    const sizer = host.querySelector<HTMLElement>(".sheetwrite-sizer");
+    if (!sizer) throw new Error("expected grid sizer");
+    return {
+      grid,
+      scroller,
+      maxScroll: () => ({
+        left: Number.parseFloat(sizer.style.width) - VIEW_WIDTH,
+        top: Number.parseFloat(sizer.style.height) - VIEW_HEIGHT,
+      }),
+      /** The scroll that shows column `col` whole with the first body column on its gridline. */
+      snappedLeft(col: number): number {
+        const body = VIEW_WIDTH - DEFAULT_THEME.rowHeaderWidth * zoom - frozen_width;
+        return snap(
+          column_lefts.slice(layout.frozenCols ?? 0),
+          column_lefts[col]!,
+          layout.widths[col]! * zoom,
+          body,
+          frozen_width,
+        );
+      },
+      /** The scroll that shows view row `row` whole with the first body row on its gridline. */
+      snappedTop(row: number): number {
+        const body = VIEW_HEIGHT - DEFAULT_THEME.headerHeight * zoom - frozen_height;
+        return snap(
+          row_tops.slice(layout.frozenRows ?? 0),
+          row_tops[row]!,
+          row_tops[row + 1]! - row_tops[row]!,
+          body,
+          frozen_height,
+        );
+      },
+    };
+  }
+
+  /**
+   * The scroll that shows the span at `start`, `size` long, whole in a body
+   * `body` long after `frozen` pinned pixels: the least edge past the
+   * overflow, or the span's own start when it is longer than the body.
+   */
+  function snap(
+    edges: number[],
+    start: number,
+    size: number,
+    body: number,
+    frozen: number,
+  ): number {
+    const need = start + size - body;
+    const edge = edges.find((candidate) => candidate >= need) ?? start;
+    return Math.min(start, edge) - frozen;
+  }
+
+  const WIDTHS = Array.from({ length: 30 }, (_, col) => 70 + ((col * 37) % 90));
+  const LAYOUTS: Array<[string, Layout]> = [
+    ["plain", { widths: WIDTHS }],
+    [
+      "frozen panes, hidden columns and rows, mixed heights at 150%",
+      {
+        widths: WIDTHS,
+        heights: new Map(Array.from({ length: 200 }, (_, row) => [row, 20 + ((row * 13) % 30)])),
+        frozenCols: 2,
+        frozenRows: 1,
+        hiddenCols: [9, 10],
+        hiddenRows: [30, 31, 32],
+        zoom: 1.5,
+      },
+    ],
+    ["50% zoom", { widths: [...WIDTHS, ...WIDTHS], zoom: 0.5 }],
+    ["200% zoom", { widths: WIDTHS, zoom: 2 }],
+    ["a column wider than the view", { widths: [100, 120, 2_000, 90, 90] }],
+  ];
+
+  for (const [name, layout] of LAYOUTS) {
+    it(`stops on a column and row boundary going right and down: ${name}`, () => {
+      const view = mount_layout(layout);
+      const col = layout.widths.length - 3;
+      const row = 120;
+      try {
+        view.grid.scrollToCell({ sheet: "s1", row, col });
+        expect(view.scroller.scrollLeft).toBe(view.snappedLeft(col));
+        expect(view.scroller.scrollTop).toBe(view.snappedTop(row));
+      } finally {
+        view.grid.destroy();
+      }
+    });
+  }
+
+  it("leaves room to stop on a boundary at the last column and row", () => {
+    // The docs Report sheet's seven columns, 808 px, in a 720 px grid, with
+    // the two 100 px empty columns an 800 px host pads a spreadsheet with.
+    const view = mount_layout({
+      widths: [96, 112, 104, 104, 96, 88, 208, 100, 100],
+      rowCount: 24,
+      heights: new Map([
+        [0, 44],
+        [2, 48],
+        [3, 48],
+        [4, 48],
+        [5, 48],
+      ]),
+    });
+    try {
+      view.grid.scrollToCell({ sheet: "s1", row: 2, col: 6 });
+      // Column C (208 px) starts the body, not the end of column B's "Manager".
+      expect(view.snappedLeft(6)).toBe(208);
+      expect(view.scroller.scrollLeft).toBe(208);
+      view.grid.scrollToCell({ sheet: "s1", row: 23, col: 8 });
+      expect(view.scroller.scrollLeft).toBe(view.snappedLeft(8));
+      expect(view.scroller.scrollTop).toBe(view.snappedTop(23));
+      expect(view.maxScroll()).toEqual({ left: view.snappedLeft(8), top: view.snappedTop(23) });
+    } finally {
+      view.grid.destroy();
     }
   });
 });

@@ -1,287 +1,185 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
-import { waitForHydration } from "./fixtures.js";
-import { siteUrl } from "./playwright.config.js";
+import { BOX_ROUNDING_PX, siteUrl, waitForHydration } from "./fixtures.js";
 
-// The docs site's select (docs/src/components/Select.tsx), the WAI-ARIA
-// select-only combobox, through the formula reference's engine filter.
+// The family picker on the functions showcase exercises Select.tsx, the
+// WAI-ARIA select-only combobox. The showcase stage hydrates on load; an input
+// made before an island's code arrives is island-activation.spec.ts's.
 
-const FORMULA_PAGE = siteUrl("/docs/reference/formula-functions/math/");
+const FUNCTIONS_PAGE = siteUrl("/showcases/functions/");
+/** The showcase's families, in the order the list shows them. */
+const FIRST_FAMILY = "Engineering";
+const SECOND_FAMILY = "Financial";
+const LAST_FAMILY = "Links";
+/** The family result once every formula of the chosen family has calculated. */
+const CALCULATED = /^\d+ functions, all calculated$/;
+/** The engine families load on demand; the first family can take a while. */
+const FIRST_CALCULATION_MS = 30_000;
 
-interface EngineFilter {
-  readonly field: Locator;
-  readonly list: Locator;
-  readonly status: Locator;
-  /** The option aria-activedescendant points at, or null while it points nowhere. */
-  readonly activeOption: () => Promise<string | null>;
-  readonly option: (name: string) => Locator;
-}
-
-async function openFormulaPage(page: Page): Promise<EngineFilter> {
-  await page.goto(FORMULA_PAGE);
-  await waitForHydration(page);
-  return engineFilter(page, page.getByRole("combobox", { name: "Available in" }));
-}
-
-function engineFilter(page: Page, field: Locator): EngineFilter {
-  // The closed list is hidden; include it so its state stays checkable.
-  const list = page.getByRole("listbox", { name: "Available in", includeHidden: true });
+function family_select(page: Page) {
+  const field = page.getByRole("combobox", { name: "Family" });
+  const list = page.getByRole("listbox", { name: "Family", includeHidden: true });
   return {
     field,
     list,
-    status: page.locator(".sw-formula-filter").getByRole("status"),
+    result: page.getByTestId("functions-family-result"),
+    option: (name: string) => list.getByRole("option", { name, exact: true, includeHidden: true }),
+    /** The option aria-activedescendant points at, or null while it points nowhere. */
     activeOption: () =>
       field.evaluate((element) => {
         const id = element.getAttribute("aria-activedescendant");
         return id === null ? null : (document.getElementById(id)?.textContent ?? "missing");
       }),
-    option: (name) => list.getByRole("option", { name, exact: true, includeHidden: true }),
   };
 }
 
-async function rowCount(page: Page, engine: "default" | "full"): Promise<number> {
-  return page.locator(`tr[data-engine="${engine}"]`).count();
-}
+/** Too little room under the field for the open list. */
+const ROOM_BELOW_PX = 12;
 
-// Chromium only: Playwright computes the ARIA snapshot itself, so no engine differs here.
-test("the engine filter has its name, role and state in the accessibility tree", async ({
+// Chromium only: the keys are handled in script, alike in every engine.
+test("the family picker follows the select-only combobox pattern: state, keys, typeahead, closing, placement", async ({
   page,
 }) => {
-  const { field, list } = await openFormulaPage(page);
-  await expect(field).toMatchAriaSnapshot(`- combobox "Available in": Either engine`);
+  await page.goto(FUNCTIONS_PAGE);
+  await waitForHydration(page);
+  const { field, list, result, option, activeOption: active_option } = family_select(page);
+  await expect(field).toMatchAriaSnapshot(`- combobox "Family": ${FIRST_FAMILY}`);
   await expect(field).toHaveAttribute("aria-expanded", "false");
   await expect(field).not.toHaveAttribute("aria-activedescendant");
 
+  // The list opens on the current value; moving is not choosing.
   await field.focus();
-  await page.keyboard.press("Enter");
-  await expect(field).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowDown");
   await expect(list).toMatchAriaSnapshot(`
-    - listbox "Available in":
-      - option "Either engine" [selected]
-      - option "Default and full"
-      - option "Full only"
+    - listbox "Family":
+      - option "Engineering" [selected]
+      - option "Financial"
+      - option "Statistics"
+      - option "Information"
+      - option "Math & text"
+      - option "Lookup"
+      - option "Regex"
+      - option "Links"
   `);
-});
-
-test("arrows, Home, End, PageUp and PageDown move the active option @portability", async ({
-  page,
-}) => {
-  const { field, activeOption } = await openFormulaPage(page);
-  await field.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(field).toHaveAttribute("aria-expanded", "true");
-  // The list opens on the current value.
-  await expect.poll(activeOption).toBe("Either engine");
-
-  const steps: readonly [string, string][] = [
-    ["ArrowDown", "Default and full"],
-    ["ArrowDown", "Full only"],
-    ["ArrowDown", "Full only"],
-    ["ArrowUp", "Default and full"],
-    ["Home", "Either engine"],
-    ["End", "Full only"],
-    ["PageUp", "Either engine"],
-    ["PageDown", "Full only"],
-  ];
-  for (const [key, expected] of steps) {
+  await expect.poll(active_option).toBe(FIRST_FAMILY);
+  for (const [key, expected] of [
+    ["ArrowDown", "Financial"],
+    ["ArrowDown", "Statistics"],
+    ["ArrowUp", "Financial"],
+    ["Home", FIRST_FAMILY],
+    ["ArrowUp", FIRST_FAMILY],
+    ["End", LAST_FAMILY],
+    ["ArrowDown", LAST_FAMILY],
+    ["PageUp", FIRST_FAMILY],
+    ["PageDown", LAST_FAMILY],
+  ] as const) {
     await page.keyboard.press(key);
-    await expect.poll(activeOption, `${key} moves to ${expected}`).toBe(expected);
+    await expect.poll(active_option, `${key} moves to ${expected}`).toBe(expected);
   }
-  // Moving is not choosing.
-  await expect(field).toHaveText("Either engine");
-  await expect(field).toBeFocused();
-});
+  await expect(field).toHaveText(FIRST_FAMILY);
 
-test("Enter and Space choose; Escape closes without choosing; focus stays on the field @portability", async ({
-  page,
-}) => {
-  const { field, list, status, option, activeOption } = await openFormulaPage(page);
-  const defaultRows = await rowCount(page, "default");
-
-  await field.focus();
-  await page.keyboard.press("Enter");
-  await expect(list).toBeVisible();
+  // Enter and Space choose; Escape closes without choosing.
+  await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(list).toBeHidden();
-  await expect(field).toHaveAttribute("aria-expanded", "false");
-  await expect(field).toBeFocused();
-  await expect(field).toHaveText("Default and full");
-  await expect(option("Default and full")).toHaveAttribute("aria-selected", "true");
-  await expect(option("Either engine")).toHaveAttribute("aria-selected", "false");
-  await expect(status).toHaveText(`${defaultRows} functions`);
-  await expect(page.locator('tr[data-engine="full"]:visible')).toHaveCount(0);
-
+  await expect(field).toHaveText(SECOND_FAMILY);
+  await expect(option(SECOND_FAMILY)).toHaveAttribute("aria-selected", "true");
+  await expect(option(FIRST_FAMILY)).toHaveAttribute("aria-selected", "false");
   await page.keyboard.press(" ");
-  await expect(list).toBeVisible();
-  await expect.poll(activeOption).toBe("Default and full");
+  await expect.poll(active_option).toBe(SECOND_FAMILY);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press(" ");
   await expect(list).toBeHidden();
-  await expect(field).toHaveText("Full only");
-
+  await expect(field).toHaveText("Statistics");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Home");
   await page.keyboard.press("Escape");
   await expect(list).toBeHidden();
   await expect(field).toBeFocused();
-  await expect(field).toHaveText("Full only");
+  await expect(field).toHaveText("Statistics");
   await expect(field).not.toHaveAttribute("aria-activedescendant");
-});
 
-test("typing opens the list on the matching option @portability", async ({ page }) => {
-  const { field, list, activeOption } = await openFormulaPage(page);
-  await field.focus();
-  await page.keyboard.press("f");
+  // Typing opens on the matching option; a second letter within the window extends the search.
+  await page.keyboard.press("e");
   await expect(list).toBeVisible();
-  await expect.poll(activeOption).toBe("Full only");
-  // A second letter within the typeahead window extends the search.
+  await expect.poll(active_option).toBe(FIRST_FAMILY);
   await page.keyboard.press("Escape");
-  await page.keyboard.type("de");
-  await expect.poll(activeOption).toBe("Default and full");
-  await page.keyboard.press("Enter");
-  await expect(field).toHaveText("Default and full");
-});
-
-test("a press outside or Tab closes the list @portability", async ({ page }) => {
-  const { field, list } = await openFormulaPage(page);
-  await field.click();
-  await expect(list).toBeVisible();
-  await page.getByRole("heading", { level: 1 }).click();
-  await expect(list).toBeHidden();
-  await expect(field).toHaveText("Either engine");
-
-  await field.focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.type("in");
+  await expect.poll(active_option).toBe("Information");
   // Tab picks the active option, as the pattern does, and moves focus on.
   await page.keyboard.press("Tab");
   await expect(list).toBeHidden();
   await expect(field).not.toBeFocused();
-  await expect(field).toHaveText("Default and full");
-});
+  await expect(field).toHaveText("Information");
+  await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
 
-test("the list opens above the field near the bottom of the viewport @portability", async ({
-  page,
-}) => {
-  const { field, list } = await openFormulaPage(page);
-  // Below the field when there is room.
+  // A press outside closes without choosing.
   await field.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await field.click();
-  await expect(list).toBeVisible();
   await expect(list).toHaveAttribute("data-placement", "below");
-  await page.keyboard.press("Escape");
+  await page.getByRole("heading", { level: 1 }).click();
   await expect(list).toBeHidden();
+  await expect(field).toHaveText("Information");
 
-  // A viewport that ends 12 px under the field: no room below, plenty above.
-  const fieldBottom = await field.evaluate((element) => {
-    window.scrollTo({ top: 0, behavior: "instant" });
+  // A viewport that ends just under the field: in a showcase's try bar the list
+  // still opens below, over the grid (styles/showcase-layout.css), and the page
+  // scrolls to show its active option.
+  const field_bottom = await field.evaluate((element) => {
+    element.scrollIntoView({ block: "start", behavior: "instant" });
     return element.getBoundingClientRect().bottom;
   });
-  await page.setViewportSize({ width: 1280, height: Math.ceil(fieldBottom) + 12 });
+  const viewport_height = Math.ceil(field_bottom) + ROOM_BELOW_PX;
+  await page.setViewportSize({ width: 1280, height: viewport_height });
   await field.click();
   await expect(list).toBeVisible();
-  await expect(list).toHaveAttribute("data-placement", "above");
-  const [fieldBox, listBox] = await Promise.all([field.boundingBox(), list.boundingBox()]);
-  expect(listBox!.y + listBox!.height).toBeLessThanOrEqual(fieldBox!.y);
-  expect(listBox!.y).toBeGreaterThanOrEqual(0);
-});
+  const [field_box, list_box, active_box] = await Promise.all([
+    field.boundingBox(),
+    list.boundingBox(),
+    option("Information").boundingBox(),
+  ]);
+  if (field_box === null || list_box === null || active_box === null) {
+    throw new Error("The field, its list or the active option has no box.");
+  }
+  expect(list_box.y).toBeGreaterThanOrEqual(field_box.y + field_box.height);
+  expect(active_box.y).toBeGreaterThanOrEqual(0);
+  expect(active_box.y + active_box.height).toBeLessThanOrEqual(viewport_height + BOX_ROUNDING_PX);
+  await page.keyboard.press("Escape");
 
-test("the active option scrolls into view in a list too short for every option @portability", async ({
-  page,
-}) => {
-  const { field, list } = await openFormulaPage(page);
+  // A list too short for every option scrolls the active one into view.
   await page.addStyleTag({ content: ".sw-select__list { max-height: 3rem; }" });
-  await field.focus();
   await page.keyboard.press("Enter");
+  const in_view = (name: string) =>
+    list.evaluate(
+      (element, { optionName: option_name, rounding }) => {
+        const target = [...element.querySelectorAll('[role="option"]')].find(
+          (candidate) => candidate.textContent === option_name,
+        );
+        if (target === undefined) return false;
+        const outer = element.getBoundingClientRect();
+        const inner = target.getBoundingClientRect();
+        return inner.top >= outer.top - rounding && inner.bottom <= outer.bottom + rounding;
+      },
+      { optionName: name, rounding: BOX_ROUNDING_PX },
+    );
   await page.keyboard.press("End");
-  const inView = (name: string) =>
-    list.evaluate((element, optionName) => {
-      const option = Array.from(element.querySelectorAll('[role="option"]')).find(
-        (candidate) => candidate.textContent === optionName,
-      );
-      if (option === undefined) return false;
-      const outer = element.getBoundingClientRect();
-      const inner = option.getBoundingClientRect();
-      return inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
-    }, name);
-  await expect.poll(() => inView("Full only")).toBe(true);
+  await expect.poll(() => in_view(LAST_FAMILY)).toBe(true);
   await page.keyboard.press("Home");
-  await expect.poll(() => inView("Either engine")).toBe(true);
+  await expect.poll(() => in_view(FIRST_FAMILY)).toBe(true);
 });
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  // @portability: WebKit chooses an option on tap only through `on:click` (Select.tsx).
   test("tapping opens the list and tapping an option chooses it @portability", async ({ page }) => {
-    const { field, list, status, option } = await openFormulaPage(page);
-    const fullRows = await rowCount(page, "full");
+    await page.goto(FUNCTIONS_PAGE);
+    await waitForHydration(page);
+    const { field, list, result, option } = family_select(page);
     await field.tap();
     await expect(list).toBeVisible();
-    await option("Full only").tap();
+    await option(LAST_FAMILY).tap();
     await expect(list).toBeHidden();
-    await expect(field).toHaveText("Full only");
-    await expect(status).toHaveText(`${fullRows} functions`);
+    await expect(field).toHaveText(LAST_FAMILY);
+    await expect(result).toHaveText(CALCULATED, { timeout: FIRST_CALCULATION_MS });
   });
 });
-
-// The filter's code loads on first use (or ahead, at low priority, when the
-// page is idle); a press or click made before it arrives must act once. Every
-// key that opens the list is held and replayed alike (islands/client.tsx), so
-// ArrowDown and a click carry the per-engine check. Enter and Space stay as
-// Chromium rows: only they reach the check that leaves a native element's
-// activation keys to the browser, which the combobox must not match.
-for (const [activation, portabilityTag] of [
-  ["Enter", ""],
-  ["Space", ""],
-  ["ArrowDown", " @portability"],
-  ["click", " @portability"],
-] as const) {
-  test(`the engine filter opens once on ${activation} made before its code arrives${portabilityTag}`, async ({
-    page,
-  }) => {
-    await openFormulaPage(page);
-    // Reload with the filter's code held until the reader has acted.
-    let release = (): void => undefined;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await page.route(/\/assets\/FormulaReference-[^/]+\.js$/, async (route) => {
-      await released;
-      await route.continue();
-    });
-    await page.reload();
-    await waitForHydration(page);
-    const { field, list } = engineFilter(
-      page,
-      page.getByRole("combobox", { name: "Available in" }),
-    );
-    // In page coordinates: focusing or opening the field may scroll the page.
-    const placement = () =>
-      field.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        return { x: box.x + scrollX, y: box.y + scrollY, width: box.width, height: box.height };
-      });
-    const before = await placement();
-
-    if (activation === "click") {
-      await field.click();
-    } else {
-      await field.focus();
-      await page.keyboard.press(activation === "Space" ? " " : activation);
-    }
-    release();
-
-    await expect(list).toBeVisible();
-    await expect(field).toHaveAttribute("aria-expanded", "true");
-    // Once: a replayed event that toggled twice would have closed it again.
-    await page.waitForTimeout(300);
-    await expect(list).toBeVisible();
-
-    await page.keyboard.press("Escape");
-    await expect(list).toBeHidden();
-    await expect(field).toBeFocused();
-    // The server-rendered field and the hydrated one are the same size and place.
-    expect(await placement()).toEqual(before);
-  });
-}

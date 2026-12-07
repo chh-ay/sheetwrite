@@ -3,9 +3,12 @@
  * expose, so the two apply the same rules: sort keys and filters are copied,
  * and a request that changes nothing builds no patch.
  */
-import { cloneJsonValue } from "../plain-data.js";
+import { markOwnedArray } from "../json-bytes.js";
+import { cloneColumnFilter, cloneJsonValue } from "../plain-data.js";
+import type { ColumnFilter } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
-import type { ColumnFilter, DocumentOp, Sheet, SortKey } from "../types/document.js";
+import type { DocumentOp, Sheet, SortKey } from "../types/document.js";
+import type { WorkbookTable } from "../types/table.js";
 
 /** The patch that sets the view sort of `sheet`; empty `keys` clear it. */
 export function viewSortPatch(sheet: SheetId, keys: readonly SortKey[]): DocumentOp {
@@ -29,10 +32,51 @@ export function columnFilterPatch(
   if (filter === null) {
     if (!filters.delete(col)) return null;
   } else {
-    filters.set(col, cloneJsonValue(filter));
+    filters.set(col, owned_filter_copy(filter));
   }
 
   return { op: "setSheetMeta", sheet: meta.id, patch: { filters: [...filters] } };
+}
+
+/**
+ * The patch that sets or, for a null `filter`, removes the filter of the
+ * table column at sheet column `col`; null when there is no filter to remove
+ * or no such column.
+ */
+export function tableColumnFilterPatch(
+  table: WorkbookTable,
+  col: number,
+  filter: ColumnFilter | null,
+): Extract<DocumentOp, { op: "updateTable" }> | null {
+  const index = col - table.range.start.col;
+  const column = table.columns[index];
+  if (!column || (filter === null && column.filter === undefined)) return null;
+
+  const columns = table.columns.map((candidate, at) => {
+    if (at !== index) return candidate;
+    const { filter: _removed, ...rest } = candidate;
+    return filter === null ? rest : { ...rest, filter: owned_filter_copy(filter) };
+  });
+  return { op: "updateTable", sheet: table.range.sheet, tableId: table.id, patch: { columns } };
+}
+
+/** The patch that removes every column filter of `table`; null when it has none. */
+export function clearTableFiltersPatch(
+  table: WorkbookTable,
+): Extract<DocumentOp, { op: "updateTable" }> | null {
+  if (!table.columns.some((column) => column.filter !== undefined)) return null;
+  const columns = table.columns.map(({ filter: _removed, ...rest }) => rest);
+  return { op: "updateTable", sheet: table.range.sheet, tableId: table.id, patch: { columns } };
+}
+
+/**
+ * A copy of `filter` whose picks the transaction then measures in one pass:
+ * the copy is fresh plain data that only Sheetwrite reaches.
+ */
+function owned_filter_copy(filter: ColumnFilter): ColumnFilter {
+  const copy = cloneColumnFilter(filter);
+  if (copy.kind === "values" && Array.isArray(copy.values)) markOwnedArray(copy.values);
+  return copy;
 }
 
 /**

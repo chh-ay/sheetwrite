@@ -1,13 +1,15 @@
 //! `CONVERT(number, from_unit, to_unit)`: measurement units in Excel's 13
 //! unit groups.
 //!
-//! Each factor is the exact definition of the unit in its group's SI unit:
-//! the international foot and pound, the U.S. survey foot, the IT calorie and
-//! BTU, the Julian year and the 2019 SI values of the electronvolt and the
-//! atomic mass unit. Metric units take decimal prefixes; `bit` and `byte`
-//! also take binary prefixes.
+//! Each factor is the unit's value in its group's SI unit, from the unit's
+//! definition: the international foot and pound, the U.S. survey foot, the
+//! IT calorie and BTU, the Julian year and the exact 2019 SI electronvolt.
+//! The atomic mass unit has no exact definition; its factor is the CODATA
+//! 2018 value. Metric units take decimal prefixes; `bit` and `byte` also
+//! take binary prefixes.
 
-use super::super::functions::{number_arg, require_arity, text_arg, FuncAccumulator};
+use super::super::functions::{require_arity, text_arg, FuncAccumulator};
+use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -32,7 +34,6 @@ enum Group {
     Speed,
 }
 
-/// The prefixes a unit accepts.
 #[derive(Clone, Copy)]
 enum Prefixes {
     None,
@@ -60,7 +61,7 @@ const PICA_POINT: f64 = INCH / 72.0;
 const LIGHT_YEAR: f64 = 9_460_730_472_580_800.0;
 /// 648000 / pi astronomical units of 149,597,870,700 m.
 const PARSEC: f64 = 3.085_677_581_491_367e16;
-/// 1200 / 3937 m.
+/// The U.S. survey foot, in metres.
 const SURVEY_FOOT: f64 = 1_200.0 / 3_937.0;
 const POUND_GRAMS: f64 = 453.592_37;
 const STANDARD_GRAVITY: f64 = 9.806_65;
@@ -544,47 +545,5 @@ fn from_kelvin(kelvins: f64, symbol: &str) -> f64 {
         "Rank" => kelvins * FAHRENHEIT_SCALE,
         "Reau" => celsius * REAUMUR_SCALE,
         _ => celsius,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn call(number: f64, from: &str, to: &str) -> Value {
-        let mut values = FuncAccumulator::default();
-
-        for argument in [Value::number(number), Value::text(from), Value::text(to)] {
-            values.push_scalar(argument).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-
-        evaluate(Function::CONVERT, &values)
-    }
-
-    fn assert_close(number: f64, from: &str, to: &str, expected: f64) {
-        let Value::Number(actual) = call(number, from, to) else {
-            panic!("CONVERT({number},{from},{to}) returned an error");
-        };
-
-        assert!(
-            (actual - expected).abs() <= 1e-12 * expected.abs().max(1e-300),
-            "CONVERT({number},{from},{to}): {actual} != {expected}"
-        );
-    }
-
-    /// Results from the Microsoft Support page for CONVERT.
-    #[test]
-    fn microsoft_published_examples() {
-        assert_close(1.0, "lbm", "kg", 0.453_592_37);
-        assert_close(68.0, "F", "C", 20.0);
-        assert_eq!(call(2.5, "ft", "sec"), Value::Error(FormulaError::Na));
-        assert_close(100.0 * FOOT, "ft", "m", 9.290_304);
-        assert_close(6.0, "C", "F", 42.8);
-        assert_close(6.0, "tsp", "tbs", 2.0);
-        assert_close(6.0, "mi", "km", 9.656_064);
-        assert_close(6.0, "km", "mi", 3.728_227_153_424_004);
-        assert_close(6.0, "in", "ft", 0.5);
-        assert_close(6.0, "cm", "in", 2.362_204_724_409_449);
     }
 }

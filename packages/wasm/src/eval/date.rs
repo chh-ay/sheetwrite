@@ -243,28 +243,273 @@ fn serial_date_arg(values: &FuncAccumulator, index: usize) -> Result<i64, Formul
     Ok(serial as i64)
 }
 
-pub(super) fn format_date_serial(serial: f64, format: &str) -> Option<String> {
-    let (year, month, day) = excel_date_parts(serial)?;
-    let total_seconds = ((serial.rem_euclid(1.0) * 86_400.0).round() as u32) % 86_400;
-    let hour = total_seconds / 3_600;
-    let minute = total_seconds % 3_600 / 60;
-    let second = total_seconds % 60;
-    match format.to_ascii_lowercase().as_str() {
-        "yyyy-mm-dd" => Some(format!("{year:04}-{month:02}-{day:02}")),
-        "yyyy/mm/dd" => Some(format!("{year:04}/{month:02}/{day:02}")),
-        "mm/dd/yyyy" => Some(format!("{month:02}/{day:02}/{year:04}")),
-        "dd/mm/yyyy" => Some(format!("{day:02}/{month:02}/{year:04}")),
-        "m/d/yyyy" => Some(format!("{month}/{day}/{year:04}")),
-        "yyyy-mm-dd hh:mm" => Some(format!(
-            "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}"
-        )),
-        "yyyy-mm-dd hh:mm:ss" => Some(format!(
-            "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}"
-        )),
-        "hh:mm" => Some(format!("{hour:02}:{minute:02}")),
-        "hh:mm:ss" => Some(format!("{hour:02}:{minute:02}:{second:02}")),
-        _ => None,
+/// The month names end to end, with where each ends: one byte string and a
+/// table of ends take less engine size than an array of string slices.
+const MONTH_NAMES: &[u8] =
+    b"JanuaryFebruaryMarchAprilMayJuneJulyAugustSeptemberOctoberNovemberDecember";
+const MONTH_NAME_ENDS: [u8; 13] = [0, 7, 15, 20, 25, 28, 32, 36, 42, 51, 58, 66, 74];
+/// The weekday names from Sunday, stored as [`MONTH_NAMES`] is.
+const WEEKDAY_NAMES: &[u8] = b"SundayMondayTuesdayWednesdayThursdayFridaySaturday";
+const WEEKDAY_NAME_ENDS: [u8; 8] = [0, 6, 12, 19, 28, 36, 42, 50];
+
+/// Name `index` of `names`, whose ends `ends` lists.
+fn packed_name(names: &'static [u8], ends: &[u8], index: usize) -> &'static [u8] {
+    &names[usize::from(ends[index])..usize::from(ends[index + 1])]
+}
+
+/// Writes `number` in decimal with zeros in front up to `width` digits, at
+/// most [`MAX_PADDED_DIGITS`]. It writes the digits itself: the formatting
+/// machinery would add to the engine's size.
+fn push_padded(shown: &mut Vec<u8>, number: u64, width: usize) {
+    let mut digits = [b'0'; MAX_PADDED_DIGITS];
+    let mut start = MAX_PADDED_DIGITS;
+    let mut rest = number;
+    while rest > 0 || start == MAX_PADDED_DIGITS {
+        start -= 1;
+        digits[start] = b'0' + (rest % 10) as u8;
+        rest /= 10;
     }
+    let first = start.min(MAX_PADDED_DIGITS - width.min(MAX_PADDED_DIGITS));
+    shown.extend_from_slice(&digits[first..]);
+}
+
+/// Excel shows at most three digits of a second's fraction (`ss.000`).
+const MAX_SECOND_DIGITS: usize = 3;
+/// Room for the 20 digits of the largest `u64` and a few padding zeros.
+const MAX_PADDED_DIGITS: usize = 24;
+/// Date and time codes up to this length lowercase without an allocation.
+const SHORT_CODE_LEN: usize = 32;
+/// Room in the result beyond the code's length, for names longer than
+/// their codes (`mmmm` shows `September`), so the result rarely grows.
+const SHOWN_EXTRA_LEN: usize = 16;
+const SECONDS_PER_HOUR: u64 = 3_600;
+const SECONDS_PER_MINUTE: u64 = 60;
+
+/// Bytes that start a date or time code, quoted text, an escape or a
+/// bracket. A run of other bytes is literal text.
+const CODE_BYTES: &[u8] = b"ymdhsa.[\"\\_*";
+
+/// Whether the next date or time code in `rest` is a second, which makes
+/// an `m` before it minutes.
+fn second_follows(rest: &[u8]) -> bool {
+    let mut quoted = false;
+    let mut escaped = false;
+    for &byte in rest {
+        match byte {
+            _ if escaped => escaped = false,
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b'\\' => escaped = true,
+            b's' => return true,
+            b'y' | b'm' | b'd' | b'h' => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The length of `am/pm` or `a/p` at the start of a lowercase code, or 0.
+fn meridiem_len(rest: &[u8]) -> usize {
+    if rest.starts_with(b"am/pm") {
+        5
+    } else if rest.starts_with(b"a/p") {
+        3
+    } else {
+        0
+    }
+}
+
+/// The seconds in one unit of an elapsed-time bracket such as `[h]`, `[mm]`
+/// or `[ss]`; 0 for any other bracket, such as a color or a condition.
+fn elapsed_unit(unit: &[u8]) -> u64 {
+    let seconds = match unit.first() {
+        Some(b'h') => SECONDS_PER_HOUR,
+        Some(b'm') => SECONDS_PER_MINUTE,
+        Some(b's') => 1,
+        _ => return 0,
+    };
+    if unit.iter().all(|&byte| byte == unit[0]) {
+        seconds
+    } else {
+        0
+    }
+}
+
+/// The name that `run` letters `m` or `d` show: `mmm`, `mmmm`, `mmmmm`,
+/// `ddd` or `dddd`.
+fn date_name(
+    byte: u8,
+    run: usize,
+    month_name: &'static [u8],
+    weekday_name: &'static [u8],
+) -> &'static [u8] {
+    match (byte, run) {
+        (b'm', 3) => &month_name[..3],
+        (b'm', 5) => &month_name[..1],
+        (b'm', _) => month_name,
+        (_, 3) => &weekday_name[..3],
+        _ => weekday_name,
+    }
+}
+
+/// The text at `index` of a date or time section that shows no number, and
+/// how many bytes it takes: `AM/PM` or `A/P` as the code spells it, quoted
+/// text, an escaped character, padding, or a run of bytes that start no
+/// code. `code` is `section` in lowercase; both are UTF-8, and every cut
+/// falls between characters, so the text stays UTF-8.
+fn text_part<'s>(
+    section: &'s [u8],
+    code: &[u8],
+    index: usize,
+    is_before_noon: bool,
+) -> (&'s [u8], usize) {
+    // The end of the character after this byte: its continuation bytes
+    // start with the bits `10`.
+    let continuation = code.get(index + 2..).map_or(0, |rest| {
+        rest.iter()
+            .take_while(|&&byte| (byte & 0xC0) == 0x80)
+            .count()
+    });
+    let next_end = (index + 2 + continuation).min(code.len());
+    let meridiem = meridiem_len(&code[index..]);
+    let (shown, used) = match code[index] {
+        b'a' if meridiem > 0 => {
+            let split = index + meridiem / 2;
+            if is_before_noon {
+                (index..split, meridiem)
+            } else {
+                (split + 1..index + meridiem, meridiem)
+            }
+        }
+        b'"' => {
+            let end = code[index + 1..]
+                .iter()
+                .position(|&byte| byte == b'"')
+                .map_or(code.len(), |close| index + 1 + close);
+            (index + 1..end, (end + 1).min(code.len()) - index)
+        }
+        b'\\' => ((index + 1).min(next_end)..next_end, next_end - index),
+        b'_' => return (b" ", next_end - index),
+        b'*' => (index..index, next_end - index),
+        _ => {
+            let len = code[index + 1..]
+                .iter()
+                .position(|next| CODE_BYTES.contains(next))
+                .map_or(code.len() - index, |offset| offset + 1);
+            (index..index + len, len)
+        }
+    };
+    (&section[shown], used)
+}
+
+/// How many times the byte at `index` repeats from there.
+fn run_len(code: &[u8], index: usize) -> usize {
+    code[index..]
+        .iter()
+        .take_while(|&&next| next == code[index])
+        .count()
+}
+
+/// `section` in lowercase, in `short` when it fits so that the usual short
+/// code needs no allocation. Lowercase only changes ASCII letters, so its
+/// byte positions are the section's: codes match on the lowercase bytes,
+/// literal text copies from `section`.
+fn lowercase<'b>(
+    section: &str,
+    short: &'b mut [u8; SHORT_CODE_LEN],
+    long: &'b mut Vec<u8>,
+) -> &'b [u8] {
+    if let Some(stack) = short.get_mut(..section.len()) {
+        stack.copy_from_slice(section.as_bytes());
+        stack.make_ascii_lowercase();
+        return stack;
+    }
+    *long = section.as_bytes().to_ascii_lowercase();
+    long
+}
+
+/// `serial` shown with a date or time format section, as TEXT and the grid
+/// show it; `None` when the section has no date or time code or `serial` is
+/// not a date Excel shows. `m` and `mm` are minutes right after an hour or
+/// right before a second.
+pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
+    if serial.is_nan() || serial < 0.0 {
+        return None;
+    }
+    let mut short = [0u8; SHORT_CODE_LEN];
+    let mut long = Vec::new();
+    let code = lowercase(section, &mut short, &mut long);
+    // Comparing the first byte before the whole code keeps these scans cheap.
+    let is_twelve_hour =
+        (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0);
+    let fraction_digits = (0..code.len())
+        .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
+        .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
+    let fraction_scale = 10u64.pow(fraction_digits as u32);
+    let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
+    let seconds = units / fraction_scale;
+    let days = seconds / SECONDS_PER_DAY as u64;
+    let (year, month, day) = excel_date_parts(days as f64)?;
+    let day_seconds = seconds % SECONDS_PER_DAY as u64;
+    let hour = day_seconds / SECONDS_PER_HOUR;
+    let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
+    let weekday_name = packed_name(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, ((days + 6) % 7) as usize);
+
+    let mut shown = Vec::with_capacity(code.len() + SHOWN_EXTRA_LEN);
+    let mut has_code = false;
+    let mut after_hour = false;
+    let mut index = 0;
+    while index < code.len() {
+        let byte = code[index];
+        let run = run_len(code, index);
+        let mut used = run;
+        let mut is_code = b"ymdhs".contains(&byte);
+        let mut is_hour = byte == b'h';
+        let mut text: &[u8] = b"";
+        let number = match byte {
+            b'y' if run <= 2 => Some((year as u64 % 100, 2)),
+            b'y' => Some((year as u64, 4)),
+            b'm' if run <= 2 && (after_hour || second_follows(&code[index + run..])) => {
+                Some((day_seconds / SECONDS_PER_MINUTE % 60, run))
+            }
+            b'm' if run <= 2 => Some((month as u64, run)),
+            b'd' if run <= 2 => Some((day as u64, run)),
+            b'm' | b'd' => {
+                text = date_name(byte, run, month_name, weekday_name);
+                None
+            }
+            b'h' if is_twelve_hour => Some(((hour + 11) % 12 + 1, run.min(2))),
+            b'h' => Some((hour, run.min(2))),
+            b's' => Some((day_seconds % SECONDS_PER_MINUTE, run.min(2))),
+            b'.' if fraction_digits > 0 && code.get(index + 1) == Some(&b'0') => {
+                text = b".";
+                used = 1 + run_len(code, index + 1);
+                Some((units % fraction_scale, fraction_digits))
+            }
+            b'[' => {
+                let end = index + code[index..].iter().position(|&byte| byte == b']')?;
+                let unit = elapsed_unit(&code[index + 1..end]);
+                used = end + 1 - index;
+                is_code = unit != 0;
+                is_hour = unit == SECONDS_PER_HOUR;
+                is_code.then(|| (seconds / unit, end - index - 1))
+            }
+            _ => {
+                (text, used) = text_part(section.as_bytes(), code, index, hour < 12);
+                None
+            }
+        };
+        shown.extend_from_slice(text);
+        if let Some((value, width)) = number {
+            push_padded(&mut shown, value, width);
+        }
+        if is_code {
+            has_code = true;
+            after_hour = is_hour;
+        }
+        index += used;
+    }
+    has_code.then(|| String::from_utf8(shown).ok()).flatten()
 }
 
 fn days_in_month(year: i64, month: i64) -> i64 {
@@ -355,11 +600,13 @@ fn week_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
         12..=16 => return_type - 10,
         _ => return Err(FormulaError::Num),
     };
-    let (year, _, _) = date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    // Serial 0 is 1900-01-00, the day before week 1 starts on Sunday,
+    // January 1, 1900, so it falls in week 0 when weeks start on Sunday.
+    let (year, _, _) = excel_date_parts(serial as f64).ok_or(FormulaError::Num)?;
     let year_start = exact_date(year, 1, 1).ok_or(FormulaError::Num)? as i64;
     let ordinal = serial - year_start;
     let offset = (sunday_zero_weekday(year_start)? - first_day).rem_euclid(7);
-    Ok((ordinal + offset) / 7 + 1)
+    Ok((ordinal + offset).div_euclid(7) + 1)
 }
 
 fn is_workday(serial: i64) -> Result<bool, FormulaError> {
@@ -391,9 +638,9 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
         }
         holidays.push(serial as i64);
     }
-    holidays.sort_unstable();
-    holidays.dedup();
-    Ok(holidays)
+    let mut sorted = crate::sorting::sort_i64(holidays);
+    sorted.dedup();
+    Ok(sorted)
 }
 
 fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -737,280 +984,4 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         _ => return None,
     };
     Some(result)
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::calc::Func;
-    use crate::store::CellStore;
-    use crate::tests::support::{assert_close, number as cell_number, string};
-    use crate::types::{FormulaError, Value};
-
-    use super::super::test_support::{range_arguments, scalar};
-    use super::{apply, date_parts, date_serial};
-
-    fn result(func: Func, args: &[Vec<Value>]) -> Value {
-        apply(func, &range_arguments(args)).unwrap()
-    }
-
-    fn number(value: Value) -> f64 {
-        let Value::Number(number) = value else {
-            panic!("expected a number, got {value:?}");
-        };
-        number
-    }
-
-    #[test]
-    fn serial_boundaries_preserve_the_1900_leap_day() {
-        assert_eq!(date_parts(59.0), Some((1900, 2, 28)));
-        assert_eq!(date_parts(60.0), Some((1900, 2, 29)));
-        assert_eq!(date_parts(61.0), Some((1900, 3, 1)));
-        assert_eq!(date_parts(i64::MAX as f64), None);
-        assert_eq!(date_serial(1900, 2, 29), Ok(60.0));
-        for &(year, month, day) in &[
-            (1900, 1, 1),
-            (1900, 2, 28),
-            (1900, 2, 29),
-            (1900, 3, 1),
-            (2000, 2, 29),
-            (9999, 12, 31),
-        ] {
-            let serial = date_serial(year, month, day).unwrap();
-            assert_eq!(date_parts(serial), Some((year, month, day)));
-        }
-        assert_eq!(
-            result(
-                Func::Date,
-                &[
-                    scalar(i64::MAX as f64),
-                    scalar(i64::MIN as f64),
-                    scalar(i64::MIN as f64),
-                ],
-            ),
-            Value::Error(FormulaError::Num)
-        );
-    }
-
-    #[test]
-    fn time_functions_cover_meridiem_wrap_and_boundaries() {
-        let time = number(result(
-            Func::Time,
-            &[scalar(25.0), scalar(1.0), scalar(2.0)],
-        ));
-        assert!((time - (3_662.0 / 86_400.0)).abs() < 1e-15);
-        assert_eq!(
-            result(Func::Time, &[scalar(-1.0), scalar(0.0), scalar(0.0)]),
-            Value::Error(FormulaError::Num)
-        );
-        let noon = number(result(Func::TimeValue, &[vec![Value::text("12:30 PM")]]));
-        assert!((noon - 0.520_833_333_333_333_3).abs() < 1e-15);
-        assert_eq!(
-            result(Func::Hour, &[vec![Value::text("12:30 AM")]]),
-            scalar(0.0)[0]
-        );
-        assert_eq!(
-            result(Func::Minute, &[vec![Value::text("23:59:58")]]),
-            scalar(59.0)[0]
-        );
-        assert_eq!(
-            result(Func::Second, &[vec![Value::text("23:59:58")]]),
-            scalar(58.0)[0]
-        );
-        assert_eq!(
-            result(Func::Hour, &[vec![Value::text("2024-06-01 14:00")]]),
-            Value::number(14.0)
-        );
-        let parsed = number(result(
-            Func::TimeValue,
-            &[vec![Value::text("2024-06-01T14:00")]],
-        ));
-        assert!((parsed - 14.0 / 24.0).abs() < 1e-15);
-        for invalid in [
-            "not-a-date 14:00",
-            "2024-02-30 14:00",
-            "2024-06-01 junk 14:00",
-        ] {
-            assert_eq!(
-                result(Func::TimeValue, &[vec![Value::text(invalid)]]),
-                Value::Error(FormulaError::Value)
-            );
-            assert_eq!(
-                result(Func::Hour, &[vec![Value::text(invalid)]]),
-                Value::Error(FormulaError::Value)
-            );
-        }
-    }
-
-    #[test]
-    fn month_arithmetic_clamps_and_resolves_month_ends() {
-        let january_31 = date_serial(2024, 1, 31).unwrap();
-        assert_eq!(
-            number(result(Func::EDate, &[scalar(january_31), scalar(1.0)])),
-            date_serial(2024, 2, 29).unwrap()
-        );
-        assert_eq!(
-            number(result(Func::EOMonth, &[scalar(january_31), scalar(1.0)])),
-            date_serial(2024, 2, 29).unwrap()
-        );
-        assert_eq!(
-            result(Func::EDate, &[scalar(0.0), scalar(-1.0)]),
-            Value::Error(FormulaError::Num)
-        );
-    }
-
-    #[test]
-    fn weekday_and_weeknum_tables_use_supported_return_types() {
-        let monday = date_serial(2024, 1, 1).unwrap();
-        for &(return_type, expected) in &[(1.0, 2.0), (2.0, 1.0), (3.0, 0.0), (12.0, 7.0)] {
-            assert_eq!(
-                result(Func::Weekday, &[scalar(monday), scalar(return_type)]),
-                Value::number(expected)
-            );
-        }
-        for &(serial, expected) in &[(1.0, 1.0), (59.0, 3.0), (60.0, 4.0), (61.0, 5.0)] {
-            assert_eq!(
-                result(Func::Weekday, &[scalar(serial)]),
-                Value::number(expected)
-            );
-        }
-        assert_eq!(
-            result(Func::Workday, &[scalar(1.0), scalar(1.0)]),
-            Value::number(2.0)
-        );
-        assert_eq!(
-            result(Func::Workday, &[scalar(59.0), scalar(1.0)]),
-            Value::number(60.0)
-        );
-        for serial in [1.0, 59.0, 60.0, 61.0] {
-            assert_eq!(
-                result(Func::WeekNum, &[scalar(serial)]),
-                Value::number(if serial == 1.0 { 1.0 } else { 9.0 })
-            );
-        }
-        assert_eq!(
-            result(Func::NetworkDays, &[scalar(59.0), scalar(61.0)]),
-            Value::number(3.0)
-        );
-        assert_eq!(
-            result(Func::WeekNum, &[scalar(monday), scalar(21.0)]),
-            Value::number(1.0)
-        );
-        assert_eq!(
-            result(Func::Weekday, &[scalar(monday), scalar(4.0)]),
-            Value::Error(FormulaError::Num)
-        );
-    }
-
-    #[test]
-    fn workday_functions_skip_weekends_and_unique_holidays() {
-        let friday = date_serial(2024, 1, 5).unwrap();
-        let monday = date_serial(2024, 1, 8).unwrap();
-        let tuesday = date_serial(2024, 1, 9).unwrap();
-        let holidays = vec![Value::number(monday), Value::number(monday)];
-        assert_eq!(
-            result(
-                Func::Workday,
-                &[scalar(friday), scalar(1.0), holidays.clone()]
-            ),
-            Value::number(tuesday)
-        );
-        assert_eq!(
-            result(
-                Func::Workday,
-                &[scalar(tuesday), scalar(-1.0), holidays.clone()]
-            ),
-            Value::number(friday)
-        );
-        assert_eq!(
-            result(
-                Func::NetworkDays,
-                &[scalar(friday), scalar(tuesday), holidays.clone()]
-            ),
-            Value::number(2.0)
-        );
-        assert_eq!(
-            result(
-                Func::NetworkDays,
-                &[scalar(tuesday), scalar(friday), holidays]
-            ),
-            Value::number(-2.0)
-        );
-        assert_eq!(
-            result(Func::Workday, &[scalar(friday), scalar(3_000_000.0)]),
-            Value::Error(FormulaError::Num)
-        );
-    }
-    #[test]
-    fn day_count_conventions_cover_leap_and_month_end_boundaries() {
-        let start = date_serial(2023, 2, 28).unwrap();
-        let end = date_serial(2024, 2, 28).unwrap();
-        assert_eq!(
-            result(Func::Days, &[scalar(end), scalar(start)]),
-            Value::number(365.0)
-        );
-        assert!(
-            (number(result(
-                Func::YearFrac,
-                &[scalar(start), scalar(end), scalar(1.0)],
-            )) - 1.0)
-                .abs()
-                < 1e-15
-        );
-        assert_eq!(
-            result(Func::Days360, &[scalar(start), scalar(end)]),
-            Value::number(358.0)
-        );
-        let january_31 = date_serial(2024, 1, 31).unwrap();
-        let february_29 = date_serial(2024, 2, 29).unwrap();
-        assert_eq!(
-            result(
-                Func::Days360,
-                &[
-                    scalar(january_31),
-                    scalar(february_29),
-                    vec![Value::Bool(true)]
-                ],
-            ),
-            Value::number(29.0)
-        );
-    }
-
-    #[test]
-    fn date_time_functions_use_excel_serials_and_controlled_volatile_inputs() {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(13, 1);
-        let formulas = [
-            (0, "=DATE(2024,2,29)"),
-            (1, "=DATEVALUE(\"2024-02-29\")"),
-            (2, "=DAY(A1)"),
-            (3, "=MONTH(A1)"),
-            (4, "=YEAR(A1)"),
-            (5, "=TEXT(A1,\"yyyy-mm-dd\")"),
-            (6, "=TODAY()"),
-            (7, "=NOW()"),
-            (8, "=DATE(1900,1,1)"),
-            (9, "=DATE(1900,2,29)"),
-            (10, "=DATE(1900,3,1)"),
-            (11, "=DATE(2024,13,1)"),
-            (12, "=DATE(1900,1,60)"),
-        ];
-        for (col, source) in formulas {
-            store.set_formula(sheet, 0, col, source, 0);
-        }
-        store.recompute_volatile(46_000.75);
-
-        assert_close(cell_number(&store, sheet, 0, 0), 45_351.0);
-        assert_close(cell_number(&store, sheet, 0, 1), 45_351.0);
-        assert_close(cell_number(&store, sheet, 0, 2), 29.0);
-        assert_close(cell_number(&store, sheet, 0, 3), 2.0);
-        assert_close(cell_number(&store, sheet, 0, 4), 2024.0);
-        assert_eq!(string(&store, sheet, 0, 5).as_deref(), Some("2024-02-29"));
-        assert_close(cell_number(&store, sheet, 0, 6), 46_000.0);
-        assert_close(cell_number(&store, sheet, 0, 7), 46_000.75);
-        assert_close(cell_number(&store, sheet, 0, 8), 1.0);
-        assert_close(cell_number(&store, sheet, 0, 9), 60.0);
-        assert_close(cell_number(&store, sheet, 0, 10), 61.0);
-        assert_close(cell_number(&store, sheet, 0, 11), 45_658.0);
-        assert_close(cell_number(&store, sheet, 0, 12), 60.0);
-    }
 }

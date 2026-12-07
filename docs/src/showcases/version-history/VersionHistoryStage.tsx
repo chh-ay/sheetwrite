@@ -7,6 +7,8 @@ import { For, Show } from "solid-js";
 
 import { ActionError } from "../../lib/use-action.js";
 import {
+  ShowcaseAction,
+  ShowcaseActions,
   ShowcaseControlGroup,
   ShowcaseReadout,
   ShowcaseStage,
@@ -15,7 +17,6 @@ import {
 import { createLiveScenario, createScenarioAction } from "../lib/live-scenario.js";
 import { ControlActions, ControlButton, DemoGrid } from "../ui/feature-controls.js";
 
-/** Props of {@link VersionHistoryStage}. The route passes the scenario's data, so the island imports no scenario code before its grid loads. */
 export interface VersionHistoryStageProps {
   /** The approved version every compare starts from. */
   readonly baselineName: string;
@@ -55,51 +56,78 @@ function ChangeList(props: {
 /** The version history showcase's island: a shared budget, its versions and restores. */
 export function VersionHistoryStage(props: VersionHistoryStageProps) {
   const live = createLiveScenario<HistoryScenario, HistorySnapshot>(() =>
-    import("./boot.js").then(({ createVersionHistoryScenario }) => createVersionHistoryScenario),
+    import("./boot.js").then(
+      ({ createVersionHistoryScenario: create_version_history_scenario }) =>
+        create_version_history_scenario,
+    ),
   );
   const action = createScenarioAction(live.scenario);
   // Before the archive opens, the row its baseline version fills waits with "…".
   const versions = () => live.snapshot()?.versions ?? [{ label: props.baselineName, author: "…" }];
 
+  const change_count = () => live.snapshot()?.changes?.length;
+
   return (
     <ShowcaseStage
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            disabled={action.disabled()}
+            icon="formula"
+            label="Raise Marketing by 15%"
+            onClick={() => void action.run("Your edit", (current) => current.editAsYou())}
+            result="Your edit to Q2, sent to the server"
+          />
+          <ShowcaseAction
+            disabled={action.disabled()}
+            icon="users"
+            label={`${props.teammate} cuts Travel in Q3–Q4`}
+            onClick={() => void action.run("Sam's edit", (current) => current.editAsSam())}
+            result={
+              <>
+                Document version{" "}
+                <span data-testid="history-server-version">
+                  {live.snapshot()?.serverVersion ?? 0}
+                </span>
+              </>
+            }
+          />
+          <ShowcaseAction
+            disabled={action.disabled()}
+            icon="compare"
+            label={`Compare with ${props.baselineName}`}
+            onClick={() => void action.run("Compare", (current) => current.compareWithBaseline())}
+            result={
+              change_count() === undefined
+                ? "Lists each changed cell and its author"
+                : `${change_count()} ${change_count() === 1 ? "cell" : "cells"} changed`
+            }
+          />
+          <ShowcaseAction
+            disabled={action.disabled()}
+            icon="restore"
+            label="Restore Q3 and Q4"
+            onClick={() => void action.run("Restore", (current) => current.restoreSecondHalf())}
+            result="One undoable change, for both clients"
+          />
+        </ShowcaseActions>
+      }
       controls={
         <>
           <ShowcaseControlGroup
-            description={`You edit in the grid. ${props.teammate} edits the same document from a second client.`}
-            title="Edit the budget"
+            description={`Changed cells since ${props.baselineName}, before and after, and who changed each.`}
+            title="Changes"
           >
-            <ControlActions>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="formula"
-                onClick={() => void action.run("Your edit", (current) => current.editAsYou())}
-              >
-                Raise Marketing by 15%
-              </ControlButton>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="users"
-                onClick={() => void action.run("Sam's edit", (current) => current.editAsSam())}
-              >
-                {props.teammate} cuts Travel in Q3–Q4
-              </ControlButton>
-            </ControlActions>
-            <ShowcaseReadout
-              items={[
-                {
-                  label: "Document version",
-                  value: (
-                    <span data-testid="history-server-version">
-                      {live.snapshot()?.serverVersion ?? 0}
-                    </span>
-                  ),
-                },
-              ]}
-            />
+            <Show
+              fallback={<ShowcaseStatus tone="neutral">Compare to list the changes</ShowcaseStatus>}
+              when={live.snapshot()?.changes}
+            >
+              {(changes) => <ChangeList baselineName={props.baselineName} changes={changes()} />}
+            </Show>
+            <ActionError error={action.error()} />
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="Newest first, with who saved or changed each."
+            description="Newest first. Review › Version History in the ribbon opens the same list."
             title="Versions"
           >
             <ShowcaseReadout
@@ -116,49 +144,13 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
               >
                 Save version
               </ControlButton>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="history"
-                onClick={() =>
-                  void action.run("Version History", (current) => current.openVersionHistory())
-                }
-              >
-                Version History…
-              </ControlButton>
             </ControlActions>
           </ShowcaseControlGroup>
           <ShowcaseControlGroup
-            description="Changed cells, before and after, and who changed each."
-            title={`Compare with ${props.baselineName}`}
+            description={`Bring back all of ${props.baselineName}, also as one undoable change.`}
+            title="Restore everything"
           >
             <ControlActions>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="compare"
-                onClick={() =>
-                  void action.run("Compare", (current) => current.compareWithBaseline())
-                }
-                variant="primary"
-              >
-                Compare with now
-              </ControlButton>
-            </ControlActions>
-            <Show when={live.snapshot()?.changes}>
-              {(changes) => <ChangeList baselineName={props.baselineName} changes={changes()} />}
-            </Show>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description={`Bring back part of ${props.baselineName} as one undoable change for everyone.`}
-            title="Restore"
-          >
-            <ControlActions>
-              <ControlButton
-                disabled={action.disabled()}
-                icon="restore"
-                onClick={() => void action.run("Restore", (current) => current.restoreSecondHalf())}
-              >
-                Restore Q3 and Q4
-              </ControlButton>
               <ControlButton
                 disabled={action.disabled()}
                 icon="restore"
@@ -167,7 +159,6 @@ export function VersionHistoryStage(props: VersionHistoryStageProps) {
                 Restore the whole sheet
               </ControlButton>
             </ControlActions>
-            <ActionError error={action.error()} />
           </ShowcaseControlGroup>
         </>
       }

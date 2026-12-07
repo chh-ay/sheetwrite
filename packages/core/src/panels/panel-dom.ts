@@ -1,5 +1,8 @@
-// DOM helpers shared by the Chart panel and the pivot field list.
+// DOM helpers shared by the side panels, and the message a panel shows when
+// the grid rejects a change.
 
+import { h } from "../dom.js";
+import type { Dropdown } from "../dropdown.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
 const NOT_APPLIED = "The grid did not accept this change.";
@@ -16,7 +19,7 @@ export function rejectionMessage(result: ApplyTransactionResult): string | null 
   return NOT_APPLIED;
 }
 
-let fieldSerial = 0;
+let field_serial = 0;
 
 /** A `<label>` over one control, with an optional inline error under it. */
 export interface PanelField<T extends HTMLElement> {
@@ -26,26 +29,24 @@ export interface PanelField<T extends HTMLElement> {
   setError(message: string | null): void;
 }
 
-export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
+export function panelField<T extends HTMLInputElement | Dropdown>(
   label: string,
   control: T,
   focusKey: string,
 ): PanelField<T> {
-  fieldSerial += 1;
-  const errorId = `sheetwrite-panel-error-${fieldSerial}`;
+  field_serial += 1;
+  const error_id = `sheetwrite-panel-error-${field_serial}`;
 
-  const element = document.createElement("label");
-  element.className = "sheetwrite-panel-field";
-  const text = document.createElement("span");
-  text.className = "sheetwrite-panel-label";
-  text.textContent = label;
-  control.classList.add("sheetwrite-panel-control");
+  panelControl(control);
   control.dataset.focusKey = focusKey;
-  const error = document.createElement("span");
-  error.className = "sheetwrite-panel-error";
-  error.id = errorId;
-  error.hidden = true;
-  element.append(text, control, error);
+  const error = h("span", { className: "sheetwrite-panel-error", id: error_id, hidden: true });
+  const element = h(
+    "label",
+    "sheetwrite-panel-field",
+    h("span", "sheetwrite-panel-label", label),
+    control,
+    error,
+  );
 
   return {
     element,
@@ -58,29 +59,13 @@ export function panelField<T extends HTMLInputElement | HTMLSelectElement>(
         control.removeAttribute("aria-describedby");
       } else {
         control.setAttribute("aria-invalid", "true");
-        control.setAttribute("aria-describedby", errorId);
+        control.setAttribute("aria-describedby", error_id);
       }
     },
   };
 }
 
-/** A `<select>` with `[value, label]` options. */
-export function selectOf(
-  options: readonly (readonly [string, string])[],
-  value: string,
-): HTMLSelectElement {
-  const select = document.createElement("select");
-  for (const [optionValue, label] of options) {
-    const option = document.createElement("option");
-    option.value = optionValue;
-    option.textContent = label;
-    select.appendChild(option);
-  }
-  select.value = value;
-  return select;
-}
-
-/** A text input that commits once per change; `show` updates it from the model. */
+/** What {@link committingInput} returns. */
 export interface CommittingInput {
   readonly input: HTMLInputElement;
   /** Show the model's text, unless the user is typing a draft in this field. */
@@ -98,11 +83,7 @@ export function committingInput(
   commit: (text: string) => string | null,
   onError: (message: string | null) => void,
 ): CommittingInput {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  input.value = value;
+  const input = panelTextInput(value);
   let committed = value;
 
   const submit = (): void => {
@@ -143,13 +124,116 @@ export function committingInput(
 
 /** A titled group of controls inside a panel body. */
 export function panelSection(title: string): HTMLElement {
-  const section = document.createElement("section");
-  section.className = "sheetwrite-panel-section";
-  const heading = document.createElement("h3");
-  heading.className = "sheetwrite-panel-heading";
-  heading.textContent = title;
-  section.appendChild(heading);
-  return section;
+  return h(
+    "section",
+    "sheetwrite-panel-section",
+    h("h3", "sheetwrite-panel-heading sheetwrite-heading", title),
+  );
+}
+
+/**
+ * Give `control` the shared control primitive its element calls for (button,
+ * text area, checkbox or input) and the panel's layout class. A dropdown is
+ * its own primitive already.
+ */
+export function panelControl<T extends HTMLElement>(control: T): T {
+  control.classList.add("sheetwrite-panel-control");
+  if (control.classList.contains("sheetwrite-select")) return control;
+  const primitive =
+    control instanceof HTMLButtonElement
+      ? "sheetwrite-button"
+      : control instanceof HTMLTextAreaElement
+        ? "sheetwrite-textarea"
+        : control instanceof HTMLInputElement && control.type === "checkbox"
+          ? "sheetwrite-check"
+          : "sheetwrite-input";
+  control.classList.add(primitive);
+  return control;
+}
+
+/**
+ * A panel button. `primary` marks the one action a form or row exists for;
+ * `focusKey` lets {@link rebuildPanel} put focus back on it.
+ */
+export function panelButton(
+  label: string,
+  run: () => void,
+  focusKey?: string,
+  primary = false,
+): HTMLButtonElement {
+  const button = panelControl(h("button", { type: "button", "data-focus-key": focusKey }, label));
+  if (primary) button.dataset.variant = "primary";
+  button.addEventListener("click", run);
+  return button;
+}
+
+/** The primary button that submits a panel's form. */
+export function panelSubmit(label: string, focusKey?: string): HTMLButtonElement {
+  return panelControl(
+    h("button", { type: "submit", "data-variant": "primary", "data-focus-key": focusKey }, label),
+  );
+}
+
+/** A checkbox whose whole row is its label. */
+export function panelCheckbox(
+  label: string,
+  checked: boolean,
+  focusKey?: string,
+): { element: HTMLLabelElement; box: HTMLInputElement } {
+  const box = h("input", {
+    type: "checkbox",
+    className: "sheetwrite-check",
+    checked,
+    "data-focus-key": focusKey,
+  });
+  const element = h("label", "sheetwrite-panel-check sheetwrite-choice", box, label);
+  return { element, box };
+}
+
+/** A row of buttons that wraps on a narrow panel. */
+export function panelActions(...buttons: HTMLElement[]): HTMLDivElement {
+  return h("div", "sheetwrite-panel-actions", ...buttons);
+}
+
+/** A one-line text input without autocomplete or spell check. */
+export function panelTextInput(value = ""): HTMLInputElement {
+  return h("input", { type: "text", autocomplete: "off", spellcheck: false, value });
+}
+
+/** Muted secondary text. */
+export function panelNote(text = ""): HTMLParagraphElement {
+  return h("p", "sheetwrite-panel-note", text);
+}
+
+/** The line a panel reports its last action on; screen readers announce it. */
+export function panelStatus(): HTMLParagraphElement {
+  return h("p", {
+    className: "sheetwrite-panel-status",
+    role: "status",
+    "aria-live": "polite",
+  });
+}
+
+/** A list of {@link panelCard} items. */
+export function panelList(label?: string): HTMLUListElement {
+  return h("ul", { className: "sheetwrite-panel-list", "aria-label": label });
+}
+
+/**
+ * One item of a {@link panelList}: a bold title, then any muted lines and
+ * controls the caller appends.
+ */
+export function panelCard(title: string): HTMLLIElement {
+  return h(
+    "li",
+    "sheetwrite-panel-card sheetwrite-card",
+    h("strong", "sheetwrite-panel-card-title", title),
+  );
+}
+
+/** A muted secondary line inside a card. */
+export function panelMeta(text: string): HTMLElement {
+  return h("small", "sheetwrite-panel-meta", text);
 }
 
 /**

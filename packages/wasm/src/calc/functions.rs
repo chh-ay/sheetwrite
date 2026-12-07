@@ -225,6 +225,10 @@ pub(crate) enum Func {
     /// `A1:C3 B2:D4`: the cells that every reference covers. Only a space
     /// between two references makes it; the name is not in the function table.
     Intersect,
+    /// `@A1:A10`: implicit intersection, one value from a range or array.
+    /// Only `@` makes it; XLSX files write it as `_xlfn.SINGLE`, and the name
+    /// is not in the function table.
+    Single,
     #[cfg(feature = "analysis")]
     Analysis(u16),
 }
@@ -267,8 +271,10 @@ macro_rules! define_function_registry {
             $(($alias, Func::$alias_variant),)*
         ];
 
+        /// The function a name calls, in any letter case; `None` for a name
+        /// that is not a function of this engine.
         #[inline(never)]
-        pub(super) fn lookup_func(name: &str) -> Option<Func> {
+        pub(crate) fn lookup_func(name: &str) -> Option<Func> {
             if let Ok(index) = FUNCTION_NAMES
                 .binary_search_by(|(registered, _)| registered_name_cmp(registered, name))
             {
@@ -277,6 +283,9 @@ macro_rules! define_function_registry {
 
             #[cfg(feature = "analysis")]
             if let Some(id) = crate::eval::analysis::lookup(name) {
+                // A parse is the first place a family is known to be needed,
+                // so its module starts loading before the first evaluation.
+                let _ = crate::eval::analysis::resident(id);
                 return Some(Func::Analysis(id));
             }
 
@@ -292,6 +301,7 @@ macro_rules! define_function_registry {
                 Func::AnchorArray => "ANCHORARRAY",
                 Func::Union => "UNION",
                 Func::Intersect => "INTERSECT",
+                Func::Single => "SINGLE",
                 #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }
@@ -301,17 +311,24 @@ macro_rules! define_function_registry {
 
 #[cfg(feature = "analysis")]
 pub(crate) fn function_names() -> Vec<String> {
-    let mut names: Vec<String> = FUNCTION_NAMES
+    let names: Vec<&str> = FUNCTION_NAMES
         .iter()
         .chain(FUNCTION_ALIASES.iter())
-        .map(|(name, _)| (*name).to_owned())
-        .chain(crate::eval::analysis::names().map(str::to_owned))
+        .map(|(name, _)| *name)
+        .chain(crate::eval::analysis::names())
         .collect();
+    // The shared index sort: a sort of `String`s would compile its own copy.
+    let mut order: Vec<u32> = (0..names.len() as u32).collect();
+    crate::sorting::sort_indices_by(&mut order, &mut |left, right| {
+        names[left as usize].cmp(names[right as usize])
+    });
+    let mut sorted: Vec<String> = order
+        .iter()
+        .map(|&index| names[index as usize].to_owned())
+        .collect();
+    sorted.dedup();
 
-    names.sort_unstable();
-    names.dedup();
-
-    names
+    sorted
 }
 
 define_function_registry! {

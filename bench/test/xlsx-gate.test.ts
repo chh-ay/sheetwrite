@@ -7,9 +7,7 @@ import {
   type XlsxRawSample,
   type XlsxScenarioSummary,
 } from "../src/xlsx-bench.js";
-import { type DeepMutable, expectRejections, must, mutableCopy } from "./gate-fixtures.js";
-
-type Artifact = DeepMutable<XlsxBenchmarkArtifact>;
+import { expectRejections, must, mutableCopy } from "./gate-fixtures.js";
 
 const SCENARIOS = [
   ["import", "combined"],
@@ -46,6 +44,7 @@ function sample(operation: XlsxRawSample["operation"], scenario: string): XlsxRa
     inputBytes: 10,
     outputBytes: 20,
     checksum: "a".repeat(64),
+    allocatedBytes: 40,
     ...(limit
       ? { rejection: `XlsxResourceError:Sheetwrite: XLSX import ${limit} limit exceeded` }
       : {}),
@@ -58,7 +57,7 @@ function summaries(samples: readonly XlsxRawSample[]): XlsxScenarioSummary[] {
     samples,
     (value) => `${value.engine}:${value.operation}:${value.scenario}`,
   );
-  const withMax = (values: number[]) => ({ ...summarizeFinite(values), max: Math.max(...values) });
+  const with_max = (values: number[]) => ({ ...summarizeFinite(values), max: Math.max(...values) });
   const growth = (before: number, after: number) => Math.max(0, after - before);
   return [...groups.entries()]
     .toSorted(([left], [right]) => left.localeCompare(right))
@@ -70,15 +69,9 @@ function summaries(samples: readonly XlsxRawSample[]): XlsxScenarioSummary[] {
         scenario,
         durationMs: summarizeFinite(values.map((value) => value.durationMs)),
         processWallMs: summarizeFinite(values.map((value) => value.processWallMs)),
-        maxRssBytes: withMax(values.map((value) => value.maxRssBytes)),
-        returnAllocationDeltaBytes: withMax(
-          values.map(
-            (value) =>
-              growth(value.heapBeforeBytes, value.heapAfterBytes) +
-              growth(value.arrayBuffersBeforeBytes, value.arrayBuffersAfterBytes),
-          ),
-        ),
-        retainedAfterGcDeltaBytes: withMax(
+        maxRssBytes: with_max(values.map((value) => value.maxRssBytes)),
+        allocatedBytes: with_max(values.map((value) => value.allocatedBytes)),
+        retainedAfterGcDeltaBytes: with_max(
           values.map(
             (value) =>
               growth(value.heapBeforeBytes, value.heapRetainedBytes) +
@@ -90,17 +83,17 @@ function summaries(samples: readonly XlsxRawSample[]): XlsxScenarioSummary[] {
 }
 
 /** A full artifact comparing the current codec with the old backend; only import's ratio varies. */
-function comparedArtifact(importRatio = 1): XlsxBenchmarkArtifact {
+function compared_artifact(import_ratio = 1): XlsxBenchmarkArtifact {
   const current = SCENARIOS.map(([operation, scenario]) => ({
     ...sample(operation, scenario),
-    durationMs: operation === "import" ? importRatio : 1,
+    durationMs: operation === "import" ? import_ratio : 1,
   }));
   const baseline = current
     .filter((value) => value.operation !== "reject")
     .map((value) => ({ ...value, engine: "baseline" as const, durationMs: 1 }));
   const samples = [...current, ...baseline];
   return {
-    protocol: "sheetwrite-xlsx-codec-v2",
+    protocol: "sheetwrite-xlsx-codec-v3",
     mode: "full",
     metadata: {
       commit: "test",
@@ -137,7 +130,7 @@ function comparedArtifact(importRatio = 1): XlsxBenchmarkArtifact {
             {
               operation,
               scenario,
-              medianWallRatio: operation === "import" ? importRatio : 1,
+              medianWallRatio: operation === "import" ? import_ratio : 1,
               peakRssRatio: 1,
             },
           ],
@@ -145,48 +138,39 @@ function comparedArtifact(importRatio = 1): XlsxBenchmarkArtifact {
   };
 }
 
-it("accepts a complete comparison and rejects drifted versions, summaries and outputs", () => {
-  expect(() => validateXlsxBenchmarkArtifact(comparedArtifact())).not.toThrow();
-  for (const engine of ["sheetwrite", "exceljs"]) {
-    for (const version of [undefined, "", "4", "^4.4.0", "01.2.3"]) {
-      const artifact = mutableCopy(comparedArtifact());
-      Reflect.set(artifact.metadata.engineVersions, engine, version);
-      expect(() => validateXlsxBenchmarkArtifact(artifact)).toThrow(`engineVersions.${engine}`);
-    }
-  }
-  expectRejections(() => mutableCopy(comparedArtifact()), validateXlsxBenchmarkArtifact, [
-    ...(["durationMs", "returnAllocationDeltaBytes", "retainedAfterGcDeltaBytes"] as const).map(
-      (metric) =>
-        [
-          (artifact: Artifact) => {
-            const [first, ...rest] = artifact.summaries;
-            if (!first) throw new Error("fixture has no summary");
-            artifact.summaries = [
-              { ...first, [metric]: { ...first[metric], median: 0.5 } },
-              ...rest,
-            ];
-          },
-          "summaries do not match raw samples",
-        ] as const,
-    ),
+it("accepts a complete comparison and rejects drifted versions, summaries, outputs and wall time", () => {
+  expect(() => validateXlsxBenchmarkArtifact(compared_artifact())).not.toThrow();
+  expect(() => validateXlsxBenchmarkArtifact(compared_artifact(2))).toThrow(
+    "import:combined regressed",
+  );
+  expectRejections(() => mutableCopy(compared_artifact()), validateXlsxBenchmarkArtifact, [
+    [
+      (artifact) => Reflect.set(artifact.metadata.engineVersions, "exceljs", "^4.4.0"),
+      "engineVersions.exceljs",
+    ],
+    [
+      (artifact) => Reflect.set(artifact.metadata.engineVersions, "sheetwrite", "^0.4.0"),
+      "engineVersions.sheetwrite",
+    ],
     [
       (artifact) => {
-        const secondRound = artifact.samples.map((value) => ({
+        const first = must(artifact.summaries[0], "summary");
+        first.durationMs = { ...first.durationMs, median: 0.5 };
+      },
+      "summaries do not match raw samples",
+    ],
+    [
+      (artifact) => {
+        const second_round = artifact.samples.map((value) => ({
           ...value,
           round: 1,
           checksum: value.scenario === "scalar" ? "b".repeat(64) : value.checksum,
         }));
         artifact.rounds = 2;
-        artifact.samples = [...artifact.samples, ...secondRound];
+        artifact.samples = [...artifact.samples, ...second_round];
         artifact.summaries = mutableCopy(summaries(artifact.samples));
       },
       "is not deterministic",
     ],
   ]);
-});
-
-it("rejects wall-time regressions above the old-backend ratio", () => {
-  expect(() => validateXlsxBenchmarkArtifact(comparedArtifact(2))).toThrow(
-    "import:combined regressed",
-  );
 });

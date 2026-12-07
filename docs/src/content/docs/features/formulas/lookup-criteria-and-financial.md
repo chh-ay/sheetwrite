@@ -3,8 +3,10 @@ title: Lookup, criteria, and financial formulas
 description: Find values, aggregate matching cells, and calculate cash flows with explicit shape and error rules.
 ---
 
+Lookup functions find a value in a range, criteria functions such as `SUMIF` add up or count the cells that match a condition, and financial functions calculate loan payments, interest and cash flows. This example sums the amounts whose key is greater than 1:
+
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Sum matching amounts"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 2 },
       value: { kind: "formula", src: "=SUMIF(A1:A3,\">1\",B1:B3)" } },
@@ -50,7 +52,7 @@ const grid = createGrid(host, {
   data: { rowCount: 3, columns: { a: [1, 2, 3], b: [10, 20, 30], result: [null, null, null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 2 },
       value: { kind: "formula", src: "=SUMIF(A1:A3,\">1\",B1:B3)" } },
@@ -61,6 +63,21 @@ grid.store.applyTransaction({
 </details>
 
 ## Criteria semantics and shapes
+
+A criteria function checks each row against every criteria pair, and uses only the rows that meet all of them:
+
+```formula partial="formula examples" title="Sum the East rows above 10"
+=SUMIFS(C1:C4,A1:A4,"East",B1:B4,">10")
+```
+
+| Row | A | B | C |
+| --- | --- | ---: | ---: |
+| 1 | East | 12 | 100 |
+| 2 | West | 40 | 200 |
+| 3 | East | 8 | 300 |
+| 4 | East | 30 | 400 |
+
+Rows 1 and 4 meet both criteria, so the result is C1 + C4: 100 + 400 = 500. Row 2 is West and row 3 has 8, so both are skipped. The two criteria ranges and the sum range have the same shape, four rows by one column.
 
 Criteria strings may begin with `=`, `<>`, `<`, `<=`, `>`, or `>=`. Plain numeric and boolean operands (`5`, `1e3`, `TRUE`) are parsed before text comparison; other text, such as `1,000`, compares as text. Plain text comparisons are case-insensitive. `*` matches zero or more characters, `?` matches one character, and `~` escapes the next `*`, `?` or `~`. Wildcards apply to equality/inequality text criteria. Criteria, `XLOOKUP` and `XMATCH` match mode 2, and `SEARCH` use the same wildcard rule: case folds one character at a time, so `?` matches `İ` and `CAFÉ` matches `café`. Criteria are parsed once per formula evaluation, not once per cell.
 
@@ -81,16 +98,16 @@ A mismatch or malformed pair list returns `#VALUE!`. Matching result-range error
 
 ## Financial functions
 
-`PV`, `FV`, `PMT`, `NPV`, `IRR`, `RATE`, `IPMT`, and `PPMT` use binary64 arithmetic, fixed defaults from the generated signatures, and explicit domain errors. `NPV` discounts its first cash flow at period 1 and uses compensated summation. Range cash flows ignore text and blanks; errors propagate.
+`PV`, `FV`, `PMT`, `NPV`, `IRR`, `RATE`, `IPMT`, and `PPMT` calculate with ordinary JavaScript numbers (64-bit floating point), use Excel's defaults for omitted arguments, and return an error for inputs outside their range. `NPV` discounts its first cash flow at period 1 and adds the discounted values with extra care for rounding error. Range cash flows ignore text and blanks; errors propagate.
 
-`IRR` requires at least one positive and one negative cash flow. `IRR` and `RATE` use the caller's guess (default `0.1`), 14 deterministic bracket steps, at most 100 deterministic solve steps, fixed absolute/relative tolerances of `1e-12`, and a finite transformed search domain. Invalid domains or failure to converge return `#NUM!`; no random seed, host locale, wall clock, or platform-specific iteration budget is used.
+`IRR` requires at least one positive and one negative cash flow. `IRR` and `RATE` start from the caller's guess (default `0.1`), first look for a range that holds the answer, then narrow it down in at most 100 steps, until the answer is within `1e-12`. The same inputs always give the same result, on any machine. An input with no answer, or no answer found in 100 steps, returns `#NUM!`.
 
 ## Lookup semantics
 
-- `INDEX(range, row, [column], [area_num])` uses 1-based indices. A zero row returns the whole column, and a zero column returns the whole row, as an array that spills. A negative index returns `#VALUE!`, and a fraction is ignored. `area_num` selects an area of a union, such as `=INDEX((A1:B2,D1:E2),1,1,2)`; an `area_num` after the last area returns `#REF!`.
-- `MATCH(key, range, 0)` is exact. Match type `1` returns the largest value less than or equal to the key from ascending data. `-1` returns the smallest value greater than or equal to the key from descending data. Invalid ordering returns `#N/A` rather than a plausible wrong row.
+- `INDEX(range, row, [column], [area_num])` uses 1-based indices. A zero row returns the whole column, and a zero column returns the whole row, as an array that spills. A negative index returns `#VALUE!`, and a fraction is truncated, as in Excel. `area_num` selects an area of a union, such as `=INDEX((A1:B2,D1:E2),1,1,2)`; an `area_num` after the last area returns `#REF!`.
+- `MATCH(key, range, 0)` is exact. Match type `1` returns the largest value less than or equal to the key from ascending data. `-1` returns the smallest value greater than or equal to the key from descending data. Unlike Excel, which returns a result from unsorted data, Sheetwrite returns `#N/A` when the data is not in the order the match type needs.
 - `VLOOKUP`/`HLOOKUP` use exact matching when the final argument is false. The omitted/true mode uses correctly ordered approximate data and returns the largest value less than or equal to the key.
 - `XLOOKUP` supports exact, next-smaller (`-1`), next-larger (`1`), and wildcard (`2`) match modes; forward/reverse and ordered binary-search modes are accepted. `if_not_found` is optional. If it is omitted—including via an interior empty argument—the result is `#N/A`.
 
-Lookup errors in the scanned range propagate. Approximate modes validate ordering and do not silently return a result from unsorted input.
+Lookup errors in the scanned range propagate. This differs from Excel: the approximate modes check that the data is sorted and return `#N/A` for unsorted data, where Excel returns a result that may be the wrong row.
 

@@ -27,13 +27,13 @@ const EXCEL_METADATA =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>';
 
 /** A1 spills `=SEQUENCE(3)` down to A3; B1 holds one value. */
-const spillBook = () =>
+const spill_book = () =>
   book([sheet("s1", "Spill", [[formula("=SEQUENCE(3)"), formula("=SUM(1,2)")]], { rowCount: 4 })]);
 
 /** A one-sheet file with Excel's dynamic-array metadata; parts are stored, so repeated XML passes the compression-ratio limit. */
-const dynamicArrayFile = (sheetData: string) =>
+const dynamic_array_file = (sheet_data: string) =>
   rawXlsx({
-    sheets: [{ xml: worksheet(`<sheetData>${sheetData}</sheetData>`) }],
+    sheets: [{ xml: worksheet(`<sheetData>${sheet_data}</sheetData>`) }],
     workbookRelationships: `<Relationship Id="rId2" Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"/>`,
     extraFiles: { "xl/metadata.xml": EXCEL_METADATA },
     extraOverrides: [
@@ -43,7 +43,7 @@ const dynamicArrayFile = (sheetData: string) =>
   });
 
 /** The non-empty cells of a snapshot's first sheet, by position. */
-const filledCells = (snapshot: Parameters<typeof cellsOf>[0]) =>
+const filled_cells = (snapshot: Parameters<typeof cellsOf>[0]) =>
   cellsOf(snapshot)
     .filter(({ value }) => value.kind !== "literal" || value.value !== null)
     .map(({ row, col, value }) => ({ row, col, value }));
@@ -54,7 +54,7 @@ beforeAll(async () => {
 
 describe("dynamic arrays in XLSX", () => {
   it("marks a formula whose result is an array as Excel's dynamic array, and leaves others plain", async () => {
-    const bytes = await sheetwriteWorkbookBackend.toXlsxWorkbook(spillBook());
+    const bytes = await sheetwriteWorkbookBackend.toXlsxWorkbook(spill_book());
     const xml = partText(bytes, "xl/worksheets/sheet1.xml");
 
     expect(xml).toContain('<c r="A1" cm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(3)</f></c>');
@@ -73,10 +73,28 @@ describe("dynamic arrays in XLSX", () => {
     );
     expect(partText(plain, "xl/worksheets/sheet1.xml")).not.toContain("cm=");
     expect(partNames(plain)).not.toContain("xl/metadata.xml");
+
+    // Excel would intersect A2:A3 in a plain `<f>`, so a formula that reads
+    // it as an array is a dynamic array too; an `@` where Excel intersects
+    // anyway is left for Excel to show, and any other is `_xlfn.SINGLE`.
+    const mixed = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+      book([
+        sheet(
+          "s1",
+          "Mixed",
+          [[formula("=SUM(A2:A3*B2:B3)"), formula("=@A2:A3"), formula("=SUM(@A2:A3)")]],
+          { rowCount: 3 },
+        ),
+      ]),
+    );
+    const mixed_xml = partText(mixed, "xl/worksheets/sheet1.xml");
+    expect(mixed_xml).toContain('<c r="A1" cm="1"><f t="array" ref="A1">SUM(A2:A3*B2:B3)</f></c>');
+    expect(mixed_xml).toContain('<c r="B1"><f>A2:A3</f></c>');
+    expect(mixed_xml).toContain('<c r="C1"><f>SUM(_xlfn.SINGLE(A2:A3))</f></c>');
   });
 
   it("writes a grid's spill with Excel's range and cached values, and reads it back as the same spill", async () => {
-    const store = SheetwriteStore.fromSnapshot(spillBook());
+    const store = SheetwriteStore.fromSnapshot(spill_book());
     const bytes = await toXlsxWorkbook(store);
     store.dispose();
     const xml = partText(bytes, "xl/worksheets/sheet1.xml");
@@ -99,13 +117,36 @@ describe("dynamic arrays in XLSX", () => {
     expect(column).toEqual([1, 2, 3]);
   });
 
-  it("reads Excel's dynamic arrays as spills and keeps legacy array formulas as they were", async () => {
+  // `below` fills A2; a value there blocks a spill.
+  it.each([
+    ["a number", "=SUM(1,2)", null, '<c r="A1"><f>SUM(1,2)</f><v>3</v></c>'],
+    ["a boolean", "=1=1", null, '<c r="A1" t="b"><f>1=1</f><v>1</v></c>'],
+    ["text", '="a<b"', null, '<c r="A1" t="str"><f>&quot;a&lt;b&quot;</f><v>a&lt;b</v></c>'],
+    ["an error", "=1/0", null, '<c r="A1" t="e"><f>1/0</f><v>#DIV/0!</v></c>'],
+    ["a circular reference, as Excel's 0", "=A1+1", null, '<c r="A1"><f>A1+1</f><v>0</v></c>'],
+    [
+      "a blocked spill's error",
+      "=SEQUENCE(2)",
+      9,
+      '<c r="A1" t="e" cm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(2)</f><v>#SPILL!</v></c>',
+    ],
+  ])("caches a formula's value as Excel writes it: %s", async (_case, source, below, expected) => {
+    const snapshot = book([sheet("s1", "Values", [[formula(source)], [below]], { rowCount: 2 })]);
+    const store = SheetwriteStore.fromSnapshot(snapshot);
+    const bytes = await toXlsxWorkbook(store);
+    store.dispose();
+
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(expected);
+  });
+
+  it("reads Excel's array formulas as spills, legacy formulas with Excel's @, and data tables as their saved values", async () => {
     const bytes = rawXlsx({
       sheets: [
         {
           xml: worksheet(
-            '<sheetData><row r="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c><c r="C1"><f t="array" ref="C1:C2">ROW(A1:A2)</f><v>1</v></c></row>' +
-              '<row r="2"><c r="A2"><v>2</v></c><c r="C2"><v>2</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData>',
+            '<sheetData><row r="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c><c r="C1"><f t="array" ref="C1:C2">ROW(A1:A2)</f><v>1</v></c>' +
+              '<c r="E1"><f>A1:A3</f><v>1</v></c><c r="F1"><f>SUM(_xlfn.SINGLE(A1:A3))</f><v>1</v></c><c r="G1"><f t="dataTable" ref="G1:G2" dt2D="0" dtr="0" r1="A1"/><v>7</v></c></row>' +
+              '<row r="2"><c r="A2"><v>2</v></c><c r="C2"><v>2</v></c><c r="G2"><v>8</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData>',
           ),
         },
       ],
@@ -115,35 +156,43 @@ describe("dynamic arrays in XLSX", () => {
         '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>',
       ],
     });
-    const { warnings, onWarning } = collectWarnings();
+    const { warnings, onWarning: on_warning } = collectWarnings();
 
-    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes, { onWarning });
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes, {
+      onWarning: on_warning,
+    });
 
-    // The covered cells A2:A3 keep no value: the spill fills them again.
-    const values = cellsOf(imported)
-      .filter(({ value }) => value.kind !== "literal" || value.value !== null)
-      .map(({ row, col, value }) => ({ row, col, value }));
-    expect(values).toEqual([
+    // The covered cells A2:A3 and C2 keep no value: the spills fill them again.
+    expect(filled_cells(imported)).toEqual([
       { row: 0, col: 0, value: formula("=SEQUENCE(3)") },
-      { row: 0, col: 2, value: { kind: "literal", value: "=ROW(A1:A2)" } },
-      { row: 1, col: 2, value: { kind: "literal", value: 2 } },
+      { row: 0, col: 2, value: formula("=ROW(A1:A2)") },
+      { row: 0, col: 4, value: formula("=@A1:A3") },
+      { row: 0, col: 5, value: formula("=SUM(@A1:A3)") },
+      { row: 0, col: 6, value: { kind: "literal", value: 7 } },
+      { row: 1, col: 6, value: { kind: "literal", value: 8 } },
     ]);
     expect(warnings.map((warning) => [warning.cell, warning.message])).toEqual([
-      ["C1", "Excel array formula was neutralized because its range semantics are unsupported"],
+      [
+        "C1",
+        "Excel array formula (Ctrl+Shift+Enter) was read as a dynamic array that spills from its first cell",
+      ],
+      ["G1", "Excel data table was kept as the values it saved, which do not recalculate"],
     ]);
   });
 
   it("refuses a dynamic array that overlaps another, with a warning, and keeps its saved values", async () => {
-    const bytes = dynamicArrayFile(
+    const bytes = dynamic_array_file(
       '<row r="1"><c r="A1" cm="1"><f t="array" ref="A1:A3">_xlfn.SEQUENCE(3)</f><v>1</v></c></row>' +
         '<row r="2"><c r="A2" cm="1"><f t="array" ref="A2:A4">_xlfn.SEQUENCE(3)</f><v>1</v></c></row>' +
         '<row r="3"><c r="A3"><v>2</v></c></row><row r="4"><c r="A4"><v>3</v></c></row>',
     );
-    const { warnings, onWarning } = collectWarnings();
+    const { warnings, onWarning: on_warning } = collectWarnings();
 
-    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes, { onWarning });
+    const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes, {
+      onWarning: on_warning,
+    });
 
-    expect(filledCells(imported)).toEqual([
+    expect(filled_cells(imported)).toEqual([
       { row: 0, col: 0, value: formula("=SEQUENCE(3)") },
       { row: 1, col: 0, value: formula("=SEQUENCE(3)") },
       { row: 3, col: 0, value: { kind: "literal", value: 3 } },
@@ -153,8 +202,8 @@ describe("dynamic arrays in XLSX", () => {
     ]);
   });
 
-  // Security review of #914, finding 2: a spill area that is not the formula's own
-  // was kept for every later row and scanned for every value cell.
+  // A spill area that is not the formula's own must not be kept for every later
+  // row and scanned for every value cell.
   it("reads a file whose dynamic arrays claim other cells' areas in linear time", async () => {
     const rows = 100_000;
     const parts: string[] = [];
@@ -163,7 +212,7 @@ describe("dynamic arrays in XLSX", () => {
         `<row r="${row}"><c r="A${row}" cm="1"><f t="array" ref="A1:A1048576">1</f></c><c r="B${row}"><v>1</v></c></row>`,
       );
     }
-    const bytes = dynamicArrayFile(parts.join(""));
+    const bytes = dynamic_array_file(parts.join(""));
 
     const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes);
 
@@ -174,7 +223,7 @@ describe("dynamic arrays in XLSX", () => {
     );
   }, 20_000);
 
-  // Security review of #914, finding 3: each spill rebuilt a column map of its whole row.
+  // A spill must not rebuild a column map of its whole row.
   it("writes a row of many spills in linear time", async () => {
     const width = 4_096;
     const height = 30;

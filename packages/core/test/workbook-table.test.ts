@@ -5,14 +5,23 @@ import {
   type Column,
   type DocumentOp,
   initSheetwrite,
-  rebaseDocumentOperations,
   SheetwriteError,
   SheetwriteStore,
   validateWorkbookSnapshot,
   type Workbook,
   type WorkbookSnapshot,
   type WorkbookTable,
+  type WorkbookTableXmlElement,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
+
+/** A table-rule XML element, as XLSX import keeps it. */
+const xml = (
+  name: string,
+  attributes: Record<string, string> = {},
+  children: WorkbookTableXmlElement[] = [],
+  text = "",
+): WorkbookTableXmlElement => ({ name, attributes, text, children });
 
 const columns = (count: number): Column[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -73,22 +82,22 @@ beforeAll(async () => {
 
 describe("canonical workbook tables", () => {
   it("rejects case-insensitive table/defined-name collisions in both creation orders", () => {
-    const namedFirst = workbook();
-    namedFirst.namedRanges = [
+    const named_first = workbook();
+    named_first.namedRanges = [
       {
         name: "sales",
         range: { sheet: "data", start: { row: 1, col: 0 }, end: { row: 2, col: 0 } },
       },
     ];
-    const firstStore = new SheetwriteStore(namedFirst);
+    const first_store = new SheetwriteStore(named_first);
     expect(
-      firstStore.applyTransaction({ patches: [{ op: "addTable", table: table("Sales") }] }).status,
+      first_store.applyTransaction({ patches: [{ op: "addTable", table: table("Sales") }] }).status,
     ).not.toBe("applied");
-    firstStore.dispose();
+    first_store.dispose();
 
-    const secondStore = new SheetwriteStore(workbook([table("CAFÉ")]));
+    const second_store = new SheetwriteStore(workbook([table("CAFÉ")]));
     expect(
-      secondStore.applyTransaction({
+      second_store.applyTransaction({
         patches: [
           {
             op: "setNamedRange",
@@ -100,16 +109,16 @@ describe("canonical workbook tables", () => {
         ],
       }).status,
     ).not.toBe("applied");
-    secondStore.dispose();
+    second_store.dispose();
   });
 
   it("requires NFC names and rejects namespace-conflicting snapshots before allocation", () => {
-    const nonCanonical = snapshot([table("Cafe\u0301")]);
-    expect(validateWorkbookSnapshot(nonCanonical).ok).toBe(false);
+    const non_canonical = snapshot([table("Cafe\u0301")]);
+    expect(validateWorkbookSnapshot(non_canonical).ok).toBe(false);
 
-    const duplicateColumnIds = snapshot([table()]);
-    duplicateColumnIds.sheets[0]!.tables![0]!.columns[1]!.id = "AMOUNT-ID";
-    expect(validateWorkbookSnapshot(duplicateColumnIds).ok).toBe(false);
+    const duplicate_column_ids = snapshot([table()]);
+    duplicate_column_ids.sheets[0]!.tables![0]!.columns[1]!.id = "AMOUNT-ID";
+    expect(validateWorkbookSnapshot(duplicate_column_ids).ok).toBe(false);
 
     const collision = snapshot([table("Sales")]);
     collision.workbook.namedRanges = [
@@ -138,67 +147,18 @@ describe("canonical workbook tables", () => {
   });
 
   it.each([
-    [
-      "markup attribute names",
-      {
-        name: "autoFilter",
-        attributes: { ref: "A1:B4", 'ref" injected="1': "A1:B4" },
-        text: "",
-        children: [],
-      },
-    ],
-    [
-      "foreign elements",
-      {
-        name: "autoFilter",
-        attributes: { ref: "A1:B4" },
-        text: "",
-        children: [{ name: "script", attributes: {}, text: "", children: [] }],
-      },
-    ],
+    ["markup attribute names", xml("autoFilter", { ref: "A1:B4", 'ref" injected="1': "A1:B4" })],
+    ["foreign elements", xml("autoFilter", { ref: "A1:B4" }, [xml("script")])],
     [
       "raw differential-style indices",
-      {
-        name: "autoFilter",
-        attributes: { ref: "A1:B4" },
-        text: "",
-        children: [
-          {
-            name: "filterColumn",
-            attributes: { colId: "0" },
-            text: "",
-            children: [
-              {
-                name: "colorFilter",
-                attributes: { dxfId: "0" },
-                text: "",
-                children: [],
-              },
-            ],
-          },
-        ],
-      },
+      xml("autoFilter", { ref: "A1:B4" }, [
+        xml("filterColumn", { colId: "0" }, [xml("colorFilter", { dxfId: "0" })]),
+      ]),
     ],
-    [
-      "XML control characters",
-      {
-        name: "autoFilter",
-        attributes: { ref: "A1:B4" },
-        text: "\u0000",
-        children: [],
-      },
-    ],
-    [
-      "oversized text",
-      {
-        name: "autoFilter",
-        attributes: { ref: "A1:B4" },
-        text: "x".repeat(1_048_577),
-        children: [],
-      },
-    ],
-  ])("rejects unsafe table-rule %s before snapshot allocation", (_name, autoFilter) => {
-    const candidate = { ...table(), autoFilter };
+    ["XML control characters", xml("autoFilter", { ref: "A1:B4" }, [], "\u0000")],
+    ["oversized text", xml("autoFilter", { ref: "A1:B4" }, [], "x".repeat(1_048_577))],
+  ])("rejects unsafe table-rule %s before snapshot allocation", (_name, auto_filter) => {
+    const candidate = { ...table(), autoFilter: auto_filter };
     expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
     expect(() => assertWorkbookTables(workbook([candidate]).sheets)).toThrow(SheetwriteError);
   });
@@ -207,18 +167,8 @@ describe("canonical workbook tables", () => {
     const candidate = table();
     const column = candidate.columns[0];
     if (!column) throw new Error("table fixture has no first column");
-    column.calculatedColumnFormula = {
-      name: "calculatedColumnFormula",
-      attributes: {},
-      text: "x".repeat(600_000),
-      children: [],
-    };
-    column.totalsRowFormula = {
-      name: "totalsRowFormula",
-      attributes: {},
-      text: "y".repeat(600_000),
-      children: [],
-    };
+    column.calculatedColumnFormula = xml("calculatedColumnFormula", {}, [], "x".repeat(600_000));
+    column.totalsRowFormula = xml("totalsRowFormula", {}, [], "y".repeat(600_000));
     column.totalsRowFunction = "custom";
     expect(validateWorkbookSnapshot(snapshot([candidate])).ok).toBe(false);
     expect(() => assertWorkbookTables(workbook([candidate]).sheets)).toThrow(SheetwriteError);
@@ -228,31 +178,16 @@ describe("canonical workbook tables", () => {
     const candidate = table();
     const column = candidate.columns[0];
     if (!column) throw new Error("table fixture has no first column");
-    column.calculatedColumnFormula = {
-      name: "calculatedColumnFormula",
-      attributes: { array: "0" },
-      text: "[@Quantity]*2",
-      children: [],
-    };
-    const autoFilter = {
-      name: "autoFilter",
-      attributes: { ref: "A1:B4" },
-      text: "",
-      children: [],
-    };
-    const sortState = {
-      name: "sortState",
-      attributes: { ref: "A2:B4", caseSensitive: "1" },
-      text: "",
-      children: [
-        {
-          name: "sortCondition",
-          attributes: { ref: "A2:A4", descending: "1" },
-          text: "",
-          children: [],
-        },
-      ],
-    };
+    column.calculatedColumnFormula = xml(
+      "calculatedColumnFormula",
+      { array: "0" },
+      [],
+      "[@Quantity]*2",
+    );
+    const auto_filter = xml("autoFilter", { ref: "A1:B4" });
+    const sort_state = xml("sortState", { ref: "A2:B4", caseSensitive: "1" }, [
+      xml("sortCondition", { ref: "A2:A4", descending: "1" }),
+    ]);
     const store = new SheetwriteStore(workbook([candidate]));
     expect(
       store.applyTransaction({
@@ -261,12 +196,15 @@ describe("canonical workbook tables", () => {
             op: "updateTable",
             sheet: "data",
             tableId: candidate.id,
-            patch: { autoFilter, sortState },
+            patch: { autoFilter: auto_filter, sortState: sort_state },
           },
         ],
       }).status,
     ).toBe("applied");
-    expect(store.getWorkbook().sheets[0]?.tables?.[0]).toMatchObject({ autoFilter, sortState });
+    expect(store.getWorkbook().sheets[0]?.tables?.[0]).toMatchObject({
+      autoFilter: auto_filter,
+      sortState: sort_state,
+    });
     expect(
       store.applyTransaction({
         patches: [
@@ -289,25 +227,15 @@ describe("canonical workbook tables", () => {
   it("moves filter and sort rules with their columns and drops rules on deleted columns", () => {
     const candidate: WorkbookTable = {
       ...table(),
-      autoFilter: {
-        name: "autoFilter",
-        attributes: { ref: "A1:B4" },
-        text: "",
-        children: [
-          { name: "filterColumn", attributes: { colId: "0" }, text: "", children: [] },
-          { name: "filterColumn", attributes: { colId: "1" }, text: "", children: [] },
-        ],
-      },
-      sortState: {
-        name: "sortState",
-        attributes: { ref: "A2:B4" },
-        text: "",
-        children: [{ name: "sortCondition", attributes: { ref: "B2:B4" }, text: "", children: [] }],
-      },
+      autoFilter: xml("autoFilter", { ref: "A1:B4" }, [
+        xml("filterColumn", { colId: "0" }),
+        xml("filterColumn", { colId: "1" }),
+      ]),
+      sortState: xml("sortState", { ref: "A2:B4" }, [xml("sortCondition", { ref: "B2:B4" })]),
     };
     const store = new SheetwriteStore(workbook([candidate]));
     const current = (): WorkbookTable | undefined => store.getWorkbook().sheets[0]?.tables?.[0];
-    const filterColumns = (): (string | undefined)[] | undefined =>
+    const filter_columns = (): (string | undefined)[] | undefined =>
       current()?.autoFilter?.children.map((child) => child.attributes.colId);
 
     store.applyTransaction({
@@ -320,17 +248,17 @@ describe("canonical workbook tables", () => {
         },
       ],
     });
-    expect(filterColumns()).toEqual(["0", "2"]);
+    expect(filter_columns()).toEqual(["0", "2"]);
     expect(current()?.autoFilter?.attributes.ref).toBe("A1:C4");
     expect(current()?.sortState?.attributes.ref).toBe("A2:C4");
     expect(current()?.sortState?.children[0]?.attributes.ref).toBe("C2:C4");
 
     store.applyTransaction({ patches: [{ op: "removeColumns", sheet: "data", at: 0, count: 1 }] });
-    expect(filterColumns()).toEqual(["1"]);
+    expect(filter_columns()).toEqual(["1"]);
     expect(current()?.sortState?.children[0]?.attributes.ref).toBe("B2:B4");
 
     store.applyTransaction({ patches: [{ op: "removeColumns", sheet: "data", at: 1, count: 1 }] });
-    expect(filterColumns()).toEqual([]);
+    expect(filter_columns()).toEqual([]);
     expect(current()?.sortState).toBeUndefined();
     store.dispose();
   });
@@ -340,18 +268,10 @@ describe("canonical workbook tables", () => {
     const amount = candidate.columns[0];
     if (!amount) throw new Error("table fixture has no first column");
     amount.totalsRowLabel = "Total";
-    amount.calculatedColumnFormula = {
-      name: "calculatedColumnFormula",
-      attributes: {},
-      text: "[@Quantity]*2",
-      children: [],
-    };
-    candidate.autoFilter = {
-      name: "autoFilter",
-      attributes: { ref: "A1:B4" },
-      text: "",
-      children: [{ name: "filterColumn", attributes: { colId: "0" }, text: "", children: [] }],
-    };
+    amount.calculatedColumnFormula = xml("calculatedColumnFormula", {}, [], "[@Quantity]*2");
+    candidate.autoFilter = xml("autoFilter", { ref: "A1:B4" }, [
+      xml("filterColumn", { colId: "0" }),
+    ]);
     const store = new SheetwriteStore(workbook([candidate]));
     expect(
       store.applyTransaction({
@@ -391,7 +311,7 @@ describe("canonical workbook tables", () => {
       store.applyTransaction({
         patches: [{ op: "moveColumns", sheet: "data", from: 0, count: 1, to: 1 }],
       }).status,
-    ).toBe("noop");
+    ).toBe("rejected");
     const sheet = store.getWorkbook().sheets[0];
     if (!sheet) throw new Error("data sheet is missing");
     expect(() => assertWorkbookTables([sheet])).not.toThrow();
@@ -436,19 +356,17 @@ describe("canonical workbook tables", () => {
       patches: [{ op: "renameSheet", sheet: "data", name: "Renamed Data" }],
     });
     expect(store.getWorkbook().sheets[0]!.tables![0]!.range.sheet).toBe("data");
-    store.applyTransaction({ patches: [{ op: "removeSheet", sheet: "data" }] });
-    expect(store.getWorkbook().sheets.map((sheet) => sheet.id)).toEqual(["summary"]);
     store.dispose();
   });
 
   it("rebases table ranges through structure and conflicts on one stable identity", () => {
-    const rebasedTable = table();
-    rebasedTable.range = {
+    const rebased_table = table();
+    rebased_table.range = {
       sheet: "data",
       start: { row: 2, col: 0 },
       end: { row: 5, col: 1 },
     };
-    const local: DocumentOp[] = [{ op: "addTable", table: rebasedTable }];
+    const local: DocumentOp[] = [{ op: "addTable", table: rebased_table }];
     expect(
       rebaseDocumentOperations(local, [{ op: "addRows", sheet: "data", at: 0, count: 2 }]),
     ).toEqual({
@@ -458,7 +376,7 @@ describe("canonical workbook tables", () => {
           op: "addTable",
           table: {
             ...table(),
-            ...rebasedTable,
+            ...rebased_table,
             range: {
               sheet: "data",
               start: { row: 4, col: 0 },

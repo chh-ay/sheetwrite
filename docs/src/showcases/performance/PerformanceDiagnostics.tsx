@@ -22,7 +22,7 @@ import {
   telemetry,
 } from "./workbench.js";
 
-function formatByteDelta(bytes: number): string {
+function format_byte_delta(bytes: number): string {
   if (bytes === 0) return "0 B";
   return `${bytes > 0 ? "+" : "−"}${formatSize(Math.abs(bytes))}`;
 }
@@ -169,7 +169,7 @@ function PagingSection() {
       </details>
 
       <details class="sw-sp-debug-disclosure" data-testid="scale-global-details">
-        <DisclosureSummary note="SUM + full-sheet CSV" title="Try incomplete global operations" />
+        <DisclosureSummary note="SUM + full-sheet CSV" title="Try operations that need every row" />
         <div class="sw-sp-console">
           <div class="sw-sp-console__intro">
             <h3>Whole-sheet answers need the whole sheet</h3>
@@ -246,7 +246,7 @@ function ResourcesSection() {
     <section aria-labelledby="resource-title" class="sw-sp-section" id="resources">
       <div class="sw-sp-resource-copy">
         <h2 class="sw-showcase__section-title" id="resource-title">
-          Data size, allocated memory and WASM pages, apart
+          Data size, allocated memory and WebAssembly memory, measured separately
         </h2>
         <p>
           The public resource report shows each separately. The page cache and the unsaved edits are
@@ -280,7 +280,7 @@ function ResourcesSection() {
         <details class="sw-sp-debug-disclosure">
           <DisclosureSummary
             note={`${resourceOwners().length} active owners`}
-            title="Inspect exclusive runtime owners"
+            title="See what holds memory now"
           />
           <div class="sw-sp-tablewrap">
             <table class="sw-sp-table" data-testid="scale-resource-owners">
@@ -344,14 +344,14 @@ function CrossingsSection() {
           <div class="sw-sp-actions">
             <button
               data-testid="scale-crossings-values"
-              onClick={() => runCrossings("values")}
+              onClick={() => void runCrossings("values")}
               type="button"
             >
               Commit 20,000 values
             </button>
             <button
               data-testid="scale-crossings-styles"
-              onClick={() => runCrossings("styles")}
+              onClick={() => void runCrossings("styles")}
               type="button"
             >
               Style 20,000 cells
@@ -393,8 +393,9 @@ function CrossingsSection() {
                     <For each={changedResourceOwners()}>
                       {(owner) => (
                         <li>
-                          <code>{owner.owner}</code>: logical {formatByteDelta(owner.logicalBytes)},
-                          allocated {formatByteDelta(owner.allocatedBytes)}, entries{" "}
+                          <code>{owner.owner}</code>: logical{" "}
+                          {format_byte_delta(owner.logicalBytes)}, allocated{" "}
+                          {format_byte_delta(owner.allocatedBytes)}, entries{" "}
                           {owner.entries > 0 ? "+" : ""}
                           {owner.entries.toLocaleString("en")}
                         </li>

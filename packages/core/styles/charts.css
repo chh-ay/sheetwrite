@@ -1,42 +1,24 @@
-/* @sheetwrite/core/styles/charts.css: chart series colors and charts placed
-   over the cells. */
+/* @sheetwrite/core/styles/charts.css: charts placed over the cells. The
+   series colours are inputs in tokens.css. */
 
 /* Development builds read this to warn once when this part is missing. */
 .sheetwrite {
   --sheetwrite-charts-ready: 1;
 }
 
-/* Chart series colors. Each one has at least 3:1 contrast against the
-   default surface of its theme (WCAG 1.4.11). Hosts may override them. */
-.sheetwrite {
-  --sheetwrite-chart-1: #1f6fd1;
-  --sheetwrite-chart-2: #c2410c;
-  --sheetwrite-chart-3: #15803d;
-  --sheetwrite-chart-4: #b91c1c;
-  --sheetwrite-chart-5: #7c3aed;
-  --sheetwrite-chart-6: #0e7490;
-  --sheetwrite-chart-7: #a16207;
-  --sheetwrite-chart-8: #be185d;
-}
-
-[data-theme="dark"] .sheetwrite,
-.dark .sheetwrite {
-  --sheetwrite-chart-1: #60a5fa;
-  --sheetwrite-chart-2: #fb923c;
-  --sheetwrite-chart-3: #4ade80;
-  --sheetwrite-chart-4: #f87171;
-  --sheetwrite-chart-5: #a78bfa;
-  --sheetwrite-chart-6: #22d3ee;
-  --sheetwrite-chart-7: #facc15;
-  --sheetwrite-chart-8: #f472b6;
+/* Charts sit above the cells and the selection, as in Excel. The layer
+   shares the DOM cells' layer and comes after them in the grid, so it paints
+   over them; the cell editor and popups stay above it. */
+.sheetwrite-object-layer {
+  z-index: var(--sheetwrite-z-cells);
 }
 
 /* Floating objects (charts) over the cells. */
 .sheetwrite-object {
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-grid-line);
-  background: var(--sheetwrite-bg);
-  color: var(--sheetwrite-fg);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
   cursor: move;
   outline: none;
   touch-action: none;
@@ -44,11 +26,6 @@
 
 .sheetwrite-object-layer[data-readonly="true"] .sheetwrite-object {
   cursor: default;
-}
-
-.sheetwrite-object-selected {
-  outline: 2px solid var(--sheetwrite-selection-border);
-  outline-offset: 1px;
 }
 
 .sheetwrite-object-host {
@@ -62,7 +39,7 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: 8px;
+  padding: var(--sheetwrite-space-2);
   box-sizing: border-box;
   overflow: hidden;
   font: var(--sheetwrite-font);
@@ -70,17 +47,19 @@
   text-align: center;
 }
 
+/* Resize handles, each centred on its edge or corner point. */
 .sheetwrite-object-handle {
   position: absolute;
   display: none;
-  width: 8px;
-  height: 8px;
+  width: var(--sheetwrite-handle);
+  height: var(--sheetwrite-handle);
   box-sizing: border-box;
-  border: 1px solid var(--sheetwrite-selection-border);
-  background: var(--sheetwrite-bg);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
+  background: var(--sheetwrite-color-surface);
+  translate: -50% -50%;
 }
 
-.sheetwrite-object-selected .sheetwrite-object-handle {
+.sheetwrite-object[data-selected] .sheetwrite-object-handle {
   display: block;
 }
 
@@ -89,35 +68,344 @@
 }
 
 .sheetwrite-object-handle[data-handle^="n"] {
-  top: -4px;
+  top: 0;
 }
 
 .sheetwrite-object-handle[data-handle^="s"] {
-  bottom: -4px;
+  top: 100%;
 }
 
-.sheetwrite-object-handle:is([data-handle="n"], [data-handle="s"]) {
-  left: calc(50% - 4px);
+.sheetwrite-object-handle[data-handle="n"],
+.sheetwrite-object-handle[data-handle="s"] {
+  left: 50%;
   cursor: ns-resize;
 }
 
-.sheetwrite-object-handle:is([data-handle="e"], [data-handle="w"]) {
-  top: calc(50% - 4px);
+.sheetwrite-object-handle[data-handle="e"],
+.sheetwrite-object-handle[data-handle="w"] {
+  top: 50%;
   cursor: ew-resize;
 }
 
 .sheetwrite-object-handle[data-handle$="w"] {
-  left: -4px;
+  left: 0;
 }
 
 .sheetwrite-object-handle[data-handle$="e"] {
-  right: -4px;
+  left: 100%;
 }
 
-.sheetwrite-object-handle:is([data-handle="nw"], [data-handle="se"]) {
+.sheetwrite-object-handle[data-handle="nw"],
+.sheetwrite-object-handle[data-handle="se"] {
   cursor: nwse-resize;
 }
 
-.sheetwrite-object-handle:is([data-handle="ne"], [data-handle="sw"]) {
+.sheetwrite-object-handle[data-handle="ne"],
+.sheetwrite-object-handle[data-handle="sw"] {
   cursor: nesw-resize;
+}
+
+/* Edit chart on a selected chart's frame (src/object-layer.ts), for touch
+   screens only: iOS opens no menu on a long press, and a mouse or keyboard
+   has the menu and Enter. It sits inside the top-right corner, clear of the
+   corner handle, so the pane that clips the chart never cuts it. */
+.sheetwrite-object .sheetwrite-object-edit {
+  position: absolute;
+  top: var(--sheetwrite-space-3);
+  right: var(--sheetwrite-space-3);
+  display: none;
+  box-shadow: var(--sheetwrite-shadow-sm);
+}
+
+@media (pointer: coarse) {
+  .sheetwrite-object[data-selected] .sheetwrite-object-edit {
+    display: inline-flex;
+    /* Left of the Chart Elements button. */
+    right: calc(var(--sheetwrite-space-3) * 2 + var(--sheetwrite-target));
+  }
+}
+
+/* Excel's Chart Elements button (+), on a selected chart's frame, inside its
+   top-right corner for the same reason as Edit chart. */
+.sheetwrite-object .sheetwrite-object-elements {
+  position: absolute;
+  top: var(--sheetwrite-space-3);
+  right: var(--sheetwrite-space-3);
+  display: none;
+  box-shadow: var(--sheetwrite-shadow-sm);
+}
+
+.sheetwrite-object[data-selected] .sheetwrite-object-elements {
+  display: inline-flex;
+}
+
+/* The Chart Elements flyout: one check box per element, then More Options…. */
+.sheetwrite-chart-elements {
+  position: fixed;
+  z-index: var(--sheetwrite-z-menu);
+  display: grid;
+  gap: var(--sheetwrite-space-1);
+  min-width: calc(var(--sheetwrite-width-sm) / 2);
+}
+
+/* On a right-to-left sheet the object layer is mirrored (grid.css); a
+   chart and its Edit chart button are mirrored back, and a corner handle
+   that now shows at the other side takes that side's cursor. */
+.sheetwrite-rtl .sheetwrite-object :is(.sheetwrite-object-host, .sheetwrite-object-edit) {
+  scale: -1 1;
+}
+
+.sheetwrite-rtl .sheetwrite-object-handle:is([data-handle="nw"], [data-handle="se"]) {
+  cursor: nesw-resize;
+}
+
+.sheetwrite-rtl .sheetwrite-object-handle:is([data-handle="ne"], [data-handle="sw"]) {
+  cursor: nwse-resize;
+}
+
+/* Bars on a baseline until the charts chunk draws (@sheetwrite/charts). */
+.sheetwrite-chart-skeleton {
+  position: absolute;
+  inset: var(--sheetwrite-space-8) var(--sheetwrite-space-6) var(--sheetwrite-space-6);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  --sheetwrite-bar: linear-gradient(var(--sheetwrite-skeleton) 0 0);
+  background:
+    var(--sheetwrite-bar) 5% 100% / 14% 45% no-repeat,
+    var(--sheetwrite-bar) 35% 100% / 14% 75% no-repeat,
+    var(--sheetwrite-bar) 65% 100% / 14% 55% no-repeat,
+    var(--sheetwrite-bar) 95% 100% / 14% 85% no-repeat;
+}
+
+/* Worksheet slicers and timelines (src/slicer-view.ts). A style sets the
+   tone and the accent (src/slicer-style.ts): light styles tint the selected
+   buttons, dark styles fill them, as Excel's slicer styles do. */
+.sheetwrite-slicer,
+.sheetwrite-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-1);
+  padding: var(--sheetwrite-space-2);
+  box-sizing: border-box;
+  font: var(--sheetwrite-font);
+  --sheetwrite-slicer-on: color-mix(
+    in srgb,
+    var(--sheetwrite-slicer-accent) 40%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-slicer-on-ink: var(--sheetwrite-color-ink);
+}
+
+.sheetwrite-slicer[data-tone="dark"],
+.sheetwrite-timeline[data-tone="dark"] {
+  --sheetwrite-slicer-on: var(--sheetwrite-slicer-accent);
+  --sheetwrite-slicer-on-ink: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-slicer-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-target);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+.sheetwrite-slicer-caption {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Multi-Select and Clear Filter keep the pointer's target size. */
+.sheetwrite-slicer-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--sheetwrite-target);
+  min-height: var(--sheetwrite-target);
+  border: var(--sheetwrite-hairline) solid transparent;
+  border-radius: var(--sheetwrite-radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-slicer-tool:hover:not(:disabled) {
+  background: var(--sheetwrite-color-hover);
+}
+
+.sheetwrite-slicer-tool[aria-pressed="true"] {
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+  color: var(--sheetwrite-slicer-on-ink);
+}
+
+.sheetwrite-slicer-tool:disabled {
+  color: var(--sheetwrite-color-disabled);
+  cursor: default;
+}
+
+.sheetwrite-slicer-items {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: var(--sheetwrite-space-1);
+  overflow: auto;
+}
+
+/* The saved button height, never below the pointer's target: 44px on touch. */
+.sheetwrite-slicer-item {
+  min-width: 0;
+  min-height: max(var(--sheetwrite-slicer-button-height), var(--sheetwrite-target));
+  overflow: hidden;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sheetwrite-slicer-item:hover {
+  border-color: var(--sheetwrite-slicer-accent);
+}
+
+.sheetwrite-slicer-item[aria-selected="true"] {
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+  color: var(--sheetwrite-slicer-on-ink);
+}
+
+/* An item no row has under the other filters, as Excel dims it. */
+.sheetwrite-slicer-item[data-empty] {
+  color: var(--sheetwrite-color-muted);
+  border-style: dashed;
+}
+
+.sheetwrite-timeline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sheetwrite-space-2);
+  font-size: var(--sheetwrite-text-sm);
+}
+
+.sheetwrite-timeline-level {
+  min-height: var(--sheetwrite-target);
+  border: none;
+  background: none;
+  color: var(--sheetwrite-slicer-accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+/* The band of periods, as Excel draws it: evenly sized tiles with each
+   period's label centred under its tile, the year above the first period
+   of each year, and a horizontal scroll when the periods do not fit. A
+   period is never narrower than its label. */
+.sheetwrite-timeline-band {
+  display: grid;
+  flex: 1;
+  grid-auto-columns: minmax(
+    max(var(--sheetwrite-target), calc(var(--sheetwrite-space-8) * 2)),
+    1fr
+  );
+  grid-auto-flow: column;
+  column-gap: var(--sheetwrite-space-1);
+  align-items: end;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 1lh;
+}
+
+.sheetwrite-timeline-band[data-scrollbar="false"] {
+  scrollbar-width: none;
+}
+
+.sheetwrite-timeline-period {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-target);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sheetwrite-color-muted);
+  font: inherit;
+  font-size: var(--sheetwrite-text-xs);
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The period's tile, above its label. */
+.sheetwrite-timeline-period::after {
+  content: "";
+  order: -1;
+  block-size: var(--sheetwrite-space-4);
+  box-sizing: border-box;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-sm);
+}
+
+.sheetwrite-timeline-period[data-group]::before {
+  content: attr(data-group);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  color: var(--sheetwrite-color-ink);
+  white-space: nowrap;
+}
+
+.sheetwrite-timeline-period[aria-selected="true"] {
+  color: var(--sheetwrite-color-ink);
+}
+
+/* A selected period fills its tile with the accent, as Excel's timeline styles do. */
+.sheetwrite-timeline-period[aria-selected="true"]::after {
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-accent);
+}
+
+/* Excel's PivotChart field buttons: axis fields at the bottom left, legend
+   fields at the top right, each opening its pivot field's dropdown. */
+.sheetwrite-chart-fields > [data-zone] {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-chart-fields > [data-zone="axis"] {
+  bottom: var(--sheetwrite-space-1);
+  left: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-chart-fields > [data-zone="legend"] {
+  top: var(--sheetwrite-space-1);
+  right: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-chart-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-target);
+  padding: 0 var(--sheetwrite-space-2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-raised);
+  color: var(--sheetwrite-color-ink);
+  font: inherit;
+  font-size: var(--sheetwrite-text-xs);
+  cursor: pointer;
+}
+
+.sheetwrite-chart-field:hover {
+  background: var(--sheetwrite-color-hover);
 }

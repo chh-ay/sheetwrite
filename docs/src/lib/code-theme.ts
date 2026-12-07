@@ -88,28 +88,28 @@ const ROLE_SCOPES: Readonly<Record<CodeRole, readonly string[]>> = {
   ],
 };
 
-function codeColour(tokens: ReadonlyMap<string, string>, role: string): string {
+function code_colour(tokens: ReadonlyMap<string, string>, role: string): string {
   return tokenColour(tokens, `--sw-code-${role}`);
 }
 
-function buildTheme(theme: SiteTheme): ExpressiveCodeTheme {
+function build_theme(theme: SiteTheme): ExpressiveCodeTheme {
   const tokens = themeTokens(theme);
-  const background = codeColour(tokens, "bg");
-  const foreground = codeColour(tokens, "fg");
+  const background = code_colour(tokens, "bg");
+  const foreground = code_colour(tokens, "fg");
   return new ExpressiveCodeTheme({
     name: `sheetwrite-${theme}`,
     type: theme,
     colors: {
       "editor.background": background,
       "editor.foreground": foreground,
-      "editor.selectionBackground": codeColour(tokens, "line-highlight"),
+      "editor.selectionBackground": code_colour(tokens, "line-highlight"),
     },
     settings: [
       { settings: { foreground, background } },
       ...CODE_ROLES.map((role) => ({
         name: role,
         scope: [...ROLE_SCOPES[role]],
-        settings: { foreground: codeColour(tokens, role) },
+        settings: { foreground: code_colour(tokens, role) },
       })),
     ],
   });
@@ -117,7 +117,7 @@ function buildTheme(theme: SiteTheme): ExpressiveCodeTheme {
 
 /** The light and dark variants of the site's code theme. */
 export function siteCodeThemes(): ExpressiveCodeTheme[] {
-  return [buildTheme("light"), buildTheme("dark")];
+  return [build_theme("light"), build_theme("dark")];
 }
 
 /** A cell or range reference: `A1`, `$B$2`, `A1:C9`, `A:A`, `1:1`, `A2#`. */
@@ -196,6 +196,12 @@ const CLASS_MEMBER_RULES = [
   "punctuation-semicolon",
 ];
 
+/**
+ * TypeScript read as the inside of a class or interface, for API pages that
+ * show one member per fence (```ts-member). Plain TypeScript reads a lone
+ * `readonly store: Store;` as a labelled statement and leaves it uncoloured;
+ * this grammar gives modifiers, properties, methods and types their roles.
+ */
 const TS_MEMBER_GRAMMAR: ShikiLanguage = {
   name: "ts-member",
   scopeName: "source.ts.member",
@@ -204,10 +210,22 @@ const TS_MEMBER_GRAMMAR: ShikiLanguage = {
 };
 
 /**
+ * TypeScript read as a type, for API pages that show one variant of a union
+ * per fence (```ts-type). Plain TypeScript reads a lone `number` or
+ * `{ error: string }` as an expression and leaves its names uncoloured.
+ */
+const TS_TYPE_GRAMMAR: ShikiLanguage = {
+  name: "ts-type",
+  scopeName: "source.ts.type",
+  embeddedLangs: ["typescript"],
+  patterns: [{ include: "source.ts#type" }],
+};
+
+/**
  * The packages between the docs and Shiki's bundled grammars, outermost
- * first. `ts-member` embeds TypeScript, and Shiki registers an embedded
- * language only together with its grammar, so the docs load the exact
- * grammar Expressive Code's own Shiki ships.
+ * first. `ts-member` and `ts-type` embed TypeScript, and Shiki registers an
+ * embedded language only together with its grammar, so the docs load the
+ * exact grammar Expressive Code's own Shiki ships.
  */
 const SHIKI_DEPENDENCY_CHAIN = [
   "rehype-expressive-code",
@@ -216,7 +234,7 @@ const SHIKI_DEPENDENCY_CHAIN = [
   "shiki",
 ];
 
-function bundledTypeScriptGrammarUrl(): string {
+function bundled_type_script_grammar_url(): string {
   let resolved = createRequire(import.meta.url).resolve(SHIKI_DEPENDENCY_CHAIN[0] ?? "");
   for (const next of SHIKI_DEPENDENCY_CHAIN.slice(1)) {
     resolved = createRequire(resolved).resolve(next);
@@ -224,18 +242,12 @@ function bundledTypeScriptGrammarUrl(): string {
   return pathToFileURL(createRequire(resolved).resolve("@shikijs/langs/typescript")).href;
 }
 
-/**
- * TypeScript read as the inside of a class or interface, for API pages that
- * show one member per fence (```ts-member). Plain TypeScript reads a lone
- * `readonly store: Store;` as a labelled statement and leaves it uncoloured;
- * this grammar gives modifiers, properties, methods and types their roles.
- * Loaded with the TypeScript grammar it builds on.
- */
-export function tsMemberLanguage(): ShikiLanguageInput {
-  const typescriptUrl = bundledTypeScriptGrammarUrl();
+/** `ts-member` and `ts-type`, loaded with the TypeScript grammar they build on. */
+export function typeScriptFragmentLanguages(): ShikiLanguageInput {
+  const typescript_url = bundled_type_script_grammar_url();
   return async () => {
     // The grammar is not a docs dependency; its path is resolved through Shiki at run time.
-    const typescript: { default: ShikiLanguage[] } = await import(typescriptUrl);
-    return [...typescript.default, TS_MEMBER_GRAMMAR];
+    const typescript: { default: ShikiLanguage[] } = await import(typescript_url);
+    return [...typescript.default, TS_MEMBER_GRAMMAR, TS_TYPE_GRAMMAR];
   };
 }

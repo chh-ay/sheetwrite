@@ -10,7 +10,8 @@ use std::cmp::Ordering;
 
 use crate::cells::{payload_num, CellStorage};
 use crate::types::{
-    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_NUMBER, KIND_STRING,
+    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_ERROR, KIND_NUMBER,
+    KIND_STRING,
 };
 
 use super::criteria::WildcardPattern;
@@ -95,6 +96,7 @@ impl<'a> Entry<'a> {
             KIND_STRING => string_from_pool_ref(strings, crate::cells::payload_str_id(payload))
                 .map_or(Self::Error(FormulaError::Ref), Self::Text),
             KIND_BOOL => Self::Bool(payload_num(payload) != 0.0),
+            KIND_ERROR => Self::Error(FormulaError::of_payload(payload)),
             _ => Self::Blank,
         }
     }
@@ -142,7 +144,6 @@ fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Result<Ordering, Fo
     }
 }
 
-/// A search's answer: the matching position, or none.
 type SearchResult = Result<Option<usize>, FormulaError>;
 
 /// What every search reads: a list's length and its entries by position.
@@ -308,13 +309,17 @@ pub(super) fn find_match<L: SearchList>(
     // Only a list several formulas read has a state, so its index pays off
     // from the first search; a list read once keeps the plain scan.
     let use_index = shared_state.is_some();
+    let key = Entry::of(key_value);
+    // MATCH 1 and -1, VLOOKUP, HLOOKUP and LOOKUP: Excel's halving.
+    if search_mode.abs() == HALVING_ASCENDING {
+        return binary_approximate(list, key, search_mode > 0);
+    }
     let mut single = SearchState::default();
     let state = shared_state.unwrap_or(&mut single);
     if search_mode.abs() == 2 && !state.sorted_ok(list, search_mode)? {
         return Ok(None);
     }
 
-    let key = Entry::of(key_value);
     let search_reverse = search_mode < 0;
     if match_mode == 2 {
         return wildcard_scan(list, key, search_reverse);
@@ -329,6 +334,63 @@ pub(super) fn find_match<L: SearchList>(
         return approximate_boundary(list, key, match_mode);
     }
     approximate_scan(list, key, match_mode)
+}
+
+/// Whether `entry` is a value of the key's type: the approximate binary
+/// search compares a key only with those, and skips every other entry,
+/// errors and empty cells included.
+const fn same_type(entry: Entry<'_>, key: Entry<'_>) -> bool {
+    match (entry, key) {
+        (Entry::Number(number), Entry::Number(_) | Entry::Blank) => number.is_finite(),
+        (Entry::Text(_), Entry::Text(_)) | (Entry::Bool(_), Entry::Bool(_)) => true,
+        (
+            Entry::Blank | Entry::Number(_) | Entry::Text(_) | Entry::Bool(_) | Entry::Error(_),
+            _,
+        ) => false,
+    }
+}
+
+/// The approximate binary search of MATCH 1 and -1, VLOOKUP and HLOOKUP
+/// with TRUE, LOOKUP, and the same two modes of XMATCH and XLOOKUP, as Excel
+/// runs it: halving over the values of the key's type only, so the text
+/// `"2"` finds nothing among numbers and `LOOKUP(2,1/(A1:A9="x"),…)` skips
+/// the errors. On an `ascending` list it answers the last value not above
+/// the key, else the last value not below it, and so the last of equal
+/// values. An unsorted list gives where the halving ends, as in Excel.
+fn binary_approximate<L: SearchList>(
+    list: &L,
+    key: Entry<'_>,
+    ascending: bool,
+) -> Result<Option<usize>, FormulaError> {
+    let probe_key = match key {
+        Entry::Blank => Entry::Number(0.0),
+        Entry::Number(_) | Entry::Text(_) | Entry::Bool(_) | Entry::Error(_) => key,
+    };
+    let keeps = if ascending {
+        Ordering::Greater
+    } else {
+        Ordering::Less
+    };
+    let (mut low, mut high) = (0, list.len());
+    let mut found = None;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let fits = |position: &usize| same_type(list.entry(*position), probe_key);
+        let Some(probe) = (low..=middle)
+            .rev()
+            .find(fits)
+            .or_else(|| (middle + 1..high).find(fits))
+        else {
+            break;
+        };
+        if compare(list.entry(probe), probe_key)? == keeps {
+            high = probe;
+        } else {
+            found = Some(probe);
+            low = probe + 1;
+        }
+    }
+    Ok(found)
 }
 
 /// First (or last) exactly equal position. The boundary search answers on an
@@ -429,6 +491,7 @@ fn storage_number_scan(
                 }
             }
             KIND_BOOL => Ok(false),
+            KIND_ERROR => Err(FormulaError::of_payload(payload)),
             _ => Ok(blank_matches),
         }
     };
@@ -551,7 +614,6 @@ fn approximate_boundary<L: SearchList>(
     Ok(Some(upper))
 }
 
-/// First position whose entry is not below `probe`.
 fn first_not_below<L: SearchList>(list: &L, probe: Entry<'_>) -> Result<usize, FormulaError> {
     let (mut low, mut high) = (0, list.len());
     while low < high {
@@ -565,7 +627,6 @@ fn first_not_below<L: SearchList>(list: &L, probe: Entry<'_>) -> Result<usize, F
     Ok(low)
 }
 
-/// First position whose entry is above `probe`.
 fn first_above<L: SearchList>(list: &L, probe: Entry<'_>) -> Result<usize, FormulaError> {
     let (mut low, mut high) = (0, list.len());
     while low < high {
@@ -906,7 +967,8 @@ impl LookupStates {
         self.states.clear();
     }
 
-    /// Releases a wide pass's state list.
+    /// Frees the state list's capacity after a wide pass. [`Self::clear`]
+    /// keeps it.
     pub(crate) fn release(&mut self) {
         self.states = Vec::new();
     }
@@ -922,8 +984,9 @@ impl LookupStates {
     }
 }
 
-/// A clamped range of literal sources on a dense sheet, which lookups read
-/// in place. `first` is the slot of its top-left cell.
+/// A clamped range of literal sources, on a dense sheet or a loaded paged
+/// one, which lookups read in place. `first` is the slot of its top-left
+/// cell.
 #[derive(Clone, Copy)]
 pub(crate) struct StorageRange {
     pub(super) sheet: usize,
@@ -999,7 +1062,8 @@ impl LookupArg {
 
 impl CellStore {
     /// `INDEX`, `MATCH`, `XMATCH`, `VLOOKUP`, `HLOOKUP` and `XLOOKUP`. See
-    /// `eval_func` for why families live in out-of-line `*_family` handlers.
+    /// `eval_func_family` for why families live in out-of-line `*_family`
+    /// handlers.
     #[inline(never)]
     pub(super) fn eval_lookup_family(
         &self,
@@ -1046,8 +1110,8 @@ impl CellStore {
                     .map(|arg| scalar(arg, pass))
                     .map_or(Ok(1), |value| option_code(&value));
                 let (match_mode, search_mode) = match mode? {
-                    1 => (-1, 2),
-                    -1 => (1, -2),
+                    1 => (-1, HALVING_ASCENDING),
+                    -1 => (1, -HALVING_ASCENDING),
                     0 => (0, 1),
                     _ => return Err(FormulaError::Value),
                 };
@@ -1115,7 +1179,11 @@ impl CellStore {
                     Some(arg) => bool_from_value(&scalar(arg, pass))?,
                     None => true,
                 };
-                let (match_mode, search_mode) = if sorted { (-1, 2) } else { (0, 1) };
+                let (match_mode, search_mode) = if sorted {
+                    (NEXT_SMALLER, HALVING_ASCENDING)
+                } else {
+                    (0, 1)
+                };
                 self.search_lookup_arg(&table, part, &key, match_mode, search_mode, pass)
                     .map(|outcome| {
                         let Some(found) = outcome else {
@@ -1229,9 +1297,9 @@ impl CellStore {
         }
     }
 
-    /// Reads a lookup argument. A range of literal sources on a dense sheet
-    /// is kept in place, after the checks `eval_range_matrix` makes; anything
-    /// else is evaluated into values for this lookup.
+    /// Reads a lookup argument. A range of literal sources is kept in place,
+    /// after the checks `eval_range_matrix` makes; anything else is evaluated
+    /// into values for this lookup.
     fn lookup_arg(
         &self,
         ast: &Ast,
@@ -1266,10 +1334,11 @@ impl CellStore {
         Ok(LookupArg::Values { rows, cols, values })
     }
 
-    /// `range` clamped to the sheet, when every cell is a literal source of a
-    /// dense sheet. The structural, shape and byte checks and their errors
-    /// are those of `eval_range_matrix`. `Ok(None)` is a range with a formula
-    /// or spill cell, paged storage, or a depth past the literal fast path.
+    /// `range` clamped to the sheet, when every cell is a literal source. A
+    /// paged sheet takes [`Self::paged_storage_range`]. The structural, shape
+    /// and byte checks and their errors are those of `eval_range_matrix`.
+    /// `Ok(None)` is a range with a formula or spill cell, a paged range that
+    /// is not fully loaded, or a depth past the literal fast path.
     fn storage_range(
         &self,
         range: CellRange,
@@ -1311,8 +1380,9 @@ impl CellStore {
                 return Ok(None);
             };
 
-            // One pass without a branch per cell: the literal kinds only use
-            // the low two bits, and text sets bit 1 without bit 0.
+            // One pass without a branch per cell: every literal kind fits in
+            // `LITERAL_KIND_BITS`, so one OR over the column finds any other
+            // kind, and a second flag notes whether any cell holds text.
             let (any_kind, any_text) = column_kinds.iter().fold((0, 0), |(any, text), &kind| {
                 (any | kind, text | u8::from(kind == KIND_STRING))
             });
@@ -1425,11 +1495,15 @@ impl CellStore {
 /// Next smaller match by binary search over an ascending list, as
 /// `VLOOKUP` with `range_lookup` TRUE.
 const NEXT_SMALLER: i32 = -1;
-const BINARY_ASCENDING: i32 = 2;
+/// The search mode of MATCH 1, VLOOKUP and HLOOKUP with TRUE, and LOOKUP:
+/// Excel's halving over the key's type ([`binary_approximate`]); negative
+/// for MATCH -1 over a descending list. XMATCH's and XLOOKUP's binary modes
+/// (2 and -2) keep their own rules.
+const HALVING_ASCENDING: i32 = 3;
 
 impl CellStore {
-    /// `LOOKUP(lookup_value`, `lookup_vector`, [`result_vector`]) and
-    /// `LOOKUP(lookup_value`, array). The search finds the largest value at
+    /// `LOOKUP(lookup_value, lookup_vector, [result_vector])` and
+    /// `LOOKUP(lookup_value, array)`. The search finds the largest value at
     /// or below `lookup_value` in an ascending list. The array form
     /// searches the first row of an array wider than it is tall, and the
     /// first column otherwise, and returns the value at the same position
@@ -1476,7 +1550,7 @@ impl CellStore {
                     ListPart::Whole,
                     &key,
                     NEXT_SMALLER,
-                    BINARY_ASCENDING,
+                    HALVING_ASCENDING,
                     pass,
                 )?
                 .ok_or(FormulaError::Na)?;
@@ -1496,7 +1570,7 @@ impl CellStore {
         };
         let table = self.lookup_arg(&args[1], sheet, part, pass, depth + 1)?;
         let found = self
-            .search_lookup_arg(&table, part, &key, NEXT_SMALLER, BINARY_ASCENDING, pass)?
+            .search_lookup_arg(&table, part, &key, NEXT_SMALLER, HALVING_ASCENDING, pass)?
             .ok_or(FormulaError::Na)?;
         let value = match part {
             ListPart::FirstRow => table.cell(self, rows - 1, found),

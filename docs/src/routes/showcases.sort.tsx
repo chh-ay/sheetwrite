@@ -1,5 +1,5 @@
 import { pageMeta } from "@docs/lib/seo.js";
-import { FORMULA_COUNT, ORDER_COUNT, SORTS, type SortId } from "@docs/showcases/scenarios/sort.js";
+import { FORMULA_COUNT, ORDER_COUNT, SORTS } from "@docs/showcases/scenarios/sort.js";
 import SortSnippet from "@docs/showcases/snippets/sort.mdx";
 import SortSnippetSource from "@docs/showcases/snippets/sort.mdx?source";
 import { createFileRoute } from "@tanstack/solid-router";
@@ -10,6 +10,7 @@ import { Island } from "../islands/Island.js";
 import { ShowcaseSection } from "../showcases/layout/ShowcaseLayout.js";
 import { ShowcasePage } from "../showcases/layout/ShowcasePage.js";
 import { SortStage } from "../showcases/sort/SortStage.js";
+import { ExcelDownload } from "../showcases/ui/ExcelDownload.js";
 
 import artStylesheet from "../art/art.css?url";
 import targetsStylesheet from "../styles/showcases/touch-targets.css?url";
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/showcases/sort")({
   head: () => ({
     meta: pageMeta(
       "Sort in place — Sheetwrite showcases",
-      "Sort orders in place as Excel does, or sort only the view, and see which formulas follow. Includes the Sort panel and undo.",
+      "Sort orders in place as Excel does, or sort only the view, and see which formulas follow. Includes the Sort dialog and undo.",
     ),
     links: [
       { rel: "stylesheet", href: artStylesheet },
@@ -31,8 +32,6 @@ export const Route = createFileRoute("/showcases/sort")({
   }),
   component: SortShowcase,
 });
-
-const SORT_IDS = Object.keys(SORTS) as SortId[];
 
 function SortShowcase() {
   return (
@@ -51,7 +50,7 @@ function SortShowcase() {
               </li>
               <li>Formulas outside the range keep their references, so they read the new order.</li>
               <li>
-                Text sorts without case in Excel's order, and blank cells are last in both
+                Text sorts case-insensitively in Excel's order, and blank cells are last in both
                 directions.
               </li>
               <li>
@@ -66,7 +65,7 @@ function SortShowcase() {
         facts={[
           { label: "Orders", value: ORDER_COUNT.toLocaleString("en") },
           { label: "Formulas", value: FORMULA_COUNT.toLocaleString("en") },
-          { label: "Engine", value: "@sheetwrite/formulas", code: true },
+          { label: "Engine", value: "@sheetwrite/wasm", code: true },
         ]}
         guide={{
           href: "/docs/features/data/data-operations/#sort-cells-in-place",
@@ -74,14 +73,28 @@ function SortShowcase() {
         }}
         id="sort"
         stage={
-          <Island
-            component={SortStage}
-            name="showcase-sort"
-            props={{
-              sorts: SORT_IDS.map((id) => ({ id, label: SORTS[id].label })),
-              orderCount: ORDER_COUNT,
-            }}
-          />
+          <>
+            <Island
+              component={SortStage}
+              name="showcase-sort"
+              props={{
+                viewSort: { id: "revenue", label: SORTS.revenue.label },
+                cellSort: { id: "region", label: SORTS.region.label },
+                orderCount: ORDER_COUNT,
+              }}
+            />
+            <Island
+              component={ExcelDownload}
+              hydrate="visible"
+              name="showcase-excel-download"
+              props={{
+                filename: "sheetwrite-sort.xlsx",
+                opens:
+                  "Excel shows an in-place sort as rows in their new order, and a view sort as rows in their original order with the view sort saved as the sheet's sort state.",
+                check: "showcase-download-sort",
+              }}
+            />
+          </>
         }
         task={
           <>

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { expectSame } from "../../../test/expect-same.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -16,7 +17,7 @@ beforeAll(async () => {
   await import("../src/autocomplete.js");
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 let grid: GridImpl;
 let store: SheetwriteStore;
 let host: HTMLDivElement;
@@ -27,7 +28,7 @@ let host: HTMLDivElement;
  */
 function mount(
   values: readonly CellScalar[],
-  { rows: rowCount = 12, config }: { rows?: number; config?: GridConfig } = {},
+  { rows: row_count = 12, config }: { rows?: number; config?: GridConfig } = {},
 ): void {
   const workbook: Workbook = {
     activeSheet: "s1",
@@ -35,7 +36,7 @@ function mount(
       {
         id: "s1",
         name: "Sheet1",
-        rowCount,
+        rowCount: row_count,
         columns: [
           { key: "a", header: "A", type: "text", width: 100 },
           { key: "b", header: "B", type: "text", width: 100 },
@@ -43,23 +44,23 @@ function mount(
       },
     ],
   };
-  const a = Array.from({ length: rowCount }, (_, row) => values[row] ?? null);
+  const a = Array.from({ length: row_count }, (_, row) => values[row] ?? null);
   store = new SheetwriteStore(workbook, {
-    rowCount,
-    columns: { a, b: Array.from({ length: rowCount }, () => null) },
+    rowCount: row_count,
+    columns: { a, b: Array.from({ length: row_count }, () => null) },
   });
   host = mountHost();
   grid = new GridImpl(host, { workbook, config }, store);
 }
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 });
 
 afterEach(() => {
   grid.destroy();
   store.dispose();
-  restoreStubs();
+  restore_stubs();
 });
 
 function editor(): HTMLTextAreaElement {
@@ -102,28 +103,33 @@ function at(row: number): void {
 }
 
 const value = (row: number) => store.getCell({ sheet: "s1", row, col: 0 }).resolved;
+const listed = () =>
+  [...host.querySelectorAll(".sheetwrite-entry-list [role=option]")].map(
+    (option) => option.textContent,
+  );
 const shown = () => {
   const field = editor();
   return [field.value, field.value.slice(field.selectionStart, field.selectionEnd)];
 };
 
 describe("AutoComplete", () => {
-  it("completes from the entries above, with the added text selected, and Enter stores it", async () => {
+  it.each([
+    [
+      "from the entries above, with the added text selected",
+      "Ap",
+      ["Apple", "ple"],
+      "Enter",
+      "Apple",
+    ],
+    // Tab and Enter store the entry in its own letter case, as Excel does.
+    ["from the first letter", "b", ["banana", "anana"], "Tab", "Banana"],
+  ] as const)("completes %s", async (_, typed, completion, accept, stored) => {
     mount(["Apple", "Banana"]);
     at(2);
-    await type("Ap");
-    expect(shown()).toEqual(["Apple", "ple"]);
-    key("Enter");
-    expect(value(2)).toBe("Apple");
-  });
-
-  it("completes from the first letter, and Tab accepts in the entry's letter case", async () => {
-    mount(["Apple", "Banana"]);
-    at(2);
-    await type("b");
-    expect(shown()).toEqual(["banana", "anana"]);
-    key("Tab");
-    expect(value(2)).toBe("Banana");
+    await type(typed);
+    expect(shown()).toEqual([...completion]);
+    key(accept);
+    expect(value(2)).toBe(stored);
   });
 
   it("uses the entries below too, but not past an empty cell", async () => {
@@ -139,7 +145,7 @@ describe("AutoComplete", () => {
   it.each([
     ["Backspace", "deleteContentBackward"],
     ["Delete", "deleteContentForward"],
-  ])("removes the completion with %s, and Enter stores what was typed", async (_, inputType) => {
+  ])("removes the completion with %s, and Enter stores what was typed", async (_, input_type) => {
     mount(["Apple", "Banana"]);
     at(2);
     await type("Ap");
@@ -147,7 +153,7 @@ describe("AutoComplete", () => {
     const field = editor();
     field.value = "Ap";
     field.setSelectionRange(2, 2);
-    field.dispatchEvent(new InputEvent("input", { inputType, bubbles: true }));
+    field.dispatchEvent(new InputEvent("input", { inputType: input_type, bubbles: true }));
     expect(shown()).toEqual(["Ap", ""]);
     key("Enter");
     expect(value(2)).toBe("Ap");
@@ -272,10 +278,6 @@ describe("AutoComplete's list", () => {
   });
 
   it("reads the column at the first typed key: text pasted before it lists nothing", async () => {
-    const listed = () =>
-      [...host.querySelectorAll(".sheetwrite-entry-list [role=option]")].map(
-        (option) => option.textContent,
-      );
     mount(["North", "Northeast"]);
     at(2);
     key("F2");
@@ -301,7 +303,7 @@ describe("Pick From Drop-down List", () => {
     const list = await elementAdded(host, ".sheetwrite-entry-list", HTMLDivElement);
     const options = [...list.querySelectorAll("[role=option]")].map((option) => option.textContent);
     expect(options).toEqual(["East", "North", "south", "West"]);
-    expect(document.activeElement).toBe(list);
+    expectSame(document.activeElement, list);
 
     for (const name of ["ArrowDown", "Enter"]) {
       list.dispatchEvent(

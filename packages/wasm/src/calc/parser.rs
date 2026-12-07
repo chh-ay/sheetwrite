@@ -34,6 +34,14 @@ pub(crate) struct ParseFeatures {
     /// stored.
     #[cfg(feature = "analysis")]
     pub(crate) lambdas: bool,
+    /// A GETPIVOTDATA call, whose formula pivot updates recalculate. Without
+    /// one, and without names, no walk of the tree looks for it.
+    #[cfg(feature = "analysis")]
+    pub(crate) pivot_data: bool,
+    /// A REGEX function call, whose literal pattern the store's formulas
+    /// share. Without one, no walk of the tree looks for patterns.
+    #[cfg(feature = "analysis")]
+    pub(crate) regex: bool,
 }
 
 /// Binary operator levels, loosest first. A comparison does not chain.
@@ -135,6 +143,29 @@ impl<'a> Parser<'a, '_> {
         self.expr_at(0)
     }
 
+    /// A defined name's formula. In a name, unlike a cell, a comma outside
+    /// parentheses joins areas into a union, as Excel writes
+    /// `Sheet1!$A$1,Sheet1!$A$3`.
+    fn name_expr(&mut self) -> Result<Ast, String> {
+        let first = self.expr()?;
+        if matches!(self.peek(), Some(Tok::Comma)) {
+            return self.union_at(first, 0);
+        }
+        Ok(first)
+    }
+
+    /// `first` and the areas that the commas after it join to it, as one
+    /// union.
+    #[cold]
+    fn union_at(&mut self, first: Ast, depth: usize) -> Result<Ast, String> {
+        let mut areas = vec![first];
+        while matches!(self.peek(), Some(Tok::Comma)) {
+            let _ = self.next();
+            areas.push(self.expr_at(depth + 1)?);
+        }
+        Ok(Ast::call(Func::Union, areas.into()))
+    }
+
     fn expr_at(&mut self, depth: usize) -> Result<Ast, String> {
         Self::guard_depth(depth)?;
         self.binary_at(COMPARISON, depth)
@@ -155,8 +186,8 @@ impl<'a> Parser<'a, '_> {
             let right = Box::new(self.binary_at(level + 1, depth)?);
             let left_operand = Box::new(left);
             left = match operator {
-                BinaryOperator::Cmp(op) => Ast::Cmp(op, left_operand, right),
-                BinaryOperator::Op(op) => Ast::Bin(op, left_operand, right),
+                BinaryOperator::Cmp(op) => Ast::cmp(op, left_operand, right),
+                BinaryOperator::Op(op) => Ast::bin(op, left_operand, right),
             };
 
             if level == COMPARISON {
@@ -167,20 +198,49 @@ impl<'a> Parser<'a, '_> {
         Ok(left)
     }
 
+    /// An operand and its suffixes: argument lists that call it, then `%`.
+    /// Each suffix branch takes the operand whole, so an operand with no
+    /// suffix, almost every one, is returned as `unary_at` built it.
     fn postfix_at(&mut self, depth: usize) -> Result<Ast, String> {
-        let mut value = self.unary_at(depth)?;
-        #[cfg(feature = "analysis")]
-        while self.peek() == Some(&Tok::LParen) {
+        let value = self.unary_at(depth)?;
+        match self.peek() {
+            Some(Tok::Op('%')) => Ok(self.percent_suffix(value)),
+            #[cfg(feature = "analysis")]
+            Some(Tok::LParen) => self.called_value_family(value, depth),
+            _ => Ok(value),
+        }
+    }
+
+    /// `value` and the `%` signs after it.
+    #[cold]
+    fn percent_suffix(&mut self, mut value: Ast) -> Ast {
+        while matches!(self.peek(), Some(Tok::Op('%'))) {
+            let _ = self.next();
+            value = Ast::percent(Box::new(value));
+        }
+        value
+    }
+
+    /// `value` called with the argument lists after it, as in
+    /// `LAMBDA(x,x+1)(2)`, then the `%` signs after the calls. Out of line:
+    /// almost no formula calls a value, and every operand of every formula
+    /// passes `postfix_at`. The suffix keeps wasm-opt from inlining it back
+    /// (`--no-inline=*_family` in Cargo.toml).
+    #[cfg(feature = "analysis")]
+    #[cold]
+    #[inline(never)]
+    fn called_value_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
+        while matches!(self.peek(), Some(Tok::LParen)) {
             let _ = self.next();
             let mut args = vec![value];
-            if self.peek() != Some(&Tok::RParen) {
+            if !matches!(self.peek(), Some(Tok::RParen)) {
                 loop {
                     args.push(if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
                         Ast::Missing
                     } else {
                         self.expr_at(depth + 1)?
                     });
-                    if self.peek() != Some(&Tok::Comma) {
+                    if !matches!(self.peek(), Some(Tok::Comma)) {
                         break;
                     }
                     let _ = self.next();
@@ -193,11 +253,7 @@ impl<'a> Parser<'a, '_> {
                 args: args.into(),
             }));
         }
-        while self.peek() == Some(&Tok::Op('%')) {
-            let _ = self.next();
-            value = Ast::Percent(Box::new(value));
-        }
-        Ok(value)
+        Ok(self.percent_suffix(value))
     }
 
     fn unary_at(&mut self, depth: usize) -> Result<Ast, String> {
@@ -208,14 +264,22 @@ impl<'a> Parser<'a, '_> {
             let _ = self.next();
             let inner = Box::new(self.unary_at(depth + 1)?);
             return Ok(if sign == '-' {
-                Ast::Neg(inner)
+                Ast::neg(inner)
             } else {
-                Ast::Pos(inner)
+                Ast::pos(inner)
             });
         }
-        // Intersection binds tighter than every operator except `:`.
+        if matches!(self.peek(), Some(Tok::Op('@'))) {
+            return self.single_at(depth);
+        }
+        self.reference_at(depth)
+    }
+
+    /// A primary and the primaries it intersects with. Intersection binds
+    /// tighter than every operator except `:`.
+    fn reference_at(&mut self, depth: usize) -> Result<Ast, String> {
         let value = self.primary_at(depth)?;
-        if self.peek() == Some(&Tok::Intersect) {
+        if matches!(self.peek(), Some(Tok::Intersect)) {
             return self.intersection_at(value, depth);
         }
         Ok(value)
@@ -227,16 +291,27 @@ impl<'a> Parser<'a, '_> {
     #[cold]
     fn intersection_at(&mut self, first: Ast, depth: usize) -> Result<Ast, String> {
         let mut operands = vec![first];
-        while self.peek() == Some(&Tok::Intersect) {
+        while matches!(self.peek(), Some(Tok::Intersect)) {
             let _ = self.next();
             operands.push(self.primary_at(depth)?);
         }
-        Ok(Ast::Func(Func::Intersect, operands.into()))
+        Ok(Ast::call(Func::Intersect, operands.into()))
+    }
+
+    /// `@` and the operand after it, which Excel reads as one value: the
+    /// cell of a range in the formula's row or column, or an array's
+    /// top-left value (`=@A1:A10`, `=@INDEX(A1:B9,0,1)`). Like `:` and the
+    /// space, the reference operators bind tighter than `@`.
+    #[cold]
+    fn single_at(&mut self, depth: usize) -> Result<Ast, String> {
+        let _ = self.next();
+        let operand = self.reference_at(depth + 1)?;
+        Ok(Ast::call(Func::Single, (vec![operand]).into()))
     }
 
     /// A number, or the first row of a whole-row range such as `1:3`.
     fn number_or_rows_at(&mut self, number: f64) -> Result<Ast, String> {
-        if self.peek() == Some(&Tok::Colon) {
+        if matches!(self.peek(), Some(Tok::Colon)) {
             if let Some(start) = AreaEnd::of(&Tok::Num(number)) {
                 let _ = self.next();
                 let (r0, c0, r1, c1, range_flags) = self.area_after_colon(start)?;
@@ -254,13 +329,8 @@ impl<'a> Parser<'a, '_> {
             Some(Tok::Str(value)) => Ok(Ast::Str(value.into())),
             Some(Tok::LParen) => {
                 let first = self.expr_at(depth + 1)?;
-                let value = if self.peek() == Some(&Tok::Comma) {
-                    let mut areas = vec![first];
-                    while self.peek() == Some(&Tok::Comma) {
-                        let _ = self.next();
-                        areas.push(self.expr_at(depth + 1)?);
-                    }
-                    Ast::Func(Func::Union, areas.into())
+                let value = if matches!(self.peek(), Some(Tok::Comma)) {
+                    self.union_at(first, depth)?
                 } else {
                     first
                 };
@@ -270,6 +340,7 @@ impl<'a> Parser<'a, '_> {
             Some(Tok::Ident(name, quoted)) => self.ident_at(name, quoted, depth),
             Some(Tok::Structured(raw)) => self.structured_or_external_at(raw),
             Some(Tok::Error(FormulaError::Ref)) => Ok(Ast::InvalidRef),
+            Some(Tok::Error(error)) => Ok(Ast::Error(error)),
             Some(Tok::LBrace) => self.array_constant(),
             None | Some(Tok::End) => Err("Enter a value to complete the formula.".into()),
             Some(_) => Err("Enter a value before this.".into()),
@@ -293,7 +364,7 @@ impl<'a> Parser<'a, '_> {
                             "All rows of an array constant must have the same length.".into()
                         );
                     }
-                    if separator == Tok::RBrace {
+                    if matches!(separator, Tok::RBrace) {
                         break;
                     }
                     row_len = 0;
@@ -371,7 +442,7 @@ impl<'a> Parser<'a, '_> {
                 && matches!(self.cursor.peek_at(1), Some(Tok::Ident(_, false)));
             if names_name {
                 let _ = self.next();
-                return self.external_name_at(raw);
+                return self.qualified_name_at(raw);
             }
             return self.structured_ref(&raw, None);
         }
@@ -427,7 +498,7 @@ impl<'a> Parser<'a, '_> {
             return Ok(Ast::Bool(false));
         }
 
-        if self.peek() == Some(&Tok::Colon) {
+        if matches!(self.peek(), Some(Tok::Colon)) {
             if let Some(start) = AreaEnd::of_name(name.as_ref()) {
                 let _ = self.next();
                 let (r0, c0, r1, c1, range_flags) = self.area_after_colon(start)?;
@@ -446,11 +517,11 @@ impl<'a> Parser<'a, '_> {
     fn call_at(&mut self, name: Cow<'a, str>, depth: usize) -> Result<Ast, String> {
         let func = lookup_func(name.as_ref());
         #[cfg(feature = "analysis")]
-        if func == Some(Func::Analysis(crate::eval::analysis::LAMBDA_ID)) {
-            self.features.lambdas = true;
+        if let Some(Func::Analysis(id)) = func {
+            self.note_analysis_call(id);
         }
         let first = self.args.len();
-        if self.peek() != Some(&Tok::RParen) {
+        if !matches!(self.peek(), Some(Tok::RParen)) {
             loop {
                 let arg = if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
                     Ast::Missing
@@ -466,10 +537,15 @@ impl<'a> Parser<'a, '_> {
                 }
             }
         }
+        // Excel refuses a call with more arguments; the error marks the last
+        // token of the last one.
+        if self.args.len() - first > crate::types::MAX_FUNCTION_ARGS {
+            return Err(TOO_MANY_ARGUMENTS.into());
+        }
         self.close_paren()?;
         let args: Box<[Ast]> = self.args.drain(first..).collect();
         Ok(if let Some(known) = func {
-            Ast::Func(known, args)
+            Ast::call(known, args)
         } else {
             self.features.names = true;
             Ast::UnknownFunc(Box::new(UnknownCall {
@@ -479,22 +555,43 @@ impl<'a> Parser<'a, '_> {
         })
     }
 
+    /// Records the resolution steps an analysis function call needs.
+    #[cfg(feature = "analysis")]
+    const fn note_analysis_call(&mut self, id: u16) {
+        use crate::eval::analysis::{GETPIVOTDATA_ID, LAMBDA_ID};
+
+        match id {
+            LAMBDA_ID => self.features.lambdas = true,
+            GETPIVOTDATA_ID => self.features.pivot_data = true,
+            _ if crate::eval::regex_patterns::is_regex_function(id) => self.features.regex = true,
+            _ => {}
+        }
+    }
+
     fn sheet_ref_at(&mut self, sheet_name: Cow<'a, str>, quoted: bool) -> Result<Ast, String> {
         if quoted && !is_external_sheet(&sheet_name) && !sheet_name.contains(['\\', '/']) {
             if let Some((first, last)) = sheet_name.split_once(':') {
                 return self.sheet_span_at(first.to_owned(), last.to_owned(), true);
             }
         }
+        // `Sheet2!Rate`, a name scoped to a sheet, or `Budget.xlsx!Total`, a
+        // name of another workbook: anything after `!` that is no cell or
+        // column. The store binds it to a sheet of its own workbook, when
+        // one has that name, else to the linked workbook.
         let names_name = matches!(self.peek(), Some(Tok::Ident(name, false)) if parse_a1(name).is_none())
-            && self.cursor.peek_at(1) != Some(&Tok::Colon)
-            && names_workbook(&sheet_name);
+            && !matches!(self.cursor.peek_at(1), Some(Tok::Colon));
         if names_name {
             let qualifier = if quoted {
                 format!("'{}'", sheet_name.replace('\'', "''"))
             } else {
                 sheet_name.into_owned()
             };
-            return self.external_name_at(qualifier);
+            return self.qualified_name_at(qualifier);
+        }
+        // Excel writes a reference whose cells were deleted as `Sheet!#REF!`.
+        if matches!(self.peek(), Some(Tok::Error(FormulaError::Ref))) {
+            let _ = self.next();
+            return Ok(Ast::InvalidRef);
         }
         self.features.sheet_refs = true;
         let start = self.area_end("!")?;
@@ -551,7 +648,7 @@ impl<'a> Parser<'a, '_> {
         self.features.sheet_refs = true;
         let start = self.area_end("!")?;
         let (cell, (row_start, col_start, row_end, col_end, range_flags)) =
-            if self.peek() == Some(&Tok::Colon) {
+            if matches!(self.peek(), Some(Tok::Colon)) {
                 let _ = self.next();
                 (false, self.area_after_colon(start)?)
             } else if let AreaEnd::Cell(row, col, flags) = start {
@@ -592,11 +689,13 @@ impl<'a> Parser<'a, '_> {
         Ok(Ast::SheetSpan(Box::new(span)))
     }
 
-    /// The defined name after `qualifier!`, where `qualifier` names another
-    /// workbook as the formula writes it. The name keeps that text, which
-    /// `external_name_key` reads to find the name in the link.
+    /// The defined name after `qualifier!`, as the formula writes it: a sheet
+    /// of this workbook (`Sheet2!Rate`) or another workbook
+    /// (`Budget.xlsx!Total`). The name keeps that text, which the store
+    /// binds (`CellStore::bind_formula_names`) and `external_name_key` reads
+    /// to find a linked workbook's name.
     #[cold]
-    fn external_name_at(&mut self, qualifier: String) -> Result<Ast, String> {
+    fn qualified_name_at(&mut self, qualifier: String) -> Result<Ast, String> {
         let Some(Tok::Ident(name, _)) = self.next() else {
             return Err(NOT_EXPECTED.into());
         };
@@ -607,9 +706,9 @@ impl<'a> Parser<'a, '_> {
     /// `A1#` refers to the whole spill of the formula in A1. It is stored as
     /// `ANCHORARRAY(A1)`, the form that XLSX files use.
     fn spill_suffix(&mut self, anchor: Ast) -> Ast {
-        if self.peek() == Some(&Tok::Hash) {
+        if matches!(self.peek(), Some(Tok::Hash)) {
             let _ = self.next();
-            Ast::Func(Func::AnchorArray, (vec![anchor]).into())
+            Ast::call(Func::AnchorArray, (vec![anchor]).into())
         } else {
             anchor
         }
@@ -620,7 +719,7 @@ impl<'a> Parser<'a, '_> {
     fn sheet_range_end(&mut self, sheet_name: &str) -> Result<(String, AreaEnd), String> {
         let first = self.next();
         if let Some(Tok::Ident(end_sheet, _)) = &first {
-            if self.peek() == Some(&Tok::Bang) {
+            if matches!(self.peek(), Some(Tok::Bang)) {
                 let end_sheet_name = end_sheet.to_string();
                 let _ = self.next();
                 return Ok((end_sheet_name, self.area_end("!")?));
@@ -656,6 +755,7 @@ const MIXED_AREA: &str = "A range joins two cells, two columns or two rows.";
 const LONE_AXIS: &str = "A column or row needs a range such as A:A or 1:1.";
 const NOT_EXPECTED: &str = "This is not expected here.";
 const MISSING_CLOSE_PAREN: &str = "Add ) to close the (.";
+const TOO_MANY_ARGUMENTS: &str = "A function takes at most 255 arguments.";
 
 fn missing_area_end(after: &str) -> String {
     format!("Enter a cell, column or row after {after}.")
@@ -666,6 +766,11 @@ fn missing_area_end(after: &str) -> String {
 /// `C:\Reports\[Budget.xlsx]Annual` finds the link `[Budget.xlsx]Annual`.
 pub(crate) fn sheet_name_key(name: &str) -> String {
     let book_and_sheet = name.rfind('[').map_or(name, |start| &name[start..]);
+    // ASCII names, the common case, fold byte by byte; `char::to_lowercase`
+    // gives the same text for them.
+    if book_and_sheet.is_ascii() {
+        return book_and_sheet.to_ascii_lowercase();
+    }
     book_and_sheet
         .chars()
         .flat_map(char::to_lowercase)
@@ -678,8 +783,7 @@ pub(crate) fn sheet_name_key(name: &str) -> String {
 /// `[BUDGET.XLSX]!TOTAL`; the sheet-scoped `[Budget.xlsx]Annual!Total`
 /// gives `[BUDGET.XLSX]ANNUAL!TOTAL`. The folder and the letter case are
 /// left out, as for link sheets. A quote in a book or sheet name stays
-/// doubled, as a quoted formula writes it. `None` for a name without a
-/// workbook.
+/// doubled, as a quoted formula writes it. `None` for text without `!`.
 pub(crate) fn external_name_key(text: &str) -> Option<String> {
     let (quoted_qualifier, name) = text.rsplit_once('!')?;
     let qualifier = quoted_qualifier
@@ -696,14 +800,6 @@ pub(crate) fn external_name_key(text: &str) -> Option<String> {
     Some(key.to_uppercase())
 }
 
-/// Whether the text before `!` names another workbook: a sheet of it
-/// (`[Budget.xlsx]Annual`), or its file (`Budget.xlsx`,
-/// `C:\Reports\Budget.xlsx`). A file name has an extension, and a path
-/// has a folder; Excel sheet names hold neither `\\` nor `/`.
-fn names_workbook(qualifier: &str) -> bool {
-    is_external_sheet(qualifier) || qualifier.contains(['.', '\\', '/'])
-}
-
 /// Whether a sheet reference names a sheet of another workbook:
 /// `[Budget.xlsx]Annual` or `C:\Reports\[Budget.xlsx]Annual`. Excel sheet
 /// names cannot hold `[` or `]`, so a bracket marks the workbook.
@@ -711,16 +807,15 @@ pub(crate) fn is_external_sheet(name: &str) -> bool {
     name.contains(']')
 }
 
-/// The error for a token after a complete formula.
 fn trailing_token_error(tok: &Tok<'_>) -> String {
-    if *tok == Tok::RParen {
+    if matches!(tok, Tok::RParen) {
         "This ) has no matching (.".into()
     } else {
         NOT_EXPECTED.into()
     }
 }
 
-/// Parse a formula source (with or without a leading `=`) into an AST.
+/// The leading `=` is optional.
 pub(crate) fn parse(src: &str) -> Result<Ast, String> {
     parse_with_features(src).map(|(ast, _)| ast)
 }
@@ -730,7 +825,16 @@ pub(crate) fn parse_with_features(src: &str) -> ParseResult {
     parse_source(src, None)
 }
 
-/// Bind a sheet token to its stable id while constructing its reference node.
+/// [`parse`] for the formula of a defined name, where a comma outside
+/// parentheses is the union operator.
+pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
+    parse_body_with(formula_body(src), None, Parser::name_expr).map(|(ast, _)| ast)
+}
+
+/// [`parse_with_features`], binding sheet names to their stable handles,
+/// placing 3-D references and binding table references while the tree is
+/// built. During ingest, a formula of the same shape as one parsed before
+/// it gets a copy of that tree instead of a parse (`template`).
 pub(crate) fn parse_bound_with_features(
     src: &str,
     resolve: &SheetResolver<'_>,
@@ -747,15 +851,41 @@ pub(crate) fn parse_bound_with_features(
     )
 }
 
+/// Formula text without its surrounding space and leading `=`.
+fn formula_body(src: &str) -> &str {
+    let trimmed = src.trim();
+    trimmed.strip_prefix('=').unwrap_or(trimmed)
+}
+
 fn parse_source(src: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
-    let trimmed = src.trim().strip_prefix('=').unwrap_or(src.trim());
+    let body = formula_body(src);
+    // Only ingest binds references, and only ingest meets long runs of
+    // formulas of one shape, so only its parses look for a kept tree.
+    if let Some(binding) = sheets.filter(|_| looks_for_shapes()) {
+        return reuse_or_parse(body, binding.resolve, || parse_body(body, sheets));
+    }
+    parse_body(body, sheets)
+}
+
+/// Parses formula text without its `=`.
+fn parse_body(body: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
+    parse_body_with(body, sheets, Parser::expr)
+}
+
+/// Parses formula text without its `=` with `read`, which reads the whole
+/// formula.
+fn parse_body_with<'a, 's>(
+    body: &'a str,
+    sheets: Option<SheetBinding<'s>>,
+    read: impl FnOnce(&mut Parser<'a, 's>) -> Result<Ast, String>,
+) -> ParseResult {
     let mut parser = Parser {
-        cursor: Cursor::over_text(trimmed),
+        cursor: Cursor::over_text(body),
         features: ParseFeatures::default(),
         sheets,
         args: PARSE_ARGS.take(),
     };
-    let parsed = parser.expr();
+    let parsed = read(&mut parser);
     let trailing = match parsed {
         Ok(_) => parser.peek().map(trailing_token_error),
         Err(_) => None,

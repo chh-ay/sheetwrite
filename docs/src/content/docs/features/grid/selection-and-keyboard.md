@@ -78,6 +78,8 @@ type Selection =
   | { kind: "multi"; ranges: Range[]; active?: CellAddress };
 ```
 
+As in Excel, a grid always has an active cell. Each sheet opens on the one it was saved with (`Sheet.activeCell`, read from a snapshot or from an XLSX file's `<selection activeCell>`), else on its top-left cell, so commands that need a selection work at once. Opening the grid does not take the page's focus, and a host's `setSelection` replaces this start. The active cell is view state, as Excel's per-window sheet view is: moving it is no document change, so it makes no undo step and no collaborator sees it. A save writes each sheet's current active cell: `grid.exportSnapshot()` and an XLSX export of the grid.
+
 How the primary mouse button makes a selection:
 
 | Gesture | Result |
@@ -97,13 +99,13 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 
 | Key | Action |
 | --- | --- |
-| Arrow keys | Move the active cell one cell. |
+| Arrow keys | Move the active cell one cell. On a [right-to-left sheet](/docs/features/grid/options-and-presentation/#right-to-left-sheets) Right Arrow and Left Arrow move toward the screen side they name, so Right Arrow goes from B1 to A1. |
 | Ctrl/Cmd + Arrow | Jump to the edge of the data region, or to the sheet edge. |
 | End, then an arrow key | Jump like Ctrl/Cmd + Arrow (End mode). |
 | Page Up / Page Down | Move by a viewport of rows. |
 | Home | Move to the first column of the row. |
 | Ctrl/Cmd + Home | Move to A1. |
-| Ctrl/Cmd + End | Move to the last used cell: the lowest used row of the rightmost used column. |
+| Ctrl/Cmd + End | Move to the last used cell: the cell where the lowest used row meets the rightmost used column. |
 | Shift + any of the above | Extend the selection from its moving corner; the active cell stays. |
 | Enter / Shift + Enter | Move the active cell down / up. Inside a selected range it moves within the range. After a run of Tab moves, Enter goes to the next row in the column where the run started, as in Excel. |
 | Tab / Shift + Tab | Move the active cell right / left, within a selected range. |
@@ -123,6 +125,7 @@ When the grid has focus and is not editing, the keys follow Excel's defaults. Th
 | Ctrl + Page Down / Ctrl + Page Up | Move to the next / previous visible sheet. Browsers keep these keys for their own tabs, so Ctrl + Alt + Page Down / Page Up, Excel for the web's keys, do the same. |
 | Shift + F11 | Insert an empty sheet before the active one and make it active, as Excel does. |
 | Ctrl/Cmd + Shift + L | Turn the AutoFilter on for the current range, or off. |
+| Ctrl + L / Ctrl + T (Ctrl + T / Cmd + T on a Mac) | Open Create Table over the current region, as Insert › Table does. Chrome, Edge and Firefox keep Ctrl + T and Cmd + T for a new tab, so Ctrl + L, Excel for the web's key, is the one that reaches the grid there; WebKit browsers keep both Ctrl + T and Ctrl + L on Linux. |
 | Ctrl/Cmd + 1 | Open Format Cells: Number, Alignment, Font, Border and Fill. |
 | Ctrl/Cmd + Shift + ~ | Apply the General number format. |
 | Ctrl/Cmd + Shift + ! | Apply the Number format, `#,##0.00`. |
@@ -139,7 +142,7 @@ The keys inside the inline editor are on [Editing and clipboard](/docs/features/
 
 From code, `grid.actions.insertCells()` and `grid.actions.deleteCells()` insert or delete before they return, without a dialog, as Excel's `Range.Insert` and `Range.Delete` do in a macro. For a range that is neither whole rows nor whole columns, `{ entire: "row" }` or `{ entire: "column" }` chooses; without it, a range at least as wide as it is tall takes entire rows and a taller one entire columns, the choice Excel's dialog starts on. `{ ask: true }` opens the dialog, as the keys do.
 
-In a dialog the grid opens, such as the merge warning, Tab and Shift + Tab move between its controls and stay inside it, Enter chooses OK, and Escape cancels. The grid has focus again when the dialog closes.
+In a dialog the grid opens, such as the merge warning, Tab and Shift + Tab move between its controls and stay inside it, Enter chooses the primary button (**Merge** in the merge warning), and Escape cancels. The grid has focus again when the dialog closes.
 
 ## Rebind an action
 

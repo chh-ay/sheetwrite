@@ -3,11 +3,6 @@ title: Sheetwrite 0.7.0
 description: "Sheetwrite 0.7.0: dashboards, a data model with measures, in-place sort, linked workbooks, saved queries, version history and Excel's editing tools, and what to change when you upgrade."
 ---
 
-<Note>
-  0.7.0 is the next release and is not published yet. These notes track the changes already
-  merged for it.
-</Note>
-
 Sheetwrite 0.7.0 turns a workbook into an analysis tool. Tables relate to each other in a data
 model, measures calculate over it, and dashboards put pivots, slicers, PivotCharts and KPI cards
 on one sheet. Sort moves the cells, as Excel's Sort does. Formulas read other workbooks, saved
@@ -48,11 +43,11 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
     Sort commands move the cells in Excel's sort order, as one undoable, synced change. The
     display-only sort is now the view sort.
   </Card>
-  <Card title="Linked workbooks" screenshot="card-edit-links" size="highlight" alt="The Edit Links panel: Update All, and the linked Budget 2027.xlsx with its location and status." href="/docs/features/formulas/">
+  <Card title="Linked workbooks" screenshot="card-edit-links" size="highlight" alt="The Edit Links panel: Update All, and the linked Budget 2027.xlsx with its location and status." href="/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges">
     Formulas such as `[Budget.xlsx]Annual!C10` read the values a link saved. Update, change or
     break links from Edit Links.
   </Card>
-  <Card title="Saved queries" screenshot="card-queries" size="highlight" alt="The Queries and Connections panel: Refresh All, and the saved Regional targets query from a CSV source." href="/docs/features/data/">
+  <Card title="Saved queries" screenshot="card-queries" size="highlight" alt="The Queries and Connections panel: Refresh All, and the saved Regional targets query from a CSV source." href="/docs/features/data/data-operations/#saved-queries-and-refresh">
     The optional `@sheetwrite/queries` engine refreshes tables from CSV, JSON or host data, and
     XLSX keeps queries as Power Query M.
   </Card>
@@ -60,11 +55,11 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
     Save named versions, compare two versions cell by cell with authors, and restore a
     workbook, sheet or range.
   </Card>
-  <Card title="Formula help" screenshot="card-formula-help" size="highlight" alt="A SUMIFS formula typed in the formula bar, and the argument guide under it with the current argument in bold." href="/docs/features/formulas/">
+  <Card title="Formula help" screenshot="card-formula-help" size="highlight" alt="A SUMIFS formula typed in the formula bar, and the argument guide under it with the current argument in bold." href="/docs/features/formulas/formula-help/">
     Formula AutoComplete, an argument guide, live syntax errors, reference colours and Explain Formula
     in the cell editor and the formula bar.
   </Card>
-  <Card title="Compact ribbon" screenshot="card-compact-ribbon" size="highlight" alt="The compact ribbon: each group is a menu, and the Number menu is open under it." href="/docs/features/grid/">
+  <Card title="Compact ribbon" screenshot="card-compact-ribbon" size="highlight" alt="The compact ribbon: each group is a menu, and the Number menu is open under it." href="/docs/features/grid/toolbar-and-ribbon/">
     One command model drives the toolbar, the full ribbon and a new compact ribbon for narrow
     layouts.
   </Card>
@@ -86,15 +81,15 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
   <Card title="Format Cells" screenshot="card-format-cells" size="highlight" alt="The Format Cells dialog's Category list with Currency selected, and the sample $4,047,955." href="/docs/features/formatting/number-formats/#keys-and-the-format-cells-dialog">
     Ctrl+1 opens Excel's dialog, and the selected cells preview the new format while it is open.
   </Card>
-  <Card title="Keyboard shortcuts" screenshot="card-keyboard-shortcuts" size="highlight" alt="The Keyboard shortcuts panel: a search box that also takes keys, and the Copy and Cut commands with their keys." href="/docs/features/grid/keyboard-shortcuts/">
-    Excel's keys by default, and a panel where users find, record and reset their own.
+  <Card title="Keyboard shortcuts" screenshot="card-keyboard-shortcuts" size="highlight" alt="The Keyboard shortcuts dialog: a search box that also takes keys, and the Copy and Cut commands with their keys." href="/docs/features/grid/keyboard-shortcuts/">
+    Excel's keys by default, and a dialog where users find, record and reset their own.
   </Card>
   <Card title="AutoComplete" screenshot="card-autocomplete" size="highlight" alt="A cell in the Region column with Am typed and the rest of Americas selected after it." href="/docs/features/grid/editing-and-clipboard/#autocomplete">
     Typing a text entry completes it from the entries above and below in the column.
   </Card>
   <Card title="Formula assist" screenshot="card-formula-assist" size="highlight" alt="The formula bar with an equals sign typed and the rest of a SUM over the March column shown dimmed after it, and that column faintly filled in the grid." href="/docs/features/formulas/formula-assist/">
     The formula bar shows the likely rest of a formula as ghost text, learned from your workbook,
-    and Tab takes it. On real workbooks it saves 62.0% of keystrokes, against 5.8% for Excel's
+    and Tab takes it. On real workbooks it saves 62.2% of keystrokes, against 5.8% for Excel's
     function-name completion.
   </Card>
 </CardGroup>
@@ -151,7 +146,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
   change with the `permuteRows` operation and the `"sort"` commit reason. Formulas, merged
   cells, spill ranges and tables follow Excel's rules.
 - Sort A to Z and Sort Z to A sort in place from the ribbon, the toolbar and the column menu.
-  Data › Custom Sort opens a Sort panel with sort levels, a header row and a "Sort view only"
+  Data › Custom Sort (Excel's Data › Sort) opens a Sort panel with sort levels, a header row and a "Sort view only"
   option.
 - Sorts use Excel's sort order: case-insensitive text in Excel's character order, errors after
   logical values, and blanks last in both directions.
@@ -169,7 +164,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 ### Saved queries
 
 - The optional `@sheetwrite/queries` package is a columnar query engine for CSV, JSON and typed
-  host batches, in a lazily loaded 85 KB gzip WebAssembly module.
+  host batches, in a lazily loaded WebAssembly module of 85 KiB gzipped.
 - Saved workbook queries refresh into workbook tables through `queriesAddon({ fetchSource })`:
   one undoable, synced transaction per refresh, with sources loaded only through your callback.
 - Data › Get Data, Refresh All and Queries & Connections in the ribbon and toolbar. XLSX keeps
@@ -190,16 +185,16 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 
 - Defined-name formulas, named LAMBDAs and a Name Manager.
 - Formula help in the cell editor and the formula bar: Formula AutoComplete, an argument guide,
-  live syntax errors, reference colours and Formulas › Explain Formula. Alt+Enter adds a line
+  live syntax errors, reference colours and Formulas › Explain Formula, a Sheetwrite command that Excel doesn't have. Alt+Enter adds a line
   break, and both editors grow to eight lines.
 - Formula assist, the new `@sheetwrite/formula-assist` package installed with
   `initSheetwrite({ addons: [formulaAssistAddon()] })`, shows the likely rest of a formula as
   ghost text in the formula bar. It learns from the neighbouring cells, the column's pattern and
   the formulas of the workbook's visible sheets, in memory only. It shows a suggestion only when
   the benchmark measured it right at least 90% of the time, and 98% for suggestions from the rest
-  of the workbook. Tab takes it, Ctrl+→ (⌥→ on macOS) takes one word, Esc hides it, and the
-  ranges it names get a faint fill. On a held-out set of real workbooks it saves 62.0% of
-  keystrokes, with 0.7% of suggestions wrong. See
+  of the workbook. Tab takes it, Ctrl+→ (⌥→ on macOS) takes one word, Esc hides it, the
+  suggestion stays while you type it, and the ranges it names get a faint fill. On a held-out set
+  of real workbooks it saves 62.2% of keystrokes, with 0.7% of suggestions wrong. See
   [Formula assist](/docs/features/formulas/formula-assist/).
 - Custom JavaScript functions with metadata install with `functionsAddon([...])` and appear in
   Formulas › Insert Function.
@@ -261,7 +256,7 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 
 - **Excel's keys**: the active cell, Enter and Tab, the editor's Enter, Edit and Point modes, and
   Excel's format, fill, hide, insert and sheet keys.
-- **Keyboard shortcuts panel**: `config.keyboardSettings: true` adds a panel where users search
+- **Keyboard shortcuts dialog**: `config.keyboardSettings: true` adds a dialog where users search
   commands by name or keys, record, swap and reset keys, and export them. The grid emits
   `key-bindings-change` for you to store.
 - **AutoComplete**: typing a text entry completes it from the column, and several matches show
@@ -274,31 +269,103 @@ call. Read the [breaking changes](#breaking-changes) before you upgrade.
 
 ## Performance
 
-Against 0.6.1, recalculation takes about half the time on both machines, and 100,000 loaded
-formulas hold 30–39% less memory. The engine download grows, and XLSX export is slower on the
-Mac. Large `INDEX`/`MATCH` lookups are up to 125 times faster than before the change that
-sped them up.
+On the release commit, recalculation takes about a third of 0.6.1's time: 2.8× faster on Linux
+and 3.1× on the Mac. XLSX import takes 0.64–0.65 of 0.6.1's time on both machines, and 100,000
+loaded formulas hold 24–39% less memory on Linux. The engine download is 28% (default) and 32%
+(full) larger. Large `INDEX`/`MATCH` lookups are up to 125 times faster than before the change
+that sped them up.
 
 ### 0.7.0 against 0.6.1
 
-The same workloads ran against the published 0.6.1 packages and 0.7.0 on both machines. These
-figures are preliminary: they come from develop and are measured again on the release commit.
+Every figure in this section compares 0.7.0 with 0.6.1 on the same machine: Linux is an
+i9-12900H, Mac an M5 Pro.
 
-```perf-lanes diagram title="0.7.0 against 0.6.1, preliminary" base="0.6.1"
-Recalculation, geomean of the shared rows, default engine | Linux: 0.073 ms instead of 0.153 ms | Mac: 0.038 ms instead of 0.082 ms
-Recalculation, geomean of the shared rows, full engine | Linux: 0.071 ms instead of 0.149 ms | Mac: 0.038 ms instead of 0.082 ms
-Edit A1 under 100,000 formulas `=$A$1+n`, default engine | Linux: 4.423 ms instead of 20.67 ms | Mac: 2.662 ms instead of 11.33 ms
-XLSX import, default engine | Linux: 1,975 ms instead of 2,036 ms | Mac: 1,025 ms instead of 1,051 ms
-XLSX export, default engine | Linux: 972 ms instead of 937 ms | Mac: 511 ms instead of 482 ms
+#### Release comparison
+
+The release capture ran on the release commit, with the published 0.6.1 packages beside it on
+both machines. Of 1,133 rows measured on both versions, 691 are at least 5% faster or smaller,
+403 are within 5%, and 34 are slower beyond their noise, each with a stated reason below.
+
+```perf-lanes diagram title="0.7.0 against 0.6.1, by user action" base="0.6.1"
+First load and startup | Linux: 0.93 of the time
+Opening a workbook or XLSX file | Linux: 0.54 of the time | Mac: 0.66 of the time
+Export | Linux: 0.81 of the time | Mac: 0.77 of the time
+Scrolling | Linux: 0.33 of the time | Mac: 0.44 of the time
+Selecting and editing | Linux: 0.57 of the time | Mac: 0.83 of the time
+Typing formulas and recalculation | Linux: 0.22 of the time | Mac: 0.39 of the time
+Filters, sorts and pivots | Linux: 0.49 of the time | Mac: 0.11 of the time
+Charts | Linux: 0.24 of the time
+Collaboration and history | Linux: 0.32 of the time
+Memory over a long session | Linux: 0.80 of the time | Mac: 0.73 of the time
 ```
 
-- Retained memory after loading 100,000 formulas, default engine: 50.3 MiB instead of 71.5 MiB on
-  Linux, and 52.3 MiB instead of 85.5 MiB on the Mac.
-- Engine download, Brotli: 363 KiB instead of 304 KiB (default) and 531 KiB instead of 423 KiB
+Each mark is the geometric mean of the 0.7.0 / 0.6.1 ratios of that action's rows.
+
+```perf-lanes diagram title="Version comparison, 0.7.0 against 0.6.1" base="0.6.1"
+Recalculation, geomean of the shared rows, default engine | Linux: 0.099 ms instead of 0.273 ms | Mac: 0.029 ms instead of 0.089 ms
+Recalculation, geomean of the shared rows, full engine | Linux: 0.101 ms instead of 0.278 ms | Mac: 0.029 ms instead of 0.089 ms
+Recalculate a fan-out over 100,000 formulas | Linux: 7.24 ms instead of 33.30 ms | Mac: 2.75 ms instead of 16.47 ms
+XLSX import, 50,000 rows, default engine | Linux: 2,272 ms instead of 3,488 ms | Mac: 736 ms instead of 1,149 ms
+XLSX export, default engine | Linux: 1,454 ms instead of 1,763 ms | Mac: 438 ms instead of 520 ms
+```
+
+- Retained memory after loading 100,000 formulas: 40.4 MiB instead of 53.4 MiB (default) and
+  34.5 MiB instead of 56.2 MiB (full) on Linux, and 38.0 MiB instead of 63.8 MiB (full) on the
+  Mac. The Mac's default-engine change, and its peak memory, are within its noise.
+- Engine download, Brotli: 389 KiB instead of 304 KiB (default) and 557 KiB instead of 423 KiB
   (full).
-- On Linux, the import differences and the default-engine export difference are within the
-  runs' noise. The method, the noise and every row are in
+- The method, the noise and every row are in
   [the comparison results](https://github.com/chh-ay/sheetwrite/blob/develop/bench/results/version-comparison/version-comparison.md).
+
+#### Measured by each change
+
+Before the release, a speed pass took the workloads that were slower than in 0.6.1 back below it
+where it could. Each change measured its own rows against 0.6.1 on Linux.
+
+```perf-lanes diagram title="Speed pass, 0.7.0 against 0.6.1" base="0.6.1"
+`RANK` over 4,000 formulas | Linux: 0.005 of the time
+`INDIRECT` over 100,000 formulas | Range: 0.305–0.309 of the time
+Load 100,000 formulas with sheet-qualified references | Range: 0.373–0.395 of the time
+`ROUND` over 10,000 formulas | Range: 0.669–0.748 of the time
+`OFFSET` over 100,000 formulas | Range: 0.516–0.522 of the time
+Conditional-format window, 100,000 rows | Range: 0.441–0.453 of the time
+Build a 100,000-row pivot | Linux: 0.680 of the time
+Paste 1,000 rows × 10 columns | Linux: 8.98 ms instead of 18.59 ms
+CSV import, 200,000 rows × 10 columns | Linux: 333.9 ms instead of 440.3 ms
+Select a range, with a command-state handler | Linux: 3.20 ms instead of 10.86 ms
+Multi-key sort of 10,000 rows | Linux: 1.673 ms instead of 5.518 ms
+One filter over 1,000,000 rows | Linux: 5.8 ms instead of 6.6 ms
+Filter 100,000 rows by a list of 50,000 values | Linux: 30.3 ms instead of 85.1 ms
+Create a 1,000,000-row paged store | Linux: 0.877–0.914 of the time
+Read a window of cells | Linux: 0.869–0.891 of the time
+Scroll sideways | Linux: 0.42 of the time
+Scroll down | Linux: 0.19–0.25 of the time
+Refuse a hostile XLSX file, in a fresh process | Linux: 0.829–0.837 of the time
+```
+
+- Every row of the pivot benchmark is faster than in 0.6.1, and two filters take 0.70 of 0.6.1's
+  time.
+- After an XLSX import, 1.07 MB stays in memory, against 1.10 MB in 0.6.1.
+- XLSX export peaks at 0.90–0.94 of 0.6.1's memory.
+- The engine's JavaScript glue is 4.4 KB smaller than in 0.6.1.
+
+#### Still slower than 0.6.1
+
+The release capture finds these rows slower than 0.6.1 beyond their noise:
+
+- **Engine download:** 28% larger on the default engine and 32% on the full engine. A cold start
+  in Node without a cached engine is 23% slower for the same reason. Loading the code a page
+  needs first and the rest after it is planned for 0.8.0.
+- **Cell editor:** opening it takes 1.02–1.09× of 0.6.1's time, about 0.03 ms more at most, and
+  committing an edit at 1,000 rows on Linux 1.08×, about 0.07 ms more.
+- **XLSX export memory on the Mac:** after a collection, the rich and shared-style exports hold
+  2.60× and 1.62× of 0.6.1's memory. JavaScriptCore's pending background compilation holds it,
+  not Sheetwrite's objects; with that compilation off, they hold 1.11–1.13×.
+- **Refusing a compression bomb:** allocates 101 KB instead of 52 KB, three 16 KB heap blocks
+  that the first call sets up.
+- **Small fixed rows:** two formula retained-memory rows (+99 B and +3.8 KB), the 1,000-row data
+  edit, a cold first-edit formula row (1.05×), and one core-paths row of two samples, which an
+  isolated rerun puts at 0.76× of 0.6.1.
 
 ### Each change against the code before it
 
@@ -400,7 +467,7 @@ import * as formulas from "@sheetwrite/formulas";
 await initSheetwrite(undefined, formulas);
 ```
 
-```ts compile
+```js partial="0.7 code; @sheetwrite/formulas no longer exists"
 import { chartsAddon } from "@sheetwrite/charts";
 import { initSheetwrite } from "@sheetwrite/core";
 import * as formulas from "@sheetwrite/formulas";
@@ -454,7 +521,8 @@ await revisions.restore(latest.version, crypto.randomUUID());
 ```
 
 ```ts compile
-import type { Grid, SyncCoordinator } from "@sheetwrite/core";
+import type { Grid } from "@sheetwrite/core";
+import type { SyncCoordinator } from "@sheetwrite/core/sync";
 import { HistoryArchive, type HistoryStorageAdapter } from "@sheetwrite/core/history";
 
 export async function restoreLatest(
@@ -485,7 +553,7 @@ Direct `@sheetwrite/wasm` and `@sheetwrite/formulas` users must replace these bi
 
 | Removed | Replacement |
 | --- | --- |
-| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` |
+| `CellStore.setColumnNumbers`, `setColumnStrings`, `setColumnStringsPacked` | From 0.7.2, `setColumnBlockCells`, `setBlockCells` or `setSparseCells`, which take one string per cell; on 0.7.0 and 0.7.1, the raw `setColumnBlockPacked`, `setBlockPacked` or `setSparseBlock` |
 | `DiffKernel.clearPage` | Consume the page arrays; the next `compare` starts a new page |
 | `DiffKernel.pageLength` | Read the length of a returned page array |
 
@@ -526,10 +594,23 @@ clients together: a 0.6 peer refuses a snapshot or patch with a `general` column
 
 ### Direct XLSX formula conversion
 
-Direct callers of `@sheetwrite/wasm` or `@sheetwrite/formulas` now pass joined
-sources, cumulative UTF-16 ends and a changed-index buffer to `convertXlsxFormulas`,
-which returns only the changed formulas. The scalar `formulaToXlsx` and `formulaFromXlsx`
-exports are removed; use a one-source batch instead. Core's
+From 0.7.2, direct callers of `@sheetwrite/wasm` or `@sheetwrite/formulas` convert a list of
+formulas with one call, which returns every formula in input order:
+
+```ts compile title="Convert formulas for an XLSX file, from 0.7.2"
+import { createEngine, formulasToXlsx } from "@sheetwrite/wasm";
+
+const engine = await createEngine();
+// ["=SUM(A1:A3)", "=_xlfn.CONCAT(A1, B1)"]
+export const saved = formulasToXlsx(engine, ["=SUM(A1:A3)", "=CONCAT(A1, B1)"]);
+engine.retire();
+```
+
+`formulasFromXlsx` reads them back, and `setSparseCells` takes one string per entry, as
+`setSparseBlock` did in 0.6. The raw `convertXlsxFormulas` stays as the low-level transport: it
+takes joined sources, cumulative UTF-16 ends and a changed-index buffer, and returns only the
+changed formulas; 0.7.0 and 0.7.1 have only the raw call. The scalar `formulaToXlsx` and
+`formulaFromXlsx` exports are removed; pass a list of one formula instead. Core's
 `XlsxFormulaEngine.convert` keeps its array interface. See
 [Direct engine calls](/docs/start/upgrade-to-0-7-0/#direct-engine-calls).
 

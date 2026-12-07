@@ -1,6 +1,7 @@
 //! Scalar probability distributions for the opt-in analysis engine.
 
-use super::super::functions::{bool_arg, number_arg, require_arity, FuncAccumulator};
+use super::super::functions::{require_arity, FuncAccumulator};
+use super::args::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -420,8 +421,9 @@ fn fraction_floor(value: f64) -> f64 {
     }
 }
 
-// Series for P and modified Lentz fraction for Q. The requested small tail
-// is calculated directly; subtracting a tiny tail would lose its precision.
+// Uses the series for P when x < shape + 1, and the modified Lentz continued fraction for Q
+// otherwise; the other tail is 1 minus the computed one. A very small tail lies in the
+// region that computes it directly, so it keeps its precision.
 pub(super) fn gamma_probability(shape: f64, x: f64, is_right: bool) -> NumberResult {
     if x == 0.0 {
         return Ok(if is_right { 1.0 } else { 0.0 });
@@ -665,7 +667,8 @@ fn gamma_inverse(probability: f64, shape: f64, scale: f64, is_right: bool) -> Nu
     } else {
         1.0 - probability
     };
-    // The shape is fixed throughout bracketing and bisection.
+    // The shape does not change during bracketing and bisection, so its log-gamma is
+    // computed once here.
     let log_shape = log_gamma(shape);
     Ok(scale
         * positive_inverse(
@@ -771,25 +774,40 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> NumberR
 /// at least `criterion`. Arguments must already be truncated and validated.
 ///
 /// The cumulative probability rises with the count, so a bisection over the
-/// integer counts needs about 34 steps for the largest trial counts. A
-/// cumulative probability within rounding error of `criterion` meets it, so
-/// exact cases such as 1/16 for no successes in 4 fair trials stop there.
+/// counts needs about log2(`trials`) steps. Past 2^53 not every whole number
+/// is a double, so the search runs over the doubles there: each step keeps
+/// the midpoint below `upper` and moves `lower` to the next double, and the
+/// interval shrinks every time. A cumulative probability within rounding
+/// error of `criterion` meets it, so exact cases such as 1/16 for no
+/// successes in 4 fair trials stop there.
 pub(super) fn binomial_inverse(trials: f64, probability: f64, criterion: f64) -> NumberResult {
     let threshold = criterion - criterion * CUMULATIVE_TOLERANCE;
     let mut lower = 0.0;
     let mut upper = trials;
 
     while lower < upper {
-        let middle = (lower + (upper - lower) * HALF).floor();
+        let halfway = (lower + (upper - lower) * HALF).floor();
+        let middle = if halfway < upper { halfway } else { lower };
 
         if binomial_cumulative(middle, trials, probability)? >= threshold {
             upper = middle;
         } else {
-            lower = middle + 1.0;
+            lower = next_count(middle);
         }
     }
 
     Ok(lower)
+}
+
+/// The count after `count`, a whole number at least zero: `count + 1` while
+/// that is a double, else the next double up.
+fn next_count(count: f64) -> f64 {
+    let next = count + 1.0;
+    if next > count {
+        next
+    } else {
+        f64::from_bits(count.to_bits() + 1)
+    }
 }
 
 /// The hypergeometric probability of exactly `sample_successes` successes in
@@ -829,312 +847,19 @@ pub(super) fn negative_binomial_mass(failures: f64, successes: f64, probability:
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use Function as F;
+    use super::NAMES;
+    use crate::eval::excel_results_tests::DISTRIBUTION_EXAMPLES;
 
-    fn call(function: Function, arguments: &[Value]) -> Value {
-        let mut values = FuncAccumulator::default();
-        for argument in arguments {
-            values.push_scalar(argument.clone()).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-        evaluate(function, &values)
-    }
-
-    fn assert_number(function: Function, numbers: &[f64], expected: f64, tolerance: f64) {
-        let arguments: Vec<Value> = numbers.iter().copied().map(Value::number).collect();
-        let Value::Number(actual) = call(function, &arguments) else {
-            panic!("{function} returned an error");
-        };
-        assert!(
-            (actual - expected).abs() <= tolerance,
-            "{function}: {actual} != {expected}"
-        );
-    }
-
-    /// Excel results published in the "Example" table of each Microsoft Support page,
-    /// `https://support.microsoft.com/en-us/excel/functions/<slug>-function`.
-    /// Some pages truncate and others round, so the tolerance is one unit in the last
-    /// published digit.
-    const MICROSOFT_EXAMPLES: &[(&str, Function, &[f64], &str)] = &[
-        (
-            "beta-dist",
-            F::BETA_DIST,
-            &[2.0, 8.0, 10.0, 1.0, 1.0, 3.0],
-            "0.6854706",
-        ),
-        (
-            "beta-dist",
-            F::BETA_DIST,
-            &[2.0, 8.0, 10.0, 0.0, 1.0, 3.0],
-            "1.4837646",
-        ),
-        (
-            "beta-inv",
-            F::BETA_INV,
-            &[0.685470581, 8.0, 10.0, 1.0, 3.0],
-            "2",
-        ),
-        (
-            "binom-dist",
-            F::BINOM_DIST,
-            &[6.0, 10.0, 0.5, 0.0],
-            "0.2050781",
-        ),
-        ("chisq-dist", F::CHISQ_DIST, &[0.5, 1.0, 1.0], "0.52049988"),
-        ("chisq-dist", F::CHISQ_DIST, &[2.0, 3.0, 0.0], "0.20755375"),
-        (
-            "chisq-dist-rt",
-            F::CHISQ_DIST_RT,
-            &[18.307, 10.0],
-            "0.0500006",
-        ),
-        ("chisq-inv", F::CHISQ_INV, &[0.93, 1.0], "3.283020286"),
-        ("chisq-inv", F::CHISQ_INV, &[0.6, 2.0], "1.832581464"),
-        (
-            "chisq-inv-rt",
-            F::CHISQ_INV_RT,
-            &[0.050001, 10.0],
-            "18.306973",
-        ),
-        (
-            "confidence-norm",
-            F::CONFIDENCE_NORM,
-            &[0.05, 2.5, 50.0],
-            "0.692952",
-        ),
-        (
-            "confidence-t",
-            F::CONFIDENCE_T,
-            &[0.05, 1.0, 50.0],
-            "0.284196855",
-        ),
-        ("expon-dist", F::EXPON_DIST, &[0.2, 10.0, 1.0], "0.86466472"),
-        ("expon-dist", F::EXPON_DIST, &[0.2, 10.0, 0.0], "1.35335283"),
-        ("f-dist", F::F_DIST, &[15.2069, 6.0, 4.0, 1.0], "0.99"),
-        ("f-dist", F::F_DIST, &[15.2069, 6.0, 4.0, 0.0], "0.0012238"),
-        ("f-dist-rt", F::F_DIST_RT, &[15.2068649, 6.0, 4.0], "0.01"),
-        ("f-inv", F::F_INV, &[0.01, 6.0, 4.0], "0.10930991"),
-        ("f-inv-rt", F::F_INV_RT, &[0.01, 6.0, 4.0], "15.20686"),
-        ("fisher", F::FISHER, &[0.75], "0.9729551"),
-        ("fisherinv", F::FISHERINV, &[0.972955], "0.75"),
-        ("gamma", F::GAMMA, &[2.5], "1.329"),
-        ("gamma", F::GAMMA, &[-3.75], "0.268"),
-        (
-            "gamma-dist",
-            F::GAMMA_DIST,
-            &[10.00001131, 9.0, 2.0, 0.0],
-            "0.032639",
-        ),
-        (
-            "gamma-dist",
-            F::GAMMA_DIST,
-            &[10.00001131, 9.0, 2.0, 1.0],
-            "0.068094",
-        ),
-        (
-            "gamma-inv",
-            F::GAMMA_INV,
-            &[0.068094, 9.0, 2.0],
-            "10.0000112",
-        ),
-        ("gammaln", F::GAMMALN, &[4.0], "1.7917595"),
-        ("gammaln-precise", F::GAMMALN_PRECISE, &[4.0], "1.7917595"),
-        ("gauss", F::GAUSS, &[2.0], "0.47725"),
-        (
-            "lognorm-dist",
-            F::LOGNORM_DIST,
-            &[4.0, 3.5, 1.2, 1.0],
-            "0.0390836",
-        ),
-        (
-            "lognorm-dist",
-            F::LOGNORM_DIST,
-            &[4.0, 3.5, 1.2, 0.0],
-            "0.0176176",
-        ),
-        (
-            "lognorm-inv",
-            F::LOGNORM_INV,
-            &[0.039084, 3.5, 1.2],
-            "4.0000252",
-        ),
-        (
-            "norm-dist",
-            F::NORM_DIST,
-            &[42.0, 40.0, 1.5, 1.0],
-            "0.9087888",
-        ),
-        (
-            "norm-dist",
-            F::NORM_DIST,
-            &[42.0, 40.0, 1.5, 0.0],
-            "0.10934",
-        ),
-        ("norm-inv", F::NORM_INV, &[0.908789, 40.0, 1.5], "42.000002"),
-        (
-            "norm-s-dist",
-            F::NORM_S_DIST,
-            &[1.333333, 1.0],
-            "0.908788726",
-        ),
-        (
-            "norm-s-dist",
-            F::NORM_S_DIST,
-            &[1.333333, 0.0],
-            "0.164010148",
-        ),
-        ("norm-s-inv", F::NORM_S_INV, &[0.908789], "1.3333347"),
-        ("phi", F::PHI, &[0.75], "0.301137432"),
-        (
-            "poisson-dist",
-            F::POISSON_DIST,
-            &[2.0, 5.0, 1.0],
-            "0.124652",
-        ),
-        (
-            "poisson-dist",
-            F::POISSON_DIST,
-            &[2.0, 5.0, 0.0],
-            "0.084224",
-        ),
-        (
-            "standardize",
-            F::STANDARDIZE,
-            &[42.0, 40.0, 1.5],
-            "1.33333333",
-        ),
-        ("t-dist", F::T_DIST, &[60.0, 1.0, 1.0], "0.99469533"),
-        ("t-dist", F::T_DIST, &[8.0, 3.0, 0.0], "0.00073691"),
-        ("t-dist-2t", F::T_DIST_2T, &[1.959999998, 60.0], "0.054645"),
-        ("t-dist-rt", F::T_DIST_RT, &[1.959999998, 60.0], "0.027322"),
-        ("t-inv", F::T_INV, &[0.75, 2.0], "0.8164966"),
-        ("t-inv-2t", F::T_INV_2T, &[0.546449, 60.0], "0.606533076"),
-        (
-            "weibull-dist",
-            F::WEIBULL_DIST,
-            &[105.0, 20.0, 100.0, 1.0],
-            "0.929581",
-        ),
-        (
-            "weibull-dist",
-            F::WEIBULL_DIST,
-            &[105.0, 20.0, 100.0, 0.0],
-            "0.035589",
-        ),
-    ];
-
+    /// A function added to this family needs its published example too.
     #[test]
-    fn microsoft_published_examples_cover_every_function() {
-        for (slug, function, arguments, published) in MICROSOFT_EXAMPLES {
-            let decimals = published
-                .split_once('.')
-                .map_or(0, |(_, fraction)| fraction.len());
-            let tolerance = 10f64.powi(-(decimals as i32));
-            let expected: f64 = published.parse().unwrap();
-            assert_number(*function, arguments, expected, tolerance);
+    fn every_function_has_a_published_example() {
+        for name in NAMES {
+            let call = format!("={name}(");
             assert!(
-                slug.replace('-', ".").eq_ignore_ascii_case(function.name()),
-                "{slug} documents {function}"
-            );
-        }
-        let mut covered: Vec<&str> = MICROSOFT_EXAMPLES
-            .iter()
-            .map(|example| example.1.name())
-            .collect();
-        covered.dedup();
-        assert_eq!(covered, NAMES);
-    }
-
-    #[test]
-    fn distribution_tails_and_inverse_endpoints() {
-        // Independent closed forms: df=2 chi-square and shape=1 gamma are exponential;
-        // df=1 Student is Cauchy, and equal unit beta parameters are uniform.
-        assert_number(F::CHISQ_DIST_RT, &[100.0, 2.0], (-50.0f64).exp(), 1e-35);
-        assert_number(
-            F::CHISQ_INV_RT,
-            &[1e-20, 2.0],
-            -2.0 * (1e-20f64).ln(),
-            1e-11,
-        );
-        assert_number(
-            F::GAMMA_INV,
-            &[0.25, 1.0, 3.0],
-            -3.0 * (0.75f64).ln(),
-            1e-12,
-        );
-        assert_number(F::T_INV, &[0.75, 1.0], 1.0, 1e-13);
-        assert_number(F::T_INV_2T, &[1.0, 3.0], 0.0, 0.0);
-        assert_number(F::BETA_INV, &[1e-20, 1.0, 1.0], 1e-20, 1e-32);
-        assert_number(F::NORM_S_INV, &[0.5], 0.0, 0.0);
-        assert_number(F::BETA_INV, &[1.0, 2.0, 4.0, 3.0, 8.0], 8.0, 0.0);
-        assert_number(F::GAMMA, &[-0.5], -2.0 * std::f64::consts::PI.sqrt(), 1e-13);
-        assert_number(F::BINOM_DIST, &[2.9, 4.8, 0.5, 0.0], 0.375, 1e-14);
-        assert_number(F::POISSON_DIST, &[0.0, 0.0, 1.0], 1.0, 0.0);
-        assert_number(F::WEIBULL_DIST, &[0.0, 1.0, 2.0, 0.0], 0.5, 0.0);
-        assert_number(F::T_DIST_RT, &[-1.0, 1.0], 0.75, 1e-15);
-    }
-
-    #[test]
-    fn scalar_coercion_arity_and_domain_errors() {
-        assert_eq!(
-            call(F::NORM_S_DIST, &[Value::text("0"), Value::text("TRUE")]),
-            Value::Number(0.5)
-        );
-        assert_eq!(
-            call(F::PHI, &[Value::Error(FormulaError::Ref)]),
-            Value::Error(FormulaError::Ref)
-        );
-        assert_eq!(
-            call(F::NORM_S_DIST, &[Value::text("one"), Value::Bool(true)]),
-            Value::Error(FormulaError::Value)
-        );
-        // Domain rules from the "Remarks" section of each Microsoft Support page.
-        for (function, inputs, error) in [
-            (F::NORM_DIST, vec![0.0, 0.0, 0.0, 1.0], FormulaError::Num),
-            (F::NORM_INV, vec![1.0, 0.0, 1.0], FormulaError::Num),
-            (F::T_DIST, vec![1.0, 0.5, 1.0], FormulaError::Num),
-            (F::T_DIST_2T, vec![-1.0, 3.0], FormulaError::Num),
-            (F::T_INV, vec![0.0, 2.0], FormulaError::Num),
-            (F::T_INV_2T, vec![0.0, 2.0], FormulaError::Num),
-            (F::CHISQ_DIST, vec![-1.0, 2.0, 1.0], FormulaError::Num),
-            (F::CHISQ_DIST_RT, vec![1.0, 1e11], FormulaError::Num),
-            (F::CHISQ_INV, vec![1.5, 2.0], FormulaError::Num),
-            (F::CHISQ_INV_RT, vec![-0.5, 2.0], FormulaError::Num),
-            (F::F_DIST, vec![1.0, 0.9, 2.0, 1.0], FormulaError::Num),
-            (F::F_DIST_RT, vec![-1.0, 2.0, 2.0], FormulaError::Num),
-            (F::F_INV, vec![1.5, 2.0, 2.0], FormulaError::Num),
-            (F::F_INV_RT, vec![0.5, 2.0, 0.0], FormulaError::Num),
-            (F::BINOM_DIST, vec![5.0, 4.0, 0.5, 1.0], FormulaError::Num),
-            (F::BINOM_DIST, vec![1.0, 4.0, 1.5, 1.0], FormulaError::Num),
-            (F::POISSON_DIST, vec![1.0, -1.0, 1.0], FormulaError::Num),
-            (F::EXPON_DIST, vec![1.0, 0.0, 1.0], FormulaError::Num),
-            (F::GAMMA_DIST, vec![-1.0, 1.0, 1.0, 1.0], FormulaError::Num),
-            (F::GAMMA_INV, vec![0.5, 1.0, 0.0], FormulaError::Num),
-            (F::BETA_DIST, vec![0.5, 2.0, 2.0], FormulaError::Value),
-            (
-                F::BETA_DIST,
-                vec![0.5, 2.0, 2.0, 1.0, 1.0, 1.0],
-                FormulaError::Num,
-            ),
-            (F::BETA_INV, vec![0.0, 2.0, 2.0], FormulaError::Num),
-            (F::LOGNORM_DIST, vec![0.0, 0.0, 1.0, 1.0], FormulaError::Num),
-            (F::LOGNORM_INV, vec![1.0, 0.0, 1.0], FormulaError::Num),
-            (F::WEIBULL_DIST, vec![1.0, 0.0, 1.0, 1.0], FormulaError::Num),
-            (F::CONFIDENCE_NORM, vec![1.0, 1.0, 10.0], FormulaError::Num),
-            (F::CONFIDENCE_T, vec![0.05, 1.0, 1.0], FormulaError::DivZero),
-            (F::STANDARDIZE, vec![1.0, 0.0, 0.0], FormulaError::Num),
-            (F::FISHER, vec![1.0], FormulaError::Num),
-            (F::GAMMA, vec![0.0], FormulaError::Num),
-            (F::GAMMA, vec![-2.0], FormulaError::Num),
-            (F::GAMMALN, vec![0.0], FormulaError::Num),
-            (F::NORM_S_INV, vec![0.0], FormulaError::Num),
-        ] {
-            let arguments: Vec<Value> = inputs.into_iter().map(Value::number).collect();
-            assert_eq!(
-                call(function, &arguments),
-                Value::Error(error),
-                "{function}"
+                DISTRIBUTION_EXAMPLES
+                    .iter()
+                    .any(|(formula, _)| formula.starts_with(&call)),
+                "{name} has no example"
             );
         }
     }

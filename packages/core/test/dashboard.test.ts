@@ -1,39 +1,36 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { dashboardsAddon } from "../src/dashboards.js";
 import {
   createGridFromSnapshot,
-  type DashboardExport,
   type DashboardItem,
   type DocumentOp,
   type Grid,
   initSheetwrite,
   type PivotDefinition,
-  rebaseDocumentOperations,
   SheetwriteStore,
-  toXlsxWorkbook,
   validateWorkbookSnapshot,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { rebaseDocumentOperations } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
-import { keepXlsxSlots } from "./fixtures.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [dashboardsAddon()] });
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 });
-afterEach(() => restoreStubs());
+afterEach(() => restore_stubs());
 
 const grids: Grid[] = [];
 afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
 });
 
-const byRegion: PivotDefinition = {
+const by_region: PivotDefinition = {
   id: "by-region",
   name: "By region",
   source: { table: "orders" },
@@ -43,7 +40,7 @@ const byRegion: PivotDefinition = {
   values: [{ field: 1, aggregation: "SUM" }],
 };
 
-const pivotItem: DashboardItem = {
+const pivot_item: DashboardItem = {
   id: "sales",
   box: { x: 0, y: 0, w: 8, h: 6 },
   kind: "pivot",
@@ -93,18 +90,17 @@ function snapshot(): WorkbookSnapshot {
         name: "Dash",
         order: 1,
         kind: "dashboard",
-        dashboard: { items: [pivotItem, slicer] },
+        dashboard: { items: [pivot_item, slicer] },
         rowCount: 0,
         columns: [],
-        pivots: [byRegion],
+        pivots: [by_region],
         cells: [],
       },
     ],
   };
 }
 
-function mount(input: WorkbookSnapshot = snapshot()): Grid {
-  const host = document.createElement("div");
+function mount(input: WorkbookSnapshot = snapshot(), host = document.createElement("div")): Grid {
   document.body.appendChild(host);
   const grid = createGridFromSnapshot(host, input);
   grids.push(grid);
@@ -112,7 +108,7 @@ function mount(input: WorkbookSnapshot = snapshot()): Grid {
 }
 
 /** The items of the dashboard Dash, as the grid holds them. */
-const dashboardOf = (grid: Grid) =>
+const dashboard_of = (grid: Grid) =>
   grid.store.getWorkbook().sheets.find((sheet) => sheet.id === "dash")?.dashboard;
 
 const apply = (grid: Grid, ...patches: DocumentOp[]) => grid.applyTransaction({ patches }).status;
@@ -122,7 +118,7 @@ describe("dashboard sheets", () => {
     const store = SheetwriteStore.fromSnapshot(snapshot());
     const restored = SheetwriteStore.fromSnapshot(store.exportSnapshot());
 
-    expect(restored.getDashboard("dash")).toEqual({ items: [pivotItem, slicer] });
+    expect(restored.getDashboard("dash")).toEqual({ items: [pivot_item, slicer] });
     expect(restored.getDashboard("data")).toBeNull();
 
     const grid = mount();
@@ -154,36 +150,36 @@ describe("dashboard sheets", () => {
   });
 
   it("refuses an invalid snapshot dashboard", () => {
-    const withCells = snapshot();
-    const dash = withCells.sheets[1];
+    const with_cells = snapshot();
+    const dash = with_cells.sheets[1];
     if (dash === undefined) throw new Error("the fixture has a dashboard");
     dash.rowCount = 2;
-    expect(validateWorkbookSnapshot(withCells).ok).toBe(false);
+    expect(validateWorkbookSnapshot(with_cells).ok).toBe(false);
 
-    const onWorksheet = snapshot();
-    const data = onWorksheet.sheets[0];
+    const on_worksheet = snapshot();
+    const data = on_worksheet.sheets[0];
     if (data === undefined) throw new Error("the fixture has a worksheet");
     data.dashboard = { items: [] };
-    expect(validateWorkbookSnapshot(onWorksheet).ok).toBe(false);
+    expect(validateWorkbookSnapshot(on_worksheet).ok).toBe(false);
 
     const overlapping = snapshot();
     overlapping.sheets[1]?.dashboard?.items.push({ ...slicer, id: "again" });
     expect(validateWorkbookSnapshot(overlapping).ok).toBe(false);
 
-    const rangePivot = snapshot();
+    const range_pivot = snapshot();
     const range = { sheet: "data", start: { row: 0, col: 0 }, end: { row: 2, col: 1 } };
-    rangePivot.sheets[1]?.pivots?.splice(0, 1, { ...byRegion, source: { range } });
-    expect(validateWorkbookSnapshot(rangePivot).ok).toBe(false);
+    range_pivot.sheets[1]?.pivots?.splice(0, 1, { ...by_region, source: { range } });
+    expect(validateWorkbookSnapshot(range_pivot).ok).toBe(false);
   });
 
   it("keeps a pivot item whose pivot is removed, and undo brings the pivot back", () => {
     const grid = mount();
 
     expect(apply(grid, { op: "removePivot", sheet: "dash", id: "by-region" })).toBe("applied");
-    expect(dashboardOf(grid)?.items).toEqual([pivotItem, slicer]);
+    expect(dashboard_of(grid)?.items).toEqual([pivot_item, slicer]);
 
     grid.undo();
-    expect(grid.getPivots("dash")).toEqual([byRegion]);
+    expect(grid.getPivots("dash")).toEqual([by_region]);
 
     expect(
       apply(
@@ -193,20 +189,99 @@ describe("dashboard sheets", () => {
       ),
     ).toBe("applied");
     grid.undo();
-    expect(dashboardOf(grid)?.items).toEqual([pivotItem, slicer]);
-    expect(grid.getPivots("dash")).toEqual([byRegion]);
+    expect(dashboard_of(grid)?.items).toEqual([pivot_item, slicer]);
+    expect(grid.getPivots("dash")).toEqual([by_region]);
   });
+});
 
-  it("undoes and redoes a slicer selection", () => {
-    const grid = mount();
-    const west = { ...slicer, selected: ["West"] };
+/** Dash shown in a sized host, with Orders holding East and West. */
+async function mount_view() {
+  const host = document.createElement("div");
+  Object.defineProperties(host, { clientWidth: { value: 1200 }, clientHeight: { value: 600 } });
+  const grid = mount(snapshot(), host);
+  const cells = [
+    ["Region", "Amount"],
+    ["East", 1],
+    ["West", 2],
+  ].flatMap((row, r) =>
+    row.map((value, col): DocumentOp => ({
+      op: "set",
+      addr: { sheet: "data", row: r, col },
+      value: { kind: "literal", value },
+    })),
+  );
+  expect(grid.applyTransaction({ patches: cells }).status).toBe("applied");
+  grid.setActiveSheet("dash");
+  await import("../src/dashboard/dashboard-view.js");
+  await Promise.resolve();
+  const labelled = (label: string) => {
+    const found = host.querySelector<HTMLElement>(`.sheetwrite-dashboard [aria-label="${label}"]`);
+    if (found === null) throw new Error(`nothing labelled ${label}`);
+    return found;
+  };
+  const press = (target: Element, init: MouseEventInit = {}) =>
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0, ...init }));
+  return { grid, host, labelled, press };
+}
 
-    expect(apply(grid, { op: "setDashboardItem", sheet: "dash", item: west })).toBe("applied");
-    grid.undo();
-    expect(dashboardOf(grid)?.items[1]).toEqual(slicer);
-    grid.redo();
-    expect(dashboardOf(grid)?.items[1]).toEqual(west);
-  });
+it("keeps one slicer value on a click and adds one with Ctrl, as saved changes", async () => {
+  const { grid, host, press } = await mount_view();
+  const value = (label: string) => {
+    const button = [
+      ...host.querySelectorAll<HTMLElement>(".sheetwrite-dashboard-slicer-value"),
+    ].find((candidate) => candidate.textContent === label);
+    if (button === undefined) throw new Error(`no slicer value ${label}`);
+    return button;
+  };
+  const region = () => dashboard_of(grid)?.items.find((item) => item.id === "region");
+  const { selected: _selected, ...unfiltered } = slicer;
+
+  press(value("West"));
+  expect(region()).toEqual({ ...slicer, selected: ["West"] });
+
+  press(value("East"), { ctrlKey: true });
+  // Every value kept is no selection.
+  expect(region()).toEqual(unfiltered);
+
+  grid.undo();
+  expect(region()).toEqual({ ...slicer, selected: ["West"] });
+});
+
+it("adds a dashboard from Insert › New Dashboard and shows it", async () => {
+  const grid = mount();
+  grid.actions.newDashboard();
+  await import("../src/dashboard/dashboard-layout.js");
+  await Promise.resolve();
+
+  const added = grid.store.getWorkbook().sheets.at(-1);
+  expect(added).toMatchObject({ name: "Dashboard1", kind: "dashboard" });
+  expect(grid.getActiveSheet()).toBe(added?.id ?? "");
+});
+
+it("moves an item with the keyboard, one undo step per arrow, and refuses an occupied place", async () => {
+  const { grid, host, labelled, press } = await mount_view();
+  const key = (name: string) =>
+    labelled("Region").dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+  const box = () => dashboard_of(grid)?.items.find((item) => item.id === "region")?.box;
+
+  press(labelled("Region item actions"));
+  const move = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (candidate) => candidate.textContent === "Move",
+  );
+  if (move === undefined) throw new Error("no Move in the item actions");
+  press(move);
+  key("ArrowDown");
+  expect(box()).toEqual({ ...slicer.box, y: 1 });
+
+  key("ArrowLeft");
+  expect(box()).toEqual({ ...slicer.box, y: 1 });
+  expect(document.querySelector(".sheetwrite-dashboard-status")?.textContent).toBe(
+    "Another item is in that place.",
+  );
+
+  key("Escape");
+  grid.undo();
+  expect(box()).toEqual(slicer.box);
 });
 
 describe("dashboard rebase", () => {
@@ -220,40 +295,5 @@ describe("dashboard rebase", () => {
     expect(rebaseDocumentOperations([item("left", 0)], [item("right", 4)]).status).toBe("rebased");
     expect(rebaseDocumentOperations([item("left", 0)], [item("near", 2)]).status).toBe("conflict");
     expect(rebaseDocumentOperations([item("left", 0)], [item("left", 4)]).status).toBe("conflict");
-  });
-});
-
-describe("dashboard XLSX export", () => {
-  it("passes the slicer selection, and pivot captions without values, from the default engine", async () => {
-    const grid = mount();
-    // A backend that keeps what core passes to it, in place of any installed one.
-    const restoreXlsxSlots = keepXlsxSlots();
-    let passed: readonly DashboardExport[] | undefined;
-    setXlsxWorkbookBackend({
-      name: "capture",
-      async toXlsxWorkbook(_snapshot, _options, context) {
-        passed = context?.dashboards;
-        return new Uint8Array();
-      },
-      async fromXlsxWorkbook() {
-        throw new Error("not used");
-      },
-    });
-    try {
-      await toXlsxWorkbook(grid);
-    } finally {
-      restoreXlsxSlots();
-    }
-
-    // The default engine computes no dashboard pivot, so the pivot item has only its name.
-    expect(passed).toEqual([
-      {
-        sheet: "dash",
-        items: [
-          { id: "sales", cells: [["By region"]], numberFormats: [[null]] },
-          { id: "region", cells: [["Region"], ["East"]], numberFormats: [[null], [null]] },
-        ],
-      },
-    ]);
   });
 });

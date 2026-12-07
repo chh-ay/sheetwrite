@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { act } from "react";
 
 import type { GridReadyEvent } from "../packages/core/dist/adapter.js";
-import { type Grid, SheetwriteError } from "../packages/core/dist/index.js";
+import type { Grid } from "../packages/core/dist/index.js";
+import type * as Core from "../packages/core/src/index.js";
 import { installCanvasTestStubs } from "../packages/core/src/testing.js";
 import { mountReact } from "../packages/react/test/mount.js";
 import { mountSvelte } from "../packages/svelte/test/mount.js";
@@ -12,6 +13,10 @@ import {
   type AdapterConformanceProps,
   makeConformanceWorkbook,
 } from "./adapter-lifecycle-contract.js";
+
+// Under Bun the adapters load core's bundled build, so the error class comes from there too.
+const BUILT_CORE: string = "../packages/core/dist/bundled/index.js";
+const { SheetwriteError } = (await import(BUILT_CORE)) as typeof Core;
 
 // Runs in its own process: WASM initialization is process-wide, and this probe
 // observes an adapter mounting before, during and after it.
@@ -91,6 +96,16 @@ try {
     staleErrors += 1;
   });
   assert.ok(stale.mounted.host.querySelector("[data-lifecycle-fallback]"));
+  // Without a fallback the built-in skeleton covers the host while WASM loads.
+  const bare = await mountAdapter({
+    workbook,
+    wasmSource: staleSource.promise as AdapterConformanceProps["wasmSource"],
+  });
+  assert.ok(
+    bare.host.querySelector(".sheetwrite-fallback > .sheetwrite-skeleton"),
+    "a mount without a fallback did not show the built-in skeleton",
+  );
+  await bare.unmount();
   await stale.mounted.unmount();
   staleSource.resolve(new Uint8Array([0]).buffer);
   await Bun.sleep(SETTLE_MS);
@@ -168,6 +183,34 @@ try {
   assert.equal(currentFailures.length, 2);
   await current.mounted.unmount();
   assert.equal(current.mounted.getPublishedGrid() ?? null, null);
+
+  // On a page whose WASM is already initialized there is nothing to wait for, so a new
+  // mount never renders its fallback, not even before its grid is created.
+  const selector = "[data-lifecycle-fallback]";
+  const fallbackInsertions: Element[] = [];
+  const recordFallbacks = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      // A framework can insert the host with the fallback inside it and remove the
+      // fallback before the observer runs; the removal then shows that it was rendered.
+      for (const node of [...record.addedNodes, ...record.removedNodes]) {
+        if (!(node instanceof Element)) continue;
+        if (node.matches(selector) || node.querySelector(selector)) fallbackInsertions.push(node);
+      }
+    }
+  };
+  const observer = new MutationObserver(recordFallbacks);
+  observer.observe(document.body, { childList: true, subtree: true });
+  const lateReady: GridReadyEvent[] = [];
+  const late = await mountAdapter({
+    workbook,
+    fallbackLabel: "loading",
+    onReady: (event) => lateReady.push(event),
+  });
+  await waitFor(() => lateReady.length === 1, "a mount after initialization did not become ready");
+  recordFallbacks(observer.takeRecords());
+  observer.disconnect();
+  assert.equal(fallbackInsertions.length, 0, "a mount after initialization rendered its fallback");
+  await late.unmount();
 } finally {
   restoreCanvas();
 }

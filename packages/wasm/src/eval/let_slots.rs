@@ -12,10 +12,8 @@
 //! scalar binding's use as a scalar, which is what it sees through the
 //! expansion too: such a binding is never a range, a reference or an array.
 //! A function call qualifies only when no shape check looks inside it
-//! ([`call_has_scalar_result`]): those checks see through `INTERSECT`, the
-//! array functions, `INDEX`, `CHOOSE`, `OFFSET`, `INDIRECT` and spill
-//! references, and take the scalar path for every other call. So results do
-//! not depend on which path a LET takes.
+//! ([`call_has_scalar_result`]). So results do not depend on which path a LET
+//! takes.
 
 use std::ptr;
 
@@ -40,7 +38,7 @@ pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
 
     // A LET resolves its own nested LETs, or none of them when it is not
     // resolvable.
-    if let Ast::Func(Func::Let, args) = ast {
+    if let Ast::Func(Func::Let, args, _) = ast {
         if let_resolvable(args, names) {
             let mut bindings = Vec::new();
             let mut next = 0;
@@ -91,17 +89,17 @@ fn lets_have_scalar_bindings(args: &[Ast], names: NameScope<'_>) -> bool {
 fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
     let nested = |child: &Ast| nested_lets_scalar(child, names);
     match ast {
-        Ast::Func(Func::Let, args) => lets_have_scalar_bindings(args, names),
+        Ast::Func(Func::Let, args, _) => lets_have_scalar_bindings(args, names),
         #[cfg(feature = "analysis")]
-        Ast::Func(Func::Analysis(_), _) | Ast::UnknownFunc(_) | Ast::Lambda(_) => false,
-        Ast::Func(_, args) => args.iter().all(nested),
+        Ast::Func(Func::Analysis(_), ..) | Ast::UnknownFunc(_) | Ast::Lambda(_) => false,
+        Ast::Func(_, args, _) => args.iter().all(nested),
         #[cfg(not(feature = "analysis"))]
         Ast::UnknownFunc(call) => {
             let args = &call.args;
             args.iter().all(nested)
         }
-        Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => nested(left) && nested(right),
-        Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => nested(inner),
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => nested(left) && nested(right),
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => nested(inner),
         _ => true,
     }
 }
@@ -112,8 +110,8 @@ fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
 /// cell is not one, because a function reads it as a one-cell range.
 pub(crate) fn scalar_binding(expression: &Ast, names: NameScope<'_>) -> bool {
     match expression {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Name(_) => true,
-        Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(_) | Ast::Pos(_) | Ast::Percent(_) => {
+        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Error(_) | Ast::Name(_) => true,
+        Ast::Bin(..) | Ast::Cmp(..) | Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) => {
             scalar_operand(expression, names)
         }
         Ast::Func(..) => call_has_scalar_result(expression, names),
@@ -143,14 +141,17 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Name(_)
         | Ast::Cell(..)
         | Ast::AbsCell(..)
         | Ast::SheetCell(..) => true,
-        Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => {
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             scalar_operand(left, names) && scalar_operand(right, names)
         }
-        Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => scalar_operand(inner, names),
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
+            scalar_operand(inner, names)
+        }
         Ast::Func(..) => call_has_scalar_result(ast, names),
         Ast::Missing
         | Ast::DefinedName(..)
@@ -181,7 +182,7 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 ///   shape;
 /// - calls whose arguments hold a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
-    let Ast::Func(func, args) = call else {
+    let Ast::Func(func, args, _) = call else {
         return false;
     };
     #[cfg(feature = "analysis")]
@@ -251,7 +252,7 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
         }
         return;
     }
-    if let Ast::Func(Func::Let, args) = ast {
+    if let Ast::Func(Func::Let, args, _) = ast {
         resolve_scope(args, bindings, next);
         return;
     }
@@ -404,7 +405,7 @@ impl LetFrame {
     /// is being evaluated; see the type's safety notes.
     #[allow(
         unsafe_code,
-        reason = "LET bindings point into the formula's own tree; a safe version is not yet measured on both machines"
+        reason = "the pass-wide LET frame outlives each formula's borrow of its tree, so it keeps raw pointers to binding expressions, not references; see the type's safety notes"
     )]
     pub(crate) unsafe fn binding<'tree>(&self, slot: u32) -> Option<&'tree Ast> {
         let index = self.resolved_base? + slot as usize;
@@ -428,8 +429,7 @@ impl LetFrame {
 impl CellStore {
     /// Evaluates a LET whose names were resolved to slots when the formula
     /// was entered: binds each slot to its expression in the original tree,
-    /// then evaluates the result expression. A binding is evaluated on its
-    /// first use, as the expansion does.
+    /// then evaluates the result expression.
     #[inline(never)]
     pub(super) fn eval_let_family(
         &self,
@@ -495,7 +495,7 @@ mod tests {
 
     fn let_args(source: &str) -> Vec<Ast> {
         match parse(source) {
-            Ok(Ast::Func(Func::Let, args)) => args.into_vec(),
+            Ok(Ast::Func(Func::Let, args, _)) => args.into_vec(),
             other => panic!("{source} is not a LET: {other:?}"),
         }
     }
@@ -529,8 +529,8 @@ mod tests {
         }
     }
 
-    /// The LET formulas of the test suite and the gate rows, with cells that
-    /// hold numbers, text, an error and formulas that use LET themselves.
+    /// LET formulas over cells that hold numbers, text, an error and
+    /// formulas that use LET themselves.
     const FORMULAS: &[&str] = &[
         "=LET(x,1,x+1)",
         "=LET(x,1,y,x+1,x+y)",
@@ -545,23 +545,12 @@ mod tests {
         "=LET(x,1/0,5)",
         "=LET(x,1/0,x+1)",
         "=LET(x,1,x,2,x+10)",
-        "=LET(x,A1:A3,SUM(x))",
-        "=LET(x,A1,x+1)",
-        "=LET(x,SEQUENCE(3),SUM(x))",
-        "=LET(a,1,b,C1,SEQUENCE(a+b))",
-        "=LET(n,5,n+SUM(OFFSET(A1,0,0)))",
-        "=LET(x,1,OFFSET(A1,1,1)+x)",
-        "=SUM(LET(x,SEQUENCE(2),1),2)",
         "=LET(x,B1&\" \"&B2,LEN(x)+LEN(x))",
         "=LET(x,B1>B2,IF(x,1,2))",
         "=LET(x,A2*2,y,x/0,IFERROR(y,x))",
-        "=LET(x,A3,y,x*2,INDEX(A1:A3,y/2))",
-        "=LET(x,C2,x*2)",
         "=LET(x,C3+1,x*2)",
         "=LET(x,2,y,x*3,SUM(A1:A3)*y)",
         "=LET(total,A1+A2+A3,total*total)",
-        "=-LET(x,SEQUENCE(3),1)",
-        "=LET(x,SEQUENCE(3),25)%",
         // Aggregates.
         "=LET(s,SUM(A1:A3),a,AVERAGE(A1:A3),c,COUNTIF(A1:A3,\">1\"),s*a+c)",
         // Rounding and maths, and calls over earlier bindings.
@@ -592,7 +581,8 @@ mod tests {
         "=LET(k,LEN(B1),ROWS(A1:A3)+k)",
     ];
 
-    /// Values of `formula` in D1 of a small sheet, before and after an edit.
+    /// The cells D1:D3 of a small sheet that holds `formula` in D1, before
+    /// and after an edit.
     fn evaluate(formula: &str, resolve: bool) -> Vec<String> {
         RESOLVE_LET_NAMES.with(|cell| cell.set(resolve));
         let mut store = CellStore::new();

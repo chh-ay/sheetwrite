@@ -4,7 +4,10 @@
 // built-in chrome and the composable shell mount the same class. Owners place
 // the element; the ribbon never positions itself.
 
-import { iconNode } from "../icons/resolve.js";
+import { h } from "../dom.js";
+import { dialogHostOf } from "../grid-dialogs.js";
+import { listStep } from "../list-step.js";
+import { menuRow } from "../menu.js";
 import { onQueryCommandsChange } from "../query-commands.js";
 import { Scope } from "../scope.js";
 import { checkIconStyles, checkStylePart } from "../style-parts.js";
@@ -18,8 +21,13 @@ import {
   type RibbonTabSpec,
 } from "./command-spec.js";
 import { createCommandContext, refreshControls } from "./command-surface.js";
+import type { KeyTipRibbon, KeyTips } from "./key-tips.js";
 import {
+  buttonLabel,
+  chevron,
+  iconSlot,
   renderControl,
+  ribbonButton,
   twoLineLabel,
   type RibbonCommandStates,
   type RibbonContext,
@@ -31,24 +39,25 @@ import {
   type RibbonFitGroup,
   type RibbonFitStep,
 } from "./ribbon-fit.js";
-import {
-  assertRibbonConfig,
-  RIBBON_COMPACT_PANEL_HEIGHT,
-  RIBBON_PANEL_HEIGHT,
-  RIBBON_TAB_ROW_HEIGHT,
-  ribbonIsCompact,
-} from "./ribbon-metrics.js";
-import { RIBBON_TABS } from "./ribbon-model.js";
+import { assertRibbonConfig, ribbonIsCompact } from "./ribbon-metrics.js";
+import { registryTabs } from "./ribbon-model.js";
 import { RibbonPopup } from "./ribbon-popup.js";
 
+/** Pointers no finer than a finger: a touch screen. */
+const TOUCH_SCREEN = "(pointer: coarse)";
+
 export interface RibbonMountOptions extends RibbonConfig {
-  /** Called after the ribbon is minimized to its tab row or expanded again. */
+  /**
+   * Called when the ribbon's height changes: after it is minimized to its tab
+   * row or expanded again, after it switches between full and compact, and
+   * when its text size or density changes it.
+   */
   readonly onHeightChange: (height: number) => void;
   /** Where keyboard focus goes back to; defaults to focusing the host. */
   readonly focusGrid?: () => void;
   /** Host glyph overrides, as `GridConfig.icons`. */
   readonly icons?: IconOverrides;
-  /** `GridConfig` switches that choose commands; defaults show every command but Export. */
+  /** `GridConfig` switches that choose commands; defaults show every command but Export and Keyboard Shortcuts. */
   readonly flags?: CommandFlags;
 }
 
@@ -68,9 +77,11 @@ interface PanelView {
   readonly groups: ReadonlyMap<string, GroupView>;
   readonly controls: readonly RibbonControlView[];
   readonly fitSteps: readonly RibbonFitStep[];
+  /** Shown when even collapsed groups do not fit: the last groups fold into it. */
+  readonly more: HTMLButtonElement;
 }
 
-let ribbonSerial = 0;
+let ribbon_serial = 0;
 
 export class Ribbon {
   readonly element: HTMLDivElement;
@@ -80,33 +91,48 @@ export class Ribbon {
   private readonly context: RibbonContext;
   private readonly popup: RibbonPopup;
   private readonly tabs: HTMLButtonElement[] = [];
-  private readonly tabSpecs: readonly RibbonTabSpec[];
+  private readonly tab_specs: readonly RibbonTabSpec[];
   private readonly panels: (PanelView | undefined)[] = [];
-  private readonly tabList: HTMLDivElement;
+  private readonly tab_list: HTMLDivElement;
   /** Opens a menu of the tabs that do not fit in the tab row; hidden while they all fit. */
-  private readonly moreTabsButton: HTMLButtonElement;
-  private readonly minimizeButton: HTMLButtonElement;
-  private readonly modeButton: HTMLButtonElement;
+  private readonly more_tabs_button: HTMLButtonElement;
+  private readonly minimize_button: HTMLButtonElement;
+  private readonly mode_button: HTMLButtonElement;
   /** The compact ribbon's gear, which opens the Keyboard shortcuts panel; only with `keyboardSettings`. */
-  private readonly settingsButton: HTMLButtonElement | null = null;
+  private readonly settings_button: HTMLButtonElement | null = null;
   private readonly id: number;
   /** The ribbon's listeners, observer and pending fit frame; `destroy` closes it. */
   private readonly lifetime = new Scope();
-  private activeTab = 0;
+  private active_tab = 0;
   private minimized = false;
   private mode: RibbonMode;
   private compact = false;
-  private fitFrame = 0;
-  private fittedWidth = -1;
+  private fit_frame = 0;
+  private fitted_width = -1;
+  /** The height last passed to `onHeightChange`. */
+  private reported_height = -1;
+  /** Excel's KeyTips, loaded on the first chord (key-tips.ts). */
+  private key_tips: Promise<KeyTips> | null = null;
+  /** Whether the keys down since the last keydown are the KeyTips chord alone. */
+  private key_tip_chord = false;
+  /** Where the chord counts: the ribbon's host and the grid's root. */
+  private readonly chord_scopes: readonly HTMLElement[];
+  /** Whether the KeyTips expanded a minimized ribbon, which collapses again after them. */
+  private expanded_for_key_tips = false;
+  /** Keys typed after the chord while key-tips.ts loads; null while none is loading. */
+  private key_tip_queue: string[] | null = null;
+  /** Where the ribbon and its popups mount. */
+  private readonly host: HTMLElement;
 
   constructor(host: HTMLElement, grid: Grid, options: RibbonMountOptions) {
-    ribbonSerial += 1;
-    this.id = ribbonSerial;
+    ribbon_serial += 1;
+    this.id = ribbon_serial;
     this.grid = grid;
+    this.host = host;
     this.options = options;
     assertRibbonConfig(options);
     this.mode = options.mode ?? "full";
-    this.tabSpecs = shownTabs(RIBBON_TABS, options.flags ?? {});
+    this.tab_specs = shownTabs(registryTabs(), options.flags ?? {});
 
     this.popup = new RibbonPopup(host);
     this.context = createCommandContext({
@@ -117,81 +143,87 @@ export class Ribbon {
       feedbackScope: "ribbon",
     });
 
-    this.element = document.createElement("div");
-    this.element.className = "sheetwrite-ribbon";
-    this.element.setAttribute("role", "region");
-    this.element.setAttribute("aria-label", "Ribbon");
+    // A dense token scope: every control inside derives from its inputs.
+    this.element = h("div", {
+      className: "sheetwrite-scope sheetwrite-ribbon",
+      "data-size": "sm",
+      role: "region",
+      "aria-label": "Ribbon",
+    });
 
     // The tab row holds the tablist and, beside it, the layout buttons: a
-    // tablist may own only tabs, or screen readers miscount the tabs.
-    const tabRow = document.createElement("div");
-    tabRow.className = "sheetwrite-ribbon-tabs";
-    this.tabList = document.createElement("div");
-    this.tabList.className = "sheetwrite-ribbon-tablist";
-    this.tabList.setAttribute("role", "tablist");
-    this.tabList.setAttribute("aria-label", "Ribbon tabs");
-    this.tabSpecs.forEach((tab, index) => this.tabList.appendChild(this.createTab(tab, index)));
+    // tablist may own only tabs, or screen readers miscount the tabs. It is a
+    // token scope of its own: it sets the header colours as inputs.
+    const tab_row = h("div", "sheetwrite-scope sheetwrite-ribbon-tabs");
+    this.tab_list = h("div", {
+      className: "sheetwrite-ribbon-tablist",
+      role: "tablist",
+      "aria-label": "Ribbon tabs",
+    });
+    this.tab_specs.forEach((tab, index) => this.tab_list.appendChild(this.create_tab(tab, index)));
 
-    this.moreTabsButton = document.createElement("button");
-    this.moreTabsButton.type = "button";
-    this.moreTabsButton.className = "sheetwrite-ribbon-more-tabs";
-    this.moreTabsButton.title = "More tabs";
-    this.moreTabsButton.setAttribute("aria-label", "More tabs");
-    this.moreTabsButton.setAttribute("aria-haspopup", "menu");
-    this.moreTabsButton.setAttribute("aria-expanded", "false");
-    this.moreTabsButton.hidden = true;
-    const moreCaret = document.createElement("span");
-    moreCaret.className = "sheetwrite-ribbon-caret";
-    moreCaret.setAttribute("aria-hidden", "true");
-    this.moreTabsButton.appendChild(moreCaret);
-    this.moreTabsButton.addEventListener("mousedown", (event) => event.preventDefault());
-    this.moreTabsButton.addEventListener("click", (event) => this.openMoreTabs(event.detail === 0));
+    this.more_tabs_button = ribbonButton("sheetwrite-ribbon-more-tabs");
+    this.more_tabs_button.title = "More tabs";
+    this.more_tabs_button.setAttribute("aria-label", "More tabs");
+    this.more_tabs_button.setAttribute("aria-haspopup", "menu");
+    this.more_tabs_button.setAttribute("aria-expanded", "false");
+    this.more_tabs_button.hidden = true;
+    this.more_tabs_button.appendChild(chevron());
+    this.more_tabs_button.addEventListener("click", (event) =>
+      this.open_more_tabs(event.detail === 0),
+    );
 
-    this.modeButton = document.createElement("button");
-    this.modeButton.type = "button";
-    this.modeButton.className = "sheetwrite-ribbon-mode";
-    this.modeButton.textContent = "Compact";
-    this.modeButton.setAttribute("aria-label", "Compact ribbon");
-    this.modeButton.title = "Switch between the full and compact ribbon";
-    this.modeButton.addEventListener("mousedown", (event) => event.preventDefault());
-    this.modeButton.addEventListener("click", () => {
+    this.mode_button = ribbonButton("sheetwrite-ribbon-mode");
+    this.mode_button.append(buttonLabel("Compact"));
+    this.mode_button.setAttribute("aria-label", "Compact ribbon");
+    this.mode_button.title = "Switch between the full and compact ribbon";
+    this.mode_button.addEventListener("click", () => {
       this.mode = this.compact ? "full" : "compact";
       this.fit();
     });
 
-    this.minimizeButton = document.createElement("button");
-    this.minimizeButton.type = "button";
-    this.minimizeButton.className = "sheetwrite-ribbon-minimize";
-    this.minimizeButton.addEventListener("mousedown", (event) => event.preventDefault());
-    this.minimizeButton.addEventListener("click", () => this.setMinimized(!this.minimized));
+    // A chevron alone, so the button is a concentric square; it points up
+    // while the panel shows.
+    this.minimize_button = ribbonButton("sheetwrite-ribbon-minimize");
+    this.minimize_button.appendChild(chevron());
+    this.minimize_button.addEventListener("click", () => this.set_minimized(!this.minimized));
 
     // A one-row ribbon has no room for File › Options, so a gear opens the
     // Keyboard shortcuts panel there.
     if (options.flags?.keyboardSettings) {
-      const settings = document.createElement("button");
-      settings.type = "button";
-      settings.className = "sheetwrite-ribbon-settings";
+      const settings = ribbonButton("sheetwrite-ribbon-settings");
       settings.dataset.command = "keyboardShortcuts";
       settings.title = "Settings: keyboard shortcuts";
       settings.setAttribute("aria-label", "Keyboard shortcuts");
-      settings.appendChild(iconNode("settings", options.icons));
-      settings.addEventListener("mousedown", (event) => event.preventDefault());
+      // An icon never stands alone: the gear shows its name beside it.
+      settings.append(iconSlot("settings", options.icons), buttonLabel("Shortcuts"));
       settings.addEventListener("click", () => grid.openKeyboardSettings());
-      this.settingsButton = settings;
+      this.settings_button = settings;
     }
 
-    tabRow.append(
-      this.tabList,
-      this.moreTabsButton,
-      ...(this.settingsButton ? [this.settingsButton] : []),
+    tab_row.append(
+      this.tab_list,
+      this.more_tabs_button,
+      ...(this.settings_button ? [this.settings_button] : []),
     );
-    tabRow.append(this.modeButton, this.minimizeButton);
-    this.element.appendChild(tabRow);
-    this.element.addEventListener("keydown", this.onKeydown);
+    tab_row.append(this.mode_button, this.minimize_button);
+    this.element.appendChild(tab_row);
+    this.element.addEventListener("keydown", this.on_keydown);
+    // The chord counts from the grid too; in the shell the grid is not in `host`.
+    const grid_root = dialogHostOf(grid)?.host;
+    this.chord_scopes = [...new Set(grid_root === undefined ? [host] : [host, grid_root])];
+    for (const scope of this.chord_scopes) {
+      scope.addEventListener("keydown", this.on_chord_down, {
+        capture: true,
+        signal: this.lifetime.signal,
+      });
+    }
     host.appendChild(this.element);
     checkStylePart(this.element, "ribbon", "The ribbon");
     this.lifetime.add(() => this.element.remove());
     this.lifetime.add(() => this.popup.destroy());
+    this.lifetime.add(() => this.arm_chord(false));
+    this.lifetime.add(() => void this.key_tips?.then((key_tips) => key_tips.end(false)));
 
     this.lifetime.add(
       grid.on("command-state-change", (event) => this.refresh((command) => event.states[command])),
@@ -201,65 +233,80 @@ export class Ribbon {
       onQueryCommandsChange(grid, () => this.refresh((command) => grid.getCommandState(command))),
     );
     // Some commands depend on the document, such as Edit Links on its links.
-    this.lifetime.add(grid.on("change", () => this.updateAvailability()));
-    // Absent in some test environments; the ribbon then never shrinks groups.
+    this.lifetime.add(grid.on("change", () => this.update_availability()));
+    // Chart Design shows while a chart is selected.
+    this.lifetime.add(grid.on("chart-select", () => this.update_availability()));
+    // Absent in some test environments. The ribbon then fits its groups and
+    // reports its height only when it changes itself (a tab picked, the layout
+    // switched), not on resize.
     if (typeof ResizeObserver === "function") {
-      const resizeObserver = new ResizeObserver(() => this.scheduleFit());
-      resizeObserver.observe(this.element);
-      this.lifetime.add(() => resizeObserver.disconnect());
+      const resize_observer = new ResizeObserver(() => {
+        this.report_height();
+        this.schedule_fit();
+      });
+      resize_observer.observe(this.element);
+      this.lifetime.add(() => resize_observer.disconnect());
     }
-    this.lifetime.add(() => cancelAnimationFrame(this.fitFrame));
+    this.lifetime.add(() => cancelAnimationFrame(this.fit_frame));
 
-    this.updateMinimizeButton();
-    this.updateLayout();
-    this.updateAvailability();
-    this.selectTab(this.openingTab(), false);
+    this.update_minimize_button();
+    this.update_layout();
+    this.update_availability();
+    this.select_tab(this.opening_tab(), false);
   }
 
-  /** Height the owner reserves above the grid. */
+  /**
+   * Height the owner reserves above the grid: the ribbon's own box, which
+   * ribbon.css sizes from the chrome's control height.
+   */
   get height(): number {
-    const panelHeight = this.compact ? RIBBON_COMPACT_PANEL_HEIGHT : RIBBON_PANEL_HEIGHT;
-    return RIBBON_TAB_ROW_HEIGHT + (this.minimized ? 0 : panelHeight);
+    return this.element.getBoundingClientRect().height;
   }
 
   destroy(): void {
     this.lifetime.close();
   }
 
-  private createTab(spec: RibbonTabSpec, index: number): HTMLButtonElement {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = "sheetwrite-ribbon-tab";
+  private create_tab(spec: RibbonTabSpec, index: number): HTMLButtonElement {
+    const tab = ribbonButton("sheetwrite-ribbon-tab");
     tab.id = `sheetwrite-ribbon-${this.id}-tab-${index}`;
-    tab.textContent = spec.label;
+    tab.append(buttonLabel(spec.label));
+    tab.dataset.keyTip = spec.keyTip;
+    if (spec.shortLabel !== undefined) {
+      // The row may show the short name; the tab keeps its full name for assistive tech.
+      tab.dataset.label = spec.label;
+      tab.dataset.short = spec.shortLabel;
+      tab.setAttribute("aria-label", spec.label);
+    }
+    // A contextual tab (contextual-tabs.ts) names itself in the accent colour, as Excel's do.
+    if (spec.contextual !== undefined) tab.dataset.contextual = "";
     tab.setAttribute("role", "tab");
-    tab.addEventListener("mousedown", (event) => event.preventDefault());
     tab.addEventListener("click", () => {
-      if (this.minimized) this.setMinimized(false);
-      this.selectTab(index, false);
+      if (this.minimized) this.set_minimized(false);
+      this.select_tab(index, false);
     });
     // Excel's shortcut for hiding the panel: double-click any tab.
-    tab.addEventListener("dblclick", () => this.setMinimized(!this.minimized));
+    tab.addEventListener("dblclick", () => this.set_minimized(!this.minimized));
     this.tabs.push(tab);
     return tab;
   }
 
-  private selectTab(index: number, focus: boolean): void {
+  private select_tab(index: number, focus: boolean): void {
     this.popup.closeAll(false);
-    this.activeTab = index;
-    this.tabs.forEach((tab, tabIndex) => {
-      const selected = tabIndex === index;
+    this.active_tab = index;
+    this.tabs.forEach((tab, tab_index) => {
+      const selected = tab_index === index;
       tab.setAttribute("aria-selected", String(selected));
       // Roving tabindex: Tab reaches the tab row once, arrows move within it.
       tab.tabIndex = selected ? 0 : -1;
     });
 
-    const panel = this.panelAt(index);
-    for (const [panelIndex, view] of this.panels.entries()) {
-      if (view !== undefined) view.element.hidden = panelIndex !== index || this.minimized;
+    const panel = this.panel_at(index);
+    for (const [panel_index, view] of this.panels.entries()) {
+      if (view !== undefined) view.element.hidden = panel_index !== index || this.minimized;
     }
-    this.refreshPanel(panel, (command) => this.grid.getCommandState(command));
-    this.fittedWidth = -1;
+    this.refresh_panel(panel, (command) => this.grid.getCommandState(command));
+    this.fitted_width = -1;
     // A following key can open a menu before the next animation frame.
     this.fit();
     // After the fit, which shows the selected tab if it was in the More tabs menu.
@@ -267,103 +314,115 @@ export class Ribbon {
   }
 
   /** Build a tab's panel on first use; most sessions never open most tabs. */
-  private panelAt(index: number): PanelView {
+  private panel_at(index: number): PanelView {
     const existing = this.panels[index];
     if (existing !== undefined) return existing;
 
-    const spec = this.tabSpecs[index];
+    const spec = this.tab_specs[index];
     if (spec === undefined) throw new RangeError(`No ribbon tab ${index}`);
-    const element = document.createElement("div");
-    element.className = "sheetwrite-ribbon-panel";
-    element.id = `sheetwrite-ribbon-${this.id}-panel-${index}`;
-    element.setAttribute("role", "tabpanel");
-    element.setAttribute("aria-labelledby", `sheetwrite-ribbon-${this.id}-tab-${index}`);
+    const element = h("div", {
+      className: "sheetwrite-ribbon-panel",
+      id: `sheetwrite-ribbon-${this.id}-panel-${index}`,
+      role: "tabpanel",
+      "aria-labelledby": `sheetwrite-ribbon-${this.id}-tab-${index}`,
+    });
     this.tabs[index]?.setAttribute("aria-controls", element.id);
 
     const groups = new Map<string, GroupView>();
     const controls: RibbonControlView[] = [];
-    for (const group of spec.groups) {
-      const view = this.createGroup(group, controls);
+    // More takes its letter last, so the groups keep the first letters of their names.
+    const group_tips = collapsed_key_tips([...spec.groups.map((group) => group.label), "More"]);
+    const more_tip = group_tips.pop();
+    spec.groups.forEach((group, group_index) => {
+      const view = this.create_group(group, controls, group_tips[group_index]);
       groups.set(group.id, view);
       element.appendChild(view.element);
-    }
-    for (const group of groups.values()) this.showAvailable(group);
+    });
+    for (const group of groups.values()) this.show_available(group);
 
-    const reduceOrder: RibbonFitGroup[] = [];
+    const reduce_order: RibbonFitGroup[] = [];
     for (const id of spec.reduceOrder) {
       const group = groups.get(id);
-      if (group !== undefined) reduceOrder.push({ id, shrinks: group.spec.layout === "flow" });
+      if (group !== undefined) reduce_order.push({ id, shrinks: group.spec.layout === "flow" });
     }
 
-    const panel = { element, groups, controls, fitSteps: ribbonFitSteps(reduceOrder) };
+    const more = ribbonButton();
+    more.classList.add("sheetwrite-ribbon-group-button", "sheetwrite-ribbon-more-groups");
+    more.setAttribute("aria-label", "More groups");
+    more.setAttribute("aria-haspopup", "true");
+    more.setAttribute("aria-expanded", "false");
+    more.hidden = true;
+    more.append(buttonLabel("More"), chevron());
+    if (more_tip !== undefined) more.dataset.keyTip = more_tip;
+    element.appendChild(more);
+
+    const panel = { element, groups, controls, fitSteps: ribbonFitSteps(reduce_order), more };
+    more.addEventListener("click", (event) => this.open_more_groups(panel, event.detail === 0));
     this.panels[index] = panel;
     this.element.appendChild(element);
     checkIconStyles(element, "The ribbon");
     return panel;
   }
 
-  private createGroup(spec: RibbonGroupSpec, controls: RibbonControlView[]): GroupView {
-    const groupControls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
-    const element = document.createElement("div");
-    element.className = "sheetwrite-ribbon-group";
-    element.dataset.size = "large";
-    element.setAttribute("role", "group");
-    element.setAttribute("aria-label", spec.label);
+  private create_group(
+    spec: RibbonGroupSpec,
+    controls: RibbonControlView[],
+    key_tip: string | undefined,
+  ): GroupView {
+    const group_controls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
+    const element = h("div", {
+      className: "sheetwrite-ribbon-group",
+      "data-size": "large",
+      role: "group",
+      "aria-label": spec.label,
+    });
 
-    const body = document.createElement("div");
-    body.className = "sheetwrite-ribbon-group-body";
-    body.dataset.layout = spec.layout;
+    const body = h("div", {
+      className: "sheetwrite-ribbon-group-body",
+      "data-layout": spec.layout,
+    });
     const rows = spec.layout === "rows" ? spec.rows : [spec.controls];
     for (const row of rows) {
-      const line = spec.layout === "rows" ? document.createElement("div") : body;
-      if (line !== body) {
-        line.className = "sheetwrite-ribbon-row";
-        body.appendChild(line);
-      }
+      const line = spec.layout === "rows" ? h("div", "sheetwrite-ribbon-row") : body;
+      if (line !== body) body.append(line);
       for (const control of row) {
         const view = renderControl(control, this.context);
         controls.push(view);
-        groupControls.push({ spec: control, view });
+        group_controls.push({ spec: control, view });
         line.appendChild(view.element);
       }
     }
 
     // Shown only while collapsed: opens the whole group in a popup.
-    const collapsed = document.createElement("button");
-    collapsed.type = "button";
-    collapsed.className = "sheetwrite-ribbon-button sheetwrite-ribbon-group-button";
+    const collapsed = ribbonButton();
+    collapsed.classList.add("sheetwrite-ribbon-group-button");
     collapsed.dataset.large = "";
     // The shown name may break over two lines; the accessible name stays whole.
     collapsed.setAttribute("aria-label", spec.label);
     collapsed.setAttribute("aria-haspopup", "true");
     collapsed.setAttribute("aria-expanded", "false");
-    const glyph = document.createElement("span");
-    glyph.className = "sheetwrite-ribbon-icon";
-    glyph.appendChild(iconNode(spec.icon, this.options.icons));
-    const text = document.createElement("span");
-    text.className = "sheetwrite-ribbon-label";
+    if (key_tip !== undefined) collapsed.dataset.keyTip = key_tip;
     // At most two lines in the full ribbon; the compact ribbon shows one.
-    text.textContent = twoLineLabel(spec.label);
-    const caret = document.createElement("span");
-    caret.className = "sheetwrite-ribbon-caret";
-    caret.setAttribute("aria-hidden", "true");
-    collapsed.append(glyph, text, caret);
-    collapsed.addEventListener("mousedown", (event) => event.preventDefault());
+    collapsed.append(
+      iconSlot(spec.icon, this.options.icons),
+      buttonLabel(twoLineLabel(spec.label)),
+      chevron(),
+    );
     collapsed.addEventListener("click", (event) =>
-      this.openCollapsed(collapsed, body, spec, event.detail === 0),
+      this.open_collapsed(collapsed, body, spec, event.detail === 0),
     );
 
-    const label = document.createElement("div");
-    label.className = "sheetwrite-ribbon-group-label";
-    label.textContent = spec.label;
-    label.setAttribute("aria-hidden", "true");
-
+    const label = h(
+      "div",
+      { className: "sheetwrite-ribbon-group-label", "aria-hidden": "true" },
+      spec.label,
+    );
     element.append(body, collapsed, label);
-    return { spec, element, body, controls: groupControls };
+    return { spec, element, body, controls: group_controls };
   }
 
   /** Lend the group's live controls to a popup, then put them back. */
-  private openCollapsed(
+  private open_collapsed(
     trigger: HTMLButtonElement,
     body: HTMLElement,
     spec: RibbonGroupSpec,
@@ -373,9 +432,7 @@ export class Ribbon {
       this.popup.closeFrom(trigger, keyboard);
       return;
     }
-    const surface = document.createElement("div");
-    surface.className = "sheetwrite-ribbon-group-popup";
-    surface.appendChild(body);
+    const surface = h("div", "sheetwrite-ribbon-group-popup", body);
     this.popup.open(trigger, surface, {
       role: "group",
       label: spec.label,
@@ -385,9 +442,9 @@ export class Ribbon {
   }
 
   private refresh(states: RibbonCommandStates): void {
-    this.updateAvailability();
-    const panel = this.panels[this.activeTab];
-    if (panel !== undefined && !this.minimized) this.refreshPanel(panel, states);
+    this.update_availability();
+    const panel = this.panels[this.active_tab];
+    if (panel !== undefined && !this.minimized) this.refresh_panel(panel, states);
   }
 
   /**
@@ -395,9 +452,9 @@ export class Ribbon {
    * groups and tabs they leave empty. A tab that disappears while selected
    * hands the selection to the first tab still shown.
    */
-  private updateAvailability(): void {
+  private update_availability(): void {
     let changed = false;
-    this.tabSpecs.forEach((spec, index) => {
+    this.tab_specs.forEach((spec, index) => {
       const tab = this.tabs[index];
       const hidden = !tabAvailable(spec, this.grid);
       if (tab === undefined || tab.hidden === hidden) return;
@@ -406,17 +463,17 @@ export class Ribbon {
     });
     for (const panel of this.panels) {
       for (const group of panel?.groups.values() ?? [])
-        changed = this.showAvailable(group) || changed;
+        changed = this.show_available(group) || changed;
     }
     if (!changed) return;
 
-    if (this.tabs[this.activeTab]?.hidden === true) this.selectTab(this.openingTab(), false);
-    this.fittedWidth = -1;
-    this.scheduleFit();
+    if (this.tabs[this.active_tab]?.hidden === true) this.select_tab(this.opening_tab(), false);
+    this.fitted_width = -1;
+    this.schedule_fit();
   }
 
   /** Show a group's available controls, and the group while it has any; true on change. */
-  private showAvailable(group: GroupView): boolean {
+  private show_available(group: GroupView): boolean {
     let changed = false;
     let shown = 0;
     for (const { spec, view } of group.controls) {
@@ -435,9 +492,11 @@ export class Ribbon {
   }
 
   /** Home while it shows, as in Excel, where File comes first but the ribbon opens on Home; else the first tab shown. */
-  private openingTab(): number {
+  private opening_tab(): number {
     const shown = (index: number) => this.tabs[index]?.hidden === false;
-    const home = this.tabSpecs.findIndex((spec, index) => spec.opensFirst === true && shown(index));
+    const home = this.tab_specs.findIndex(
+      (spec, index) => spec.opensFirst === true && shown(index),
+    );
     if (home !== -1) return home;
     return Math.max(
       0,
@@ -445,108 +504,128 @@ export class Ribbon {
     );
   }
 
-  private refreshPanel(panel: PanelView, state: RibbonCommandStates): void {
+  private refresh_panel(panel: PanelView, state: RibbonCommandStates): void {
     refreshControls(panel.controls, this.grid, state);
   }
 
-  private setMinimized(minimized: boolean): void {
+  private set_minimized(minimized: boolean): void {
     if (minimized === this.minimized) return;
     this.minimized = minimized;
     this.element.dataset.minimized = String(minimized);
-    this.updateMinimizeButton();
-    this.selectTab(this.activeTab, false);
-    this.options.onHeightChange(this.height);
+    this.update_minimize_button();
+    this.select_tab(this.active_tab, false);
+    this.report_height();
   }
 
-  private updateMinimizeButton(): void {
+  private update_minimize_button(): void {
     const label = this.minimized ? "Pin the ribbon" : "Collapse the ribbon";
-    this.minimizeButton.title = label;
-    this.minimizeButton.setAttribute("aria-label", label);
-    this.minimizeButton.setAttribute("aria-expanded", String(!this.minimized));
+    this.minimize_button.title = label;
+    this.minimize_button.setAttribute("aria-label", label);
+    this.minimize_button.setAttribute("aria-expanded", String(!this.minimized));
   }
 
   /** Resize bursts arrive many times a frame; fit at most once per frame. */
-  private scheduleFit(): void {
-    if (this.fitFrame !== 0 || this.lifetime.closed) return;
-    this.fitFrame = requestAnimationFrame(() => {
-      this.fitFrame = 0;
+  private schedule_fit(): void {
+    if (this.fit_frame !== 0 || this.lifetime.closed) return;
+    this.fit_frame = requestAnimationFrame(() => {
+      this.fit_frame = 0;
       this.fit();
     });
   }
 
   /**
    * Move the tabs that do not fit, last first, into the More tabs menu, so no
-   * tab label is cut off. The selected tab always stays in the row.
+   * tab label is cut off. The selected tab always stays in the row with its
+   * whole name where it can: when it alone does not fit, as Page Layout on a
+   * phone, the Shortcuts gear gives way, since File › Options has the same
+   * command; when it still does not fit, it shows its short name (Table for
+   * Table Design), as Excel does on a phone.
    */
-  private fitTabs(): void {
-    const list = this.tabList;
-    for (const tab of this.tabs) delete tab.dataset.overflow;
+  private fit_tabs(): void {
+    const list = this.tab_list;
+    const name = (tab: HTMLButtonElement, label: string | undefined): void => {
+      const text = tab.querySelector(".sheetwrite-label");
+      if (text !== null && label !== undefined && text.textContent !== label)
+        text.textContent = label;
+    };
+    for (const tab of this.tabs) {
+      delete tab.dataset.overflow;
+      name(tab, tab.dataset.label);
+    }
     // Both widths round to whole pixels, so fractional tab widths can differ by one.
     const overflows = (): boolean => list.scrollWidth > list.clientWidth + 1;
-    this.moreTabsButton.hidden = !overflows();
+    this.more_tabs_button.hidden = !overflows();
     for (let index = this.tabs.length - 1; index >= 0 && overflows(); index -= 1) {
       const tab = this.tabs[index];
-      if (tab !== undefined && index !== this.activeTab && !tab.hidden) tab.dataset.overflow = "";
+      if (tab !== undefined && index !== this.active_tab && !tab.hidden) tab.dataset.overflow = "";
     }
+    if (this.settings_button !== null && !this.settings_button.hidden && overflows()) {
+      this.settings_button.hidden = true;
+    }
+    const active = this.tabs[this.active_tab];
+    if (active !== undefined && overflows()) name(active, active.dataset.short);
   }
 
   /** List the tabs that did not fit; picking one selects it, which brings it into the row. */
-  private openMoreTabs(keyboard: boolean): void {
-    const trigger = this.moreTabsButton;
+  private open_more_tabs(keyboard: boolean): void {
+    const trigger = this.more_tabs_button;
     if (this.popup.isOpen(trigger)) {
       this.popup.closeFrom(trigger, keyboard);
       return;
     }
-    const menu = document.createElement("div");
-    menu.className = "sheetwrite-ribbon-menu";
+    const menu = h("div");
     this.tabs.forEach((tab, index) => {
       if (tab.hidden || tab.dataset.overflow === undefined) return;
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "sheetwrite-ribbon-menu-item";
-      item.setAttribute("role", "menuitem");
-      item.tabIndex = -1;
-      item.textContent = tab.textContent;
+      const item = menuRow("button", { label: tab.textContent ?? "" });
       item.addEventListener("mousedown", (event) => event.preventDefault());
       item.addEventListener("click", (event) => {
         this.popup.closeAll(false);
-        if (this.minimized) this.setMinimized(false);
-        this.selectTab(index, event.detail === 0);
+        if (this.minimized) this.set_minimized(false);
+        this.select_tab(index, event.detail === 0);
       });
       menu.appendChild(item);
     });
     this.popup.open(trigger, menu, { role: "menu", label: "More tabs", focus: keyboard });
   }
 
-  private updateLayout(): void {
+  private update_layout(): void {
     const compact = ribbonIsCompact(this.element.clientWidth, this.mode, this.options.compactWidth);
-    this.modeButton.setAttribute("aria-pressed", String(compact));
-    if (this.settingsButton !== null) this.settingsButton.hidden = !compact;
+    this.mode_button.setAttribute("aria-pressed", String(compact));
+    if (this.settings_button !== null) this.settings_button.hidden = !compact;
     this.element.dataset.mode = compact ? "compact" : "full";
     if (compact === this.compact) return;
 
     this.popup.closeAll(false);
     this.compact = compact;
-    this.fittedWidth = -1;
-    this.options.onHeightChange(this.height);
-    this.scheduleFit();
+    this.fitted_width = -1;
+    this.report_height();
+    this.schedule_fit();
+  }
+
+  private report_height(): void {
+    const height = this.height;
+    if (height === this.reported_height) return;
+    this.reported_height = height;
+    this.options.onHeightChange(height);
   }
 
   private fit(): void {
-    this.updateLayout();
+    this.update_layout();
     // The settings button shows only in the compact layout, so fit the tabs after it.
-    this.fitTabs();
-    const panel = this.panels[this.activeTab];
+    this.fit_tabs();
+    const panel = this.panels[this.active_tab];
     if (panel === undefined || this.minimized) return;
     const width = panel.element.clientWidth;
-    if (width === this.fittedWidth) return;
-    this.fittedWidth = width;
+    if (width === this.fitted_width) return;
+    this.fitted_width = width;
 
     // Sizes are about to change, and a collapsed group's body may be on loan.
     this.popup.closeAll(false);
     for (const group of panel.groups.values()) {
       group.element.dataset.size = this.compact ? "medium" : "large";
+      delete group.element.dataset.overflow;
     }
+    panel.more.hidden = true;
     fitRibbon(
       panel.fitSteps,
       (step) => {
@@ -555,9 +634,61 @@ export class Ribbon {
       },
       () => panel.element.scrollWidth <= panel.element.clientWidth,
     );
+    this.fold_into_more(panel);
   }
 
-  private readonly onKeydown = (event: KeyboardEvent): void => {
+  /**
+   * When even every group collapsed does not fit, fold the last groups into
+   * the panel's labelled "More" button, so no group or label is cut at an edge.
+   */
+  private fold_into_more(panel: PanelView): void {
+    const fits = () => panel.element.scrollWidth <= panel.element.clientWidth;
+    if (fits()) return;
+    panel.more.hidden = false;
+    const shown = [...panel.groups.values()].filter((group) => !group.element.hidden);
+    for (let index = shown.length - 1; index > 0 && !fits(); index--) {
+      const group = shown[index];
+      if (group !== undefined) group.element.dataset.overflow = "";
+    }
+    panel.element.scrollLeft = 0;
+  }
+
+  /** The groups folded into More, each under its name, with their labelled commands. */
+  private open_more_groups(panel: PanelView, keyboard: boolean): void {
+    const trigger = panel.more;
+    if (this.popup.isOpen(trigger)) {
+      this.popup.closeFrom(trigger, keyboard);
+      return;
+    }
+    const folded = [...panel.groups.values()].filter(
+      (group) => group.element.dataset.overflow !== undefined,
+    );
+    const surface = h("div", "sheetwrite-ribbon-group-popup sheetwrite-ribbon-more-popup");
+    for (const group of folded) {
+      surface.append(
+        h(
+          "div",
+          {
+            className: "sheetwrite-ribbon-more-section",
+            role: "group",
+            "aria-label": group.spec.label,
+          },
+          h("div", { className: "sheetwrite-heading", "aria-hidden": "true" }, group.spec.label),
+          group.body,
+        ),
+      );
+    }
+    this.popup.open(trigger, surface, {
+      role: "group",
+      label: "More groups",
+      focus: keyboard,
+      onClose: () => {
+        for (const group of folded) group.element.prepend(group.body);
+      },
+    });
+  }
+
+  private readonly on_keydown = (event: KeyboardEvent): void => {
     // The ribbon sits inside the grid host, whose handler treats Enter, Space
     // and arrows as cell navigation. Keep plain keys here; Ctrl/Cmd shortcuts
     // (undo, copy) still reach the grid, as they do from Excel's ribbon.
@@ -570,18 +701,136 @@ export class Ribbon {
     const index = this.tabs.findIndex((tab) => tab === event.target);
     if (index === -1) return;
     // Arrows and Home/End move among the tabs shown now, wrapping at the ends.
-    const shown = this.tabs.flatMap((tab, tabIndex) => (tab.hidden ? [] : [tabIndex]));
-    const position = shown.indexOf(index);
-    const count = shown.length;
-    const targets: Record<string, number | undefined> = {
-      ArrowRight: shown[(position + 1) % count],
-      ArrowLeft: shown[(position + count - 1) % count],
-      Home: shown[0],
-      End: shown[count - 1],
-    };
-    const next = targets[event.key];
+    const shown = this.tabs.flatMap((tab, tab_index) => (tab.hidden ? [] : [tab_index]));
+    const step = listStep(event.key, shown.indexOf(index), shown.length, {
+      wrap: true,
+      orientation: "horizontal",
+    });
+    const next = step === null ? undefined : shown[step];
     if (next === undefined) return;
     event.preventDefault();
-    this.selectTab(next, true);
+    this.select_tab(next, true);
   };
+
+  /**
+   * Excel's KeyTips chord: Alt pressed and released alone, which is Option on
+   * a Mac, as Excel for Mac offers it. A key between the press and the release
+   * makes a shortcut (Alt+Enter, Alt+Down), which keeps its meaning. Text
+   * fields, the cell editor among them, keep the chord.
+   */
+  private readonly on_chord_down = (event: KeyboardEvent): void => {
+    const alt = event.key === "Alt";
+    if (event.repeat && alt) return;
+    const queue = this.key_tip_queue;
+    if (queue !== null && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      // Typed before key-tips.ts loaded: the KeyTips take it once they show.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      queue.push(event.key);
+      return;
+    }
+    this.arm_chord(
+      alt && !event.ctrlKey && !event.shiftKey && !event.metaKey && !is_text_field(event.target),
+    );
+  };
+
+  private readonly on_chord_up = (event: KeyboardEvent): void => {
+    if (event.key !== "Alt") return;
+    this.arm_chord(false);
+    // Firefox shows its menu bar on Alt's release.
+    event.preventDefault();
+    this.toggle_key_tips();
+  };
+
+  /**
+   * The keyup listener is there only while the chord is down, so the grid's
+   * other keys pay for one listener, not two.
+   */
+  private arm_chord(armed: boolean): void {
+    if (armed === this.key_tip_chord) return;
+    this.key_tip_chord = armed;
+    for (const scope of this.chord_scopes) {
+      if (armed) scope.addEventListener("keyup", this.on_chord_up, true);
+      else scope.removeEventListener("keyup", this.on_chord_up, true);
+    }
+  }
+
+  private toggle_key_tips(): void {
+    // A touch screen has no keyboard to type KeyTips with.
+    if (matchMedia(TOUCH_SCREEN).matches) return;
+    const queue: string[] = [];
+    this.key_tip_queue = queue;
+    this.key_tips ??= import("./key-tips.js").then(
+      ({ KeyTips: KeyTipsClass }) => new KeyTipsClass(this.key_tip_ribbon()),
+      (error: unknown) => {
+        // Letters go back to the grid, and the next chord tries the chunk again.
+        this.key_tip_queue = null;
+        this.key_tips = null;
+        throw error;
+      },
+    );
+    void this.key_tips.then((key_tips) => {
+      if (this.key_tip_queue === queue) this.key_tip_queue = null;
+      if (this.lifetime.closed) return;
+      if (key_tips.active) {
+        key_tips.end(true);
+        return;
+      }
+      key_tips.start();
+      for (const key of queue) key_tips.type(key);
+    });
+  }
+
+  private key_tip_ribbon(): KeyTipRibbon {
+    return {
+      element: this.element,
+      host: this.host,
+      tabs: this.tabs,
+      selectTab: (index) => {
+        // The commands' letters need the panel: a minimized ribbon opens until the KeyTips end.
+        if (this.minimized) {
+          this.expanded_for_key_tips = true;
+          this.set_minimized(false);
+        }
+        this.select_tab(index, true);
+        return this.panel_at(index).element;
+      },
+      topPopup: () => this.popup.top(),
+      closePopups: (return_focus) => this.popup.closeAll(return_focus),
+      closeTopPopup: () => this.popup.closeTop(true),
+      focusGrid: () => this.context.focusGrid(),
+      ended: () => {
+        if (!this.expanded_for_key_tips) return;
+        this.expanded_for_key_tips = false;
+        // A value box the KeyTips focused (Font) keeps the ribbon open.
+        if (!this.element.contains(document.activeElement)) this.set_minimized(true);
+      },
+    };
+  }
+}
+
+function is_text_field(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/**
+ * KeyTips for a tab's collapsed group buttons, in order: Z and the first
+ * letter of the name that no earlier name took (ZF for Font), so typing it
+ * opens the group and shows its commands' letters. The `ribbon-key-tips`
+ * Excel check records the letters Excel gives collapsed groups.
+ */
+function collapsed_key_tips(labels: readonly string[]): string[] {
+  const used = new Set<string>();
+  return labels.map((label) => {
+    const letter = [...label.toUpperCase()].find(
+      (character) => character >= "A" && character <= "Z" && !used.has(character),
+    );
+    if (letter === undefined) return "Z";
+    used.add(letter);
+    return `Z${letter}`;
+  });
 }

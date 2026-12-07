@@ -73,6 +73,9 @@ fn conditional_format_window_masks_cover_predicates_bounds_and_row_order() {
             "TOK".to_owned(),
         ],
         &[0, 0, 0, 0, 0, 1],
+        &[],
+        Vec::new(),
+        &[],
     );
 
     let contiguous = decode_window(store.get_window(sheet, 0, 3, &[0, 1]));
@@ -80,6 +83,83 @@ fn conditional_format_window_masks_cover_predicates_bounds_and_row_order() {
 
     let reordered = decode_window(store.get_window_rows(sheet, &[2, 0, 1], &[1, 0]));
     assert_eq!(reordered.cond_matches, vec![34, 1, 18, 4, 0, 9]);
+}
+
+#[test]
+fn conditional_range_rules_read_their_whole_range_and_pass_32_rules() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 6);
+    for (row, value) in [3.0, 1.0, 4.0, 1.0, 5.0, 9.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    // Top 2, bottom 50 %, above average, duplicates, unique, a scale from
+    // the lowest number through the median to the highest, then 34 rules
+    // greater than 0, so the window has 40.
+    let mut kinds = vec![7, 7, 8, 9, 9, 10];
+    let mut nums = vec![2.0, 50.0, 0.0, 0.0, 0.0, 0.0];
+    let mut flags = vec![0, 4 | 8, 0, 0, 32, 0];
+    kinds.resize(40, 0);
+    nums.resize(40, 0.0);
+    flags.resize(40, 0);
+    let bounds: Vec<u32> = (0..40).flat_map(|_| [0, 0, 5, 0]).collect();
+    store.set_conditional_rules(
+        sheet,
+        &kinds,
+        &bounds,
+        &nums,
+        vec![String::new(); 40],
+        &flags,
+        &[3.0, 0.0, 0.0, 6.0, 50.0, 1.0, 0.0],
+        vec![String::new(); 3],
+        &[],
+    );
+
+    // The window shows only the last three rows: 1, 5 and 9.
+    let mut view = store.get_window(sheet, 3, 6, &[0]);
+    assert_eq!(view.take_conditional_values(), vec![1.0, 3.5, 9.0]);
+    let greater_than_zero = ((1u64 << 40) - 1) & !0b11_1111;
+    assert_eq!(
+        decode_window(view).cond_matches,
+        vec![
+            0b10_1010 | greater_than_zero,
+            0b11_0101 | greater_than_zero,
+            0b11_0101 | greater_than_zero,
+        ]
+    );
+
+    // Reading the window again reads the range once more only after an edit:
+    // A1 goes from 3 to 20, outside the window, and the scale follows it.
+    store.set_number(sheet, 0, 0, 20.0, 0);
+    let mut view = store.get_window(sheet, 3, 6, &[0]);
+    assert_eq!(view.take_conditional_values(), vec![1.0, 4.5, 20.0]);
+}
+
+#[test]
+fn conditional_rules_over_several_areas_read_them_together_and_anchor_at_the_first() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 6);
+    for (row, value) in [1.0, 2.0, 50.0, 60.0, 8.0, 9.0].into_iter().enumerate() {
+        store.set_number(sheet, row, 0, value, 0);
+    }
+    // Both rules cover A5:A6 and then A1:A2, as an `sqref` of "A5:A6 A1:A2"
+    // lists them. The top 2 come from both areas, not from A3:A4 between
+    // them. The formula is written for A5, the first area's top-left, so
+    // each cell reads itself, in A1:A2 above the first area too.
+    let areas = [2, 4, 0, 5, 0, 0, 0, 1, 0];
+    store.set_conditional_rules(
+        sheet,
+        &[7, 6],
+        &[0, 0, 5, 0, 0, 0, 5, 0],
+        &[2.0, 0.0],
+        vec![String::new(), "=A5>1".to_owned()],
+        &[0, 0],
+        &[],
+        Vec::new(),
+        &[areas, areas].concat(),
+    );
+
+    let window = decode_window(store.get_window(sheet, 0, 6, &[0]));
+    assert_eq!(window.cond_matches, vec![0, 0b10, 0, 0, 0b11, 0b11]);
 }
 
 #[test]
@@ -97,6 +177,9 @@ fn conditional_formula_rules_shift_relative_refs_stop_and_follow_dependency_edit
         &[0.0, 0.0],
         vec!["=A1>$B$1".to_owned(), "=TRUE".to_owned()],
         &[2, 0],
+        &[],
+        Vec::new(),
+        &[],
     );
 
     let initial = decode_window(store.get_window(sheet, 0, 3, &[2]));
@@ -128,6 +211,9 @@ fn conditional_formula_rules_read_computed_references_once() {
             "=SUM($A$1:A1)=(ROW()-1)*ROW()/2".to_owned(),
         ],
         &[0, 0, 0],
+        &[],
+        Vec::new(),
+        &[],
     );
 
     let window = decode_window(store.get_window(sheet, 0, 4, &[1]));
@@ -146,6 +232,9 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
         &[0.0],
         vec!["=ISERROR(A1048576)".to_owned()],
         &[0],
+        &[],
+        Vec::new(),
+        &[],
     );
 
     // The second row moves A1048576 past the sheet: #REF!, as when the

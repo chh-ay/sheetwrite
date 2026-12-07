@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
 
+import { expectDifferent, expectSame } from "../../../test/expect-same.js";
 import { createGrid, initSheetwrite } from "../src/grid.js";
 import { MemoryPersistenceAdapter } from "../src/persistence.js";
 import { storeEngine } from "../src/store/engine-registry.js";
@@ -9,40 +10,39 @@ import type { Grid, WorkbookSnapshot } from "../src/types.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 import { elementAdded, keepXlsxSlots, makeColumnarData, makeWorkbook } from "./fixtures.js";
 
+const IMPORTED_SHEET: WorkbookSnapshot["sheets"][number] = {
+  id: "new",
+  name: "Imported",
+  order: 0,
+  rowCount: 1,
+  columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
+  cells: [
+    {
+      startRow: 0,
+      startCol: 0,
+      rowCount: 1,
+      colCount: 1,
+      cells: [{ rowOffset: 0, colOffset: 0, value: { kind: "literal", value: 42 } }],
+    },
+  ],
+};
+
 const IMPORTED: WorkbookSnapshot = {
   schemaVersion: 1,
   workbook: { activeSheet: "new" },
-  sheets: [
-    {
-      id: "new",
-      name: "Imported",
-      order: 0,
-      rowCount: 1,
-      columns: [{ key: "value", header: "Value", width: 100, type: "number" }],
-      cells: [
-        {
-          startRow: 0,
-          startCol: 0,
-          rowCount: 1,
-          colCount: 1,
-          cells: [{ rowOffset: 0, colOffset: 0, value: { kind: "literal", value: 42 } }],
-        },
-      ],
-    },
-  ],
+  sheets: [IMPORTED_SHEET],
 };
 
 let grid: Grid;
 let host: HTMLDivElement;
 let restore: () => void;
-/** Another file's `xlsxAddon()` may have installed backends; each test puts them back. */
-let restoreXlsxSlots: () => void;
+let restore_xlsx_slots: () => void;
 
 beforeAll(async () => {
   await initSheetwrite();
 });
 beforeEach(() => {
-  restoreXlsxSlots = keepXlsxSlots();
+  restore_xlsx_slots = keepXlsxSlots();
   restore = installCanvasTestStubs();
   host = document.createElement("div");
   document.body.append(host);
@@ -52,12 +52,17 @@ afterEach(() => {
   grid.destroy();
   host.remove();
   restore();
-  restoreXlsxSlots();
+  restore_xlsx_slots();
 });
 
-it.each(["new", "s1"])(
+it.each([
+  ["new", ["new"], "new"],
+  ["s1", ["s1"], "s1"],
+  // A hidden active sheet hands over to its nearest visible neighbour.
+  ["hidden", ["left", "hidden", "right"], "right"],
+] as const)(
   "replaces the document on sheet %s in the same grid and clears history",
-  async (id) => {
+  async (active, ids, expected) => {
     grid.applyTransaction({
       patches: [
         {
@@ -71,15 +76,21 @@ it.each(["new", "s1"])(
     const viewport = host.querySelector(".sheetwrite-viewport");
     await grid.importWorkbook({
       ...IMPORTED,
-      workbook: { activeSheet: id },
-      sheets: IMPORTED.sheets.map((sheet) => ({ ...sheet, id })),
+      workbook: { activeSheet: active },
+      sheets: ids.map((id, order) => ({
+        ...IMPORTED_SHEET,
+        id,
+        name: id,
+        order,
+        ...(id === "hidden" && { visibility: "hidden" as const }),
+      })),
     });
 
-    expect(grid.getActiveSheet()).toBe(id);
-    expect(grid.store.getCell({ sheet: id, row: 0, col: 0 }).resolved).toBe(42);
-    expect(grid.exportSnapshot().sheets.map((sheet) => sheet.id)).toEqual([id]);
+    expect(grid.getActiveSheet()).toBe(expected);
+    expect(grid.store.getCell({ sheet: expected, row: 0, col: 0 }).resolved).toBe(42);
+    expect(grid.exportSnapshot().sheets.map((sheet) => sheet.id)).toEqual([...ids]);
     expect(grid.getCellInput(1, 0)).toBeNull();
-    expect(host.querySelector(".sheetwrite-viewport")).toBe(viewport);
+    expectSame(host.querySelector(".sheetwrite-viewport"), viewport);
     expect(grid.getCommandState("undo").disabled).toBe(true);
     expect(grid.getCommandState("redo").disabled).toBe(true);
   },
@@ -101,25 +112,11 @@ it("keeps the old document and history when parsing or validation fails", async 
       throw new Error("broken ZIP");
     }),
   ).rejects.toThrow("broken ZIP");
-  await expect(grid.importWorkbook({ ...IMPORTED, sheets: [] })).rejects.toThrow();
+  await expect(grid.importWorkbook({ ...IMPORTED, sheets: [] })).rejects.toMatchObject({
+    code: "invalid-snapshot",
+  });
   expect(grid.exportSnapshot()).toEqual(before);
   expect(grid.getCommandState("undo").disabled).toBe(false);
-});
-
-it("aborts the previous loader and ignores its late result", async () => {
-  const loaded = Promise.withResolvers<WorkbookSnapshot>();
-  const started = Promise.withResolvers<AbortSignal>();
-  const first = grid.importWorkbook((signal) => {
-    started.resolve(signal);
-    return loaded.promise;
-  });
-  const rejected = first.catch((error: unknown) => error);
-  const signal = await started.promise;
-  await grid.importWorkbook(IMPORTED);
-  expect(signal.aborted).toBe(true);
-  loaded.resolve({ ...IMPORTED, workbook: { activeSheet: "s1" } });
-  expect(await rejected).toBe(signal.reason);
-  expect(grid.getActiveSheet()).toBe("new");
 });
 
 it("releases the old engine storage after replacement", async () => {
@@ -130,7 +127,7 @@ it("releases the old engine storage after replacement", async () => {
   ).toBeGreaterThan(0);
 
   await grid.importWorkbook(IMPORTED);
-  expect(storeEngine(grid.store)).not.toBe(old);
+  expectDifferent(storeEngine(grid.store), old);
   const released = old.getRuntimeResourceSnapshot("teardown", "after-destroy");
   expect(released.wasm.logicalLiveBytes).toBe(0);
   expect(released.jsOwners).toEqual([]);
@@ -138,12 +135,12 @@ it("releases the old engine storage after replacement", async () => {
 
 it.each(["online", "offline"] as const)(
   "blocks replacement while a %s collaboration session is attached",
-  async (initialConnection) => {
+  async (initial_connection) => {
     const before = grid.exportSnapshot();
     const sync = new SyncCoordinator(grid, new MemoryPersistenceAdapter(), {
       documentId: "sync-doc",
       serverVersion: 0,
-      initialConnection,
+      initialConnection: initial_connection,
     });
     await expect(grid.importWorkbook(IMPORTED)).rejects.toMatchObject({ code: "unavailable" });
     expect(grid.exportSnapshot()).toEqual(before);
@@ -153,26 +150,34 @@ it.each(["online", "offline"] as const)(
   },
 );
 
-it.each(["host signal", "destroy"])("aborts a pending loader on %s", async (cause) => {
-  const started = Promise.withResolvers<AbortSignal>();
-  const loaded = Promise.withResolvers<WorkbookSnapshot>();
-  const controller = new AbortController();
-  const before = grid.exportSnapshot();
-  const pending = grid.importWorkbook(
-    (signal) => {
-      started.resolve(signal);
-      return loaded.promise;
-    },
-    { signal: controller.signal },
-  );
-  const rejected = pending.catch((error: unknown) => error);
-  const signal = await started.promise;
-  if (cause === "destroy") grid.destroy();
-  else controller.abort();
-  expect(signal.aborted).toBe(true);
-  expect(await rejected).toBe(signal.reason);
-  if (cause === "host signal") expect(grid.exportSnapshot()).toEqual(before);
-});
+it.each(["host signal", "destroy", "a newer import"])(
+  "aborts a pending loader on %s",
+  async (cause) => {
+    const started = Promise.withResolvers<AbortSignal>();
+    const loaded = Promise.withResolvers<WorkbookSnapshot>();
+    const controller = new AbortController();
+    const before = grid.exportSnapshot();
+    const pending = grid.importWorkbook(
+      (signal) => {
+        started.resolve(signal);
+        return loaded.promise;
+      },
+      { signal: controller.signal },
+    );
+    const rejected = pending.catch((error: unknown) => error);
+    const signal = await started.promise;
+    if (cause === "destroy") grid.destroy();
+    else if (cause === "a newer import") await grid.importWorkbook(IMPORTED);
+    else controller.abort();
+    expect(signal.aborted).toBe(true);
+    // The import rejects before its loader settles.
+    expect(await rejected).toBe(signal.reason);
+    loaded.resolve({ ...IMPORTED, workbook: { activeSheet: "s1" } });
+    if (cause === "host signal") expect(grid.exportSnapshot()).toEqual(before);
+    // A newer import wins over the late result of the aborted one.
+    if (cause === "a newer import") expect(grid.getActiveSheet()).toBe("new");
+  },
+);
 
 it("stops an old-document summary before it can read the replacement", async () => {
   const rows = 100_000;
@@ -183,9 +188,9 @@ it("stops an old-document summary before it can read the replacement", async () 
     range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: rows - 1, col: 2 } },
   });
   const read = Promise.withResolvers<void>();
-  const getWindow = grid.store.getVisibleWindow.bind(grid.store);
+  const get_window = grid.store.getVisibleWindow.bind(grid.store);
   const observe = spyOn(grid.store, "getVisibleWindow").mockImplementation((...args) => {
-    const window = getWindow(...args);
+    const window = get_window(...args);
     read.resolve();
     return window;
   });
@@ -201,11 +206,11 @@ it("stops an old-document summary before it can read the replacement", async () 
 it("offers the accessible File command only with a backend and imports the chosen file", async () => {
   grid.setConfig({ ribbon: true });
   await elementAdded(host, ".sheetwrite-ribbon", HTMLDivElement);
-  const fileTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+  const file_tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
     (tab) => tab.textContent === "File",
   );
-  if (!fileTab) throw new Error("Expected File tab");
-  expect(fileTab.hidden).toBe(true);
+  if (!file_tab) throw new Error("Expected File tab");
+  expect(file_tab.hidden).toBe(true);
 
   setXlsxWorkbookBackend({
     name: "picker-test",
@@ -215,18 +220,18 @@ it("offers the accessible File command only with a backend and imports the chose
   grid.setConfig({ ribbon: { mode: "compact" } });
   // The ribbon opens on Home; File's panel is built when the tab is chosen.
   await elementAdded(host, '.sheetwrite-ribbon[data-mode="compact"]', HTMLDivElement);
-  const nextFileTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+  const next_file_tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
     (tab) => tab.textContent === "File",
   );
-  if (!nextFileTab) throw new Error("Expected File tab");
-  expect(nextFileTab.hidden).toBe(false);
-  nextFileTab.click();
+  if (!next_file_tab) throw new Error("Expected File tab");
+  expect(next_file_tab.hidden).toBe(false);
+  next_file_tab.click();
   const command = host.querySelector('[aria-label="Import XLSX"]');
   if (!(command instanceof HTMLButtonElement)) throw new Error("Expected import button");
   expect(command.disabled).toBe(false);
-  const pickerAdded = elementAdded(host, 'input[type="file"]', HTMLInputElement);
+  const picker_added = elementAdded(host, 'input[type="file"]', HTMLInputElement);
   command.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
-  const picker = await pickerAdded;
+  const picker = await picker_added;
   expect(picker.getAttribute("aria-label")).toBe("Import XLSX");
   const imported = Promise.withResolvers<void>();
   const stop = grid.on("active-sheet", () => imported.resolve());

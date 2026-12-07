@@ -1,18 +1,26 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export const BUN_VERSION = "1.4.4";
-export const RUST_VERSION = "1.99.0";
-export const NODE_VERSION = "26.12.1";
-export const NPM_VERSION = "11.19.1";
+import { runEngineReleaseBuild } from "./engine-release-build.js";
+
+export const BUN_VERSION = "1.4.5";
+export const RUST_VERSION = "1.100.1";
+export const NODE_VERSION = "26.14.0";
+export const NPM_VERSION = "12.2.3";
 export const WASM_TARGET = "wasm32-unknown-unknown";
-export const CARGO_AUDIT_VERSION = "0.22.2";
-export const CARGO_LLVM_COV_VERSION = "0.8.7";
+export const WASM_PACK_VERSION = "0.15.1";
+export const MBX_VERSION = "1.32.0";
+/**
+ * The binaryen release whose wasm-opt optimizes the engines: the wasm-opt cache runs it
+ * instead of the one wasm-pack would download. `install-tools.ts` pins its digests.
+ */
+export const BINARYEN_VERSION = "version_134.a";
+export const CARGO_AUDIT_VERSION = "0.23.0";
+export const CARGO_LLVM_COV_VERSION = "0.9.3";
 
 /** Dependency order of the published packages: build, typecheck and publish all follow it. */
 export const PUBLISHABLE_PACKAGE_ORDER = [
   "@sheetwrite/wasm",
-  "@sheetwrite/formulas",
   "@sheetwrite/core",
   "@sheetwrite/xlsx",
   "@sheetwrite/queries",
@@ -23,7 +31,6 @@ export const PUBLISHABLE_PACKAGE_ORDER = [
   "@sheetwrite/svelte",
 ] as const;
 
-/** One published package name. */
 export type PublishablePackage = (typeof PUBLISHABLE_PACKAGE_ORDER)[number];
 
 /** Publication position of a package name, or -1 for a name that is not published. */
@@ -46,43 +53,42 @@ interface WorkspaceManifest {
   readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 
-const packageNode = (name: string, operation: "build" | "typecheck"): CommandNode => ({
+const package_node = (name: string, operation: "build" | "typecheck"): CommandNode => ({
   id: `${operation}:${name}`,
   command: ["bun", "run", "--filter", name, operation],
 });
 
 export const PACKAGE_BUILD_NODES: readonly CommandNode[] = PUBLISHABLE_PACKAGE_ORDER.map((name) =>
-  packageNode(name, "build"),
+  package_node(name, "build"),
 );
 
 /** Builds a Rust crate the way `wasm-pack build` does. */
-const cargoReleaseNode = (id: string, cwd: string, ...extra: string[]): CommandNode => ({
+const cargo_release_node = (id: string, cwd: string, ...extra: string[]): CommandNode => ({
   id,
   command: ["cargo", "build", "--lib", "--release", "--target", WASM_TARGET, ...extra],
   cwd,
 });
 
 /**
+ * The engine's cargo build, as `@sheetwrite/wasm`'s build runs it inside
+ * wasm-pack: with the analysis feature, and with wasm-ld writing the link map
+ * the family split reads to `pkg-full/link.map`. The engine's build script
+ * passes the map path to the linker, so a cargo build without the same path
+ * would be linked again by wasm-pack.
+ */
+const ENGINE_CARGO_BUILD = `mkdir -p pkg-full && SHEETWRITE_LINK_MAP="$PWD/pkg-full/link.map" exec cargo build --lib --release --target ${WASM_TARGET} --features analysis`;
+
+/**
  * The cargo builds inside the wasm-pack package builds. `build` runs them all
  * at once first, so their single-threaded link-time optimization stages
  * overlap; each wasm-pack build then finds its cargo output up to date. Each
  * command must stay equal to the one its wasm-pack build runs, or that build
- * compiles again (slower, but the output is the same). The full engine
- * (`@sheetwrite/formulas`) builds into its own target directory, so it does not
- * wait for the lock of the default engine's.
+ * compiles again (slower, but the output is the same).
  */
 export const RUST_BUILD_NODES: readonly CommandNode[] = [
-  cargoReleaseNode("cargo:@sheetwrite/wasm", "packages/wasm"),
-  cargoReleaseNode("cargo:@sheetwrite/wasm/history", "packages/wasm/history"),
-  cargoReleaseNode(
-    "cargo:@sheetwrite/formulas",
-    "packages/wasm",
-    "--features",
-    "analysis",
-    "--target-dir",
-    "target/analysis",
-  ),
-  cargoReleaseNode("cargo:@sheetwrite/queries", "packages/queries/engine"),
+  { id: "cargo:@sheetwrite/wasm", command: ["sh", "-c", ENGINE_CARGO_BUILD], cwd: "packages/wasm" },
+  cargo_release_node("cargo:@sheetwrite/wasm/history", "packages/wasm/history"),
+  cargo_release_node("cargo:@sheetwrite/queries", "packages/queries/engine"),
 ];
 
 const RUST_BUILD_NODE: CommandNode = {
@@ -94,7 +100,7 @@ const RUST_BUILD_NODE: CommandNode = {
 export const BUILD_NODES: readonly CommandNode[] = [RUST_BUILD_NODE, ...PACKAGE_BUILD_NODES];
 
 export const PACKAGE_TYPECHECK_NODES: readonly CommandNode[] = PUBLISHABLE_PACKAGE_ORDER.map(
-  (name) => packageNode(name, "typecheck"),
+  (name) => package_node(name, "typecheck"),
 );
 
 /**
@@ -162,43 +168,14 @@ export const TYPECHECK_NODES: readonly CommandNode[] = [
 ];
 
 /**
- * The test lists below own every repository test path. `test:tooling` (CI
- * preflight), `test:unit` and `verify-ci` run these nodes, so a suite added
- * here runs everywhere. CI runs `test:unit:uncovered` and `test:coverage:ts`
- * in separate jobs, which together run every unit suite once. Tooling suites run before any package is
- * built; unit suites run against built package outputs and generated files, so
- * a suite that loads the engine or generated docs data (directly or through
- * `docs/src/lib`) belongs there.
- * `workspace-tooling.test.ts` rejects a `scripts/*.test.ts` file that is in
- * neither list or in both.
+ * `test:tooling` (CI preflight), `test:unit` and `verify-ci` run every
+ * repository suite. Unit suites run against built package outputs and
+ * generated files, so a suite that loads the engine or generated docs data
+ * (directly or through `docs/src/lib`) is listed here. Every other
+ * `scripts/*.test.ts` is a tooling suite, which runs before any package is
+ * built. CI runs `test:unit:uncovered` and `test:coverage:ts` in separate
+ * jobs, which together run every unit suite once.
  */
-export const TOOLING_TEST_PATHS = [
-  "scripts/toolchain-contract.test.ts",
-  "scripts/workspace-tooling.test.ts",
-  "scripts/dependency-audit.test.ts",
-  "scripts/verify-clean-build.test.ts",
-  "scripts/size-report.test.ts",
-  "scripts/release-artifacts.test.ts",
-  "scripts/package-dist.test.ts",
-  "scripts/consumer-lock.test.ts",
-  "scripts/release-verify.test.ts",
-  "scripts/release-workflow.test.ts",
-  "scripts/changeset-ci.test.ts",
-  "scripts/workflow-contract.test.ts",
-  "scripts/formula-docs.test.ts",
-  "scripts/coverage-check.test.ts",
-  "scripts/normalize-sitemap.test.ts",
-  "scripts/prepare-docs-deployment.test.ts",
-  "scripts/check-import-cycles.test.ts",
-  "scripts/check-engine-exports.test.ts",
-  "scripts/check-local-paths.test.ts",
-  "scripts/check-path-case.test.ts",
-  "scripts/verify-example-xlsx-isolation.test.ts",
-  "scripts/wasm-function-sizes.test.ts",
-  "scripts/wasm-relocations.test.ts",
-  "scripts/snake-case-internals.test.ts",
-] as const;
-
 export const UNIT_TEST_PATHS = [
   "packages",
   "scripts/public-api.test.ts",
@@ -236,31 +213,41 @@ export const COVERED_PACKAGE_TEST_ROOTS = [
 
 const TOOLING_TESTS: CommandNode = {
   id: "test:tooling-contracts",
-  command: ["bun", "test", ...TOOLING_TEST_PATHS],
+  command: [
+    "bun",
+    "test",
+    ...readdirSync(import.meta.dir)
+      .filter((file) => file.endsWith(".test.ts"))
+      .map((file) => `scripts/${file}`)
+      .filter((path) => !(UNIT_TEST_PATHS as readonly string[]).includes(path))
+      .sort(),
+  ],
 };
 
-/** Unit suites import generated files, so they generate them first. */
+/**
+ * Every unit suite, in the two processes CI runs them in: the suites outside
+ * coverage, then the covered package suites. The engine is chosen once per
+ * process, and `scripts/conformance.test.ts` chooses the full one, so it must
+ * not share a process with the packages' default-engine suites.
+ */
 const UNIT_TEST_NODES: readonly CommandNode[] = [
-  ...GENERATED_SOURCE_NODES,
-  {
-    id: "test:unit",
-    command: ["bun", "test", ...UNIT_TEST_PATHS],
-  },
+  ...uncovered_unit_test_nodes(resolve(import.meta.dir, "..")),
+  { id: "test:unit:covered", command: ["bun", "test", ...COVERED_PACKAGE_TEST_ROOTS] },
 ];
 
 /**
  * The unit suites outside the coverage run: `UNIT_TEST_PATHS` with `packages`
  * narrowed to the package test directories that coverage does not run.
  */
-function uncoveredUnitTestNodes(root: string): readonly CommandNode[] {
-  const uncoveredPackageTests = readdirSync(resolve(root, "packages"), { withFileTypes: true })
+function uncovered_unit_test_nodes(root: string): readonly CommandNode[] {
+  const uncovered_package_tests = readdirSync(resolve(root, "packages"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => `packages/${entry.name}/test`)
     .filter((path) => existsSync(resolve(root, path)))
     .filter((path) => !(COVERED_PACKAGE_TEST_ROOTS as readonly string[]).includes(path))
     .sort();
   const paths = UNIT_TEST_PATHS.flatMap((path) =>
-    path === "packages" ? uncoveredPackageTests : [path],
+    path === "packages" ? uncovered_package_tests : [path],
   );
   return [
     ...GENERATED_SOURCE_NODES,
@@ -353,6 +340,10 @@ export const VERIFY_CI_NODES: readonly CommandNode[] = [
   ...BUILD_NODES,
   ...POST_BUILD_QUALITY_NODES,
   {
+    id: "verify:naming",
+    command: ["bun", "run", "naming:check"],
+  },
+  {
     id: "verify:packed",
     command: ["bun", "run", "verify:packed"],
   },
@@ -367,11 +358,11 @@ export const VERIFY_CI_NODES: readonly CommandNode[] = [
   },
 ];
 
-function readManifest(path: string): WorkspaceManifest {
+function read_manifest(path: string): WorkspaceManifest {
   return JSON.parse(readFileSync(path, "utf8")) as WorkspaceManifest;
 }
 
-function internalDependencies(manifest: WorkspaceManifest): readonly string[] {
+function internal_dependencies(manifest: WorkspaceManifest): readonly string[] {
   return [
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.devDependencies ?? {}),
@@ -383,15 +374,15 @@ export function validateWorkspaceGraph(
   root: string,
   packageOrder: readonly string[] = PUBLISHABLE_PACKAGE_ORDER,
 ): void {
-  const packagesRoot = resolve(root, "packages");
-  const manifests = readdirSync(packagesRoot, { withFileTypes: true })
+  const packages_root = resolve(root, "packages");
+  const manifests = readdirSync(packages_root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => readManifest(resolve(packagesRoot, entry.name, "package.json")));
-  const packageManifests = new Map(
+    .map((entry) => read_manifest(resolve(packages_root, entry.name, "package.json")));
+  const package_manifests = new Map(
     manifests.flatMap((manifest) => (manifest.name ? [[manifest.name, manifest] as const] : [])),
   );
-  const graphSet = new Set(packageOrder);
-  if (graphSet.size !== packageOrder.length) {
+  const graph_set = new Set(packageOrder);
+  if (graph_set.size !== packageOrder.length) {
     throw new Error("The publishable package graph contains a duplicate package");
   }
 
@@ -402,8 +393,8 @@ export function validateWorkspaceGraph(
     .map((manifest) => manifest.name)
     .filter((name): name is string => name !== undefined)
     .sort();
-  const missing = required.filter((name) => !graphSet.has(name));
-  const unknown = packageOrder.filter((name) => !packageManifests.has(name));
+  const missing = required.filter((name) => !graph_set.has(name));
+  const unknown = packageOrder.filter((name) => !package_manifests.has(name));
   if (missing.length > 0 || unknown.length > 0) {
     throw new Error(
       `Canonical package graph mismatch (missing: ${missing.join(", ") || "none"}; unknown: ${unknown.join(", ") || "none"})`,
@@ -411,25 +402,25 @@ export function validateWorkspaceGraph(
   }
 
   for (const [index, name] of packageOrder.entries()) {
-    const manifest = packageManifests.get(name);
+    const manifest = package_manifests.get(name);
     if (!manifest?.scripts?.build) {
       throw new Error(`${name} must declare a build script`);
     }
     if (!manifest.scripts.typecheck) {
       throw new Error(`${name} must declare a typecheck script`);
     }
-    for (const dependency of internalDependencies(manifest)) {
-      const dependencyIndex = packageOrder.indexOf(dependency);
-      if (dependencyIndex >= 0 && dependencyIndex >= index) {
+    for (const dependency of internal_dependencies(manifest)) {
+      const dependency_index = packageOrder.indexOf(dependency);
+      if (dependency_index >= 0 && dependency_index >= index) {
         throw new Error(`${name} must run after its dependency ${dependency}`);
       }
     }
   }
 
-  for (const relativePath of ["bench/package.json", "docs/package.json"]) {
-    const manifest = readManifest(resolve(root, relativePath));
+  for (const relative_path of ["bench/package.json", "docs/package.json"]) {
+    const manifest = read_manifest(resolve(root, relative_path));
     if (!manifest.scripts?.typecheck) {
-      throw new Error(`${manifest.name ?? relativePath} must declare a typecheck script`);
+      throw new Error(`${manifest.name ?? relative_path} must declare a typecheck script`);
     }
   }
 }
@@ -439,10 +430,10 @@ export function assertUniqueOrderedNodes(nodes: readonly CommandNode[]): void {
   if (new Set(ids).size !== ids.length) {
     throw new Error("The command graph contains a duplicate node");
   }
-  const buildIds = PACKAGE_BUILD_NODES.map((node) => node.id);
-  const positions = buildIds.map((id) => ids.indexOf(id));
-  const presentBuilds = positions.filter((position) => position >= 0);
-  if (presentBuilds.length > 0 && presentBuilds.length !== buildIds.length) {
+  const build_ids = PACKAGE_BUILD_NODES.map((node) => node.id);
+  const positions = build_ids.map((id) => ids.indexOf(id));
+  const present_builds = positions.filter((position) => position >= 0);
+  if (present_builds.length > 0 && present_builds.length !== build_ids.length) {
     throw new Error("The command graph omits a package build node");
   }
   if (
@@ -454,7 +445,7 @@ export function assertUniqueOrderedNodes(nodes: readonly CommandNode[]): void {
   }
 }
 
-async function executeNode(root: string, node: CommandNode): Promise<void> {
+async function execute_node(root: string, node: CommandNode): Promise<void> {
   console.log(`::workspace-node::${node.id}`);
   const child = Bun.spawn([...node.command], {
     cwd: resolve(root, node.cwd ?? "."),
@@ -463,25 +454,37 @@ async function executeNode(root: string, node: CommandNode): Promise<void> {
     stdout: "inherit",
     stderr: "inherit",
   });
-  const exitCode = await child.exited;
-  if (exitCode !== 0) throw new Error(`${node.id} failed with exit code ${exitCode}`);
+  const exit_code = await child.exited;
+  if (exit_code !== 0) throw new Error(`${node.id} failed with exit code ${exit_code}`);
 }
 
 export async function runNodes(root: string, nodes: readonly CommandNode[]): Promise<void> {
   assertUniqueOrderedNodes(nodes);
-  for (const node of nodes) await executeNode(root, node);
+  for (const node of nodes) await execute_node(root, node);
 }
 
-/** Runs independent nodes at once and fails after all of them finish. */
-async function runConcurrentNodes(root: string, nodes: readonly CommandNode[]): Promise<void> {
-  const results = await Promise.allSettled(nodes.map((node) => executeNode(root, node)));
+/**
+ * Runs the Rust release builds at once, each without incremental compilation
+ * (`engine-release-build.ts`), and fails after all of them finish.
+ */
+async function run_rust_release_builds(root: string, nodes: readonly CommandNode[]): Promise<void> {
+  const results = await Promise.allSettled(
+    nodes.map(async (node) => {
+      console.log(`::workspace-node::${node.id}`);
+      const exit_code = await runEngineReleaseBuild(node.command, {
+        cwd: resolve(root, node.cwd ?? "."),
+        env: { ...process.env, CI: process.env.CI ?? "1" },
+      });
+      if (exit_code !== 0) throw new Error(`${node.id} failed with exit code ${exit_code}`);
+    }),
+  );
   const failures = results.flatMap((result) =>
     result.status === "rejected" ? [String(result.reason)] : [],
   );
   if (failures.length > 0) throw new Error(failures.join("\n"));
 }
 
-function nodesForMode(mode: string, root: string): readonly CommandNode[] {
+function nodes_for_mode(mode: string, root: string): readonly CommandNode[] {
   switch (mode) {
     case "build":
       return BUILD_NODES;
@@ -494,7 +497,7 @@ function nodesForMode(mode: string, root: string): readonly CommandNode[] {
     case "test-unit":
       return UNIT_TEST_NODES;
     case "test-unit-uncovered":
-      return uncoveredUnitTestNodes(root);
+      return uncovered_unit_test_nodes(root);
     case "generate":
       return GENERATED_SOURCE_NODES;
     case "typecheck-packages":
@@ -517,7 +520,7 @@ export async function main(
   const mode = args.find((argument) => !argument.startsWith("--"));
   if (!mode) throw new Error("A workspace tooling mode is required");
   validateWorkspaceGraph(root);
-  const nodes = nodesForMode(mode, root);
+  const nodes = nodes_for_mode(mode, root);
   if (args.includes("--dry-run")) {
     for (const node of nodes) {
       console.log(
@@ -526,7 +529,7 @@ export async function main(
     }
     return;
   }
-  if (mode === "build-rust") await runConcurrentNodes(root, nodes);
+  if (mode === "build-rust") await run_rust_release_builds(root, nodes);
   else await runNodes(root, nodes);
 }
 

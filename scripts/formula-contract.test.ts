@@ -9,21 +9,16 @@ const INVENTORY = JSON.parse(
   readFileSync(resolve(ROOT, "test/conformance/formula-contract.inventory.json"), "utf8"),
 ) as MutableContract;
 
-/** Every spelling (canonical name and aliases) of the functions in one build. */
-function spellingsIn(build: string): Set<string> {
-  return new Set(
-    INVENTORY.functions
-      .filter((entry) => entry.builds.includes(build))
-      .flatMap((entry) => [entry.canonical, ...entry.aliases]),
-  );
-}
+/** Every spelling (canonical name and aliases) of the inventory's functions. */
+const SPELLINGS = new Set(
+  INVENTORY.functions.flatMap((entry) => [entry.canonical, ...entry.aliases]),
+);
 
 interface MutableFunction {
   canonical: string;
   aliases: string[];
   family: string;
   contractStatus: string;
-  builds: string[];
   signature: string;
   semantics: string;
   dialects: string;
@@ -46,126 +41,112 @@ interface MutableContract {
   [key: string]: unknown;
 }
 
-interface MutationCase {
-  name: string;
-  mutate: (contract: MutableContract) => void;
-  expectedIssue: string;
-}
-
-const MUTATIONS: MutationCase[] = [
-  {
-    name: "rejects an unknown top-level field",
-    mutate: (contract) => {
+const MUTATIONS: [string, (contract: MutableContract) => void, string][] = [
+  [
+    "rejects an unknown top-level field",
+    (contract) => {
       contract.unreviewedCapability = true;
     },
-    expectedIssue: "contract.unreviewedCapability: unknown field",
-  },
-  {
-    name: "rejects a version outside the closed protocol",
-    mutate: (contract) => {
+    "contract.unreviewedCapability: unknown field",
+  ],
+  [
+    "rejects a version outside the closed protocol",
+    (contract) => {
       contract.version = 2;
     },
-    expectedIssue: "contract.version: expected constant 1",
-  },
-  {
-    name: "rejects insecure public source links",
-    mutate: (contract) => {
+    "contract.version: expected constant 1",
+  ],
+  [
+    "rejects the removed per-build field",
+    (contract) => {
+      const formula = contract.functions.find((entry) => entry.canonical === "NORM.DIST");
+      if (formula) formula.builds = ["@sheetwrite/wasm"];
+    },
+    ".builds: unknown field",
+  ],
+  [
+    "rejects insecure public source links",
+    (contract) => {
       const source = contract.sources["microsoft-excel-functions"];
       if (source) source.link = "http://example.invalid/functions";
     },
-    expectedIssue: "string does not match ^https://",
-  },
-  {
-    name: "pins LET as required-supported",
-    mutate: (contract) => {
-      const letEntry = contract.functions.find((entry) => entry.canonical === "LET");
-      if (letEntry) letEntry.contractStatus = "supported";
+    "string does not match ^https://",
+  ],
+  [
+    "pins LET as required-supported",
+    (contract) => {
+      const let_entry = contract.functions.find((entry) => entry.canonical === "LET");
+      if (let_entry) let_entry.contractStatus = "supported";
     },
-    expectedIssue: "LET must remain required-supported",
-  },
-  {
-    name: "rejects repository-escaping evidence paths",
-    mutate: (contract) => {
+    "LET must remain required-supported",
+  ],
+  [
+    "rejects repository-escaping evidence paths",
+    (contract) => {
       const profile = contract.implementationProfiles["implemented-assisted"];
       const evidence = profile?.evidence as Record<string, unknown> | undefined;
       if (evidence) evidence.paths = ["../outside"];
     },
-    expectedIssue: "string does not match ^(packages|test|scripts)/",
-  },
-  {
-    name: "rejects an unrecognized engine build",
-    mutate: (contract) => {
+    "string does not match ^(packages|test|scripts)/",
+  ],
+  [
+    "rejects a spelling the engine does not register",
+    (contract) => {
       const formula = contract.functions.find((entry) => entry.canonical === "NORM.DIST");
-      if (formula) formula.builds = ["@sheetwrite/unknown"];
+      if (formula) formula.aliases.push("NORM.DISTX");
     },
-    expectedIssue: "value is outside the closed enum",
-  },
-  {
-    name: "rejects moving an optional distribution into the default build",
-    mutate: (contract) => {
-      const formula = contract.functions.find((entry) => entry.canonical === "NORM.DIST");
-      if (formula) formula.builds.push("@sheetwrite/wasm");
-    },
-    expectedIssue: "parser/inventory drift: missing NORM.DIST",
-  },
-  {
-    name: "rejects a built function that formula help would not list",
-    mutate: (contract) => {
+    "engine/inventory drift: missing NORM.DISTX",
+  ],
+  [
+    "rejects a built function that formula help would not list",
+    (contract) => {
       const formula = contract.functions.find((entry) => entry.canonical === "POW");
       if (formula) formula.implementation = "parser-declared-target";
     },
-    expectedIssue: "assist/inventory drift: missing POW",
-  },
+    "assist/inventory drift: missing POW",
+  ],
 ];
 
 describe("formula capability contract", () => {
-  test("validates the checked-in schema, inventory, parser, assist, and evidence paths", async () => {
+  test("validates the checked-in schema, inventory, engine, assist, and evidence paths", async () => {
     const result = await validateFormulaContractRepository(ROOT);
     expect(result.issues).toEqual([]);
     // Counts come from the inventory, so pull requests that add different
     // functions do not edit the same lines here.
-    const parserSpellings = spellingsIn("@sheetwrite/wasm");
-    const formulasSpellings = spellingsIn("@sheetwrite/formulas");
     expect(result.summary).toEqual({
       functions: INVENTORY.functions.length,
       requiredSupported: 100,
       unsupportedCategories: INVENTORY.unsupportedCategories.length,
-      parserSpellings: parserSpellings.size,
-      assistSpellings: new Set([...parserSpellings, ...formulasSpellings]).size,
-      formulasSpellings: formulasSpellings.size,
+      assistSpellings: SPELLINGS.size,
+      engineSpellings: SPELLINGS.size,
     });
   });
 
-  for (const mutation of MUTATIONS) {
-    test(mutation.name, async () => {
-      const candidate = structuredClone(INVENTORY);
-      mutation.mutate(candidate);
-      const result = await validateFormulaContractRepository(ROOT, candidate);
-      expect(result.issues.some((issue) => issue.includes(mutation.expectedIssue))).toBe(true);
-    });
-  }
+  test.each(MUTATIONS)("%s", async (_name, mutate, expected_issue) => {
+    const candidate = structuredClone(INVENTORY);
+    mutate(candidate);
+    const result = await validateFormulaContractRepository(ROOT, candidate);
+    expect(result.issues).toContainEqual(expect.stringContaining(expected_issue));
+  });
 
-  // Engine selection is process-global; isolation protects both initialization
-  // paths from whichever package another test initialized first.
-  for (const build of ["@sheetwrite/wasm", "@sheetwrite/formulas"]) {
-    test(`evaluates distributions and gates autocomplete with ${build}`, async () => {
-      const probe = Bun.spawn(
-        [
-          process.execPath,
-          "--preload",
-          resolve(ROOT, "test-setup.ts"),
-          resolve(ROOT, "scripts/formula-contract-probe.ts"),
-          build,
-        ],
-        { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
-      );
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(probe.stdout).text(),
-        new Response(probe.stderr).text(),
-        probe.exited,
-      ]);
-      expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
-      expect(stdout).toContain(`${build}: distribution evaluation and assist contract passed`);
-    });
-  }
+  // Engine initialization is process-global; a child process keeps it from
+  // depending on whichever test initialized the engine first.
+  test("evaluates distributions and completes their names", async () => {
+    const probe = Bun.spawn(
+      [
+        process.execPath,
+        "--preload",
+        resolve(ROOT, "test-setup.ts"),
+        resolve(ROOT, "scripts/formula-contract-probe.ts"),
+      ],
+      { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr, exit_code] = await Promise.all([
+      new Response(probe.stdout).text(),
+      new Response(probe.stderr).text(),
+      probe.exited,
+    ]);
+    expect(exit_code, `${stdout}\n${stderr}`).toBe(0);
+    expect(stdout).toContain("distribution evaluation and assist contract passed");
+  });
 });

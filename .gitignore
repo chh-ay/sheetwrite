@@ -1,10 +1,14 @@
-# Dependencies
-node_modules/
+# Dependencies. No trailing slash, so node_modules symlinks are ignored too.
+node_modules
 
 # Build outputs
 dist/
-# The webpack bundler fixture's stylesheet build (webpack.styles.config.js).
+# The webpack bundler fixture's stylesheet and charts builds (webpack.styles.config.js,
+# webpack.charts.config.js).
 test/bundler-fixtures/webpack/dist-styles/
+test/bundler-fixtures/webpack/dist-charts/
+# Written by `next build` in the Next.js bundler fixtures.
+test/bundler-fixtures/**/next-env.d.ts
 *.tsbuildinfo
 .astro/
 .tanstack/
@@ -12,11 +16,11 @@ test/bundler-fixtures/webpack/dist-styles/
 # Rust / WASM
 target/
 packages/wasm/pkg/
+packages/wasm/pkg-full/
+packages/wasm/pkg-split/
 packages/wasm/pkg-history/
-packages/formulas/pkg/
+packages/wasm/target-analysis/
 packages/queries/pkg/
-# Copied from packages/wasm by the formulas build (scripts/wasm-factory.ts).
-packages/formulas/loader*.mjs
 
 # Generated from repository sources by the core build (scripts/function-metadata.ts)
 # and `bun run docs:generate` (scripts/docs-cli.ts). Keep the docs paths in step
@@ -27,11 +31,13 @@ docs/src/generated/
 docs/public/llms.txt
 docs/public/llms-full.txt
 docs/public/changelog/
+docs/contributing/excel-checks/INDEX.md
 docs/src/content/docs/api/
 docs/src/content/docs/performance/
 docs/src/content/docs/reference/formula-functions/
 docs/src/content/docs/reference/compatibility-results.md
 docs/src/content/docs/reference/excel-function-coverage.md
+docs/src/content/docs/reference/errors.md
 docs/src/content/docs/reference/formula-functions.md
 docs/src/content/docs/reference/moved-guides.md
 docs/src/content/docs/reference/package-entry-points.md
@@ -65,3 +71,6 @@ bench/results/smoke/
 *.log
 .vercel
 .env*
+
+# PR screenshots go on the pr-assets branch, not here (scripts/check-local-paths.ts).
+/pr-assets/

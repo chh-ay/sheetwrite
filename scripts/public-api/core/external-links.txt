@@ -1,0 +1,61 @@
+interface ExternalLinkRequest
+  export interface ExternalLinkRequest {
+    readonly book: string;
+    readonly target: string;
+    readonly sheets: readonly string[];
+  }
+
+type ExternalLinkResolver
+  export type ExternalLinkResolver = ( request: ExternalLinkRequest, ) => Promise<ExternalLinkSheet[] | null>;
+
+interface ExternalLinkUpdate
+  export interface ExternalLinkUpdate {
+    readonly book: string;
+    readonly status: "updated"
+      | "unavailable"
+      | "failed";
+    readonly error?: SheetwriteError;
+  }
+
+interface ExternalLinksAddonOptions
+  export interface ExternalLinksAddonOptions {
+    readonly resolve?: ExternalLinkResolver;
+  }
+
+interface ExternalSheetName
+  export interface ExternalSheetName {
+    readonly book: string;
+    readonly sheet: string;
+    readonly text: string;
+  }
+
+function breakExternalLinks
+  (grid: Grid, books: readonly string[]): boolean
+
+function changeExternalLinkSource
+  (grid: Grid, book: string, next: {
+    readonly book: string;
+    readonly target: string;
+  }): boolean
+
+function externalLinksAddon
+  (options?: ExternalLinksAddonOptions): SheetwriteAddon<ExternalLinksAddonOptions>
+
+function externalSheetText
+  (book: string, sheet: string): string
+
+function formulaCallsExternalData
+  (formula: string): boolean
+
+function formulaContainsExternalReference
+  (formula: string): boolean
+
+function listExternalLinks
+  (grid: Grid): readonly ExternalLink[]
+
+function rewriteExternalSheets
+  (formula: string, replace: (name: ExternalSheetName) => string | undefined): string
+    | undefined
+
+function updateExternalLinks
+  (grid: Grid, resolve: ExternalLinkResolver, books?: readonly string[]): Promise<ExternalLinkUpdate[]>

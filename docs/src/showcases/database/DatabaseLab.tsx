@@ -6,7 +6,7 @@ import { Button } from "../ui/Button.js";
 import { ready, runAction } from "./DatabaseStage.js";
 import { busy, engine, limitReport, stats, status } from "./state.js";
 
-/** Props of {@link DatabaseLab}: the adapter's compaction bounds, for the storage note. */
+/** The adapter's compaction bounds, for the storage note. */
 export interface DatabaseLabProps {
   readonly maxTailRecords: number;
   readonly maxTailBytes: number;
@@ -14,7 +14,7 @@ export interface DatabaseLabProps {
 
 /** The database page's failure lab: lost acknowledgements, conflicts, limits and storage. */
 export function DatabaseLab(props: DatabaseLabProps) {
-  let limitHost!: HTMLDivElement;
+  let limit_host!: HTMLDivElement;
   const counters = () => [
     {
       id: "dbx-snapshot-version",
@@ -39,14 +39,14 @@ export function DatabaseLab(props: DatabaseLabProps) {
             <Button
               data-testid="dbx-tight-limit"
               disabled={!ready()}
-              onClick={() => engine()?.tryTightUndo(limitHost)}
+              onClick={() => engine()?.tryTightUndo(limit_host)}
             >
               Try a 128-byte undo limit
             </Button>
             <div
               class="sw-dbx__limit-grid"
               ref={(element) => {
-                limitHost = element;
+                limit_host = element;
               }}
             />
             <Show when={limitReport()}>
@@ -107,7 +107,7 @@ export function DatabaseLab(props: DatabaseLabProps) {
               </For>
             </dl>
             <p class="sw-dbx__note">
-              Compaction folds the operation tail into snapshot revision after{" "}
+              Compaction folds the logged operations into a new snapshot revision after{" "}
               {props.maxTailRecords} tail records or{" "}
               {formatBytes(props.maxTailBytes, { kib: 0, mib: 1, groupKib: true })}.
             </p>

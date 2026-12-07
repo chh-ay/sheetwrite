@@ -6,7 +6,7 @@ import { siteGridTheme } from "../showcases/site-grid-theme.js";
 import { LIVE_WORKBOOKS } from "./live-workbooks.js";
 
 /**
- * Mount the live grid `name` in `host` on the default engine, in the site's
+ * Mount the live grid `name` in `host`, in the site's
  * theme, and follow theme changes. Resolves the teardown.
  */
 export async function mountLiveGrid(host: HTMLElement, name: string): Promise<() => void> {
@@ -15,9 +15,9 @@ export async function mountLiveGrid(host: HTMLElement, name: string): Promise<()
   const { workbook, data } = load();
   await initSheetwrite();
   const grid = createGrid(host, { workbook, data, theme: siteGridTheme(host) });
-  const stopTheme = observeSiteTheme(() => grid.replaceTheme(siteGridTheme(host)));
+  const stop_theme = observeSiteTheme(() => grid.replaceTheme(siteGridTheme(host)));
   return () => {
-    stopTheme();
+    stop_theme();
     grid.destroy();
   };
 }

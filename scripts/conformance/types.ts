@@ -82,8 +82,8 @@ export interface FormulaInventoryFunction {
   family: string;
   signature: string;
   semantics: string;
+  implementation: string;
   contractStatus: "supported" | "required-supported";
-  builds: readonly ("@sheetwrite/wasm" | "@sheetwrite/formulas")[];
   [key: string]: unknown;
 }
 
@@ -104,6 +104,7 @@ export interface FormulaInventory {
   sources: Record<string, { title: string; link: string }>;
   families: Record<string, { title: string; source: string; section: string }>;
   semanticsProfiles: Record<string, unknown>;
+  implementationProfiles: Record<string, { evaluator: { paths: readonly string[] } }>;
   functions: FormulaInventoryFunction[];
   operators: FormulaInventoryOperator[];
   [key: string]: unknown;
@@ -131,7 +132,7 @@ export interface ConformanceManifest {
     supportedOperators: number;
   };
   minimums: {
-    formula: 2000;
+    formula: 5000;
     mutation: 250;
     workbook: 100;
   };
@@ -217,6 +218,11 @@ export interface ConformanceCorpus {
 export interface CaptureObservation {
   caseId: string;
   result: ConformanceResult;
+  /**
+   * `checkSha256` of the check the producer ran. A capture published with the
+   * test set needs it: the result attaches only while the check is unchanged.
+   */
+  checkSha256?: string;
 }
 
 export interface CaptureArtifact {
@@ -236,4 +242,10 @@ export interface OfflineConformanceResult {
   deferred: number;
   warnings: string[];
   unsupported: string[];
+  /**
+   * Where a reviewed producer result differs from the expected value, one line
+   * per producer and check. They block the release check without failing the
+   * run, so the published results list them.
+   */
+  differences: string[];
 }

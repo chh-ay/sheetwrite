@@ -1,7 +1,7 @@
 // Visible-window and storage contracts for @sheetwrite/core.
 // No runtime values live here.
 
-import type { CellScalar, CellStyle, Column } from "./cell.js";
+import type { CellErrorCode, CellScalar, CellStyle, Column } from "./cell.js";
 import type { ChartRenderer, ChartViewProvider } from "./chart.js";
 import type { CellAddress, SheetId } from "./coordinates.js";
 import type {
@@ -119,16 +119,26 @@ export interface ClipboardWindowView {
   readonly spillDerived: Uint8Array;
   readonly formulas: readonly ClipboardFormulaEntry[];
   readonly refs: readonly ClipboardRefEntry[];
+  /**
+   * The cells that hold a typed error constant, such as `#N/A`, by offset.
+   * Absent from a store that reads no typed errors.
+   */
+  readonly errors?: readonly { readonly offset: number; readonly error: CellErrorCode }[];
   readonly ffiCalls: number;
   readonly transferredElements: number;
 }
 
-/** Authoritative source value, evaluated value, style, and load state for a cell. */
+/** The value a cell shows and the cell's own style. */
 export interface ResolvedCell {
   /** The value shown in the cell: a formula's result, or the literal itself. */
   resolved: CellScalar;
   /** The cell's own style, without its column's default; empty when it has none. */
   style: CellStyle;
+  /**
+   * The typed error constant the cell holds, such as `#N/A`; `resolved` is
+   * its text. Absent for any other cell, a formula's error result included.
+   */
+  error?: CellErrorCode;
 }
 
 /** Datasource loading state for a resolved cell. */
@@ -160,7 +170,7 @@ export interface Store {
   /** The workbook model: its sheets, columns and metadata, without cell values. */
   getWorkbook(): Workbook;
   /**
-   * Single-cell read for interactions, API reads, and tests.
+   * Read one cell. For interactions, API reads, and tests.
    * NOT for the render hot path — renderers use `getVisibleWindow`.
    */
   getCell(addr: CellAddress): ResolvedCell;
@@ -193,10 +203,10 @@ export interface Store {
     cols: readonly number[],
   ): VisibleWindowView;
   /**
-   * Optional packed clipboard read. Custom stores may omit it; the controller
-   * preserves the per-cell Store fallback contract. With `dataRows`, `viewRows`
-   * are data rows, read in sheet order with the rows the view hides, as a copy
-   * over rows hidden by hand takes them.
+   * Optional packed clipboard read. A custom store may omit it; copy then
+   * reads each cell through the per-cell `Store` reads. With `dataRows`,
+   * `viewRows` are data rows, read in sheet order with the rows the view
+   * hides, as a copy over rows hidden by hand takes them.
    */
   getClipboardWindow?(
     sheet: SheetId,

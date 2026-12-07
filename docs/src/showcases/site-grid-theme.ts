@@ -11,25 +11,30 @@ function siteGridTheme(parent: HTMLElement = document.body): Partial<Theme> {
   probe.style.position = "absolute";
   probe.style.visibility = "hidden";
   parent.append(probe);
-  const resolveColor = (value: string): string => {
+  const resolve_color = (value: string): string => {
     probe.style.color = value;
     return getComputedStyle(probe).color;
   };
-  const token = (name: string): string => resolveColor(`var(${name})`);
+  const token = (name: string): string => resolve_color(`var(${name})`);
   const mix = (name: string, amount: number): string =>
-    resolveColor(`color-mix(in srgb, var(${name}) ${amount}%, transparent)`);
+    resolve_color(`color-mix(in srgb, var(${name}) ${amount}%, transparent)`);
   probe.style.font = "500 13px var(--sw-font-body)";
   // Built from longhands: Chromium returns "" for the `font` shorthand when a
   // longhand cannot be serialized (forced-colors mode), which left the grid
   // and the ribbon's font boxes without a font.
-  const probeStyle = getComputedStyle(probe);
-  const font = `${probeStyle.fontWeight} ${probeStyle.fontSize} ${probeStyle.fontFamily}`;
+  const probe_style = getComputedStyle(probe);
+  const font = `${probe_style.fontWeight} ${probe_style.fontSize} ${probe_style.fontFamily}`;
   const theme: Partial<Theme> = {
     bg: token("--sw-surface-1"),
     fg: token("--sw-fg"),
     gridLine: token("--sw-border"),
+    // Excel's Automatic border: black on light, as the core default, and the
+    // text color on dark, where black would vanish.
+    automaticBorder: siteColorScheme() === "light" ? "#000000" : token("--sw-fg"),
     headerBg: token("--sw-surface-2"),
-    headerFg: token("--sw-accent-strong"),
+    // Excel's column letters and row numbers are neutral grey, not the accent.
+    headerFg: token("--sw-fg-muted"),
+    accent: token("--sw-accent-strong"),
     selection: mix("--sw-accent", 14),
     selectionBorder: token("--sw-accent"),
     searchMatch: mix("--sw-warning", 25),

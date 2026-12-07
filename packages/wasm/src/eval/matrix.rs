@@ -9,7 +9,6 @@ use super::{placed_cell, placed_range, range_view, EvalPass};
 
 use super::preview_limits;
 use std::cell::Cell;
-use std::mem::size_of;
 
 thread_local! {
     /// `[current matrix bytes, peak matrix bytes, matrix allocations]`.
@@ -190,6 +189,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -205,9 +205,9 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,
@@ -244,10 +244,11 @@ pub(super) fn argument_range(arg: &Ast, names: NameScope<'_>) -> Option<CellRang
             reference.row_end,
             reference.col,
         )),
-        Ast::Func(Func::Intersect, operands) => intersection_range(operands, names).ok(),
+        Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
@@ -261,9 +262,9 @@ pub(super) fn argument_range(arg: &Ast, names: NameScope<'_>) -> Option<CellRang
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,
@@ -344,10 +345,11 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
             reference.row_end,
             reference.col,
         )),
-        Ast::Func(Func::Intersect, operands) => intersection_range(operands, names).ok(),
+        Ast::Func(Func::Intersect, operands, _) => intersection_range(operands, names).ok(),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
@@ -359,9 +361,9 @@ fn node_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange> {
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,
         #[cfg(feature = "analysis")]
@@ -389,6 +391,7 @@ pub(crate) fn intersection_range(
                 Ast::Num(_)
                 | Ast::Str(_)
                 | Ast::Bool(_)
+                | Ast::Error(_)
                 | Ast::Missing
                 | Ast::Name(_)
                 | Ast::DefinedName(..)
@@ -405,9 +408,9 @@ pub(crate) fn intersection_range(
                 | Ast::UnknownFunc(..)
                 | Ast::Bin(..)
                 | Ast::Cmp(..)
-                | Ast::Neg(_)
-                | Ast::Pos(_)
-                | Ast::Percent(_)
+                | Ast::Neg(..)
+                | Ast::Pos(..)
+                | Ast::Percent(..)
                 | Ast::LetSlot { .. }
                 | Ast::LetName { .. }
                 | Ast::Array { .. } => FormulaError::Value,

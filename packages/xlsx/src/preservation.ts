@@ -1,12 +1,14 @@
 import type {
+  SheetId,
   SheetSnapshot,
   WorkbookSnapshot,
   XlsxSourceDependency,
   XlsxSourceGraph,
+  XlsxSourceLinks,
   XlsxSourcePart,
   XlsxSourceSnapshot,
 } from "@sheetwrite/core";
-import { XlsxResourceError } from "@sheetwrite/core";
+import { XlsxResourceError } from "@sheetwrite/core/codec";
 import { inflateSync } from "fflate";
 
 import type { DrawingChart } from "./chart-write.js";
@@ -21,7 +23,9 @@ import {
   resolveRelationshipTarget,
 } from "./opc.js";
 import { externalLinkDigest, queriesDigest, queryWarning } from "./query-digest.js";
+import { keptQueryTable, type QueryTableBinding, queryTableLinks } from "./query-table.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
+import { captureSlicers, keepSlicers, type SlicerWrite } from "./slicers.js";
 import type { WorkbookWriteHook } from "./writer.js";
 import {
   decodeXstring,
@@ -55,6 +59,12 @@ import {
  *   pivot.ts) are not retained here.
  * - An external link part is kept while its link's saved values are as they
  *   were at import; otherwise the writer writes the link from its values.
+ * - Excel slicers and timelines are kept while the table column or the kept
+ *   PivotTables they filter are (slicers.ts). Their caches and views name
+ *   tables and sheets by Excel's numbers, which a save rewrites; a view part
+ *   or drawing loses the views and shapes of dropped slicers.
+ * - A query table's part is kept while its table and the connections part
+ *   are; the writer writes it with the table, its fields renumbered.
  * - Parts that point into worksheets, tables, styles or the workbook part,
  *   whose bytes Sheetwrite rewrites, are dropped with a warning.
  */
@@ -68,6 +78,8 @@ interface GraphRoot {
   readonly cacheId?: string;
   /** Digest of the link that an external link part holds. */
   readonly externalLink?: string;
+  /** The table part that a query table part hangs off. */
+  readonly tablePart?: string;
 }
 
 /** Relationship kinds (the last segment of the OPC type URI) whose part graphs are retained. */
@@ -81,14 +93,16 @@ const RETAINED_KINDS: Readonly<Record<XlsxSourceGraph["owner"], ReadonlySet<stri
     "pivotCacheDefinition",
     "theme",
     "externalLink",
+    "slicerCache",
+    "timelineCache",
   ]),
   // Pivot tables have no element in the worksheet XML; Excel finds them through relationships.
-  sheet: new Set(["drawing", "pivotTable", "tableSingleCells"]),
+  sheet: new Set(["drawing", "pivotTable", "tableSingleCells", "slicer", "timeline"]),
 };
 
 /** Whether an internal relationship from `owner` starts a graph this module keeps on save. */
 export function isRetainedRelationship(owner: XlsxSourceGraph["owner"], type: string): boolean {
-  return RETAINED_KINDS[owner].has(relationshipKind(type));
+  return RETAINED_KINDS[owner].has(relationship_kind(type));
 }
 
 const MACRO_WORKBOOK_CONTENT = "application/vnd.ms-excel.sheet.macroEnabled.main+xml";
@@ -106,14 +120,15 @@ const HEX_DIGITS_PER_LANE = 8;
 const HEX_RADIX = 16;
 
 /** Frozen parts whose payload CRC and size passed verification in this process. */
-const verifiedParts = new WeakSet<XlsxSourcePart>();
-const relationshipTargetCache = new WeakMap<XlsxSourcePart, readonly string[]>();
+const verified_parts = new WeakSet<XlsxSourcePart>();
+const relationship_target_cache = new WeakMap<XlsxSourcePart, readonly string[]>();
+const parsed_parts = new WeakMap<XlsxSourcePart, XmlElement | undefined>();
 
-function relationshipKind(type: string): string {
+function relationship_kind(type: string): string {
   return type.slice(type.lastIndexOf("/") + 1);
 }
 
-function encodeBase64(bytes: Uint8Array): string {
+function encode_base64(bytes: Uint8Array): string {
   const chunks: string[] = [];
   for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
     chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES))));
@@ -121,7 +136,7 @@ function encodeBase64(bytes: Uint8Array): string {
   return chunks.join("");
 }
 
-function decodeBase64(value: string): Uint8Array {
+function decode_base64(value: string): Uint8Array {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
@@ -129,8 +144,8 @@ function decodeBase64(value: string): Uint8Array {
 }
 
 /** Reused per digest so hashing a number allocates nothing. */
-const numberScratch = new Float64Array(1);
-const numberWords = new Uint32Array(numberScratch.buffer);
+const number_scratch = new Float64Array(1);
+const number_words = new Uint32Array(number_scratch.buffer);
 
 /**
  * Order-independent 64-bit fingerprint of a sheet's shape and source values.
@@ -139,7 +154,7 @@ const numberWords = new Uint32Array(numberScratch.buffer);
  * against stale charts in snapshots edited outside a Store, not against
  * deliberate collisions: whoever can craft a collision can also edit the parts.
  */
-function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"): string {
+function sheet_digest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"): string {
   let low = Math.imul(FNV_OFFSET ^ sheet.rowCount, FNV_PRIME) >>> 0;
   let high = Math.imul(SECOND_LANE_SEED ^ sheet.columns.length, FNV_PRIME) >>> 0;
   const shape = JSON.stringify([
@@ -171,11 +186,12 @@ function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"
         text = value.target.sheet;
         mix(value.target.row);
         mix(value.target.col);
-      } else if (typeof value.value === "string") text = value.value;
+      } else if (value.kind === "error") text = value.error;
+      else if (typeof value.value === "string") text = value.value;
       else if (typeof value.value === "number") {
-        numberScratch[0] = value.value;
-        mix(numberWords[0] ?? 0);
-        mix(numberWords[1] ?? 0);
+        number_scratch[0] = value.value;
+        mix(number_words[0] ?? 0);
+        mix(number_words[1] ?? 0);
       } else mix(value.value ? 2 : 3);
       // Kind length is not a tag: "literal" and "formula" have the same length.
       const tag =
@@ -183,11 +199,13 @@ function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"
           ? 1
           : value.kind === "ref"
             ? 2
-            : typeof value.value === "string"
-              ? 3
-              : typeof value.value === "number"
-                ? 4
-                : 5;
+            : value.kind === "error"
+              ? 6
+              : typeof value.value === "string"
+                ? 3
+                : typeof value.value === "number"
+                  ? 4
+                  : 5;
       mix(tag);
       if (text !== undefined) {
         mix(text.length);
@@ -203,7 +221,7 @@ function sheetDigest(sheet: SheetSnapshot, scope: "layout" | "values" = "values"
   );
 }
 
-function dropWarning(context: XlsxCodecContext, part: string, reason: string): void {
+function drop_warning(context: XlsxCodecContext, part: string, reason: string): void {
   emitWarning(context, {
     code: "unsupported-feature",
     message: `Preserved XLSX part graph ${part} was dropped: ${reason}`,
@@ -211,28 +229,27 @@ function dropWarning(context: XlsxCodecContext, part: string, reason: string): v
   });
 }
 
-function graphRoots(
-  packageFile: OpcPackage,
-  workbookPart: string,
-  workbookXml: Uint8Array,
+function graph_roots(
+  package_file: OpcPackage,
+  workbook_part: string,
+  workbook_root: XmlElement,
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
-  linkParts: ReadonlyMap<string, string>,
+  link_parts: ReadonlyMap<string, string>,
 ): GraphRoot[] {
   const roots: GraphRoot[] = [];
-  for (const relationship of packageFile.relationships("")) {
+  for (const relationship of package_file.relationships("")) {
     if (!relationship.external && isRetainedRelationship("root", relationship.type)) {
       roots.push({ owner: "root", relationship });
     }
   }
 
-  const workbookRoot = parseXml(workbookXml, workbookPart, context);
-  const pivotCaches = xmlChildren(
-    xmlChild(workbookRoot, "pivotCaches") ?? workbookRoot,
+  const pivot_caches = xmlChildren(
+    xmlChild(workbook_root, "pivotCaches") ?? workbook_root,
     "pivotCache",
   );
-  for (const relationship of packageFile.relationships(workbookPart)) {
-    const kind = relationshipKind(relationship.type);
+  for (const relationship of package_file.relationships(workbook_part)) {
+    const kind = relationship_kind(relationship.type);
     if (relationship.external || !isRetainedRelationship("workbook", relationship.type)) continue;
     // External links are added below, in the order formulas number them.
     if (kind === "externalLink") continue;
@@ -240,36 +257,49 @@ function graphRoots(
       roots.push({ owner: "workbook", relationship });
       continue;
     }
-    const cacheId = xmlAttribute(
-      pivotCaches.find((cache) => xmlAttribute(cache, "id") === relationship.id) ?? workbookRoot,
+    const cache_id = xmlAttribute(
+      pivot_caches.find((cache) => xmlAttribute(cache, "id") === relationship.id) ?? workbook_root,
       "cacheId",
     );
-    if (cacheId === undefined || !/^\d{1,10}$/.test(cacheId)) {
-      dropWarning(context, relationship.target, "its pivot cache id is missing");
-    } else roots.push({ owner: "workbook", relationship, cacheId });
+    if (cache_id === undefined || !/^\d{1,10}$/.test(cache_id)) {
+      drop_warning(context, relationship.target, "its pivot cache id is missing");
+    } else roots.push({ owner: "workbook", relationship, cacheId: cache_id });
   }
 
-  const workbookRelationships = packageFile.relationships(workbookPart);
-  for (const [book, part] of linkParts) {
+  const workbook_relationships = package_file.relationships(workbook_part);
+  for (const [book, part] of link_parts) {
     const link = snapshot.workbook.externalLinks?.find((candidate) => candidate.book === book);
-    const relationship = workbookRelationships.find((candidate) => candidate.target === part);
+    const relationship = workbook_relationships.find((candidate) => candidate.target === part);
     if (link && relationship) {
       roots.push({ owner: "workbook", relationship, externalLink: externalLinkDigest(link) });
     }
   }
 
-  const sheetsByName = new Map(snapshot.sheets.map((sheet) => [sheet.name, sheet.id]));
+  const sheets_by_name = new Map(snapshot.sheets.map((sheet) => [sheet.name, sheet.id]));
   for (const declaration of xmlChildren(
-    xmlChild(workbookRoot, "sheets") ?? workbookRoot,
+    xmlChild(workbook_root, "sheets") ?? workbook_root,
     "sheet",
   )) {
-    const sheetId = sheetsByName.get(decodeXstring(xmlAttribute(declaration, "name") ?? ""));
-    const relationshipId = xmlAttribute(declaration, "id");
-    if (sheetId === undefined || relationshipId === undefined) continue;
-    const sheetPart = packageFile.relationship(workbookPart, relationshipId).target;
-    for (const relationship of packageFile.relationships(sheetPart)) {
-      if (!relationship.external && isRetainedRelationship("sheet", relationship.type)) {
-        roots.push({ owner: "sheet", sheetId, relationship });
+    const sheet_id = sheets_by_name.get(decodeXstring(xmlAttribute(declaration, "name") ?? ""));
+    const relationship_id = xmlAttribute(declaration, "id");
+    if (sheet_id === undefined || relationship_id === undefined) continue;
+    const sheet_part = package_file.relationship(workbook_part, relationship_id).target;
+    for (const relationship of package_file.relationships(sheet_part)) {
+      if (relationship.external) continue;
+      if (isRetainedRelationship("sheet", relationship.type)) {
+        roots.push({ owner: "sheet", sheetId: sheet_id, relationship });
+      } else if (relationshipTypeMatches(relationship.type, "table")) {
+        // A query table hangs off its table part, which the writer writes anew.
+        for (const query of package_file.relationships(relationship.target)) {
+          if (!query.external && relationshipTypeMatches(query.type, "queryTable")) {
+            roots.push({
+              owner: "sheet",
+              sheetId: sheet_id,
+              relationship: query,
+              tablePart: relationship.target,
+            });
+          }
+        }
       }
     }
   }
@@ -277,8 +307,8 @@ function graphRoots(
 }
 
 /** Internal parts reachable from `target`, or undefined when one is missing or rewritten. */
-function reachableParts(
-  packageFile: OpcPackage,
+function reachable_parts(
+  package_file: OpcPackage,
   target: string,
   modelled: ReadonlySet<string>,
 ): string[] | undefined {
@@ -286,11 +316,11 @@ function reachableParts(
   const pending = [target];
   for (let part = pending.pop(); part !== undefined; part = pending.pop()) {
     if (members.has(part)) continue;
-    if (!packageFile.archive.has(part) || REWRITTEN_PART.test(part)) return undefined;
+    if (!package_file.archive.has(part) || REWRITTEN_PART.test(part)) return undefined;
     members.add(part);
     const relationships = relationshipsPart(part);
-    if (packageFile.archive.has(relationships)) members.add(relationships);
-    for (const relationship of packageFile.relationships(part)) {
+    if (package_file.archive.has(relationships)) members.add(relationships);
+    for (const relationship of package_file.relationships(part)) {
       if (!relationship.external && !modelled.has(relationship.target))
         pending.push(relationship.target);
     }
@@ -311,19 +341,34 @@ export async function capturePreserved(
   replacements: ReadonlyMap<string, Uint8Array> = new Map(),
   linkParts: ReadonlyMap<string, string> = new Map(),
 ): Promise<void> {
-  const workbookPart = packageFile.officeDocumentPart();
-  const roots = graphRoots(
+  const workbook_part = packageFile.officeDocumentPart();
+  const workbook_root = parseXml(
+    await packageFile.readBytes(workbook_part),
+    workbook_part,
+    context,
+  );
+  const roots = graph_roots(
     packageFile,
-    workbookPart,
-    await packageFile.readBytes(workbookPart),
+    workbook_part,
+    workbook_root,
     snapshot,
     context,
     linkParts,
   );
+  const slicers = await captureSlicers(
+    packageFile,
+    { part: workbook_part, root: workbook_root },
+    roots,
+    snapshot,
+    modelled,
+    replacements,
+    context,
+  );
+  const rewritten = new Map([...replacements, ...(slicers?.replacements ?? [])]);
   const graphs: XlsxSourceGraph[] = [];
   let digests: Map<string, string> | undefined;
-  const allSheetDependencies = (): XlsxSourceDependency[] => {
-    digests ??= new Map(snapshot.sheets.map((sheet) => [sheet.id, sheetDigest(sheet)]));
+  const all_sheet_dependencies = (): XlsxSourceDependency[] => {
+    digests ??= new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet_digest(sheet)]));
     const known = digests;
     return snapshot.sheets.map((sheet) => ({
       sheetId: sheet.id,
@@ -335,14 +380,30 @@ export async function capturePreserved(
 
   for (const root of roots) {
     checkAbort(context);
-    if (modelled.has(root.relationship.target)) continue;
-    const parts = reachableParts(packageFile, root.relationship.target, modelled);
+    const target = root.relationship.target;
+    if (modelled.has(target) || slicers?.dropped.has(target)) continue;
+    const parts = reachable_parts(packageFile, target, modelled);
     if (!parts) {
-      dropWarning(context, root.relationship.target, "it points at a missing or rewritten part");
+      drop_warning(context, target, "it points at a missing or rewritten part");
       continue;
     }
-    const kind = relationshipKind(root.relationship.type);
-    const readsCells =
+    let links = slicers?.links.get(target);
+    if (root.tablePart !== undefined) {
+      links = await query_table_links(
+        packageFile,
+        root.tablePart,
+        target,
+        root.sheetId,
+        snapshot,
+        context,
+      );
+      if (!links || parts.length !== 1) {
+        drop_warning(context, target, "its table or a column it fills was not imported");
+        continue;
+      }
+    }
+    const kind = relationship_kind(root.relationship.type);
+    const reads_cells =
       kind.startsWith("pivot") ||
       parts.some((part) => CHART_CONTENT.test(packageFile.contentType(part) ?? ""));
     const owner =
@@ -350,14 +411,15 @@ export async function capturePreserved(
         ? undefined
         : snapshot.sheets.find((sheet) => sheet.id === root.sheetId);
     let dependencies: XlsxSourceDependency[] = [];
-    if (readsCells) dependencies = allSheetDependencies();
-    else if (owner) {
+    if (reads_cells) dependencies = all_sheet_dependencies();
+    // A query table follows its table, which a save checks; Excel refreshes its rows.
+    else if (owner && root.tablePart === undefined) {
       dependencies = [
         {
           sheetId: owner.id,
           name: owner.name,
           scope: "layout",
-          digest: sheetDigest(owner, "layout"),
+          digest: sheet_digest(owner, "layout"),
         },
       ];
     }
@@ -365,34 +427,34 @@ export async function capturePreserved(
       owner: root.owner,
       ...(root.sheetId === undefined ? {} : { sheetId: root.sheetId }),
       type: root.relationship.type,
-      target: root.relationship.target,
+      target,
       ...(root.cacheId === undefined ? {} : { cacheId: root.cacheId }),
       ...(root.externalLink === undefined ? {} : { externalLink: root.externalLink }),
+      ...(links === undefined ? {} : { links }),
       parts,
       dependencies,
     });
   }
 
-  // Graphs that share a part (a pivot table and its cache) are kept or dropped together.
-  const units = sharedPartUnits(graphs);
+  const units = shared_part_units(graphs);
   const kept: XlsxSourceGraph[] = [];
   const retained = new Map<string, XlsxSourcePart>();
-  const compressedSizes = new Map<string, number>();
+  const compressed_sizes = new Map<string, number>();
   for (const [name, entry] of packageFile.archive.entries) {
-    compressedSizes.set(asciiFold(name), entry.compressedSize);
+    compressed_sizes.set(asciiFold(name), entry.compressedSize);
   }
-  let retainedBytes = 0;
+  let retained_bytes = 0;
   for (const unit of units) {
-    const unitParts = [...new Set(unit.flatMap((graph) => graph.parts))].filter(
+    const unit_parts = [...new Set(unit.flatMap((graph) => graph.parts))].filter(
       (part) => !retained.has(part),
     );
-    const unitBytes = unitParts.reduce(
-      (total, part) => total + (compressedSizes.get(asciiFold(part)) ?? 0),
+    const unit_bytes = unit_parts.reduce(
+      (total, part) => total + (compressed_sizes.get(asciiFold(part)) ?? 0),
       0,
     );
-    if (retainedBytes + unitBytes > context.limits.maxPreservedBytes) {
+    if (retained_bytes + unit_bytes > context.limits.maxPreservedBytes) {
       for (const graph of unit) {
-        dropWarning(
+        drop_warning(
           context,
           graph.target,
           `retained parts would exceed maxPreservedBytes (${context.limits.maxPreservedBytes})`,
@@ -400,9 +462,9 @@ export async function capturePreserved(
       }
       continue;
     }
-    retainedBytes += unitBytes;
-    for (const part of unitParts) {
-      const replacement = replacements.get(part);
+    retained_bytes += unit_bytes;
+    for (const part of unit_parts) {
+      const replacement = rewritten.get(part);
       const entry = replacement
         ? storedEntryFromBytes(replacement)
         : await packageFile.archive.stored(part);
@@ -417,7 +479,7 @@ export async function capturePreserved(
           method: entry.method,
           crc32: entry.crc32,
           uncompressedSize: entry.uncompressedSize,
-          data: encodeBase64(entry.data),
+          data: encode_base64(entry.data),
         }),
       );
     }
@@ -429,19 +491,44 @@ export async function capturePreserved(
   snapshot.workbook.xlsxSource = admitPreserved(snapshot, context, true);
 }
 
-function sharedPartUnits(graphs: readonly XlsxSourceGraph[]): XlsxSourceGraph[][] {
+/** The table and columns that the imported query table `part` fills, or undefined. */
+async function query_table_links(
+  package_file: OpcPackage,
+  table_part: string,
+  part: string,
+  sheet_id: string | undefined,
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+): Promise<XlsxSourceLinks | undefined> {
+  try {
+    return queryTableLinks(
+      parseXml(await package_file.readBytes(table_part), table_part, context),
+      parseXml(await package_file.readBytes(part), part, context),
+      snapshot.sheets.find((sheet) => sheet.id === sheet_id)?.tables ?? [],
+    );
+  } catch (error) {
+    if (isAbort(context, error) || !(error instanceof Error)) throw error;
+    return undefined;
+  }
+}
+
+/**
+ * Group the graphs that share a part (a pivot table and its cache), so they
+ * are kept or dropped together.
+ */
+function shared_part_units(graphs: readonly XlsxSourceGraph[]): XlsxSourceGraph[][] {
   const units: XlsxSourceGraph[][] = [];
-  const unitOfPart = new Map<string, XlsxSourceGraph[]>();
+  const unit_of_part = new Map<string, XlsxSourceGraph[]>();
   for (const graph of graphs) {
     let unit: XlsxSourceGraph[] | undefined;
     for (const part of graph.parts) {
-      const other = unitOfPart.get(part);
+      const other = unit_of_part.get(part);
       if (!other || other === unit) continue;
       if (!unit) unit = other;
       else {
         unit.push(...other);
         for (const moved of other)
-          for (const movedPart of moved.parts) unitOfPart.set(movedPart, unit);
+          for (const moved_part of moved.parts) unit_of_part.set(moved_part, unit);
         units.splice(units.indexOf(other), 1);
       }
     }
@@ -450,13 +537,13 @@ function sharedPartUnits(graphs: readonly XlsxSourceGraph[]): XlsxSourceGraph[][
       units.push(unit);
     }
     unit.push(graph);
-    for (const part of graph.parts) unitOfPart.set(part, unit);
+    for (const part of graph.parts) unit_of_part.set(part, unit);
   }
   return units;
 }
 
-function storedEntry(part: XlsxSourcePart): StoredZipEntry {
-  const data = decodeBase64(part.data);
+function stored_entry(part: XlsxSourcePart): StoredZipEntry {
+  const data = decode_base64(part.data);
   return {
     method: part.method,
     crc32: part.crc32,
@@ -466,18 +553,18 @@ function storedEntry(part: XlsxSourcePart): StoredZipEntry {
   };
 }
 
-function partBytes(part: XlsxSourcePart): Uint8Array {
-  const entry = storedEntry(part);
+function part_bytes(part: XlsxSourcePart): Uint8Array {
+  const entry = stored_entry(part);
   return entry.method === 0
     ? entry.data
     : inflateSync(entry.data, { out: new Uint8Array(entry.uncompressedSize) });
 }
 
 /** Largest `cNvPr` id; drawing object ids must stay unique within one drawing part. */
-function maxObjectId(element: XmlElement): number {
+function max_object_id(element: XmlElement): number {
   let maximum =
     xmlLocalName(element.name) === "cNvPr" ? Number(xmlAttribute(element, "id")) || 0 : 0;
-  for (const child of element.children) maximum = Math.max(maximum, maxObjectId(child));
+  for (const child of element.children) maximum = Math.max(maximum, max_object_id(child));
   return maximum;
 }
 
@@ -485,59 +572,81 @@ function maxObjectId(element: XmlElement): number {
  * Rewrite a kept drawing and its relationships so they also hold `charts`.
  * The kept anchors stay as parsed; new relationship ids skip the kept ones.
  */
-function appendChartsToDrawing(
-  drawing: XlsxSourcePart,
-  relationships: XlsxSourcePart | undefined,
+function append_charts_to_drawing(
+  name: string,
+  drawing: Uint8Array,
+  relationships: Uint8Array | undefined,
   charts: readonly DrawingChart[],
   context: XlsxCodecContext,
 ): Map<string, Uint8Array> {
-  const relationshipsName = relationshipsPart(drawing.name);
-  const root = parseXml(partBytes(drawing), drawing.name, context);
-  const relationshipsRoot = relationships
-    ? parseXml(partBytes(relationships), relationshipsName, context)
+  const relationships_name = relationshipsPart(name);
+  const root = parseXml(drawing, name, context);
+  const relationships_root = relationships
+    ? parseXml(relationships, relationships_name, context)
     : undefined;
-  const usedIds = new Set(
-    (relationshipsRoot?.children ?? []).map((entry) => xmlAttribute(entry, "Id")),
+  const used_ids = new Set(
+    (relationships_root?.children ?? []).map((entry) => xmlAttribute(entry, "Id")),
   );
 
-  let objectId = maxObjectId(root);
-  let nextId = 1;
+  let object_id = max_object_id(root);
+  let next_id = 1;
   let anchors = "";
   let added = "";
   for (const chart of charts) {
-    while (usedIds.has(`rId${nextId}`)) nextId += 1;
-    const id = `rId${nextId++}`;
-    anchors += chart.anchorXml(++objectId, id);
-    added += `<Relationship Id="${id}" Type="${CHART_REL}" Target="${escapeXml(chart.target)}"/>`;
+    while (used_ids.has(`rId${next_id}`)) next_id += 1;
+    const id = `rId${next_id++}`;
+    anchors += chart.anchorXml(++object_id, id);
+    // Slicer and timeline shapes name their view, not a part.
+    if (chart.target !== undefined) {
+      added += `<Relationship Id="${id}" Type="${CHART_REL}" Target="${escapeXml(chart.target)}"/>`;
+    }
   }
 
-  const relationshipsXml = relationshipsRoot
-    ? elementXml(relationshipsRoot, added)
+  const relationships_xml = relationships_root
+    ? elementXml(relationships_root, added)
     : `<Relationships xmlns="${PACKAGE_RELATIONSHIPS_NS}">${added}</Relationships>`;
   const encoder = new TextEncoder();
   return new Map([
-    [drawing.name, encoder.encode(elementXml(root, anchors))],
-    [relationshipsName, encoder.encode(relationshipsXml)],
+    [name, encoder.encode(elementXml(root, anchors))],
+    [relationships_name, encoder.encode(relationships_xml)],
   ]);
 }
 
+/** A kept part parsed, or undefined when it does not parse; cached per frozen part. */
+function parsed_part(
+  part: XlsxSourcePart | undefined,
+  context: XlsxCodecContext,
+): XmlElement | undefined {
+  if (!part) return undefined;
+  if (parsed_parts.has(part)) return parsed_parts.get(part);
+  let root: XmlElement | undefined;
+  try {
+    root = parseXml(part_bytes(part), part.name, context);
+  } catch (error) {
+    if (isAbort(context, error)) throw error;
+    if (!(error instanceof TypeError || error instanceof XlsxResourceError)) throw error;
+  }
+  if (Object.isFrozen(part)) parsed_parts.set(part, root);
+  return root;
+}
+
 /** Internal targets of a `.rels` part; parsed once per frozen part. */
-function relationshipTargets(
+function relationship_targets(
   name: string,
   part: XlsxSourcePart,
   context: XlsxCodecContext,
 ): readonly string[] {
-  const cached = relationshipTargetCache.get(part);
+  const cached = relationship_target_cache.get(part);
   if (cached) return cached;
-  const bytes = partBytes(part);
-  const sourcePart = relationshipSourcePart(name);
+  const bytes = part_bytes(part);
+  const source_part = relationshipSourcePart(name);
   const targets = xmlChildren(parseXml(bytes, name, context), "Relationship").flatMap(
     (relationship) =>
       xmlAttribute(relationship, "TargetMode") === "External"
         ? []
-        : [resolveRelationshipTarget(sourcePart, xmlAttribute(relationship, "Target") ?? "")],
+        : [resolveRelationshipTarget(source_part, xmlAttribute(relationship, "Target") ?? "")],
   );
-  if (Object.isFrozen(part)) relationshipTargetCache.set(part, targets);
+  if (Object.isFrozen(part)) relationship_target_cache.set(part, targets);
   return targets;
 }
 
@@ -546,13 +655,13 @@ function relationshipTargets(
  * that its relationships parse and stay inside the graph. Returns why the
  * graph is dropped, or undefined to keep it.
  */
-function verifyGraph(
+function verify_graph(
   graph: XlsxSourceGraph,
-  partsByName: ReadonlyMap<string, XlsxSourcePart>,
+  parts_by_name: ReadonlyMap<string, XlsxSourcePart>,
   context: XlsxCodecContext,
 ): string | undefined {
   try {
-    return graphProblem(graph, partsByName, context);
+    return graph_problem(graph, parts_by_name, context);
   } catch (error) {
     // Corrupt, over-limit or malformed parts drop only their graph, so a
     // persisted workbook still opens; abort errors still fail the whole operation.
@@ -567,25 +676,39 @@ function verifyGraph(
  * are cached per frozen part, whose bytes cannot change, so saving the same
  * workbook again is free.
  */
-function graphProblem(
+function graph_problem(
   graph: XlsxSourceGraph,
-  partsByName: ReadonlyMap<string, XlsxSourcePart>,
+  parts_by_name: ReadonlyMap<string, XlsxSourcePart>,
   context: XlsxCodecContext,
 ): string | undefined {
   const members = new Set(graph.parts);
   for (const name of graph.parts) {
     if (REWRITTEN_PART.test(name)) return `${name} is a part Sheetwrite rewrites`;
-    const part = partsByName.get(name);
+    const part = parts_by_name.get(name);
     if (!part) return `${name} is missing`;
-    if (!verifiedParts.has(part)) {
-      validateStoredEntry(storedEntry(part), context);
-      if (Object.isFrozen(part)) verifiedParts.add(part);
+    if (!verified_parts.has(part)) {
+      validateStoredEntry(stored_entry(part), context);
+      if (Object.isFrozen(part)) verified_parts.add(part);
     }
     if (!name.endsWith(".rels")) continue;
-    const outside = relationshipTargets(name, part, context).find((target) => !members.has(target));
+    const outside = relationship_targets(name, part, context).find(
+      (target) => !members.has(target),
+    );
     if (outside !== undefined) return `${name} points outside its graph at ${outside}`;
   }
   return undefined;
+}
+
+/** The retained graphs a save writes back, and what the writer needs to write them. */
+interface PreservedSelection {
+  readonly graphs: readonly XlsxSourceGraph[];
+  readonly parts: readonly XlsxSourcePart[];
+  readonly partsByName: ReadonlyMap<string, XlsxSourcePart>;
+  /** Workbook paths of the kept external link parts, by link digest. */
+  readonly linkBooks: ReadonlyMap<string, string>;
+  readonly slicers?: SlicerWrite;
+  /** Kept query table parts, by the ID of the table they fill. */
+  readonly queryTables: ReadonlyMap<string, QueryTableBinding>;
 }
 
 /**
@@ -594,29 +717,29 @@ function graphProblem(
  * call: the Store already dropped graphs on each commit, so no cell is read.
  * Other snapshots are compared with the import fingerprints, O(cells).
  */
-export function preparePreserved(
+function select_preserved(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   tracked: boolean,
-): WorkbookWriteHook | undefined {
+): PreservedSelection | undefined {
   const source: XlsxSourceSnapshot | undefined = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
   for (const target of source.dropped ?? []) {
-    dropWarning(context, target, "an edit changed data it depends on");
+    drop_warning(context, target, "an edit changed data it depends on");
   }
 
   const sheets = new Map(snapshot.sheets.map((sheet) => [sheet.id, sheet]));
   const digests = new Map<string, string>();
-  const savedQueries = queriesDigest(snapshot.workbook.queries);
-  const linkBooks = new Map(
+  const saved_queries = queriesDigest(snapshot.workbook.queries);
+  const link_books = new Map(
     (snapshot.workbook.externalLinks ?? []).map((link) => [externalLinkDigest(link), link.book]),
   );
-  const partsByName = new Map(source.parts.map((part) => [part.name, part]));
+  const parts_by_name = new Map(source.parts.map((part) => [part.name, part]));
   const valid = new Set<XlsxSourceGraph>();
   for (const graph of source.graphs) {
     checkAbort(context);
     // Query definitions changed since import, so the retained Power Query parts are stale.
-    if (graph.queries !== undefined && graph.queries !== savedQueries) {
+    if (graph.queries !== undefined && graph.queries !== saved_queries) {
       queryWarning(
         context,
         `Retained Power Query part ${graph.target} was dropped because the saved queries changed; output tables are written as values`,
@@ -625,8 +748,8 @@ export function preparePreserved(
       continue;
     }
     // The link's values changed since import, so the export writes it from the model.
-    if (graph.externalLink !== undefined && !linkBooks.has(graph.externalLink)) {
-      dropWarning(context, graph.target, "the saved values of its link changed");
+    if (graph.externalLink !== undefined && !link_books.has(graph.externalLink)) {
+      drop_warning(context, graph.target, "the saved values of its link changed");
       continue;
     }
 
@@ -642,38 +765,38 @@ export function preparePreserved(
         const key = `${sheet.id}:${dependency.scope}`;
         let digest = digests.get(key);
         if (digest === undefined) {
-          digest = sheetDigest(sheet, dependency.scope);
+          digest = sheet_digest(sheet, dependency.scope);
           digests.set(key, digest);
         }
         if (digest !== dependency.digest) reason = "an edit changed data it depends on";
       }
     }
-    reason ??= verifyGraph(graph, partsByName, context);
-    if (reason) dropWarning(context, graph.target, reason);
+    reason ??= verify_graph(graph, parts_by_name, context);
+    if (reason) drop_warning(context, graph.target, reason);
     else valid.add(graph);
   }
 
-  // Graphs that share a part (a pivot table and its cache) are kept or dropped
-  // together, and whole units are dropped once the retained-byte cap is reached.
+  // Whole `shared_part_units` are dropped once the retained-byte cap is reached.
   const graphs: XlsxSourceGraph[] = [];
   const counted = new Set<string>();
-  let retainedBytes = 0;
-  for (const unit of sharedPartUnits(source.graphs)) {
+  let retained_bytes = 0;
+  for (const unit of shared_part_units(source.graphs)) {
     if (!unit.every((graph) => valid.has(graph))) {
       for (const graph of unit) {
         if (valid.has(graph))
-          dropWarning(context, graph.target, "a graph sharing its parts was dropped");
+          drop_warning(context, graph.target, "a graph sharing its parts was dropped");
       }
       continue;
     }
-    const unitParts = new Set(
+    const unit_parts = new Set(
       unit.flatMap((graph) => graph.parts).filter((name) => !counted.has(name)),
     );
-    let unitBytes = 0;
-    for (const name of unitParts) unitBytes += ((partsByName.get(name)?.data.length ?? 0) * 3) / 4;
-    if (retainedBytes + unitBytes > context.limits.maxPreservedBytes) {
+    let unit_bytes = 0;
+    for (const name of unit_parts)
+      unit_bytes += ((parts_by_name.get(name)?.data.length ?? 0) * 3) / 4;
+    if (retained_bytes + unit_bytes > context.limits.maxPreservedBytes) {
       for (const graph of unit) {
-        dropWarning(
+        drop_warning(
           context,
           graph.target,
           `retained parts would exceed maxPreservedBytes (${context.limits.maxPreservedBytes})`,
@@ -681,48 +804,114 @@ export function preparePreserved(
       }
       continue;
     }
-    retainedBytes += unitBytes;
-    for (const name of unitParts) counted.add(name);
+    retained_bytes += unit_bytes;
+    for (const name of unit_parts) counted.add(name);
     graphs.push(...unit);
   }
-  if (graphs.length === 0) return undefined;
 
-  const parts = source.parts.filter((part) => counted.has(part.name));
-  const workbookGraphs = graphs.filter((graph) => graph.owner === "workbook");
+  // Slicers and query tables also need the tables, columns and graphs they name.
+  const read = (name: string) => parsed_part(parts_by_name.get(name), context);
+  const slicers = keepSlicers(graphs, read, snapshot);
+  const linked_drops = new Map(slicers?.dropped);
+  const query_tables = new Map<string, QueryTableBinding>();
+  const connections = graphs.some(
+    (graph) => graph.owner === "workbook" && relationship_kind(graph.type) === "connections",
+  );
+  for (const graph of graphs) {
+    if (graph.owner !== "sheet" || relationship_kind(graph.type) !== "queryTable") continue;
+    const part = parts_by_name.get(graph.target);
+    const root = read(graph.target);
+    const table = sheets
+      .get(graph.sheetId ?? "")
+      ?.tables?.find((candidate) => candidate.id === graph.links?.table);
+    const binding = !connections
+      ? "its connection was dropped"
+      : part && root
+        ? keptQueryTable(part_bytes(part), root, graph.links, table)
+        : "it cannot be read";
+    if (typeof binding === "string") linked_drops.set(graph, binding);
+    else if (table) query_tables.set(table.id, binding);
+  }
+  for (const [graph, reason] of linked_drops) drop_warning(context, graph.target, reason);
+  const kept = graphs.filter((graph) => !linked_drops.has(graph));
+  if (kept.length === 0) return undefined;
+
+  const members = new Set(kept.flatMap((graph) => graph.parts));
+  return {
+    graphs: kept,
+    parts: source.parts.filter((part) => members.has(part.name)),
+    partsByName: parts_by_name,
+    linkBooks: link_books,
+    ...(slicers ? { slicers } : {}),
+    queryTables: query_tables,
+  };
+}
+
+/** The writer hook for the retained graphs a save writes back; see `select_preserved`. */
+export function preparePreserved(
+  snapshot: WorkbookSnapshot,
+  context: XlsxCodecContext,
+  tracked: boolean,
+): WorkbookWriteHook | undefined {
+  const selection = select_preserved(snapshot, context, tracked);
+  if (!selection) return undefined;
+  const {
+    graphs,
+    parts,
+    partsByName: parts_by_name,
+    linkBooks: link_books,
+    slicers,
+    queryTables: query_tables,
+  } = selection;
+  // The writer writes kept query table parts with their tables, under its own names.
+  const query_parts = new Set(
+    graphs.flatMap((graph) => (relationship_kind(graph.type) === "queryTable" ? graph.parts : [])),
+  );
+  const sheet_numbers = new Map<SheetId, number>();
+  const table_numbers = new Map<string, number>();
+  const workbook_graphs = graphs.filter((graph) => graph.owner === "workbook");
   const absolute = (graph: XlsxSourceGraph) => ({ type: graph.type, target: `/${graph.target}` });
-  const rewritten = new Map<string, Uint8Array>();
+  const rewritten = new Map<string, Uint8Array>(slicers?.rewritten);
   return {
     rootRelationships: graphs.filter((graph) => graph.owner === "root").map(absolute),
-    workbookRelationships: workbookGraphs.map(absolute),
-    externalBooks: workbookGraphs.flatMap((graph) =>
-      graph.externalLink === undefined ? [] : [linkBooks.get(graph.externalLink) ?? ""],
+    workbookRelationships: workbook_graphs.map(absolute),
+    externalBooks: workbook_graphs.flatMap((graph) =>
+      graph.externalLink === undefined ? [] : [link_books.get(graph.externalLink) ?? ""],
     ),
     workbookXml(ids) {
-      const pivotCaches = workbookGraphs.flatMap((graph, index) =>
+      const pivot_caches = workbook_graphs.flatMap((graph, index) =>
         graph.cacheId === undefined
           ? []
           : [
               `<pivotCache cacheId="${escapeXml(graph.cacheId)}" r:id="${escapeXml(ids[index] ?? "")}"/>`,
             ],
       );
-      const externalReferences = workbookGraphs.flatMap((graph, index) =>
+      const external_references = workbook_graphs.flatMap((graph, index) =>
         graph.externalLink === undefined
           ? []
           : [`<externalReference r:id="${escapeXml(ids[index] ?? "")}"/>`],
       );
-      return { pivotCaches, externalReferences };
+      return {
+        pivotCaches: pivot_caches,
+        externalReferences: external_references,
+        extensions: slicers?.workbookExtensions(workbook_graphs, ids) ?? [],
+      };
     },
     appendCharts(sheet, charts) {
       const graph = graphs.find(
         (entry) => entry.sheetId === sheet.id && relationshipTypeMatches(entry.type, "drawing"),
       );
-      const drawing = graph && partsByName.get(graph.target);
+      const drawing = graph && parts_by_name.get(graph.target);
       if (!drawing) return false;
 
-      const drawingRelationships = partsByName.get(relationshipsPart(drawing.name));
-      for (const [name, bytes] of appendChartsToDrawing(
-        drawing,
-        drawingRelationships,
+      const drawing_relationships = parts_by_name.get(relationshipsPart(drawing.name));
+      const relationships_bytes =
+        rewritten.get(relationshipsPart(drawing.name)) ??
+        (drawing_relationships && part_bytes(drawing_relationships));
+      for (const [name, bytes] of append_charts_to_drawing(
+        drawing.name,
+        rewritten.get(drawing.name) ?? part_bytes(drawing),
+        relationships_bytes,
         charts,
         context,
       )) {
@@ -730,36 +919,51 @@ export function preparePreserved(
       }
       return true;
     },
-    sheet(sheet) {
-      const sheetGraphs = graphs.filter(
-        (graph) => graph.owner === "sheet" && graph.sheetId === sheet.id,
+    sheet(sheet, part) {
+      sheet_numbers.set(sheet.id, part.sheetNumber);
+      for (const [index, table] of (sheet.tables ?? []).entries()) {
+        table_numbers.set(table.id, part.firstTableId + index);
+      }
+      const sheet_graphs = graphs.filter(
+        (graph) =>
+          graph.owner === "sheet" && graph.sheetId === sheet.id && !query_parts.has(graph.target),
       );
-      if (sheetGraphs.length === 0) return undefined;
+      if (sheet_graphs.length === 0) return undefined;
       return {
-        relationships: sheetGraphs.map(absolute),
+        relationships: sheet_graphs.map(absolute),
         beforeLegacyDrawing(ids) {
-          const drawing = sheetGraphs.findIndex((graph) =>
+          const drawing = sheet_graphs.findIndex((graph) =>
             relationshipTypeMatches(graph.type, "drawing"),
           );
           return drawing < 0 ? "" : `<drawing r:id="${escapeXml(ids[drawing] ?? "")}"/>`;
         },
+        extensions: (ids) => slicers?.sheetExtensions(sheet_graphs, ids) ?? [],
       };
     },
+    queryTable: (table) => query_tables.get(table.id),
     contentTypeOverrides: [
       ...parts
-        .filter((part) => !part.name.endsWith(".rels"))
+        .filter((part) => !part.name.endsWith(".rels") && !query_parts.has(part.name))
         .map((part) => ({ part: part.name, contentType: part.contentType })),
       // The VBA relationship lives in a Microsoft namespace, not the OOXML one.
-      ...(workbookGraphs.some((graph) => relationshipKind(graph.type) === "vbaProject")
+      ...(workbook_graphs.some((graph) => relationship_kind(graph.type) === "vbaProject")
         ? [{ part: "xl/workbook.xml", contentType: MACRO_WORKBOOK_CONTENT }]
         : []),
     ],
     *parts() {
-      for (const [name, bytes] of rewritten) yield { name, data: bytes };
+      // Every sheet is written by now, so Excel's sheet and table numbers are known.
+      const renumbered = slicers?.renumbered({
+        sheet: (id) => sheet_numbers.get(id),
+        table: (id) => table_numbers.get(id),
+      });
+      for (const [name, bytes] of [...rewritten, ...(renumbered ?? [])]) {
+        yield { name, data: bytes };
+      }
       for (const part of parts) {
-        if (rewritten.has(part.name)) continue;
-        const stored = storedEntry(part);
-        // verifyGraph checked these exact bytes; spare the writer a second inflate.
+        if (rewritten.has(part.name) || renumbered?.has(part.name) || query_parts.has(part.name))
+          continue;
+        const stored = stored_entry(part);
+        // verify_graph checked these exact bytes; spare the writer a second inflate.
         markStoredEntryVerified(stored);
         yield { name: part.name, stored };
       }
@@ -775,12 +979,11 @@ export function admitPreserved(
 ): XlsxSourceSnapshot | undefined {
   const source = snapshot.workbook.xlsxSource;
   if (!source) return undefined;
-  const hook = preparePreserved(snapshot, context, tracked);
-  const retained = new Set(hook?.contentTypeOverrides?.map((part) => part.part));
-  const graphs = source.graphs.filter((graph) => retained.has(graph.target));
+  const kept = new Set(select_preserved(snapshot, context, tracked)?.graphs);
+  const graphs = source.graphs.filter((graph) => kept.has(graph));
   const members = new Set(graphs.flatMap((graph) => graph.parts));
   const dropped = new Set(source.dropped);
-  for (const graph of source.graphs) if (!retained.has(graph.target)) dropped.add(graph.target);
+  for (const graph of source.graphs) if (!kept.has(graph)) dropped.add(graph.target);
   return {
     parts: source.parts.filter((part) => members.has(part.name)),
     graphs,

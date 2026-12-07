@@ -93,7 +93,7 @@ npx tsx roundtrip.mts input.xlsx output.xlsx
 
 ## Server ownership and errors
 
-These workbook codec functions operate on a `WorkbookSnapshot`. They do not create a Grid, initialize a formula engine, evaluate formulas, access the DOM or call `downloadBytes`. Formula source is preserved where supported, not recalculated by this script. Node's `Buffer` is a `Uint8Array`, so `readFile` bytes can go directly to `fromXlsxWorkbook`.
+These workbook codec functions operate on a `WorkbookSnapshot`. They do not create a Grid, calculate formulas, access the DOM or call `downloadBytes`. `initSheetwrite` still runs first: it loads the WASM engine and installs the XLSX add-on. Formula source is preserved where supported, not recalculated by this script. Node's `Buffer` is a `Uint8Array`, so `readFile` bytes can go directly to `fromXlsxWorkbook`.
 
 The script never substitutes a mock workbook. Missing or invalid files fail. `flag: "wx"` refuses to overwrite an existing output; use a separate output path. File helpers close their own file handles. The `finally` block removes the process listener, and SIGINT requests codec cancellation between bounded stages. It does not interrupt `writeFile` once that write has started.
 

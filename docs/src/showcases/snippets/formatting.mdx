@@ -1,10 +1,25 @@
-```ts prelude="core" title="formatting.ts"
+```ts compile title="formatting.ts"
+import "@sheetwrite/core/styles.css";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+
+// A "budget" sheet with revenue in B3:C3
+declare const workbook: Workbook;
+
+await initSheetwrite();
+// The grid fills its host, so the host needs a height
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "480px";
+const grid = createGrid(host, { workbook });
+
 const revenue = { sheet: "budget", start: { row: 2, col: 1 }, end: { row: 2, col: 2 } };
 
 // Styles and number formats are cell metadata: one undo step each, kept in XLSX
 grid.styleRange(revenue, { bold: true, fontFamily: "Georgia", align: "right" });
-grid.styleRange(revenue, { numberFormat: "0.0%" });
+grid.styleRange(revenue, { numberFormat: "$#,##0.00" });
 
 // The display changes; the stored numbers stay the same
-grid.store.getCell({ sheet: "budget", row: 2, col: 1 }).resolved;
+console.info(grid.store.getCell({ sheet: "budget", row: 2, col: 1 }).resolved);
+
+// When the page removes the host: grid.destroy();
 ```

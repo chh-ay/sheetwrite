@@ -4,6 +4,11 @@ import { join, relative, resolve } from "node:path";
 import { validateEngineVersions } from "../bench/src/engine-versions.js";
 import { DATA_GATE_PROTOCOL_VERSION } from "../bench/src/gate-protocol.js";
 import { median } from "../bench/src/stats.js";
+import { reproductionCommand } from "../bench/src/suites.js";
+import {
+  type XlsxBenchmarkArtifact,
+  validateXlsxBenchmarkArtifact,
+} from "../bench/src/xlsx-bench.js";
 import { inlineIcon } from "../docs/src/icons/inline-icon.js";
 import { formatTimes, type PerfRow, type PerfStat } from "../docs/src/lib/perf-bars.js";
 import type { ChangeMachine } from "../docs/src/lib/release-change.js";
@@ -16,6 +21,8 @@ import { exists, frontmatter, posix, repositoryRoot } from "./docs-shared.js";
 import {
   allMeasurements,
   evidenceHeadline,
+  excelFunctionNames,
+  formatBytes,
   formatCaptureTime,
   formatCount,
   formatMs,
@@ -25,11 +32,6 @@ import {
   readableText,
   shortHash,
 } from "./evidence-format.js";
-import {
-  renderFullEngineEvidence,
-  validateFullEngineArtifact,
-  validateMatchedEngineArtifact,
-} from "./full-engine-docs.js";
 import {
   type CaptureMachine,
   captureMachines,
@@ -55,6 +57,7 @@ import {
   validateReleaseComparisonArtifact,
 } from "./release-performance-docs.js";
 import {
+  DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES,
   formatMetricDelta,
   formatMetricDisplay,
   type Metric,
@@ -105,7 +108,11 @@ interface ValidatedRenderEvidence {
   };
   config: { engines: string[]; rows: number[]; scenarios: string[] };
   results: RenderEvidenceResult[];
-  completeness?: { failedKeys: string[]; missingKeys: string[]; complete: boolean };
+  completeness?: {
+    failedKeys: string[];
+    missingKeys: string[];
+    complete: boolean;
+  };
 }
 
 interface CaptureMeta {
@@ -114,7 +121,7 @@ interface CaptureMeta {
   timestamp: string;
 }
 
-function captureMetaOf(value: Record<string, unknown>): CaptureMeta | undefined {
+function capture_meta_of(value: Record<string, unknown>): CaptureMeta | undefined {
   const raw = value.metadata ?? value.meta;
   if (raw === null || typeof raw !== "object") return undefined;
   const meta = raw as Record<string, unknown>;
@@ -136,27 +143,19 @@ function captureMetaOf(value: Record<string, unknown>): CaptureMeta | undefined 
  * missing or invalid the landing renders a "run the protocol" placeholder.
  */
 export async function renderLandingBench(): Promise<string> {
-  const sizeReport = JSON.parse(
-    await readFile(join(repositoryRoot, "scripts/size-report.json"), "utf8"),
-  ) as Pick<SizeReport, "metrics">;
-  const fullEngine = await loadEvidence(
-    "bench/results/full-engine-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula:engines",
-    validateFullEngineArtifact,
-  );
   const machines = captureMachines();
-  const scale = await loadMachineCaptures(
+  const scale = await load_machine_captures(
     machines,
     "render-scale.json",
-    "bun run --filter @sheetwrite/bench bench:render:scale",
-    validateRenderArtifact,
+    validate_render_artifact,
   );
-  return landingBenchPayload(
-    scale.release,
-    "evidence" in fullEngine
-      ? landingDownloads(sizeReport.metrics, fullEngine.evidence.engines)
-      : undefined,
-  );
+  return landingBenchPayload(scale.release, landingDownloads(await read_size_report()));
+}
+
+async function read_size_report(): Promise<Pick<SizeReport, "metrics" | "engine">> {
+  return JSON.parse(
+    await readFile(join(repositoryRoot, "scripts/size-report.json"), "utf8"),
+  ) as Pick<SizeReport, "metrics" | "engine">;
 }
 
 /**
@@ -166,16 +165,19 @@ export async function renderLandingBench(): Promise<string> {
  * carries it (docs/src/routes/index.tsx and showcases.performance.tsx import it).
  */
 export async function renderLandingStory(): Promise<string> {
-  const scale = await loadMachineCaptures(
+  const scale = await load_machine_captures(
     captureMachines(),
     "render-scale.json",
-    "bun run --filter @sheetwrite/bench bench:render:scale",
-    validateRenderArtifact,
+    validate_render_artifact,
   );
   return scale.machines.length === 0
     ? ""
     : renderSpeedupStory(
-        { id: "story", baseName: "Handsontable", machines: storyMachines(scale.machines) },
+        {
+          id: "story",
+          baseName: "Handsontable",
+          machines: story_machines(scale.machines),
+        },
         (name) => inlineIcon(name),
       );
 }
@@ -184,41 +186,107 @@ export async function renderLandingStory(): Promise<string> {
 export interface LandingDownloads {
   /** JavaScript, WASM and CSS of `@sheetwrite/core` in a Vite production build. */
   coreFirstLoadBrotliBytes: number;
-  defaultEngineBrotliBytes: number;
-  fullEngineBrotliBytes: number;
+  /** The primary engine module, `pkg/sheetwrite_wasm_bg.wasm`, that every page loads. */
+  primaryEngineBrotliBytes: number;
+  /** The smallest and largest family module in `pkg/families/`, loaded on demand. */
+  smallestFamilyBrotliBytes: number;
+  largestFamilyBrotliBytes: number;
 }
 
 const CORE_FIRST_LOAD_METRICS = ["javascript", "wasm", "css"].map(
   (kind) => `bundler.vite.coreInitial.${kind}.brotliBytes`,
 );
 
+/** The name the size report gives the primary engine module; every other module is a family. */
+const PRIMARY_ENGINE_MODULE = "primary";
+
 /** A size the landing can show: present and a finite number of bytes. */
-function isKnownBytes(value: number | undefined): value is number {
+function is_known_bytes(value: number | undefined): value is number {
   return value !== undefined && Number.isFinite(value);
 }
 
 /**
- * Reads the landing download sizes from the size report and the engine
- * artifact. Any missing or non-finite part yields `undefined`: a partial sum
- * would understate the download.
+ * Reads the landing download sizes from the size report. Any missing or
+ * non-finite part yields `undefined`: a partial sum would understate the
+ * download.
  */
-export function landingDownloads(
-  metrics: Readonly<Record<string, Pick<Metric, "actual">>>,
-  engines: ReadonlyArray<{ engine: string; wasm: { brotliBytes: number } }>,
-): LandingDownloads | undefined {
-  const firstLoad = CORE_FIRST_LOAD_METRICS.map((key) => metrics[key]?.actual);
-  const defaultEngine = engines.find((entry) => entry.engine === "default")?.wasm.brotliBytes;
-  const fullEngine = engines.find((entry) => entry.engine === "full")?.wasm.brotliBytes;
+export function landingDownloads(report: {
+  readonly metrics: Readonly<Record<string, Pick<Metric, "actual">>>;
+  readonly engine?: Pick<SizeReport["engine"], "modules">;
+}): LandingDownloads | undefined {
+  const first_load = CORE_FIRST_LOAD_METRICS.map((key) => report.metrics[key]?.actual);
+  const modules = report.engine?.modules ?? [];
+  const primary = modules.find((entry) => entry.name === PRIMARY_ENGINE_MODULE)?.brotliBytes;
+  const families = modules
+    .filter((entry) => entry.name !== PRIMARY_ENGINE_MODULE)
+    .map((entry) => entry.brotliBytes);
 
-  if (!firstLoad.every(isKnownBytes) || !isKnownBytes(defaultEngine) || !isKnownBytes(fullEngine)) {
+  if (
+    !first_load.every(is_known_bytes) ||
+    !is_known_bytes(primary) ||
+    families.length === 0 ||
+    !families.every(is_known_bytes)
+  ) {
     return undefined;
   }
 
   return {
-    coreFirstLoadBrotliBytes: firstLoad.reduce((sum, bytes) => sum + bytes, 0),
-    defaultEngineBrotliBytes: defaultEngine,
-    fullEngineBrotliBytes: fullEngine,
+    coreFirstLoadBrotliBytes: first_load.reduce((sum, bytes) => sum + bytes, 0),
+    primaryEngineBrotliBytes: primary,
+    smallestFamilyBrotliBytes: Math.min(...families),
+    largestFamilyBrotliBytes: Math.max(...families),
   };
+}
+
+/** What each engine family holds, beside its size in the Engine download section. */
+const ENGINE_FAMILY_CONTENTS: Readonly<Record<string, string>> = {
+  stats: "Statistical distributions, descriptive statistics, regression and hypothesis tests",
+  finance: "Financial, depreciation and securities functions",
+  engineering: "Engineering functions, complex numbers, Bessel functions and `CONVERT`",
+  math: "Math functions beyond the primary set, matrices and `AGGREGATE`",
+  array: "Reshaping functions, `GROUPBY` and `PIVOTBY`",
+  lambda: "`LAMBDA` and its helper functions, such as `MAP` and `REDUCE`",
+  text: "Text functions beyond the primary set, and the byte-counting functions",
+  dates: "Date functions beyond the primary set",
+  database: "Database functions, such as `DSUM`",
+  pivot: "Pivot tables, `GETPIVOTDATA`, the data model and its measures",
+  xlsx: "Formula conversion for XLSX import and export",
+  memory: "Engine memory statistics, and memory export and import",
+  functions: "Host functions that an application registers",
+};
+
+/**
+ * The "Engine download" section, from the size report: the primary module,
+ * each family, and the first load against the default engine before the split.
+ */
+function render_engine_download(engine: SizeReport["engine"] | undefined): string[] {
+  if (engine === undefined) {
+    throw new Error("scripts/size-report.json has no engine section; run bun run size:report");
+  }
+  const families = engine.modules.filter((entry) => entry.name !== PRIMARY_ENGINE_MODULE);
+  const primary = engine.modules.find((entry) => entry.name === PRIMARY_ENGINE_MODULE);
+  if (primary === undefined) throw new Error("The size report has no primary engine module");
+  const rows = families.map((entry) => {
+    const contents = ENGINE_FAMILY_CONTENTS[entry.name];
+    if (contents === undefined) {
+      throw new Error(`Engine family ${entry.name} has no description in docs-performance.ts`);
+    }
+    return `| \`${entry.name}\` | ${contents} | ${formatBytes(entry.brotliBytes)} |`;
+  });
+  const first_load = engine.firstLoad.brotliBytes;
+  return [
+    "### Engine download",
+    "",
+    "A page loads the primary engine module with Sheetwrite. Each family module loads the first time a formula calls one of its functions, or when the application preloads it. Sizes are Brotli-compressed, as browsers fetch them, from the packed `@sheetwrite/wasm`.",
+    "",
+    "| Module | Holds | Brotli |",
+    "| --- | --- | ---: |",
+    `| Primary | The store and the core spreadsheet functions | ${formatBytes(primary.brotliBytes)} |`,
+    ...rows,
+    "",
+    `The first load, the primary module with its glue and the family loader, is ${formatBytes(first_load)} (${formatCount(first_load)} bytes). The default engine before the split and its glue were ${formatBytes(DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES)} (${formatCount(DEFAULT_ENGINE_FIRST_LOAD_BROTLI_BYTES)} bytes). \`bun run size:report\` measures these sizes and fails when a module grows past its budget.`,
+    "",
+  ];
 }
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
@@ -229,7 +297,7 @@ const round1 = (value: number): number => Math.round(value * 10) / 10;
  * full-round pairs are omitted rather than emitted as NaN (JSON.stringify
  * silently turns NaN into null, which would render as a number).
  */
-function landingSizes(evidence: ValidatedRenderEvidence) {
+function landing_sizes(evidence: ValidatedRenderEvidence) {
   const successes = (size: number, engine: string, scenario: string): RenderEvidenceResult[] =>
     evidence.results.filter(
       (result) =>
@@ -240,13 +308,13 @@ function landingSizes(evidence: ValidatedRenderEvidence) {
     );
   return evidence.config.rows.flatMap((size) => {
     const ratios: Array<{ scenario: string; ratio: number }> = [];
-    let handsontableIncomplete = 0;
+    let handsontable_incomplete = 0;
     for (const scenario of evidence.config.scenarios) {
       const ours = successes(size, "sheetwrite", scenario);
       const theirs = successes(size, "handsontable", scenario);
       // Round-aware: a bucket with fewer successes than the declared round
       // count is incomplete, and only full-round pairs enter the ratios.
-      if (theirs.length < evidence.metadata.rounds) handsontableIncomplete += 1;
+      if (theirs.length < evidence.metadata.rounds) handsontable_incomplete += 1;
       if (ours.length < evidence.metadata.rounds || theirs.length < evidence.metadata.rounds)
         continue;
       ratios.push({
@@ -263,7 +331,7 @@ function landingSizes(evidence: ValidatedRenderEvidence) {
         medianRatio: round1(median(ratios.map((r) => r.ratio))),
         bestRatio: round1(best.ratio),
         bestScenario: best.scenario,
-        handsontableIncomplete,
+        handsontableIncomplete: handsontable_incomplete,
       },
     ];
   });
@@ -275,9 +343,9 @@ export function landingBenchPayload(
   downloads?: LandingDownloads,
 ): string {
   // Download sizes do not depend on the benchmark, so both payloads carry them.
-  const downloadsField = downloads ? { downloads } : {};
+  const downloads_field = downloads ? { downloads } : {};
   const unavailable = (reason: string): string =>
-    `${JSON.stringify({ available: false, reason, ...downloadsField }, null, 2)}\n`;
+    `${JSON.stringify({ available: false, reason, ...downloads_field }, null, 2)}\n`;
   if (!("evidence" in scale)) return unavailable(scale.reason);
   const { evidence } = scale;
   const successes = (size: number, engine: string, scenario: string): RenderEvidenceResult[] =>
@@ -288,25 +356,25 @@ export function landingBenchPayload(
         result.scenarioId === scenario &&
         result.status === "success",
     );
-  const sizes = landingSizes(evidence);
-  const scenarioMedians: number[] = [];
-  const scenarioHeaps: number[] = [];
+  const sizes = landing_sizes(evidence);
+  const scenario_medians: number[] = [];
+  const scenario_heaps: number[] = [];
   for (const scenario of evidence.config.scenarios) {
     const bucket = successes(1_000_000, "sheetwrite", scenario);
     // Hero stats hold the same full-round bar as the ratio pairs.
     if (bucket.length < evidence.metadata.rounds) continue;
-    scenarioMedians.push(median(bucket.map((r) => r.medianMs)));
-    scenarioHeaps.push(median(bucket.map((r) => r.memory.afterBytes)));
+    scenario_medians.push(median(bucket.map((r) => r.medianMs)));
+    scenario_heaps.push(median(bucket.map((r) => r.memory.afterBytes)));
   }
-  const heroStats = {
-    millionRowScenarios: scenarioMedians.length,
-    millionRowMedianMs: round1(median(scenarioMedians)),
-    millionRowHeapMb: Math.round(median(scenarioHeaps) / 1_000_000),
+  const hero_stats = {
+    millionRowScenarios: scenario_medians.length,
+    millionRowMedianMs: round1(median(scenario_medians)),
+    millionRowHeapMb: Math.round(median(scenario_heaps) / 1_000_000),
   };
   const displayed = [
     ...sizes.flatMap((entry) => [entry.medianRatio, entry.bestRatio]),
-    heroStats.millionRowMedianMs,
-    heroStats.millionRowHeapMb,
+    hero_stats.millionRowMedianMs,
+    hero_stats.millionRowHeapMb,
   ];
 
   // Never publish a payload whose displayed values are not all finite: a
@@ -324,25 +392,30 @@ export function landingBenchPayload(
       rounds: evidence.metadata.rounds,
       engineVersions: evidence.metadata.engineVersions,
     },
-    heroStats,
+    heroStats: hero_stats,
     sizes,
-    ...downloadsField,
+    ...downloads_field,
   };
   return `${JSON.stringify(payload, null, 2)}\n`;
 }
 
-async function loadEvidence<T>(
-  relPath: string,
+async function load_evidence<T>(
+  rel_path: string,
   reproduction: string,
   validate: (value: Record<string, unknown>) => T | string,
 ): Promise<{ evidence: T; source: string } | EvidenceState> {
-  const path = join(repositoryRoot, relPath);
+  const path = join(repositoryRoot, rel_path);
   const source = posix(relative(repositoryRoot, path));
   if (!(await exists(path)))
-    return { available: false, reason: "artifact is missing", source, reproduction };
+    return {
+      available: false,
+      reason: "artifact is missing",
+      source,
+      reproduction,
+    };
   try {
     const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    if (captureMetaOf(value) === undefined) {
+    if (capture_meta_of(value) === undefined) {
       return {
         available: false,
         reason:
@@ -381,18 +454,17 @@ const MACHINE_REPRODUCTION =
   "cd bench && bun run bench:release:machine -- --machine mac --release <version> --checkout <clean checkout of the release, packages built> --xlsx-baseline-root <XLSX baseline checkout>";
 
 /** Loads `artifact` from every machine's results directory. */
-async function loadMachineCaptures<T>(
+async function load_machine_captures<T>(
   machines: readonly CaptureMachine[],
   artifact: string,
-  reproduction: string,
   validate: (value: Record<string, unknown>) => T | string,
 ): Promise<MachineCaptures<T>> {
   const loaded = await Promise.all(
     machines.map(async (machine) => ({
       machine,
-      state: await loadEvidence(
+      state: await load_evidence(
         `${machine.directory}/${artifact}`,
-        machine.machine === "linux" ? reproduction : MACHINE_REPRODUCTION,
+        machine.machine === "linux" ? reproductionCommand(artifact) : MACHINE_REPRODUCTION,
         validate,
       ),
     })),
@@ -412,7 +484,9 @@ async function loadMachineCaptures<T>(
   };
 }
 
-function validateRenderArtifact(value: Record<string, unknown>): ValidatedRenderEvidence | string {
+function validate_render_artifact(
+  value: Record<string, unknown>,
+): ValidatedRenderEvidence | string {
   const artifact = value as unknown as Partial<ValidatedRenderEvidence>;
   const metadata = artifact.metadata;
   const config = artifact.config;
@@ -477,7 +551,7 @@ interface CorePathsEvidence {
  * each reported scenario needs finite timings and a written validation
  * checkpoint to be publishable.
  */
-function validateCorePathsArtifact(value: Record<string, unknown>): CorePathsEvidence | string {
+function validate_core_paths_artifact(value: Record<string, unknown>): CorePathsEvidence | string {
   const artifact = value as unknown as Partial<CorePathsEvidence>;
   if (
     artifact.schemaVersion !== 1 ||
@@ -510,66 +584,19 @@ function validateCorePathsArtifact(value: Record<string, unknown>): CorePathsEvi
   return artifact as CorePathsEvidence;
 }
 
-interface XlsxEvidence {
-  protocol: string;
-  mode: string;
-  metadata: CaptureMeta & {
-    engineVersions: Readonly<Record<"sheetwrite" | "exceljs", string>>;
-  };
-  rounds: number;
-  maxBaselineRatio: number;
-  fixture: { path: string; bytes: number; sha256: string; producer: string };
-  toolchain: { bun: string; node: string; cpu: string; baselineCommit?: string };
-  summaries: Array<{
-    engine: string;
-    operation: string;
-    scenario: string;
-    durationMs: { median: number; p95: number; mad: number; iters: number };
-    maxRssBytes: { median: number; p95: number; mad: number; max: number };
-  }>;
-  comparisons: Array<{
-    operation: string;
-    scenario: string;
-    medianWallRatio: number;
-    peakRssRatio: number;
-  }>;
-}
+/** A full capture compares against the baseline codec, so its artifact check requires ExcelJS. */
+type XlsxEvidence = XlsxBenchmarkArtifact & {
+  readonly metadata: { readonly engineVersions: { readonly exceljs: string } };
+};
 
-function validateXlsxArtifact(value: Record<string, unknown>): XlsxEvidence | string {
-  const artifact = value as unknown as Partial<XlsxEvidence>;
-  if (
-    (artifact.protocol !== "sheetwrite-xlsx-codec-v1" &&
-      artifact.protocol !== "sheetwrite-xlsx-codec-v2") ||
-    artifact.mode !== "full"
-  ) {
-    return "artifact is not a full-mode XLSX codec capture";
+/** A full XLSX codec capture that passes the benchmark's own artifact check. */
+function validate_xlsx_artifact(value: Record<string, unknown>): XlsxEvidence | string {
+  if (value.mode !== "full") return "artifact is not a full-mode XLSX codec capture";
+  try {
+    return validateXlsxBenchmarkArtifact(value) as XlsxEvidence;
+  } catch (error) {
+    return `XLSX codec evidence is invalid: ${error instanceof Error ? error.message : String(error)}`;
   }
-  validateEngineVersions(artifact.metadata?.engineVersions, ["sheetwrite", "exceljs"]);
-  if (!/^[0-9a-f]{40}$/u.test(artifact.toolchain?.baselineCommit ?? "")) {
-    return "XLSX comparison is missing its measured baseline commit";
-  }
-  const rounds = artifact.rounds;
-  if (
-    typeof rounds !== "number" ||
-    !Number.isInteger(rounds) ||
-    rounds < 1 ||
-    !Array.isArray(artifact.summaries) ||
-    artifact.summaries.length === 0 ||
-    !Array.isArray(artifact.comparisons)
-  ) {
-    return "XLSX capture is missing its rounds, summaries, or comparisons";
-  }
-  if (
-    artifact.summaries.some(
-      (summary) =>
-        !Number.isFinite(summary?.durationMs?.median) ||
-        !Number.isFinite(summary?.durationMs?.p95) ||
-        !Number.isFinite(summary?.maxRssBytes?.max),
-    )
-  ) {
-    return "XLSX summaries carry non-finite samples";
-  }
-  return artifact as XlsxEvidence;
 }
 
 interface DataEvidence {
@@ -593,7 +620,7 @@ const DATA_OPERATIONS = ["ingest", "windowRead", "edit", "sort", "filter", "aggr
  * Accepts a data capture only when it holds every row and operation the data
  * page renders, so "Validated evidence" never heads an empty or partial figure.
  */
-export function validateDataArtifact(value: Record<string, unknown>): DataEvidence | string {
+function validate_data_artifact(value: Record<string, unknown>): DataEvidence | string {
   const artifact = value as unknown as Partial<DataEvidence>;
   if (artifact.protocolVersion !== DATA_GATE_PROTOCOL_VERSION || artifact.mode !== "full") {
     return "artifact is not a full-mode data protocol capture";
@@ -603,10 +630,10 @@ export function validateDataArtifact(value: Record<string, unknown>): DataEviden
     ["sheetwrite", [...DATA_HEAD_TO_HEAD_ROWS, ...DATA_SCALE_ROWS]],
     ["handsontable", DATA_HEAD_TO_HEAD_ROWS],
   ] as const;
-  for (const [engine, rowsList] of required) {
+  for (const [engine, rows_list] of required) {
     const block = artifact[engine];
     if (block === undefined || typeof block !== "object") return `artifact lacks ${engine} results`;
-    for (const rows of rowsList) {
+    for (const rows of rows_list) {
       const stats = block[String(rows)]?.stats;
       for (const operation of DATA_OPERATIONS) {
         const stat = stats?.[operation];
@@ -628,7 +655,7 @@ interface FormulaEvidence {
   memory: Array<{ formulas: number; wasmDeltaBytes: number }>;
 }
 
-function validateFormulaArtifact(value: Record<string, unknown>): FormulaEvidence | string {
+function validate_formula_artifact(value: Record<string, unknown>): FormulaEvidence | string {
   const artifact = value as unknown as Partial<FormulaEvidence>;
   if (artifact.protocolVersion !== 1 || artifact.mode !== "full") {
     return "artifact is not a full-mode formula protocol capture";
@@ -648,14 +675,17 @@ function validateFormulaArtifact(value: Record<string, unknown>): FormulaEvidenc
 
 const BENCH_SIZES = [1_000, 10_000, 100_000, 1_000_000] as const;
 
-function fmtRows(rows: number): string {
+function fmt_rows(rows: number): string {
   return rows >= 1_000_000 ? `${rows / 1_000_000}M` : `${rows / 1_000}k`;
 }
 
 /** The median of per-round values, banded by the lowest and highest round. */
-function acrossRounds(values: readonly number[]): PerfStat | undefined {
+function across_rounds(values: readonly number[]): PerfStat | undefined {
   if (values.length === 0) return undefined;
-  return { value: median([...values]), spread: [Math.min(...values), Math.max(...values)] };
+  return {
+    value: median([...values]),
+    spread: [Math.min(...values), Math.max(...values)],
+  };
 }
 
 /** Panels of bars behind size tabs (and, for the render benchmark, metric tabs). */
@@ -663,19 +693,23 @@ interface TabbedPanels {
   /** Radio group name, which also prefixes each size tab's ID: `bench-size` → `bench-size-1000`. */
   readonly name: "bench-size" | "bench-data";
   readonly sizes: readonly number[];
-  readonly panels: ReadonlyArray<{ size: number; metric?: "speed" | "memory"; figure: string }>;
+  readonly panels: ReadonlyArray<{
+    size: number;
+    metric?: "speed" | "memory";
+    figure: string;
+  }>;
   readonly metricTabs: boolean;
 }
 
 /** Size tabs over panels of bars, without client JavaScript. */
-function sizeTabs({ name, sizes, panels, metricTabs }: TabbedPanels): string {
-  const radioName = name === "bench-data" ? "bench-data-size" : name;
+function size_tabs({ name, sizes, panels, metricTabs: metric_tabs }: TabbedPanels): string {
+  const radio_name = name === "bench-data" ? "bench-data-size" : name;
   return [
     `<div class="bench-widget${name === "bench-data" ? " bench-widget--data" : ""}" data-pagefind-ignore>`,
     // No checked attribute: hydrated React treats it as a controlled input
     // and reverts user toggles. The default tab lives in CSS.
-    ...sizes.map((size) => `<input type="radio" name="${radioName}" id="${name}-${size}">`),
-    ...(metricTabs
+    ...sizes.map((size) => `<input type="radio" name="${radio_name}" id="${name}-${size}">`),
+    ...(metric_tabs
       ? [
           '<input type="radio" name="bench-metric" id="bench-metric-speed">',
           '<input type="radio" name="bench-metric" id="bench-metric-memory">',
@@ -683,9 +717,9 @@ function sizeTabs({ name, sizes, panels, metricTabs }: TabbedPanels): string {
       : []),
     '<div class="bench-widget__tabs">',
     '<div class="bench-tabs" aria-label="Workbook size">',
-    ...sizes.map((size) => `<label for="${name}-${size}">${fmtRows(size)} rows</label>`),
+    ...sizes.map((size) => `<label for="${name}-${size}">${fmt_rows(size)} rows</label>`),
     "</div>",
-    ...(metricTabs
+    ...(metric_tabs
       ? [
           '<div class="bench-tabs bench-tabs--metric" aria-label="Metric">',
           '<label for="bench-metric-speed">Speed</label>',
@@ -702,7 +736,7 @@ function sizeTabs({ name, sizes, panels, metricTabs }: TabbedPanels): string {
   ].join("\n");
 }
 
-function benchMethod(
+function bench_method(
   summary: string,
   paragraphs: string[],
   entries: Array<[string, string]>,
@@ -720,7 +754,7 @@ function benchMethod(
   ].join("\n");
 }
 
-const RENDER_METHOD = benchMethod(
+const RENDER_METHOD = bench_method(
   "Methodology: what each scenario does",
   [
     "Live grid in controlled headless Chromium. Ten counterbalanced rounds; all fourteen scenarios run warm per mount, and the fixture is rebuilt after any failure so crashes cannot leak state. Every scenario must prove its effect (scroll really moved, editor really opened, rows really changed) or it fails.",
@@ -763,7 +797,7 @@ const RENDER_METHOD = benchMethod(
   ],
 );
 
-const DATA_METHOD = benchMethod(
+const DATA_METHOD = bench_method(
   "Methodology: what each operation does",
   [
     "Identical columnar datasets, per-operation warmup and iteration plans. Fresh instance per ingest; window reads rotate offsets to defeat caches; sort and filter reset between runs; Handsontable edits run with rendering suspended so only its data path is timed.",
@@ -779,7 +813,7 @@ const DATA_METHOD = benchMethod(
   ],
 );
 
-const FORMULA_METHOD = benchMethod(
+const FORMULA_METHOD = bench_method(
   "Methodology: what each workload does",
   [
     "Each workload builds a fresh WASM cell-store of the named dependency shape and times the recalculation from one action - usually a single edit. Sizes are formula-cell counts; bright = median, faded = p95.",
@@ -814,15 +848,15 @@ const FORMULA_METHOD = benchMethod(
 );
 
 /** Each scenario at one size: Handsontable is the base, Sheetwrite the measured bar. */
-function renderRows(
+function render_rows(
   evidence: ValidatedRenderEvidence,
   size: number,
   metric: "speed" | "memory",
 ): PerfRow[] {
-  const roundValue = (result: RenderEvidenceResult): number =>
+  const round_value = (result: RenderEvidenceResult): number =>
     metric === "speed" ? result.medianMs : result.memory.afterBytes;
-  const statOf = (engine: string, scenario: string): PerfStat | undefined =>
-    acrossRounds(
+  const stat_of = (engine: string, scenario: string): PerfStat | undefined =>
+    across_rounds(
       evidence.results
         .filter(
           (result) =>
@@ -831,17 +865,25 @@ function renderRows(
             result.scenarioId === scenario &&
             result.status === "success",
         )
-        .map(roundValue),
+        .map(round_value),
     );
   return evidence.config.scenarios.map((scenario) => {
-    const handsontable = statOf("handsontable", scenario);
-    const sheetwrite = statOf("sheetwrite", scenario);
+    const handsontable = stat_of("handsontable", scenario);
+    const sheetwrite = stat_of("sheetwrite", scenario);
     return {
       label: readableId(scenario),
       id: scenario,
       bars: [
-        { label: "Handsontable", role: "base", ...(handsontable ? { stat: handsontable } : {}) },
-        { label: "Sheetwrite", role: "measured", ...(sheetwrite ? { stat: sheetwrite } : {}) },
+        {
+          label: "Handsontable",
+          role: "base",
+          ...(handsontable ? { stat: handsontable } : {}),
+        },
+        {
+          label: "Sheetwrite",
+          role: "measured",
+          ...(sheetwrite ? { stat: sheetwrite } : {}),
+        },
       ],
     };
   });
@@ -878,7 +920,7 @@ const STORY_SHORT_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** Each machine's interactions at `STORY_ROWS`: the speed story's data, on the pages and the landing. */
-function storyMachines(
+function story_machines(
   machines: readonly MachineEvidence<ValidatedRenderEvidence>[],
 ): StoryMachine[] {
   return machines.map(({ machine, evidence }) => {
@@ -921,15 +963,15 @@ function storyMachines(
 }
 
 /** Headline cards, the speedup overview and every number, per machine at `STORY_ROWS`. */
-function renderSpeedStory(machines: readonly MachineEvidence<ValidatedRenderEvidence>[]): string {
+function render_speed_story(machines: readonly MachineEvidence<ValidatedRenderEvidence>[]): string {
   return speedStory({
     id: "render-story",
     baseName: "Handsontable",
-    machines: storyMachines(machines),
+    machines: story_machines(machines),
   });
 }
 
-function renderBenchWidget(
+function render_bench_widget(
   evidence: ValidatedRenderEvidence,
   machines: readonly MachineEvidence<ValidatedRenderEvidence>[],
 ): string {
@@ -944,32 +986,32 @@ function renderBenchWidget(
         id: `render-${metric}-${size}`,
         title:
           metric === "speed"
-            ? `Median interaction time at ${fmtRows(size)} rows`
-            : `Renderer heap after the interaction at ${fmtRows(size)} rows`,
+            ? `Median interaction time at ${fmt_rows(size)} rows`
+            : `Renderer heap after the interaction at ${fmt_rows(size)} rows`,
         unit: metric === "speed" ? "ms" : "bytes",
         scale: metric === "speed" ? "log" : "linear",
         rowHeader: "Interaction",
         verdictWords: metric === "speed" ? ["faster", "slower"] : ["smaller heap", "larger heap"],
         series: { base: "Handsontable", measured: "Sheetwrite" },
         spreadLabel: "Lowest to highest round",
-        groups: machineGroups(machines, (capture) => renderRows(capture, size, metric), note),
+        groups: machineGroups(machines, (capture) => render_rows(capture, size, metric), note),
       }),
     })),
   );
   return [
-    sizeTabs({ name: "bench-size", sizes, panels, metricTabs: true }),
+    size_tabs({ name: "bench-size", sizes, panels, metricTabs: true }),
     "",
     "Each bar is the median of the per-round medians; the band runs from the lowest to the highest round. The verdict compares Sheetwrite with Handsontable on the same machine and reads within noise when the two bands overlap. Each machine has its own axis: results from different machines are never compared. A run that did not finish shows as not completed, never as a timing; the failure table below names its recorded error.",
   ].join("\n");
 }
 
 /** Head-to-head store operations at the sizes both engines complete. */
-function dataWidget(machines: readonly MachineEvidence<DataEvidence>[]): string {
+function data_widget(machines: readonly MachineEvidence<DataEvidence>[]): string {
   const panels = DATA_HEAD_TO_HEAD_ROWS.map((rows) => ({
     size: rows,
     figure: perfFigure({
       id: `data-${rows}`,
-      title: `Median operation time at ${fmtRows(rows)} rows`,
+      title: `Median operation time at ${fmt_rows(rows)} rows`,
       unit: "ms",
       scale: "log",
       rowHeader: "Operation",
@@ -1002,11 +1044,16 @@ function dataWidget(machines: readonly MachineEvidence<DataEvidence>[]): string 
       ),
     }),
   }));
-  return sizeTabs({ name: "bench-data", sizes: DATA_HEAD_TO_HEAD_ROWS, panels, metricTabs: false });
+  return size_tabs({
+    name: "bench-data",
+    sizes: DATA_HEAD_TO_HEAD_ROWS,
+    panels,
+    metricTabs: false,
+  });
 }
 
 /** Sheetwrite alone at the sizes Handsontable does not complete headlessly. */
-function dataScaleFigure(machines: readonly MachineEvidence<DataEvidence>[]): string {
+function data_scale_figure(machines: readonly MachineEvidence<DataEvidence>[]): string {
   return perfFigure({
     id: "data-scale",
     title: "Median operation time, Sheetwrite at scale",
@@ -1026,7 +1073,7 @@ function dataScaleFigure(machines: readonly MachineEvidence<DataEvidence>[]): st
               ? []
               : [
                   {
-                    label: `${fmtRows(rows)} rows`,
+                    label: `${fmt_rows(rows)} rows`,
                     role: "measured" as const,
                     stat: fastestToP95(stat),
                   },
@@ -1045,7 +1092,7 @@ function dataScaleFigure(machines: readonly MachineEvidence<DataEvidence>[]): st
  */
 const SCALAR_FAMILY = /^scalar-edit-affects-(\d+)$/u;
 
-function formulaRows(capture: FormulaEvidence): PerfRow[] {
+function formula_rows(capture: FormulaEvidence): PerfRow[] {
   const scalar = capture.workloads.flatMap((workload) => {
     const affected = SCALAR_FAMILY.exec(workload.id)?.[1];
     return affected === undefined ? [] : [{ workload, affected: Number(affected) }];
@@ -1056,7 +1103,7 @@ function formulaRows(capture: FormulaEvidence): PerfRow[] {
     ),
   ].sort();
   const rows: PerfRow[] = ids.map((id) => ({
-    label: readableId(id),
+    label: excelFunctionNames(readableId(id)),
     id,
     bars: capture.workloads
       .filter((workload) => workload.id === id)
@@ -1083,7 +1130,7 @@ function formulaRows(capture: FormulaEvidence): PerfRow[] {
   return rows;
 }
 
-function formulaFigure(machines: readonly MachineEvidence<FormulaEvidence>[]): string {
+function formula_figure(machines: readonly MachineEvidence<FormulaEvidence>[]): string {
   return perfFigure({
     id: "formula-workloads",
     title: "Median recalculation time",
@@ -1091,7 +1138,7 @@ function formulaFigure(machines: readonly MachineEvidence<FormulaEvidence>[]): s
     scale: "log",
     rowHeader: "Workload",
     spreadLabel: FASTEST_TO_P95,
-    groups: machineGroups(machines, formulaRows, (capture) => captureNote(capture.meta)),
+    groups: machineGroups(machines, formula_rows, (capture) => captureNote(capture.meta)),
   });
 }
 
@@ -1099,15 +1146,16 @@ function formulaFigure(machines: readonly MachineEvidence<FormulaEvidence>[]): s
  * "countif-100k" at 100,000 cells reads "Countif · 100,000 cells": a size the
  * ID repeats is dropped from the name, so the label states it once.
  */
-function workloadLabel(id: string, size: number): string {
+function workload_label(id: string, size: number): string {
   const scalar = /^scalar-edit-affects-(\d+)$/u.exec(id);
   if (scalar?.[1] !== undefined) {
-    return `Scalar edit read by ${formatCount(Number(scalar[1]))} formulas`;
+    const count = Number(scalar[1]);
+    return `Scalar edit read by ${formatCount(count)} ${count === 1 ? "formula" : "formulas"}`;
   }
   const name = id.replace(/-(\d+)(k?)$/u, (suffix, digits: string, thousands: string) =>
     Number(digits) * (thousands ? 1000 : 1) === size ? "" : suffix,
   );
-  return `${readableId(name)} · ${formatCount(size)} ${size === 1 ? "cell" : "cells"}`;
+  return `${excelFunctionNames(readableId(name))} · ${formatCount(size)} ${size === 1 ? "cell" : "cells"}`;
 }
 
 /** Where `bench:engine-comparison` writes each machine's captures, by platform. */
@@ -1123,15 +1171,16 @@ interface EngineComparisonManifest {
   readonly protocol: string;
   readonly base: { readonly version: string; readonly commit: string };
   readonly candidate: { readonly commit: string };
-  readonly machine: { readonly cpu: string; readonly bun: string; readonly powerProfile: string };
+  readonly machine: {
+    readonly cpu: string;
+    readonly bun: string;
+    readonly powerProfile: string;
+  };
   readonly finishedAt: string;
 }
 
-/** The name the pages use for the engine on develop, before its release. */
-const NEXT_ENGINE = "0.7.0 engine";
-
 /** The workloads both formula captures timed, keyed "id/size". */
-function sharedMedians(
+function shared_medians(
   left: FormulaEvidence,
   right: FormulaEvidence,
 ): Array<readonly [left: number, right: number]> {
@@ -1144,38 +1193,31 @@ function sharedMedians(
 }
 
 /**
- * The next release's formula engine against the last release, on every
- * machine; a machine without a capture reads "pending". Both sides ran in one
- * process tree on the same CPUs, so the comparison holds only within a machine.
+ * A development build of the formula engine against a release, on every
+ * machine that has a capture. Both sides ran in one process tree on the same
+ * CPUs, so the comparison holds only within a machine.
  */
-async function renderEngineChange(machines: readonly CaptureMachine[]): Promise<string[]> {
+async function render_engine_change(machines: readonly CaptureMachine[]): Promise<string[]> {
   const entries: ChangeMachine[] = [];
-  let baseName = "";
-  let windowNote = "";
+  let base_name = "";
+  let candidate_name = "";
+  let window_note = "";
   for (const { machine, directory } of ENGINE_COMPARISON_DIRECTORIES) {
     const owner = machines.find((entry) => entry.machine === machine);
     const { name, detail } =
       owner === undefined
         ? { name: machine === "linux" ? "Linux" : "Mac", detail: "" }
         : machineName(owner);
-    const manifestPath = join(repositoryRoot, directory, "capture.json");
-    if (!(await exists(manifestPath))) {
-      entries.push({
-        machine,
-        name,
-        detail,
-        pending: "Pending: this machine's capture follows with the next release capture.",
-      });
-      continue;
-    }
-    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as EngineComparisonManifest;
+    const manifest_path = join(repositoryRoot, directory, "capture.json");
+    if (!(await exists(manifest_path))) continue;
+    const manifest = JSON.parse(await readFile(manifest_path, "utf8")) as EngineComparisonManifest;
     if (manifest.protocol !== "sheetwrite-engine-comparison-v3") {
       throw new Error(`${directory}/capture.json is not an engine comparison manifest`);
     }
     const command = "cd bench && bun run bench:engine-comparison";
     const [base, candidate, control] = await Promise.all(
       ["formula-base.json", "formula-candidate.json", "formula-control.json"].map((file) =>
-        loadEvidence(`${directory}/${file}`, command, validateFormulaArtifact),
+        load_evidence(`${directory}/${file}`, command, validate_formula_artifact),
       ),
     );
     if (
@@ -1188,7 +1230,8 @@ async function renderEngineChange(machines: readonly CaptureMachine[]): Promise<
     ) {
       throw new Error(`${directory} holds an engine comparison whose captures do not validate`);
     }
-    baseName = manifest.base.version;
+    base_name = manifest.base.version;
+    candidate_name = `commit ${manifest.candidate.commit.slice(0, 7)}`;
     const workloads = candidate.evidence.workloads.flatMap((measured) => {
       const before = base.evidence.workloads.find(
         (workload) => workload.id === measured.id && workload.size === measured.size,
@@ -1198,7 +1241,7 @@ async function renderEngineChange(machines: readonly CaptureMachine[]): Promise<
         : [
             {
               id: `${measured.id}/${measured.size}`,
-              label: workloadLabel(measured.id, measured.size),
+              label: workload_label(measured.id, measured.size),
               base: fastestToP95(before.stat),
               measured: fastestToP95(measured.stat),
             },
@@ -1208,37 +1251,42 @@ async function renderEngineChange(machines: readonly CaptureMachine[]): Promise<
       machine,
       name,
       detail,
-      note: `Captured ${manifest.finishedAt.slice(0, 10)} · develop ${manifest.candidate.commit.slice(0, 7)} against ${manifest.base.version} (${manifest.base.commit.slice(0, 7)}) · Bun ${manifest.machine.bun}`,
+      note: `Captured ${manifest.finishedAt.slice(0, 10)} · commit ${manifest.candidate.commit.slice(0, 7)} against ${manifest.base.version} (${manifest.base.commit.slice(0, 7)}) · Bun ${manifest.machine.bun}`,
       workloads,
     });
     // The release's own benchmark on its own engine, timed in the same window, set beside the release capture.
     const release =
       owner === undefined
         ? undefined
-        : await loadEvidence(
+        : await load_evidence(
             `${owner.directory}/formula-results.json`,
-            "bun run --filter @sheetwrite/bench bench:formula",
-            validateFormulaArtifact,
+            reproductionCommand("formula-results.json"),
+            validate_formula_artifact,
           );
     if (release !== undefined && "evidence" in release) {
-      const pairs = sharedMedians(control.evidence, release.evidence);
+      const pairs = shared_medians(control.evidence, release.evidence);
       const slowdown = median(pairs.map(([window, captured]) => window / captured));
-      windowNote = `On ${name}, the absolute times here are not comparable with the release capture under "Every workload": ${manifest.base.version}'s own benchmark, run on its own engine in this window, took a median ${formatTimes(slowdown)} its release-capture time (power profile ${manifest.machine.powerProfile}). Compare times only within this figure.`;
+      window_note = `On ${name}, the absolute times here are not comparable with the release capture under "Every workload": ${manifest.base.version}'s own benchmark, run on its own engine in this window, took a median ${formatTimes(slowdown)} its release-capture time (power profile ${manifest.machine.powerProfile}). Compare times only within this figure.`;
     }
   }
-  if (entries.every((entry) => entry.workloads === undefined)) return [];
+  if (entries.length === 0) return [];
   return [
-    `### The ${NEXT_ENGINE}`,
+    `### Engine changes since ${base_name}`,
     "",
-    `The formula engine on develop, measured against the last release on the same machine and CPUs. A workload is faster or slower only when its run ranges (fastest to p95 run) do not overlap.`,
+    `A development build of the formula engine (${candidate_name}), measured against ${base_name} on the same machine and CPUs. It is not a release; "Every workload" below is the result for the release. A workload is faster or slower only when its run ranges (fastest to p95 run) do not overlap.`,
     "",
-    releaseChange({ id: "engine-change", baseName, measuredName: NEXT_ENGINE, machines: entries }),
+    releaseChange({
+      id: "engine-change",
+      baseName: base_name,
+      measuredName: candidate_name,
+      machines: entries,
+    }),
     "",
-    ...(windowNote === "" ? [] : [windowNote, ""]),
-    "Reproduce with clean, built checkouts of the last release and of develop, from `bench/`:",
+    ...(window_note === "" ? [] : [window_note, ""]),
+    "Reproduce with clean, built checkouts of the release and of the commit to measure, from `bench/`:",
     "",
-    '```sh partial="needs clean, built checkouts of the release and of develop" title="Engine comparison"',
-    "bun run bench:engine-comparison -- --base 0.6.0 --base-checkout <v0.6.0 checkout> --candidate-checkout <develop checkout>",
+    '```sh partial="needs clean, built checkouts of the release and of the commit to measure" title="Engine comparison"',
+    `bun run bench:engine-comparison -- --base ${base_name} --base-checkout <v${base_name} checkout> --candidate-checkout <checkout to measure>`,
     "```",
     "",
   ];
@@ -1254,7 +1302,11 @@ export function runCompletionSummary(results: ReadonlyArray<{ status: string }>)
   failures: number;
 } {
   const successes = results.filter((result) => result.status === "success").length;
-  return { successes, total: results.length, failures: results.length - successes };
+  return {
+    successes,
+    total: results.length,
+    failures: results.length - successes,
+  };
 }
 
 interface EvidenceCapture {
@@ -1277,11 +1329,11 @@ const RELEASE_CANDIDATE_CAPTURES: Readonly<Record<string, string>> = {
   "49e05e298c3f39a8cede038fe8d0062343abc21f": "0.5.0",
 };
 
-function sheetwriteLabel(recordedVersion: string, commit: string): string {
+function sheetwrite_label(recorded_version: string, commit: string): string {
   const release = RELEASE_CANDIDATE_CAPTURES[commit];
   return html(
     release === undefined
-      ? `Sheetwrite ${recordedVersion}`
+      ? `Sheetwrite ${recorded_version}`
       : `Sheetwrite ${release} release candidate`,
   );
 }
@@ -1292,7 +1344,7 @@ function sheetwriteLabel(recordedVersion: string, commit: string): string {
  * different commits lists every vintage instead of letting each section's own
  * commit line hide the mismatch.
  */
-function renderCaptureHeader(captures: readonly EvidenceCapture[]): string[] {
+function render_capture_header(captures: readonly EvidenceCapture[]): string[] {
   const first = captures[0];
   if (first === undefined) return [];
   const commits = new Set(captures.map((capture) => capture.meta.commit));
@@ -1343,12 +1395,19 @@ function renderCaptureHeader(captures: readonly EvidenceCapture[]): string[] {
  * never converted into a timing, so the failure list is part of the evidence:
  * it names the stage and the recorded error behind every missing cell.
  */
-function renderFailureTable(evidence: ValidatedRenderEvidence): string[] {
+function render_failure_table(evidence: ValidatedRenderEvidence): string[] {
   const failures = evidence.results.filter((result) => result.status !== "success");
   if (failures.length === 0) return [];
   const groups = new Map<
     string,
-    { engine: string; rows: number; scenario: string; stage: string; error: string; cells: number }
+    {
+      engine: string;
+      rows: number;
+      scenario: string;
+      stage: string;
+      error: string;
+      cells: number;
+    }
   >();
   for (const failure of failures) {
     const stage = failure.stage ?? "unrecorded";
@@ -1386,14 +1445,14 @@ function renderFailureTable(evidence: ValidatedRenderEvidence): string[] {
     "| --- | ---: | --- | --- | --- | ---: |",
     ...ordered.map(
       (group) =>
-        `| ${group.engine} | ${fmtRows(group.rows)} | ${group.scenario} | ${group.stage} | ${group.error} | ${group.cells} |`,
+        `| ${group.engine} | ${fmt_rows(group.rows)} | ${group.scenario} | ${group.stage} | ${group.error} | ${group.cells} |`,
     ),
     "",
   ];
 }
 
 /** Markdown table cells cannot carry a raw pipe. */
-const markdownCell = (text: string): string => text.replaceAll("|", "\\|");
+const markdown_cell = (text: string): string => text.replaceAll("|", "\\|");
 
 /** Four representative scenarios lead the complete measurement chart. */
 const CORE_PATH_HEADLINES = [
@@ -1407,7 +1466,7 @@ const CORE_PATH_HEADLINES = [
  * "one fromCsv import of …" reads as a label without the leading count. The
  * first word can be an identifier, so its case stays as written.
  */
-function scenarioLabel(unit: string): string {
+function scenario_label(unit: string): string {
   return unit.replace(/^one /u, "");
 }
 
@@ -1416,7 +1475,7 @@ function scenarioLabel(unit: string): string {
  * and paged residency work. Every scenario carries the checkpoint it proved,
  * so a timing is never published alone.
  */
-function renderCorePathsSection(
+function render_core_paths_section(
   evidence: CorePathsEvidence,
   source: string,
   machines: readonly MachineEvidence<CorePathsEvidence>[],
@@ -1428,7 +1487,7 @@ function renderCorePathsSection(
       : [
           {
             value: formatMs(scenario.timing.median),
-            label: readableText(scenarioLabel(scenario.unit)),
+            label: readableText(scenario_label(scenario.unit)),
           },
         ];
   });
@@ -1460,14 +1519,26 @@ function renderCorePathsSection(
                 {
                   label: readableId(scenario.id),
                   id: scenario.id,
-                  detail: readableText(scenarioLabel(scenario.unit)),
-                  bars: [{ label: "", role: "measured", stat: fastestToP95(scenario.timing) }],
+                  detail: readableText(scenario_label(scenario.unit)),
+                  bars: [
+                    {
+                      label: "",
+                      role: "measured",
+                      stat: fastestToP95(scenario.timing),
+                    },
+                  ],
                 },
                 ...(scenario.variants ?? []).map((variant): PerfRow => ({
                   label: readableId(variant.id),
                   id: variant.id,
                   detail: `Variant of ${readableId(scenario.id).toLowerCase()}, measured in the same run`,
-                  bars: [{ label: "", role: "measured", stat: fastestToP95(variant.timing) }],
+                  bars: [
+                    {
+                      label: "",
+                      role: "measured",
+                      stat: fastestToP95(variant.timing),
+                    },
+                  ],
                 })),
               ]),
             (capture) => captureNote(capture.metadata),
@@ -1519,7 +1590,7 @@ function renderCorePathsSection(
         "| Scenario | Checkpoint |",
         "| --- | --- |",
         ...evidence.scenarios.map(
-          (scenario) => `| \`${scenario.id}\` | ${markdownCell(scenario.validation)} |`,
+          (scenario) => `| \`${scenario.id}\` | ${markdown_cell(scenario.validation)} |`,
         ),
       ],
     ),
@@ -1533,20 +1604,23 @@ function renderCorePathsSection(
 }
 
 /** Each operation: the baseline codec is the base, the current codec the measured bar. */
-function xlsxRows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] {
-  const baselineCommit = capture.toolchain.baselineCommit;
-  const statOf = (summary: XlsxEvidence["summaries"][number]): PerfStat => {
+function xlsx_rows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] {
+  const baseline_commit = capture.toolchain.baselineCommit;
+  const stat_of = (summary: XlsxEvidence["summaries"][number]): PerfStat => {
     const run = metric === "time" ? summary.durationMs : summary.maxRssBytes;
     // The codec capture records the median absolute deviation, not the fastest run.
     return Number.isFinite(run.mad)
-      ? { value: run.median, spread: [run.median - run.mad, run.median + run.mad] }
+      ? {
+          value: run.median,
+          spread: [run.median - run.mad, run.median + run.mad],
+        }
       : { value: run.median };
   };
   return capture.summaries
     .filter((summary) => summary.engine === "current")
     .map((current) => {
       const baseline =
-        baselineCommit === undefined
+        baseline_commit === undefined
           ? undefined
           : capture.summaries.find(
               (summary) =>
@@ -1561,12 +1635,16 @@ function xlsxRows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] {
             ? []
             : [
                 {
-                  label: `Baseline ${(baselineCommit ?? "").slice(0, 7)}`,
+                  label: `Baseline ${(baseline_commit ?? "").slice(0, 7)}`,
                   role: "base" as const,
-                  stat: statOf(baseline),
+                  stat: stat_of(baseline),
                 },
               ]),
-          { label: "Current", role: "measured" as const, stat: statOf(current) },
+          {
+            label: "Current",
+            role: "measured" as const,
+            stat: stat_of(current),
+          },
         ],
       };
     });
@@ -1577,18 +1655,18 @@ function xlsxRows(capture: XlsxEvidence, metric: "time" | "memory"): PerfRow[] {
  * tree against that codec using the same checked fixture. A ratio below 1 means
  * the current codec is faster; peak RSS is the largest raw process peak.
  */
-function renderXlsxSection(
+function render_xlsx_section(
   evidence: XlsxEvidence,
   source: string,
   machines: readonly MachineEvidence<XlsxEvidence>[],
 ): string[] {
-  const baselineCommit = evidence.toolchain.baselineCommit;
+  const baseline_commit = evidence.toolchain.baselineCommit;
   const provenance = provenanceList([
     ["Captured", `${formatCaptureTime(evidence.metadata.timestamp)} UTC`],
     ["Commit", `${shortHash(evidence.metadata.commit)} clean worktree`],
     [
       "Engines",
-      `${sheetwriteLabel(evidence.metadata.engineVersions.sheetwrite, evidence.metadata.commit)} · ExcelJS ${html(evidence.metadata.engineVersions.exceljs)}${baselineCommit === undefined ? "" : ` at baseline ${shortHash(baselineCommit)}`}`,
+      `${sheetwrite_label(evidence.metadata.engineVersions.sheetwrite, evidence.metadata.commit)} · ExcelJS ${html(evidence.metadata.engineVersions.exceljs)}${baseline_commit === undefined ? "" : ` at baseline ${shortHash(baseline_commit)}`}`,
     ],
     [
       "Fixture",
@@ -1612,7 +1690,7 @@ function renderXlsxSection(
       spreadLabel: "Median ± median absolute deviation",
       groups: machineGroups(
         machines,
-        (capture) => xlsxRows(capture, metric),
+        (capture) => xlsx_rows(capture, metric),
         (capture) => `${captureNote(capture.metadata)} · ${capture.rounds} rounds`,
       ),
     });
@@ -1621,10 +1699,10 @@ function renderXlsxSection(
     "",
     `<div class="evidence-available"><strong>Validated evidence.</strong> ${evidence.comparisons.length > 0 ? `${evidence.comparisons.length} compared operations` : `${evidence.summaries.length} measured operations`} over ${evidence.rounds} process-isolated rounds each, from one checked corpus fixture.</div>`,
     "",
-    ...(baselineCommit === undefined
+    ...(baseline_commit === undefined
       ? ["This capture ran the current tree only. No codec comparison is claimed.", ""]
       : [
-          `Current and baseline are the same codec at different commits, measured in the same session. Baseline commit: ${shortHash(baselineCommit)}.`,
+          `Current and baseline are the same codec at different commits, measured in the same session. Baseline commit: ${shortHash(baseline_commit)}.`,
           "",
         ]),
     "### Operation time",
@@ -1639,7 +1717,7 @@ function renderXlsxSection(
     "Reproduce with a checkout of the baseline commit, built and passed as the comparison root:",
     "",
     '```sh verify title="XLSX codec evidence"',
-    `git worktree add ../sheetwrite-xlsx-baseline ${baselineCommit ?? "<baseline commit>"}`,
+    `git worktree add ../sheetwrite-xlsx-baseline ${baseline_commit ?? "<baseline commit>"}`,
     "cd ../sheetwrite-xlsx-baseline && bun install --frozen-lockfile && bun run build:packages",
     "cd - && bun run --filter @sheetwrite/bench bench:xlsx -- --baseline-root ../sheetwrite-xlsx-baseline",
     "```",
@@ -1681,8 +1759,7 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   {
     slug: "formula-engine",
     title: "Formula engine performance",
-    description:
-      "Recalculation timings by dependency shape, and how the two engine builds compare.",
+    description: "Recalculation timings by dependency shape, and the engine's download by family.",
     sections: ["Formula engine benchmark"],
   },
   {
@@ -1723,6 +1800,9 @@ export const PERFORMANCE_PAGES: readonly PerformancePage[] = [
   },
 ];
 
+/** How many of the latest releases the Delivery size figure draws. */
+const SIZE_FIGURE_RELEASES = 4;
+
 const PERFORMANCE_INTRO =
   "These pages show measured results for each release, and how to repeat them. A run that did not finish shows as a failure, not as a time.";
 
@@ -1734,7 +1814,7 @@ const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})/;
  * section never holds another H2, so nothing reaches the page's H1. Fenced
  * code is left as written: it shows text, not headings.
  */
-function liftHeadings(markdown: string): string {
+function lift_headings(markdown: string): string {
   let fence: string | undefined;
   return markdown
     .split("\n")
@@ -1761,6 +1841,53 @@ function liftHeadings(markdown: string): string {
     .join("\n");
 }
 
+/** The releases the Performance pages name, read from the evidence rather than written by hand. */
+export interface PerformanceReleases {
+  /** The release the Linux release capture measured, e.g. `0.7.0`. */
+  readonly measured: string;
+  /** The latest published release in the size history, e.g. `0.7.2`. */
+  readonly current: string;
+  /** The release comparison's pair, when its artifact validates. */
+  readonly comparison?: { readonly base: string; readonly candidate: string };
+}
+
+export async function performanceReleases(): Promise<PerformanceReleases> {
+  const [render, size_history, comparison] = await Promise.all([
+    load_evidence("bench/results/render-scale.json", "", validate_render_artifact),
+    readFile(resolve(repositoryRoot, "scripts/size-history.json"), "utf8").then((text) =>
+      validateSizeHistory(JSON.parse(text)),
+    ),
+    load_evidence("bench/results/release-comparison.json", "", validateReleaseComparisonArtifact),
+  ]);
+  if (!("evidence" in render)) throw new Error(`render-scale.json: ${render.reason}`);
+  const current = size_history.releases.at(-1)?.version;
+  if (current === undefined) throw new Error("scripts/size-history.json lists no release");
+  return {
+    measured: render.evidence.metadata.engineVersions.sheetwrite,
+    current,
+    ...("evidence" in comparison
+      ? {
+          comparison: {
+            base: comparison.evidence.releases.base,
+            candidate: comparison.evidence.releases.candidate,
+          },
+        }
+      : {}),
+  };
+}
+
+/** Pages that name their own releases: sizes per release, and the release pair. */
+const PAGES_WITH_OWN_RELEASES: Readonly<Record<string, true>> = {
+  "delivery-size": true,
+  "release-comparison": true,
+};
+
+function measured_on(releases: PerformanceReleases): string {
+  return releases.measured === releases.current
+    ? `Measured on release ${releases.measured}.`
+    : `Measured on release ${releases.measured}. The current release, ${releases.current}, has not been measured on these benchmarks.`;
+}
+
 /**
  * Splits the evidence text into the Performance pages. Each `##` section goes
  * to the page that lists it; a section no page lists is an error, so a new
@@ -1769,7 +1896,12 @@ function liftHeadings(markdown: string): string {
  */
 export function splitPerformancePages(
   evidence: string,
-): Array<{ readonly slug: string; readonly route: string; readonly content: string }> {
+  releases: PerformanceReleases,
+): Array<{
+  readonly slug: string;
+  readonly route: string;
+  readonly content: string;
+}> {
   const sections = new Map<string, string>();
   for (const part of evidence.split(/^(?=## )/m)) {
     if (!part.startsWith("## ")) continue;
@@ -1791,12 +1923,13 @@ export function splitPerformancePages(
       present.length === 0
         ? "This benchmark has no validated evidence yet. See [Pending local evidence](/docs/performance/benchmark-protocol/#pending-local-evidence)."
         : page.sections.length === 1
-          ? liftHeadings((present[0] ?? "").replace(/^## [^\n]*\n+/, ""))
+          ? lift_headings((present[0] ?? "").replace(/^## [^\n]*\n+/, ""))
           : present.join("\n\n");
+    const note = PAGES_WITH_OWN_RELEASES[page.slug] === true ? "" : `${measured_on(releases)}\n\n`;
     return {
       slug: page.slug,
       route: `performance/${page.slug}.md`,
-      content: `${frontmatter(page.title, page.description)}${body}\n`,
+      content: `${frontmatter(page.title, page.description)}${note}${body}\n`,
     };
   });
   const overview = [
@@ -1808,9 +1941,17 @@ export function splitPerformancePages(
     "",
     "Each page shows the results first, then the method and the command that reproduces them.",
     "",
-    "## Results for 0.7.0",
+    `## Results measured on ${releases.measured}`,
     "",
-    "The pages below measure the code that ships as 0.7.0. The Render page includes charts that follow their source cells, and the Data engine page includes pivots that recalculate only what changed. The [0.7.0 release notes](/docs/releases/0.7.0/#performance) compare 0.7.0 with 0.6.1. The [release comparison](/docs/performance/release-comparison/) still compares 0.6.0 with 0.5.4.",
+    [
+      measured_on(releases),
+      "The Render page includes charts that follow their source cells, and the Data engine page includes pivots that recalculate only what changed.",
+      ...(releases.comparison === undefined
+        ? []
+        : [
+            `The [release comparison](/docs/performance/release-comparison/) compares ${releases.comparison.candidate} with ${releases.comparison.base}; the [${releases.comparison.candidate} release notes](/docs/releases/${releases.comparison.candidate}/#performance) summarize it.`,
+          ]),
+    ].join(" "),
     "",
     ...PERFORMANCE_PAGES.map(
       (page) => `- [${page.title}](/docs/performance/${page.slug}/): ${page.description}`,
@@ -1823,68 +1964,49 @@ export function splitPerformancePages(
 /** Every benchmark and delivery section as `##` Markdown; `splitPerformancePages` publishes it. */
 export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Promise<string> {
   const machines = captureMachines();
-  const scaleCaptures = await loadMachineCaptures(
+  const scale_captures = await load_machine_captures(
     machines,
     "render-scale.json",
-    "bun run --filter @sheetwrite/bench bench:render:scale",
-    validateRenderArtifact,
+    validate_render_artifact,
   );
-  const dataCaptures = await loadMachineCaptures(
+  const data_captures = await load_machine_captures(
     machines,
     "data-results.json",
-    "bun run --filter @sheetwrite/bench bench:data",
-    validateDataArtifact,
+    validate_data_artifact,
   );
-  const formulaCaptures = await loadMachineCaptures(
+  const formula_captures = await load_machine_captures(
     machines,
     "formula-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula",
-    validateFormulaArtifact,
+    validate_formula_artifact,
   );
-  const fullEngineCaptures = await loadMachineCaptures(
-    machines,
-    "full-engine-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula:engines",
-    validateFullEngineArtifact,
-  );
-  const matchedEngine = await loadEvidence(
-    "bench/results/full-engine-matched-results.json",
-    "bun run --filter @sheetwrite/bench bench:formula:matched",
-    validateMatchedEngineArtifact,
-  );
-  const corePathsCaptures = await loadMachineCaptures(
+  const core_paths_captures = await load_machine_captures(
     machines,
     "core-paths-results.json",
-    "bun run --filter @sheetwrite/bench bench:core-paths",
-    validateCorePathsArtifact,
+    validate_core_paths_artifact,
   );
-  const xlsxCaptures = await loadMachineCaptures(
+  const xlsx_captures = await load_machine_captures(
     machines,
     "xlsx-results.json",
-    "bun run --filter @sheetwrite/bench bench:xlsx -- --baseline-root <checkout of the baseline commit>",
-    validateXlsxArtifact,
+    validate_xlsx_artifact,
   );
-  const chartTrackingCaptures = await loadMachineCaptures(
+  const chart_tracking_captures = await load_machine_captures(
     machines,
     "chart-tracking-results.json",
-    "bun run --filter @sheetwrite/bench bench:charts",
     validateChartTrackingArtifact,
   );
-  const pivotCaptures = await loadMachineCaptures(
+  const pivot_captures = await load_machine_captures(
     machines,
     "pivot-results.json",
-    "bun run --filter @sheetwrite/bench bench:pivot -- --output results/pivot-results.json",
     validatePivotArtifact,
   );
-  const scale = scaleCaptures.release;
-  const data = dataCaptures.release;
-  const formula = formulaCaptures.release;
-  const fullEngine = fullEngineCaptures.release;
-  const corePaths = corePathsCaptures.release;
-  const xlsx = xlsxCaptures.release;
-  const chartTracking = chartTrackingCaptures.release;
-  const pivot = pivotCaptures.release;
-  const releaseComparison = await loadEvidence(
+  const scale = scale_captures.release;
+  const data = data_captures.release;
+  const formula = formula_captures.release;
+  const core_paths = core_paths_captures.release;
+  const xlsx = xlsx_captures.release;
+  const chart_tracking = chart_tracking_captures.release;
+  const pivot = pivot_captures.release;
+  const release_comparison = await load_evidence(
     "bench/results/release-comparison.json",
     "cd bench && bun src/release-comparison.ts --baseline-results-dir results/releases/<previous release>",
     validateReleaseComparisonArtifact,
@@ -1893,14 +2015,12 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     [
       { label: "Render benchmark", loaded: scale },
       { label: "Data engine benchmark", loaded: data },
-      { label: "Core write path", loaded: corePaths },
+      { label: "Core write path", loaded: core_paths },
       { label: "Formula engine benchmark", loaded: formula },
-      { label: "Formula engines (analysis capture)", loaded: fullEngine },
-      { label: "Formula engines (matched capture)", loaded: matchedEngine },
       { label: "XLSX codec benchmark", loaded: xlsx },
-      { label: "Chart source tracking", loaded: chartTracking },
+      { label: "Chart source tracking", loaded: chart_tracking },
       { label: "Incremental pivot engine", loaded: pivot },
-      { label: "Release comparison", loaded: releaseComparison },
+      { label: "Release comparison", loaded: release_comparison },
     ] satisfies Array<{ label: string; loaded: CapturedEvidence }>
   ).flatMap(({ label, loaded }) => {
     if (!("evidence" in loaded)) return [];
@@ -1908,24 +2028,23 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     const captured = "meta" in evidence ? evidence.meta : evidence.metadata;
     return [{ label, source: loaded.source, meta: captured }];
   });
-  const sizeHistory =
+  const size_history =
     sizeHistoryOverride ??
     validateSizeHistory(
       JSON.parse(await readFile(resolve(repositoryRoot, "scripts/size-history.json"), "utf8")),
     );
   const pending: EvidenceState[] = [
-    scaleCaptures,
-    dataCaptures,
-    formulaCaptures,
-    fullEngineCaptures,
-    corePathsCaptures,
-    xlsxCaptures,
-    chartTrackingCaptures,
-    pivotCaptures,
+    scale_captures,
+    data_captures,
+    formula_captures,
+    core_paths_captures,
+    xlsx_captures,
+    chart_tracking_captures,
+    pivot_captures,
   ].flatMap((captures) => captures.otherPending);
   const lines = ["## Render benchmark", ""];
   // Readers come for results; the method and API notes follow every benchmark.
-  const methodLines = [
+  const method_lines = [
     "## Release retained engine memory",
     "",
     "WebAssembly linear memory grows but does not shrink after cells or stores are cleared. When your application is idle after a large import, clear, or workbook disposal, call [`releaseEngineMemory`](/docs/api/core/release-engine-memory/) explicitly. Sheetwrite never schedules a release automatically.",
@@ -1942,7 +2061,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "",
     "`report.wasmBytesBefore` and `report.wasmBytesAfter` are committed linear-memory bytes, not live-cell bytes or process memory. `report.pauseMs` measures migration, excluding the idle wait. A release is not guaranteed to reduce committed bytes: surviving data, compact history, and migration scratch can still require substantial memory. Actual process-memory reclamation depends on garbage collection.",
     "",
-    ...renderCaptureHeader(captures),
+    ...render_capture_header(captures),
     "`bench:release` captures render-scale, the performance showcase's paged storage at `bench/results/paged-results.json`, the interaction evidence at `bench/results/interaction-results.json`, data, core paths, formula, formula engines, matched engines, and XLSX, then re-records the render regression baseline last. Its smoke rehearsal writes only to `bench/results/smoke/`.",
     "",
     "The interaction capture (`bench:interaction`, schema `interaction-current-v2`) measures the current build, not a comparison: packed inverse-index lookup latency in nanoseconds, inverse-index backing bytes, retained bytes after 100 distant edits, and the cold-route long task owned by Sheetwrite. It records the raw samples, the summary derived from them, the runner, and the method, and it holds those four metrics to absolute release ceilings. Version 1 recorded a one-off before/after pair whose baseline build cannot be re-measured at a later release, so no old sample is carried forward into the current capture.",
@@ -1975,20 +2094,20 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       "",
       "Both grids run in the same viewport with the same data and the engine versions listed below, and every timed step repaints on both sides.",
       "",
-      renderSpeedStory(scaleCaptures.machines),
+      render_speed_story(scale_captures.machines),
       "",
       "### Every size, speed and memory",
       "",
       "Pick a workbook size and a metric:",
       "",
-      renderBenchWidget(evidence, scaleCaptures.machines),
+      render_bench_widget(evidence, scale_captures.machines),
       "",
       ...provenanceList([
         ["Captured", `${formatCaptureTime(metadata.timestamp)} UTC`],
         ["Commit", `${shortHash(metadata.commit)} clean worktree`],
         [
           "Engines",
-          `${sheetwriteLabel(metadata.engineVersions.sheetwrite, metadata.commit)} · Handsontable ${html(metadata.engineVersions.handsontable)}`,
+          `${sheetwrite_label(metadata.engineVersions.sheetwrite, metadata.commit)} · Handsontable ${html(metadata.engineVersions.handsontable)}`,
         ],
         [
           "Environment",
@@ -1996,7 +2115,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
         ],
         ["Protocol", `${metadata.rounds} rounds · raw artifact <code>${html(source)}</code>`],
       ]),
-      ...renderFailureTable(evidence),
+      ...render_failure_table(evidence),
       "",
       RENDER_METHOD,
       "",
@@ -2011,7 +2130,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   } else {
     pending.push(scale);
   }
-  methodLines.push(
+  method_lines.push(
     "## Grid lifetime and trimMemory",
     "",
     "A grid owns its DOM, listeners, timers, renderer, worker and caches. Call `grid.destroy()` when the host view goes away. It frees all of them, and the store that the grid created. Caches that are not on the grid are keyed by their owner in a `WeakMap`, so they go with the grid; the few page-wide caches have a fixed size limit. A second `destroy()` call does nothing.",
@@ -2034,14 +2153,14 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
     "```",
     "",
   );
-  methodLines.push(
+  method_lines.push(
     "## Runtime resource ownership",
     "",
-    "The performance showcase at `/showcases/performance#resource-ownership` renders the public [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) protocol directly. It keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
+    "The [performance showcase](/showcases/performance/#resources) renders the public [`RuntimeResourceSnapshot`](/docs/api/core/runtime-resource-snapshot/) protocol directly. It keeps exclusive-owner logical bytes, allocated capacity, WASM committed pages, and independent browser runtime observations in separate buckets; committed pages are never summed into live payload. Bulk-edit before/settled deltas use [`diffRuntimeResourcePhases`](/docs/api/core/diff-runtime-resource-phases/) and omit unchanged owners.",
     "",
     "The UI and this reference share [`RUNTIME_RESOURCE_SCHEMA_VERSION`](/docs/api/core/runtime-resource-schema-version/). Detailed peak phases remain in the validated benchmark artifact rather than being presented as measurements from the visitor's browser.",
     "",
-    "String collection reclaims obsolete pool text and densely remaps surviving IDs. Automatic collection runs only at committed edit transaction barriers, never during painting or page loading, when dead arena/span storage exceeds 256 KiB and the surviving arena/span storage. Growth-based backoff avoids repeatedly scanning unchanged live data. Bulk clears and sheet removal request a new threshold check at the next commit.",
+    "String collection reclaims text that no cell uses any more and renumbers the surviving strings. The engine keeps string text in large shared buffers (arenas), and each string is a span of one buffer. Automatic collection runs only at committed edit transaction barriers, never during painting or page loading, when the unreachable string storage exceeds both 256 KiB and the size of the live string storage. Growth-based backoff avoids repeatedly scanning unchanged live data. Bulk clears and sheet removal request a new threshold check at the next commit.",
     "",
     "`compactStringStorage()` explicitly collects unreachable text and trims growth slack outside an active mutation/page load. Raw IDs are valid only within `stringPoolEpoch()`; retain the epoch with projections and invalidate caches on a change, as described in the [worker rendering guide](/docs/features/worker-rendering/#raw-string-ids-and-epochs). History snapshots own captured text. Persist resolved values, not pool IDs. Reclaimed Rust ownership does not imply that WebAssembly committed linear memory shrinks.",
     "",
@@ -2063,16 +2182,16 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
         ["Commit", `${shortHash(evidence.meta.commit)} clean worktree`],
         [
           "Engines",
-          `${sheetwriteLabel(evidence.meta.engineVersions.sheetwrite, evidence.meta.commit)} · Handsontable ${html(evidence.meta.engineVersions.handsontable)}`,
+          `${sheetwrite_label(evidence.meta.engineVersions.sheetwrite, evidence.meta.commit)} · Handsontable ${html(evidence.meta.engineVersions.handsontable)}`,
         ],
         ["Environment", `Bun ${html(evidence.meta.bun)}`],
         ["Raw artifact", `<code>${html(source)}</code>`],
       ]),
-      dataWidget(dataCaptures.machines),
+      data_widget(data_captures.machines),
       "",
       "Sheetwrite alone at scale — Handsontable cannot complete these sizes headlessly:",
       "",
-      dataScaleFigure(dataCaptures.machines),
+      data_scale_figure(data_captures.machines),
     );
     lines.push(
       "",
@@ -2088,18 +2207,22 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   } else {
     pending.push(data);
   }
-  if ("evidence" in corePaths) {
+  if ("evidence" in core_paths) {
     lines.push(
-      ...renderCorePathsSection(corePaths.evidence, corePaths.source, corePathsCaptures.machines),
+      ...render_core_paths_section(
+        core_paths.evidence,
+        core_paths.source,
+        core_paths_captures.machines,
+      ),
     );
   } else {
-    pending.push(corePaths);
+    pending.push(core_paths);
   }
   lines.push("## Formula engine benchmark", "");
   if ("evidence" in formula) {
     const { evidence, source } = formula;
     // The engine change leads; the release capture's own evidence sits with its figure below.
-    lines.push(...(await renderEngineChange(captureMachines())));
+    lines.push(...(await render_engine_change(captureMachines())));
     lines.push(
       "### Every workload",
       "",
@@ -2111,8 +2234,8 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
         ["Raw artifact", `<code>${html(source)}</code>`],
       ]),
       ...allMeasurements(
-        `All ${evidence.workloads.length} workloads · median time · ${formulaCaptures.machines.map(({ machine }) => machineName(machine).name).join(" and ")}`,
-        [formulaFigure(formulaCaptures.machines)],
+        `All ${evidence.workloads.length} workloads · median time · ${formula_captures.machines.map(({ machine }) => machineName(machine).name).join(" and ")}`,
+        [formula_figure(formula_captures.machines)],
       ),
     );
     lines.push(
@@ -2129,43 +2252,31 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
   } else {
     pending.push(formula);
   }
-  if ("evidence" in fullEngine) {
-    lines.push(
-      renderFullEngineEvidence(
-        fullEngine.evidence,
-        "evidence" in matchedEngine ? matchedEngine.evidence : undefined,
-        fullEngineCaptures.machines,
-      ),
-    );
-    if (!("evidence" in matchedEngine)) pending.push(matchedEngine);
-  } else {
-    pending.push(fullEngine);
-    if (!("evidence" in matchedEngine)) pending.push(matchedEngine);
-  }
+  lines.push(...render_engine_download((await read_size_report()).engine));
   if ("evidence" in xlsx) {
-    lines.push(...renderXlsxSection(xlsx.evidence, xlsx.source, xlsxCaptures.machines));
+    lines.push(...render_xlsx_section(xlsx.evidence, xlsx.source, xlsx_captures.machines));
   } else {
     pending.push(xlsx);
   }
-  if ("evidence" in chartTracking) {
+  if ("evidence" in chart_tracking) {
     lines.push(
       ...renderChartTrackingSection(
-        chartTracking.evidence,
-        chartTracking.source,
-        chartTrackingCaptures.machines,
+        chart_tracking.evidence,
+        chart_tracking.source,
+        chart_tracking_captures.machines,
       ),
     );
   } else {
-    pending.push(chartTracking);
+    pending.push(chart_tracking);
   }
   if ("evidence" in pivot) {
-    lines.push(...renderPivotSection(pivot.evidence, pivot.source, pivotCaptures.machines));
+    lines.push(...renderPivotSection(pivot.evidence, pivot.source, pivot_captures.machines));
   } else {
     pending.push(pivot);
   }
-  if ("evidence" in releaseComparison) {
+  if ("evidence" in release_comparison) {
     lines.push(
-      ...renderReleaseComparisonSection(releaseComparison.evidence, releaseComparison.source),
+      ...renderReleaseComparisonSection(release_comparison.evidence, release_comparison.source),
     );
   } else {
     lines.push(
@@ -2174,23 +2285,65 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       "The release comparison has no validated clean-tree artifact yet. Historical 0.5 evidence is preserved unmodified from `feat/chart-pivot-ui` under `bench/results/releases/0.5.0/`. No old/new timing claims are published until `bench/results/release-comparison.json` is available.",
       "",
     );
-    pending.push(releaseComparison);
+    pending.push(release_comparison);
   }
   lines.push("## Delivery size", "");
-  const latestRelease = sizeHistory.releases.at(-1);
-  if (latestRelease !== undefined) {
-    const packageMetricKeys = Object.keys(latestRelease.metrics).filter((name) =>
+  const latest_release = size_history.releases.at(-1);
+  if (latest_release !== undefined) {
+    const package_metric_keys = Object.keys(latest_release.metrics).filter((name) =>
       name.endsWith(".tarballBytes"),
+    );
+    // Each package's download size in the last releases, oldest first: the
+    // same numbers and changes as the tables below, as bars on one linear axis
+    // from 0, so a package's growth between releases shows as a longer bar.
+    // The tables keep every release; the figure keeps few enough bars to read
+    // on a phone.
+    const first_shown = Math.max(0, size_history.releases.length - SIZE_FIGURE_RELEASES);
+    const shown_releases = size_history.releases.slice(first_shown);
+    lines.push(
+      perfFigure({
+        id: "delivery-size-tarballs",
+        title: `Download size per package, v${shown_releases[0]?.version ?? latest_release.version} to v${latest_release.version}`,
+        unit: "bytes",
+        scale: "linear",
+        rowHeader: "Package",
+        groups: [
+          {
+            label: "npm registry tarballs",
+            rows: package_metric_keys.map((key) => ({
+              label: key.slice("package.".length, -".tarballBytes".length),
+              bars: shown_releases.flatMap((release, index) => {
+                const metric = release.metrics[key];
+                if (metric === undefined) return [];
+                const previous = size_history.releases[first_shown + index - 1]?.metrics[key];
+                // The change from the release before, as the table below gives it.
+                const label =
+                  previous === undefined
+                    ? `v${release.version}`
+                    : `v${release.version} · ${formatMetricDelta(metric, previous)[1]}`;
+                return [
+                  {
+                    label,
+                    role: "measured" as const,
+                    stat: { value: metric.actual },
+                  },
+                ];
+              }),
+            })),
+          },
+        ],
+      }),
+      "",
     );
     lines.push(
       '<section class="size-history" aria-label="Published package size history">',
       '<p class="size-history__intro">Registry measurements for every published release. Each delta is measured against the release immediately before it.</p>',
     );
-    for (let index = sizeHistory.releases.length - 1; index >= 0; index -= 1) {
-      const release = sizeHistory.releases[index];
+    for (let index = size_history.releases.length - 1; index >= 0; index -= 1) {
+      const release = size_history.releases[index];
       if (release === undefined) continue;
-      const previous = sizeHistory.releases[index - 1];
-      const releaseDate =
+      const previous = size_history.releases[index - 1];
+      const release_date =
         release.capturedAt === undefined
           ? "Date not recorded"
           : new Intl.DateTimeFormat("en", {
@@ -2199,15 +2352,15 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
               year: "numeric",
               timeZone: "UTC",
             }).format(new Date(release.capturedAt));
-      const versionStep =
+      const version_step =
         previous === undefined
           ? `<strong>v${release.version}</strong>`
           : `<span>v${previous.version}</span><svg class="size-history__arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M9 4.5 12.5 8 9 11.5"/></svg><strong>v${release.version}</strong>`;
       lines.push(
-        `<details class="size-history__release"${index === sizeHistory.releases.length - 1 ? ' data-current="true" open' : ""}>`,
+        `<details class="size-history__release"${index === size_history.releases.length - 1 ? ' data-current="true" open' : ""}>`,
         '<summary class="size-history__release-head">',
-        `<span class="size-history__version-step">${versionStep}</span>`,
-        `<time${release.capturedAt === undefined ? "" : ` datetime="${release.capturedAt}"`}>${release.capturedAt === undefined ? releaseDate : `Measured ${releaseDate}`}</time>`,
+        `<span class="size-history__version-step">${version_step}</span>`,
+        `<time${release.capturedAt === undefined ? "" : ` datetime="${release.capturedAt}"`}>${release.capturedAt === undefined ? release_date : `Measured ${release_date}`}</time>`,
         '<svg class="size-history__fold" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>',
         "</summary>",
         '<div class="size-history__table-wrap">',
@@ -2215,37 +2368,37 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
         '<thead><tr><th scope="col">Package</th><th scope="col">Tarball</th><th scope="col">Installed</th></tr></thead>',
         "<tbody>",
       );
-      for (const key of packageMetricKeys) {
-        const packageName = key.slice("package.".length, -".tarballBytes".length);
-        const unpackedKey = `package.${packageName}.unpackedBytes`;
+      for (const key of package_metric_keys) {
+        const package_name = key.slice("package.".length, -".tarballBytes".length);
+        const unpacked_key = `package.${package_name}.unpackedBytes`;
         const tarball = release.metrics[key];
-        const unpacked = release.metrics[unpackedKey];
+        const unpacked = release.metrics[unpacked_key];
         if (!tarball || !unpacked) continue;
-        const previousTarball = previous?.metrics[key];
-        const previousUnpacked = previous?.metrics[unpackedKey];
-        const tarballChange =
-          previousTarball === undefined ? undefined : formatMetricDelta(tarball, previousTarball);
-        const unpackedChange =
-          previousUnpacked === undefined
+        const previous_tarball = previous?.metrics[key];
+        const previous_unpacked = previous?.metrics[unpacked_key];
+        const tarball_change =
+          previous_tarball === undefined ? undefined : formatMetricDelta(tarball, previous_tarball);
+        const unpacked_change =
+          previous_unpacked === undefined
             ? undefined
-            : formatMetricDelta(unpacked, previousUnpacked);
-        const tarballDirection =
-          previousTarball === undefined || tarball.actual === previousTarball.actual
+            : formatMetricDelta(unpacked, previous_unpacked);
+        const tarball_direction =
+          previous_tarball === undefined || tarball.actual === previous_tarball.actual
             ? "flat"
-            : tarball.actual > previousTarball.actual
+            : tarball.actual > previous_tarball.actual
               ? "increase"
               : "decrease";
-        const unpackedDirection =
-          previousUnpacked === undefined || unpacked.actual === previousUnpacked.actual
+        const unpacked_direction =
+          previous_unpacked === undefined || unpacked.actual === previous_unpacked.actual
             ? "flat"
-            : unpacked.actual > previousUnpacked.actual
+            : unpacked.actual > previous_unpacked.actual
               ? "increase"
               : "decrease";
         lines.push(
           "<tr>",
-          `<th scope="row"><code>${packageName}</code></th>`,
-          `<td>${formatMetricDisplay(tarball).join(" ")}${tarballChange ? `<small data-direction="${tarballDirection}"><span>${tarballChange[0]}</span><span>${tarballChange[1]}</span></small>` : ""}</td>`,
-          `<td>${formatMetricDisplay(unpacked).join(" ")}${unpackedChange ? `<small data-direction="${unpackedDirection}"><span>${unpackedChange[0]}</span><span>${unpackedChange[1]}</span></small>` : ""}</td>`,
+          `<th scope="row"><code>${package_name}</code></th>`,
+          `<td>${formatMetricDisplay(tarball).join(" ")}${tarball_change ? `<small data-direction="${tarball_direction}"><span>${tarball_change[0]}</span><span>${tarball_change[1]}</span></small>` : ""}</td>`,
+          `<td>${formatMetricDisplay(unpacked).join(" ")}${unpacked_change ? `<small data-direction="${unpacked_direction}"><span>${unpacked_change[0]}</span><span>${unpacked_change[1]}</span></small>` : ""}</td>`,
           "</tr>",
         );
       }
@@ -2257,7 +2410,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       "",
     );
   }
-  lines.push(...methodLines);
+  lines.push(...method_lines);
   if (pending.length > 0) {
     lines.push(
       "## Pending local evidence",
@@ -2268,7 +2421,7 @@ export async function renderEvidenceText(sizeHistoryOverride?: SizeHistory): Pro
       "| --- | --- | --- |",
       ...pending.map(
         (state) =>
-          `| \`${state.source}\` | ${markdownCell(state.reason)} | \`${state.reproduction}\` |`,
+          `| \`${state.source}\` | ${markdown_cell(state.reason)} | \`${state.reproduction}\` |`,
       ),
       "",
     );

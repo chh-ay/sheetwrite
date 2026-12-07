@@ -3,6 +3,13 @@ import { resolve } from "node:path";
 
 import { optionValue } from "./cli-options.js";
 import { expectedFormulaWorkloadKeys, type FormulaGateCapture } from "./formula-bench.js";
+import { COLD_FAMILY_CASES, type ColdFamilyResult } from "./formula-cold-family.js";
+import {
+  type EngineScenario,
+  type FormulaMatrixScenario,
+  MATRIX_SCENARIO,
+  PRELOADED_FAMILIES,
+} from "./formula-engine.js";
 import { validateExactMatrix } from "./gate-protocol.js";
 import { summarize, upperMedian } from "./stats.js";
 
@@ -11,6 +18,8 @@ const MINIMUM_PAIRS = 7;
 const DEFAULT_PAIRS = MINIMUM_PAIRS;
 const HARNESS_ROOT = new URL("../../", import.meta.url).pathname;
 const HARNESS = new URL("./formula-bench.ts", import.meta.url).pathname;
+const COLD_FAMILY_HARNESS = new URL("./formula-cold-family.ts", import.meta.url).pathname;
+const GATE_SCENARIOS: readonly EngineScenario[] = ["resident", "primary", "cold-family"];
 const ALLOCATION_ROW = ".allocation.";
 const ENGINE_DIGEST = /^[0-9a-f]{64}$/u;
 
@@ -70,7 +79,7 @@ const MEASURED_RATIO_LIMITS: Readonly<Record<string, number>> = {
   "workload=text-lookup-many-edit;size=1000": 1.15,
   "workload=text-lookup-many-sorted;size=1000": 1.2,
   "workload=text-lookup-many-sorted-edit;size=1000": 1.2,
-  // New rows: the 1.2 default until resampling sets their limits.
+  // Not yet resampled.
   "workload=paged-vlookup-many;size=1000": 1.2,
   "workload=paged-vlookup-many-edit;size=1000": 1.2,
   "workload=paged-xlookup-many;size=1000": 1.2,
@@ -86,7 +95,7 @@ const MEASURED_RATIO_LIMITS: Readonly<Record<string, number>> = {
   "workload=percentile-covariance;size=100000": 1.15,
   "workload=let-reuse-edit;size=100000": 1.15,
   "workload=let-repeat;size=100000": 1.2,
-  // Not yet resampled: the 1.2 default until same-engine pairs calibrate it.
+  // Not yet resampled.
   "workload=let-many;size=10000": 1.2,
   "workload=let-many;size=100000": 1.2,
   "workload=round-many;size=10000": 1.2,
@@ -135,19 +144,19 @@ const MEASURED_RATIO_LIMITS: Readonly<Record<string, number>> = {
   "workload=pivotby-percentof;size=50000": 1.2,
   "workload=pivot-rebuild;size=100000": 1.2,
   "workload=getpivotdata-many;size=1000": 1.2,
-  // Not yet resampled: the 1.2 default until same-engine pairs calibrate it.
+  // Not yet resampled.
   "workload=getpivotdata-source-edit;size=1000": 1.2,
   "workload=analysis-calls;size=10000": 1.2,
   "workload=iterative-finance;size=1000": 1.15,
   "workload=incremental-dependency-closure-edit;size=100000": 1.15,
   "workload=spill-sequence-admission;size=100000": 1.15,
-  // Not yet resampled: the 1.2 default until same-engine pairs calibrate it.
+  // Not yet resampled.
   "workload=spill-filter-same-range;size=100000": 1.2,
-  // Not yet resampled: the 1.2 default until same-engine pairs calibrate it.
+  // Not yet resampled.
   "workload=conditional-format-window;size=10000": 1.2,
   "workload=conditional-format-window;size=100000": 1.2,
   "workload=take-sort-filter;size=100000": 1.2,
-  // Full engine only. Not yet resampled: the 1.2 default until same-engine pairs calibrate it.
+  // Resident scenario only. Not yet resampled.
   "workload=map-lambda;size=10000": 1.2,
   "workload=map-lambda;size=100000": 1.2,
   "workload=reduce-lambda;size=10000": 1.2,
@@ -165,12 +174,12 @@ const MEASURED_RATIO_LIMITS: Readonly<Record<string, number>> = {
 export const FORMULA_RATIO_LIMITS: ReadonlyMap<string, number> = new Map(
   Object.entries(MEASURED_RATIO_LIMITS),
 );
-// The full engine's matrix holds every row of the default engine's.
-validateExactMatrix("formula gate ratio limits", expectedFormulaWorkloadKeys("full", "formulas"), [
+// The resident matrix holds every row of the primary one.
+validateExactMatrix("formula gate ratio limits", expectedFormulaWorkloadKeys("full", "resident"), [
   ...FORMULA_RATIO_LIMITS.keys(),
 ]);
 
-export interface FormulaTimingVerdict {
+interface FormulaTimingVerdict {
   key: string;
   baseMs: number;
   candidateMs: number;
@@ -179,7 +188,7 @@ export interface FormulaTimingVerdict {
   passed: boolean;
 }
 
-export interface FormulaByteVerdict {
+interface FormulaByteVerdict {
   key: string;
   base: number;
   candidate: number;
@@ -189,7 +198,7 @@ export interface FormulaByteVerdict {
 }
 
 /** A row one side could not run, and the missing engine API that stopped it. */
-export interface FormulaSkippedRow {
+interface FormulaSkippedRow {
   key: string;
   side: keyof FormulaGatePair;
   reason: string;
@@ -218,14 +227,17 @@ function median(samples: number[]): number {
  * Check that every capture covers the whole matrix and that neither engine
  * changed between captures. Returns the rows each side skipped.
  */
-function validatePairs(pairs: readonly FormulaGatePair[]): FormulaSkippedRow[] {
+function validate_pairs(
+  pairs: readonly FormulaGatePair[],
+  scenario: FormulaMatrixScenario,
+): FormulaSkippedRow[] {
   if (pairs.length < MINIMUM_PAIRS) {
     throw new Error(`Formula gate needs at least ${MINIMUM_PAIRS} pairs`);
   }
   const first = pairs[0];
   if (first === undefined) throw new Error("Formula gate has no pairs");
 
-  const matrix = expectedFormulaWorkloadKeys("full");
+  const matrix = expectedFormulaWorkloadKeys("full", scenario);
   for (const [index, pair] of pairs.entries()) {
     for (const side of ["base", "candidate"] as const) {
       const capture = pair[side];
@@ -249,9 +261,9 @@ function validatePairs(pairs: readonly FormulaGatePair[]): FormulaSkippedRow[] {
   );
 }
 
-function acceptedByteRows(
+function accepted_byte_rows(
   pairs: readonly FormulaGatePair[],
-  byteKeys: ReadonlySet<string>,
+  byte_keys: ReadonlySet<string>,
   acceptance: FormulaByteAcceptance | undefined,
 ): Map<string, { maximum: number; reason: string }> {
   const accepted = new Map<string, { maximum: number; reason: string }>();
@@ -267,7 +279,7 @@ function acceptedByteRows(
   }
   for (const row of acceptance.rows) {
     if (
-      !byteKeys.has(row.key) ||
+      !byte_keys.has(row.key) ||
       accepted.has(row.key) ||
       !Number.isSafeInteger(row.maximum) ||
       row.maximum < 0 ||
@@ -290,41 +302,44 @@ export function compareFormulaPairs(
   pairs: readonly FormulaGatePair[],
   limits: ReadonlyMap<string, number> = FORMULA_RATIO_LIMITS,
   acceptance?: FormulaByteAcceptance,
+  scenario: FormulaMatrixScenario = MATRIX_SCENARIO,
 ): FormulaGateVerdict {
-  const skipped = validatePairs(pairs);
-  const skippedKeys = new Set(skipped.map((row) => row.key));
+  const skipped = validate_pairs(pairs, scenario);
+  const skipped_keys = new Set(skipped.map((row) => row.key));
   const first = pairs[0];
   if (first === undefined) throw new Error("Formula gate has no pairs");
 
   const keys = Object.keys(first.base.timings)
-    .filter((key) => !skippedKeys.has(key))
+    .filter((key) => !skipped_keys.has(key))
     .sort();
-  const byteKeys = Object.keys(first.base.bytes)
-    .filter((key) => !skippedKeys.has(key.split(ALLOCATION_ROW)[0] ?? key))
+  const byte_keys = Object.keys(first.base.bytes)
+    .filter((key) => !skipped_keys.has(key.split(ALLOCATION_ROW)[0] ?? key))
     .sort();
-  const accepted = acceptedByteRows(pairs, new Set(byteKeys), acceptance);
+  const accepted = accepted_byte_rows(pairs, new Set(byte_keys), acceptance);
 
   const timings = keys.map((key): FormulaTimingVerdict => {
-    const ratioLimit = limits.get(key);
-    if (ratioLimit === undefined) throw new Error(`No reviewed formula ratio limit for ${key}`);
+    const ratio_limit = limits.get(key);
+    if (ratio_limit === undefined) throw new Error(`No reviewed formula ratio limit for ${key}`);
     const base = pairs.map((pair) => pair.base.timings[key] ?? NaN);
     const candidate = pairs.map((pair) => pair.candidate.timings[key] ?? NaN);
     if (base.some((duration) => duration <= 0) || candidate.some((duration) => duration < 0)) {
       throw new Error(`${key} has invalid durations`);
     }
 
-    const pairedRatio = median(base.map((duration, index) => (candidate[index] ?? NaN) / duration));
+    const paired_ratio = median(
+      base.map((duration, index) => (candidate[index] ?? NaN) / duration),
+    );
     return {
       key,
       baseMs: median(base),
       candidateMs: median(candidate),
-      pairedRatio,
-      ratioLimit,
-      passed: pairedRatio <= ratioLimit,
+      pairedRatio: paired_ratio,
+      ratioLimit: ratio_limit,
+      passed: paired_ratio <= ratio_limit,
     };
   });
 
-  const bytes = byteKeys.map((key): FormulaByteVerdict => {
+  const bytes = byte_keys.map((key): FormulaByteVerdict => {
     // The counters are nearly deterministic, but a row can differ by a few
     // bytes between same-engine captures (topology-remove-add/10K, 105 B in
     // one of 14). Real growth appears in every capture, so the middle one
@@ -367,11 +382,26 @@ export function compareFormulaPairs(
   };
 }
 
+/**
+ * The environment of a child that loads `checkout`'s engine for `scenario`. A split engine's Node
+ * loader reads its preloaded families at import, before the harness could set them.
+ */
+function scenario_environment(checkout: string, scenario: EngineScenario) {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    SHEETWRITE_BENCH_ENGINE_ROOT: checkout,
+    SHEETWRITE_BENCH_ENGINE: scenario,
+    SHEETWRITE_ENGINE_FAMILIES: PRELOADED_FAMILIES[scenario],
+  };
+  if (env.SHEETWRITE_ENGINE_FAMILIES === undefined) delete env.SHEETWRITE_ENGINE_FAMILIES;
+  return env;
+}
+
 /** Run this checkout's harness against the engine artifacts built in `checkout`. */
-function captureSide(checkout: string): FormulaGateCapture {
+function capture_side(checkout: string, scenario: FormulaMatrixScenario): FormulaGateCapture {
   const child = Bun.spawnSync([process.execPath, "run", HARNESS, "--gate-capture"], {
     cwd: resolve(HARNESS_ROOT, "bench"),
-    env: { ...process.env, SHEETWRITE_BENCH_ENGINE_ROOT: checkout },
+    env: scenario_environment(checkout, scenario),
     stdout: "pipe",
     stderr: "inherit",
   });
@@ -379,6 +409,35 @@ function captureSide(checkout: string): FormulaGateCapture {
     throw new Error(`Formula gate capture failed for ${checkout}: exit ${child.exitCode}`);
   }
   return JSON.parse(child.stdout.toString()) as FormulaGateCapture;
+}
+
+/** One cold-family case in a fresh process, so no family is compiled before it. */
+function capture_cold_family(checkout: string, name: string): ColdFamilyResult {
+  const child = Bun.spawnSync([process.execPath, "run", COLD_FAMILY_HARNESS, name], {
+    cwd: resolve(HARNESS_ROOT, "bench"),
+    env: scenario_environment(checkout, "cold-family"),
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  if (child.exitCode !== 0) {
+    throw new Error(`Cold-family case ${name} failed for ${checkout}: exit ${child.exitCode}`);
+  }
+  return JSON.parse(child.stdout.toString()) as ColdFamilyResult;
+}
+
+function cold_family_report(results: readonly ColdFamilyResult[]): string {
+  const lines = [
+    "| Case | Families | Before | Value | Expected | ms to value | Verdict |",
+    "| --- | --- | --- | --- | --- | ---: | --- |",
+    ...results.map(
+      (row) =>
+        `| ${row.case} | ${row.families.join(", ")} | ${row.before} | ${row.value} | ${row.expected} | ${row.msToValue.toFixed(3)} | ${row.correct ? "pass" : "FAIL"} |`,
+    ),
+    "",
+    `Cold-family gate: ${results.every((row) => row.correct) ? "passed" : "FAILED"}`,
+    "",
+  ];
+  return lines.join("\n");
 }
 
 function report(verdict: FormulaGateVerdict): string {
@@ -411,48 +470,98 @@ function report(verdict: FormulaGateVerdict): string {
   return lines.join("\n");
 }
 
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const basePath = optionValue(args, "--base");
-  if (basePath === undefined) throw new Error("--base requires a checkout with built engines");
-  const base = resolve(basePath);
-  const candidate = resolve(optionValue(args, "--candidate") ?? HARNESS_ROOT);
-  const pairCount = Number(optionValue(args, "--pairs") ?? DEFAULT_PAIRS);
-  if (!Number.isInteger(pairCount) || pairCount < MINIMUM_PAIRS) {
+/**
+ * The gate of a rebaseline: a paired run of one engine against itself (A/A) that passes the
+ * calibrated ratio limits with no byte growth. The verdict is recomputed from the pairs, not read
+ * from the report, and both sides of every pair must be the engine being captured.
+ */
+export function validatePairedAaReport(
+  gate_report: { pairs: readonly FormulaGatePair[] },
+  engineDigest: string,
+): void {
+  for (const pair of gate_report.pairs) {
+    if (pair.base.engineDigest !== engineDigest || pair.candidate.engineDigest !== engineDigest) {
+      throw new Error("Rebaseline gate report is not an A/A run of the captured engine");
+    }
+  }
+  const verdict = compareFormulaPairs(gate_report.pairs, FORMULA_RATIO_LIMITS);
+  if (!verdict.passed) {
+    throw new Error(`Rebaseline A/A gate failed:\n${report(verdict)}`);
+  }
+}
+
+/** Every cold-family case on the candidate's engine; fails on a wrong value. */
+async function run_cold_family_gate(candidate: string, output_path: string | undefined) {
+  const results = Object.keys(COLD_FAMILY_CASES).map((name) =>
+    capture_cold_family(candidate, name),
+  );
+  if (output_path !== undefined) {
+    await Bun.write(
+      output_path,
+      `${JSON.stringify({ scenario: "cold-family", results }, null, 2)}\n`,
+    );
+  }
+  process.stdout.write(cold_family_report(results));
+  process.exitCode = results.every((row) => row.correct) ? 0 : 1;
+}
+
+async function run_paired_gate(
+  args: readonly string[],
+  scenario: FormulaMatrixScenario,
+  candidate: string,
+  output_path: string | undefined,
+) {
+  const base_path = optionValue(args, "--base");
+  if (base_path === undefined) throw new Error("--base requires a checkout with built engines");
+  const base = resolve(base_path);
+  const pair_count = Number(optionValue(args, "--pairs") ?? DEFAULT_PAIRS);
+  if (!Number.isInteger(pair_count) || pair_count < MINIMUM_PAIRS) {
     throw new Error(`--pairs must be at least ${MINIMUM_PAIRS}`);
   }
-  const outputPath = optionValue(args, "--output");
-  const acceptancePath = optionValue(args, "--accept-bytes");
+  const acceptance_path = optionValue(args, "--accept-bytes");
   const acceptance =
-    acceptancePath === undefined
+    acceptance_path === undefined
       ? undefined
-      : (JSON.parse(readFileSync(acceptancePath, "utf8")) as FormulaByteAcceptance);
+      : (JSON.parse(readFileSync(acceptance_path, "utf8")) as FormulaByteAcceptance);
 
-  const capturePairs = (count: number): FormulaGatePair[] =>
+  const capture_pairs = (count: number): FormulaGatePair[] =>
     Array.from({ length: count }, (_, index) => {
       // Alternate AB and BA so neither side always runs first after the other.
       if (index % 2 === 0) {
-        const baseCapture = captureSide(base);
-        return { base: baseCapture, candidate: captureSide(candidate) };
+        const base_capture = capture_side(base, scenario);
+        return { base: base_capture, candidate: capture_side(candidate, scenario) };
       }
-      const candidateCapture = captureSide(candidate);
-      return { base: captureSide(base), candidate: candidateCapture };
+      const candidate_capture = capture_side(candidate, scenario);
+      return { base: capture_side(base, scenario), candidate: candidate_capture };
     });
 
-  let pairs = capturePairs(pairCount);
-  let verdict = compareFormulaPairs(pairs, FORMULA_RATIO_LIMITS, acceptance);
+  let pairs = capture_pairs(pair_count);
+  let verdict = compareFormulaPairs(pairs, FORMULA_RATIO_LIMITS, acceptance, scenario);
   // A timing failure from one noisy window rarely repeats; a real slowdown
   // does. Confirm it on twice as many pairs before reporting it.
   const confirming = verdict.timings.some((row) => !row.passed);
   if (confirming) {
-    pairs = [...pairs, ...capturePairs(pairCount)];
-    verdict = compareFormulaPairs(pairs, FORMULA_RATIO_LIMITS, acceptance);
+    pairs = [...pairs, ...capture_pairs(pair_count)];
+    verdict = compareFormulaPairs(pairs, FORMULA_RATIO_LIMITS, acceptance, scenario);
   }
 
-  if (outputPath !== undefined) {
-    await Bun.write(outputPath, `${JSON.stringify({ pairs, verdict }, null, 2)}\n`);
+  if (output_path !== undefined) {
+    await Bun.write(output_path, `${JSON.stringify({ scenario, pairs, verdict }, null, 2)}\n`);
   }
   if (confirming) process.stdout.write(`Timing failures re-judged on ${pairs.length} pairs.\n`);
   process.stdout.write(report(verdict));
   process.exitCode = verdict.passed ? 0 : 1;
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const scenario = optionValue(args, "--scenario") ?? "resident";
+  const gate_scenario = GATE_SCENARIOS.find((name) => name === scenario);
+  if (gate_scenario === undefined) {
+    throw new Error(`--scenario is one of ${GATE_SCENARIOS.join(", ")}`);
+  }
+  const candidate = resolve(optionValue(args, "--candidate") ?? HARNESS_ROOT);
+  const output_path = optionValue(args, "--output");
+  if (gate_scenario === "cold-family") await run_cold_family_gate(candidate, output_path);
+  else await run_paired_gate(args, gate_scenario, candidate, output_path);
 }

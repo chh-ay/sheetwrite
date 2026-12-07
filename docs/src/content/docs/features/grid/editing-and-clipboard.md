@@ -70,11 +70,13 @@ grid.beginEdit(0, 0, "42");
 
 Editing happens in a single real `<textarea>` on top of the active cell. The grid never recycles it across cells, so **IME composition and focus survive scrolling**. Composing CJK text or other input methods is safe. Begin editing by double-clicking, pressing F2, or just typing. F2 and double-click put the caret at the end of the text; Backspace clears the active cell and opens it.
 
+The editor keeps the cell's look, as Excel's in-cell editor does: its font (family, size, bold, italic), color, underline or strikethrough, and its horizontal alignment, so right-aligned or centered text stays where it is while you edit. Without an alignment of its own, the cell follows Excel's General rule for the text being edited: a value opened with F2 or a double-click sits where it is shown (numbers and every value of a number or currency column at the right, TRUE and FALSE centered, text at the left), while a formula and a newly typed entry start at the left unless the column is a number or currency column. A [custom editor](/docs/features/grid/custom-editors/) keeps its own look.
+
 As in Excel, typing opens the editor in **Enter mode** and F2 or double-click opens it in **Edit mode**. F2 switches between the two.
 
-In a `general` column, the editor opens a date or a time as Excel's formula bar shows it. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`. Typing that text back reads the same date.
+The editor and the formula bar open a date, a time or a percentage as Excel's formula bar shows it, in any column but a `text` one: a `date` column, and a cell of a `general`, `number` or `currency` column in a date, time or percent format. A percentage shows as `15%`. A time uses the clock of the column's `numberLocale`, whatever the cell's format: `9:30:00 PM` in `en-US` (the default) and `21:30:00` in `de-DE` or `en-GB`. A date uses the short date of the same locale, with a four-digit year: `1/15/2026` in `en-US`, `15.01.2026` in `de-DE` and `15/01/2026` in `en-GB`, and a date with a time shows both (`1/15/2026 9:30:00 AM`). Typing that text back reads the same value.
 
-The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Hosts read the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hear changes with the `cell-mode` event. A [host-supplied editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
+The [status bar](/docs/features/grid/status-bar/) names the mode, as Excel's does: **Ready** with no edit open, **Enter**, **Edit**, and **Point** while an arrow key or a click has just picked a reference for a formula. Typing ends Point mode. Hosts read the mode with `grid.getCellMode()` (`"ready"`, `"enter"`, `"edit"` or `"point"`) and hear changes with the `cell-mode` event. A [custom editor](/docs/features/grid/custom-editors/) counts as Edit mode, and a list rule's list as Ready.
 
 Commit and navigation keys:
 
@@ -98,8 +100,13 @@ As in Excel, each of these keys checks a formula before it stores it ([How to av
 
 - When only closing parentheses are missing at the end, they are added: `=SUM(A1:A3` stores `=SUM(A1:A3)`.
 - Any other syntax error stores nothing. A message says "There's a problem with this formula." and names the problem, for example "This ) has no matching (.". After OK the edit stays open with the problem selected, so you can fix it; Escape cancels the edit as usual. Enter in the formula bar does the same, and the bar keeps the focus.
+- A call of a known function with the wrong number of arguments (`=PI(1)`, `=AND()`) and a value where an argument must be a reference (`=COUNTIF(1/0,">1")`, `=ROW(1)`, `=OFFSET(1,0,0)`) are refused the same way, with "PI takes at most 0 arguments." or "COUNTIF needs a reference here, such as A1:A10, not a value.". A workbook or API call that holds such a formula still loads it, and its cell shows `#VALUE!`.
 
 An unknown function name is not a syntax error: `=SUMM(A1:A3)` is stored and the cell shows `#NAME?`, as in Excel.
+
+### Typing an error value
+
+As in Excel, typing one of the seven error constants, `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`, in any letter case, stores that error value, not text: `=ISNA(A1)` is `TRUE` for a typed `#N/A`, and `=SUM(A1:A3)` returns it. A leading apostrophe (`'#N/A`) or the Text format (`@`) keeps it as text. Excel's newer errors, such as `#SPILL!`, stay text when typed. Copy and paste, Paste Values, the fill handle and Ctrl+D keep a typed error an error, and pasting `#N/A` from another app reads it as typed.
 
 ### AutoComplete
 
@@ -119,7 +126,7 @@ Excel completes nothing while two or more entries begin the typed text: with `No
 
 ### Pick From Drop-down List
 
-As in Excel, **Alt+Down** on a cell, or **Pick from drop-down list…** in its context menu, opens a list under the cell with AutoComplete's entries: the distinct text entries above and below it in the column, one per spelling that differs in more than letter case, sorted A to Z ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). Arrow keys, Page Up, Page Down, Home and End move in the list and typing jumps to the first entry that begins with the typed letters. Enter or a click puts the entry in the cell, which stays active; Escape or a click away closes the list. A column without text entries opens nothing. On an AutoFilter header Alt+Down opens the filter dropdown, and on a cell with a list rule the rule's list. `grid.actions.pickFromList()` opens it on the focus cell. The list works whether or not AutoComplete is on, as in Excel.
+As in Excel, **Alt+Down** on a cell, or **Pick From Drop-down List…** in its context menu, opens a list under the cell with AutoComplete's entries: the distinct text entries above and below it in the column, one per spelling that differs in more than letter case, sorted A to Z ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). Arrow keys, Page Up, Page Down, Home and End move in the list and typing jumps to the first entry that begins with the typed letters. Enter or a click puts the entry in the cell, which stays active; Escape or a click away closes the list. A column without text entries opens nothing. On an AutoFilter header Alt+Down opens the filter dropdown, and on a cell with a list rule the rule's list. `grid.actions.pickFromList()` opens it on the focus cell. The list works whether or not AutoComplete is on, as in Excel.
 
 ### Event order
 
@@ -131,7 +138,7 @@ Successful completion emits `change`, then `edit-commit`, then the navigation's 
 
 During an edit the cell editor and the shell's formula bar ([`createFormulaBar`](/docs/api/core-shell/create-formula-bar/)) share one draft, as in Excel. Every keystroke, paste, IME step, undo or picked reference in the cell editor shows in the bar, and typing in the bar shows in the cell, which opens its editor without taking focus. Escape in either cancels the edit and both show the stored value again; Enter in either commits. Moving focus between the two keeps the edit open.
 
-To supply your own editor, see [Host-supplied editors](/docs/features/grid/custom-editors/).
+To supply your own editor, see [Custom editors](/docs/features/grid/custom-editors/).
 
 ## Clipboard interoperability
 
@@ -154,7 +161,7 @@ Paste lands on the top-left cell of the selection. When the selection is a whole
 
 ### Paste Special
 
-Ctrl/Cmd + Alt + V (Ctrl + Cmd + V on a Mac, as in Excel for Mac), Home › Paste › Paste Special… and the context menu open Excel's Paste Special dialog ([Paste options](https://support.microsoft.com/en-us/excel/paste-options)). Each choice has its letter key, as in Excel: press the underlined letter, alone or with Alt.
+Ctrl + Alt + V (Ctrl + Cmd + V on a Mac, as in Excel for Mac), Home › Paste › Paste Special… and the context menu open Excel's Paste Special dialog ([Paste options](https://support.microsoft.com/en-us/excel/paste-options)). Each choice has its letter key, as in Excel: press the underlined letter, alone or with Alt.
 
 | Paste | What lands on the target cells |
 | --- | --- |
@@ -229,13 +236,13 @@ Custom UI can show the outcome without tripping global error monitoring.
 
 ## Undo and redo
 
-`grid.undo()` and `grid.redo()` (and Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z) step through the recorded transactions. As in Excel, each step selects the cells it changes and scrolls to them. A step that changes cells only on another sheet makes that sheet active first, so the change is in view; undoing a row, column or object edit keeps the selection. Remote operations from a `SyncCoordinator` do not create undo entries.
+`grid.undo()` and `grid.redo()` (and Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z or Ctrl/Cmd + Y) step through the recorded transactions. As in Excel, each step selects the cells it changes and scrolls to them. A step that changes cells only on another sheet makes that sheet active first, so the change is in view; undoing a row, column or object edit keeps the selection. Remote operations from a `SyncCoordinator` do not create undo entries.
 
 Each sheet keeps its selection and scroll position: going back to a sheet shows them again, and a sheet shown for the first time has A1 selected, as in Excel. Clicking a sheet tab gives the keyboard to the sheet, so Ctrl/Cmd + Z and the other keys act on it at once.
 
 After each undo or redo, the cells it changed flash for a moment, and the grid emits `history-step` with the step's direction, its name as Excel's undo list gives it ("Typing", "Paste", "Insert Rows") and the range it changed, in sheet rows. The shell's [status bar](/docs/features/grid/status-bar/) shows it as `Undo: Paste in B2:D9`. Excel changes the cells silently; the flash and the name show what changed and what the step was, even over many cells.
 
-History keeps at most 200 entries and 256 MiB of retained range snapshots, about twenty million-cell clears. When it passes either limit, it drops its oldest entries. The newest entry always stays undoable. The 256 MiB limit counts the snapshot bytes that the engine reports. It is not a limit on total process memory: it excludes cloned formula ASTs and JavaScript patch and redo payloads, which only the 200-entry limit bounds.
+History keeps at most 200 entries and 256 MiB of retained range snapshots, about twenty million-cell clears. When it passes either limit, it drops its oldest entries. The newest entry always stays undoable. The 256 MiB limit counts the snapshot bytes that the engine reports. It is not a limit on total process memory: it leaves out the copies of parsed formulas and the undo/redo data kept in JavaScript, which only the 200-entry limit bounds.
 
 ### Undo a large clear
 
@@ -271,7 +278,7 @@ grid.on("mutation-rejected", ({ issues }) => {
 - Paste does nothing when `readOnly` is on; it resolves `"empty"`.
 - Cut on a read-only grid copies: nothing is marked or moved.
 - A paste that runs past the sheet's last row or column adds the rows and columns it needs. A moved cut adds the rows it needs. Both happen in the same undo step, as in Excel.
-- A sheet holds at most 1,000,000 rows (`maxRowsPerSheet`). A paste that would end past them changes nothing and resolves `"rejected"`. The grid says why, for example "Nothing was pasted: Data cannot grow to 1,000,005 rows: the limit is 1,000,000."
+- A sheet holds at most 1,048,576 rows (`maxRowsPerSheet`), as in Excel. A paste that would end past them changes nothing and resolves `"rejected"`. The grid says why, for example "Nothing was pasted: Data cannot grow to 1,048,580 rows: the limit is 1,048,576."
 - Under a view sort, and with Paste into visible rows only, the rows are the view's, so the sheet cannot grow under them. A block taller than the rows left from the selected cell down changes nothing, and the grid says why ("the paste has 3 rows, but only 2 visible rows are left from the selected cell down"). A refused Paste into visible rows only keeps the paste it would have replaced.
 - An undo that is too large to send changes nothing and leaves the history; see [Undo a large clear](#undo-a-large-clear).
 

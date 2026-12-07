@@ -3,12 +3,10 @@ title: Custom functions
 description: Give formulas synchronous JavaScript functions through the functions add-on, with metadata that formula help reads.
 ---
 
-```ts prelude="core" partial="requires the full engine, and a grid created after this call with the inputs shown below" title="Give every grid a host function"
+```ts prelude="core" partial="requires a grid created after this call with the inputs shown below" title="Give every grid a host function"
 import { functionsAddon } from "@sheetwrite/core/functions";
-import * as formulas from "@sheetwrite/formulas";
 
 await initSheetwrite({
-  engine: formulas,
   addons: [
     functionsAddon([
       {
@@ -24,7 +22,7 @@ await initSheetwrite({
     ]),
   ],
 });
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 }, value: { kind: "literal", value: "EU" } },
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
@@ -46,7 +44,6 @@ grid.store.applyTransaction({
 ```ts compile title="Give a grid a host function"
 import { createGrid, initSheetwrite } from "@sheetwrite/core";
 import { functionsAddon } from "@sheetwrite/core/functions";
-import * as formulas from "@sheetwrite/formulas";
 import "@sheetwrite/core/styles.css";
 
 const host = document.querySelector<HTMLElement>("#grid");
@@ -54,7 +51,6 @@ if (host === null) throw new Error("Missing #grid host");
 host.style.height = "320px";
 
 await initSheetwrite({
-  engine: formulas,
   addons: [
     functionsAddon([
       {
@@ -84,7 +80,7 @@ const grid = createGrid(host, {
   data: { rowCount: 1, columns: { region: [null], rate: [null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 0 }, value: { kind: "literal", value: "EU" } },
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 1 },
@@ -97,13 +93,13 @@ grid.store.applyTransaction({
 
 ## Registration
 
-Host functions need the full engine. Select it with `initSheetwrite({ engine: formulas })`, where `formulas` is `import * as formulas from "@sheetwrite/formulas"`. On the default engine, `createGrid` throws a `SheetwriteError` with code `optional-backend-unavailable` for a grid with host functions, so the default engine binary does not grow.
+`functionsAddon` declares the engine's `functions` [family](/docs/start/engine-families/), so `initSheetwrite` loads it before the add-on's setup runs and every host function is ready when the first grid is created.
 
 Import `functionsAddon` from `@sheetwrite/core/functions`. An application that does not import this entry carries none of its JavaScript.
 
 Each function is `{ metadata, implementation }`. The functions given to `functionsAddon([...])` apply to every grid created after `initSheetwrite`. Functions for one grid go in its settings, and apply to that grid only:
 
-```ts prelude="core" partial="requires initSheetwrite with the full engine and functionsAddon()" title="A function for one grid"
+```ts prelude="core" partial="requires initSheetwrite with functionsAddon()" title="A function for one grid"
 const rates = createGrid(host, {
   workbook,
   addons: {
@@ -119,7 +115,7 @@ const rates = createGrid(host, {
 
 A grid-specific function replaces an init function with the same name in that grid. Functions register when the grid is created; there is no later add or remove. Names are not case-sensitive.
 
-A name must start with a letter or `_` and contain only letters, digits, `_` and `.`. A name that is a built-in function of the active engine or a cell reference, such as `A1` or `R1C1`, or malformed metadata, makes `createGrid` throw a `SheetwriteError` with code `invalid-function`.
+A name must start with a letter or `_` and contain only letters, digits, `_` and `.`. A name that is a built-in function or a cell reference, such as `A1` or `R1C1`, or malformed metadata, makes `createGrid` throw a `SheetwriteError` with code `invalid-function`.
 
 ## Arguments and results
 
@@ -148,7 +144,7 @@ In a grid with host functions, the ribbon's **Formulas** tab shows **Insert Func
 
 ## Function metadata
 
-`await listFunctions(store)` returns one list of `FormulaFunctionMetadata`: the built-in functions of the active engine, then the host functions of the store in the order the grid registered them. The table of built-in functions loads on the first call, so an application that never asks for it does not download it. Built-in and host functions use the same fields:
+`await listFunctions(store)`, imported with `import { listFunctions } from "@sheetwrite/core/functions"`, returns one list of `FormulaFunctionMetadata`: the built-in functions of the engine, then the host functions of the store in the order the grid registered them. Pass `grid.store` for a grid. The table of built-in functions loads on the first call, so an application that never asks for it does not download it. Built-in and host functions use the same fields:
 
 | Field | Meaning |
 | --- | --- |

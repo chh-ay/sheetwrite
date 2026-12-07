@@ -5,7 +5,6 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { storeFunctions } from "./functions/registry.js";
-import type { FormulaFunctionMetadata } from "./functions/types.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type {
@@ -29,41 +28,51 @@ export function setFormulaSuggester(store: Store, suggester: FormulaSuggester): 
   };
 }
 
-/** The suggester registered for `store`, or `null`. */
 export function formulaSuggester(store: Store): FormulaSuggester | null {
   return suggesters.get(store) ?? null;
 }
 
 /** The workbook reads of a suggestion session, through the store and its engine. */
-function sheetReads(store: Store): FormulaSheetReads {
+function sheet_reads(store: Store): FormulaSheetReads {
   return {
     workbook: () => store.getWorkbook(),
     formula: (sheet, row, col) => store.getFormula({ sheet, row, col }),
     value: (sheet, row, col) => store.getCell({ sheet, row, col }).resolved,
     // A custom store without an engine has no Ctrl+Arrow scan: the edge is the cell itself.
-    edge: (sheet, row, col, dRow, dCol) =>
-      storeEngine(store)?.dataEdge(sheet, row, col, dRow, dCol) ?? (dRow === 0 ? col : row),
+    edge: (sheet, row, col, d_row, d_col) =>
+      storeEngine(store)?.dataEdge(sheet, row, col, d_row, d_col) ?? (d_row === 0 ? col : row),
     translate: shiftA1Refs,
   };
 }
 
-/** One formula edit of `cell` in `store`; `functions` returns the function list loaded so far. */
+/** What a formula edit gets from the field it is typed in. */
+type EditField = Pick<FormulaEdit, "functions" | "refresh">;
+
+/** One formula edit of `cell` in `store`, typed in `field`. */
 export function formulaEdit(
   store: Store,
   cell: Readonly<CellAddress>,
-  functions: () => readonly FormulaFunctionMetadata[],
+  field: EditField,
 ): FormulaEdit {
-  return { cell: { ...cell }, reads: sheetReads(store), functions };
+  return {
+    cell: { ...cell },
+    reads: sheet_reads(store),
+    functions: field.functions,
+    refresh: field.refresh,
+  };
 }
 
 /**
  * The formula edit the formula bar opens for `cell` of `store`, with the
  * store's function list already loaded: what a `FormulaSuggester` gets in
- * `open`. Runs a suggester without a grid, in tests and benchmarks.
+ * `open`. Runs a suggester without a grid, in tests and benchmarks. Without a
+ * formula bar, its `refresh` does nothing.
  *
  * @returns The edit, to pass to `FormulaSuggester.open`.
  */
 export async function openFormulaEdit(store: Store, cell: CellAddress): Promise<FormulaEdit> {
   const functions = await storeFunctions(store);
-  return formulaEdit(store, cell, () => functions);
+  // No field shows the edit's suggestion, so there is nothing to ask again.
+  const field: EditField = { functions: () => functions, refresh: () => undefined };
+  return formulaEdit(store, cell, field);
 }

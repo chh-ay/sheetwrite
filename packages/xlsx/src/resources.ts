@@ -1,13 +1,19 @@
+import type {
+  SnapshotValidationOptions,
+  WorkbookSnapshot,
+  XlsxResourceLimits,
+  XlsxWorkbookOptions,
+  XlsxWorkbookWarning,
+} from "@sheetwrite/core";
 import {
   DEFAULT_XLSX_RESOURCE_LIMITS,
+  errorMessage,
   isSheetwriteError,
   SheetwriteError,
+  validateBuiltWorkbookSnapshot,
   validateWorkbookSnapshot,
   XlsxResourceError,
-  type XlsxResourceLimits,
-  type XlsxWorkbookOptions,
-  type XlsxWorkbookWarning,
-} from "@sheetwrite/core";
+} from "@sheetwrite/core/codec";
 
 import type { SharedStringTable } from "./writer-strings.js";
 
@@ -19,7 +25,7 @@ export interface XlsxCodecContext {
   warningCount: number;
   /** OOXML spellings of cell and defined-name formulas, computed in one batch. */
   formulas?: ReadonlyMap<string, string>;
-  /** On export, the formula sources whose result is an array; Excel needs them marked as dynamic arrays. */
+  /** On export, `ExportFormulas.arrayFormulas`. */
   arrayFormulas?: ReadonlySet<string>;
   /** On import, the book name of each `[n]` link index of file formulas. */
   externalBooks?: readonly (string | undefined)[];
@@ -36,7 +42,6 @@ const MAX_WARNINGS = 64;
 /** UTF-8 bytes of file or host text that one error message keeps. */
 const MAX_ERROR_TEXT_BYTES = 8 * 1024;
 const ELLIPSIS = "…";
-/** UTF-8 bytes of `ELLIPSIS`. */
 const ELLIPSIS_BYTES = 3;
 /** UTF-8 bytes kept from each end of a cut text. */
 const KEPT_END_BYTES = Math.floor((MAX_ERROR_TEXT_BYTES - ELLIPSIS_BYTES) / 2);
@@ -47,22 +52,31 @@ const LOW_SURROGATE_MAX = 0xdfff;
 const ERROR_TEXT_ENCODER = new TextEncoder();
 
 const RESOURCE_KEYS = Object.keys(DEFAULT_XLSX_RESOURCE_LIMITS) as (keyof XlsxResourceLimits)[];
+const XLSX_OPERATION = { import: "xlsx-import", export: "xlsx-export" } as const;
 
-function positiveLimit(
+function positive_limit(
   operation: "import" | "export",
   name: keyof XlsxResourceLimits,
   value: number,
 ): number {
-  const integerOnly = name !== "maxCompressionRatio";
+  const integer_only = name !== "maxCompressionRatio";
   if (
     !Number.isFinite(value) ||
     value <= 0 ||
-    (integerOnly ? !Number.isSafeInteger(value) : false)
+    (integer_only ? !Number.isSafeInteger(value) : false)
   ) {
     throw new SheetwriteError(
       "xlsx-invalid-options",
-      `xlsx-${operation}`,
-      `Sheetwrite: XLSX ${name} must be ${integerOnly ? "a positive integer" : "positive"}`,
+      XLSX_OPERATION[operation],
+      integer_only
+        ? errorMessage(
+            "xlsx-resource-limit-not-positive-integer",
+            `Sheetwrite: XLSX ${name} must be a positive integer`,
+          )
+        : errorMessage(
+            "xlsx-resource-limit-not-positive",
+            `Sheetwrite: XLSX ${name} must be positive`,
+          ),
       { context: { format: "xlsx", resource: name } },
     );
   }
@@ -81,8 +95,11 @@ export function createCodecContext(
         const resource = boundedErrorText(key);
         throw new SheetwriteError(
           "xlsx-invalid-options",
-          `xlsx-${operation}`,
-          `Sheetwrite: unknown XLSX resource limit ${resource}`,
+          XLSX_OPERATION[operation],
+          errorMessage(
+            "xlsx-resource-limit-unknown",
+            `Sheetwrite: unknown XLSX resource limit ${resource}`,
+          ),
           { context: { format: "xlsx", resource } },
         );
       }
@@ -92,10 +109,10 @@ export function createCodecContext(
   for (const key of RESOURCE_KEYS) {
     if (key === "maxCells") continue;
     const value = overrides?.[key];
-    if (value !== undefined) limits[key] = positiveLimit(operation, key, value);
+    if (value !== undefined) limits[key] = positive_limit(operation, key, value);
   }
   if (options?.maxCells !== undefined) {
-    limits.maxCells = positiveLimit(operation, "maxCells", options.maxCells);
+    limits.maxCells = positive_limit(operation, "maxCells", options.maxCells);
   }
   const context = { operation, limits: Object.freeze(limits), options, warningCount: 0 };
   checkAbort(context);
@@ -116,10 +133,10 @@ export function boundedErrorText(text: string): string {
 
   const head = ERROR_TEXT_ENCODER.encodeInto(text, new Uint8Array(KEPT_END_BYTES));
   // Each tail unit encodes to at most three bytes, so the tail fits in its half.
-  let tailStart = text.length - Math.floor(KEPT_END_BYTES / MAX_UTF8_BYTES_PER_UNIT);
-  const first = text.charCodeAt(tailStart);
-  if (first >= LOW_SURROGATE_MIN && first <= LOW_SURROGATE_MAX) tailStart += 1;
-  return `${text.slice(0, head.read)}${ELLIPSIS}${text.slice(tailStart)}`;
+  let tail_start = text.length - Math.floor(KEPT_END_BYTES / MAX_UTF8_BYTES_PER_UNIT);
+  const first = text.charCodeAt(tail_start);
+  if (first >= LOW_SURROGATE_MIN && first <= LOW_SURROGATE_MAX) tail_start += 1;
+  return `${text.slice(0, head.read)}${ELLIPSIS}${text.slice(tail_start)}`;
 }
 
 /**
@@ -136,18 +153,26 @@ export function xlsxFailure(
   if (signal?.aborted) return signal.reason;
   if (error instanceof SheetwriteError) return error;
   if (isSheetwriteError(error)) {
-    return new SheetwriteError(error.code, error.operation, boundedErrorText(error.message), {
-      cause: error,
-      context: error.context,
-      retryable: error.retryable,
-    });
+    return new SheetwriteError(
+      error.code,
+      error.operation,
+      // A failure from another realm keeps its own message and id.
+      error.messageId === undefined
+        ? boundedErrorText(error.message)
+        : { id: error.messageId, text: boundedErrorText(error.message) },
+      {
+        cause: error,
+        context: error.context,
+        retryable: error.retryable,
+      },
+    );
   }
   return new SheetwriteError(
     operation === "import" ? "xlsx-import-failed" : "export-failed",
-    `xlsx-${operation}`,
+    XLSX_OPERATION[operation],
     error instanceof Error
-      ? boundedErrorText(error.message)
-      : `Sheetwrite XLSX ${operation} failed`,
+      ? errorMessage("xlsx-relayed-failure", `${boundedErrorText(error.message)}`)
+      : errorMessage("xlsx-operation-failed", `Sheetwrite XLSX ${operation} failed`),
     { cause: error, context: { format: "xlsx", backend } },
   );
 }
@@ -179,9 +204,9 @@ export function assertResource(
   }
 }
 
-/** Validate a sparse codec snapshot without applying live dense-store allocation ceilings. */
-export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext) {
-  return validateWorkbookSnapshot(input, {
+/** The snapshot options of the codec: its own limits, without live dense-store allocation ceilings. */
+function codec_snapshot_options(context: XlsxCodecContext): SnapshotValidationOptions {
+  return {
     storage: "paged",
     resourceLimits: {
       maxSheets: context.limits.maxSheets,
@@ -192,7 +217,20 @@ export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext)
       maxMetadataEntries: Number.MAX_SAFE_INTEGER,
       maxSerializedBytes: context.limits.maxTotalUncompressedBytes,
     },
-  });
+  };
+}
+
+/** Validate a sparse codec snapshot from outside the codec, such as one passed to export. */
+export function validateCodecSnapshot(input: unknown, context: XlsxCodecContext) {
+  return validateWorkbookSnapshot(input, codec_snapshot_options(context));
+}
+
+/**
+ * Validate the snapshot the reader assembled in this call from the package's
+ * XML, which no other code has reached: the same checks, with direct reads.
+ */
+export function validateReadSnapshot(snapshot: WorkbookSnapshot, context: XlsxCodecContext) {
+  return validateBuiltWorkbookSnapshot(snapshot, codec_snapshot_options(context));
 }
 
 /** Report a fidelity warning. Warnings after the first `MAX_WARNINGS` are not reported. */

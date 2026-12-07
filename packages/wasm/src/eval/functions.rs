@@ -1,23 +1,22 @@
 //! Shared bounded argument accumulation and thin scalar-family dispatch.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::mem::MaybeUninit;
 
 use crate::calc::Func;
 use crate::cells::payload_num;
-use crate::types::{EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, RANGE_CELL_LIMIT};
+use crate::types::{
+    EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
+};
 
 use super::value::{aggregate_number, bool_from_value, number_from_value, text_from_value};
 use super::{date, financial, math, statistics, text};
 
-// The column fold tells empty and number kinds apart from the rest by their
-// bits alone.
 const _: () = assert!(
     KIND_EMPTY == 0 && KIND_NUMBER == 1,
     "the column fold tells empty and number kinds apart by their bits"
 );
-
-pub(super) const MAX_FUNCTION_ARGS: usize = 254;
 
 #[derive(Debug)]
 pub(super) struct FuncValue {
@@ -33,19 +32,59 @@ struct FuncArg {
     missing: bool,
 }
 
+/// Most emptied argument lists kept: one for each call nested in the call
+/// being evaluated, as deep as formulas usually nest.
+const KEPT_ARGUMENT_LISTS: usize = 8;
+/// Largest argument list kept, in values: a call that read a range frees its
+/// list instead of holding the range's memory.
+const KEPT_ARGUMENT_CAPACITY: usize = 64;
+
+thread_local! {
+    /// Emptied argument lists of finished calls, which the next calls fill
+    /// again, so a function call allocates no list of its own: a
+    /// conditional-format window evaluates its formulas cell by cell, and
+    /// its calls allocate none after the first cell. Kept between
+    /// evaluations, as the parser keeps its argument stack.
+    static ARGUMENT_LISTS: RefCell<Vec<Vec<FuncValue>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn take_argument_list() -> Vec<FuncValue> {
+    ARGUMENT_LISTS.with_borrow_mut(Vec::pop).unwrap_or_default()
+}
+
+fn keep_argument_list(mut values: Vec<FuncValue>) {
+    if values.capacity() > KEPT_ARGUMENT_CAPACITY {
+        return;
+    }
+    values.clear();
+    ARGUMENT_LISTS.with_borrow_mut(|lists| {
+        if lists.len() < KEPT_ARGUMENT_LISTS {
+            lists.push(values);
+        }
+    });
+}
+
 #[derive(Debug)]
 pub(super) struct FuncAccumulator {
     values: Vec<FuncValue>,
     args: [MaybeUninit<FuncArg>; MAX_FUNCTION_ARGS],
     arg_count: usize,
+    counts_errors: bool,
 }
 
 impl Default for FuncAccumulator {
     fn default() -> Self {
+        Self::new(false, Vec::new())
+    }
+}
+
+impl FuncAccumulator {
+    const fn new(counts_errors: bool, values: Vec<FuncValue>) -> Self {
         Self {
-            values: Vec::new(),
+            values,
             args: [MaybeUninit::uninit(); MAX_FUNCTION_ARGS],
             arg_count: 0,
+            counts_errors,
         }
     }
 }
@@ -53,7 +92,7 @@ impl Default for FuncAccumulator {
 impl FuncAccumulator {
     #[allow(
         unsafe_code,
-        reason = "arguments live in a fixed array of MaybeUninit slots; a safe layout is not yet measured on both machines"
+        reason = "a new accumulator leaves its 255 argument slots (about 4 KB) unwritten; only the slots below arg_count, which are written first, are read"
     )]
     fn arg_metadata(&self, index: usize) -> Option<&FuncArg> {
         if index >= self.arg_count {
@@ -66,6 +105,29 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
+    /// The accumulator for a call of `func`, filling a kept argument list
+    /// (`ARGUMENT_LISTS`); [`Self::finish_call`] returns it. COUNT, COUNTA
+    /// and COUNTBLANK keep error values as values to skip or count, as their
+    /// Microsoft Support pages say; every other function's call stops at the
+    /// first error.
+    pub(super) fn for_func(func: Func) -> Self {
+        Self::new(
+            matches!(func, Func::Count | Func::CountA | Func::CountBlank),
+            take_argument_list(),
+        )
+    }
+
+    /// Ends the call: its emptied list is kept for the next call. By
+    /// reference: the accumulator's argument slots make it 4 KB to move.
+    pub(super) fn finish_call(&mut self) {
+        keep_argument_list(std::mem::take(&mut self.values));
+    }
+
+    /// Whether an error argument or cell is a value to count, not the result.
+    pub(super) const fn counts_errors(&self) -> bool {
+        self.counts_errors
+    }
+
     pub(super) fn reserve(&mut self, additional: usize) -> Result<(), FormulaError> {
         if self.values.len().saturating_add(additional) > RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
@@ -75,6 +137,11 @@ impl FuncAccumulator {
             .map_err(|_| FormulaError::Num)
     }
 
+    /// Inlined, as are `push` and `finish_arg_with_missing`: every argument
+    /// of every call takes them. The analysis families call them too, so
+    /// wasm-opt's inlining of one-caller functions no longer puts them in
+    /// `eval_ast`, and each argument paid a call.
+    #[inline(always)]
     pub(super) fn push_scalar(&mut self, value: Value) -> Result<(), FormulaError> {
         self.push(value, false)
     }
@@ -83,6 +150,7 @@ impl FuncAccumulator {
         self.push(value, true)
     }
 
+    #[inline(always)]
     fn push(&mut self, value: Value, from_range: bool) -> Result<(), FormulaError> {
         if self.values.len() >= RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
@@ -92,11 +160,7 @@ impl FuncAccumulator {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(super) fn finish_arg(&mut self, rows: usize, cols: usize) -> Result<(), FormulaError> {
-        self.finish_arg_with_missing(rows, cols, false)
-    }
-
+    #[inline(always)]
     pub(super) fn finish_arg_with_missing(
         &mut self,
         rows: usize,
@@ -181,7 +245,19 @@ struct NumericAggregate {
     max: f64,
 }
 
+/// The analysis families' call of [`apply_func_inline`]. Out of line, so the evaluator's call,
+/// the only one in the default engine, stays inlined in the full engine too: a second caller
+/// stops the compiler from inlining 24 KB, and every built-in call of every formula then paid
+/// for the call.
+#[cfg(feature = "analysis")]
+#[inline(never)]
 pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
+    apply_func_inline(func, values)
+}
+
+/// Every built-in on its argument values.
+#[inline(always)]
+pub(super) fn apply_func_inline(func: Func, values: &FuncAccumulator) -> EvalResult {
     match func {
         #[cfg(feature = "analysis")]
         Func::Analysis(id) => super::analysis::evaluate_scalar(id, values),
@@ -270,8 +346,18 @@ pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
         | Func::Atanh
         | Func::Acoth
         | Func::Degrees
-        | Func::Radians => trigonometry_family(func, values),
-        Func::Roman | Func::Arabic | Func::Base | Func::Decimal => numeral_family(func, values),
+        | Func::Radians => {
+            if !math_family_resident() {
+                return Value::Error(FormulaError::Loading);
+            }
+            trigonometry_family(func, values)
+        }
+        Func::Roman | Func::Arabic | Func::Base | Func::Decimal => {
+            if !math_family_resident() {
+                return Value::Error(FormulaError::Loading);
+            }
+            numeral_family(func, values)
+        }
         Func::Len
         | Func::Left
         | Func::Right
@@ -355,12 +441,29 @@ pub(super) fn apply_func(func: Func, values: &FuncAccumulator) -> EvalResult {
     }
 }
 
-// Out-of-line family handlers; `eval_func` in mod.rs explains why they exist
-// and why their names end in `_family`.
+// Out-of-line family handlers; `eval_func_family` in mod.rs explains why they
+// exist and why their names end in `_family`.
 
 #[inline(never)]
 fn math_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     math::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
+}
+
+/// Whether the math family is resident. Trigonometry and numeral conversion
+/// run there: no measured workload or first-load profile calls them, so
+/// `wasm-split` moves them out of the primary module. An engine built
+/// without families has them in place.
+#[cfg(feature = "analysis")]
+#[inline]
+fn math_family_resident() -> bool {
+    crate::families::is_resident(crate::families::Module::Math)
+}
+
+/// An engine built without families has every built-in in place.
+#[cfg(not(feature = "analysis"))]
+#[inline]
+const fn math_family_resident() -> bool {
+    true
 }
 
 #[inline(never)]
@@ -383,38 +486,43 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
     financial::apply(func, values).unwrap_or(Value::Error(FormulaError::Value))
 }
 
+/// AND, OR and XOR. Text and empty cells in a reference or an array are
+/// skipped, and a call with no logical value left is `#VALUE!`, as the AND,
+/// OR and XOR pages on Microsoft Support say. A value written as an argument
+/// must read as a logical value: `AND(TRUE,"x")` is `#VALUE!`. Every
+/// argument is read, so a later bad argument is reported even after a FALSE.
+/// Inlined into [`apply_func_inline`], as it was before the analysis
+/// families' `apply_func` gave it a second caller.
+#[inline(always)]
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
 )]
 fn logical_reduce(func: Func, values: &FuncAccumulator) -> Value {
-    if values.len() == 0 {
-        return match func {
-            Func::And => Value::Bool(true),
-            Func::Or => Value::Bool(false),
-            _ => Value::Error(FormulaError::Value),
-        };
-    }
+    let mut seen = false;
+    let mut all = true;
     let mut any = false;
     let mut parity = false;
     for entry in values.entries() {
-        match bool_from_value(&entry.value) {
-            Ok(value) => {
-                any |= value;
-                parity ^= value;
-                if (func == Func::And && !value) || (func == Func::Or && value) {
-                    return Value::Bool(value);
-                }
-            }
-            Err(error) => return Value::Error(error),
-        }
+        let flag = match (&entry.value, entry.from_range) {
+            (Value::Text(_) | Value::Blank, true) => continue,
+            (written, _) => match bool_from_value(written) {
+                Ok(flag) => flag,
+                Err(error) => return Value::Error(error),
+            },
+        };
+        seen = true;
+        all &= flag;
+        any |= flag;
+        parity ^= flag;
     }
-    Value::Bool(if func == Func::And {
-        true
-    } else if func == Func::Or {
-        any
-    } else {
-        parity
+    if !seen {
+        return Value::Error(FormulaError::Value);
+    }
+    Value::Bool(match func {
+        Func::And => all,
+        Func::Or => any,
+        _ => parity,
     })
 }
 
@@ -452,11 +560,11 @@ enum ReductionKind {
 }
 
 /// A running fold for [`ReductionKind`], fed one value at a time. It mirrors
-/// the accumulator path, including its cell limit, error order and empty-input
-/// results, so a streamed range and a materialized one answer the same.
+/// the accumulator path's error order and empty-input results, so a streamed
+/// range and a materialized one answer the same. It keeps no values, so it
+/// has no cell limit: like Excel, `SUM(A:Z)` reads a full-height sheet.
 pub(super) struct ReductionFold {
     kind: ReductionKind,
-    cells: u64,
     count: u64,
     sum: f64,
     min: f64,
@@ -481,7 +589,6 @@ impl ReductionFold {
         };
         Some(Self {
             kind,
-            cells: 0,
             count: 0,
             sum: 0.0,
             min: f64::INFINITY,
@@ -489,11 +596,14 @@ impl ReductionFold {
         })
     }
 
+    /// Whether an error in a range is a value to count, not the result: COUNT
+    /// skips errors and COUNTA counts them, as their Microsoft Support pages
+    /// say. Every other reduction returns the first error it reads.
+    pub(super) const fn counts_errors(&self) -> bool {
+        matches!(self.kind, ReductionKind::Count | ReductionKind::CountA)
+    }
+
     pub(super) fn push(&mut self, value: &Value) -> Result<(), FormulaError> {
-        if self.cells >= RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
-        self.cells += 1;
         match self.kind {
             ReductionKind::Count => {
                 if matches!(value, Value::Number(number) if number.is_finite()) {
@@ -522,11 +632,7 @@ impl ReductionFold {
 
     /// [`Self::push`] for a finite number, without building a value.
     #[inline]
-    pub(super) fn push_number(&mut self, number: f64) -> Result<(), FormulaError> {
-        if self.cells >= RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
-        self.cells += 1;
+    pub(super) fn push_number(&mut self, number: f64) {
         match self.kind {
             ReductionKind::Count | ReductionKind::CountA => self.count += 1,
             ReductionKind::Sum
@@ -539,34 +645,13 @@ impl ReductionFold {
                 self.max = self.max.max(number);
             }
         }
-        Ok(())
-    }
-
-    /// [`Self::push`] for an empty cell, which only counts toward the limit.
-    #[inline]
-    pub(super) const fn push_blank(&mut self) -> Result<(), FormulaError> {
-        if self.cells >= RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
-        self.cells += 1;
-        Ok(())
-    }
-
-    /// Folds `cells` empty cells, as many [`Self::push_blank`] calls would.
-    pub(super) const fn push_blanks(&mut self, cells: u64) -> Result<(), FormulaError> {
-        if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
-        self.cells += cells;
-        Ok(())
     }
 
     /// Folds a column of numbers and empty cells in row order, as
-    /// [`Self::push_number`] and [`Self::push_blank`] would cell by cell.
-    /// Returns `None`, having folded nothing, when a cell holds anything else
-    /// or the column would pass the cell limit; the caller then reads it cell
-    /// by cell. The running sum stays one accumulator, so it adds in the same
-    /// order and rounds the same.
+    /// [`Self::push_number`] would cell by cell, an empty cell adding nothing.
+    /// Returns `None`, having folded nothing, when a cell holds anything else;
+    /// the caller then reads it cell by cell. The running sum stays one
+    /// accumulator, so it adds in the same order and rounds the same.
     ///
     /// The column is read once, with one loop per reduction that keeps only
     /// what its result needs. A cell of another kind or a non-finite number is
@@ -579,11 +664,6 @@ impl ReductionFold {
         kinds: &[u8],
         payloads: &[u64],
     ) -> Option<Result<(), FormulaError>> {
-        let cells = kinds.len() as u64;
-        if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
-            return None;
-        }
-
         let mut count = self.count;
         let mut sum = self.sum;
         let mut min = self.min;
@@ -635,21 +715,11 @@ impl ReductionFold {
             return Some(Err(FormulaError::Num));
         }
 
-        self.cells += cells;
         self.count = count;
         self.sum = sum;
         self.min = min;
         self.max = max;
         Some(Ok(()))
-    }
-
-    /// Fails like the accumulator does before it reads `cells` more values:
-    /// the whole argument must fit under the cell limit.
-    pub(super) const fn reserve(&self, cells: u64) -> Result<(), FormulaError> {
-        if self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
-            return Err(FormulaError::Num);
-        }
-        Ok(())
     }
 
     /// The single result, with the accumulator path's checks.
@@ -698,6 +768,21 @@ pub(super) fn number_arg(
     index: usize,
     default: Option<f64>,
 ) -> Result<f64, FormulaError> {
+    number_arg_inline(values, index, default)
+}
+
+// The `_inline` forms are for the function families: `wasm-split` places a
+// family in its own module, where a call into the primary module is a
+// cross-module call that the browser cannot inline. Families coerce every
+// argument through these, so each family gets its own copy.
+
+/// [`number_arg`], inlined into its caller.
+#[inline(always)]
+pub(super) fn number_arg_inline(
+    values: &FuncAccumulator,
+    index: usize,
+    default: Option<f64>,
+) -> Result<f64, FormulaError> {
     if values.arg_missing(index) {
         return default.ok_or(FormulaError::Value);
     }
@@ -708,6 +793,16 @@ pub(super) fn number_arg(
 }
 
 pub(super) fn integer_arg(
+    values: &FuncAccumulator,
+    index: usize,
+    default: Option<i64>,
+) -> Result<i64, FormulaError> {
+    integer_arg_inline(values, index, default)
+}
+
+/// [`integer_arg`], inlined into its caller.
+#[inline(always)]
+pub(super) fn integer_arg_inline(
     values: &FuncAccumulator,
     index: usize,
     default: Option<i64>,
@@ -726,6 +821,16 @@ pub(super) fn integer_arg(
 }
 
 pub(super) fn bool_arg(
+    values: &FuncAccumulator,
+    index: usize,
+    default: Option<bool>,
+) -> Result<bool, FormulaError> {
+    bool_arg_inline(values, index, default)
+}
+
+/// [`bool_arg`], inlined into its caller.
+#[inline(always)]
+pub(super) fn bool_arg_inline(
     values: &FuncAccumulator,
     index: usize,
     default: Option<bool>,
@@ -771,6 +876,9 @@ pub(super) fn numeric_entries<'a>(
     Ok(numbers)
 }
 
+/// Whether `func` reads a one-cell argument as a reference, as Excel does
+/// for a function whose argument takes a range: text and logical values in
+/// the cell follow the function's rule for ranges, not for typed values.
 pub(super) fn treats_cell_as_reference(func: Func) -> bool {
     match func {
         Func::Sum
@@ -780,8 +888,16 @@ pub(super) fn treats_cell_as_reference(func: Func) -> bool {
         | Func::Count
         | Func::CountA
         | Func::Product
+        | Func::SumProduct
+        | Func::And
+        | Func::Or
+        | Func::Xor
         | Func::Median
         | Func::ModeSngl
+        | Func::Large
+        | Func::Small
+        | Func::PercentileInc
+        | Func::QuartileInc
         | Func::StdevS
         | Func::StdevP
         | Func::VarS

@@ -30,9 +30,16 @@ function formatBytes(value: number): string {
   return `${value} B`;
 }
 
-/** Paired ratios sit near 1, so they keep two decimals. */
+/**
+ * Paired ratios sit near 1, so they keep two decimals. A ratio below 0.01 keeps
+ * two significant digits instead, so a nonzero ratio never reads as 0.00.
+ */
+function formatRatioNumber(value: number): string {
+  return value > 0 && value < 0.01 ? value.toPrecision(2) : value.toFixed(2);
+}
+
 function formatRatio(value: number): string {
-  return `${value.toFixed(2)}×`;
+  return `${formatRatioNumber(value)}×`;
 }
 
 function fixed(value: number, digits: number): string {
@@ -41,6 +48,16 @@ function fixed(value: number, digits: number): string {
     maximumFractionDigits: digits,
   });
 }
+
+/** Words a benchmark ID writes in lower case that read as names: "csv import" reads "CSV import". */
+const ID_WORDS: Readonly<Record<string, string>> = {
+  csv: "CSV",
+  tsv: "TSV",
+  xlsx: "XLSX",
+  wasm: "WASM",
+  json: "JSON",
+  setblock: "setBlock",
+};
 
 /**
  * A benchmark ID as words: "scroll-down.top-left" reads "Scroll down · top
@@ -53,10 +70,59 @@ function readableId(id: string): string {
       part
         .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
         .replaceAll(/[-_]/g, " ")
-        .toLowerCase(),
+        .toLowerCase()
+        .replace(/\b[a-z]+\b/gu, (word) => ID_WORDS[word] ?? word),
     )
     .join(" · ");
-  return capitalized(words);
+  return /^[a-z]+[A-Z]/u.test(words) ? words : capitalized(words);
+}
+
+/**
+ * Excel functions that formula workload IDs name. Words that are also plain
+ * English in these IDs (sort, filter, unique) are left out.
+ */
+const EXCEL_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
+  [
+    "BYROW",
+    "CONCAT",
+    "COUNTIF",
+    "DSUM",
+    "GETPIVOTDATA",
+    "GROUPBY",
+    "INDEX",
+    "INDIRECT",
+    "LAMBDA",
+    "LET",
+    "LINEST",
+    "MAP",
+    "MATCH",
+    "MMULT",
+    "OFFSET",
+    "PIVOTBY",
+    "RANK",
+    "REDUCE",
+    "REGEXREPLACE",
+    "ROUND",
+    "SORTBY",
+    "SUBTOTAL",
+    "SUM",
+    "SUMIFS",
+    "SUMPRODUCT",
+    "TAKE",
+    "TEXTSPLIT",
+    "VLOOKUP",
+    "XIRR",
+    "XLOOKUP",
+  ].map((name) => [name, true]),
+);
+
+/** A formula workload label with Excel's function names: "Countif" reads "COUNTIF", "mode mult" reads "MODE.MULT". */
+function excelFunctionNames(label: string): string {
+  return label
+    .replace(/\bmode mult\b/giu, "MODE.MULT")
+    .replace(/\b[a-z]+\b/giu, (word) =>
+      EXCEL_FUNCTIONS[word.toUpperCase()] === true ? word.toUpperCase() : word,
+    );
 }
 
 /**
@@ -65,8 +131,8 @@ function readableId(id: string): string {
  */
 function readableText(text: string): string {
   const grouped = text.replaceAll(/\b\d{5,}\b/g, (digits) => formatCount(Number(digits)));
-  const firstWord = grouped.split(" ", 1)[0] ?? "";
-  return /^[a-z]+$/.test(firstWord) ? capitalized(grouped) : grouped;
+  const first_word = grouped.split(" ", 1)[0] ?? "";
+  return /^[a-z]+$/.test(first_word) ? capitalized(grouped) : grouped;
 }
 
 function formatCount(value: number): string {
@@ -80,43 +146,6 @@ function formatCaptureTime(timestamp: string): string {
 
 function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** A value or a range, with one shared unit suffix. */
-function span(values: readonly number[], digits: number, suffix: string): string {
-  const low = Math.min(...values).toFixed(digits);
-  const high = Math.max(...values).toFixed(digits);
-  return low === high ? `${low}${suffix}` : `${low}–${high}${suffix}`;
-}
-
-/**
- * Time ratios (current ÷ baseline) as a speedup readers can compare: "5.5×
- * faster", or a range when one operation has several scenarios.
- */
-function speedupText(ratios: readonly number[]): string {
-  if (ratios.every((ratio) => ratio <= 1)) {
-    return `${span(
-      ratios.map((ratio) => 1 / ratio),
-      1,
-      "×",
-    )} faster`;
-  }
-  if (ratios.every((ratio) => ratio >= 1)) return `${span(ratios, 1, "×")} slower`;
-  return `${span(ratios, 2, "×")} of baseline time`;
-}
-
-/** Size ratios (current ÷ baseline) as the share saved: "91% less". */
-function reductionText(ratios: readonly number[]): string {
-  const saved = ratios.map((ratio) => (1 - ratio) * 100);
-  if (saved.every((percent) => percent >= 0)) return `${span(saved, 0, "%")} less`;
-  if (saved.every((percent) => percent <= 0)) {
-    return `${span(
-      saved.map((percent) => -percent),
-      0,
-      "%",
-    )} more`;
-  }
-  return `${span(ratios, 2, "×")} of baseline`;
 }
 
 /** A short hash with the full value on hover, so provenance never widens a line. */
@@ -170,19 +199,17 @@ function allMeasurements(summary: string, lines: readonly string[]): string[] {
 
 export {
   allMeasurements,
-  capitalized,
   evidenceHeadline,
+  excelFunctionNames,
   formatCaptureTime,
   formatBytes,
   formatCount,
   formatMs,
   formatRatio,
+  formatRatioNumber,
   html,
   provenanceList,
-  reductionText,
   readableId,
   readableText,
   shortHash,
-  speedupText,
-  type HeadlineStat,
 };

@@ -2,8 +2,13 @@ import ReactSnippet from "@docs/components/landing/snippets/react.mdx";
 import SvelteSnippet from "@docs/components/landing/snippets/svelte.mdx";
 import VanillaSnippet from "@docs/components/landing/snippets/vanilla.mdx";
 import VueSnippet from "@docs/components/landing/snippets/vue.mdx";
-// Named imports, so only these three numbers are read.
-import { localPassed, regressions, totalTests } from "@docs/generated/compatibility-summary.json";
+// Named imports, so only these four numbers are read.
+import {
+  excelRecordedChecks,
+  localPassed,
+  totalTests,
+  unsupported,
+} from "@docs/generated/compatibility-summary.json";
 import landingBench from "@docs/generated/landing-bench.json";
 // The speed story: markup the docs generator built from the committed captures.
 import speedStory from "@docs/generated/landing-story.html?raw";
@@ -27,10 +32,9 @@ import { Island } from "../islands/Island.js";
 import landingStylesheet from "@docs/styles/landing.css?url";
 
 /*
- * The product landing, ported from docs/src/routes/index.tsx. The page is
- * static; the hero, the architecture scene, the story reel and the framework
- * snippets are islands. The grid glow and the feature cards' animations are
- * plain DOM (lib/landing.ts).
+ * The product landing. The page is static; the hero, the architecture scene,
+ * the story reel and the framework snippets are islands. The grid glow and
+ * the feature cards' animations are plain DOM (lib/landing.ts).
  */
 
 export const Route = createFileRoute("/")({
@@ -78,11 +82,12 @@ interface LandingEvidence {
 
 interface LandingBenchData extends Partial<LandingEvidence> {
   available: boolean;
-  /** Brotli-compressed downloads; absent when the size report or engine artifact is incomplete. */
+  /** Brotli-compressed downloads; absent when the size report or engine artifacts are incomplete. */
   downloads?: {
     coreFirstLoadBrotliBytes: number;
-    defaultEngineBrotliBytes: number;
-    fullEngineBrotliBytes: number;
+    primaryEngineBrotliBytes: number;
+    smallestFamilyBrotliBytes: number;
+    largestFamilyBrotliBytes: number;
   };
 }
 
@@ -221,9 +226,9 @@ function Landing() {
     bench.available && bench.sizes && bench.heroStats && bench.capture
       ? { sizes: bench.sizes, heroStats: bench.heroStats, capture: bench.capture }
       : undefined;
-  const millionRow = evidence?.sizes.find((entry) => entry.size === 1_000_000);
+  const million_row = evidence?.sizes.find((entry) => entry.size === 1_000_000);
   const { downloads } = bench;
-  const highlighted = releaseFacts.highlighted;
+  const release = releaseFacts.highlighted;
   return (
     <div class="sw-landing">
       <canvas aria-hidden="true" class="sw-landing__glow" />
@@ -238,9 +243,9 @@ function Landing() {
             </p>
             <h1 id="landing-title">The spreadsheet engine for your web app.</h1>
             <p class="sw-lp-hero__lede">
-              A real calculation engine and a canvas Grid in your page, with the ribbon, charts and
-              pivot tables of a spreadsheet app. Your application keeps the data, the UI, and the
-              server.
+              Sheetwrite puts a real calculation engine and a canvas Grid in your page, with the
+              ribbon, charts and pivot tables of a spreadsheet app. Your application keeps the data,
+              the UI, and the server.
             </p>
           </div>
           <div class="sw-lp-hero__start">
@@ -267,7 +272,7 @@ function Landing() {
                   <dt>{measured().heroStats.millionRowMedianMs} ms</dt>
                   <dd>median interaction at 1,000,000 rows, Linux x86-64</dd>
                 </div>
-                <Show when={millionRow}>
+                <Show when={million_row}>
                   {(row) => (
                     <div>
                       <dt>{row().medianRatio}×</dt>
@@ -275,17 +280,24 @@ function Landing() {
                     </div>
                   )}
                 </Show>
+                {/* The expected values come from Sheetwrite's check generator, so the
+                    pass count says nothing about Excel; the Excel count stands beside it. */}
                 <div>
                   <dt>
-                    {localPassed.toLocaleString("en")} / {totalTests.toLocaleString("en")}
+                    {localPassed.toLocaleString("en")} /{" "}
+                    {(totalTests - unsupported).toLocaleString("en")}
                   </dt>
-                  <dd>Excel compatibility checks pass, {regressions} regressions</dd>
+                  <dd>
+                    <a href="/showcases/interoperability/#vault">generated checks</a> pass;{" "}
+                    <strong>{excelRecordedChecks.toLocaleString("en")} recorded from Excel</strong>{" "}
+                    so far
+                  </dd>
                 </div>
                 <Show when={downloads}>
                   {(sizes) => (
                     <div>
                       <dt>{kib(sizes().coreFirstLoadBrotliBytes)}</dt>
-                      <dd>first load with the default engine, Brotli, in a Vite app</dd>
+                      <dd>first load of the grid and its engine, Brotli, in a Vite app</dd>
                     </div>
                   )}
                 </Show>
@@ -388,20 +400,21 @@ function Landing() {
 
         <section aria-labelledby="landing-engine" class="sw-lp-section sw-lp-engines">
           <header class="sw-lp-head">
-            <p class="sw-lp-eyebrow">Formula engines</p>
-            <h2 id="landing-engine">Pick the formula engine that fits your download budget.</h2>
+            <p class="sw-lp-eyebrow">Formula engine</p>
+            <h2 id="landing-engine">Every function in one engine, loaded as formulas need it.</h2>
           </header>
           <div class="sw-lp-engines__choices">
             <article>
-              <span>Default</span>
+              <span>First load</span>
               <strong>@sheetwrite/wasm</strong>
               <p>
-                Included by the core package. The standard function set and the smaller download.
+                Included by the core package. Storage, recalculation and the standard functions in
+                the primary module.
               </p>
               <Show when={downloads}>
                 {(sizes) => (
                   <p class="sw-lp-engines__size">
-                    <b>{kib(sizes().defaultEngineBrotliBytes)}</b> WASM, Brotli
+                    <b>{kib(sizes().primaryEngineBrotliBytes)}</b> WASM, Brotli
                   </p>
                 )}
               </Show>
@@ -413,16 +426,20 @@ function Landing() {
               </pre>
             </article>
             <article data-variant="full">
-              <span>Full</span>
-              <strong>@sheetwrite/formulas</strong>
+              <span>On first use</span>
+              <strong>Engine families</strong>
               <p>
-                The same engine with the analysis families: grouping, pivots, LAMBDA, statistics,
-                regression, finance, regex, and matrices.
+                Grouping, pivots, LAMBDA, statistics, regression, finance, regex and matrices, each
+                loaded the first time a formula needs it.
               </p>
               <Show when={downloads}>
                 {(sizes) => (
                   <p class="sw-lp-engines__size">
-                    <b>{kib(sizes().fullEngineBrotliBytes)}</b> WASM, Brotli
+                    <b>
+                      {kib(sizes().smallestFamilyBrotliBytes)} to{" "}
+                      {kib(sizes().largestFamilyBrotliBytes)}
+                    </b>{" "}
+                    each, Brotli
                   </p>
                 )}
               </Show>
@@ -430,24 +447,18 @@ function Landing() {
                 <code>
                   <span class="sw-code-keyword">await</span>{" "}
                   <span class="sw-code-function">initSheetwrite</span>
-                  {"({ engine: formulas });"}
+                  {'({ engine: { preload: "all" } });'}
                 </code>
               </pre>
             </article>
           </div>
-          <Show when={highlighted}>
-            {(release) => (
-              <aside aria-labelledby="landing-new" class="sw-lp-new">
-                <h3 id="landing-new">New in {release().minor}</h3>
-                <ul>
-                  <For each={release().highlights}>{(highlight) => <li>{highlight}</li>}</For>
-                </ul>
-                <MoreLink href={release().href}>
-                  Read what is new and the upgrade checklist
-                </MoreLink>
-              </aside>
-            )}
-          </Show>
+          <aside aria-labelledby="landing-new" class="sw-lp-new">
+            <h3 id="landing-new">New in {release.version}</h3>
+            <ul>
+              <For each={release.highlights}>{(highlight) => <li>{highlight}</li>}</For>
+            </ul>
+            <MoreLink href={release.href}>Read what is new and the upgrade checklist</MoreLink>
+          </aside>
         </section>
 
         <section aria-labelledby="landing-bench" class="sw-lp-section" id="benchmarks">

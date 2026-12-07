@@ -1,7 +1,38 @@
-```ts
-// The full app: ribbon, name box, formula bar, tabs
-createSpreadsheetShell(host, { ribbon: true, grid });
+```ts compile title="spreadsheet.ts"
+import "@sheetwrite/core/styles.css";
+import "@sheetwrite/core/shell.css";
+import { chartsAddon } from "@sheetwrite/charts";
+import { createGrid, initSheetwrite, type Workbook } from "@sheetwrite/core";
+import { createSpreadsheetShell } from "@sheetwrite/core/shell";
+import { queriesAddon } from "@sheetwrite/queries";
+
+// A three-sheet workbook: Sales, Summary and Targets
+declare const workbook: Workbook;
+// The CSV behind the Targets sheet's saved query
+declare const targetsCsv: Uint8Array;
+
+// Charts draw what Insert › Chart adds; queries run Data › Refresh All
+await initSheetwrite({ addons: [queriesAddon(), chartsAddon()] });
+
+// Each host needs a height: the shell and the grid fill it
+const appHost = document.querySelector<HTMLElement>("#app");
+const gridHost = document.querySelector<HTMLElement>("#grid");
+if (appHost === null || gridHost === null) throw new Error("Missing #app or #grid host");
+appHost.style.height = "480px";
+gridHost.style.height = "480px";
+
+// The full app: ribbon, name box, formula bar and sheet tabs
+const shell = createSpreadsheetShell(appHost, {
+  ribbon: true,
+  grid: {
+    workbook,
+    // The saved query's source: here the host serves its bytes
+    addons: { queries: { fetchSource: async () => ({ kind: "bytes", bytes: targetsCsv }) } },
+  },
+});
 
 // The same ribbon on a grid of its own
-createGrid(host, { workbook, config: { ribbon: true } });
+const grid = createGrid(gridHost, { workbook, config: { ribbon: true } });
+
+// When the page removes the hosts: shell.destroy(); grid.destroy();
 ```

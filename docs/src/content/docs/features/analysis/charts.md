@@ -17,16 +17,16 @@ npm install @sheetwrite/charts
 ```
 
 Without the package, the document still keeps, saves, undoes and synchronizes
-charts, and each one shows as a plain frame with its title. Grids that have no
-charts do not load chart code.
+charts, and each one shows as a plain frame with its title. The commands that
+make and edit charts come with the add-on too: **Insert › Chart**,
+**PivotChart**, the **Chart Design** tab, the chart panel, and a chart's **Edit
+chart**, **Format Chart Area…** and **Chart Elements**. Without it a chart's
+menu holds only **Delete chart**. Grids that have no charts do not load chart
+code.
 
 ## Draw a line chart
 
-```ts prelude="core" partial="requires a grid with month names in A2:A4 and revenue in B2:B4" title="A line chart of three months"
-import { chartsAddon } from "@sheetwrite/charts";
-import { initSheetwrite } from "@sheetwrite/core";
-
-await initSheetwrite({ addons: [chartsAddon()] });
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with month names in A2:A4 and revenue in B2:B4" title="A line chart of three months"
 grid.setChart({
   id: "revenue",
   kind: "line",
@@ -111,12 +111,13 @@ step and returns the transaction result, so a rejected chart reports why.
 | `id` | A stable ID, unique on its sheet. |
 | `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
 | `title` | Text above the chart. Without it, the chart has no title. |
-| `axes` | `{ xTitle, yTitle, multiLevelLabels }`: the axis titles, and `false` to draw category levels in one row. |
+| `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. See [Format a chart](#format-a-chart). |
 | `legend` | `none`, `top`, `right`, `bottom` or `left`. |
 | `anchor` | The top-left cell (`row`, `col`), the offset from that cell, and the size, all in CSS pixels. |
-| `series` | One entry for each series: `values`, optional `categories`, and a `name` or a `nameRange`. |
+| `series` | One entry for each series: `values`, optional `categories`, a `name` or a `nameRange`, and its format. |
 | `pivot` | The ID of a pivot on the same sheet. The chart then shows that pivot, as an Excel PivotChart does, and `series` is empty. See [Charts over pivots](#charts-over-pivots). |
 | `pivotValues` | With `pivot`, the value fields to plot, by position in the pivot's `values`. Without it, the chart plots every value field. |
+| `dataLabels`, `colors`, `style`, `legacyStyle`, `chartArea`, `plotArea` | The chart's format. See [Format a chart](#format-a-chart). |
 
 Ranges can be on any sheet. Pie and doughnut charts draw the first series.
 Scatter charts use numeric categories as x values.
@@ -128,6 +129,64 @@ Scatter charts use numeric categories as x values.
 Limits: 100 charts on a sheet, 32 series in a chart, and 10,000 points in a
 source range. A longer range draws its first 10,000 cells and shows a note.
 
+## Format a chart
+
+Every format field is optional; without it, the chart keeps Excel's
+automatic format. The names follow Excel's Format pane.
+
+| Field | Excel | Value |
+| --- | --- | --- |
+| `colors` | Chart Design › Change Colors | `colorful2` to `colorful4`, `monochromatic1` to `monochromatic13`. Without it, Colorful Palette 1. |
+| `style` | Chart Design › Chart Styles | The ID of the chart's Office chart style, such as 201, as Excel's Chart Style part names it. XLSX keeps it as it is. |
+| `legacyStyle` | — | The chart's `c:style`, 1 to 48, which XLSX keeps as it is. |
+| `dataLabels` | Chart Elements › Data Labels | `{ value, category, seriesName, percent, position, numberFormat }`; every series shows them. |
+| `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
+| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines }`. |
+| `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash }` for the line. |
+| `series[n].marker` | Format Data Series › Marker | `{ symbol, size }`, for line and scatter charts. |
+| `series[n].dataLabels` | Format Data Labels of one series | As `dataLabels`; it replaces the chart's labels for that series. |
+
+- A color is `#rrggbb`, or a theme color `accent1` to `accent6`, which
+  follows the theme. `none` is Excel's No fill (or No line).
+- Line widths are in points, from 0 to 1584. Dash types are `solid`,
+  `roundDot`, `squareDot`, `dash`, `dashDot`, `longDash`, `longDashDot` and
+  `longDashDotDot`.
+- Marker symbols are `none`, `circle`, `square`, `diamond`, `triangle`, `x`,
+  `star`, `dash`, `dot` and `plus`; sizes are whole points from 2 to 72.
+- Label positions follow the kind, as in Excel: `center`, `insideEnd`,
+  `insideBase` and `outsideEnd` for columns and bars; `center`, `left`,
+  `right`, `above` and `below` for lines and scatter; `center`, `insideEnd`,
+  `outsideEnd` and `bestFit` for pies. `percent` applies to pie and doughnut
+  charts.
+- `min`, `max` and `majorUnit` apply to value axes, which both axes of a
+  scatter chart are. Without `majorGridlines`, the value axis has major
+  gridlines and the category axis has none.
+
+```ts prelude="core" partial="requires a grid created after initSheetwrite({ addons: [chartsAddon()] }), with month names in A2:A4 and revenue in B2:B4" title="A formatted column chart"
+grid.setChart({
+  id: "revenue",
+  kind: "column",
+  anchor: { row: 0, col: 3, offsetX: 0, offsetY: 0, width: 480, height: 288 },
+  colors: "monochromatic1",
+  dataLabels: { value: true, position: "outsideEnd" },
+  axes: { y: { min: 0, max: 200, majorUnit: 50, numberFormat: "#,##0" } },
+  series: [{
+    values: { sheet: "s", start: { row: 1, col: 1 }, end: { row: 3, col: 1 } },
+    categories: { sheet: "s", start: { row: 1, col: 0 }, end: { row: 3, col: 0 } },
+    fill: "#1f6fd1",
+    line: { color: "none" },
+  }],
+});
+```
+
+The chart draws each format. Palettes and the theme colors `accent1` to
+`accent6` read `--sheetwrite-chart-1` to `--sheetwrite-chart-6`, so they follow
+the light and dark themes. Data labels join their parts with commas, as Excel
+does; a series with more points than the plot has pixels draws no labels.
+
+XLSX export writes these as Excel's own chart XML, with a Chart Colors part for
+the palette, and the import reads them back.
+
 ## What the chart shows
 
 - Text, booleans, errors and empty cells are gaps, not zeros.
@@ -135,6 +194,9 @@ source range. A longer range draws its first 10,000 cells and shows a note.
 - A deleted source range becomes `#REF!`, and the chart shows a note.
 - Dense line, area and scatter series are thinned to the lowest and highest
   value in each horizontal pixel, so a 10,000-point series stays fast.
+- A column or bar chart with more categories than pixels along its category
+  axis draws each series as one shape that holds all its bars, so a
+  10,000-point series adds one element to the page instead of 10,000.
 - Screen readers announce a chart by its title and kind. The chart image inside
   it has a description that lists the series.
 
@@ -175,28 +237,84 @@ through every row.
 
 ## Insert and edit in the grid
 
-Grids with the ribbon have **Insert › Chart**. Its face makes a column chart
-from the selection, and its menu makes any of the seven kinds. A text first row
-gives the series names, and a text first column gives the categories. The chart
-panel opens beside the grid, where you change the kind, the ranges and the
-titles. Each change is one undo step.
+Grids with the ribbon and the charts add-on have **Insert › Charts › Chart**. Its face makes a column chart
+from the selection, and its menu makes any of the seven kinds. With the active
+cell in a pivot, it makes a PivotChart of that pivot instead, as Excel does; see
+[Charts over pivots](#charts-over-pivots). Otherwise the selection is split as
+Excel splits it:
 
-Right-click a chart, or press Shift+F10 on a selected chart, for **Edit chart**
-and **Delete chart**.
+- The leading columns and the first row are labels when they hold text or
+  dates; several label columns are levels of the categories. Numbers under a
+  text header, such as years, are values; leave the top-left cell blank to make
+  them labels.
+- The longer side of the values is the category axis. With more rows than
+  columns, each column is a series named by its first-row label, over the
+  categories in the first column; otherwise each row is a series named by its
+  first-column label, over the categories in the first row.
+- A selection of several ranges (Ctrl or Cmd and drag) is one table when the
+  ranges have the same rows, their columns in the order you selected them, or
+  the same columns, their rows in that order. Select Date, Units and Revenue
+  this way, and Date gives the categories, and Units and Revenue the series.
+  Ranges that do not line up are split one by one, each giving its own series.
 
-Click a chart to select it. Drag it to move it, or drag a handle to resize it.
-On a read-only grid you can select a chart, but not change it.
+The chart goes to the right of the selection when it fits there on screen.
+Otherwise it moves inside the cells in view, beside the selection where there
+is room and clear of the active cell where it can be, so a new chart never
+lands off screen. The cells in view are those inside the browser window, left
+of the chart panel. Where they are smaller than the chart, as on a
+phone, the new chart shrinks to fit them at the same proportions, down to
+160 pixels wide. The chart panel opens beside the grid, where you change the
+kind, the ranges and the titles. Each change is one undo step.
+
+On a grid too narrow to share its width with a panel, as on a phone, the panel
+would cover the new chart, so it does not open: the chart shows, selected. To
+edit it, tap **Edit chart** on its frame.
+
+Right-click a chart, or press Shift + F10 on a selected chart, for **Edit chart**,
+**Format Chart Area…** and **Delete chart**. On a touch screen, where iOS opens no menu on a long
+press, a selected chart shows an **Edit chart** button in its top-right corner,
+and a tap on the selected chart opens its menu, as a tap on the active cell
+opens the cell menu (see [Touch](/docs/features/grid/touch/#touch-gestures)).
+
+### Format a chart by hand
+
+As in Excel, a selected chart has three ways to change its format, each change
+one undo step:
+
+- The **Chart Elements** button (+) in its top-right corner: check boxes for
+  Axis Titles, Chart Title, Data Labels, Gridlines and Legend, and
+  **More Options…** for the Format pane.
+- The **Chart Design** tab, which shows while a chart is selected: **Add Chart
+  Element** (each element's choices, such as Legend › Bottom or Data Labels ›
+  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 7 for pies), **Change
+  Colors** (Colorful Palettes 1 to 4 and Monochromatic Palettes 1 to 13) and
+  **Chart Styles** (Style 1 onward).
+- The **Format** pane, from **Format Chart Area…** or **More Options…**. Its
+  Element list picks the chart area, the plot area, an axis, the data labels
+  or a series, and the pane shows that element's Fill, Border (Line for a
+  line), Marker, Axis Options, Label Options and Number sections.
+
+Quick Layout and Chart Styles use Excel's numbered names. What each one sets
+is a table in `chart-design.ts`; the
+[`chart-quick-layouts-and-styles`](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/chart-quick-layouts-and-styles.md)
+Excel check confirms them against Excel.
+
+Charts sit above the cells, as in Excel: a selection or highlight under a chart
+is hidden by it, while the cell editor and its tips show above. Click a chart to
+select it. Drag it to move it, or drag a handle to resize it. On a read-only
+grid you can select a chart, but not change it.
 
 | Key | Action on the selected chart |
 | --- | --- |
 | Arrow keys | Move by one pixel |
-| Shift+arrow keys | Move by one cell |
+| Shift + arrow keys | Move by one cell |
 | Enter | Open the chart panel |
 | Delete or Backspace | Remove the chart |
 | Escape | Return to the grid |
 
 The grid emits `chart-select` with `{ sheet, id }`, or `null`, when the
-selection changes, and `chart-activate` when Enter is pressed on a chart.
+selection changes, and `chart-activate` when Enter, **Edit chart** in its menu
+or the **Edit chart** button opens a chart.
 
 ## Charts over pivots
 
@@ -207,7 +325,11 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   field, the outer row fields are the outer category levels, as in an Excel
   PivotChart: each outer item shows once, under its group. See
   [Multi-level category labels](#multi-level-category-labels).
-- Each value field, for each column item, is one series.
+- Each value field, for each column item, is one series. A series is named by
+  its column items, as Excel's legend lists the items of the legend fields
+  ([Pivot data in a PivotTable or PivotChart](https://support.microsoft.com/en-us/office/pivot-data-in-a-pivottable-or-pivotchart-b8592a65-87ee-44ec-a5c4-56c052206ab1)).
+  The value field's name joins them when the pivot has more than one value
+  field, and names the series alone when it has no column field.
 - Subtotals and grand totals are never points, whatever the pivot's layout
   and total settings. Excel PivotCharts do not plot them either
   ([Microsoft Q&A](https://learn.microsoft.com/en-us/answers/questions/4838157/how-to-show-grand-totals-on-pivot-chart)).
@@ -215,21 +337,33 @@ does ([Create a PivotChart](https://support.microsoft.com/en-us/office/create-a-
   source. Changes to an Excel PivotTable show in its PivotChart the same way
   ([Overview of PivotTables and PivotCharts](https://support.microsoft.com/en-us/office/overview-of-pivottables-and-pivotcharts-527c8fa3-02c0-445a-a2db-7794676bce96)).
 - A measure point is the pivot's measure cell for the same items.
+- The value axis shows the first plotted value field's number format, as its
+  cells do: its own `numberFormat`, else `0.00%` for a Show Values As share
+  such as % of Column Total. Excel's value axis is linked to its source in the
+  same way
+  ([Change the display of chart axes](https://support.microsoft.com/en-us/office/change-the-display-of-chart-axes)).
 
-The chart keeps no values of its own. Charts over pivots need the full engine,
-which computes the pivot, and the code that reads them loads the first time
-such a chart is drawn. With the default engine, the chart has no series.
+The chart keeps no values of its own. The engine's `pivot` family computes the
+pivot; it loads as soon as the workbook has a pivot, and the chart has no
+series until it arrives. The code that reads pivots loads the first time such a
+chart is drawn.
 
 On a worksheet, select a cell of a pivot to show **Insert › Charts ›
 PivotChart**. It adds a chart of the chosen kind over that pivot, to the right
-of its output, and opens the chart panel. On a dashboard, see
+of its output, and opens the chart panel. **Insert › Charts › Chart** does the
+same with the active cell in a pivot: Excel makes a PivotChart, not a chart of
+the selected cells, when you insert a chart from a PivotTable. A chart of the
+pivot's cells would plot its grand total row and shift its points when a
+filter adds or removes rows. On a dashboard, see
 [PivotCharts](/docs/features/analysis/dashboards/#pivotcharts).
 
 ## Charts in XLSX files
 
-With `@sheetwrite/xlsx`, `fromXlsxWorkbook` reads Excel charts into
+`fromXlsxWorkbook` reads Excel charts into
 `Sheet.charts`, and `toXlsxWorkbook` writes `Sheet.charts` as Excel chart
-parts. Excel and LibreOffice open these files with the charts shown.
+parts. Both come from `@sheetwrite/core` and need the XLSX add-on: install
+`@sheetwrite/xlsx` and call `initSheetwrite({ addons: [xlsxAddon()] })`. Excel
+and LibreOffice open these files with the charts shown.
 
 | Sheetwrite | Excel chart |
 | --- | --- |
@@ -276,7 +410,7 @@ Sheetwrite exports has Excel's default style.
 
 ## Styles
 
-Charts need `@sheetwrite/core/styles/charts.css`, which also sets the series colors. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+Charts need `@sheetwrite/core/styles/charts.css`. The series colors, `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, are in `tokens.css`, which `grid.css` imports. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Colors
 

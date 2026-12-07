@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { expectSame } from "../../../test/expect-same.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import {
   createFormulaBar,
@@ -9,31 +10,69 @@ import {
 } from "../src/shell.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { Grid, Workbook } from "../src/types.js";
-import { answerDialog, makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
+import type { Grid, Selection, Workbook } from "../src/types.js";
+import {
+  answerDialog,
+  elementAdded,
+  makeColumnarData,
+  makeWorkbook,
+  mountHost,
+} from "./fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
 });
 
+/** Teardown of each test's grids and shell pieces, newest first. */
+const cleanups: (() => void)[] = [];
+
 afterEach(() => {
-  restoreStubs();
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  restore_stubs();
 });
-function makeGrid(rowCount = 20): { grid: Grid; store: SheetwriteStore; host: HTMLDivElement } {
-  const workbook = makeWorkbook(rowCount);
-  const store = new SheetwriteStore(workbook, makeColumnarData(rowCount));
+
+function make_grid(row_count = 20): { grid: Grid; store: SheetwriteStore; host: HTMLDivElement } {
+  const workbook = makeWorkbook(row_count);
+  const store = new SheetwriteStore(workbook, makeColumnarData(row_count));
   const host = mountHost();
   const grid = new GridImpl(host, { workbook }, store);
+  cleanups.push(
+    () => store.dispose(),
+    () => grid.destroy(),
+  );
   return { grid, store, host };
 }
 
-function multiSheetWorkbook(): Workbook {
+function track<T extends { destroy(): void }>(piece: T): T {
+  cleanups.push(() => piece.destroy());
+  return piece;
+}
+
+/** A name box over a 20-row grid; `enter` types a reference and presses Enter. */
+function mount_name_box(options: Parameters<typeof createNameBox>[2] = {}) {
+  const { grid, host } = make_grid();
+  const input = track(createNameBox(host, grid, options)).element as HTMLInputElement;
+  const enter = (reference: string): void => {
+    input.value = reference;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  };
+  return { grid, host, input, enter };
+}
+
+function mount_formula_bar() {
+  const { grid, store, host } = make_grid();
+  const piece = track(createFormulaBar(host, grid, {}));
+  const input = piece.element as HTMLTextAreaElement;
+  return { grid, store, host, piece, input };
+}
+
+function multi_sheet_workbook(): Workbook {
   const base = makeWorkbook(10);
   base.sheets.push({
     id: "s2",
@@ -44,9 +83,9 @@ function multiSheetWorkbook(): Workbook {
   return base;
 }
 
-describe("Grid.getCellInput / getActiveSheet / active-sheet event", () => {
+describe("Grid.getCellInput", () => {
   it("returns formula source, not the resolved value", () => {
-    const { grid, store } = makeGrid();
+    const { grid } = make_grid();
     grid.applyTransaction({
       patches: [
         {
@@ -58,23 +97,22 @@ describe("Grid.getCellInput / getActiveSheet / active-sheet event", () => {
     });
 
     expect(grid.getCellInput(0, 1)!.text).toBe("=B2+1");
-
-    grid.destroy();
-    store.dispose();
   });
 });
 
 describe("createToolbar", () => {
   it("keeps one-click border, merge, unmerge and clear-format buttons in custom toolbars", async () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createToolbar(host, grid, {
-      items: [
-        { action: "border" },
-        { action: "merge" },
-        { action: "unmerge" },
-        { action: "clearFormat" },
-      ],
-    });
+    const { grid, store, host } = make_grid();
+    const piece = track(
+      createToolbar(host, grid, {
+        items: [
+          { action: "border" },
+          { action: "merge" },
+          { action: "unmerge" },
+          { action: "clearFormat" },
+        ],
+      }),
+    );
     const click = async (action: string): Promise<void> => {
       const button = piece.element.querySelector<HTMLButtonElement>(`[data-command="${action}"]`);
       if (button === null) throw new Error(`no ${action} button`);
@@ -95,90 +133,71 @@ describe("createToolbar", () => {
     expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style.border?.all).toBeUndefined();
     await click("merge");
     // A1:B2 holds values, so the merge asks first, as in Excel.
-    await answerDialog(host, "OK");
+    await answerDialog(host, "Merge");
     expect(grid.store.getWorkbook().sheets[0]?.merges ?? []).toHaveLength(1);
     await click("unmerge");
     expect(grid.store.getWorkbook().sheets[0]?.merges ?? []).toHaveLength(0);
     await click("clearFormat");
     expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).style.bold).not.toBe(true);
-
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
   });
 
   it("draws no separator that an unavailable command leaves, from its first paint", () => {
     // No XLSX add-on is registered, so Import XLSX, the first command, is unavailable.
-    const { grid, store, host } = makeGrid();
-    const piece = createToolbar(host, grid);
-    try {
-      const importButton = piece.element.querySelector('[aria-label="Import XLSX"]');
-      if (importButton === null) throw new Error("the toolbar has no Import XLSX button");
-      expect(importButton.closest("[hidden]")).not.toBeNull();
-      // Read before any animation frame runs: what the browser paints first.
-      const row = piece.element.querySelector(".sheetwrite-command-toolbar-row");
-      if (row === null) throw new Error("the toolbar has no row");
-      const shown = [...row.children].filter((item) => item instanceof HTMLElement && !item.hidden);
-      const isSeparator = (item: Element | undefined): boolean =>
-        item?.getAttribute("role") === "separator";
-      expect(isSeparator(shown[0])).toBe(false);
-      expect(isSeparator(shown.at(-1))).toBe(false);
-      expect(shown.some((item, index) => isSeparator(item) && isSeparator(shown[index + 1]))).toBe(
-        false,
-      );
-    } finally {
-      piece.destroy();
-      grid.destroy();
-      store.dispose();
-    }
+    const { grid, host } = make_grid();
+    const piece = track(createToolbar(host, grid));
+    const import_button = piece.element.querySelector('[aria-label="Import XLSX"]');
+    if (import_button === null) throw new Error("the toolbar has no Import XLSX button");
+    expect(import_button.closest("[hidden]")).not.toBeNull();
+    // Read before any animation frame runs: what the browser paints first.
+    const row = piece.element.querySelector(".sheetwrite-command-toolbar-row");
+    if (row === null) throw new Error("the toolbar has no row");
+    const shown = [...row.children].filter((item) => item instanceof HTMLElement && !item.hidden);
+    const is_separator = (item: Element | undefined): boolean =>
+      item?.getAttribute("role") === "separator";
+    expect(is_separator(shown[0])).toBe(false);
+    expect(is_separator(shown.at(-1))).toBe(false);
+    expect(shown.some((item, index) => is_separator(item) && is_separator(shown[index + 1]))).toBe(
+      false,
+    );
   });
 
   it("moves keyboard focus within toolbar bounds and ignores unrelated keys", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createToolbar(host, grid, {
-      label: "Editing",
-      items: [
-        { onClick: () => {}, title: "One" },
-        { onClick: () => {}, title: "Two" },
-        { onClick: () => {}, title: "Three" },
-      ],
-    });
-    try {
-      const controls = [...piece.element.querySelectorAll<HTMLButtonElement>("button")];
-      controls[1]!.focus();
-      for (const [key, expected] of [
-        ["ArrowLeft", 0],
-        ["ArrowRight", 1],
-        ["End", 2],
-        ["ArrowRight", 2],
-        ["Home", 0],
-        ["ArrowLeft", 0],
-      ] as const) {
-        piece.element.dispatchEvent(
-          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-        );
-        expect(document.activeElement, key).toBe(controls[expected]!);
-      }
-      piece.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      expect(document.activeElement).toBe(controls[0]!);
-      expect(piece.element.getAttribute("role")).toBe("toolbar");
-      expect(piece.element.getAttribute("aria-label")).toBe("Editing");
-    } finally {
-      piece.destroy();
-      grid.destroy();
-      store.dispose();
+    const { grid, host } = make_grid();
+    const piece = track(
+      createToolbar(host, grid, {
+        label: "Editing",
+        items: [
+          { onClick: () => {}, title: "One" },
+          { onClick: () => {}, title: "Two" },
+          { onClick: () => {}, title: "Three" },
+        ],
+      }),
+    );
+    const controls = [...piece.element.querySelectorAll<HTMLButtonElement>("button")];
+    controls[1]!.focus();
+    for (const [key, expected] of [
+      ["ArrowLeft", 0],
+      ["ArrowRight", 1],
+      ["End", 2],
+      ["ArrowRight", 2],
+      ["Home", 0],
+      ["ArrowLeft", 0],
+      ["Enter", 0],
+    ] as const) {
+      piece.element.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+      expectSame(document.activeElement, controls[expected]!, key);
     }
+    expect(piece.element.getAttribute("role")).toBe("toolbar");
+    expect(piece.element.getAttribute("aria-label")).toBe("Editing");
   });
 });
 
 describe("createNameBox", () => {
   it("follows the selection and jumps on Enter within bounds", () => {
-    const { grid, store, host } = makeGrid();
     let focused = 0;
-    const piece = createNameBox(host, grid, { focusGrid: () => focused++ });
-    const input = piece.element;
-    expect(input).toBeInstanceOf(HTMLInputElement);
-    if (!(input instanceof HTMLInputElement)) throw new Error("name box must be an input");
+    const { grid, input, enter } = mount_name_box({ focusGrid: () => focused++ });
 
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 4, col: 2 } });
     expect(input.value).toBe("C5");
@@ -193,55 +212,83 @@ describe("createNameBox", () => {
     });
     expect(input.value).toBe("D4");
 
-    input.value = "b3";
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    enter("b3");
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 2, col: 1 } });
     expect(focused).toBe(1);
 
     // Ranges select like Excel's name box; $ anchors are ignored.
-    input.value = "a2:$C$4";
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    enter("a2:$C$4");
     expect(grid.getSelection()).toEqual({
       kind: "range",
       range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 3, col: 2 } },
     });
 
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
+    // A union selects each of its ranges, as Excel does; its first cell is the active cell.
+    enter("A1:A3,c2,B4:$C$5");
+    expect(grid.getSelection()).toEqual({
+      kind: "multi",
+      ranges: [
+        { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 0 } },
+        { sheet: "s1", start: { row: 1, col: 2 }, end: { row: 1, col: 2 } },
+        { sheet: "s1", start: { row: 3, col: 1 }, end: { row: 4, col: 2 } },
+      ],
+      active: { sheet: "s1", row: 0, col: 0 },
+    });
+    expect(input.value).toBe("A1");
   });
 
-  it("takes a cell right of the sheet's columns that the grid shows", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createNameBox(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLInputElement)) throw new Error("name box must be an input");
-
+  it("takes any cell up to XFD1048576, as Excel does, also past the sheet's rows and drawn columns", () => {
+    const { grid, input, enter } = mount_name_box();
     // The sheet has columns A to C; the test host's width shows empty columns up to I.
-    input.value = "H2";
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    enter("H2");
     expect(input.hasAttribute("aria-invalid")).toBe(false);
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 1, col: 7 } });
 
-    input.value = "J2";
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
-    expect(input.getAttribute("aria-invalid")).toBe("true");
+    enter("ZZ9");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 8, col: 701 } });
+    enter("B2:AAB3");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(grid.getSelection()).toEqual({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 2, col: 703 } },
+    });
 
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
+    // The sheet has 20 rows; Excel's always has 1,048,576, so the rows grow to reach the cell.
+    enter("A999");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 998, col: 0 } });
+    expect(input.value).toBe("A999");
+    enter("B2:C1200");
+    expect(grid.getSelection()).toEqual({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 1, col: 1 }, end: { row: 1199, col: 2 } },
+    });
+    expect(grid.store.getWorkbook().sheets[0]?.rowCount).toBe(1200);
+  });
+
+  it("takes R1C1 references, as Excel's name box does in either reference style", () => {
+    const { grid, input, enter } = mount_name_box();
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 4, col: 2 } });
+    const c5 = { sheet: "s1", row: 4, col: 2 };
+
+    enter("R2C3");
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 1, col: 2 } });
+    expect(input.value).toBe("C2");
+    enter("r[2]c[-1]");
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 3, col: 1 } });
+
+    // R and C alone select the active cell's row and column.
+    grid.setSelection({ kind: "cell", addr: c5 });
+    enter("R");
+    expect(grid.getSelection()).toEqual({ kind: "row", sheet: "s1", row: 4, active: c5 });
+    enter("C");
+    expect(grid.getSelection()).toEqual({ kind: "column", sheet: "s1", col: 2, active: c5 });
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
   });
 
   it("shows and reads the sheet's row numbers under a filter, as Excel does", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createNameBox(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLInputElement)) throw new Error("name box must be an input");
-    const enter = (reference: string): void => {
-      input.value = reference;
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
-    };
-
+    const { grid, input, enter } = mount_name_box();
     // Only the Tokyo rows show: sheet rows 2, 5, 8 and so on.
     grid.filterBy(2, "Tokyo");
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
@@ -264,40 +311,33 @@ describe("createNameBox", () => {
     expect(input.value).toBe("A3");
     expect(grid.getSelection()).toBeNull();
     expect(grid.getActiveSheetCell()).toEqual({ sheet: "s1", row: 2, col: 0 });
-
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
   });
 
   it("edits, clears and leaves a cell on a hidden row, as Excel's Go To does", () => {
-    const { grid, store, host } = makeGrid();
-    const nameBox = createNameBox(host, grid, {});
-    const bar = createFormulaBar(host, grid, {});
-    const box = nameBox.element as HTMLInputElement;
-    const field = bar.element as HTMLTextAreaElement;
+    const { grid, store, host } = make_grid();
+    const box = track(createNameBox(host, grid, {})).element as HTMLInputElement;
+    const field = track(createFormulaBar(host, grid, {})).element as HTMLTextAreaElement;
     const press = (target: HTMLElement, key: string): void => {
       target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     };
     const a3 = { sheet: "s1", row: 2, col: 0 };
-    const sheetFocus: unknown[] = [];
-    grid.on("selection", (event) => sheetFocus.push(event.sheetFocus));
+    const sheet_focus: unknown[] = [];
+    grid.on("selection", (event) => sheet_focus.push(event.sheetFocus));
 
     // Only the Tokyo rows show: sheet rows 2, 5, 8 and so on. A3 is hidden.
     grid.filterBy(2, "Tokyo");
     expect(grid.goToCell(a3)).toBe(true);
-    expect(sheetFocus.at(-1)).toEqual(a3);
+    expect(sheet_focus.at(-1)).toEqual(a3);
     expect(box.value).toBe("A3");
     expect(field.value).toBe("Customer 2");
 
     // Typing on the grid edits the cell in the formula bar; Enter stores it.
     press(host, "x");
-    expect(document.activeElement).toBe(field);
+    expectSame(document.activeElement, field);
     expect(field.value).toBe("x");
     press(field, "Enter");
     expect(store.getCell(a3).resolved).toBe("x");
 
-    // Delete clears it.
     press(host, "Delete");
     expect(store.getCell(a3).resolved).toBeNull();
 
@@ -312,42 +352,108 @@ describe("createNameBox", () => {
     expect(grid.goToCell(a3)).toBe(true);
     grid.clearView();
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: a3 });
-
-    bar.destroy();
-    nameBox.destroy();
-    grid.destroy();
-    store.dispose();
   });
 
-  it("marks invalid or out-of-bounds references without touching the grid", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createNameBox(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLInputElement)) throw new Error("name box must be an input");
+  it("goes to names, defines new ones and refuses the rest with Excel's alert", async () => {
+    const { grid, host, input, enter } = mount_name_box();
+    const range = (top: number, left: number, bottom: number, right: number) => ({
+      sheet: "s1",
+      start: { row: top, col: left },
+      end: { row: bottom, col: right },
+    });
+    grid.applyTransaction({
+      patches: [
+        { op: "setNamedRange", namedRange: { name: "Region", range: range(1, 1, 3, 2) } },
+        { op: "setNamedRange", namedRange: { name: "Subtotal", range: range(4, 0, 5, 1) } },
+        // Name Manager writes a name as a formula.
+        {
+          op: "setNamedRange",
+          namedRange: { name: "Totals", scope: "s1", formula: "='Sheet 1'!$A$5:$B$6" },
+        },
+        { op: "setNamedRange", namedRange: { name: "Rate", formula: "=0.07" } },
+        {
+          op: "addTable",
+          table: {
+            id: "t1",
+            name: "Orders",
+            range: range(9, 0, 12, 1),
+            columns: [
+              { id: "name", name: "Name" },
+              { id: "amount", name: "Amount" },
+            ],
+            headerRow: true,
+            totalsRow: false,
+          },
+        },
+      ],
+    });
+    const start = { kind: "range" as const, range: range(6, 0, 7, 1) };
 
-    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
-    const before = grid.getSelection();
+    // What each entry does, from A7:B8: the selection it goes to and what the
+    // name box then shows (a name that refers to exactly that range, one scoped
+    // to the sheet first, as in Excel), the name it defines for A7:B8, or the alert.
+    const cases: [typed: string, outcome: "defines" | "refuses" | [Selection, shows: string]][] = [
+      ["Region", [{ kind: "range", range: range(1, 1, 3, 2) }, "Region"]],
+      ["totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      // A sheet-qualified name, as Excel writes one scoped to a sheet.
+      ["'Sheet 1'!Totals", [{ kind: "range", range: range(4, 0, 5, 1) }, "Totals"]],
+      ["Orders", [{ kind: "range", range: range(10, 0, 12, 1) }, "A11"]],
+      ["Budget", "defines"],
+      // Not cell references: SALES and XFE are past column XFD.
+      ["Sales2026", "defines"],
+      ["XFE9", "defines"],
+      // Past 255 characters: the store keeps such a name from a 0.7 document, but Excel refuses it.
+      ...["Rate", "5B", "A1:", "1abc", "two words", "R[-9]C", "N".repeat(256)].map(
+        (typed): [string, "refuses"] => [typed, "refuses"],
+      ),
+    ];
+    for (const [typed, outcome] of cases) {
+      grid.setSelection(start);
+      enter(typed);
+      if (outcome === "defines") {
+        expect(grid.getSelection()).toEqual(start);
+        const names = grid.store.getWorkbook().namedRanges ?? [];
+        expect(names.find((definition) => definition.name === typed)).toEqual({
+          name: typed,
+          range: start.range,
+        });
+        expect(input.value).toBe(typed);
+        // One undoable change.
+        grid.undo();
+        expect(input.value).toBe("A7");
+        const after_undo = grid.store.getWorkbook().namedRanges ?? [];
+        expect(after_undo.some((definition) => definition.name === typed)).toBe(false);
+        continue;
+      }
+      if (outcome !== "refuses") {
+        expect(input.hasAttribute("aria-invalid")).toBe(false);
+        expect([grid.getSelection(), input.value]).toEqual(outcome);
+        continue;
+      }
 
-    for (const bad of ["", "5B", "A0", "ZZ9", "A999", "A1:", "A1:A999"]) {
-      input.value = bad;
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
       expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(grid.getSelection()).toEqual(before);
+      expect(grid.getSelection()).toEqual(start);
+      // The alert is read out as it opens; OK gives the name box the keys
+      // with the typed text selected, as in Excel.
+      const alert = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+      expect(alert.getAttribute("role")).toBe("alertdialog");
+      const message = document.getElementById(alert.getAttribute("aria-describedby") ?? "");
+      expect(message?.textContent).toBeTruthy();
+      await answerDialog(host, "OK");
+      expectSame(document.activeElement, input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, typed.length]);
     }
 
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
+    // An empty name box only marks itself, as Excel does nothing.
+    enter("");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector(".sheetwrite-dialog")).toBeNull();
   });
 });
 
 describe("createFormulaBar", () => {
   it("commits through the undoable grid path at the captured data address", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createFormulaBar(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLTextAreaElement)) throw new Error("formula bar must be a textarea");
-
+    const { grid, store, input } = mount_formula_bar();
     // Descending sort: view row 0 = data row 19.
     grid.setViewSort([{ col: 1, ascending: false }]);
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
@@ -356,24 +462,16 @@ describe("createFormulaBar", () => {
     input.value = "edited-via-bar";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
 
-    const dataAddr = { sheet: "s1", row: 19, col: 0 };
-    expect(store.getCell(dataAddr).resolved).toBe("edited-via-bar");
+    const data_addr = { sheet: "s1", row: 19, col: 0 };
+    expect(store.getCell(data_addr).resolved).toBe("edited-via-bar");
     expect(store.getCell({ sheet: "s1", row: 0, col: 0 }).resolved).toBe("Customer 0");
 
     grid.undo();
-    expect(store.getCell(dataAddr).resolved).toBe("Customer 19");
-
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
+    expect(store.getCell(data_addr).resolved).toBe("Customer 19");
   });
 
   it("never overwrites a focused dirty draft and restores on Escape", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createFormulaBar(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLTextAreaElement)) throw new Error("formula bar must be a textarea");
-
+    const { grid, input } = mount_formula_bar();
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
     const stable = input.value;
 
@@ -395,18 +493,10 @@ describe("createFormulaBar", () => {
 
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     expect(input.value).toBe(stable);
-
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
   });
 
   it("blocks commits in read-only mode", () => {
-    const { grid, store, host } = makeGrid();
-    const piece = createFormulaBar(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLTextAreaElement)) throw new Error("formula bar must be a textarea");
-
+    const { grid, store, piece, input } = mount_formula_bar();
     grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 0 } });
     piece.setReadOnly(true);
     expect(input.readOnly).toBe(true);
@@ -414,39 +504,27 @@ describe("createFormulaBar", () => {
     input.value = "should-not-land";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
     expect(store.getCell({ sheet: "s1", row: 1, col: 0 }).resolved).toBe("Customer 1");
-
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
   });
 
   describe("shares one draft with the cell editor", () => {
     function setup() {
-      const { grid, store, host } = makeGrid();
-      const piece = createFormulaBar(host, grid, {});
-      const bar = piece.element;
-      if (!(bar instanceof HTMLTextAreaElement)) throw new Error("formula bar must be a textarea");
+      const { grid, store, host, input: bar } = mount_formula_bar();
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 2, col: 0 } });
-      const cellEditor = (): HTMLTextAreaElement | null =>
+      const cell_editor = (): HTMLTextAreaElement | null =>
         host.querySelector<HTMLTextAreaElement>("textarea.sheetwrite-editor");
-      const type = (field: HTMLTextAreaElement, value: string, inputType = "insertText") => {
+      const type = (field: HTMLTextAreaElement, value: string, input_type = "insertText") => {
         field.value = value;
-        field.dispatchEvent(new InputEvent("input", { inputType }));
+        field.dispatchEvent(new InputEvent("input", { inputType: input_type }));
       };
-      const done = () => {
-        piece.destroy();
-        grid.destroy();
-        store.dispose();
-      };
-      return { grid, store, bar, cellEditor, type, done };
+      return { grid, store, bar, cellEditor: cell_editor, type };
     }
 
     it("shows every change in the cell editor in the bar, and Escape restores both", () => {
-      const { grid, bar, cellEditor, type, done } = setup();
+      const { grid, bar, cellEditor: cell_editor, type } = setup();
       expect(bar.value).toBe("Customer 2");
       grid.beginEdit(2, 0, "=");
       expect(bar.value).toBe("=");
-      const editor = cellEditor();
+      const editor = cell_editor();
       if (!editor) throw new Error("the cell editor did not open");
       type(editor, "=SUM(");
       expect(bar.value).toBe("=SUM(");
@@ -455,45 +533,42 @@ describe("createFormulaBar", () => {
       type(editor, "=SUM(", "historyUndo");
       expect(bar.value).toBe("=SUM(");
       editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-      expect(cellEditor()).toBeNull();
+      expect(cell_editor()).toBeNull();
       expect(bar.value).toBe("Customer 2");
-      done();
     });
 
     it("shows typing in the bar in the cell without moving focus, and commits from the bar", () => {
-      const { store, bar, cellEditor, type, done } = setup();
+      const { store, bar, cellEditor: cell_editor, type } = setup();
       bar.focus();
       type(bar, "Typed");
-      expect(cellEditor()?.value).toBe("Typed");
-      expect(document.activeElement).toBe(bar);
+      expect(cell_editor()?.value).toBe("Typed");
+      expectSame(document.activeElement, bar);
       type(bar, "Typed in bar", "insertFromPaste");
-      expect(cellEditor()?.value).toBe("Typed in bar");
+      expect(cell_editor()?.value).toBe("Typed in bar");
       bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
-      expect(cellEditor()).toBeNull();
+      expect(cell_editor()).toBeNull();
       expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).resolved).toBe("Typed in bar");
       expect(bar.value).toBe("Typed in bar");
-      done();
     });
 
     it("cancels the cell's draft when Escape is pressed in the bar", () => {
-      const { store, bar, cellEditor, type, done } = setup();
+      const { store, bar, cellEditor: cell_editor, type } = setup();
       bar.focus();
       type(bar, "draft");
       bar.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-      expect(cellEditor()).toBeNull();
+      expect(cell_editor()).toBeNull();
       expect(bar.value).toBe("Customer 2");
       expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).resolved).toBe("Customer 2");
-      done();
     });
 
     it("keeps the edit open when focus moves from the cell editor into the bar", () => {
-      const { grid, store, bar, cellEditor, type, done } = setup();
+      const { grid, store, bar, cellEditor: cell_editor, type } = setup();
       grid.beginEdit(2, 0, "a");
-      const editor = cellEditor();
+      const editor = cell_editor();
       if (!editor) throw new Error("the cell editor did not open");
       type(editor, "ab");
       bar.focus();
-      expect(cellEditor()).toBe(editor);
+      expectSame(cell_editor(), editor);
       type(bar, "abc");
       expect(editor.value).toBe("abc");
       editor.focus();
@@ -501,16 +576,14 @@ describe("createFormulaBar", () => {
       expect(bar.value).toBe("abcd");
       editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
       expect(store.getCell({ sheet: "s1", row: 2, col: 0 }).resolved).toBe("abcd");
-      done();
     });
 
     it("does not open the cell editor from the bar in read-only mode", () => {
-      const { grid, bar, cellEditor, type, done } = setup();
+      const { grid, bar, cellEditor: cell_editor, type } = setup();
       grid.setReadOnly(true);
       bar.focus();
       type(bar, "x");
-      expect(cellEditor()).toBeNull();
-      done();
+      expect(cell_editor()).toBeNull();
     });
   });
 });
@@ -518,7 +591,7 @@ describe("createFormulaBar", () => {
 describe("createSpreadsheetShell", () => {
   it("composes one grid with shell chrome and no duplicate built-ins", async () => {
     const host = mountHost();
-    const workbook = multiSheetWorkbook();
+    const workbook = multi_sheet_workbook();
     const ready: Grid[] = [];
 
     const shell = createSpreadsheetShell(host, {
@@ -536,8 +609,8 @@ describe("createSpreadsheetShell", () => {
     expect(host.querySelectorAll('[role="grid"]')).toHaveLength(1);
 
     // Tab activation switches by id.
-    const tabButtons = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    tabButtons[1]!.click();
+    const tab_buttons = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    tab_buttons[1]!.click();
     expect(shell.grid.getActiveSheet()).toBe("s2");
 
     const root = shell.element;
@@ -575,7 +648,7 @@ describe("createSpreadsheetShell", () => {
   it("keeps an open tab menu when a cell edit does not change the sheet list", () => {
     const host = mountHost();
     const shell = createSpreadsheetShell(host, {
-      grid: { workbook: multiSheetWorkbook(), data: makeColumnarData(10) },
+      grid: { workbook: multi_sheet_workbook(), data: makeColumnarData(10) },
     });
     const trigger = host.querySelector<HTMLButtonElement>(
       ".sheetwrite-shell-tabs .sheetwrite-tab-options-button",
@@ -604,7 +677,7 @@ describe("createSpreadsheetShell", () => {
   it("keeps read-only and config wrappers coherent with the shell chrome", async () => {
     const host = mountHost();
     const shell = createSpreadsheetShell(host, {
-      grid: { workbook: multiSheetWorkbook(), data: makeColumnarData(10) },
+      grid: { workbook: multi_sheet_workbook(), data: makeColumnarData(10) },
     });
 
     shell.setReadOnly(true);
@@ -637,30 +710,28 @@ describe("the formula bar's formula help", () => {
     const store = new SheetwriteStore(workbook, makeColumnarData(5));
     const host = mountHost();
     const grid = new GridImpl(host, { workbook, theme }, store);
-    const piece = createFormulaBar(host, grid, {});
-    const input = piece.element;
-    if (!(input instanceof HTMLTextAreaElement)) throw new Error("formula bar must be a textarea");
+    cleanups.push(
+      () => store.dispose(),
+      () => grid.destroy(),
+    );
+    const input = track(createFormulaBar(host, grid, {})).element as HTMLTextAreaElement;
 
     input.focus();
     input.value = "=SUM(";
     input.dispatchEvent(new Event("input"));
     // The help loads its chunk on the first formula, then adds its layer.
-    const findLayer = () => document.querySelector<HTMLElement>(".sheetwrite-formula-help");
+    const find_layer = () => document.querySelector<HTMLElement>(".sheetwrite-formula-help");
     const { promise: added, resolve } = Promise.withResolvers<HTMLElement>();
     const observer = new MutationObserver(() => {
-      const layer = findLayer();
+      const layer = find_layer();
       if (layer !== null) resolve(layer);
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    const layer = findLayer() ?? (await added);
+    const layer = find_layer() ?? (await added);
     observer.disconnect();
 
-    const background = layer.style.getPropertyValue("--sheetwrite-assist-bg");
-    const text = layer.style.getPropertyValue("--sheetwrite-assist-fg");
+    const background = layer.style.getPropertyValue("--sheetwrite-widget-bg");
+    const text = layer.style.getPropertyValue("--sheetwrite-widget-fg");
     expect([background, text]).toEqual([theme.bg, theme.fg]);
-
-    piece.destroy();
-    grid.destroy();
-    store.dispose();
   });
 });

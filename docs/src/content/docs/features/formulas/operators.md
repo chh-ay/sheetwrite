@@ -3,8 +3,10 @@ title: Operators
 description: Combine values and references with spreadsheet operators, intersections, unions, and 3-D sheet spans.
 ---
 
+Operators combine values and references in a formula: arithmetic such as `+` and `^`, text joining with `&`, comparisons such as `<`, and the reference operators that join or overlap ranges. This example adds the cells two ranges share, then two separate areas:
+
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Add shared cells and separate areas"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 3 },
       value: { kind: "formula", src: "=SUM(A1:C3 B2:C3)" } },
@@ -60,7 +62,7 @@ const grid = createGrid(host, {
   },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 3 },
       value: { kind: "formula", src: "=SUM(A1:C3 B2:C3)" } },
@@ -79,13 +81,14 @@ grid.store.applyTransaction({
 | Range | `:`, postfix `#` (spill) | — |
 | Intersection | space between two references | left |
 | Union | `,` inside parentheses that are not a function call | left |
+| Implicit intersection | prefix `@` | right |
 | Unary sign | unary `+`, unary `-` | right |
 | Percentage | postfix `%` | left |
 | Exponentiation | `^` | left |
 | Multiplication | `*`, `/` | left |
 | Addition | `+`, `-` | left |
 | Concatenation | `&` | left |
-| Comparison | `=`, `<>`, `<`, `>`, `<=`, `>=` | one comparison |
+| Comparison | `=`, `<>`, `<`, `>`, `<=`, `>=` | not chained: one comparison per expression, so write `=(1<2)<3`, not `=1<2<3` |
 
 This follows Excel's spreadsheet precedence, not programming-language conventions:
 
@@ -113,6 +116,27 @@ A space between two references is the intersection operator. `=SUM(A1:C3 B2:D4)`
 
 Other spaces are not operators. Spaces around other operators, after commas, before `)`, and between a function name and `(` do not change the formula.
 
+## Implicit intersection
+
+`@` before an operand reads it as one value, as Excel's [implicit intersection operator](https://support.microsoft.com/en-us/office/implicit-intersection-operator-ce3be07b-0101-4450-a24e-c1c999be2b34) does. `=@A1:A10` in row 5 returns the value of `A5`, and `=@SEQUENCE(3)` returns `1` instead of spilling.
+
+| Operand | Result |
+| --- | --- |
+| A range or a table column | The cell in the formula's row, for one column, or in its column, for one row. A range of several rows and columns needs both. |
+| A range that has no cell in the formula's row or column | `#VALUE!` |
+| An array, such as `@SEQUENCE(3)` or `@{5,6}` | Its top-left value. |
+| One cell or one value | That value. |
+
+`@` takes the whole reference after it, so `=@A1:C3 B2:D4` is `=@(A1:C3 B2:D4)`.
+
+### Implicit intersection in XLSX files
+
+A formula that an XLSX file does not mark as a dynamic array is a legacy formula. Excel reads it with implicit intersection and shows `@` where that applies, and Sheetwrite reads it the same way. `=A1:A10` imports as `=@A1:A10`, `=INDEX(A1:A10,B1)` as `=@INDEX(A1:A10,B1)` and `=SUM(A1:A3*B1:B3)` as `=SUM(@A1:A3*@B1:B3)`. An argument that Excel reads as an array, such as each argument of `SUMPRODUCT` or the vectors of `LOOKUP`, gets no `@`. Excel's `_xlfn.SINGLE(A1:A10)` imports as `@A1:A10`.
+
+Export does the reverse. A formula that reads a range as an array where Excel would intersect it, such as `=SUM(A1:A3*B1:B3)`, is written as a dynamic array, so Excel computes the same result. In any other formula, an `@` that Excel would show anyway is left out, and every other `@` is written as `_xlfn.SINGLE`.
+
+A defined name does not tell the import whether it refers to several cells, so a legacy formula such as `=Prices` gets no `@` and spills where Excel returns one value. Write `=@Prices` for one value.
+
 ## Union
 
 A comma inside parentheses that are not a function call is the union operator. `=SUM((A1:A2,C1:C2))` adds both ranges. `=COUNT((A1,B2,C3))` counts three cells. A comma that separates function arguments is not a union.
@@ -125,6 +149,8 @@ Functions that read their arguments as a list of values accept a union. Examples
 | `AREAS(reference)` | Returns the number of union members, or `1` for a cell, range or intersection. |
 
 A union in other positions returns `#VALUE!`. Examples are `=(A1,B1)`, the table of `VLOOKUP`, and `ROWS`.
+
+A defined name can refer to a union. In a name's formula a comma needs no parentheses, as in Excel's Name Manager: with `Picked` defined as `=Sheet1!$A$1,Sheet1!$B$2:$B$3`, `=SUM(Picked)` adds both areas, `=AREAS(Picked)` returns `2`, and `=Picked` returns `#VALUE!`. XLSX import and export keep the name as Excel writes it.
 
 ## 3-D references
 
@@ -149,7 +175,7 @@ Row and column insertions and deletions on one sheet do not change a 3-D referen
 
 Intersection dependencies include only the shared cells. Formula text for reference operators survives display, editing, and memory transfer.
 
-XLSX import and export keep the Excel formula text of intersections, unions and 3-D references. Examples are `SUM(Jan:Mar!A1)`, `SUM((A1,B1))` and `SUM(A1:A3 A2:A4)`.
+XLSX import and export keep the Excel formula text of intersections, unions and 3-D references. Examples are `SUM(Jan:Mar!A1)`, `SUM((A1,B1))` and `SUM(A1:A3 A2:A4)`. For `@`, see [implicit intersection in XLSX files](#implicit-intersection-in-xlsx-files).
 
 ## See also
 

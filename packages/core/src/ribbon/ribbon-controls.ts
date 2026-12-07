@@ -3,29 +3,38 @@
 // ribbon-popup.ts. The full ribbon, the compact ribbon and the toolbar all
 // render through `renderControl`, so they share look, state and keyboard.
 
-import { errorDetail } from "../action-feedback.js";
+import { actionFeedbackFor, errorDetail } from "../action-feedback.js";
 import { isDashboard } from "../dashboard.js";
+import { h } from "../dom.js";
+import { dropdown } from "../dropdown.js";
 import type { IconName } from "../icons/icon-names.js";
 import { iconNode } from "../icons/resolve.js";
 import { isKeyboardAction } from "../keymap.js";
+import { drillsDown, showInSurface } from "../menu-surface.js";
+import { menuRow, SUBMENU_HOVER_MS } from "../menu.js";
 import { selectionCell } from "../selection.js";
 import type { Grid, GridCommandName, GridCommandState, IconOverrides } from "../types/grid.js";
 import {
   EDIT_STATE_COMMAND,
   type RibbonAvailability,
   type RibbonButtonSpec,
+  type RibbonCheckSpec,
   type RibbonColorSpec,
   type RibbonComboSpec,
   type RibbonControlSpec,
+  type RibbonFieldSpec,
   type RibbonFocus,
   type RibbonFormSpec,
+  type RibbonGallerySpec,
   type RibbonMenuItem,
   type RibbonMenuSpec,
   type RibbonPlacementSpec,
+  type RibbonSubmenuItem,
 } from "./command-spec.js";
+import { pivotInsertForm } from "./pivot-insert-form.js";
 import { STANDARD_COLORS, THEME_COLOR_ROWS } from "./ribbon-colors.js";
 import { steppedZoom, ZOOM_RESET, zoomLabel } from "./ribbon-model.js";
-import { focusInSurface, type RibbonPopup, showInSurface } from "./ribbon-popup.js";
+import { focusInSurface, type RibbonPopup } from "./ribbon-popup.js";
 
 /**
  * Command state lookup: backed by an event's snapshot when one arrived, else
@@ -62,43 +71,56 @@ export interface RibbonControlView {
 }
 
 /** Mouse presses on ribbon chrome must not take focus or selection from the grid. */
-const keepFocus = (event: Event): void => event.preventDefault();
+const keep_focus = (event: Event): void => event.preventDefault();
 
 /** A click with `detail` 0 came from the keyboard (Enter or Space). */
-const fromKeyboard = (event: MouseEvent): boolean => event.detail === 0;
+const from_keyboard = (event: MouseEvent): boolean => event.detail === 0;
 
 export function isDisabled(availability: RibbonAvailability, states: RibbonCommandStates): boolean {
   if (availability === "view") return false;
   return states(availability === "edit" ? EDIT_STATE_COMMAND : availability).disabled;
 }
 
-function icon(name: IconName, overrides: IconOverrides | undefined): HTMLSpanElement {
-  const span = document.createElement("span");
-  span.className = "sheetwrite-ribbon-icon";
-  span.appendChild(iconNode(name, overrides));
-  return span;
+/**
+ * A ribbon or toolbar button: the dense ghost button primitive plus its area
+ * class. A mouse press on it keeps focus and selection in the grid.
+ */
+export function ribbonButton(areaClass = "sheetwrite-ribbon-button"): HTMLButtonElement {
+  const button = h("button", {
+    type: "button",
+    className: `sheetwrite-button ${areaClass}`,
+    "data-variant": "ghost",
+    "data-size": "sm",
+  });
+  button.addEventListener("mousedown", keep_focus);
+  return button;
 }
 
-function caret(): HTMLSpanElement {
-  const span = document.createElement("span");
-  span.className = "sheetwrite-ribbon-caret";
-  span.setAttribute("aria-hidden", "true");
-  return span;
+/** A glyph in an icon slot: the slot holds a host override, which may be text or an svg. */
+export function iconSlot(name: IconName, overrides: IconOverrides | undefined): HTMLSpanElement {
+  return h("span", "sheetwrite-icon-slot", iconNode(name, overrides));
+}
+
+/** The chevron of a button that opens a menu or list. */
+export function chevron(): HTMLSpanElement {
+  return h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" });
+}
+
+/** A button's text: the label edge child. */
+export function buttonLabel(text: string): HTMLSpanElement {
+  return h("span", "sheetwrite-label", text);
 }
 
 /** A ribbon button that shows only a glyph; `label` is its accessible name and tooltip. */
-function iconButton(
+function icon_button(
   label: string,
-  iconName: IconName,
+  icon_name: IconName,
   overrides: IconOverrides | undefined,
 ): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "sheetwrite-ribbon-button";
+  const button = ribbonButton();
   button.title = label;
   button.setAttribute("aria-label", label);
-  button.append(icon(iconName, overrides));
-  button.addEventListener("mousedown", keepFocus);
+  button.append(iconSlot(icon_name, overrides));
   return button;
 }
 
@@ -107,66 +129,59 @@ function iconButton(
  * stays with the word after it, or with the word before it when it ends the
  * label.
  */
-function tiedToPrevious(words: readonly string[], index: number): boolean {
+function tied_to_previous(words: readonly string[], index: number): boolean {
   return (
     words[index - 1]?.length === 1 || (words[index]?.length === 1 && index === words.length - 1)
   );
 }
 
 /**
- * A label's shown text, with each one-letter word tied by a no-break space to
- * the word after it, or to the word before it when it ends the label. A large
- * button's label then breaks only between whole phrases, as Excel's two-line
- * labels do: "Sort" / "A to Z", never "Sort A to" / "Z".
- */
-function wrappedLabel(label: string): string {
-  const words = label.split(" ");
-  let text = words[0] ?? "";
-  for (let index = 1; index < words.length; index += 1) {
-    text += `${tiedToPrevious(words, index) ? "\u00a0" : " "}${words[index] ?? ""}`;
-  }
-  return text;
-}
-
-/**
- * A folded group's name on at most two lines, joined by a line feed: broken
- * at the space that keeps the longer line shortest, never at a space
- * {@link wrappedLabel} ties. "Get & Transform Data" reads "Get & Transform" /
- * "Data"; a one-word name stays on one line.
+ * A large button's label or a folded group's name on at most two lines,
+ * joined by a line feed, as Excel's large buttons show them: broken at the
+ * space that keeps the longer line shortest, never at a space that would
+ * strand a one-letter word. "Get & Transform Data" reads "Get & Transform" /
+ * "Data" and "Sort A to Z" reads "Sort" / "A to Z"; one word stays on one line.
  */
 export function twoLineLabel(label: string): string {
   const words = label.split(" ");
-  let breakAt = -1;
+  let break_at = -1;
   let longest = Number.POSITIVE_INFINITY;
   for (let index = 1; index < words.length; index += 1) {
-    if (tiedToPrevious(words, index)) continue;
+    if (tied_to_previous(words, index)) continue;
     const first = words.slice(0, index).join(" ").length;
     const second = words.slice(index).join(" ").length;
     if (Math.max(first, second) >= longest) continue;
     longest = Math.max(first, second);
-    breakAt = index;
+    break_at = index;
   }
-  if (breakAt === -1) return label;
-  return `${words.slice(0, breakAt).join(" ")}\n${words.slice(breakAt).join(" ")}`;
+  if (break_at === -1) return label;
+  return `${words.slice(0, break_at).join(" ")}\n${words.slice(break_at).join(" ")}`;
 }
 
-function commandButton(
+/**
+ * A command's button. A large one shows its label on up to two lines; when it
+ * `opens_menu`, its chevron ends the second line, as in Excel: after "Panes"
+ * in "Freeze" / "Panes", and on a line of its own under a one-line label
+ * such as "Insert", which the trailing line feed gives it.
+ */
+function command_button(
   label: string,
-  iconName: IconName,
+  icon_name: IconName,
   large: boolean,
   overrides: IconOverrides | undefined,
+  opens_menu = false,
 ): HTMLButtonElement {
-  const button = iconButton(label, iconName, overrides);
+  const button = icon_button(label, icon_name, overrides);
   if (large) button.dataset.large = "";
-  const text = document.createElement("span");
-  text.className = "sheetwrite-ribbon-label";
-  text.textContent = wrappedLabel(label);
-  button.append(text);
+  let shown = large ? twoLineLabel(label) : label;
+  if (large && opens_menu && !shown.includes("\n")) shown += "\n";
+  button.append(buttonLabel(shown));
+  if (opens_menu) button.append(chevron());
   return button;
 }
 
 /** The tooltip: the description or label, and the shortcut when the grid binds one to the command. */
-function commandTitle(spec: RibbonButtonSpec, grid: Grid): string {
+function command_title(spec: RibbonButtonSpec, grid: Grid): string {
   const text = spec.description ?? spec.label;
   if (!isKeyboardAction(spec.id)) return text;
 
@@ -174,8 +189,8 @@ function commandTitle(spec: RibbonButtonSpec, grid: Grid): string {
   return shortcut === "" ? text : `${text} (${shortcut})`;
 }
 
-function renderButton(spec: RibbonButtonSpec, context: RibbonContext): RibbonControlView {
-  const button = commandButton(spec.label, spec.icon, spec.large === true, context.icons);
+function render_button(spec: RibbonButtonSpec, context: RibbonContext): RibbonControlView {
+  const button = command_button(spec.label, spec.icon, spec.large === true, context.icons);
   button.addEventListener("click", () =>
     context.run(spec.id, () => spec.run(context.grid), button),
   );
@@ -186,14 +201,17 @@ function renderButton(spec: RibbonButtonSpec, context: RibbonContext): RibbonCon
     element: button,
     refresh({ state }) {
       button.disabled = isDisabled(spec.availability, state);
-      const title = commandTitle(spec, context.grid);
+      const title = command_title(spec, context.grid);
       if (button.title !== title) button.title = title;
 
-      const pressedBy = spec.toggle ? spec.availability : "view";
-      if (pressedBy === "edit" || pressedBy === "view") return;
-
-      const activity = state(pressedBy).activity;
-      const next = activity === "mixed" ? "mixed" : String(activity === "active");
+      let next: string;
+      if (spec.pressed !== undefined) next = String(spec.pressed(context.grid));
+      else {
+        const pressed_by = spec.toggle ? spec.availability : "view";
+        if (pressed_by === "edit" || pressed_by === "view") return;
+        const activity = state(pressed_by).activity;
+        next = activity === "mixed" ? "mixed" : String(activity === "active");
+      }
       if (next === pressed) return;
       pressed = next;
       button.setAttribute("aria-pressed", next);
@@ -201,32 +219,92 @@ function renderButton(spec: RibbonButtonSpec, context: RibbonContext): RibbonCon
   };
 }
 
-/** A `role="menu"` surface whose items run once and close the menu. */
-function menuSurface(items: readonly RibbonMenuItem[], context: RibbonContext): HTMLElement {
-  const menu = document.createElement("div");
-  menu.className = "sheetwrite-ribbon-menu";
+/**
+ * A `role="menu"` surface. A command row runs once and closes the menu; a
+ * submenu row opens its list on a click, ArrowRight or a hover, and
+ * ArrowLeft in the list goes back to the row.
+ */
+function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext): HTMLElement {
+  const menu = h("div");
+  // The submenu row whose list is open, so hovering another row closes it.
+  let open_row: HTMLElement | null = null;
+  let hover_timer = 0;
+  const open_submenu = (row: HTMLElement, entry: RibbonSubmenuItem, focus: boolean): void => {
+    if (context.popup.isOpen(row)) {
+      if (focus) context.popup.focusFirst(row);
+      return;
+    }
+    open_row = row;
+    const list = menu_surface(entry.items, context);
+    list.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      context.popup.closeFrom(row, true);
+    });
+    context.popup.open(row, list, {
+      role: "menu",
+      label: entry.label,
+      focus,
+      drillIn: true,
+      beside: true,
+    });
+  };
   for (const entry of items) {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "sheetwrite-ribbon-menu-item";
-    item.setAttribute("role", "menuitem");
-    item.tabIndex = -1;
+    const item = menuRow("button", {
+      label: entry.label,
+      icon:
+        entry.icon === undefined || entry.thumbnail !== undefined
+          ? undefined
+          : iconNode(entry.icon, context.icons),
+      submenu: entry.items !== undefined,
+    });
     if (entry.description !== undefined) item.title = entry.description;
-    if (entry.icon !== undefined) item.appendChild(icon(entry.icon, context.icons));
-    item.append(entry.label);
-    item.addEventListener("mousedown", keepFocus);
-    item.addEventListener("click", (event) => {
-      const keyboard = fromKeyboard(event);
-      context.popup.closeAll(keyboard);
-      context.run(entry.label, () => entry.run(context.grid));
-      if (!keyboard) context.focusGrid();
+    if (entry.keyTip !== undefined) item.dataset.keyTip = entry.keyTip;
+    if (entry.thumbnail !== undefined) {
+      item.prepend(
+        h(
+          "span",
+          { className: "sheetwrite-ribbon-thumbnail", "aria-hidden": "true" },
+          entry.thumbnail(),
+        ),
+      );
+    }
+    item.addEventListener("mousedown", keep_focus);
+    if (entry.items === undefined) {
+      const run = entry.run;
+      item.addEventListener("click", (event) => {
+        const keyboard = from_keyboard(event);
+        context.popup.closeAll(keyboard);
+        context.run(entry.label, () => run(context.grid));
+        if (!keyboard) context.focusGrid();
+      });
+    } else {
+      item.addEventListener("click", (event) => open_submenu(item, entry, from_keyboard(event)));
+      item.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight") return;
+        event.preventDefault();
+        event.stopPropagation();
+        open_submenu(item, entry, true);
+      });
+    }
+    // A hover opens a submenu row's list and closes another row's, as in
+    // Excel; a phone or touch screen moves through the menu by taps only.
+    item.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "mouse" || drillsDown()) return;
+      window.clearTimeout(hover_timer);
+      hover_timer = window.setTimeout(() => {
+        if (!menu.isConnected) return;
+        if (entry.items !== undefined) open_submenu(item, entry, false);
+        else if (open_row !== null) context.popup.closeFrom(open_row, false);
+      }, SUBMENU_HOVER_MS);
     });
     menu.appendChild(item);
   }
   return menu;
 }
 
-function renderMenu(spec: RibbonMenuSpec, context: RibbonContext): RibbonControlView {
+function render_menu(spec: RibbonMenuSpec, context: RibbonContext): RibbonControlView {
   const large = spec.large === true;
   const open = (trigger: HTMLButtonElement, keyboard: boolean): void => {
     if (context.popup.isOpen(trigger)) {
@@ -234,26 +312,25 @@ function renderMenu(spec: RibbonMenuSpec, context: RibbonContext): RibbonControl
       return;
     }
     const items = typeof spec.items === "function" ? spec.items(context.grid) : spec.items;
-    context.popup.open(trigger, menuSurface(items, context), {
+    context.popup.open(trigger, menu_surface(items, context), {
       role: "menu",
       label: spec.label,
       focus: keyboard,
     });
   };
 
-  const arrowKeyOpens = (trigger: HTMLButtonElement) => (event: KeyboardEvent) => {
+  const arrow_key_opens = (trigger: HTMLButtonElement) => (event: KeyboardEvent) => {
     if (event.key !== "ArrowDown") return;
     event.preventDefault();
     open(trigger, true);
   };
 
   if (spec.run === undefined) {
-    const trigger = commandButton(spec.label, spec.icon, large, context.icons);
-    trigger.appendChild(caret());
+    const trigger = command_button(spec.label, spec.icon, large, context.icons, true);
     trigger.setAttribute("aria-haspopup", "menu");
     trigger.setAttribute("aria-expanded", "false");
-    trigger.addEventListener("click", (event) => open(trigger, fromKeyboard(event)));
-    trigger.addEventListener("keydown", arrowKeyOpens(trigger));
+    trigger.addEventListener("click", (event) => open(trigger, from_keyboard(event)));
+    trigger.addEventListener("keydown", arrow_key_opens(trigger));
     return {
       element: trigger,
       refresh({ state }) {
@@ -264,24 +341,15 @@ function renderMenu(spec: RibbonMenuSpec, context: RibbonContext): RibbonControl
 
   // Split button: the face repeats the default command, the arrow opens the list.
   const run = spec.run;
-  const split = document.createElement("div");
-  split.className = "sheetwrite-ribbon-split";
-  if (large) split.dataset.large = "";
-  const face = commandButton(spec.label, spec.icon, large, context.icons);
+  const face = command_button(spec.label, spec.icon, large, context.icons);
   face.addEventListener("click", () => context.run(spec.id, () => run(context.grid), face));
-  const arrow = document.createElement("button");
-  arrow.type = "button";
-  arrow.className = "sheetwrite-ribbon-split-arrow";
-  arrow.title = `${spec.label} options`;
-  arrow.setAttribute("aria-label", `${spec.label} options`);
-  arrow.setAttribute("aria-haspopup", "menu");
-  arrow.setAttribute("aria-expanded", "false");
-  arrow.appendChild(caret());
-  arrow.addEventListener("mousedown", keepFocus);
-  arrow.addEventListener("click", (event) => open(arrow, fromKeyboard(event)));
-  arrow.addEventListener("keydown", arrowKeyOpens(arrow));
-  face.addEventListener("keydown", arrowKeyOpens(arrow));
-  split.append(face, arrow);
+  const arrow = split_arrow(spec.label);
+  // Large, the label and caret are the arrow half, as in Excel; the face is the icon.
+  if (large) arrow.prepend(buttonLabel(face.querySelector(".sheetwrite-label")?.textContent ?? ""));
+  arrow.addEventListener("click", (event) => open(arrow, from_keyboard(event)));
+  arrow.addEventListener("keydown", arrow_key_opens(arrow));
+  face.addEventListener("keydown", arrow_key_opens(arrow));
+  const split = split_button(face, arrow, large);
   return {
     element: split,
     refresh({ state }) {
@@ -292,37 +360,76 @@ function renderMenu(spec: RibbonMenuSpec, context: RibbonContext): RibbonControl
   };
 }
 
-let comboSerial = 0;
+/**
+ * The arrow half of a split button: it opens the list of the face's command.
+ * An icon button, so the chevron alone sets its width; a large one also shows
+ * the label, which ribbon.css shows instead of the face's.
+ */
+function split_arrow(label: string): HTMLButtonElement {
+  const arrow = ribbonButton("sheetwrite-ribbon-split-arrow");
+  arrow.classList.replace("sheetwrite-button", "sheetwrite-icon-button");
+  arrow.title = `${label} options`;
+  arrow.setAttribute("aria-label", `${label} options`);
+  arrow.setAttribute("aria-haspopup", "menu");
+  arrow.setAttribute("aria-expanded", "false");
+  arrow.appendChild(chevron());
+  return arrow;
+}
 
-function renderCombo(spec: RibbonComboSpec, context: RibbonContext): RibbonControlView {
-  comboSerial += 1;
-  const listId = `sheetwrite-ribbon-list-${comboSerial}`;
-  const box = document.createElement("div");
-  box.className = "sheetwrite-ribbon-combo";
-  box.style.width = `${spec.width}px`;
+/** The face and arrow joined into one split button. */
+function split_button(
+  face: HTMLButtonElement,
+  arrow: HTMLButtonElement,
+  large: boolean,
+): HTMLDivElement {
+  const split = h("div", "sheetwrite-split sheetwrite-ribbon-split", face, arrow);
+  if (large) split.dataset.large = "";
+  return split;
+}
 
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "sheetwrite-ribbon-combo-input";
-  input.title = spec.label;
-  input.setAttribute("role", "combobox");
-  input.setAttribute("aria-label", spec.label);
-  input.setAttribute("aria-autocomplete", "list");
-  input.setAttribute("aria-expanded", "false");
-  input.setAttribute("aria-controls", listId);
-  input.spellcheck = false;
+let combo_serial = 0;
 
-  const arrow = document.createElement("button");
-  arrow.type = "button";
-  arrow.className = "sheetwrite-ribbon-combo-arrow";
-  arrow.tabIndex = -1;
-  arrow.setAttribute("aria-label", `${spec.label} list`);
-  arrow.appendChild(caret());
-  arrow.addEventListener("mousedown", keepFocus);
+function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonControlView {
+  combo_serial += 1;
+  const list_id = `sheetwrite-ribbon-list-${combo_serial}`;
+  const box = h("div", {
+    className: "sheetwrite-field sheetwrite-ribbon-combo",
+    "data-size": "sm",
+  });
 
-  // The box shows what the focus cell has, written only on change.
+  const input = h("input", {
+    type: "text",
+    className: "sheetwrite-field-input",
+    // The box fits its longest common value in the field's own font.
+    size: spec.chars,
+    title: spec.label,
+    role: "combobox",
+    "aria-label": spec.label,
+    "aria-autocomplete": "list",
+    "aria-expanded": "false",
+    "aria-controls": list_id,
+    spellcheck: false,
+  });
+
+  // The field's trailing edge child: a bare icon slot that opens the list.
+  const arrow = h(
+    "button",
+    {
+      type: "button",
+      className: "sheetwrite-icon-slot",
+      tabIndex: -1,
+      "aria-label": `${spec.label} list`,
+    },
+    chevron(),
+  );
+  arrow.addEventListener("mousedown", keep_focus);
+
+  // The box shows what the focus cell has, written only on change. A value
+  // longer than the box ends in an ellipsis, so the tooltip names it whole.
   const show = (value: string): void => {
-    if (input.value !== value) input.value = value;
+    if (input.value === value) return;
+    input.value = value;
+    input.title = value === "" ? spec.label : `${spec.label}: ${value}`;
   };
   const revert = (): void => show(spec.read(context.focus()));
   const commit = (value: string): void => {
@@ -336,34 +443,28 @@ function renderCombo(spec: RibbonComboSpec, context: RibbonContext): RibbonContr
     context.focusGrid();
   };
 
-  const openList = (focus: boolean): void => {
-    const list = document.createElement("div");
-    list.id = listId;
-    list.className = "sheetwrite-ribbon-listbox";
+  const open_list = (focus: boolean): void => {
+    const list = h("div", { id: list_id });
     const current = input.value;
     for (const value of spec.options) {
-      const option = document.createElement("div");
-      option.className = "sheetwrite-ribbon-option";
-      option.setAttribute("role", "option");
+      const option = menuRow("div", { label: value, role: "option" });
       option.setAttribute("aria-selected", String(value === current));
-      option.tabIndex = -1;
-      option.textContent = value;
       // `inherit` is not valid inside a family list, so fall back to a generic.
       if (spec.previewFont) option.style.fontFamily = `"${value}", system-ui, sans-serif`;
-      list.appendChild(option);
+      list.append(option);
     }
 
     // One set of listeners for the whole list instead of one per option.
-    const optionOf = (target: EventTarget | null): HTMLElement | null =>
+    const option_of = (target: EventTarget | null): HTMLElement | null =>
       target instanceof HTMLElement ? target.closest<HTMLElement>('[role="option"]') : null;
-    list.addEventListener("mousedown", keepFocus);
+    list.addEventListener("mousedown", keep_focus);
     list.addEventListener("click", (event) => {
-      const option = optionOf(event.target);
+      const option = option_of(event.target);
       if (option?.textContent != null) commit(option.textContent);
     });
     list.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
-      const option = optionOf(event.target);
+      const option = option_of(event.target);
       if (option?.textContent == null) return;
       event.preventDefault();
       commit(option.textContent);
@@ -376,7 +477,7 @@ function renderCombo(spec: RibbonComboSpec, context: RibbonContext): RibbonContr
 
   arrow.addEventListener("click", () => {
     if (context.popup.isOpen(input)) context.popup.closeFrom(input, false);
-    else openList(false);
+    else open_list(false);
   });
   input.addEventListener("focus", () => input.select());
   input.addEventListener("keydown", (event) => {
@@ -390,7 +491,7 @@ function renderCombo(spec: RibbonComboSpec, context: RibbonContext): RibbonContr
       revert();
     } else if (event.key === "ArrowDown" && event.altKey) {
       event.preventDefault();
-      openList(true);
+      open_list(true);
     }
   });
   input.addEventListener("blur", () => {
@@ -412,33 +513,32 @@ function renderCombo(spec: RibbonComboSpec, context: RibbonContext): RibbonContr
 
 /** Swatches carry their color as data; the palette handles all picks with one listener. */
 function swatch(label: string, color: string | null): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.tabIndex = -1;
-  button.title = label;
-  button.dataset.color = color ?? "";
-  button.setAttribute("role", "menuitem");
-  button.setAttribute("aria-label", label);
+  const button = h("button", {
+    type: "button",
+    tabIndex: -1,
+    title: label,
+    "data-color": color ?? "",
+    role: "menuitem",
+    "aria-label": label,
+  });
   if (color === null) {
-    button.className = "sheetwrite-ribbon-menu-item";
-    button.textContent = label;
+    button.className = "sheetwrite-row";
+    button.append(buttonLabel(label));
   } else {
-    button.className = "sheetwrite-ribbon-swatch";
-    button.style.backgroundColor = color;
+    button.className = "sheetwrite-swatch";
+    button.style.setProperty("--sheetwrite-swatch", color);
   }
   return button;
 }
 
-function renderColor(spec: RibbonColorSpec, context: RibbonContext): RibbonControlView {
+function render_color(spec: RibbonColorSpec, context: RibbonContext): RibbonControlView {
   let current = spec.initial;
-  const split = document.createElement("div");
-  split.className = "sheetwrite-ribbon-split";
-  const face = commandButton(spec.label, spec.icon, false, context.icons);
-  // The bar under the icon shows the color the face applies, as in Excel.
-  const bar = document.createElement("span");
-  bar.className = "sheetwrite-ribbon-color-bar";
+  const face = command_button(spec.label, spec.icon, false, context.icons);
+  // The bar under the icon shows the color the face applies, as in Excel. It
+  // sits in the icon's slot, so the face's edge children stay the icon and label.
+  const bar = h("span", "sheetwrite-ribbon-color-bar");
   bar.style.backgroundColor = current;
-  face.appendChild(bar);
+  face.querySelector(".sheetwrite-icon-slot")?.appendChild(bar);
 
   const apply = (color: string | null): void => {
     context.popup.closeAll(false);
@@ -455,35 +555,21 @@ function renderColor(spec: RibbonColorSpec, context: RibbonContext): RibbonContr
     context.run(spec.id, () => spec.apply(context.grid, current), face),
   );
 
-  const arrow = document.createElement("button");
-  arrow.type = "button";
-  arrow.className = "sheetwrite-ribbon-split-arrow";
-  arrow.title = `${spec.label} options`;
-  arrow.setAttribute("aria-label", `${spec.label} options`);
-  arrow.setAttribute("aria-haspopup", "menu");
-  arrow.setAttribute("aria-expanded", "false");
-  arrow.appendChild(caret());
-  arrow.addEventListener("mousedown", keepFocus);
+  const arrow = split_arrow(spec.label);
   arrow.addEventListener("click", (event) => {
     if (context.popup.isOpen(arrow)) {
       context.popup.closeFrom(arrow, false);
       return;
     }
 
-    const palette = document.createElement("div");
-    palette.className = "sheetwrite-ribbon-palette";
-    palette.appendChild(swatch(spec.clearLabel, null));
+    const palette = h("div", "sheetwrite-ribbon-palette", swatch(spec.clearLabel, null));
     for (const [heading, rows] of [
       ["Theme Colors", THEME_COLOR_ROWS],
       ["Standard Colors", [STANDARD_COLORS]],
     ] as const) {
-      const title = document.createElement("div");
-      title.className = "sheetwrite-ribbon-palette-heading";
-      title.textContent = heading;
-      const grid = document.createElement("div");
-      grid.className = "sheetwrite-ribbon-palette-grid";
-      for (const row of rows) for (const color of row) grid.appendChild(swatch(color, color));
-      palette.append(title, grid);
+      const grid = h("div", "sheetwrite-ribbon-palette-grid");
+      for (const row of rows) for (const color of row) grid.append(swatch(color, color));
+      palette.append(h("div", "sheetwrite-heading", heading), grid);
     }
 
     // One listener for every swatch; an empty color is "Automatic" / "No Fill".
@@ -499,25 +585,18 @@ function renderColor(spec: RibbonColorSpec, context: RibbonContext): RibbonContr
       if (button) apply(button.dataset.color || null);
     });
 
-    const more = document.createElement("label");
-    more.className = "sheetwrite-ribbon-menu-item";
-    more.textContent = "More Colors…";
-    const input = document.createElement("input");
-    input.type = "color";
-    input.value = current;
-    input.setAttribute("aria-label", "More colors");
+    const input = h("input", { type: "color", value: current, "aria-label": "More colors" });
     // `change` fires once when the native picker closes; `input` fires per drag.
     input.addEventListener("change", () => apply(input.value));
-    more.appendChild(input);
-    palette.appendChild(more);
+    palette.append(h("label", "sheetwrite-row", buttonLabel("More Colors…"), input));
     context.popup.open(arrow, palette, {
       role: "menu",
       label: spec.label,
-      focus: fromKeyboard(event),
+      focus: from_keyboard(event),
     });
   });
 
-  split.append(face, arrow);
+  const split = split_button(face, arrow, false);
   return {
     element: split,
     refresh({ state }) {
@@ -528,36 +607,39 @@ function renderColor(spec: RibbonColorSpec, context: RibbonContext): RibbonContr
   };
 }
 
-function renderForm(spec: RibbonFormSpec, context: RibbonContext): RibbonControlView {
-  const trigger = commandButton(spec.label, spec.icon, true, context.icons);
+/** A ribbon form's error line, hidden until a submit fails. */
+function form_error(): HTMLParagraphElement {
+  return h("p", { className: "sheetwrite-ribbon-form-error", role: "alert", hidden: true });
+}
+
+function ok_button(): HTMLButtonElement {
+  return h(
+    "button",
+    { type: "submit", className: "sheetwrite-button", "data-variant": "primary" },
+    "OK",
+  );
+}
+
+function render_form(spec: RibbonFormSpec, context: RibbonContext): RibbonControlView {
+  const trigger = command_button(spec.label, spec.icon, true, context.icons);
   trigger.setAttribute("aria-haspopup", "dialog");
   trigger.setAttribute("aria-expanded", "false");
   trigger.addEventListener("click", () => {
     const cell = selectionCell(context.grid.getSelection());
     if (cell === null) return;
 
-    const form = document.createElement("form");
-    form.className = "sheetwrite-ribbon-form";
-    const label = document.createElement("label");
-    label.textContent = spec.field;
-    const field = spec.multiline
-      ? document.createElement("textarea")
-      : document.createElement("input");
-    field.className = "sheetwrite-ribbon-field";
+    const field = h(spec.multiline ? "textarea" : "input", {
+      className: spec.multiline ? "sheetwrite-textarea" : "sheetwrite-input",
+    });
     field.value = spec.read(context.grid, cell);
-
-    const error = document.createElement("p");
-    error.className = "sheetwrite-ribbon-form-error";
-    error.setAttribute("role", "alert");
-    error.hidden = true;
-
-    const save = document.createElement("button");
-    save.type = "submit";
-    save.className = "sheetwrite-ribbon-form-button";
-    save.textContent = "OK";
-
-    label.appendChild(field);
-    form.append(label, error, save);
+    const error = form_error();
+    const form = h(
+      "form",
+      "sheetwrite-ribbon-form",
+      h("label", null, spec.field, field),
+      error,
+      ok_button(),
+    );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const message = spec.submit(context.grid, cell, field.value);
@@ -584,7 +666,7 @@ function renderForm(spec: RibbonFormSpec, context: RibbonContext): RibbonControl
 }
 
 /** Whether the active sheet is a dashboard, where a pivot reads a table and takes a free box. */
-function activeDashboard(grid: Grid): boolean {
+function active_dashboard(grid: Grid): boolean {
   const sheet = grid.getActiveSheet();
   return isDashboard(grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet));
 }
@@ -593,33 +675,28 @@ function activeDashboard(grid: Grid): boolean {
  * On a dashboard, "Choose the table to analyze" replaces the place form: a
  * dashboard has no cells, and slicers filter tables, so its pivot reads a table.
  */
-function openTablePicker(
+function open_table_picker(
   spec: RibbonPlacementSpec,
   context: RibbonContext,
   trigger: HTMLButtonElement,
 ): void {
-  const form = document.createElement("form");
-  form.className = "sheetwrite-ribbon-form";
   const tables = context.grid.store.getWorkbook().sheets.flatMap((sheet) => sheet.tables ?? []);
-
-  const label = document.createElement("label");
-  label.textContent = "Choose the table to analyze";
-  const select = document.createElement("select");
-  select.className = "sheetwrite-ribbon-field";
-  for (const table of tables) select.add(new Option(table.name, table.id));
-  label.appendChild(select);
-
-  const error = document.createElement("p");
-  error.className = "sheetwrite-ribbon-form-error";
-  error.setAttribute("role", "alert");
+  const select = dropdown(
+    tables.map((table) => [table.id, table.name] as const),
+    tables[0]?.id ?? "",
+  );
+  const error = form_error();
   error.hidden = tables.length > 0;
   error.textContent = "Add a table first: a dashboard pivot reads a table.";
-  const save = document.createElement("button");
-  save.type = "submit";
-  save.className = "sheetwrite-ribbon-form-button";
-  save.textContent = "OK";
+  const save = ok_button();
   save.disabled = tables.length === 0;
-  form.append(label, error, save);
+  const form = h(
+    "form",
+    "sheetwrite-ribbon-form",
+    h("label", null, "Choose the table to analyze", select),
+    error,
+    save,
+  );
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -643,70 +720,62 @@ function openTablePicker(
   context.popup.open(trigger, form, { role: "dialog", label: spec.label, focus: true });
 }
 
-let placementSerial = 0;
+let placement_serial = 0;
 
 /**
  * Excel's "Choose where to place" form: a new sheet, or an existing sheet at
  * a cell typed as A1. The button stays disabled, with the reason as its
  * tooltip, when the command cannot run here at all.
  */
-function renderPlacement(spec: RibbonPlacementSpec, context: RibbonContext): RibbonControlView {
-  const trigger = commandButton(spec.label, spec.icon, true, context.icons);
+function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): RibbonControlView {
+  const trigger = command_button(spec.label, spec.icon, true, context.icons);
   trigger.setAttribute("aria-haspopup", "dialog");
   trigger.setAttribute("aria-expanded", "false");
   trigger.addEventListener("click", () => {
-    if (activeDashboard(context.grid)) {
-      openTablePicker(spec, context, trigger);
+    if (active_dashboard(context.grid)) {
+      open_table_picker(spec, context, trigger);
       return;
     }
-    placementSerial += 1;
-    const group = `sheetwrite-ribbon-placement-${placementSerial}`;
-    const form = document.createElement("form");
-    form.className = "sheetwrite-ribbon-form";
-
-    const choices = document.createElement("fieldset");
-    choices.className = "sheetwrite-ribbon-choices";
-    const legend = document.createElement("legend");
-    legend.textContent = `Choose where to place the ${spec.label}`;
+    placement_serial += 1;
+    const group = `sheetwrite-ribbon-placement-${placement_serial}`;
+    const form = h("form", "sheetwrite-ribbon-form");
+    const choices = h(
+      "fieldset",
+      "sheetwrite-ribbon-choices",
+      h("legend", null, `Choose where to place the ${spec.label}`),
+    );
     const choice = (text: string, checked: boolean): HTMLInputElement => {
-      const label = document.createElement("label");
-      const radio = document.createElement("input");
-      radio.type = "radio";
-      radio.name = group;
-      radio.checked = checked;
-      label.append(radio, text);
-      choices.appendChild(label);
+      const radio = h("input", {
+        type: "radio",
+        className: "sheetwrite-radio",
+        name: group,
+        checked,
+      });
+      choices.append(h("label", "sheetwrite-choice", radio, text));
       return radio;
     };
-    choices.appendChild(legend);
-    const newSheet = choice("New worksheet", true);
+    const new_sheet = choice("New worksheet", true);
     const existing = choice("Existing worksheet", false);
 
-    const location = document.createElement("label");
-    location.textContent = "Location";
-    const field = document.createElement("input");
-    field.className = "sheetwrite-ribbon-field";
-    field.disabled = true;
-    field.autocomplete = "off";
-    field.spellcheck = false;
-    field.placeholder = "A1";
-    location.appendChild(field);
-    const pickExisting = (): void => {
+    const field = h("input", {
+      className: "sheetwrite-input",
+      disabled: true,
+      autocomplete: "off",
+      spellcheck: false,
+      placeholder: "A1",
+    });
+    const location = h("label", null, "Location", field);
+    const pick_existing = (): void => {
       field.disabled = !existing.checked;
       if (existing.checked) focusInSurface(form, field);
     };
-    newSheet.addEventListener("change", pickExisting);
-    existing.addEventListener("change", pickExisting);
+    new_sheet.addEventListener("change", pick_existing);
+    existing.addEventListener("change", pick_existing);
 
-    const error = document.createElement("p");
-    error.className = "sheetwrite-ribbon-form-error";
-    error.setAttribute("role", "alert");
-    error.hidden = true;
-    const save = document.createElement("button");
-    save.type = "submit";
-    save.className = "sheetwrite-ribbon-form-button";
-    save.textContent = "OK";
-    form.append(choices, location, error, save);
+    const error = form_error();
+    const save = ok_button();
+    const source = pivotInsertForm(context.grid, `${group}-data`);
+    form.append(source.data, choices, location, source.model, error, save);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -718,6 +787,7 @@ function renderPlacement(spec: RibbonPlacementSpec, context: RibbonContext): Rib
         message = await spec.submit(
           context.grid,
           existing.checked ? { kind: "cell", text: field.value } : { kind: "new-sheet" },
+          source.choice(),
         );
       } catch (cause) {
         // A failed panel-chunk load must reach the user, not become an unhandled rejection.
@@ -728,7 +798,7 @@ function renderPlacement(spec: RibbonPlacementSpec, context: RibbonContext): Rib
       if (message !== null) {
         error.textContent = message;
         error.hidden = false;
-        focusInSurface(form, existing.checked ? field : newSheet);
+        focusInSurface(form, existing.checked ? field : new_sheet);
         return;
       }
       // The command moved focus into the panel it opened; leave it there.
@@ -743,7 +813,7 @@ function renderPlacement(spec: RibbonPlacementSpec, context: RibbonContext): Rib
     refresh({ state }) {
       const next = spec.unavailable(context.grid);
       // A dashboard has no selection; its table picker needs only an editable grid.
-      const availability = activeDashboard(context.grid) ? "newDashboard" : "edit";
+      const availability = active_dashboard(context.grid) ? "newDashboard" : "edit";
       trigger.disabled = next !== null || isDisabled(availability, state);
       if (next === reason) return;
       reason = next;
@@ -762,40 +832,46 @@ function renderPlacement(spec: RibbonPlacementSpec, context: RibbonContext): Rib
  * accessible name and tooltip. The reset's name starts with the visible
  * percent, so a voice user can say what they see (WCAG 2.5.3).
  */
-function renderZoom(context: RibbonContext): RibbonControlView {
-  const zoom = document.createElement("div");
-  zoom.className = "sheetwrite-ribbon-zoom";
-  zoom.setAttribute("role", "group");
-  zoom.setAttribute("aria-label", "Zoom");
+function render_zoom(context: RibbonContext): RibbonControlView {
+  const zoom = h("div", {
+    className: "sheetwrite-segmented sheetwrite-ribbon-zoom",
+    role: "group",
+    "aria-label": "Zoom",
+  });
 
-  const readout = document.createElement("output");
-  readout.setAttribute("aria-live", "polite");
-  const reset = document.createElement("button");
-  reset.type = "button";
-  reset.className = "sheetwrite-ribbon-zoom-readout";
+  const segment = (): HTMLButtonElement => {
+    const button = h("button", { type: "button", className: "sheetwrite-segment" });
+    button.addEventListener("mousedown", keep_focus);
+    return button;
+  };
+
+  const readout = h("output", { className: "sheetwrite-label", "aria-live": "polite" });
+  const reset = segment();
+  reset.classList.add("sheetwrite-ribbon-zoom-readout");
   reset.title = "Zoom to 100%";
   reset.append(readout);
-  reset.addEventListener("mousedown", keepFocus);
 
   // Written only on change: refreshes follow every selection move.
   const show = (): void => {
-    const zoomLevel = context.grid.getZoom();
-    const label = zoomLabel(zoomLevel);
+    const zoom_level = context.grid.getZoom();
+    const label = zoomLabel(zoom_level);
     if (readout.textContent !== label) {
       readout.textContent = label;
       reset.setAttribute("aria-label", `${label}, zoom to 100%`);
     }
-    const atReset = zoomLevel === ZOOM_RESET;
-    if (reset.disabled !== atReset) reset.disabled = atReset;
+    const at_reset = zoom_level === ZOOM_RESET;
+    if (reset.disabled !== at_reset) reset.disabled = at_reset;
   };
   reset.addEventListener("click", () => {
     context.grid.setZoom(ZOOM_RESET);
     show();
   });
 
-  const step = (label: string, iconName: IconName, direction: 1 | -1): HTMLButtonElement => {
-    const button = iconButton(label, iconName, context.icons);
-    button.classList.add("sheetwrite-ribbon-zoom-step");
+  const step = (label: string, icon_name: IconName, direction: 1 | -1): HTMLButtonElement => {
+    const button = segment();
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.append(iconSlot(icon_name, context.icons));
     button.addEventListener("click", () => {
       context.grid.setZoom(steppedZoom(context.grid.getZoom(), direction));
       show();
@@ -808,27 +884,172 @@ function renderZoom(context: RibbonContext): RibbonControlView {
   return { element: zoom, refresh: show };
 }
 
+/**
+ * Format as Table's gallery: a large button that opens headed sections of
+ * thumbnails, Light, Medium and Dark, the chosen one marked, as Excel's.
+ * A click or Enter on a thumbnail applies it.
+ */
+function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): RibbonControlView {
+  const trigger = command_button(spec.label, spec.icon, true, context.icons);
+  trigger.appendChild(chevron());
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-expanded", "false");
+  const open = (keyboard: boolean): void => {
+    if (context.popup.isOpen(trigger)) {
+      context.popup.closeFrom(trigger, keyboard);
+      return;
+    }
+    const selected = spec.selected?.(context.grid) ?? null;
+    const surface = h("div", "sheetwrite-ribbon-gallery");
+    for (const section of spec.sections) {
+      const items = h("div", "sheetwrite-ribbon-gallery-grid");
+      for (const entry of section.items) {
+        items.append(
+          h(
+            "button",
+            {
+              type: "button",
+              className: "sheetwrite-ribbon-gallery-item",
+              role: "menuitemradio",
+              "aria-checked": String(entry.value === selected),
+              "aria-label": entry.label,
+              title: entry.label,
+              tabIndex: -1,
+              "data-value": entry.value,
+            },
+            spec.thumbnail(context.grid, entry.value),
+          ),
+        );
+      }
+      surface.append(h("div", "sheetwrite-heading", section.label), items);
+    }
+    surface.addEventListener("mousedown", keep_focus);
+    surface.addEventListener("click", (event) => {
+      const item =
+        event.target instanceof HTMLElement
+          ? event.target.closest<HTMLButtonElement>("button[data-value]")
+          : null;
+      const value = item?.dataset.value;
+      if (value === undefined) return;
+      context.popup.closeAll(false);
+      context.run(spec.id, () => spec.apply(context.grid, value));
+      context.focusGrid();
+    });
+    // In a collapsed group on a phone, the gallery takes the group's place, with Back.
+    context.popup.open(trigger, surface, {
+      role: "menu",
+      label: spec.label,
+      focus: keyboard,
+      drillIn: true,
+    });
+  };
+  trigger.addEventListener("click", (event) => open(from_keyboard(event)));
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown") return;
+    event.preventDefault();
+    open(true);
+  });
+  return {
+    element: trigger,
+    refresh({ state }) {
+      trigger.disabled = isDisabled(spec.availability, state);
+    },
+  };
+}
+
+/** A checkbox with its label; it shows what `read` says on every refresh. */
+function render_check(spec: RibbonCheckSpec, context: RibbonContext): RibbonControlView {
+  const input = h("input", { type: "checkbox", className: "sheetwrite-check" });
+  const label = h(
+    "label",
+    "sheetwrite-choice sheetwrite-ribbon-check",
+    input,
+    buttonLabel(spec.label),
+  );
+  label.addEventListener("mousedown", keep_focus);
+  input.addEventListener("change", () => {
+    const checked = input.checked;
+    context.run(spec.id, () => spec.apply(context.grid, checked));
+  });
+  return {
+    element: label,
+    refresh({ state }) {
+      input.disabled = isDisabled(spec.availability, state);
+      const checked = spec.read(context.grid);
+      if (input.checked !== checked) input.checked = checked;
+    },
+  };
+}
+
+/** A labelled text box that applies on Enter or blur; a refusal shows Excel's message. */
+function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonControlView {
+  const input = h("input", {
+    type: "text",
+    className: "sheetwrite-input",
+    "data-size": "sm",
+    size: spec.chars,
+    spellcheck: false,
+  });
+  const box = h("label", "sheetwrite-ribbon-field", buttonLabel(`${spec.label}:`), input);
+  const revert = (): void => {
+    input.value = spec.read(context.grid);
+  };
+  const commit = (): void => {
+    if (input.value === spec.read(context.grid)) return;
+    const refusal = spec.apply(context.grid, input.value);
+    if (refusal !== null) {
+      actionFeedbackFor(context.grid)?.show(refusal);
+      revert();
+    }
+  };
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit();
+      context.focusGrid();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      revert();
+    }
+  });
+  input.addEventListener("blur", commit);
+  return {
+    element: box,
+    refresh({ state }) {
+      input.disabled = isDisabled(spec.availability, state);
+      if (document.activeElement !== input) revert();
+    },
+  };
+}
+
 export function renderControl(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
-  const view = renderSpec(spec, context);
+  const view = render_spec(spec, context);
   view.element.dataset.command = spec.id;
+  if (spec.keyTip !== undefined) view.element.dataset.keyTip = spec.keyTip;
   return view;
 }
 
-function renderSpec(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
+function render_spec(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
   switch (spec.kind) {
     case "button":
-      return renderButton(spec, context);
+      return render_button(spec, context);
     case "menu":
-      return renderMenu(spec, context);
+      return render_menu(spec, context);
     case "combo":
-      return renderCombo(spec, context);
+      return render_combo(spec, context);
     case "color":
-      return renderColor(spec, context);
+      return render_color(spec, context);
     case "form":
-      return renderForm(spec, context);
+      return render_form(spec, context);
     case "placement":
-      return renderPlacement(spec, context);
+      return render_placement(spec, context);
+    case "gallery":
+      return render_gallery(spec, context);
+    case "check":
+      return render_check(spec, context);
+    case "field":
+      return render_field(spec, context);
     case "zoom":
-      return renderZoom(context);
+      return render_zoom(context);
   }
 }

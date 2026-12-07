@@ -15,6 +15,7 @@ console.log(grid.getCommandState("undo").disabled); // true: no history yet
     <div class="sw-mini-ribbon-tabs">
       <span data-active="true"><strong>Home</strong></span>
       <span>Insert</span>
+      <span>Formulas</span>
       <span>Data</span>
       <span>View</span>
     </div>
@@ -40,10 +41,10 @@ console.log(grid.getCommandState("undo").disabled); // true: no history yet
       </section>
     </div>
   </div>
-  <figcaption>Result: Home is open above the Budget sheet. Three command groups are excerpted here; Undo and Redo are disabled because there is no edit history. This is a static preview.</figcaption>
+  <figcaption>Result: a static preview of three Home command groups above the Budget sheet. Undo and Redo are disabled because there is no edit history.</figcaption>
 </figure>
 
-The ribbon appears above the grid with the Home, Insert, Data and View tabs.
+The ribbon appears above the grid with the Home, Insert, Formulas, Data, Review and View tabs. The File tab appears with the XLSX add-on or `config.keyboardSettings`.
 
 [Try it live → Spreadsheet showcase](/showcases/spreadsheet/)
 
@@ -87,33 +88,39 @@ The ribbon has these tabs, with Excel's group names, labels and order:
 | Tab | Groups and controls |
 | --- | --- |
 | File | **Import**: Import XLSX, when the XLSX add-on is installed. **Options**: Keyboard Shortcuts, with `config.keyboardSettings`. |
-| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, wrap, left, center, right, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
-| Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable. **Charts**: Chart split button (column, bar, line, area, pie, doughnut, scatter). **Links**: link form. **Notes**: note form. |
-| Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/), which need the full engine. **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
-| Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (the Sort panel), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
-| Review | **Version History**: Version History, Save Version, with the history add-on. |
-| View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes. **Zoom**: zoom out, current percent, zoom in. |
+| Home | **Undo**. **Clipboard**: Paste split button. **Font**: font name and size boxes, grow and shrink, bold, italic, underline, strikethrough, Borders, Fill Color and Font Color palettes. **Alignment**: top, middle, bottom, Orientation (Angle Counterclockwise, Angle Clockwise, Vertical Text, Rotate Text Up, Rotate Text Down, Format Cell Alignment), wrap, left, center, right, Decrease Indent, Increase Indent, Merge & Center. **Number**: format box, currency, percent, comma, more and fewer decimals. **Styles**: Conditional Formatting (Highlight Cells Rules, Top/Bottom Rules, Data Bars, Color Scales and Icon Sets submenus, New Rule…, the Clear Rules submenu, Manage Rules…), Format as Table. **Cells**: Insert (Insert Cells…, rows and columns), Delete (Delete Cells…, rows and columns), Format (AutoFit, hide and unhide, Format Cells…). **Editing**: AutoSum, Clear, Sort & Filter, Find. |
+| Insert | **Rows & Columns**: Insert (Insert Cells…, rows above or below, columns left or right), Delete (Delete Cells…, rows or columns). **Tables**: PivotTable and Recommended PivotTables (pivots add-on), Table. **Charts** (charts add-on): Chart split button (column, bar, line, area, pie, doughnut, scatter), PivotChart (with the pivots add-on too). **Dashboard** (dashboards add-on): New Dashboard, KPI Card. **Filters**: Slicer (pivots add-on). **Links**: link form. **Notes**: note form. |
+| Page Layout | **Sheet Options**: Sheet Right-to-Left. |
+| Formulas | **Function Library**: Insert Function. It shows only while the store has [custom functions](/docs/features/formulas/custom-functions/). **Defined Names**: Name Manager, Define Name. **Formula Auditing**: Explain Formula. |
+| Data | **Get & Transform Data**: Get Data. **Queries & Connections**: Refresh All, Queries & Connections, Edit Links. **Sort & Filter**: Sort A to Z and Sort Z to A (sort the cells in place, as Excel does), Custom Sort (Excel's Sort dialog), Sort View A to Z and Sort View Z to A (sort the view only), Filter, Clear, Reapply. **Data Tools**: Data Model, Relationships, Measures. **Outline**: Group and Ungroup rows. **Show/Hide**: Hide Rows, Unhide Rows, Hide Columns, Unhide Columns. **Export**: Export CSV, Export XLSX (with the `export` flag). |
+| Review | **Notes**: New Note, Previous Note, Next Note, Show/Hide Note, Show All Notes. **Version History**: Version History, Save Version, with the history add-on. |
+| View | **Window**: Freeze Panes, Freeze Top Row, Freeze First Column, Unfreeze Panes, Split (see [Split panes](/docs/features/grid/grid-methods/#split-panes)). **Zoom**: zoom out, current percent, zoom in. |
 
-Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only.
+Every control reads the same `getCommandState` contract as host chrome. It disables while the grid is read-only, except Split, which changes only the view.
 
 **Insert Function** lists the grid's host functions from the [functions add-on](/docs/features/formulas/custom-functions/), with each signature and description as the tooltip. Pick one to start `=NAME(` in the focus cell's editor, then type the arguments. Insert Function, in the ribbon and in the toolbar, appears only in a grid with host functions. Built-in functions are offered by [formula autocomplete](/docs/features/formulas/formula-help/) as you type.
 
 **Explain Formula** opens a side panel that describes the formula in the focus cell: its functions, their arguments, its references and its problems. See [Formula help](/docs/features/formulas/formula-help/#explain-formula).
 
-**Data Model** and **Relationships** (Data › Data Tools) open the [data model](/docs/features/analysis/data-model/) panel. Data Model appears when the workbook has a table, and Relationships when it has two.
+**Manage Data Model** (its button is labeled Data Model) and **Relationships** (Data › Data Tools) open the [data model](/docs/features/analysis/data-model/) panel. Data Model appears when the workbook has a table, and Relationships when it has two. They, **Measures**, Insert › PivotTable and the contextual PivotTable Analyze and Design tabs come with the [pivots add-on](/docs/features/analysis/pivot-tables/#install-the-add-on).
 
-**New Dashboard** (Insert › Dashboard) adds a [dashboard](/docs/features/analysis/dashboards/) sheet and shows it. On a dashboard, **PivotTable** asks for the table to analyze and adds the pivot to the first free place, **PivotChart** (Insert › Charts) charts a pivot of the dashboard, and **KPI Card** (Insert › Dashboard) shows a measure. On a worksheet, **PivotChart** shows while the active cell is in a pivot and [charts that pivot](/docs/features/analysis/charts/#charts-over-pivots). Hosts can run New Dashboard with `grid.actions.newDashboard()`; its command state is `newDashboard`.
+**New Dashboard** (Insert › Dashboard) adds a [dashboard](/docs/features/analysis/dashboards/) sheet and shows it. On a dashboard, **PivotTable** asks for the table to analyze and adds the pivot to the first free place, **PivotChart** (Insert › Charts) charts a pivot of the dashboard, and **KPI Card** (Insert › Dashboard) shows a measure. The Dashboard group comes with the [dashboards add-on](/docs/features/analysis/dashboards/#install-the-add-on). On a worksheet, **PivotChart** shows while the active cell is in a pivot and [charts that pivot](/docs/features/analysis/charts/#charts-over-pivots). Hosts can run New Dashboard with `grid.actions.newDashboard()`; its command state is `newDashboard`.
+
+An add-on places its group in a built-in tab right after the group it names, and that group folds just before it. The ribbon, the compact ribbon, the toolbar and the KeyTips read the same command registry, so an add-on's commands show in all of them.
 
 **Version History** and **Save Version** (Review › Version History) appear in a grid that the history add-on applies to; see [Version history panel](/docs/features/data/persistence/#version-history-panel). The panel is a separate chunk that loads on the first command.
 
-### Where the 0.7.0 commands are
+**Notes** (Review › Notes) has Excel's note commands: New Note, Previous Note and Next Note, which step through the workbook's notes, and Show/Hide Note and Show All Notes, which keep notes on screen beside their cells. Excel 365 lists them under one Notes dropdown; here they are buttons, so Show/Hide Note and Show All Notes show whether they are on. See [Notes](/docs/features/data/validation-protection-and-notes/#notes).
 
-0.7.0 adds the commands below to the full ribbon, the compact ribbon and the toolbar. Their glyphs are on the icon sheet, so `IconOverrides` and replacement sheets can use their names.
+### Commands by tab and their glyphs
 
-Two tabs are new, in Excel's order: **Formulas** goes after Insert, and **Review** goes after Data. When the ribbon is too narrow, groups fold in the order of the last column of the second table below, first group first.
+These commands show in the full ribbon, the compact ribbon and the toolbar. Their glyphs are on the icon sheet, so `IconOverrides` and replacement sheets can use their names.
+
+The tabs follow Excel's order: **Page Layout** and then **Formulas** go after Insert, and **Review** goes after Data. When the ribbon is too narrow, groups fold in the order that the "Folds first to last" column of the second table below lists.
 
 | Tab | Group | Command | Glyph | Feature |
 | --- | --- | --- | --- | --- |
+| Home | Styles | Conditional Formatting | <span class="sheetwrite-icon" data-icon="conditionalFormatting" aria-hidden="true"></span> `conditionalFormatting` | [Conditional formats](/docs/features/formatting/conditional-formats/#home--conditional-formatting) |
 | Home | Cells | Insert › Insert Cells… | <span class="sheetwrite-icon" data-icon="insertCells" aria-hidden="true"></span> `insertCells` | Excel's keys and dialogs |
 | Home | Cells | Delete › Delete Cells… | <span class="sheetwrite-icon" data-icon="deleteCells" aria-hidden="true"></span> `deleteCells` | Excel's keys and dialogs |
 | Home | Cells | Format › Format Cells… | <span class="sheetwrite-icon" data-icon="formatCells" aria-hidden="true"></span> `formatCells` | Excel's keys and dialogs |
@@ -124,6 +131,7 @@ Two tabs are new, in Excel's order: **Formulas** goes after Insert, and **Review
 | Insert | Dashboard | New Dashboard | <span class="sheetwrite-icon" data-icon="dashboard" aria-hidden="true"></span> `dashboard` | Dashboards |
 | Insert | Dashboard | KPI Card | <span class="sheetwrite-icon" data-icon="kpiCard" aria-hidden="true"></span> `kpiCard` | Dashboards |
 | Insert | Filters | Slicer | <span class="sheetwrite-icon" data-icon="slicer" aria-hidden="true"></span> `slicer` | Dashboards |
+| Page Layout | Sheet Options | Sheet Right-to-Left | <span class="sheetwrite-icon" data-icon="sheetRightToLeft" aria-hidden="true"></span> `sheetRightToLeft` | [Right-to-left sheets](/docs/features/grid/options-and-presentation/#right-to-left-sheets) |
 | Formulas | Function Library | Insert Function | <span class="sheetwrite-icon" data-icon="insertFunction" aria-hidden="true"></span> `insertFunction` | Custom functions |
 | Formulas | Defined Names | Name Manager | <span class="sheetwrite-icon" data-icon="nameManager" aria-hidden="true"></span> `nameManager` | Named LAMBDAs |
 | Formulas | Defined Names | Define Name | <span class="sheetwrite-icon" data-icon="defineName" aria-hidden="true"></span> `defineName` | Named LAMBDAs |
@@ -135,24 +143,31 @@ Two tabs are new, in Excel's order: **Formulas** goes after Insert, and **Review
 | Data | Data Tools | Data Model | <span class="sheetwrite-icon" data-icon="dataModel" aria-hidden="true"></span> `dataModel` | Data model |
 | Data | Data Tools | Relationships | <span class="sheetwrite-icon" data-icon="relationships" aria-hidden="true"></span> `relationships` | Data model |
 | Data | Data Tools | Measures | <span class="sheetwrite-icon" data-icon="measure" aria-hidden="true"></span> `measure` | Measures |
+| Review | Notes | Previous Note | <span class="sheetwrite-icon" data-icon="previousNote" aria-hidden="true"></span> `previousNote` | Notes |
+| Review | Notes | Next Note | <span class="sheetwrite-icon" data-icon="nextNote" aria-hidden="true"></span> `nextNote` | Notes |
+| Review | Notes | Show/Hide Note | <span class="sheetwrite-icon" data-icon="showHideNote" aria-hidden="true"></span> `showHideNote` | Notes |
+| Review | Notes | Show All Notes | <span class="sheetwrite-icon" data-icon="showAllNotes" aria-hidden="true"></span> `showAllNotes` | Notes |
 | Review | Version History | Version History | <span class="sheetwrite-icon" data-icon="versionHistory" aria-hidden="true"></span> `versionHistory` | Version history |
 | Review | Version History | Save Version | <span class="sheetwrite-icon" data-icon="saveVersion" aria-hidden="true"></span> `saveVersion` | Version history |
 
 The same glyphs show outside the ribbon:
 
-- The cell context menu shows `insertCells`, `deleteCells` and `formatCells` beside **Cells…** in its Insert and Delete submenus and beside **Format cells…**.
-- The sheet tab menu shows `insertSheet` beside **Insert**, `moveCopySheet` beside **Move or Copy…** and `tabColor` beside **Tab Color…**.
+- The cell context menu shows `insertCells`, `deleteCells` and `formatCells` beside **Cells…** in its Insert and Delete submenus and beside **Format Cells…**, `insertColumns` and `deleteColumns` beside its column rows, `autoFitRowHeight` and `autoFitColumnWidth` beside **AutoFit Row Height** and **AutoFit Column Width**, `clearContents` beside **Clear Contents**, `deleteNote` beside **Delete Note** and `showHideNote` beside **Show/Hide Note**. The ribbon's Insert, Delete, Format, Clear and Freeze Panes menus show the same glyphs, and `freezeTopRow`, `freezeFirstColumn` and `unfreezePanes` beside Freeze Panes' options.
+- Conditional Formatting's menu shows `highlightCellsRules`, `topBottomRules`, `dataBars`, `colorScales`, `iconSets` and `clearRules` beside its submenus, and `newRule` and `manageRules` beside New Rule… and Manage Rules…. The Data Bars, Color Scales and Icon Sets submenus show each preset's own picture instead of a glyph.
+- The sheet tab menu shows `insertSheet` beside **Insert**, `renameSheet` beside **Rename**, `moveCopySheet` beside **Move or Copy…**, `tabColor` beside **Tab Color**, `hideSheet` beside **Hide** and `deleteSheet` beside **Delete**; the tab bar's **Unhide…** button shows `unhideSheet`.
+- The AutoFilter dropdown shows `sortAsc`, `sortDesc` and `clearFilter` beside its sort and Clear Filter rows.
 - Each AutoFilter header button draws `filterArrow`, or `filterActive` (a funnel beside the arrow) once its column is filtered. They come from the icon sheet, so a replacement sheet changes them too; a node in `IconOverrides` does not.
 - The **Sort & Filter** menu's own glyph, `sortFilter`, is the sort arrow beside a funnel, so it differs from its **Filter** item.
 
 | Tab | Group order, left to right | Folds first to last |
 | --- | --- | --- |
-| Insert | Rows & Columns, Tables, Charts, Dashboard, Filters, Links, Notes | Notes, Links, Filters, Dashboard, Charts, Tables, Rows & Columns |
+| Insert | Rows & Columns, Tables, Charts, Dashboard (dashboards add-on), Filters, Links, Notes | Notes, Links, Filters, Dashboard, Charts, Tables, Rows & Columns |
+| Page Layout | Sheet Options | Sheet Options |
 | Formulas | Function Library, Defined Names, Formula Auditing | Formula Auditing, Defined Names, Function Library |
 | Data | Get & Transform Data, Queries & Connections, Sort & Filter, Data Tools, Outline, Show/Hide, Export | Export, Show/Hide, Outline, Data Tools, Queries & Connections, Get & Transform Data, Sort & Filter |
-| Review | Version History | Version History |
+| Review | Notes, Version History | Version History, Notes |
 
-Three 0.7 features add no ribbon command, because the user reaches them in cells or files that the ribbon already covers:
+Three features add no ribbon command, because the user reaches them in cells or files that the ribbon already covers:
 
 - Formula autocomplete and the argument guide work in the cell and formula bar editors.
 - Array formula editing changes how edits inside a spill behave.
@@ -160,15 +175,17 @@ Three 0.7 features add no ribbon command, because the user reaches them in cells
 
 ### Narrow widths
 
+At full width, a large button shows its label under its icon, as in Excel. A label of several words takes two lines, broken at a space, and the button is as wide as its longer line, so a long word such as **Relationships** widens its button and two labels never run into each other. A dropdown's arrow ends the second line: after **Panes** in **Freeze Panes**, and on a line of its own under a one-word label such as **Insert**.
+
 As the grid narrows, the ribbon shrinks the way Excel does:
 
-1. Large buttons become small ones.
-2. Labels go.
-3. Whole groups fold into one dropdown button that opens the group in a popup.
+1. Large buttons become small ones, with their labels beside them.
+2. Whole groups fold into one dropdown button, the group's icon and name (such as **Show/Hide**), that opens the group's commands in one column, with their labels. A button never shrinks to an icon without its label.
+3. If the folded groups still do not fit, the last ones move into one **More** button at the end of the row, which lists each of them under its name. No label is ever cut off at an edge.
 
 Groups fold in Excel order. On Home, Editing folds first, then Cells, Number, Alignment, Clipboard, Font and Undo.
 
-When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab.
+When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab. The selected tab shows its whole name where it can: when it alone does not fit, as **Page Layout** on a phone, the compact ribbon's **Shortcuts** button gives way, and **File › Options › Keyboard Shortcuts** opens the same panel. A tab that still does not fit shows its short name, such as **Table** for **Table Design**, as Excel does on a phone.
 
 Double-click a tab, or use the arrow at the right, to hide the panel and keep only the tab row. The grid takes the space back.
 
@@ -194,10 +211,25 @@ const grid = createGrid(host, {
 | Key | Effect |
 | --- | --- |
 | Tab | Reaches the tab row. The ribbon is first in the host, so keyboard users reach it before the grid. |
-| Arrow keys | Move between tabs, and through menus and lists. |
+| Arrow keys | Move between tabs, and through menus and lists. In a menu, Right opens a submenu and Left goes back to its row. |
 | Enter | Picks a menu or list item. |
 | Escape | Returns focus to the grid. |
 | Ctrl/Cmd shortcuts | Still reach the grid, for example undo. Plain keys stay in the ribbon. |
+
+### KeyTips
+
+As in Excel, pressing and releasing **Alt** shows KeyTips: a letter on each ribbon tab ([Keyboard shortcuts in Excel](https://support.microsoft.com/en-us/office/keyboard-shortcuts-in-excel-1798d9d5-842a-42b8-9c99-9b7213f0040f)). On a Mac, press and release **Option**, the activation key Excel for Mac offers for the same KeyTips ([Use the keyboard to work with the ribbon](https://support.microsoft.com/en-us/office/use-the-keyboard-to-work-with-the-ribbon-954cd3f7-2f77-4983-978d-c09b20e31f0e)). The ribbon loads them on the first press, so a page that never uses them downloads none of their code.
+
+| Tab | File | Home | Insert | Page Layout | Formulas | Data | Review | View |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| KeyTip | F | H | N | P | M | A | R | W |
+
+- A tab's letter selects the tab and shows its commands' letters, Excel's: **Alt, H, B** opens Borders, **Alt, H, O** opens Format and **Alt, H, A, C** centers the selection. A letter that starts longer KeyTips (A for AT, AM, AB, AL, AC, AR) keeps only those.
+- A command with a menu opens it and shows the menu's letters: **Alt, H, D, C** deletes the selected columns. A submenu row opens its submenu the same way: **Alt, H, L, H, G** opens Conditional Formatting › Highlight Cells Rules › Greater Than….
+- Escape steps back one level: from a menu to the group or tab it opened from, from the commands to the tabs, then to the grid. A click anywhere, or pressing Alt again, hides them; arrow keys, Tab and Enter hide them and keep their meaning in the ribbon.
+- In a narrow window, a group that collapses into one button shows a KeyTip of its own, Z and a letter of its name (ZF for Font), and **More** shows one too. Typing it opens the group with its commands' letters, so **Alt, H, ZF, B** opens Borders. A command of a collapsed group also keeps its own letter: **Alt, H, B** opens the group and Borders at once.
+- The press counts only alone, so Alt shortcuts such as **Alt+Enter** and **Alt+Down** keep working. The cell editor and other text fields keep Alt, and a touch screen shows no KeyTips.
+- Commands that Excel's ribbon does not have, such as Strikethrough and Sort View, have no KeyTip. There are no Quick Access numbers: Excel hides its Quick Access Toolbar by default and keeps Undo and Redo on the Home tab ([Visual update in Office for Windows](https://techcommunity.microsoft.com/blog/microsoft_365blog/visual-update-in-office-for-windows-now-available/3016080)).
 
 ### Loading
 
@@ -230,15 +262,15 @@ ribbon.destroy();
 | `focusGrid` | Returns keyboard focus to the grid after a pick or Escape. By default the host gets focus. |
 | `onHeightChange` | Called with the new height after the ribbon is minimized or expanded, or changes layout. |
 | `mode`, `compactWidth` | The initial layout, as in `GridConfig.ribbon`. |
-| `flags` | The [command flags](#command-flags) that choose commands. By default every command shows except Export. |
+| `flags` | The [command flags](#command-flags) that choose commands. By default every command shows except Export and Keyboard Shortcuts. |
 
-The ribbon and the toolbar style themselves from the same `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply.
+The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-py`, `--sheetwrite-px` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
 
 `createSpreadsheetShell` loads its toolbar or ribbon lazily too. It reserves the row height until the controls arrive. Importing the shell does not load the command model.
 
 ## Toolbar
 
-The toolbar shows the ribbon's commands on one row, in ribbon order (Home, Insert, Data, View), with a separator between groups. Commands that do not fit move, in order, into a **More commands** button at the end of the row. It opens the remaining commands in a popup group, so every command stays reachable at any width.
+The toolbar shows the ribbon's commands on one row, in ribbon order (Home, Insert, Formulas, Data, View), with a separator between groups. Commands that do not fit move, in order, into a **More commands** button at the end of the row. It opens the remaining commands in a popup group, so every command stays reachable at any width.
 
 ```ts prelude="core" partial="requires surrounding host state" title="Toolbar flags"
 createGrid(host, { workbook, config: {} });                 // toolbar with the default commands
@@ -265,10 +297,10 @@ These `GridConfig` fields ([`CommandFlags`](/docs/api/core/command-flags/)) choo
 | Flag | Default | Commands |
 | --- | --- | --- |
 | `toolbar` | `true`¹ | Master switch. `false` removes the toolbar and the ribbon. An item list replaces the default commands. |
-| `undo` | `true` | Undo and Redo (also bound to Ctrl+Z / Ctrl+Shift+Z). |
+| `undo` | `true` | Undo and Redo (also bound to Ctrl/Cmd+Z, and Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y). |
 | `bold` | `true` | Bold. Underline and Strikethrough show while `bold` or `italic` is on. |
 | `italic` | `true` | Italic. |
-| `align` | `true` | Align Left, Center, Align Right, and Top, Middle and Bottom Align. |
+| `align` | `true` | Align Left, Center, Align Right, Top, Middle and Bottom Align, Decrease Indent, Increase Indent and Orientation. |
 | `textColor` | `true` | Font Color palette. |
 | `fillColor` | `true` | Fill Color palette. |
 | `border` | `true` | Borders. |
@@ -284,7 +316,7 @@ The shell's `createToolbar` shows Export by default; pass `flags` to change it.
 
 ### Custom toolbar items
 
-A custom `toolbar: ToolbarItem[]` list names built-in actions, separators, or `onClick(grid)` callbacks. Every control acts on the current selection; see [Interaction → Selection model](/docs/features/grid/selection-and-keyboard/#selection-model).
+A custom `toolbar: ToolbarItem[]` list names built-in actions, separators, or `onClick(grid)` callbacks. Every control acts on the current selection; see [Selection and keyboard → Selection model](/docs/features/grid/selection-and-keyboard/#selection-model).
 
 ```ts prelude="core" partial="requires surrounding host state" title="Custom toolbar items"
 createGrid(host, {
@@ -301,11 +333,11 @@ createGrid(host, {
 });
 ```
 
-Built-in action names: `bold`, `italic`, `underline`, `strikethrough`, `alignLeft`, `alignCenter`, `alignRight`, `alignTop`, `alignMiddle`, `alignBottom`, `wrap`, `textColor`, `fillColor`, `border`, `clearFormat`, `merge`, `unmerge`, `sortAsc`, `sortDesc`, `exportCsv`, `exportXlsx`, `undo`, `redo` and `separator`. A built-in action renders the ribbon's command with that ID; `title` and `icon` replace its name and glyph in that toolbar only.
+Built-in action names: `bold`, `italic`, `underline`, `strikethrough`, `alignLeft`, `alignCenter`, `alignRight`, `alignTop`, `alignMiddle`, `alignBottom`, `wrap`, `textColor`, `fillColor`, `border`, `clearFormat`, `merge`, `unmerge`, `sortAsc`, `sortDesc`, `filter`, `exportCsv`, `exportXlsx`, `importXlsx`, `versionHistory`, `saveVersion`, `newDashboard`, `undo`, `redo` and `separator`. A built-in action renders the ribbon's command with that ID; `title` and `icon` replace its name and glyph in that toolbar only.
 
-### Options that changed in 0.7
+### Toolbar options from earlier releases
 
-Every toolbar option keeps working. These parts render differently because the toolbar now uses the ribbon's commands:
+Every toolbar option from releases before 0.7 keeps working. These parts render differently because the toolbar uses the ribbon's commands; see the [0.7.0 release notes](/docs/releases/0.7.0/):
 
 | Before 0.7 | Now | Use instead |
 | --- | --- | --- |
@@ -364,14 +396,14 @@ These `GridConfig` fields enable behavior outside the toolbar row:
 
 | Field | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `find` | `boolean` | `true` | Built-in **Ctrl+F** search box, next/previous controls, and live match count. See [Search](/docs/features/grid/search/). |
+| `find` | `boolean` | `true` | The built-in find bar (Ctrl+F, or Ctrl+H for Replace): match count, Previous, Next, Find all, Replace and Options. See [Search](/docs/features/grid/search/). |
 | `autoComplete` | `boolean` | `true` | Excel's AutoComplete for cell values: typing a text entry completes it from the column. `false` turns it off. See [AutoComplete](/docs/features/grid/editing-and-clipboard/#autocomplete). |
 | `contextMenu` | `boolean \| ContextMenuItems` | `true` | Built-in right-click menu, disabled menu, static readonly rows, or a context-aware row factory. See [Context menu](/docs/features/grid/context-menu/). |
-| `icons` | `IconOverrides` | `undefined` | Built-in command glyph overrides, in the toolbar, ribbon, ribbon menus, context menu and sheet tab menu. Strings render as text; a DOM `Node` or `() => Node` supports SVG/HTML without `innerHTML`. |
-| `tabs` | `boolean` | `true` | Bottom sheet-tab bar for multi-sheet workbooks. The add button (+) adds an empty sheet after the active one, named as Excel names it (`Sheet4` beside three sheets); Shift+F11 adds one before it. A right-click on a tab, or its options button, opens Excel's sheet menu: Insert, Rename, Move or Copy…, Tab color, Hide and Remove. |
-| `keyboard` | `boolean \| KeyboardOptions \| function` | `true` | Built-in key bindings. See [Interaction → Keyboard navigation](/docs/features/grid/selection-and-keyboard/#keyboard-navigation). |
+| `icons` | `IconOverrides` | `undefined` | Built-in command glyph overrides, in the toolbar, ribbon, ribbon menus, context menu, sheet tab menu and Unhide button, and AutoFilter dropdown. Strings render as text; a DOM `Node` or `() => Node` supports SVG/HTML without `innerHTML`. |
+| `tabs` | `boolean` | `true` | Bottom sheet-tab bar for multi-sheet workbooks. The add button (+) adds an empty sheet after the active one, named as Excel names it (`Sheet4` beside three sheets); Shift+F11 adds one before it. A right-click on a tab, or its options button, opens Excel's sheet menu: Insert, Rename, Move or Copy…, Tab Color, Hide and Delete. As in Excel, Delete (or the Delete key on a tab) asks before it deletes a sheet that holds data. When the tabs do not fit, scroll arrows show at the bar's edges, as in Excel: each moves by a sheet, and a right-click, a long press or the context menu key (Shift+F10) on either lists every sheet to choose from. As in Excel, no part of an inactive tab shows beside the leading arrow: the arrow covers what it leaves of the tab it cuts. An active tab wider than the bar shows its end, with its options button, and its name fades under the arrow. |
+| `keyboard` | `boolean \| KeyboardOptions \| function` | `true` | Built-in key bindings. See [Selection and keyboard → Keyboard navigation](/docs/features/grid/selection-and-keyboard/#keyboard-navigation). |
 
-Undo, redo and find are keyboard-driven and work without the toolbar: **Ctrl+Z** undoes the last edit, **Ctrl+Shift+Z** redoes it, and **Ctrl+F** opens the find widget (unless `find: false`).
+Undo, redo and find are keyboard-driven and work without the toolbar: **Ctrl+Z** undoes the last edit, **Ctrl+Shift+Z** or **Ctrl+Y** redoes it (Cmd on a Mac), and **Ctrl+F** opens the find bar (unless `find: false`).
 
 ## Styles
 
@@ -389,5 +421,5 @@ The toolbar and the ribbon need `@sheetwrite/core/styles/ribbon.css`, and `@shee
 - [Context menu](/docs/features/grid/context-menu/)
 - [Search](/docs/features/grid/search/)
 - [Grid methods](/docs/features/grid/grid-methods/)
-- [Styling → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling)
+- [Styles and themes → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling)
 - Generated [`GridConfig`](/docs/api/core/grid-config/), [`GridActions`](/docs/api/core/grid-actions/), [`GridCommandState`](/docs/api/core/grid-command-state/) and [`createRibbon`](/docs/api/core-shell/create-ribbon/) contracts

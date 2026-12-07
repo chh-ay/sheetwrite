@@ -4,10 +4,12 @@ import {
   hasCause,
   isEngineLoaded,
   isEngineTrap,
+  loadEngineFamilies,
   prepareEngineInstance,
   replaceEngineInstance,
   stopEngine,
 } from "./engine.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { PreparedEngineMemoryRelease } from "./store/data-engine.js";
 import { liveStoreEngines } from "./store/engine-registry.js";
@@ -27,7 +29,7 @@ export interface EngineMemoryReleaseReport {
   readonly pauseMs: number;
 }
 
-let pendingRelease: Promise<EngineMemoryReleaseReport> | undefined;
+let pending_release: Promise<EngineMemoryReleaseReport> | undefined;
 
 /**
  * Move all live stores into a fresh WASM instance. Call explicitly while idle;
@@ -51,16 +53,18 @@ let pendingRelease: Promise<EngineMemoryReleaseReport> | undefined;
  * @see EngineMemoryReleaseReport
  */
 export function releaseEngineMemory(): Promise<EngineMemoryReleaseReport> {
-  if (pendingRelease) return pendingRelease;
+  if (pending_release) return pending_release;
 
-  pendingRelease = release().finally(() => {
-    pendingRelease = undefined;
+  pending_release = release().finally(() => {
+    pending_release = undefined;
   });
 
-  return pendingRelease;
+  return pending_release;
 }
 
 async function release(): Promise<EngineMemoryReleaseReport> {
+  // The memory family moves each store's state to the replacement.
+  await loadEngineFamilies(["memory"]);
   // Instantiation yields: a caller inside a synchronous transaction cannot cut
   // the engine over before that transaction and its listeners have returned.
   const replacement = await prepareEngineInstance();
@@ -81,7 +85,8 @@ async function release(): Promise<EngineMemoryReleaseReport> {
   const started = performance.now();
   const owner = engineGeneration();
   if (!isEngineLoaded()) {
-    // The engine stopped while page loads finished; `getEngine` reports why.
+    // The engine stopped during the wait for page loads. Free the replacement;
+    // `getEngine` below then throws `engine-failed`.
     replacement.retire();
   }
 
@@ -104,8 +109,10 @@ async function release(): Promise<EngineMemoryReleaseReport> {
     // instance as well as from the replacement; only a stop is safe.
     if (isEngineTrap(cause)) throw stopEngine(cause, owner);
 
-    const message =
-      "Sheetwrite: engine memory release preparation failed; live stores are unchanged";
+    const message = errorMessage(
+      "engine-memory-release-failed",
+      "Sheetwrite: engine memory release preparation failed; live stores are unchanged",
+    );
 
     // The copy allocates as much as every live store holds; that is the expected
     // failure. History migration wraps it, so look through the causes.
@@ -114,7 +121,7 @@ async function release(): Promise<EngineMemoryReleaseReport> {
     }
 
     // Anything else is a broken engine export or import, a programmer bug.
-    throw new Error(message, { cause });
+    throw new Error(message.text, { cause });
   }
 
   const after = replacement.getMemory().buffer.byteLength;

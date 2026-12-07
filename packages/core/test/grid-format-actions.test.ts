@@ -4,6 +4,7 @@ import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellStyle, Workbook } from "../src/types.js";
+import { mountHost } from "./fixtures.js";
 
 let restore: () => void;
 const grids: GridImpl[] = [];
@@ -19,7 +20,7 @@ afterEach(() => {
   restore();
 });
 
-function setup(columnStyle?: CellStyle) {
+function setup(column_style?: CellStyle) {
   const workbook: Workbook = {
     activeSheet: "s1",
     sheets: [
@@ -32,7 +33,7 @@ function setup(columnStyle?: CellStyle) {
           header: `C${col}`,
           type: "number" as const,
           width: 100,
-          cellStyle: columnStyle,
+          cellStyle: column_style,
           numberFormat: "0.00",
         })),
       },
@@ -46,15 +47,12 @@ function setup(columnStyle?: CellStyle) {
       c2: [null, null, null, null, null],
     },
   });
-  const host = document.createElement("div");
-  Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 400 } });
-  document.body.appendChild(host);
-  const grid = new GridImpl(host, { workbook }, store);
+  const grid = new GridImpl(mountHost(), { workbook }, store);
   grids.push(grid);
-  const select = (row: number, col: number, endRow = row, endCol = col) =>
+  const select = (row: number, col: number, end_row = row, end_col = col) =>
     grid.setSelection({
       kind: "range",
-      range: { sheet: "s1", start: { row, col }, end: { row: endRow, col: endCol } },
+      range: { sheet: "s1", start: { row, col }, end: { row: end_row, col: end_col } },
     });
   const cell = (row: number, col: number) => store.getCell({ sheet: "s1", row, col });
   return { grid, store, select, cell };
@@ -146,4 +144,33 @@ it("steps the focus font and number format over the selection and restores colum
   grid.actions.setNumberFormat("General");
   grid.actions.stepDecimals(-1);
   expect(cell(1, 1).style.numberFormat).toBe("General");
+});
+
+// Excel's Increase Indent, Decrease Indent and Orientation (Home › Alignment):
+// https://support.microsoft.com/en-us/office/align-or-rotate-text-in-a-cell-8b9d6b3a-1a2f-4ab5-9e61-81e3fd4bbe39
+it("steps the indent as Excel does, making centered text Left (Indent), and turns text", () => {
+  const { grid, select, cell } = setup();
+  grid.styleRange(
+    { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 1, col: 0 } },
+    { align: "right" },
+  );
+  select(0, 0);
+  grid.actions.setAlign("center");
+  grid.actions.stepIndent(1);
+  expect(cell(0, 0).style).toMatchObject({ align: "left", indent: 1 });
+  grid.actions.stepIndent(-1);
+  expect(cell(0, 0).style).toMatchObject({ align: "left" });
+  expect(cell(0, 0).style.indent).toBeUndefined();
+  // Nothing below level 0.
+  grid.actions.stepIndent(-1);
+  expect(cell(0, 0).style.indent).toBeUndefined();
+  // Right (Indent) keeps its edge.
+  select(1, 0);
+  grid.actions.stepIndent(1);
+  expect(cell(1, 0).style).toMatchObject({ align: "right", indent: 1 });
+
+  grid.actions.setTextRotation(45);
+  expect(cell(1, 0).style.textRotation).toBe(45);
+  grid.actions.setTextRotation(null);
+  expect(cell(1, 0).style.textRotation).toBeUndefined();
 });

@@ -1,14 +1,16 @@
-import type { SheetSnapshot, WorkbookTableXmlElement } from "@sheetwrite/core";
-import { cellA1, labelToCol } from "@sheetwrite/core";
+import type { ColumnFilter, SheetSnapshot, WorkbookTableXmlElement } from "@sheetwrite/core";
+import { cellA1, labelToCol } from "@sheetwrite/core/codec";
 import { formulaContainsExternalReference } from "@sheetwrite/core/external-links";
 
 import { areaA1 } from "./cell-reference.js";
 import { MAIN_NS } from "./format.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { StylesRegistry } from "./styles.js";
+import { filterColumnXml } from "./writer-autofilter.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 
-export function appendTableRule(
+/** A rule's start tag and text, before its children. */
+function append_rule_start(
   xml: XmlBuffer,
   rule: WorkbookTableXmlElement,
   styles: StylesRegistry,
@@ -22,6 +24,14 @@ export function appendTableRule(
   }
   xml.append(">");
   xml.append(escapeXml(rule.text));
+}
+
+export function appendTableRule(
+  xml: XmlBuffer,
+  rule: WorkbookTableXmlElement,
+  styles: StylesRegistry,
+): void {
+  append_rule_start(xml, rule, styles);
   for (const child of rule.children) appendTableRule(xml, child, styles);
   xml.append(`</${rule.name}>`);
 }
@@ -38,10 +48,13 @@ export function sortStateFits(rule: WorkbookTableXmlElement, rows: number, cols:
     const match = A1_REFERENCE.exec(reference);
     if (!match) return false;
 
-    const [, startCol = "", startRow, endCol = startCol, endRow = startRow] = match;
-    const lastCol = Math.max(labelToCol(startCol.toUpperCase()), labelToCol(endCol.toUpperCase()));
-    const lastRow = Math.max(Number(startRow), Number(endRow));
-    if (lastCol >= cols || lastRow > rows) return false;
+    const [, start_col = "", start_row, end_col = start_col, end_row = start_row] = match;
+    const last_col = Math.max(
+      labelToCol(start_col.toUpperCase()),
+      labelToCol(end_col.toUpperCase()),
+    );
+    const last_row = Math.max(Number(start_row), Number(end_row));
+    if (last_col >= cols || last_row > rows) return false;
   }
   return rule.children.every((child) => sortStateFits(child, rows, cols));
 }
@@ -52,26 +65,26 @@ export function sortStateFits(rule: WorkbookTableXmlElement, rows: number, cols:
  * and Excel repairs a table whose filter or sort ref disagrees with its own.
  * Returns null when a column rule no longer falls inside the table.
  */
-function anchoredTableRule(
+function anchored_table_rule(
   rule: WorkbookTableXmlElement,
   table: WrittenTable,
 ): WorkbookTableXmlElement | null {
   const c0 = table.range.start.col;
   const c1 = table.range.end.col;
-  const firstData = table.range.start.row + (table.headerRow ? 1 : 0);
-  const lastData = table.range.end.row - (table.totalsRow ? 1 : 0);
+  const first_data = table.range.start.row + (table.headerRow ? 1 : 0);
+  const last_data = table.range.end.row - (table.totalsRow ? 1 : 0);
   const span = (left: number, right: number, top: number): string =>
-    `${cellA1(top, left)}:${cellA1(lastData, right)}`;
+    `${cellA1(top, left)}:${cellA1(last_data, right)}`;
   if (rule.name === "autoFilter") {
     const children: WorkbookTableXmlElement[] = [];
     for (const child of rule.children) {
       if (child.name === "filterColumn") {
-        const colId = Number(child.attributes.colId);
-        if (!Number.isSafeInteger(colId) || colId < 0 || colId > c1 - c0) return null;
+        const col_id = Number(child.attributes.colId);
+        if (!Number.isSafeInteger(col_id) || col_id < 0 || col_id > c1 - c0) return null;
         children.push(child);
         continue;
       }
-      const anchored = anchoredTableRule(child, table);
+      const anchored = anchored_table_rule(child, table);
       if (!anchored) return null;
       children.push(anchored);
     }
@@ -82,7 +95,7 @@ function anchoredTableRule(
     };
   }
   if (rule.name !== "sortState") return rule;
-  if (lastData < firstData) return null;
+  if (last_data < first_data) return null;
   const children: WorkbookTableXmlElement[] = [];
   for (const condition of rule.children) {
     const match = /^\$?([A-Za-z]{1,3})\$?\d*(?::\$?([A-Za-z]{1,3})\$?\d*)?$/u.exec(
@@ -95,54 +108,98 @@ function anchoredTableRule(
     if (start < c0 || end > c1 || end < start) return null;
     children.push({
       ...condition,
-      attributes: { ...condition.attributes, ref: span(start, end, firstData) },
+      attributes: { ...condition.attributes, ref: span(start, end, first_data) },
     });
   }
-  return { ...rule, attributes: { ...rule.attributes, ref: span(c0, c1, firstData) }, children };
+  return { ...rule, attributes: { ...rule.attributes, ref: span(c0, c1, first_data) }, children };
 }
 
-function appendAnchoredTableRule(
+/**
+ * The table's re-anchored `autoFilter`: a `filterColumn` for each column
+ * filter, merged in colId order with the kept Excel ones. A column filter
+ * wins over a kept `filterColumn` of its column, which lends it only its
+ * button flags. The kept rules that are not columns, such as a sortState,
+ * come after them.
+ */
+function append_table_auto_filter(
   xml: XmlBuffer,
-  rule: WorkbookTableXmlElement | undefined,
+  auto_filter: WorkbookTableXmlElement,
   table: WrittenTable,
+  sheet: SheetSnapshot,
   styles: StylesRegistry,
-  warn: (message: string) => void,
 ): void {
-  if (!rule) return;
-  const anchored = anchoredTableRule(rule, table);
-  if (anchored) appendTableRule(xml, anchored, styles);
-  else
-    warn(
-      `Workbook table ${table.name} ${rule.name} no longer matches the table columns and was not emitted`,
-    );
+  const filters = new Map<number, ColumnFilter>();
+  if (table.headerRow) {
+    for (const [index, column] of table.columns.entries()) {
+      if (column.filter) filters.set(index, column.filter);
+    }
+  }
+  const kept_columns = auto_filter.children.filter((child) => child.name === "filterColumn");
+  const col_ids = [
+    ...new Set([...filters.keys(), ...kept_columns.map((child) => Number(child.attributes.colId))]),
+  ].sort((left, right) => left - right);
+  const area = {
+    start: table.range.start,
+    end: { row: table.range.end.row - (table.totalsRow ? 1 : 0) },
+  };
+
+  append_rule_start(xml, auto_filter, styles);
+  for (const col_id of col_ids) {
+    const kept = kept_columns.filter((child) => Number(child.attributes.colId) === col_id);
+    const filter = filters.get(col_id);
+    if (!filter) {
+      for (const child of kept) appendTableRule(xml, child, styles);
+      continue;
+    }
+    const buttons = Object.entries(kept[0]?.attributes ?? {})
+      .filter(([name]) => name !== "colId")
+      .map(([name, value]) => ` ${name}="${escapeXml(value)}"`)
+      .join("");
+    xml.append(filterColumnXml(sheet, table.range.start.col + col_id, filter, area, buttons));
+  }
+  for (const child of auto_filter.children) {
+    if (child.name !== "filterColumn") appendTableRule(xml, child, styles);
+  }
+  xml.append(`</${auto_filter.name}>`);
 }
 
 export function tableXml(
   table: NonNullable<SheetSnapshot["tables"]>[number],
   nativeId: number,
-  sheetName: string,
+  sheet: SheetSnapshot,
   context: XlsxCodecContext,
   styles: StylesRegistry,
-  queryTable: boolean,
+  /** The `queryTableFieldId` of each column when a query fills the table. */
+  queryTableFieldIds: readonly number[] | undefined,
 ): Uint8Array {
   const ref = areaA1(table.range);
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${queryTable ? ' tableType="queryTable"' : ""} headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}">`,
+    `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${queryTableFieldIds ? ' tableType="queryTable"' : ""} headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}">`,
   );
-  const warnRuleLoss = (message: string): void => {
-    emitWarning(context, { code: "unsupported-feature", message, sheet: sheetName });
-  };
-  appendAnchoredTableRule(xml, table.autoFilter, table, styles, warnRuleLoss);
-  appendAnchoredTableRule(xml, table.sortState, table, styles, warnRuleLoss);
+  for (const rule of [table.autoFilter, table.sortState]) {
+    if (!rule) continue;
+    const anchored = anchored_table_rule(rule, table);
+    if (!anchored) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Workbook table ${table.name} ${rule.name} no longer matches the table columns and was not emitted`,
+        sheet: sheet.name,
+      });
+    } else if (rule === table.autoFilter) {
+      append_table_auto_filter(xml, anchored, table, sheet, styles);
+    } else {
+      appendTableRule(xml, anchored, styles);
+    }
+  }
   xml.append(`<tableColumns count="${table.columns.length}">`);
   for (const [index, column] of table.columns.entries()) {
-    const externalTotals =
+    const external_totals =
       column.totalsRowFormula !== undefined &&
       formulaContainsExternalReference(column.totalsRowFormula.text);
     xml.append(
-      `<tableColumn id="${index + 1}"${queryTable ? ` queryTableFieldId="${index + 1}"` : ""} name="${escapeXml(encodeXstring(column.name))}"${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !externalTotals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
+      `<tableColumn id="${index + 1}"${queryTableFieldIds ? ` queryTableFieldId="${queryTableFieldIds[index] ?? index + 1}"` : ""} name="${escapeXml(encodeXstring(column.name))}"${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !external_totals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
     );
     for (const formula of [column.calculatedColumnFormula, column.totalsRowFormula]) {
       if (!formula) continue;
@@ -150,7 +207,7 @@ export function tableXml(
         emitWarning(context, {
           code: "external-formula",
           message: `External-data ${formula.name} on table ${table.name} was not emitted`,
-          sheet: sheetName,
+          sheet: sheet.name,
         });
       } else {
         appendTableRule(xml, formula, styles);
@@ -167,14 +224,14 @@ export function tableXml(
     emitWarning(context, {
       code: "format-loss",
       message: `Workbook table ${table.name} style flags require a named Excel table style and remain only in Sheetwrite metadata`,
-      sheet: sheetName,
+      sheet: sheet.name,
     });
   }
   for (const feature of table.unsupportedFeatures ?? []) {
     emitWarning(context, {
       code: "unsupported-feature",
       message: `Workbook table ${table.name} declares unsupported feature ${feature}; it remains in Sheetwrite metadata and was not emitted`,
-      sheet: sheetName,
+      sheet: sheet.name,
     });
   }
   xml.append("</table>");

@@ -1,4 +1,4 @@
-import { Inflate, Zip, ZipDeflate, type ZipInputFile } from "fflate";
+import { Deflate, Inflate, Zip, type ZipInputFile } from "fflate";
 
 import {
   assertResource,
@@ -44,23 +44,18 @@ export interface StoredZipEntry {
 const CODEC_INPUT_CHUNK_BYTES = 8 * 1024;
 const DEFLATE_PUSH_BYTES = 64 * 1024;
 /** Entry objects whose exact bytes already passed CRC; objects are never handed to user code. */
-const verifiedEntries = new WeakSet<StoredZipEntry>();
+const verified_entries = new WeakSet<StoredZipEntry>();
 
 /** Record an entry rebuilt from bytes that `preservation.ts` verified earlier in this process. */
 export function markStoredEntryVerified(entry: StoredZipEntry): void {
-  verifiedEntries.add(entry);
+  verified_entries.add(entry);
 }
 
 /** Build a stored entry when only part of an opaque XML drawing is modelled. */
 export function storedEntryFromBytes(data: Uint8Array): StoredZipEntry {
-  let checksum = 0xffffffff;
-  for (const byte of data) {
-    checksum = (CRC_TABLE[(checksum ^ byte) & 0xff] ?? 0) ^ (checksum >>> 8);
-  }
-
   return {
     method: 0,
-    crc32: (checksum ^ 0xffffffff) >>> 0,
+    crc32: (update_crc32(0xffffffff, data) ^ 0xffffffff) >>> 0,
     compressedSize: data.length,
     uncompressedSize: data.length,
     data,
@@ -94,15 +89,13 @@ export function validateStoredEntry(entry: StoredZipEntry, context: XlsxCodecCon
   if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize) {
     fail("retained stored size mismatch");
   }
-  if (verifiedEntries.has(entry)) return;
+  if (verified_entries.has(entry)) return;
   let written = 0;
   let checksum = 0xffffffff;
   const accept = (chunk: Uint8Array): void => {
     written += chunk.byteLength;
     if (written > entry.uncompressedSize) fail("retained inflated size exceeds declaration");
-    for (let index = 0; index < chunk.length; index++) {
-      checksum = (CRC_TABLE[(checksum ^ (chunk[index] ?? 0)) & 0xff] ?? 0) ^ (checksum >>> 8);
-    }
+    checksum = update_crc32(checksum, chunk);
   };
   const inflater = entry.method === 8 ? new Inflate(accept) : undefined;
   try {
@@ -121,7 +114,7 @@ export function validateStoredEntry(entry: StoredZipEntry, context: XlsxCodecCon
   }
   if (written !== entry.uncompressedSize) fail("retained inflated size mismatch");
   if ((checksum ^ 0xffffffff) >>> 0 !== entry.crc32) fail("retained CRC mismatch");
-  verifiedEntries.add(entry);
+  verified_entries.add(entry);
 }
 
 function fail(message: string, cause?: unknown): never {
@@ -131,7 +124,7 @@ function fail(message: string, cause?: unknown): never {
   );
 }
 
-function findEocd(bytes: Uint8Array, view: DataView): number {
+function find_eocd(bytes: Uint8Array, view: DataView): number {
   const start = Math.max(0, bytes.byteLength - MAX_EOCD_SEARCH);
   for (let offset = bytes.byteLength - 22; offset >= start; offset--) {
     if (view.getUint32(offset, true) === EOCD_SIGNATURE) return offset;
@@ -170,38 +163,38 @@ export function normalizePartName(value: string): string {
   return normalizeDecodedPartName(decoded, value);
 }
 
-function* parseEntries(
+function* parse_entries(
   bytes: Uint8Array,
   context: XlsxCodecContext,
-  baseOffset = 0,
+  base_offset = 0,
 ): Generator<{ offset: number; length: number }, ZipEntry[], Uint8Array> {
   if (bytes.byteLength < 22) return fail("archive is truncated");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const eocd = findEocd(bytes, view);
+  const eocd = find_eocd(bytes, view);
   const disk = view.getUint16(eocd + 4, true);
-  const centralDisk = view.getUint16(eocd + 6, true);
-  const diskEntries = view.getUint16(eocd + 8, true);
-  const entryCount = view.getUint16(eocd + 10, true);
-  const centralSize = view.getUint32(eocd + 12, true);
-  const centralOffset = view.getUint32(eocd + 16, true);
-  const commentLength = view.getUint16(eocd + 20, true);
-  if (eocd + 22 + commentLength !== bytes.byteLength)
+  const central_disk = view.getUint16(eocd + 6, true);
+  const disk_entries = view.getUint16(eocd + 8, true);
+  const entry_count = view.getUint16(eocd + 10, true);
+  const central_size = view.getUint32(eocd + 12, true);
+  const central_offset = view.getUint32(eocd + 16, true);
+  const comment_length = view.getUint16(eocd + 20, true);
+  if (eocd + 22 + comment_length !== bytes.byteLength)
     return fail("trailing or truncated EOCD data");
-  if (disk !== 0 || centralDisk !== 0 || diskEntries !== entryCount) {
+  if (disk !== 0 || central_disk !== 0 || disk_entries !== entry_count) {
     return fail("multi-disk archives are unsupported");
   }
-  if (entryCount === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
+  if (entry_count === 0xffff || central_size === 0xffffffff || central_offset === 0xffffffff) {
     return fail("ZIP64 archives are unsupported");
   }
-  assertResource(context, "maxArchiveEntries", entryCount);
-  if (centralOffset + centralSize !== eocd + baseOffset) {
+  assertResource(context, "maxArchiveEntries", entry_count);
+  if (central_offset + central_size !== eocd + base_offset) {
     return fail("central directory bounds are inconsistent");
   }
 
   const entries: ZipEntry[] = [];
   const names = new Set<string>();
-  let offset = centralOffset - baseOffset;
-  for (let index = 0; index < entryCount; index++) {
+  let offset = central_offset - base_offset;
+  for (let index = 0; index < entry_count; index++) {
     checkAbort(context);
     if (offset + 46 > eocd || view.getUint32(offset, true) !== CENTRAL_SIGNATURE) {
       return fail(`central directory entry ${index} is truncated`);
@@ -209,28 +202,28 @@ function* parseEntries(
     const flags = view.getUint16(offset + 8, true);
     const method = view.getUint16(offset + 10, true);
     const crc32 = view.getUint32(offset + 16, true);
-    const compressedSize = view.getUint32(offset + 20, true);
-    const uncompressedSize = view.getUint32(offset + 24, true);
-    const nameLength = view.getUint16(offset + 28, true);
-    const extraLength = view.getUint16(offset + 30, true);
-    const entryCommentLength = view.getUint16(offset + 32, true);
-    const diskStart = view.getUint16(offset + 34, true);
-    const localOffset = view.getUint32(offset + 42, true);
-    const end = offset + 46 + nameLength + extraLength + entryCommentLength;
+    const compressed_size = view.getUint32(offset + 20, true);
+    const uncompressed_size = view.getUint32(offset + 24, true);
+    const name_length = view.getUint16(offset + 28, true);
+    const extra_length = view.getUint16(offset + 30, true);
+    const entry_comment_length = view.getUint16(offset + 32, true);
+    const disk_start = view.getUint16(offset + 34, true);
+    const local_offset = view.getUint32(offset + 42, true);
+    const end = offset + 46 + name_length + extra_length + entry_comment_length;
     if (end > eocd) return fail(`central directory entry ${index} exceeds its directory`);
     if ((flags & 1) !== 0) return fail("encrypted entries are unsupported");
     if (method !== 0 && method !== 8) return fail(`compression method ${method} is unsupported`);
-    if (diskStart !== 0) return fail("multi-disk entry is unsupported");
+    if (disk_start !== 0) return fail("multi-disk entry is unsupported");
     if (
-      compressedSize === 0xffffffff ||
-      uncompressedSize === 0xffffffff ||
-      localOffset === 0xffffffff
+      compressed_size === 0xffffffff ||
+      uncompressed_size === 0xffffffff ||
+      local_offset === 0xffffffff
     ) {
       return fail("ZIP64 entry is unsupported");
     }
     let name: string;
     try {
-      name = UTF8.decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+      name = UTF8.decode(bytes.subarray(offset + 46, offset + 46 + name_length));
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       return fail(`entry ${index} has an invalid UTF-8 name`, error);
@@ -238,49 +231,55 @@ function* parseEntries(
     const directory = name.endsWith("/");
     const normalized = normalizePartName(directory ? name.slice(0, -1) : name);
     name = directory ? `${normalized}/` : normalized;
-    const foldedName = asciiFold(normalized);
+    const folded_name = asciiFold(normalized);
     if (!directory) {
-      if (names.has(foldedName)) return fail(`duplicate logical part name ${name}`);
-      names.add(foldedName);
+      if (names.has(folded_name)) return fail(`duplicate logical part name ${name}`);
+      names.add(folded_name);
     }
-    if (localOffset + 30 + nameLength > centralOffset) {
+    if (local_offset + 30 + name_length > central_offset) {
       return fail(`local header for ${name} is invalid`);
     }
-    const localBytes = yield { offset: localOffset, length: 30 + nameLength };
-    const localView = new DataView(localBytes.buffer, localBytes.byteOffset, localBytes.byteLength);
-    if (localView.getUint32(0, true) !== LOCAL_SIGNATURE) {
+    const local_bytes = yield { offset: local_offset, length: 30 + name_length };
+    const local_view = new DataView(
+      local_bytes.buffer,
+      local_bytes.byteOffset,
+      local_bytes.byteLength,
+    );
+    if (local_view.getUint32(0, true) !== LOCAL_SIGNATURE) {
       return fail(`local header for ${name} is invalid`);
     }
-    const localFlags = localView.getUint16(6, true);
-    const localMethod = localView.getUint16(8, true);
-    const localNameLength = localView.getUint16(26, true);
-    const localExtraLength = localView.getUint16(28, true);
-    if (localFlags !== flags || localMethod !== method) return fail(`headers disagree for ${name}`);
-    if (localOffset + 30 + localNameLength + localExtraLength > centralOffset) {
+    const local_flags = local_view.getUint16(6, true);
+    const local_method = local_view.getUint16(8, true);
+    const local_name_length = local_view.getUint16(26, true);
+    const local_extra_length = local_view.getUint16(28, true);
+    if (local_flags !== flags || local_method !== method)
+      return fail(`headers disagree for ${name}`);
+    if (local_offset + 30 + local_name_length + local_extra_length > central_offset) {
       return fail(`local header for ${name} exceeds the file-data area`);
     }
-    if (localNameLength !== nameLength) return fail(`local filename length disagrees for ${name}`);
-    for (let byte = 0; byte < nameLength; byte++) {
-      if (localBytes[30 + byte] !== bytes[offset + 46 + byte]) {
+    if (local_name_length !== name_length)
+      return fail(`local filename length disagrees for ${name}`);
+    for (let byte = 0; byte < name_length; byte++) {
+      if (local_bytes[30 + byte] !== bytes[offset + 46 + byte]) {
         return fail(`local filename disagrees for ${name}`);
       }
     }
-    const localCrc = localView.getUint32(14, true);
-    const localCompressedSize = localView.getUint32(18, true);
-    const localUncompressedSize = localView.getUint32(22, true);
+    const local_crc = local_view.getUint32(14, true);
+    const local_compressed_size = local_view.getUint32(18, true);
+    const local_uncompressed_size = local_view.getUint32(22, true);
     if (
       (flags & 8) === 0
-        ? localCrc !== crc32 ||
-          localCompressedSize !== compressedSize ||
-          localUncompressedSize !== uncompressedSize
-        : (localCrc !== 0 && localCrc !== crc32) ||
-          (localCompressedSize !== 0 && localCompressedSize !== compressedSize) ||
-          (localUncompressedSize !== 0 && localUncompressedSize !== uncompressedSize)
+        ? local_crc !== crc32 ||
+          local_compressed_size !== compressed_size ||
+          local_uncompressed_size !== uncompressed_size
+        : (local_crc !== 0 && local_crc !== crc32) ||
+          (local_compressed_size !== 0 && local_compressed_size !== compressed_size) ||
+          (local_uncompressed_size !== 0 && local_uncompressed_size !== uncompressed_size)
     ) {
       return fail(`local sizes or CRC disagree for ${name}`);
     }
-    const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
-    if (dataOffset + compressedSize > centralOffset)
+    const data_offset = local_offset + 30 + local_name_length + local_extra_length;
+    if (data_offset + compressed_size > central_offset)
       return fail(`compressed data for ${name} is truncated`);
     if (!directory) {
       entries.push({
@@ -288,18 +287,18 @@ function* parseEntries(
         method,
         flags,
         crc32,
-        compressedSize,
-        uncompressedSize,
-        dataOffset,
-        localOffset,
+        compressedSize: compressed_size,
+        uncompressedSize: uncompressed_size,
+        dataOffset: data_offset,
+        localOffset: local_offset,
       });
     }
     offset = end;
   }
-  const localOrder = [...entries].sort((left, right) => left.localOffset - right.localOffset);
-  for (let index = 0; index + 1 < localOrder.length; index++) {
-    const current = localOrder[index];
-    const next = localOrder[index + 1];
+  const local_order = [...entries].sort((left, right) => left.localOffset - right.localOffset);
+  for (let index = 0; index + 1 < local_order.length; index++) {
+    const current = local_order[index];
+    const next = local_order[index + 1];
     if (!current || !next) return fail("local entry ordering is inconsistent");
     if (current.dataOffset + current.compressedSize > next.localOffset) {
       return fail(`local file records overlap near ${current.name}`);
@@ -310,28 +309,28 @@ function* parseEntries(
 }
 
 /** Reject declared expansion before reading local headers or constructing entry records. */
-function preflightExpansion(bytes: Uint8Array, context: XlsxCodecContext): void {
+function preflight_expansion(bytes: Uint8Array, context: XlsxCodecContext): void {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const eocd = findEocd(bytes, view);
-  const entryCount = view.getUint16(eocd + 10, true);
+  const eocd = find_eocd(bytes, view);
+  const entry_count = view.getUint16(eocd + 10, true);
   let offset = 0;
-  let totalUncompressed = 0;
+  let total_uncompressed = 0;
 
-  for (let index = 0; index < entryCount; index++) {
+  for (let index = 0; index < entry_count; index++) {
     checkAbort(context);
     if (offset + 46 > eocd || view.getUint32(offset, true) !== CENTRAL_SIGNATURE) {
       return fail(`central directory entry ${index} is truncated`);
     }
-    const compressedSize = view.getUint32(offset + 20, true);
-    const uncompressedSize = view.getUint32(offset + 24, true);
+    const compressed_size = view.getUint32(offset + 20, true);
+    const uncompressed_size = view.getUint32(offset + 24, true);
     // ZIP64 sentinels are not real sizes; the entry parser reports them as unsupported.
-    if (compressedSize !== ZIP64_SIZE && uncompressedSize !== ZIP64_SIZE) {
-      assertResource(context, "maxEntryUncompressedBytes", uncompressedSize);
-      if (uncompressedSize > 0) {
-        assertResource(context, "maxCompressionRatio", uncompressedSize / compressedSize);
+    if (compressed_size !== ZIP64_SIZE && uncompressed_size !== ZIP64_SIZE) {
+      assertResource(context, "maxEntryUncompressedBytes", uncompressed_size);
+      if (uncompressed_size > 0) {
+        assertResource(context, "maxCompressionRatio", uncompressed_size / compressed_size);
       }
-      totalUncompressed += uncompressedSize;
-      assertResource(context, "maxTotalUncompressedBytes", totalUncompressed);
+      total_uncompressed += uncompressed_size;
+      assertResource(context, "maxTotalUncompressedBytes", total_uncompressed);
     }
 
     offset +=
@@ -342,15 +341,124 @@ function preflightExpansion(bytes: Uint8Array, context: XlsxCodecContext): void 
   }
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < table.length; n++) {
+/** Slice-by-8 CRC-32 tables: table `k` holds the CRC of a byte followed by `k` zero bytes. */
+const CRC_TABLES = (() => {
+  const tables = new Uint32Array(8 * 256);
+  for (let n = 0; n < 256; n++) {
     let value = n;
     for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-    table[n] = value >>> 0;
+    tables[n] = value;
   }
-  return table;
+  for (let index = 256; index < tables.length; index++) {
+    const previous = tables[index - 256] ?? 0;
+    tables[index] = (previous >>> 8) ^ (tables[previous & 0xff] ?? 0);
+  }
+  return tables;
 })();
+
+/** Continue a CRC-32 register over `data`; start at `0xffffffff` and invert the result. */
+function update_crc32(checksum: number, data: Uint8Array): number {
+  const table = CRC_TABLES;
+  let index = 0;
+  for (const end = data.length - 7; index < end; index += 8) {
+    const word =
+      checksum ^
+      ((data[index] ?? 0) |
+        ((data[index + 1] ?? 0) << 8) |
+        ((data[index + 2] ?? 0) << 16) |
+        ((data[index + 3] ?? 0) << 24));
+    checksum =
+      (table[1792 + (word & 0xff)] ?? 0) ^
+      (table[1536 + ((word >>> 8) & 0xff)] ?? 0) ^
+      (table[1280 + ((word >>> 16) & 0xff)] ?? 0) ^
+      (table[1024 + (word >>> 24)] ?? 0) ^
+      (table[768 + (data[index + 4] ?? 0)] ?? 0) ^
+      (table[512 + (data[index + 5] ?? 0)] ?? 0) ^
+      (table[256 + (data[index + 6] ?? 0)] ?? 0) ^
+      (table[data[index + 7] ?? 0] ?? 0);
+  }
+  for (; index < data.length; index++) {
+    checksum = (table[(checksum ^ (data[index] ?? 0)) & 0xff] ?? 0) ^ (checksum >>> 8);
+  }
+  return checksum;
+}
+
+let native_inflate: boolean | undefined;
+
+/** Bun, Node 20.12+, Chrome 103+, Firefox 113+ and Safari 16.4+ inflate raw deflate natively. */
+function has_native_inflate(): boolean {
+  if (native_inflate === undefined) {
+    try {
+      native_inflate = new DecompressionStream("deflate-raw") instanceof DecompressionStream;
+    } catch {
+      native_inflate = false;
+    }
+  }
+  return native_inflate;
+}
+
+/** The runtime's raw deflate stream, or undefined where the runtime has none. */
+function native_deflate(): CompressionStream | undefined {
+  try {
+    return new CompressionStream("deflate-raw");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Run `input` through the runtime's zlib. The stream pulls the next input chunk only after its
+ * output is read, so one chunk bounds the output that the caller has not checked yet.
+ */
+async function* pipe_native(
+  stream: CompressionStream | DecompressionStream,
+  input: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  void (async () => {
+    try {
+      for await (const chunk of input) {
+        // Web streams take no views of shared memory.
+        const { buffer, byteOffset: byte_offset, byteLength: byte_length } = chunk;
+        await writer.write(
+          buffer instanceof ArrayBuffer
+            ? new Uint8Array(buffer, byte_offset, byte_length)
+            : chunk.slice(),
+        );
+      }
+      await writer.close();
+    } catch (error) {
+      // An input failure (an abort, a limit or a read error) reaches the reader through the abort.
+      await writer.abort(error).catch(() => undefined);
+    }
+  })();
+  try {
+    for (let step = await reader.read(); !step.done; step = await reader.read()) {
+      yield step.value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
+ * Deflate at fflate level 6: the default, and the `native` compression where the runtime has no
+ * `CompressionStream`.
+ */
+function* deflate_fflate(input: Iterable<Uint8Array>): Generator<Uint8Array<ArrayBuffer>> {
+  const pending: Uint8Array<ArrayBuffer>[] = [];
+  const deflater = new Deflate({ level: 6 }, (chunk) => {
+    pending.push(chunk);
+  });
+  for (const piece of input) {
+    deflater.push(piece);
+    yield* pending;
+    pending.length = 0;
+  }
+  deflater.push(new Uint8Array(0), true);
+  yield* pending;
+}
 
 /** Seekable ZIP reader: only the directory and one requested part are resident. */
 export class ZipReader {
@@ -374,27 +482,27 @@ export class ZipReader {
     const size = source instanceof Uint8Array ? source.byteLength : source.size;
     assertResource(context, "maxInputBytes", size);
     checkAbort(context);
-    const readRange = async (offset: number, length: number): Promise<Uint8Array> =>
+    const read_range = async (offset: number, length: number): Promise<Uint8Array> =>
       source instanceof Uint8Array
         ? source.subarray(offset, offset + length)
         : new Uint8Array(await source.slice(offset, offset + length).arrayBuffer());
-    const tailOffset = Math.max(0, size - MAX_EOCD_SEARCH);
-    const tail = await readRange(tailOffset, size - tailOffset);
+    const tail_offset = Math.max(0, size - MAX_EOCD_SEARCH);
+    const tail = await read_range(tail_offset, size - tail_offset);
     if (tail.length < 22) return fail("archive is truncated");
-    const tailView = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
-    const eocd = findEocd(tail, tailView);
-    const centralOffset = tailView.getUint32(eocd + 16, true);
-    const centralSize = tailView.getUint32(eocd + 12, true);
-    assertResource(context, "maxArchiveEntries", tailView.getUint16(eocd + 10, true));
-    if (centralOffset + centralSize !== tailOffset + eocd)
+    const tail_view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+    const eocd = find_eocd(tail, tail_view);
+    const central_offset = tail_view.getUint32(eocd + 16, true);
+    const central_size = tail_view.getUint32(eocd + 12, true);
+    assertResource(context, "maxArchiveEntries", tail_view.getUint16(eocd + 10, true));
+    if (central_offset + central_size !== tail_offset + eocd)
       return fail("central directory bounds are inconsistent");
-    const directory = await readRange(centralOffset, size - centralOffset);
-    preflightExpansion(directory, context);
-    const parser = parseEntries(directory, context, centralOffset);
+    const directory = await read_range(central_offset, size - central_offset);
+    preflight_expansion(directory, context);
+    const parser = parse_entries(directory, context, central_offset);
     let step = parser.next();
     while (!step.done) {
       checkAbort(context);
-      step = parser.next(await readRange(step.value.offset, step.value.length));
+      step = parser.next(await read_range(step.value.offset, step.value.length));
     }
     return new ZipReader(source, context, step.value);
   }
@@ -431,46 +539,81 @@ export class ZipReader {
 
   async *chunks(name: string): AsyncGenerator<Uint8Array> {
     const entry = this.#entry(name);
-    let written = 0;
-    let checksum = 0xffffffff;
-    const pending: Uint8Array[] = [];
-    const accept = (chunk: Uint8Array): void => {
-      written += chunk.length;
-      if (written > entry.uncompressedSize) fail(`inflated size exceeds declaration for ${name}`);
-      for (let index = 0; index < chunk.length; index++) {
-        checksum = (CRC_TABLE[(checksum ^ (chunk[index] ?? 0)) & 0xff] ?? 0) ^ (checksum >>> 8);
-      }
-      if (chunk.length) pending.push(chunk);
-    };
     if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize)
       fail(`stored size mismatch for ${name}`);
-    const inflater = entry.method === 8 ? new Inflate(accept) : undefined;
-    const readBytes = 256 * 1024;
-    for (let rangeOffset = 0; rangeOffset < entry.compressedSize; rangeOffset += readBytes) {
-      const range = await this.#range(
-        entry.dataOffset + rangeOffset,
-        Math.min(readBytes, entry.compressedSize - rangeOffset),
-      );
-      for (let offset = 0; offset < range.length; offset += CODEC_INPUT_CHUNK_BYTES) {
-        const chunk = range.subarray(offset, offset + CODEC_INPUT_CHUNK_BYTES);
-        const isFinal = rangeOffset + offset + chunk.length === entry.compressedSize;
-        try {
-          if (inflater) inflater.push(chunk, isFinal);
-          else accept(chunk);
-        } catch (error) {
-          if (error instanceof TypeError && error.message.startsWith("Sheetwrite:")) throw error;
-          throw new TypeError(
-            boundedErrorText(`Sheetwrite: invalid XLSX ZIP: deflate stream for ${name} is corrupt`),
-            { cause: error },
-          );
-        }
-        yield* pending;
-        pending.length = 0;
-      }
+    let written = 0;
+    let checksum = 0xffffffff;
+    const data = entry.method === 8 ? this.#inflate(entry, name) : this.#payload(entry);
+    for await (const chunk of data) {
+      written += chunk.length;
+      if (written > entry.uncompressedSize) fail(`inflated size exceeds declaration for ${name}`);
+      checksum = update_crc32(checksum, chunk);
+      yield chunk;
     }
-    if (inflater && entry.compressedSize === 0) inflater.push(new Uint8Array(0), true);
     if (written !== entry.uncompressedSize) fail(`inflated size mismatch for ${name}`);
     if ((checksum ^ 0xffffffff) >>> 0 !== entry.crc32) fail(`CRC mismatch for ${name}`);
+  }
+
+  /** The compressed bytes of an entry, in codec input slices. */
+  async *#payload(entry: ZipEntry): AsyncGenerator<Uint8Array> {
+    const read_bytes = 256 * 1024;
+    for (let range_offset = 0; range_offset < entry.compressedSize; range_offset += read_bytes) {
+      const range = await this.#range(
+        entry.dataOffset + range_offset,
+        Math.min(read_bytes, entry.compressedSize - range_offset),
+      );
+      for (let offset = 0; offset < range.length; offset += CODEC_INPUT_CHUNK_BYTES) {
+        yield range.subarray(offset, offset + CODEC_INPUT_CHUNK_BYTES);
+      }
+    }
+  }
+
+  /**
+   * Native zlib inflates when the runtime has it. When zlib rejects a stream, fflate inflates it
+   * again and decides, so accepted input and error text do not depend on the runtime.
+   */
+  async *#inflate(entry: ZipEntry, name: string): AsyncGenerator<Uint8Array> {
+    let produced = 0;
+    if (has_native_inflate()) {
+      try {
+        for await (const chunk of pipe_native(
+          new DecompressionStream("deflate-raw"),
+          this.#payload(entry),
+        )) {
+          produced += chunk.length;
+          yield chunk;
+        }
+        return;
+      } catch (error) {
+        if (isAbort(this.context, error)) throw error;
+      }
+    }
+    // fflate output repeats the bytes that zlib produced before it failed; skip them.
+    let skip = produced;
+    const pending: Uint8Array[] = [];
+    const inflater = new Inflate((chunk) => {
+      if (skip >= chunk.length) {
+        skip -= chunk.length;
+      } else {
+        pending.push(chunk.subarray(skip));
+        skip = 0;
+      }
+    });
+    let consumed = 0;
+    const push = (chunk: Uint8Array): void => {
+      consumed += chunk.length;
+      try {
+        inflater.push(chunk, consumed === entry.compressedSize);
+      } catch (error) {
+        fail(`deflate stream for ${name} is corrupt`, error);
+      }
+    };
+    if (entry.compressedSize === 0) push(new Uint8Array(0));
+    for await (const chunk of this.#payload(entry)) {
+      push(chunk);
+      yield* pending;
+      pending.length = 0;
+    }
   }
 
   async read(name: string): Promise<Uint8Array> {
@@ -489,24 +632,42 @@ export type ZipPart =
   | { readonly name: string; readonly data: Uint8Array | Iterable<Uint8Array> }
   | { readonly name: string; readonly stored: StoredZipEntry };
 
+/** A part `writeZip` deflated as the writer produced it, before the parts are sorted. */
+interface DeflatedPart {
+  readonly name: string;
+  readonly deflated: {
+    readonly chunks: readonly Uint8Array<ArrayBuffer>[];
+    readonly crc: number;
+    /** The uncompressed size. */
+    readonly size: number;
+  };
+}
+
 const ZIP_OUTPUT_CHUNK_BYTES = 64 * 1024;
 /** Per-entry header/directory allowance in the pre-compression output bound. */
 const ENTRY_OVERHEAD_BYTES = 256;
 
 /** Pull-driven ZIP encoding; pending codec output is drained after each bounded push. */
-export function* zipChunks(
+export function zipChunks(
   parts: Iterable<ZipPart>,
   context: XlsxCodecContext,
-): Generator<Uint8Array> {
+): AsyncGenerator<Uint8Array> {
+  return zip_parts(parts, context);
+}
+
+async function* zip_parts(
+  parts: Iterable<ZipPart | DeflatedPart>,
+  context: XlsxCodecContext,
+): AsyncGenerator<Uint8Array> {
   const pending: Uint8Array[] = [];
-  let outputBytes = 0;
-  let totalBytes = 0;
+  let output_bytes = 0;
+  let total_bytes = 0;
   const names = new Set<string>();
   const archive = new Zip((error, chunk) => {
     if (error) throw error;
     if (chunk.length === 0) return;
-    outputBytes += chunk.length;
-    assertResource(context, "maxOutputBytes", outputBytes);
+    output_bytes += chunk.length;
+    assertResource(context, "maxOutputBytes", output_bytes);
     pending.push(chunk);
   });
   let output = new Uint8Array(ZIP_OUTPUT_CHUNK_BYTES);
@@ -539,9 +700,9 @@ export function* zipChunks(
       assertResource(context, "maxArchiveEntries", names.size);
       if ("stored" in part) {
         validateStoredEntry(part.stored, context);
-        totalBytes += part.stored.uncompressedSize;
-        assertResource(context, "maxTotalUncompressedBytes", totalBytes);
-        assertResource(context, "maxOutputBytes", totalBytes + names.size * ENTRY_OVERHEAD_BYTES);
+        total_bytes += part.stored.uncompressedSize;
+        assertResource(context, "maxTotalUncompressedBytes", total_bytes);
+        assertResource(context, "maxOutputBytes", total_bytes + names.size * ENTRY_OVERHEAD_BYTES);
         const file: ZipInputFile = {
           filename: name,
           compression: part.stored.method,
@@ -564,31 +725,64 @@ export function* zipChunks(
         }
         file.ondata(null, new Uint8Array(0), true);
       } else {
-        const file = new ZipDeflate(name, { level: 6 });
-        file.mtime = DOS_EPOCH;
+        const file: ZipInputFile = {
+          filename: name,
+          compression: 8,
+          size: 0,
+          crc: 0,
+          mtime: DOS_EPOCH,
+        };
         archive.add(file);
         yield* drain();
-        let entryBytes = 0;
-        const chunks = part.data instanceof Uint8Array ? [part.data] : part.data;
-        for (const chunk of chunks) {
-          // fflate emits a Huffman block per push over 8 KiB; larger pushes keep blocks efficient.
-          for (let offset = 0; offset < chunk.length; offset += DEFLATE_PUSH_BYTES) {
-            checkAbort(context);
-            const piece = chunk.subarray(offset, offset + DEFLATE_PUSH_BYTES);
-            entryBytes += piece.length;
-            totalBytes += piece.length;
-            assertResource(context, "maxEntryUncompressedBytes", entryBytes);
-            assertResource(context, "maxTotalUncompressedBytes", totalBytes);
-            assertResource(
-              context,
-              "maxOutputBytes",
-              totalBytes + names.size * ENTRY_OVERHEAD_BYTES,
-            );
-            file.push(piece);
-            yield* drain();
+        if (!file.ondata) throw new Error(`Sheetwrite: ZIP output handler missing for ${name}`);
+        let entry_bytes = 0;
+        let checksum = 0xffffffff;
+        /** The codec takes each piece only after the limits allow it. */
+        const admit = (piece: number): void => {
+          checkAbort(context);
+          entry_bytes += piece;
+          total_bytes += piece;
+          assertResource(context, "maxEntryUncompressedBytes", entry_bytes);
+          assertResource(context, "maxTotalUncompressedBytes", total_bytes);
+          assertResource(
+            context,
+            "maxOutputBytes",
+            total_bytes + names.size * ENTRY_OVERHEAD_BYTES,
+          );
+        };
+        let compressed: AsyncIterable<Uint8Array<ArrayBuffer>> | Iterable<Uint8Array<ArrayBuffer>>;
+        if ("deflated" in part) {
+          // The pieces it was deflated in pass the same checks, in archive order.
+          const { size } = part.deflated;
+          for (let offset = 0; offset < size; offset += DEFLATE_PUSH_BYTES) {
+            admit(Math.min(DEFLATE_PUSH_BYTES, size - offset));
           }
+          checksum = part.deflated.crc ^ 0xffffffff;
+          compressed = part.deflated.chunks;
+        } else {
+          const chunks = part.data instanceof Uint8Array ? [part.data] : part.data;
+          const pieces = function* (): Generator<Uint8Array> {
+            for (const chunk of chunks) {
+              // fflate emits a Huffman block per push over 8 KiB; larger pushes keep blocks efficient.
+              for (let offset = 0; offset < chunk.length; offset += DEFLATE_PUSH_BYTES) {
+                const piece = chunk.subarray(offset, offset + DEFLATE_PUSH_BYTES);
+                admit(piece.length);
+                checksum = update_crc32(checksum, piece);
+                yield piece;
+              }
+            }
+          };
+          // fflate is the default: its bytes are the same in every runtime.
+          const native = context.options?.compression === "native" ? native_deflate() : undefined;
+          compressed = native ? pipe_native(native, pieces()) : deflate_fflate(pieces());
         }
-        file.push(new Uint8Array(0), true);
+        for await (const chunk of compressed) {
+          file.ondata(null, chunk, false);
+          yield* drain();
+        }
+        file.crc = (checksum ^ 0xffffffff) >>> 0;
+        file.size = entry_bytes;
+        file.ondata(null, new Uint8Array(0), true);
       }
       yield* drain();
     }
@@ -600,29 +794,71 @@ export function* zipChunks(
 }
 
 /**
- * Buffered API: parts are materialized and sorted by name for canonical archives.
- * Streams cannot sort because styles and content types depend on every worksheet.
+ * Cut `data` into the DEFLATE_PUSH_BYTES pieces `zipChunks` pushes for one
+ * buffer of the same bytes, so the codec emits the same stream. A piece that
+ * spans chunks is copied; with `reuse`, always into the same buffer, which the
+ * consumer must read before it takes the next piece.
  */
-export function writeZip(parts: Iterable<ZipPart>, context: XlsxCodecContext): Uint8Array {
-  const materialized: ZipPart[] = [];
-  for (const part of parts) {
-    if ("stored" in part || part.data instanceof Uint8Array) {
-      materialized.push(part);
-      continue;
+function* buffer_pieces(data: Iterable<Uint8Array>, reuse: boolean): Generator<Uint8Array> {
+  let staged = new Uint8Array(0);
+  let used = 0;
+  for (const chunk of data) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (used === 0 && chunk.length - offset >= DEFLATE_PUSH_BYTES) {
+        yield chunk.subarray(offset, offset + DEFLATE_PUSH_BYTES);
+        offset += DEFLATE_PUSH_BYTES;
+        continue;
+      }
+      if (used === 0 && !(reuse && staged.length === DEFLATE_PUSH_BYTES)) {
+        staged = new Uint8Array(DEFLATE_PUSH_BYTES);
+      }
+      const count = Math.min(DEFLATE_PUSH_BYTES - used, chunk.length - offset);
+      staged.set(chunk.subarray(offset, offset + count), used);
+      offset += count;
+      used += count;
+      if (used === DEFLATE_PUSH_BYTES) {
+        yield staged;
+        used = 0;
+      }
     }
-    const pieces = [...part.data];
-    const data = new Uint8Array(pieces.reduce((total, piece) => total + piece.length, 0));
-    let written = 0;
-    for (const piece of pieces) {
-      data.set(piece, written);
-      written += piece.length;
-    }
-    materialized.push({ name: part.name, data });
   }
-  materialized.sort((left, right) => left.name.localeCompare(right.name));
-  const sources: Iterable<ZipPart> = materialized;
-  const chunks = [...zipChunks(sources, context)];
-  const size = chunks.reduce((total, chunk) => total + chunk.length, 0);
+  if (used > 0) yield staged.subarray(0, used);
+}
+
+/** Deflate a part as the writer produces it; `zipChunks` checks its limits when it is written. */
+async function deflate_part(
+  data: Iterable<Uint8Array>,
+  context: XlsxCodecContext,
+): Promise<DeflatedPart["deflated"]> {
+  let size = 0;
+  let checksum = 0xffffffff;
+  const native = context.options?.compression === "native" ? native_deflate() : undefined;
+  const pieces = function* (): Generator<Uint8Array> {
+    // The fflate codec copies each piece before it takes the next; a native stream may not.
+    for (const piece of buffer_pieces(data, native === undefined)) {
+      checkAbort(context);
+      size += piece.length;
+      checksum = update_crc32(checksum, piece);
+      yield piece;
+    }
+  };
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  if (native) {
+    for await (const chunk of pipe_native(native, pieces())) chunks.push(chunk);
+  } else {
+    for (const chunk of deflate_fflate(pieces())) chunks.push(chunk);
+  }
+  return { chunks, crc: (checksum ^ 0xffffffff) >>> 0, size };
+}
+
+/**
+ * A streamed part up to this size is buffered and deflated with the other
+ * parts once they are sorted; a longer one is deflated as it is produced.
+ */
+const BUFFERED_PART_BYTES = 1024 * 1024;
+
+function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
   const output = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {
@@ -630,4 +866,50 @@ export function writeZip(parts: Iterable<ZipPart>, context: XlsxCodecContext): U
     offset += chunk.length;
   }
   return output;
+}
+
+/**
+ * Buffered API: parts are sorted by name for canonical archives. A long part is
+ * deflated as the writer produces it, so only its compressed bytes wait for the
+ * sort. Streams cannot sort because styles and content types depend on every
+ * worksheet.
+ */
+export async function writeZip(
+  parts: Iterable<ZipPart>,
+  context: XlsxCodecContext,
+): Promise<Uint8Array> {
+  const sources: (ZipPart | DeflatedPart)[] = [];
+  for (const part of parts) {
+    if ("stored" in part || part.data instanceof Uint8Array) {
+      sources.push(part);
+      continue;
+    }
+    const iterator = part.data[Symbol.iterator]();
+    const head: Uint8Array[] = [];
+    let bytes = 0;
+    let step = iterator.next();
+    for (; !step.done && bytes <= BUFFERED_PART_BYTES; step = iterator.next()) {
+      head.push(step.value);
+      bytes += step.value.length;
+    }
+    if (step.done) {
+      sources.push({ name: part.name, data: concat(head, bytes) });
+      continue;
+    }
+    const next = step.value;
+    const rest: Iterable<Uint8Array> = { [Symbol.iterator]: () => iterator };
+    const data = (function* (): Generator<Uint8Array> {
+      yield* head.splice(0);
+      yield next;
+      yield* rest;
+    })();
+    sources.push({ name: part.name, deflated: await deflate_part(data, context) });
+  }
+  sources.sort((left, right) => left.name.localeCompare(right.name));
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of zip_parts(sources, context)) chunks.push(chunk);
+  return concat(
+    chunks,
+    chunks.reduce((total, chunk) => total + chunk.length, 0),
+  );
 }

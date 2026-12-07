@@ -1,10 +1,15 @@
-import { describe, expect, it, jest } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 
-import type { PanePaint, RenderLayout, Theme, VisibleWindowView } from "../src/types.js";
+import { createAdapterGridController } from "../src/adapter.js";
+import type { SheetwriteError } from "../src/errors.js";
+import { DEFAULT_THEME, GridImpl, initSheetwrite } from "../src/grid.js";
+import { installCanvasTestStubs } from "../src/testing.js";
+import type { GridEvents, PanePaint, RenderLayout, VisibleWindowView } from "../src/types.js";
 import { WorkerRenderer } from "../src/worker-renderer.js";
-import { createWorkerMessageHandler } from "../src/worker.js";
+import { createWorkerMessageHandler, type WorkerAcknowledgement } from "../src/worker.js";
+import { makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
 
-let latestConstructedWorker: RecordingWorker | null = null;
+let latest_constructed_worker: RecordingWorker | null = null;
 
 class RecordingWorker extends EventTarget {
   readonly messages: Array<{ message: unknown; transfer?: Transferable[] }> = [];
@@ -12,7 +17,7 @@ class RecordingWorker extends EventTarget {
 
   constructor() {
     super();
-    latestConstructedWorker = this;
+    latest_constructed_worker = this;
   }
 
   postMessage(message: unknown, transfer?: Transferable[]): void {
@@ -26,52 +31,50 @@ class RecordingWorker extends EventTarget {
   terminate(): void {
     this.terminations += 1;
   }
+
+  fail(error: Error): void {
+    const event = new Event("error", { cancelable: true });
+    Object.defineProperties(event, { error: { value: error }, message: { value: error.message } });
+    this.dispatchEvent(event);
+  }
 }
 
-function latestWorker(): RecordingWorker {
-  const worker = latestConstructedWorker;
+const worker_descriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+const transfer_descriptor = Object.getOwnPropertyDescriptor(
+  HTMLCanvasElement.prototype,
+  "transferControlToOffscreen",
+);
+
+function restore(target: object, key: string, descriptor: PropertyDescriptor | undefined): void {
+  if (descriptor) Object.defineProperty(target, key, descriptor);
+  else Reflect.deleteProperty(target, key);
+}
+
+beforeEach(() => {
+  latest_constructed_worker = null;
+  const offscreen = new EventTarget();
+  Object.defineProperties(offscreen, {
+    width: { value: 0, writable: true },
+    height: { value: 0, writable: true },
+    getContext: { value: () => ({}) },
+  });
+  Object.defineProperty(globalThis, "Worker", { configurable: true, value: RecordingWorker });
+  Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
+    configurable: true,
+    value: () => offscreen,
+  });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  restore(globalThis, "Worker", worker_descriptor);
+  restore(HTMLCanvasElement.prototype, "transferControlToOffscreen", transfer_descriptor);
+});
+
+function latest_worker(): RecordingWorker {
+  const worker = latest_constructed_worker;
   if (!worker) throw new Error("worker was not constructed");
   return worker;
-}
-
-const TEST_THEME: Theme = {
-  font: "12px sans-serif",
-  bg: "#fff",
-  fg: "#111",
-  gridLine: "#ddd",
-  headerBg: "#eee",
-  headerFg: "#222",
-  selection: "#def",
-  selectionBorder: "#08f",
-  rowHeight: 20,
-  headerHeight: 24,
-  rowHeaderWidth: 40,
-  searchMatch: "#ff0",
-  searchActiveMatch: "#fa0",
-  highlight: "#cfc",
-};
-
-interface SharedPaintPost {
-  type: "paintPackedShared";
-  shared: {
-    buffer: SharedArrayBuffer;
-    offsets: {
-      valueKinds: number;
-      numberValues: number;
-      stringPoolIds: number;
-      stringLocalIds: number;
-      styleIds: number;
-      stringPoolUpdateIds: number;
-    };
-    lengths: {
-      valueKinds: number;
-      numberValues: number;
-      stringPoolIds: number;
-      stringLocalIds: number;
-      styleIds: number;
-      stringPoolUpdateIds: number;
-    };
-  };
 }
 
 interface TransferablePackedArrays {
@@ -83,53 +86,7 @@ interface TransferablePackedArrays {
   stringPoolUpdateIds?: Uint32Array;
 }
 
-interface PanePaintPost {
-  type: "paintPanes";
-  panes: unknown[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
-}
-
-function isTransferablePackedArrays(value: unknown): value is TransferablePackedArrays {
-  return (
-    isRecord(value) &&
-    value.valueKinds instanceof Uint8Array &&
-    value.numberValues instanceof Float64Array &&
-    value.stringPoolIds instanceof Uint32Array &&
-    value.stringLocalIds instanceof Int32Array &&
-    value.styleIds instanceof Uint32Array &&
-    (value.stringPoolUpdateIds === undefined || value.stringPoolUpdateIds instanceof Uint32Array)
-  );
-}
-
-function isPanePaintPost(value: unknown): value is PanePaintPost {
-  return isRecord(value) && value.type === "paintPanes" && Array.isArray(value.panes);
-}
-
-function firstPackedPane(value: unknown): TransferablePackedArrays {
-  if (!isPanePaintPost(value)) throw new Error("expected pane paint message");
-  const first = value.panes[0];
-  if (!isRecord(first) || !isTransferablePackedArrays(first.packed)) {
-    throw new Error("expected packed first pane");
-  }
-  return first.packed;
-}
-
-function isSharedPaintPost(value: unknown): value is SharedPaintPost {
-  if (!isRecord(value) || value.type !== "paintPackedShared" || !isRecord(value.shared)) {
-    return false;
-  }
-  const shared = value.shared;
-  return (
-    shared.buffer instanceof SharedArrayBuffer &&
-    isRecord(shared.offsets) &&
-    isRecord(shared.lengths)
-  );
-}
-
-function makePackedView(): VisibleWindowView {
+function make_packed_view(): VisibleWindowView {
   return {
     sheet: "s1",
     stringPoolEpoch: 17,
@@ -149,15 +106,15 @@ function makePackedView(): VisibleWindowView {
 }
 
 /** A worker handler that paints one text column and records the drawn text. */
-function textDrawingWorker() {
-  const drawnText: string[] = [];
+function text_drawing_worker() {
+  const drawn_text: string[] = [];
   const context = new Proxy<Record<string, unknown>>(
     {},
     {
       get(target, property) {
         if (property in target) return target[String(property)];
         if (property === "measureText") return (text: string) => ({ width: text.length * 7 });
-        if (property === "fillText") return (text: string) => drawnText.push(text);
+        if (property === "fillText") return (text: string) => drawn_text.push(text);
         return () => undefined;
       },
     },
@@ -169,7 +126,7 @@ function textDrawingWorker() {
     getContext: { value: () => context },
   });
   const handler = createWorkerMessageHandler(() => undefined);
-  handler({ type: "init", canvas, theme: TEST_THEME });
+  handler({ type: "init", canvas, theme: DEFAULT_THEME });
   handler({
     type: "layout",
     layout: {
@@ -186,7 +143,7 @@ function textDrawingWorker() {
   });
   const frame = {
     type: "paintPacked",
-    ...makePackedView(),
+    ...make_packed_view(),
     cols: [0],
     valueKinds: new Uint8Array([2]),
     numberValues: new Float64Array([0]),
@@ -197,7 +154,7 @@ function textDrawingWorker() {
     stringPoolUpdateValues: ["old epoch text"],
   };
 
-  return { handler, drawnText, frame };
+  return { handler, drawnText: drawn_text, frame };
 }
 
 describe("WorkerRenderer", () => {
@@ -206,13 +163,21 @@ describe("WorkerRenderer", () => {
     const worker = new RecordingWorker();
     Reflect.set(renderer, "worker", worker);
 
-    renderer.paint(makePackedView());
-    renderer.paint(makePackedView());
-    renderer.paint(makePackedView());
+    renderer.paint(make_packed_view());
+    renderer.paint(make_packed_view());
+    renderer.paint(make_packed_view());
 
     expect(worker.messages).toHaveLength(3);
-    expect(isSharedPaintPost(worker.messages[0]!.message)).toBe(true);
-    expect(isSharedPaintPost(worker.messages[1]!.message)).toBe(true);
+    for (const { message } of worker.messages.slice(0, 2)) {
+      expect(message).toMatchObject({
+        type: "paintPackedShared",
+        shared: {
+          buffer: expect.any(SharedArrayBuffer),
+          offsets: expect.any(Object),
+          lengths: expect.any(Object),
+        },
+      });
+    }
 
     const fallback = worker.messages[2]!;
     expect(fallback.message).toMatchObject({
@@ -222,11 +187,11 @@ describe("WorkerRenderer", () => {
     });
     expect(fallback.transfer?.length).toBe(6);
   });
-  it("serializes packed and generic frozen panes with the exact transferable buffers", () => {
+  it("posts a generic frozen pane as is and transfers copies of a packed one", () => {
     const renderer = new WorkerRenderer();
     const worker = new RecordingWorker();
     Reflect.set(renderer, "worker", worker);
-    const packed = makePackedView();
+    const packed = make_packed_view();
     const generic: VisibleWindowView = {
       sheet: "s1",
       stringPoolEpoch: 0,
@@ -236,21 +201,10 @@ describe("WorkerRenderer", () => {
       styleIds: new Uint32Array([0]),
       styles: [{}],
     };
+    const clip = { x: 0, y: 0, w: 100, h: 40 };
     const panes: PanePaint[] = [
-      {
-        view: packed,
-        clip: { x: 0, y: 0, w: 100, h: 40 },
-        scrollTop: 0,
-        scrollLeft: 0,
-        rowTops: new Float64Array([0]),
-        rowHeights: new Float64Array([24]),
-      },
-      {
-        view: generic,
-        clip: { x: 100, y: 0, w: 200, h: 40 },
-        scrollTop: 20,
-        scrollLeft: 10,
-      },
+      { view: packed, clip, scrollTop: 0, scrollLeft: 0 },
+      { view: generic, clip, scrollTop: 20, scrollLeft: 10 },
     ];
 
     renderer.paintPanes(panes, { x: 100, y: null });
@@ -260,80 +214,52 @@ describe("WorkerRenderer", () => {
       type: "paintPanes",
       divider: { x: 100, y: null },
       panes: [
-        {
-          packed: { sheet: "s1", stringPoolEpoch: 17 },
-          view: undefined,
-          clip: panes[0]!.clip,
-          scrollTop: 0,
-          scrollLeft: 0,
-        },
-        {
-          packed: undefined,
-          view: generic,
-          clip: panes[1]!.clip,
-          scrollTop: 20,
-          scrollLeft: 10,
-        },
+        { packed: { sheet: "s1", stringPoolEpoch: 17 }, clip, scrollTop: 0, scrollLeft: 0 },
+        { packed: undefined, clip, scrollTop: 20, scrollLeft: 10 },
       ],
     });
     const posted = worker.messages[0]!;
-    const postedPacked = firstPackedPane(posted.message);
+    const message = posted.message as {
+      panes: Array<{ packed?: TransferablePackedArrays; view?: VisibleWindowView }>;
+    };
+    expect(message.panes.map((pane) => pane.view)).toEqual([undefined, generic]);
+    const posted_packed = message.panes[0]!.packed!;
     expect(posted.transfer).toEqual([
-      postedPacked.valueKinds.buffer,
-      postedPacked.numberValues.buffer,
-      postedPacked.stringPoolIds.buffer,
-      postedPacked.stringLocalIds.buffer,
-      postedPacked.styleIds.buffer,
-      postedPacked.stringPoolUpdateIds!.buffer,
+      posted_packed.valueKinds.buffer,
+      posted_packed.numberValues.buffer,
+      posted_packed.stringPoolIds.buffer,
+      posted_packed.stringLocalIds.buffer,
+      posted_packed.styleIds.buffer,
+      posted_packed.stringPoolUpdateIds!.buffer,
     ]);
-    expect(postedPacked.valueKinds).not.toBe(packed.valueKinds);
-    expect(postedPacked.styleIds).not.toBe(packed.styleIds);
+    expect(posted_packed.valueKinds).not.toBe(packed.valueKinds);
+    expect(posted_packed.styleIds).not.toBe(packed.styleIds);
   });
 
   it("drops its cached strings on a trim message", () => {
-    const { handler, drawnText, frame } = textDrawingWorker();
-    const withoutUpdates = {
+    const { handler, drawnText: drawn_text, frame } = text_drawing_worker();
+    const without_updates = {
       ...frame,
       stringPoolUpdateIds: undefined,
       stringPoolUpdateValues: undefined,
     };
     handler(frame);
-    drawnText.length = 0;
-    handler(withoutUpdates);
-    expect(drawnText).toContain("old epoch text");
+    drawn_text.length = 0;
+    handler(without_updates);
+    expect(drawn_text).toContain("old epoch text");
 
-    drawnText.length = 0;
+    drawn_text.length = 0;
     handler({ type: "trim" });
-    handler(withoutUpdates);
+    handler(without_updates);
 
-    expect(drawnText).not.toContain("old epoch text");
+    expect(drawn_text).not.toContain("old epoch text");
     handler(frame);
-    expect(drawnText).toContain("old epoch text");
+    expect(drawn_text).toContain("old epoch text");
     handler({ type: "destroy" });
   });
 
   it("round-trips sender lifecycle payloads through the worker handler before acknowledging", () => {
     jest.useFakeTimers();
-    const workerDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
-    const transferDescriptor = Object.getOwnPropertyDescriptor(
-      HTMLCanvasElement.prototype,
-      "transferControlToOffscreen",
-    );
-    const offscreen = new EventTarget();
-    Object.defineProperties(offscreen, {
-      width: { value: 0, writable: true },
-      height: { value: 0, writable: true },
-      getContext: { value: () => ({}) },
-    });
-    Object.defineProperty(globalThis, "Worker", {
-      configurable: true,
-      value: RecordingWorker,
-    });
-    Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
-      configurable: true,
-      value: () => offscreen,
-    });
-
     const failures: unknown[] = [];
     const renderer = new WorkerRenderer("/worker.js", {}, (error) => failures.push(error));
     try {
@@ -344,11 +270,10 @@ describe("WorkerRenderer", () => {
         headerHeight: 24,
         totalRows: 0,
       };
-      const theme = TEST_THEME;
+      const theme = DEFAULT_THEME;
 
-      latestConstructedWorker = null;
       renderer.mount(host, theme);
-      const worker = latestWorker();
+      const worker = latest_worker();
       const canvas = host.querySelector("canvas");
       if (!(canvas instanceof HTMLCanvasElement)) throw new Error("worker canvas was not mounted");
 
@@ -359,50 +284,132 @@ describe("WorkerRenderer", () => {
       expect(canvas.style.width).toBe("640px");
       expect(canvas.style.height).toBe("480px");
 
-      const paintPayload = worker.messages.at(-1)?.message;
-      if (!paintPayload) throw new Error("paint payload was not posted");
-      const prematureAcknowledgements: unknown[] = [];
-      createWorkerMessageHandler((message) => prematureAcknowledgements.push(message))(
-        paintPayload,
+      const paint_payload = worker.messages.at(-1)?.message;
+      if (!paint_payload) throw new Error("paint payload was not posted");
+      const premature_acknowledgements: unknown[] = [];
+      createWorkerMessageHandler((message) => premature_acknowledgements.push(message))(
+        paint_payload,
       );
-      expect(prematureAcknowledgements).toEqual([]);
+      expect(premature_acknowledgements).toEqual([]);
 
       const acknowledgements: unknown[] = [];
-      const handleWorkerMessage = createWorkerMessageHandler((message) => {
+      const handle_worker_message = createWorkerMessageHandler((message) => {
         acknowledgements.push(message);
         worker.emitMessage(message);
       });
       for (const { message } of worker.messages.slice(0, -1)) {
-        handleWorkerMessage(message);
+        handle_worker_message(message);
       }
       expect(acknowledgements).toEqual([{ type: "ready" }]);
       jest.advanceTimersByTime(30_000);
       expect(failures).toHaveLength(0);
       expect(canvas.dataset.workerFrame).toBe("0");
 
-      handleWorkerMessage(paintPayload);
+      handle_worker_message(paint_payload);
       expect(acknowledgements).toEqual([{ type: "ready" }, { type: "painted" }]);
       expect(canvas.dataset.workerFrame).toBe("1");
 
       renderer.destroy();
-      handleWorkerMessage(worker.messages.at(-1)?.message);
+      handle_worker_message(worker.messages.at(-1)?.message);
       expect(acknowledgements).toEqual([{ type: "ready" }, { type: "painted" }]);
       expect(worker.terminations).toBe(1);
       expect(host.querySelector("canvas")).toBeNull();
     } finally {
       renderer.destroy();
-      jest.useRealTimers();
-      if (workerDescriptor) Object.defineProperty(globalThis, "Worker", workerDescriptor);
-      else Reflect.deleteProperty(globalThis, "Worker");
-      if (transferDescriptor) {
-        Object.defineProperty(
-          HTMLCanvasElement.prototype,
-          "transferControlToOffscreen",
-          transferDescriptor,
-        );
-      } else {
-        Reflect.deleteProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen");
-      }
+    }
+  });
+
+  it("keeps a fatal reason within the error text budget", () => {
+    const failures: SheetwriteError[] = [];
+    const renderer = new WorkerRenderer("/worker.js", {}, (error) => failures.push(error));
+    renderer.mount(document.createElement("div"), DEFAULT_THEME);
+    latest_worker().emitMessage({ type: "fatal", reason: "x".repeat(100_000) });
+
+    expect(failures.map((error) => error.context?.failure)).toEqual(["fatal"]);
+    expect(failures[0]?.message.length).toBe(256);
+    renderer.destroy();
+  });
+
+  it("reports an unknown or unreadable request as fatal once", () => {
+    const replies: WorkerAcknowledgement[] = [];
+    const handle = createWorkerMessageHandler((reply) => replies.push(reply));
+
+    handle({ type: "repaint" });
+    handle(null);
+
+    expect(replies).toEqual([{ type: "fatal", reason: expect.any(String) }]);
+  });
+
+  it("falls back to the canvas exactly once when a constructed worker fails asynchronously", async () => {
+    await initSheetwrite();
+    const restore_stubs = installCanvasTestStubs();
+    try {
+      const host = mountHost();
+      const events: Array<GridEvents["renderer-fallback"]> = [];
+      const grid = new GridImpl(host, {
+        workbook: makeWorkbook(5),
+        data: makeColumnarData(5),
+        renderer: "worker",
+        workerUrl: "/worker-that-fails-after-construction.js",
+      });
+      grid.on("renderer-fallback", (event) => events.push(event));
+      expect(grid.rendererKind()).toBe("worker");
+      expect(host.querySelectorAll("canvas")).toHaveLength(1);
+      const worker = latest_worker();
+
+      const failure = new Error("module load failed");
+      worker.fail(failure);
+      await Promise.resolve();
+      worker.fail(new Error("duplicate failure"));
+      await Promise.resolve();
+
+      expect(grid.rendererKind()).toBe("canvas");
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        requested: "worker",
+        error: {
+          code: "renderer-fallback",
+          operation: "renderer-worker",
+          message: failure.message,
+        },
+      });
+      expect(worker.terminations).toBe(1);
+      grid.destroy();
+      expect(host.querySelectorAll("canvas")).toHaveLength(0);
+    } finally {
+      restore_stubs();
+    }
+  });
+
+  it("keeps an adapter's cover until the paint worker's first frame", async () => {
+    await initSheetwrite();
+    const restore_stubs = installCanvasTestStubs();
+    try {
+      const host = mountHost();
+      const states: string[] = [];
+      const ready: number[] = [];
+      const controller = createAdapterGridController(
+        { onReady: (event) => ready.push(event.generation) },
+        {
+          publish() {},
+          setInitializationState: (state) => states.push(state),
+          reportConsumerFailure(error) {
+            throw error;
+          },
+        },
+      );
+      controller.mount(host, {
+        options: { workbook: makeWorkbook(5), data: makeColumnarData(5), renderer: "worker" },
+      });
+      expect(ready).toEqual([1]);
+      expect(states).not.toContain("ready");
+
+      latest_worker().emitMessage({ type: "ready" });
+      latest_worker().emitMessage({ type: "painted" });
+      expect(states.at(-1)).toBe("ready");
+      controller.unmount();
+    } finally {
+      restore_stubs();
     }
   });
 });

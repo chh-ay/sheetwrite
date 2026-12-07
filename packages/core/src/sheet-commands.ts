@@ -4,9 +4,49 @@
 
 import { colToA1 } from "./a1.js";
 import { sheetNameKey } from "./name-key.js";
+import type { SheetTabCommand, SheetTabs } from "./sheet-tabs.js";
 import type { Column } from "./types/cell.js";
-import type { SheetSnapshot } from "./types/document.js";
+import type { SheetId } from "./types/coordinates.js";
+import type { DocumentOp, SheetSnapshot } from "./types/document.js";
 import type { Grid, KeyboardAction, SheetLifecycleResult } from "./types/grid.js";
+
+/** A sheet tab bar's Delete and its menu's commands, which open the grid's dialogs. */
+export interface SheetTabActions {
+  readonly remove: (id: SheetId) => SheetLifecycleResult;
+  readonly command: (command: SheetTabCommand, id: SheetId) => void;
+}
+
+/**
+ * Whether an operation changes what tabs show (id, name, order or visibility).
+ * A tab update rebuilds the tabs and closes an open tab menu, so cell edits
+ * must not trigger one.
+ */
+export function changesSheetTabs(operation: DocumentOp): boolean {
+  return (
+    operation.op === "addSheet" ||
+    operation.op === "removeSheet" ||
+    operation.op === "renameSheet" ||
+    operation.op === "moveSheet" ||
+    operation.op === "setSheetVisibility" ||
+    (operation.op === "setSheetMeta" && operation.patch.tabColor !== undefined)
+  );
+}
+
+type SheetTabActionsFactory = (tabs: () => SheetTabs | null) => SheetTabActions;
+
+/** Each grid's tab actions, so a tab bar built outside the grid (the shell's) finds them. */
+const tab_actions = new WeakMap<Grid, SheetTabActionsFactory>();
+
+export function registerSheetTabActions(grid: Grid, factory: SheetTabActionsFactory): void {
+  tab_actions.set(grid, factory);
+}
+
+/** `grid`'s actions for the tab bar `tabs()`. */
+export function sheetTabActions(grid: Grid, tabs: () => SheetTabs | null): SheetTabActions {
+  const factory = tab_actions.get(grid);
+  if (!factory) throw new Error("The grid has no sheet tab actions");
+  return factory(tabs);
+}
 
 /** The keys that switch sheets, and Shift+F11, which inserts one. */
 export type SheetKey = Extract<KeyboardAction, "nextSheet" | "previousSheet" | "insertSheet">;
@@ -32,7 +72,6 @@ export function nextSheetName(sheets: readonly { readonly name: string }[]): str
   return `Sheet${number}`;
 }
 
-/** The rows and columns of an empty new sheet. */
 export function newSheetShape(): Pick<SheetSnapshot, "rowCount" | "columns"> {
   const columns: Column[] = [];
   for (let col = 0; col < NEW_SHEET_COLUMNS; col++) {

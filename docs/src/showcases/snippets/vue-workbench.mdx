@@ -17,6 +17,10 @@ function onReady({ grid }: GridReadyEvent) {
   // A denied edit leaves the cell as it was and reports the rule that refused it.
   grid.on("mutation-rejected", ({ issues }) => console.warn(issues));
 }
+
+function onGridChange(event: ChangeEvent) {
+  persist(event);
+}
 </script>
 
 <template>
@@ -27,7 +31,7 @@ function onReady({ grid }: GridReadyEvent) {
     mutation-policy="atomic"
     :protection-resolver="protectionResolver"
     @ready="onReady"
-    @grid-change="(event) => persist(event.transaction)"
+    @grid-change="onGridChange"
   />
 </template>
 ```

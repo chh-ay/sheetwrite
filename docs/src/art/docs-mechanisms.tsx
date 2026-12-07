@@ -3,7 +3,7 @@
 import type { JSX } from "solid-js";
 
 import { DocumentOpsFigure } from "./blueprint-figures.js";
-import { type FigureStep, FlowFigure, PairsFigure, TileFigure } from "./blueprint-layouts.js";
+import { FlowFigure, PairsFigure, TileFigure } from "./blueprint-layouts.js";
 
 /** Calculation engine › Spills. */
 export function SpillDiagram() {
@@ -70,7 +70,7 @@ export function LoadingDiagram() {
 export function ErrorFlowDiagram() {
   return (
     <FlowFigure
-      note="An unknown function shows #NAME? and keeps its source."
+      note="An unknown function shows `#NAME?` and keeps its source."
       steps={[
         { title: "A1", code: ["=1/0", "→ #DIV/0!"], tone: "danger" },
         { title: "B1 reads A1", code: ["=A1*2", "→ #DIV/0!"], tone: "danger" },
@@ -93,12 +93,11 @@ export function VolatileDiagram() {
       steps={[
         { title: "A transaction", lines: ["that changes cells"], tone: "accent" },
         {
-          title: "Volatile formulas",
+          title: "Volatile formulas and their dependents",
           code: ["NOW · TODAY · RAND", "OFFSET · INDIRECT"],
-          lines: ["and their dependents"],
           tone: "muted",
         },
-        { title: "Other formulas", lines: ["Only when a cell", "they read changed"] },
+        { title: "Other formulas", lines: ["Only when a cell they read changed"] },
       ]}
       text={{
         title: "What a transaction recalculates",
@@ -109,59 +108,23 @@ export function VolatileDiagram() {
   );
 }
 
-/** What each error asks you to do, with the errors that ask it. */
-const RECOVERY_GROUPS: readonly FigureStep[] = [
-  {
-    title: "Fix the input",
-    code: ["SnapshotValidationError", "DelimitedTextOptionsError", "SyncProtocolError"],
-    tone: "danger",
-  },
-  {
-    title: "Reduce it, or raise the limit",
-    code: ["SnapshotResourceError", "DelimitedTextResourceError", "XlsxResourceError"],
-    tone: "muted",
-  },
-  { title: "Load the pages", code: ["IncompleteDataError"], tone: "accent" },
-  { title: "Drain pending work", code: ["SyncPendingCapacityError"], tone: "accent" },
-  {
-    title: "Read the cause or code",
-    code: ["PersistenceError", "IndexedDbPendingCommitStorageError"],
-  },
-  { title: "The grid keeps working", code: ["renderer-fallback", "worker → canvas"] },
-];
-
-/** Error handling › Recovery by boundary. */
-export function RecoveryDiagram() {
-  return (
-    <TileFigure
-      columns={2}
-      text={{
-        title: "What each error asks you to do",
-        description:
-          "Fix the input for SnapshotValidationError, DelimitedTextOptionsError and SyncProtocolError. Reduce the input or raise the named limit for SnapshotResourceError, DelimitedTextResourceError and XlsxResourceError. Load the pages an IncompleteDataError names. Drain pending work after SyncPendingCapacityError. Read the cause or code of PersistenceError and IndexedDbPendingCommitStorageError. A worker failure switches to the canvas renderer and emits renderer-fallback.",
-      }}
-      tiles={RECOVERY_GROUPS}
-    />
-  );
-}
-
 /** Runtime ownership › Virtualization & scaled scroll. */
 export function VirtualScrollDiagram() {
   return (
     <FlowFigure
-      note="OffsetIndex maps a row to its offset and back in O(log n)."
+      note="`OffsetIndex` maps a row to its offset and back in O(log k) for k resized rows."
       steps={[
-        { title: "Every row", lines: ["Taller than the", "browser's height cap"] },
-        { title: "Scroll sizer, capped", lines: ["Measured by a probe,", "again on zoom"] },
+        { title: "Every row", lines: ["Taller than the browser's height cap"] },
+        { title: "Scroll sizer, capped", lines: ["Measured by a probe, again on zoom"] },
         {
           title: "ScaledScroll",
-          lines: ["Maps the capped bar", "onto every row"],
+          lines: ["Maps the capped bar onto every row"],
           tone: "accent",
         },
         {
           title: "The painted window",
           code: ["[start, end)"],
-          lines: ["Plus overscan rows", "on each side"],
+          lines: ["Plus overscan rows on each side"],
         },
       ]}
       text={{
@@ -182,10 +145,10 @@ export function GenerationsDiagram() {
   ] as const;
   return (
     <FlowFigure
-      note="Reattach subscriptions in onReady; never keep a Grid from an earlier generation."
+      note="Reattach subscriptions in `onReady`; never keep a `Grid` from an earlier generation."
       steps={generations.map(([title, code, line], index) => ({
         title,
-        code: ["onReady", code],
+        code: [code],
         lines: [line],
         ...(index === 0 ? { tone: "accent" as const } : {}),
       }))}
@@ -198,37 +161,11 @@ export function GenerationsDiagram() {
   );
 }
 
-/** Adapter lifecycle › Controlled values do not reset the document. */
-export function LiveOrResetDiagram() {
-  return (
-    <TileFigure
-      columns={3}
-      text={{
-        title: "Which props update in place, and which make a new generation",
-        description:
-          "theme, readOnly, config, overscan and minColumns update the current grid in place, as do callbacks and sizing. Changing the identity of workbook, data, datasource, datasourceStorage, presentation, editors, protectionResolver, mutationPolicy or transactionResourceLimits makes a new generation with reason input-reset; renderer, workerUrl or renderers make one with reason renderer-reset.",
-      }}
-      tiles={[
-        {
-          title: "Updated in place",
-          code: ["theme", "readOnly", "config", "overscan", "minColumns"],
-          tone: "accent",
-        },
-        {
-          title: "New one: input-reset",
-          code: ["workbook", "data", "datasource", "presentation", "editors …"],
-        },
-        { title: "New one: renderer-reset", code: ["renderer", "workerUrl", "renderers"] },
-      ]}
-    />
-  );
-}
-
 /** CSV and TSV › Output and injection safety. */
 export function CsvInjectionDiagram() {
   return (
     <PairsFigure
-      note="A text value that starts with =, +, -, @, a tab or a carriage return gets a leading quote. CSV is UTF-8 with a byte-order mark and CRLF line endings."
+      note="A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading quote."
       pairs={[
         {
           from: { eyebrow: "Cell, text", title: "=1+1" },
@@ -261,7 +198,7 @@ export function StreamingImportDiagram() {
         kind: "fail",
         step: {
           title: "signal aborts",
-          lines: ["Rejects with signal.reason; nothing partial"],
+          lines: ["Rejects with signal.reason;", "keeps nothing partial"],
           tone: "danger",
         },
       }}
@@ -277,7 +214,7 @@ export function StreamingImportDiagram() {
           lines: ["Parsed from bounded", "inflated chunks"],
           tone: "accent",
         },
-        { title: "Snapshot cells", lines: ["Built as rows", "stream in"] },
+        { title: "Snapshot cells", lines: ["Built row by row"] },
       ]}
       text={{
         title: "How a large XLSX file imports",
@@ -296,11 +233,11 @@ export function KeptPartsDiagram() {
       steps={[
         {
           title: "Import",
-          lines: ["Opaque parts keep their", "compressed ZIP bytes"],
           code: ["workbook.xlsxSource"],
+          lines: ["Opaque parts kept as ZIP bytes"],
           tone: "accent",
         },
-        { title: "Always kept", lines: ["VBA, customXml,", "theme, connections,", "properties"] },
+        { title: "Always kept", lines: ["VBA, customXml, theme,", "connections, properties"] },
         {
           title: "If the sheet's shape",
           lines: ["didn't change: images,", "drawings, XML tables"],
@@ -329,19 +266,19 @@ export function WorkerRenderingDiagram() {
         kind: "fail",
         step: {
           title: "Construction throws",
-          lines: ["CanvasRenderer paints on the main thread"],
           code: ["renderer-fallback, once"],
+          lines: ["The main thread paints instead"],
           tone: "danger",
         },
       }}
-      note="The canvas moves with transferControlToOffscreen."
+      note="The canvas moves with `transferControlToOffscreen`."
       steps={[
         {
           title: "Construct the Worker",
           lines: ["First, before the", "canvas is transferred"],
           tone: "accent",
         },
-        { title: "Transfer the canvas", lines: ["Its control moves", "to the worker"] },
+        { title: "Transfer the canvas", lines: ["Its control moves to the worker"] },
         {
           title: "Post each window",
           code: ["VisibleWindowView"],
@@ -372,7 +309,7 @@ export function AriaMirrorDiagram() {
   ] as const;
   return (
     <PairsFigure
-      note="In the mirror, aria-rowindex is the data row plus two."
+      note="In the mirror, `aria-rowindex` is the data row plus two."
       pairs={rows.map(([row, index], position) => ({
         from: { ...(position === 0 ? { eyebrow: "Visible window" } : {}), title: row },
         to: {
@@ -404,12 +341,12 @@ export function FormulaReadsDiagram() {
         },
         {
           title: "Ask the engine",
-          lines: ["Which same-sheet cells", "do they read, also", "through other formulas?"],
+          lines: ["Which same-sheet cells do they read,", "also through other formulas?"],
         },
         { title: "Load them too", lines: ["With the window, within", "one 32,768-cell budget"] },
         {
           title: "Kept while visible",
-          lines: ["Protected from", "clean-cache eviction"],
+          lines: ["Protected from clean-cache eviction"],
           tone: "muted",
         },
       ]}
@@ -429,21 +366,21 @@ export function IterationDiagram() {
       steps={[
         {
           title: "Start",
-          lines: ["From the values", "shown; #CYCLE!", "starts at 0"],
+          lines: ["From the values shown;", "#CYCLE! starts at 0"],
           tone: "accent",
         },
         {
           title: "One pass",
-          lines: ["Cycle cells in row", "order, each reads", "the newest values"],
+          lines: ["Cycle cells in row order,", "each reads the newest values"],
         },
         {
           title: "Stop",
-          lines: ["Nothing moved more", "than maxChange, or", "maxIterations ran"],
+          lines: ["Nothing moved more than maxChange,", "or maxIterations ran"],
           tone: "muted",
         },
         {
           title: "Then its readers",
-          lines: ["Formulas that read", "the cycle calculate", "once, after it settles"],
+          lines: ["Formulas that read the cycle", "calculate once, after it settles"],
         },
       ]}
       text={{
@@ -498,12 +435,12 @@ export function PendingCommitsDiagram() {
       steps={[
         {
           title: "1 · Persist",
-          lines: ["Each commit, before", "it can be sent"],
+          lines: ["Each commit, before it can be sent"],
           tone: "accent",
         },
         { title: "2 · Restore", lines: ["On startup, reapplied", "as remote, not echoed"] },
         { title: "3 · Retry", lines: ["After reconnect or reload,", "with the same mutation id"] },
-        { title: "4 · Remove", lines: ["Only after applied", "or duplicate"], tone: "muted" },
+        { title: "4 · Remove", lines: ["Only after applied or duplicate"], tone: "muted" },
       ]}
       text={{
         title: "What durable pending commits do",
@@ -528,22 +465,22 @@ export function ImportContractsDiagram() {
         {
           eyebrow: "Workbook",
           title: "fromXlsxWorkbook",
-          lines: ["ArrayBuffer or Uint8Array"],
           code: ["→ WorkbookSnapshot"],
+          lines: ["From an ArrayBuffer or Uint8Array"],
           tone: "accent",
         },
         {
           eyebrow: "Workbook",
           title: "fromXlsxWorkbookFile",
-          lines: ["File or Blob, not buffered"],
           code: ["→ WorkbookSnapshot"],
+          lines: ["From a File or Blob, not buffered"],
           tone: "accent",
         },
         {
           eyebrow: "Table",
           title: "fromXlsxTable",
-          lines: ["One table, resolved values"],
           code: ["→ ColumnarData"],
+          lines: ["One table of resolved values"],
         },
       ]}
     />
@@ -554,16 +491,16 @@ export function ImportContractsDiagram() {
 export function ViewPipelineDiagram() {
   return (
     <FlowFigure
-      note="No cell moves. A view sort is saved with the sheet and exports as sortState."
+      note="No cell moves. A view sort is saved with the sheet and exports as `sortState`."
       steps={[
         { title: "Every row", lines: ["In data order"] },
         {
           title: "Column filters",
-          lines: ["All active filters,", "ANDed together"],
+          lines: ["All active filters, ANDed together"],
           tone: "accent",
         },
-        { title: "Minus hidden", lines: ["Hidden rows and", "collapsed groups"] },
-        { title: "Sorted", lines: ["By the active", "multi-key sort"], tone: "muted" },
+        { title: "Minus hidden", lines: ["Hidden rows and collapsed groups"] },
+        { title: "Sorted", lines: ["By the active multi-key sort"], tone: "muted" },
       ]}
       text={{
         title: "How a view picks and orders the displayed rows",
@@ -574,17 +511,15 @@ export function ViewPipelineDiagram() {
   );
 }
 
-/** Mechanism diagrams by the name a page's `<Picture name="…" />` uses. */
+/** Mechanism diagrams by name, for the placements in docs-pictures.ts. */
 export const MECHANISM_DIAGRAMS: Readonly<Record<string, () => JSX.Element>> = {
   spills: SpillDiagram,
   loading: LoadingDiagram,
   "error-flow": ErrorFlowDiagram,
   volatile: VolatileDiagram,
   "document-ops": DocumentOpsFigure,
-  recovery: RecoveryDiagram,
   "virtual-scroll": VirtualScrollDiagram,
   generations: GenerationsDiagram,
-  "live-or-reset": LiveOrResetDiagram,
   "csv-injection": CsvInjectionDiagram,
   "streaming-import": StreamingImportDiagram,
   "kept-parts": KeptPartsDiagram,

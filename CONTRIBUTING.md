@@ -2,13 +2,17 @@
 
 ## Prerequisites
 
-Use Bun 1.4.4, Rust 1.99.0 with `wasm32-unknown-unknown`, Node 26.12.1, and npm 11.19.1. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
+Use Bun 1.4.5, Rust 1.100.1 with `wasm32-unknown-unknown`, Node 26.14.0, and npm 12.2.3. Install the pinned Rust toolchain explicitly — rustup no longer auto-installs toolchain files for most commands — then install dependencies:
 
 ```sh
 rustup toolchain install
 bun install --frozen-lockfile
-bun scripts/install-wasm-pack.ts
+bun scripts/install-tools.ts wasm-pack
 ```
+
+### Fast builds
+
+Engine builds reuse `wasm-opt` output from earlier builds of the same engine on their own. Install [mbx](https://mr-boxington.jdx.dev/) too, so every checkout and worktree restores the Rust crates another one compiled and concurrent builds share one compiler budget: [Fast builds](docs/contributing/rust.md#fast-builds) has the setup for macOS and Linux.
 
 ## Development checks
 
@@ -26,21 +30,25 @@ Memory-release tests must separate engine ownership from the runtime. Native all
 
 Browser changes also require `bun run test:browser`; Rust changes require `cargo test` from `packages/wasm` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count differs from `scripts/rust-lint-baseline.json`. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
 
-A change to the engine (the Rust source in `packages/wasm`, which also builds `@sheetwrite/formulas`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
+A change to the engine (the Rust source in `packages/wasm`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
 
-Every engine build, including CI's canonical artifacts, checks the optimized WASM function bodies in `scripts/wasm-factory.ts`. Each function must be at most **75,000 bytes**. This leaves 25,000 bytes below JavaScriptCore's **100,000-byte** `maximumOMGCandidateCost` ([WebKit source](https://github.com/WebKit/WebKit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h)), above which its optimizing compiler does not compile a WASM function. The build prints the ten largest functions by name for each engine. Split large evaluator functions into `#[inline(never)]` `*_family` handlers; keep wasm-opt `--no-inline=*_family` before `-O3`, since LLVM's inline attribute does not control wasm-opt. Do not raise the budget to hide growth. Release builds retain names with `-g` only until this check; finalization removes the name section before packaging, so published WASM does not grow.
+Every engine build, including CI's canonical artifacts, checks the optimized WASM function bodies in `scripts/wasm-factory.ts`. Each function must be at most **75,000 bytes**. This leaves 25,000 bytes below JavaScriptCore's **100,000-byte** `maximumOMGCandidateCost` ([WebKit source](https://github.com/WebKit/WebKit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h)), above which its optimizing compiler does not compile a WASM function. The build prints the ten largest functions by name. Split large evaluator functions into `#[inline(never)]` `*_family` handlers; keep wasm-opt `--no-inline=*_family` before `-O3`, since LLVM's inline attribute does not control wasm-opt. Do not raise the budget to hide growth. Release builds retain names with `-g` only until this check; finalization removes the name section before packaging, so published WASM does not grow.
 
 `verify:ci` is the broadest local pre-submit gate, though not a complete mirror of the pipeline — CI additionally runs the full browser matrix, coverage, and the production docs build. Matched timing comparisons run deliberately through the local protocol in `bench/README.md`, not as a required CI job. `verify:ci` prints `::workspace-node::<id>` before each step; `bun scripts/workspace-tooling.ts verify-ci --dry-run` lists every id with the exact command it runs, so you can re-run just the step that failed. [`scripts/README.md`](scripts/README.md) explains how the repository's scripts are organised and which handful you actually need.
 
 Generated files are built, not committed, so pull requests that touch the same sources do not conflict over their output. `.gitignore` lists them. `bun run docs:generate` writes the API pages, the formula-function, Performance and generated reference pages, `docs/src/generated/*`, and `docs/public/llms*.txt`; the docs dev server, typecheck and site build run it first, after `bun run build`. The core build writes `packages/core/src/generated/function-metadata.ts` from the formula contract inventory. `bun run docs:check` renders the generated pages in memory and checks them with the authored pages, so a link to an API page or heading that no longer exists fails. The compatibility test set is generated in memory whenever it runs, from the formula contract inventory and the authored assertions in `scripts/conformance/formula-evidence.ts` (one line per default-engine function, in name order). Build output, benchmark evidence, and release artifacts remain uncommitted too.
 
+The public API is reviewed in `scripts/public-api/<package>/<entry>.txt`, one file per entry point (`index.txt` for the root entry). Each export is one block: its kind and name, then its declaration with each member, array element and union arm on its own line, so pull requests that change different exports or different members do not conflict. `bun run api:check` fails on any added, removed or changed export until `bun run api:baseline` rewrites the files; review their diff with the change. Resolve a conflict in them like any text, or by running `bun run api:baseline` after a clean build: the check fails unless they match the built exports exactly.
+
 The docs tree lives in `docs/src/lib/navigation.ts`. Add new pages there so the sidebar, reading order, overview cards, and AI-readable text use the same order. Formula-family reference pages and Performance pages are also generated; change their renderers in `scripts/formula-docs.ts` and `scripts/docs.ts`. When a page moves, add its old address and heading targets to `docs/src/lib/moved-pages.ts`. The deployment and local preview server keep old addresses working with permanent redirects.
 
-After the initial 0.1.0 release, user-visible package changes require a Changeset created with `bunx changeset`. Private workspaces are excluded. All publishable packages are in one changeset `fixed` group, so every release moves them to the same version, because packages from different versions are not supported together (see the 0.5.4 release notes). A changeset for one package therefore publishes all packages again. Add a new publishable package to that group.
+After the initial 0.1.0 release, user-visible package changes require a Changeset created with `bunx changeset`. Private workspaces are excluded. `bun run changeset:ci` asks for one only when a pull request changes a published package's shipped files under `packages/<name>/`; a change to tests, test fixtures, benchmarks, scripts, docs or CI needs none, so don't add an empty changeset. All publishable packages are in one changeset `fixed` group, so every release moves them to the same version, because packages from different versions are not supported together (see the 0.5.4 release notes). A changeset for one package therefore publishes all packages again. Add a new publishable package to that group.
 
 `@changesets/changelog-github` writes the CHANGELOG entries, so each entry links its pull request and author. Entries before 0.6.0 name only a commit. `.changeset/changelog.js` wraps it and writes a dependency update as one line with the new versions, because each change is already listed under the package it changed. `bun run changeset:version` reads this data from GitHub and needs `GITHUB_TOKEN`; the version workflow supplies it. Changesets never versions a private package, such as `@sheetwrite/bench`, so `bun run changeset:ci` rejects a changeset that names one.
 
 Merged changesets update one version pull request. Merging it does not publish. After its version commit passes CI on `develop`, a maintainer starts the "Publish npm packages" workflow on `develop` (Actions tab, or `gh workflow run release.yml --ref develop`). Publication takes the newest successful `develop` push CI run of that commit, downloads and rehashes its canonical tarballs, skips versions already on npm, and publishes the rest in dependency order with provenance. Each package then gets a git tag `<package>@<version>`. The version gets one git tag `v<version>` and one GitHub Release, `Sheetwrite <version>`. The release is marked Latest only when no `v*` tag has a higher version. Its notes come from each package's CHANGELOG section for that version, in package order: core, wasm, formulas, xlsx, charts, react, vue, svelte, then new packages. Each changeset shows once: under "All packages" when every package in the release has it, or else under the first package that has it, with "Also in" and the other package names. Dependency-only entries and empty headings are left out. The notes end with links to the docs release post and to the changes since the previous version. A rerun updates the notes of the existing release. Releases from before 0.6.0 stay as one release for each package. To review the notes for a published version, run `bun scripts/release-notes-preview.ts <version> <output.md>`; the script does not change GitHub.
+
+The release consumer fixtures (`test/consumer`, `test/release-locks/*` and the bundler fixtures) name each package as a tarball without a version, and CI installs that run's canonical tarballs into them. A release therefore changes no fixture: the version pull request needs no fixture commit.
 
 If the GitHub release step fails after npm publication, re-run that failed "Publish npm packages" run. Do not start a new run from a later `develop` commit to repair it, because only packages published from the release commit go into the release. The rerun finds the versions on npm, creates the missing tags, and creates or updates `v<version>`.
 
@@ -56,11 +64,13 @@ If the workflow starts before these steps, its first job stops before any packag
 
 Before a release, two local checks repeat the release path on your machine. `bun run release:verify` builds the canonical tarballs into `test-results/release-artifacts` (or, with `-- --artifacts <directory>`, verifies tarballs built before), and then runs the dependency audit, the packed and bundler consumers and the size report against them. `bun run release:audit` verifies the tarballs already in `test-results/release-artifacts`, runs only the dependency audit, and writes its evidence to `test-results/dependency-audit`.
 
-Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`; every runtime source file is scored unless it has a documented exclusion there.
+Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`; every runtime source file is scored unless it has a documented exclusion there. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
 
-Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks.md), with the input files, the steps and the expected results. A pull request that adds such a check adds it there instead of claiming Excel verification.
+Drawing code that most sheets never need stays out of the first load. Wrap it with `lazyPaintModule` from `packages/core/src/lazy-paint.ts` (a `LazyModule` of `lazy-module.ts` that also repaints), start `load()` as soon as a document holds something that needs it, and have painters read `loaded`, drawing without it until it arrives. Its arrival makes both renderers (the main thread and the render worker) read their windows again and repaint through one hook, `onPaintModuleLoaded`. Conditional formats' colour scales, data bars, icon sets and rule formulas load this way (`conditional-paint-loader.ts`); the validation of a document never does, so a document that validates is valid without them.
+
+Behavior that only desktop Excel can confirm is listed in [Excel checks](docs/contributing/excel-checks/README.md), one file per check, with the input files, the steps and the expected results. A pull request that adds such a check adds a file there instead of claiming Excel verification.
 
 ## Code style
 
@@ -90,14 +100,44 @@ they cannot check:
   `as` to hide a missing check.
 - **Keep TypeScript in step with the engine.** When you add or change a
   Rust/WASM export, update its TypeScript callers in the same change. Check
-  `packages/core/src/store/wasm-contract.ts` and every call site of the
-  capability, not only the one you were working on. Where a bulk or packed
+  every call site of the capability, not only the one you were working on;
+  core reads the engine's generated declarations. Where a bulk or packed
   export exists, use it instead of calling a per-cell or per-row export in a
   loop, and move callers of a superseded export to its replacement. Keep a
   scalar loop only where the bulk call would change behaviour (validation,
   ordering, partial failure) or measures slower, and say why in a comment.
   A faster engine path that TypeScript does not call does not make the
   product faster.
+
+## Naming
+
+A camelCase name marks the public API. Everything internal is snake_case, so
+you can tell from a name alone whether it is public.
+
+- **Public API: camelCase or PascalCase.** Exported functions and variables,
+  the public methods and properties of exported classes, option keys, events
+  and payload fields are camelCase. Types, interfaces and classes are
+  PascalCase. Parameters of exported functions and public methods appear in
+  the declaration files, so they are camelCase too.
+- **Internal TypeScript: snake_case.** Non-exported functions, local variables,
+  other parameters, private class members (`private` and `#name`), internal
+  members and module-private helpers.
+- **Constants: UPPER_SNAKE_CASE**, exported or not.
+- **Names that stay as they are.** Persisted snapshot, operation and sync keys,
+  wire and DOM names, and names a framework requires (React props, DOM event
+  handlers, Vue and Svelte conventions) keep their spelling. Object and
+  interface keys belong to a data shape, so they keep theirs too.
+- **Destructured keys** keep their key and get a snake_case alias:
+  `const { rowIndex: row_index } = cell`.
+
+`bun run naming:check` enforces this, and CI runs it. It lists every
+non-exported function, local variable, parameter and private member whose name
+is not snake_case, and fails when there is one.
+`bun scripts/snake-case-internals.ts apply` renames them with the TypeScript
+checker. When a new name would clash with one already in scope, pick a name in
+`scripts/snake-case-internals.names.json`. Generated `*.gen.ts` files are
+skipped.
+
 ## Adding a glyph
 
 Every command the toolbar, the ribbon, the context menu or the sheet tab menu
@@ -115,7 +155,8 @@ to each other must not look the same.
 3. Show it with `icon: "<name>"` on the command (`ribbon-model.ts`,
    `context-menu.ts`) or with `iconNode(name, overrides)`, so a host's
    `config.icons` override applies. Then run `bun run api:baseline`, because
-   `ICON_NAMES` is public API.
+   `ICON_NAMES` is public API: it lists the new name in
+   `scripts/public-api/core/index.txt`.
 
 Draw in the sheet's style, so the set reads as one family:
 
@@ -142,7 +183,6 @@ draws it, and compare the new glyph with its row neighbours. Put that contact
 sheet, before and after, in the pull request body. A glyph that looks right at
 3× can still blur or crowd at 16 px.
 
-
 ## Documentation deployment
 
 CI builds the docs with the package outputs from the same run. It packages
@@ -160,8 +200,9 @@ commit on `develop` and deploys them to Vercel. It runs in two ways:
   after the release size-history pull request merges, or for a docs-only fix.
   The run fails for a commit that is not on `develop`, whose
   `@sheetwrite/core` version has no release tag yet (the version pull request
-  merged but npm has not published it), or that has a pending changeset. In
-  each case the docs would describe changes npm does not have yet.
+  merged but npm has not published it), or that has a pending changeset that
+  releases a package. In each case the docs would describe changes npm does
+  not have yet. An empty changeset releases nothing, so it does not block.
 
 Add these secrets to the GitHub `Production` environment or the repository:
 
@@ -188,6 +229,7 @@ DOCS_OUTPUT_DIR=.vercel/output/static bun run test:browser
 The package step replaces only `.vercel/output`. It preserves the project link
 and other `.vercel` files. IndexNow runs only after a successful production
 deployment and reads the deployed sitemap; local builds and PR checks do not
-send a notification.
+send a notification. The IndexNow key file at the site root
+(`docs/public/<key>.txt`) is public by design, not a secret.
 
 See [SUPPORT.md](SUPPORT.md) for issue routing and [SECURITY.md](SECURITY.md) for private vulnerability reports.

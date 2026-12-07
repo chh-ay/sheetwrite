@@ -1,4 +1,5 @@
-const MAX_VISIBLE_EDITOR_LINES = 8;
+/** Explicit lines an editor shows before it scrolls vertically. */
+export const MAX_VISIBLE_EDITOR_LINES = 8;
 
 /**
  * Marks a field that edits the same draft as the cell editor, such as a
@@ -38,33 +39,45 @@ export interface EditorFieldMetrics {
 /** Null when the line height is not a length (`normal`). */
 export function readEditorFieldMetrics(field: HTMLTextAreaElement): EditorFieldMetrics | null {
   const style = getComputedStyle(field);
-  const lineHeight = Number.parseFloat(style.lineHeight);
-  if (!Number.isFinite(lineHeight)) return null;
-  const borderTop = Number.parseFloat(style.borderTopWidth);
-  const borderBottom = Number.parseFloat(style.borderBottomWidth);
+  const line_height = Number.parseFloat(style.lineHeight);
+  if (!Number.isFinite(line_height)) return null;
+  const border_top = Number.parseFloat(style.borderTopWidth);
+  const border_bottom = Number.parseFloat(style.borderBottomWidth);
   const inset =
     Number.parseFloat(style.paddingTop) +
     Number.parseFloat(style.paddingBottom) +
-    borderTop +
-    borderBottom;
-  return { lineHeight, inset, borders: borderTop + borderBottom };
+    border_top +
+    border_bottom;
+  return { lineHeight: line_height, inset, borders: border_top + border_bottom };
 }
 
 /**
- * Keep explicit lines visible, with scrolling after eight lines. No soft wrapping.
- * A caller that keeps the field's styles can pass metrics it read before, so
- * sizing reads only the field's own box after writing the height.
+ * The height that shows `lines` explicit lines, up to eight, and never less
+ * than `minimumHeight`. Past eight lines the field scrolls.
  */
-export function sizeEditorTextarea(
-  field: HTMLTextAreaElement,
+export function editorTextareaHeight(
+  lines: number,
   minimumHeight: number,
-  metrics: EditorFieldMetrics | null = readEditorFieldMetrics(field),
-): void {
+  metrics: EditorFieldMetrics,
+): number {
+  return Math.max(
+    minimumHeight,
+    Math.min(MAX_VISIBLE_EDITOR_LINES, lines) * metrics.lineHeight + metrics.inset,
+  );
+}
+
+/**
+ * Keep explicit lines visible, with scrolling after eight lines, and room for
+ * a classic horizontal scrollbar under the last line. No soft wrapping. Reads
+ * the field's computed style and its box: the formula bar sizes this way. The
+ * field's CSS min-height keeps it at least one control high.
+ */
+export function sizeEditorTextarea(field: HTMLTextAreaElement): void {
+  const metrics = readEditorFieldMetrics(field);
   if (metrics === null) return;
-  const lines = Math.min(MAX_VISIBLE_EDITOR_LINES, field.value.split("\n").length);
-  const height = Math.max(minimumHeight, lines * metrics.lineHeight + metrics.inset);
+  const height = editorTextareaHeight(editorLineCount(field.value), 0, metrics);
   field.style.height = `${height}px`;
   // Classic scrollbars consume a line's space; overlay scrollbars do not.
-  const scrollbarHeight = field.offsetHeight - field.clientHeight - metrics.borders;
-  if (scrollbarHeight > 0) field.style.height = `${height + scrollbarHeight}px`;
+  const scrollbar_height = field.offsetHeight - field.clientHeight - metrics.borders;
+  if (scrollbar_height > 0) field.style.height = `${height + scrollbar_height}px`;
 }

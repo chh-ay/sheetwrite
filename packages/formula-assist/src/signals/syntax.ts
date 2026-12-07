@@ -1,8 +1,8 @@
-// Signal 5 of #801, the formula's own syntax: a function name once the typed
+// The formula's own syntax: a function name once the typed
 // letters leave only one, a sheet name with its `!`, and the brackets that
 // close calls which have all the arguments they can take.
 
-import type { FormulaEdit } from "@sheetwrite/core";
+import { type FormulaEdit, labelToCol } from "@sheetwrite/core";
 import type {
   FormulaAnalysis,
   FormulaFunctionMetadata,
@@ -19,16 +19,6 @@ const COLUMN_LETTERS = /^[A-Z]{1,3}$/i;
 const CONSTANTS: Readonly<Record<string, true>> = { TRUE: true, FALSE: true };
 /** Sheet names a formula can name without quotes; others need the `'` the user types first. */
 const PLAIN_NAME = /^[A-Z_][A-Z0-9_.]*$/i;
-const LETTERS = 26;
-/** Char code before `A`, so `A` counts as 1. */
-const BEFORE_A = 64;
-
-function columnIndex(letters: string): number {
-  let index = 0;
-  for (const letter of letters.toUpperCase())
-    index = index * LETTERS + letter.charCodeAt(0) - BEFORE_A;
-  return index - 1;
-}
 
 /** An open bracket at the caret: the function it calls, if any, and its arguments so far. */
 interface OpenCall {
@@ -39,10 +29,10 @@ interface OpenCall {
 }
 
 /** The brackets still open at the end of `tokens`, innermost last. */
-function openCalls(
+function open_calls(
   tokens: readonly FormulaToken[],
   text: string,
-  byName: ReadonlyMap<string, FormulaFunctionMetadata>,
+  by_name: ReadonlyMap<string, FormulaFunctionMetadata>,
 ): OpenCall[] {
   const calls: OpenCall[] = [];
   for (const [index, token] of tokens.entries()) {
@@ -52,7 +42,7 @@ function openCalls(
       const previous = tokens[index - 1];
       const name =
         previous?.kind === "function" ? text.slice(previous.from, previous.to).toUpperCase() : "";
-      calls.push({ fn: byName.get(name) ?? null, arguments: 1, filled: false });
+      calls.push({ fn: by_name.get(name) ?? null, arguments: 1, filled: false });
     } else if (token.kind === "paren" && symbol === ")") {
       calls.pop();
       const outer = calls.at(-1);
@@ -67,7 +57,7 @@ function openCalls(
   return calls;
 }
 
-function maxArguments(fn: FormulaFunctionMetadata): number {
+function max_arguments(fn: FormulaFunctionMetadata): number {
   return fn.arguments.some((argument) => argument.repeating === true)
     ? Number.POSITIVE_INFINITY
     : fn.arguments.length;
@@ -79,14 +69,14 @@ function closers(calls: readonly OpenCall[]): string {
   for (let index = calls.length - 1; index >= 0; index--) {
     const call = calls[index];
     if (call === undefined || call.fn === null || !call.filled) break;
-    if (call.arguments < maxArguments(call.fn)) break;
+    if (call.arguments < max_arguments(call.fn)) break;
     closing += ")";
   }
   return closing;
 }
 
 class Syntax implements Signal {
-  private byName: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
+  private by_name: ReadonlyMap<string, FormulaFunctionMetadata> = new Map();
   private listed: readonly FormulaFunctionMetadata[] = [];
 
   constructor(private readonly edit: FormulaEdit) {}
@@ -95,7 +85,7 @@ class Syntax implements Signal {
     const functions = this.edit.functions();
     if (functions !== this.listed) {
       this.listed = functions;
-      this.byName = new Map(functions.map((fn) => [fn.name.toUpperCase(), fn]));
+      this.by_name = new Map(functions.map((fn) => [fn.name.toUpperCase(), fn]));
     }
 
     const last = analysis.tokens.at(-1);
@@ -113,7 +103,7 @@ class Syntax implements Signal {
       if (name !== null) add(`${text.slice(0, last.from)}${name.text}`, name.reason);
     }
 
-    const closing = closers(openCalls(analysis.tokens, text, this.byName));
+    const closing = closers(open_calls(analysis.tokens, text, this.by_name));
     const ends = last.kind === "paren" || (last.kind === "string" && text.endsWith('"'));
     if (closing.length > 0) add(text + closing, ends ? "closeAfterEnd" : "closeAfterValue");
     return proposals;
@@ -129,7 +119,10 @@ class Syntax implements Signal {
     const workbook = this.edit.reads.workbook();
     const sheet = workbook.sheets.find((entry) => entry.id === this.edit.cell.sheet);
     // Letters that name a column in use are as likely the start of a reference.
-    if (COLUMN_LETTERS.test(typed) && columnIndex(typed) < (sheet?.columns.length ?? 0))
+    if (
+      COLUMN_LETTERS.test(typed) &&
+      labelToCol(typed.toUpperCase()) < (sheet?.columns.length ?? 0)
+    )
       return null;
 
     const names = [
@@ -159,7 +152,6 @@ class Syntax implements Signal {
   }
 }
 
-/** Open the syntax signal of one edit. */
 export function openSyntax(edit: FormulaEdit): Signal {
   return new Syntax(edit);
 }

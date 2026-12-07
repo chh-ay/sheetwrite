@@ -1,11 +1,5 @@
-import type {
-  CellScalar,
-  CellStyle,
-  SheetSnapshot,
-  SnapshotCell,
-  WorkbookSnapshot,
-} from "@sheetwrite/core";
-import { cellA1 } from "@sheetwrite/core";
+import type { CellScalar, SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "@sheetwrite/core";
+import { cellA1, colToA1 } from "@sheetwrite/core/codec";
 import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 
 import { DYNAMIC_ARRAY_CELL_METADATA } from "./dynamic-array.js";
@@ -19,7 +13,7 @@ export function quotedSheet(name: string): string {
   return `'${name.replaceAll("'", "''")}'`;
 }
 
-function formulaForReference(snapshot: WorkbookSnapshot, source: SnapshotCell["value"]): string {
+function formula_for_reference(snapshot: WorkbookSnapshot, source: SnapshotCell["value"]): string {
   if (source.kind !== "ref") throw new TypeError("Sheetwrite: expected reference cell");
   const target = snapshot.sheets.find((sheet) => sheet.id === source.target.sheet);
   if (!target) return "#REF!";
@@ -36,36 +30,66 @@ export interface SpillOutput {
   readonly values: readonly CellScalar[];
 }
 
+/** A formula cell's current value, as core computes it for an export. */
+export interface FormulaValue {
+  readonly row: number;
+  readonly col: number;
+  readonly value: CellScalar;
+}
+
 /** Columns per row in a `SheetDynamicArrays` key; above any sheet's column count. */
 const SPILL_KEY_COLUMNS = 2 ** 24;
 
-/** The key of the cell at `row`, `col` in `SheetDynamicArrays.spills`. */
+/** The key of the cell at `row`, `col` in `SheetDynamicArrays.spills` and `.values`. */
 export function spillKey(row: number, col: number): number {
   return row * SPILL_KEY_COLUMNS + col;
 }
 
-/** A worksheet's dynamic arrays while its cells are written. */
+/** A worksheet's formula results while its cells are written. */
 export interface SheetDynamicArrays {
   /** The installed spills, by `spillKey` of their formula cell. */
   readonly spills: ReadonlyMap<number, SpillOutput>;
+  /** Each formula cell's current value, by `spillKey`; written as its cached `<v>`. */
+  readonly values: ReadonlyMap<number, CellScalar>;
   /** Set once a cell is written as a dynamic array. */
   written: boolean;
 }
 
-/** The `t` attribute and `<v>` element of a formula's cached value, as Excel writes them. */
-function cachedValue(value: CellScalar | undefined): { type: string; element: string } {
-  if (value === undefined || value === null) return { type: "", element: "" };
+/** Sheetwrite's circular-reference error, which Excel shows as 0 with a warning. */
+const CYCLE_ERROR = "#CYCLE!";
+/** A value still loading from a datasource page; it has no result to cache yet. */
+const LOADING_ERROR = "#LOADING!";
+
+/**
+ * The `t` attribute and `<v>` element of a formula's cached value, as Excel
+ * writes them. A circular reference is cached as Excel shows it, 0 with no
+ * error; a loading value is left uncached, and Excel calculates it on load.
+ */
+function cached_value(value: CellScalar | undefined): { type: string; element: string } {
+  if (value === undefined || value === null || value === LOADING_ERROR) {
+    return { type: "", element: "" };
+  }
+  if (value === CYCLE_ERROR) return { type: "", element: "<v>0</v>" };
   if (typeof value === "number") return { type: "", element: `<v>${value}</v>` };
   if (typeof value === "boolean") return { type: ' t="b"', element: `<v>${value ? 1 : 0}</v>` };
   if (Object.hasOwn(ERROR_VALUES, value)) return { type: ' t="e"', element: `<v>${value}</v>` };
   return { type: ' t="str"', element: `<v>${escapeXml(encodeXstring(value))}</v>` };
 }
 
+/** Column letters by column index, filled as cells are written. */
+const column_letters: string[] = [];
+
+/** `cellA1` with each column's letters computed once. */
+function cell_reference(row: number, col: number): string {
+  return `${(column_letters[col] ??= colToA1(col))}${row + 1}`;
+}
+
 /**
  * A cell, written as Excel stores it. A formula whose result is an array, or
  * that `arrays` lists as an installed spill, is written as a dynamic array:
- * `cm` names the dynamic-array metadata and `<f>` covers the spill. Only an
- * installed spill has a cached value; Excel calculates the rest on load.
+ * `cm` names the dynamic-array metadata and `<f>` covers the spill. A formula
+ * carries its current value as the cached `<v>`, as Excel writes it, so
+ * previews and readers that don't calculate show it.
  */
 export function cellXml(
   snapshot: WorkbookSnapshot,
@@ -77,13 +101,9 @@ export function cellXml(
 ): string {
   const column = sheet.columns[cell.col];
   if (!column) throw new RangeError(`Sheetwrite: XLSX cell column ${cell.col} is out of range`);
-  const mergedStyle: CellStyle = { ...column.cellStyle, ...cell.source.style };
-  const styleId = styles.register(
-    Object.keys(mergedStyle).length > 0 ? mergedStyle : undefined,
-    mergedStyle.numberFormat ?? column.numberFormat,
-  );
-  const reference = cellA1(cell.row, cell.col);
-  const styleAttribute = styleId ? ` s="${styleId}"` : "";
+  const style_id = styles.cellStyleId(column, cell.source.style);
+  const reference = cell_reference(cell.row, cell.col);
+  const style_attribute = style_id ? ` s="${style_id}"` : "";
   const value = cell.source.value;
   if (value.kind === "formula" || value.kind === "ref") {
     let formula =
@@ -91,7 +111,7 @@ export function cellXml(
         ? value.src.startsWith("=")
           ? value.src.slice(1)
           : value.src
-        : formulaForReference(snapshot, value);
+        : formula_for_reference(snapshot, value);
     if (formulaCallsExternalData(formula)) {
       emitWarning(context, {
         code: "external-formula",
@@ -99,7 +119,7 @@ export function cellXml(
         sheet: sheet.name,
         cell: reference,
       });
-      return `<c r="${reference}"${styleAttribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(`=${formula}`))}</t></is></c>`;
+      return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(`=${formula}`))}</t></is></c>`;
     }
     if (value.kind === "formula") {
       const converted = context.formulas?.get(value.src);
@@ -108,37 +128,40 @@ export function cellXml(
       formula = context.externalFormula?.(formula) ?? formula;
     }
     const text = escapeXml(encodeXstring(formula));
-    const spill =
-      value.kind === "formula" ? arrays.spills.get(spillKey(cell.row, cell.col)) : undefined;
+    const key = spillKey(cell.row, cell.col);
+    const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
+    const cached = cached_value(spill === undefined ? arrays.values.get(key) : spill.values[0]);
     if (
       spill === undefined &&
       (value.kind !== "formula" || context.arrayFormulas?.has(value.src) !== true)
     ) {
-      return `<c r="${reference}"${styleAttribute}><f>${text}</f></c>`;
+      return `<c r="${reference}"${style_attribute}${cached.type}><f>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;
     const area =
       spill && (spill.rows > 1 || spill.cols > 1)
         ? `${reference}:${cellA1(spill.row + spill.rows - 1, spill.col + spill.cols - 1)}`
         : reference;
-    const cached = cachedValue(spill?.values[0]);
-    return `<c r="${reference}"${styleAttribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
+    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
   }
-  if (value.value === null) return `<c r="${reference}"${styleAttribute}/>`;
+  // A typed error constant is an error cell, as Excel writes `#N/A` typed in a cell.
+  if (value.kind === "error")
+    return `<c r="${reference}"${style_attribute} t="e"><v>${value.error}</v></c>`;
+  if (value.value === null) return `<c r="${reference}"${style_attribute}/>`;
   if (typeof value.value === "string") {
     const index = context.sharedStrings?.index(value.value);
     if (index !== undefined) {
-      return `<c r="${reference}"${styleAttribute} t="s"><v>${index}</v></c>`;
+      return `<c r="${reference}"${style_attribute} t="s"><v>${index}</v></c>`;
     }
-    return `<c r="${reference}"${styleAttribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(value.value))}</t></is></c>`;
+    return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(value.value))}</t></is></c>`;
   }
   if (typeof value.value === "boolean") {
-    return `<c r="${reference}"${styleAttribute} t="b"><v>${value.value ? 1 : 0}</v></c>`;
+    return `<c r="${reference}"${style_attribute} t="b"><v>${value.value ? 1 : 0}</v></c>`;
   }
-  return `<c r="${reference}"${styleAttribute}><v>${value.value}</v></c>`;
+  return `<c r="${reference}"${style_attribute}><v>${value.value}</v></c>`;
 }
 
-function hyperlinkRowStyles(
+function hyperlink_row_styles(
   sheet: SheetSnapshot,
 ): (row: number, cells: readonly AbsoluteCell[]) => readonly AbsoluteCell[] {
   const pending = (sheet.hyperlinks ?? [])
@@ -200,6 +223,6 @@ export function* hyperlinkStyledRows(
   sheet: SheetSnapshot,
   rows: Iterable<{ row: number; cells: readonly AbsoluteCell[] }>,
 ): Generator<{ row: number; cells: readonly AbsoluteCell[] }> {
-  const applyStyles = hyperlinkRowStyles(sheet);
-  for (const { row, cells } of rows) yield { row, cells: applyStyles(row, cells) };
+  const apply_styles = hyperlink_row_styles(sheet);
+  for (const { row, cells } of rows) yield { row, cells: apply_styles(row, cells) };
 }

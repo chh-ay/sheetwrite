@@ -3,7 +3,7 @@ title: Keep app rows in your store
 description: Keep application row objects in your store while Sheetwrite projects edits through stable row IDs.
 ---
 
-Use the row bridge when your app owns the row objects and Sheetwrite owns editing, history, sorting, and filtering. The bridge is optional. Without `getRowId`, `defaultRows` keeps its existing one-time, uncontrolled behavior.
+Use the row bridge when your app owns the row objects and Sheetwrite owns editing, history, sorting, and filtering. The bridge is optional. Without `getRowId`, `defaultRows` only seeds the grid once: later changes to your array do not reach the grid, as with an [uncontrolled component](https://react.dev/learn/sharing-state-between-components#controlled-and-uncontrolled-components) in React.
 
 ```ts prelude="core" partial="requires the entities map, nextId, and adapter mount from Full setup" title="Bridge the host entity store"
 import { createRowBridge } from "@sheetwrite/core";
@@ -28,9 +28,11 @@ const bridge = createRowBridge<InvoiceRow, string>({
 | --- | ---: |
 | Lin | 75 |
 
-<figcaption>Result: one grid row per <code>InvoiceRow</code> in <code>entities</code>, with its <code>getRowId</code> ID beside the row number. Column A is <code>customer</code> and B is <code>total</code>. Editing Lin's total projects a cell delta with <code>rowId</code> <code>"invoice-2"</code> and <code>columnKey</code> <code>"total"</code>, which <code>applyProjection</code> writes back to the map. An inserted row gets <code>invoice-3</code> from <code>createRowId</code>.</figcaption>
+<figcaption>Result: one grid row per <code>InvoiceRow</code> in <code>entities</code>, with its <code>getRowId</code> ID beside the row number. Column A is <code>customer</code> and B is <code>total</code>.</figcaption>
 
 </div>
+
+Editing Lin's total projects a cell delta with `rowId` `"invoice-2"` and `columnKey` `"total"`. `applyProjection` writes it back to the map. An inserted row gets `invoice-3` from `createRowId`.
 
 [Try it live → Host-owned rows showcase](/showcases/host-rows/). Sort and filter host-owned accounts and watch each delta name the same record ID.
 

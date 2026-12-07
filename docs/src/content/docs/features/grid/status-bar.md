@@ -5,9 +5,9 @@ description: Show Excel's cell mode and Average, Count and Sum for the selected 
 
 The status bar names Excel's cell mode (Ready, Enter, Edit or Point) and shows Average, Count and Sum for the selected cells, next to the size of the selection.
 
-```ts prelude="core" partial="requires the initialized shell and sales data from Full setup" title="Summarize the selected amounts"
+```ts prelude="core" partial="requires the shell and sales data from Full setup below" title="Summarize the selected amounts"
 import type { createSpreadsheetShell } from "@sheetwrite/core/shell";
-declare const shell: ReturnType<typeof createSpreadsheetShell>;
+declare const shell: ReturnType<typeof createSpreadsheetShell>; // from Full setup
 
 shell.grid.setSelection({
   kind: "range",
@@ -105,12 +105,19 @@ status.destroy();
 | --- | --- |
 | Cell mode | Always, as in [Excel](https://support.microsoft.com/en-us/office/excel-status-bar-options-6055ecd9-e20f-4a7a-a611-4481bd488c55): **Ready** with no edit open, **Enter** after typing opened the editor, **Edit** after F2 or a double-click, and **Point** while an arrow key or a click has just picked a reference for a formula. See [Inline editing](/docs/features/grid/editing-and-clipboard/#inline-editing). |
 | Undo or redo step | Right after Ctrl/Cmd + Z or Ctrl/Cmd + Y, until the selection changes: the step and the cells it changed, such as `Undo: Paste in B2:D9` or `Redo: Insert Rows`. Steps are named as in Excel's undo list: Typing, Paste, Clear, Auto Fill, Replace, Sort, Format Cells, Insert Rows and so on. |
-| Average | Two or more selected cells hold values, and at least one of them is a number. |
+| Records found | After a change to the filters of an AutoFilter, the worksheet's or a table's, until the next other change or sheet switch: how many data rows the filters keep, such as `12 of 48 records found`, as in Excel. |
+| Average | Two or more selected cells hold values, at least one of them is a number, and none holds an error value. |
 | Count | Two or more selected cells hold values. Text and errors count. |
-| Sum | Two or more selected cells hold values, and at least one of them is a number. |
+| Sum | Two or more selected cells hold values, at least one of them is a number, and none holds an error value. |
 | Selection size | A range shows `rows × columns cells`, a row shows `Row n`, a column shows `Column n`, and a multi selection shows `n ranges`. A single cell shows nothing. |
 
 The totals and the size are joined with ` · `, after the cell mode.
+
+As in Excel, Average and Sum show in the number format of the active cell, so a selection that starts on a `$#,##0` cell shows `Sum: $736,610`. Without a format they show as Excel's General format shows a number, such as `Average: 61384.16667`. Count is a plain count.
+
+As in Excel, a selection with an error value in it, such as `#DIV/0!` from a formula or a typed `#N/A`, shows only Count: Excel can't total cells that hold an error, so it shows no Sum or Average.
+
+When the row is too narrow for the whole line, the status bar drops whole parts: the selection size first, then the records found and the undo step, then Count, then Average. Sum, the total people read most, stays longest, and the cell mode always stays. In the shell, the sheet tabs give way first: the tab strip narrows and scrolls, down to half the row (or its own width, if less), and only then does the status drop parts. Screen readers still hear every part.
 
 The status bar updates on each `selection`, `change`, `history-step` and `cell-mode` event. It is a polite live region, so screen readers announce changes without interrupting the user.
 
@@ -129,7 +136,7 @@ grid.on("selection", async () => {
   pending = controller;
   try {
     const summary = await grid.summarizeSelection(controller.signal);
-    if (summary === null || summary.numericCount === 0) return;
+    if (summary === null || summary.numericCount === 0 || summary.errorCount > 0) return;
     console.log(`Min: ${summary.min} · Max: ${summary.max}`);
   } catch (error) {
     if (!controller.signal.aborted) throw error;
@@ -147,6 +154,7 @@ With B1:B3 from the first example selected, this logs `Min: 4 · Max: 12`.
 | --- | --- | --- |
 | `count` | `number` | Cells that hold any value, including text and errors. |
 | `numericCount` | `number` | Cells that hold a number. Dates are numbers too. |
+| `errorCount` | `number` | Cells that hold an error value, such as `#DIV/0!` from a formula or a typed `#N/A`. While any is selected, the status bar shows only Count, as Excel does. |
 | `sum` | `number` | Sum of the numeric cells. |
 | `average` | `number \| null` | Mean of the numeric cells; `null` when there are none. |
 | `min` | `number \| null` | Smallest number; `null` when there are none. |

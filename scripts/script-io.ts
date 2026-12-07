@@ -28,14 +28,29 @@ export async function captureProcess(
     stdout: "pipe",
     stderr: "pipe",
   });
-  const [stdout, stderr, exitCode] = await Promise.all([
+  const [stdout, stderr, exit_code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
   ]);
 
-  if (exitCode !== 0) throw new Error(options.failure({ stdout, stderr, exitCode }));
+  if (exit_code !== 0) throw new Error(options.failure({ stdout, stderr, exitCode: exit_code }));
   return stdout;
+}
+
+/** Run `command` with this process's output streams; a nonzero exit throws. */
+export async function runInherited(
+  command: readonly string[],
+  options: { cwd?: string; env?: Record<string, string | undefined> } = {},
+): Promise<void> {
+  const child = Bun.spawn([...command], {
+    ...options,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  const exit_code = await child.exited;
+  if (exit_code !== 0) throw new Error(`${command.join(" ")} failed with exit code ${exit_code}`);
 }
 
 export async function readJson<T>(path: string): Promise<T> {

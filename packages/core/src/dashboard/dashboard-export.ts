@@ -1,5 +1,5 @@
 // The static content of dashboards and worksheet pivots, and the values of
-// charts over pivots, for an XLSX export (#231, #487, #495). Excel has no
+// charts over pivots, for an XLSX export. Excel has no
 // dashboard sheet, so the export writes each item's current values: what the
 // dashboard shows, with its slicer filters. A worksheet pivot that the export
 // cannot write natively also writes its current output as cells, as Excel
@@ -9,25 +9,28 @@
 
 import { resolveChartView, setPivotChartViews } from "../charts-live.js";
 import { isDashboard } from "../dashboard.js";
+import { pivotValueNumberFormat } from "../pivot-calculations.js";
 import type { SheetwriteStore } from "../store.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartView } from "../types/chart.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { DashboardExport, DashboardItem, DashboardItemExport } from "../types/dashboard.js";
 import type { Store } from "../types/store.js";
+import type { PivotOutputRead } from "./dashboard-chart.js";
 import {
   applyPivotViews,
   dashboardItemTitle,
   dashboardsOf,
   hiddenPivotIndex,
   pivotChartViewOf,
+  pivotLabelFormatsOf,
   pivotOutputOf,
   slicerOverridesOf,
   slicerValuesOf,
 } from "./dashboard-engine.js";
 import { slicerSelection } from "./dashboard-payload.js";
 
-/** A caption row over value rows that use General. */
+/** The item's caption as the first row, over its value rows. */
 function captioned(
   caption: string,
   rows: readonly (readonly CellScalar[])[],
@@ -36,18 +39,21 @@ function captioned(
 }
 
 /** General for every cell of `cells`. */
-function generalFormats(cells: DashboardItemExport["cells"]): (string | null)[][] {
+function general_formats(cells: DashboardItemExport["cells"]): (string | null)[][] {
   return cells.map((row) => row.map(() => null));
 }
 
 /** The pivot result under its name, with each value field's number format. */
-function pivotExport(store: Store, sheet: SheetId, item: DashboardItem & { kind: "pivot" }) {
+function pivot_export(store: Store, sheet: SheetId, item: DashboardItem & { kind: "pivot" }) {
   const owner = store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
   const index = owner?.pivots?.findIndex((pivot) => pivot.id === item.pivot) ?? -1;
-  const formats = owner?.pivots?.[index]?.values.map((value) => value.numberFormat ?? null) ?? [];
+  const formats =
+    owner?.pivots?.[index]?.values.map((value) => pivotValueNumberFormat(value) ?? null) ?? [];
   const output = pivotOutputOf(store, sheet, index);
   const content =
-    output === null ? { cells: [], numberFormats: [] } : pivotOutputContent(output, formats);
+    output === null
+      ? { cells: [], numberFormats: [] }
+      : pivot_output_content(output, formats, pivotLabelFormatsOf(store, sheet, index, output));
   const caption = dashboardItemTitle(store, sheet, item);
   return {
     cells: captioned(caption, content.cells),
@@ -55,10 +61,9 @@ function pivotExport(store: Store, sheet: SheetId, item: DashboardItem & { kind:
   };
 }
 
-/** The static content of one item. */
-function itemExport(store: Store, sheet: SheetId, item: DashboardItem): DashboardItemExport {
+function item_export(store: Store, sheet: SheetId, item: DashboardItem): DashboardItemExport {
   const caption = dashboardItemTitle(store, sheet, item);
-  if (item.kind === "pivot") return { id: item.id, ...pivotExport(store, sheet, item) };
+  if (item.kind === "pivot") return { id: item.id, ...pivot_export(store, sheet, item) };
   if (item.kind === "chart") {
     const chart = resolveChartView(store, sheet, item.chart) ?? undefined;
     return { id: item.id, cells: [], numberFormats: [], ...(chart ? { chart } : {}) };
@@ -78,7 +83,7 @@ function itemExport(store: Store, sheet: SheetId, item: DashboardItem): Dashboar
     caption,
     kept.map((value) => [value]),
   );
-  return { id: item.id, cells, numberFormats: generalFormats(cells) };
+  return { id: item.id, cells, numberFormats: general_formats(cells) };
 }
 
 /** What an XLSX export writes from the pivot views of a store. */
@@ -100,17 +105,17 @@ export function pivotViewExports(store: Store): PivotViewExports {
   applyPivotViews(store, dashboards);
   setPivotChartViews(store, pivotChartViewOf);
 
-  const pivotCharts = new Map<SheetId, Map<string, ChartView>>();
+  const pivot_charts = new Map<SheetId, Map<string, ChartView>>();
   for (const sheet of store.getWorkbook().sheets) {
     if (isDashboard(sheet)) continue;
     for (const chart of sheet.charts ?? []) {
       if (chart.pivot === undefined) continue;
       const view = resolveChartView(store, sheet.id, chart.id);
       if (view === null) continue;
-      let views = pivotCharts.get(sheet.id);
+      let views = pivot_charts.get(sheet.id);
       if (views === undefined) {
         views = new Map();
-        pivotCharts.set(sheet.id, views);
+        pivot_charts.set(sheet.id, views);
       }
       views.set(chart.id, view);
     }
@@ -120,42 +125,35 @@ export function pivotViewExports(store: Store): PivotViewExports {
     dashboards: dashboards.map((sheet) => {
       const owner = store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
       const items = owner?.dashboard?.items ?? [];
-      return { sheet, items: items.map((item) => itemExport(store, sheet, item)) };
+      return { sheet, items: items.map((item) => item_export(store, sheet, item)) };
     }),
-    pivotCharts,
+    pivotCharts: pivot_charts,
   };
-}
-
-/** A computed pivot output: cells in row-major order and its layout counts. */
-interface PivotOutputCells {
-  readonly cells: readonly CellScalar[];
-  readonly rows: number;
-  readonly cols: number;
-  readonly headerRows: number;
-  readonly labelCols: number;
 }
 
 /**
  * The rows of `output` and the number format of each cell: value cells take
  * their value field's format (data columns cycle through the value fields),
- * labels and headers use General.
+ * labels their field's source format from `label_at`, as Excel shows them.
  */
-function pivotOutputContent(
-  output: PivotOutputCells,
+function pivot_output_content(
+  output: PivotOutputRead,
   formats: readonly (string | null)[],
+  label_at: ((row: number, col: number) => string | undefined) | null,
 ): Pick<DashboardItemExport, "cells" | "numberFormats"> {
   const cells: CellScalar[][] = [];
-  const numberFormats: (string | null)[][] = [];
+  const number_formats: (string | null)[][] = [];
   for (let row = 0; row < output.rows; row++) {
     cells.push(output.cells.slice(row * output.cols, (row + 1) * output.cols));
-    numberFormats.push(
+    number_formats.push(
       Array.from({ length: output.cols }, (_, col) => {
         const value = row >= output.headerRows && col >= output.labelCols;
-        return value ? (formats[(col - output.labelCols) % formats.length] ?? null) : null;
+        if (!value) return label_at?.(row, col) ?? null;
+        return formats[(col - output.labelCols) % formats.length] ?? null;
       }),
     );
   }
-  return { cells, numberFormats };
+  return { cells, numberFormats: number_formats };
 }
 
 /**
@@ -168,11 +166,12 @@ export function worksheetPivotExports(store: SheetwriteStore): DashboardExport[]
   for (const sheet of store.getWorkbook().sheets) {
     if (isDashboard(sheet) || !sheet.pivots?.length) continue;
     const items: DashboardItemExport[] = [];
-    for (const pivot of sheet.pivots) {
+    for (const [index, pivot] of sheet.pivots.entries()) {
       const result = store.getPivotResult(sheet.id, pivot.id);
       if (result?.status !== "ok" || result.cells.length === 0) continue;
-      const formats = pivot.values.map((value) => value.numberFormat ?? null);
-      items.push({ id: pivot.id, ...pivotOutputContent(result, formats) });
+      const formats = pivot.values.map((value) => pivotValueNumberFormat(value) ?? null);
+      const label_at = pivotLabelFormatsOf(store, sheet.id, index, result);
+      items.push({ id: pivot.id, ...pivot_output_content(result, formats, label_at) });
     }
     if (items.length > 0) exports.push({ sheet: sheet.id, items });
   }

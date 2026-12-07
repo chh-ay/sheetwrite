@@ -30,18 +30,25 @@ import "@sheetwrite/react/styles.css";
 `defaultRows` seeds an uncontrolled grid. It is never mutated. Changing its identity deliberately creates a new grid generation; later grid edits are owned by the grid, not synchronized back into the input array.
 
 `onGridChange` observes the complete transaction. Do not persist only
-`event.changes`; use `event.transaction.patches` or attach `SyncCoordinator` to
-the ready `Grid` for mutation IDs, acknowledgements, retry, and remote ordering.
+`event.changes`; use `event.transaction.patches` or attach `SyncCoordinator` from
+`@sheetwrite/core/sync` to the ready `Grid` for mutation IDs, acknowledgements,
+retry, and remote ordering.
 
 Use `height={500}` for a fixed host or `fill` to occupy an already-sized ancestor. `fill` requires an ancestor with available height.
 
 The component initializes WASM on client mount. `fallback` renders inside the stable host while initialization is pending or after an initialization failure. `onInitializationError(error)` observes failures. `wasmSource` is the advanced explicit-source escape hatch.
 
+## New in 0.7.0
+
+- Install add-ons once with `initSheetwrite({ addons: [...] })` from `@sheetwrite/core` before the component mounts. The `addons` prop gives one grid its own add-on settings, such as `addons={{ queries: { fetchSource } }}`. See [Add-on registration](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/#add-on-registration).
+- Enable the Keyboard shortcuts panel with `config={{ keyboardSettings: true }}`, and store the user's keys from `onKeyBindingsChange`. The compact ribbon is `config={{ ribbon: { mode: "compact" } }}`.
+- Sort moves the cells; `grid.setViewSort` is the display-only sort. Columns without a `type` use the new `general` type. See the [0.7.0 release notes](https://www.sheetwrite.dev/docs/releases/0.7.0/) and the [upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/).
+
 ## New in 0.6.0
 
 - Enable the opt-in ribbon with `config={{ ribbon: true }}`. It loads only when requested. See [Toolbar and ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/).
 - Use the ready `Grid` and `grid.summarizeSelection(signal?)` for a custom status bar. The core shell shows Average, Count and Sum. See [Status bar](https://www.sheetwrite.dev/docs/features/grid/status-bar/).
-- Core adds packed large undo and sync commits that do not scan the pending queue. Both formula engines add volatile functions, reference operators and iterative calculation. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/), [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/) and [Choose an engine](https://www.sheetwrite.dev/docs/start/choose-an-engine/).
+- Core adds packed large undo and sync commits that do not scan the pending queue. Both formula engines add volatile functions, reference operators and iterative calculation. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/), [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/) and [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/).
 
 ## Advanced component
 
@@ -61,9 +68,9 @@ import "@sheetwrite/react/styles.css";
 
 Reset-bound inputs are `workbook`, `data`, `datasource`, `datasourceStorage`,
 `presentation`, `editors`, `protectionResolver`, `mutationPolicy`,
-`transactionResourceLimits`, `renderer`, `workerUrl`, and `renderers`. They
-replace the grid. Live inputs are `theme`, `readOnly`, `config`, `overscan`, and
-`minColumns`.
+`transactionResourceLimits`, `hyperlinkActivation`, `addons`, `renderer`,
+`workerUrl`, and `renderers`. They replace the grid. Live inputs are `theme`,
+`readOnly`, `config`, `overscan`, and `minColumns`.
 
 `ref` receives the current `Grid` before `onReady({ grid, generation, reason })` runs and clears on replacement or unmount. Reasons are `initial`, `input-reset`, and `renderer-reset`.
 
@@ -73,7 +80,7 @@ Omitted `renderer` and `"canvas"` are equivalent. Changing an explicit
 `wasmSource` after readiness preserves the Grid and retains the loader's
 first-source warning.
 
-Grid events use collision-free names: `onGridChange`, `onViewportChange`, `onSelectionChange`, `onEditBegin`, `onEditCommit`, `onSearch`, `onCommandStateChange`, `onActiveSheetChange`, `onMutationRejected`, `onRendererFallback`, `onDatasourceError`, and `onExportError`. Native host `onChange` and `onScroll` remain ordinary DOM handlers.
+Grid events use collision-free names: `onGridChange`, `onRowDelta`, `onViewportChange`, `onSelectionChange`, `onEditBegin`, `onEditCommit`, `onSearch`, `onCommandStateChange`, `onActiveSheetChange`, `onMutationRejected`, `onRendererFallback`, `onDatasourceError`, `onExportError`, and `onKeyBindingsChange`. Native host `onChange` and `onScroll` remain ordinary DOM handlers.
 
 For vanilla/preload control, import `initSheetwrite()` and `createGrid()` from `@sheetwrite/core`. See [installation](https://www.sheetwrite.dev/docs/start/installation/), [React tutorial](https://www.sheetwrite.dev/docs/tutorials/excel-in-react/), and [collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
 

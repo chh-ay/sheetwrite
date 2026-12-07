@@ -1,4 +1,4 @@
-import type { ColumnarData, DocumentOp, Workbook } from "@sheetwrite/core";
+import { type ColumnarData, dateToSerial, type DocumentOp, type Workbook } from "@sheetwrite/core";
 
 import {
   generateStoryOrders,
@@ -10,7 +10,7 @@ import {
 
 /**
  * Shared scenario for /showcases/formulas/: the 2026 orders of the story
- * dataset (orders-story.ts) and a dashboard of live full-engine formulas over
+ * dataset (orders-story.ts) and a dashboard of live analysis formulas over
  * them. The route, its browser contract, and the docs all read these definitions.
  */
 
@@ -70,12 +70,17 @@ export function buildOrdersLedger(): OrdersLedger {
     (month, row) =>
       `SO-${month}-${String(row + 1).padStart(5, "0")}-${REGION_CODES[orders.region[row] ?? "Americas"]}`,
   );
+  // Excel stores a month as the serial of its first day, shown with `mmm yyyy`.
+  const month = orders.month.map((key) => {
+    const [year = 0, month_number = 1] = key.split("-").map(Number);
+    return dateToSerial(new Date(Date.UTC(year, month_number - 1, 1)));
+  });
 
   return {
     data: {
       rowCount: ORDER_ROWS,
       columns: {
-        month: orders.month,
+        month,
         region: orders.region,
         product: orders.product,
         channel: orders.channel,
@@ -100,7 +105,7 @@ export function createFormulasWorkbook(): Workbook {
         name: ORDERS_SHEET_NAME,
         rowCount: ORDER_ROWS,
         columns: [
-          { key: "month", header: "Month", width: 150, type: "text" },
+          { key: "month", header: "Month", width: 150, type: "date", numberFormat: "mmm yyyy" },
           { key: "region", header: "Region", width: 150, type: "text" },
           { key: "product", header: "Product", width: 230, type: "text" },
           { key: "channel", header: "Channel", width: 150, type: "text" },
@@ -336,7 +341,7 @@ export function formulaDashboardOps(): DocumentOp[] {
     style: { bold: true, align: "left" },
   }));
   // A spill can put text in a numeric column; keep those cells left-aligned.
-  const textStyles = LEFT_ALIGNED_TEXT.flatMap((entry): DocumentOp[] => {
+  const text_styles = LEFT_ALIGNED_TEXT.flatMap((entry): DocumentOp[] => {
     const panel = FORMULA_PANELS.find((candidate) => candidate.id === entry.panel);
     if (!panel) return [];
     const col = panel.col + entry.col;
@@ -352,12 +357,28 @@ export function formulaDashboardOps(): DocumentOp[] {
       },
     ];
   });
+  // GROUPBY returns the month serials; show them as months, as the Orders sheet does.
+  const monthly = FORMULA_PANELS.find((panel) => panel.id === "monthly");
+  const month_styles: DocumentOp[] = monthly
+    ? [
+        {
+          op: "setRangeStyle",
+          range: {
+            sheet: ANALYSIS_SHEET_ID,
+            start: { row: monthly.row, col: monthly.col },
+            end: { row: monthly.row + LEDGER_MONTHS - 1, col: monthly.col },
+          },
+          style: { numberFormat: "mmm yyyy" },
+        },
+      ]
+    : [];
   const formulas = FORMULA_PANELS.map((panel): DocumentOp => ({
     op: "set",
     addr: { sheet: ANALYSIS_SHEET_ID, row: panel.row, col: panel.col },
     value: { kind: "formula", src: panel.formula },
   }));
-  return [...titles, ...styles, ...textStyles, ...formulas];
+  // Formats first, then the formulas: a formula keeps its cell's format, as in Excel.
+  return [...titles, ...styles, ...text_styles, ...month_styles, ...formulas];
 }
 
 /**

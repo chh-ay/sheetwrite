@@ -24,7 +24,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::calc::{sheet_name_key, write_col, Ast, Func, RangeFlags, RefFlags, SheetRef};
+use crate::calc::{parse_a1, sheet_name_key, write_col, Ast, Func, RangeFlags, RefFlags, SheetRef};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
@@ -91,19 +91,22 @@ impl RewriteScope {
 pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool {
     let contains = move |child: &Ast| ast_contains_runtime_ref(child, names);
     match ast {
-        Ast::Func(Func::Offset | Func::Indirect, _) => true,
-        Ast::Func(_, args) => args.iter().any(contains),
+        Ast::Func(Func::Offset | Func::Indirect, ..) => true,
+        Ast::Func(_, args, _) => args.iter().any(contains),
         Ast::UnknownFunc(call) => {
             let args = &call.args;
             args.iter().any(contains)
         }
-        Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => contains(left) || contains(right),
-        Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => contains(inner),
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
+            contains(left) || contains(right)
+        }
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => contains(inner),
         Ast::LetSlot { expression, .. } => contains(expression),
         Ast::DefinedName(id, _) => names.formula_satisfies_family(*id, ast_contains_runtime_ref),
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)
@@ -123,6 +126,19 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
         #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => contains(&definition.body),
     }
+}
+
+/// Whether the formula-cell rewrite replaces a node in `ast`: an `A1#`, an
+/// OFFSET or INDIRECT call, or a defined name.
+#[allow(
+    clippy::wildcard_enum_match_arm,
+    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; the rewrite replaces no other node"
+)]
+fn rewrite_replaces(ast: &Ast) -> bool {
+    matches!(
+        ast,
+        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect, ..) | Ast::DefinedName(..)
+    ) || ast.any_child(&mut rewrite_replaces)
 }
 
 const fn sheet_ref(handle: u32) -> SheetRef {
@@ -285,6 +301,16 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Ast {
+        // A formula that is one call over arguments the rewrite keeps becomes
+        // the node its range resolves to, so the arguments are not copied.
+        if let Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) = ast {
+            if !args.iter().any(rewrite_replaces) {
+                let range = self.runtime_range(*func, args, sheet, pass, depth + 1);
+                return RewriteScope::Root
+                    .resolved_node(range)
+                    .unwrap_or_else(|| ast.clone());
+            }
+        }
         let mut resolved = ast.clone();
         self.rewrite_references(&mut resolved, sheet, pass, depth, RewriteScope::Root);
         resolved
@@ -326,8 +352,8 @@ impl CellStore {
 
         let child = scope.child();
         match ast {
-            Ast::Func(Func::AnchorArray, args) => *ast = self.spill_reference(args, sheet),
-            Ast::Func(func @ (Func::Offset | Func::Indirect), args) => {
+            Ast::Func(Func::AnchorArray, args, _) => *ast = self.spill_reference(args, sheet),
+            Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) => {
                 for arg in args.iter_mut() {
                     self.rewrite_references(arg, sheet, pass, depth + 1, child);
                 }
@@ -341,10 +367,12 @@ impl CellStore {
                     *ast = node;
                 }
             }
-            Ast::Func(Func::Let, args) => self.rewrite_deferred(args, sheet, pass, depth),
+            Ast::Func(Func::Let, args, _) => self.rewrite_deferred(args, sheet, pass, depth),
             Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, sheet, pass, depth),
             #[cfg(feature = "analysis")]
-            Ast::Func(Func::Analysis(_), args) => self.rewrite_deferred(args, sheet, pass, depth),
+            Ast::Func(Func::Analysis(_), args, _) => {
+                self.rewrite_deferred(args, sheet, pass, depth)
+            }
             #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => {
                 let body = &mut std::rc::Rc::make_mut(definition).body;
@@ -362,13 +390,14 @@ impl CellStore {
             Ast::Func(..)
             | Ast::Bin(..)
             | Ast::Cmp(..)
-            | Ast::Neg(_)
-            | Ast::Pos(_)
-            | Ast::Percent(_)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
             | Ast::LetSlot { .. }
             | Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::UnresolvedStructured(_)
@@ -514,6 +543,18 @@ impl CellStore {
             };
             &converted
         };
+        // A plain cell address, the usual INDIRECT text, is the cell the
+        // formula parse below would find, without the parse.
+        if let Some((target_row, target_col, _)) = parse_a1(source) {
+            let formula_sheet = self.name_scope(sheet).sheet;
+            return Ok(CellRange::new(
+                formula_sheet,
+                target_row,
+                target_col,
+                target_row,
+                target_col,
+            ));
+        }
         let (row, col) = current_formula_origin().unwrap_or_default();
         let entry = self.parse_formula_entry(source, sheet as u32, row, col);
         entry
@@ -547,6 +588,7 @@ impl CellStore {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::UnresolvedStructured(_)
@@ -562,9 +604,9 @@ impl CellStore {
             | Ast::UnknownFunc(..)
             | Ast::Bin(..)
             | Ast::Cmp(..)
-            | Ast::Neg(_)
-            | Ast::Pos(_)
-            | Ast::Percent(_)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array { .. } => None,
@@ -622,9 +664,9 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
 }
 
 impl CellStore {
-    /// `OFFSET`, `INDIRECT`, reference operators, `CHOOSE`, `ROW(S)`,
-    /// `COLUMN(S)` and `ADDRESS`. See `eval_func` for why families live in
-    /// out-of-line `*_family` handlers.
+    /// `OFFSET`, `INDIRECT`, the reference operators, `AREAS`, `CHOOSE`,
+    /// `ROW(S)`, `COLUMN(S)` and `ADDRESS`. See `eval_func_family` for why
+    /// families live in out-of-line `*_family` handlers.
     #[inline(never)]
     #[allow(
         clippy::wildcard_enum_match_arm,
@@ -644,6 +686,7 @@ impl CellStore {
 
         match func {
             Func::Intersect => return self.eval_intersection(args, sheet, pass, depth),
+            Func::Single => return self.eval_implicit_intersection(args, sheet, pass, depth),
             // A union has several areas, and a value position takes one.
             Func::Union => return Value::Error(FormulaError::Value),
             Func::Areas => return self.eval_areas(args, sheet, pass, depth),
@@ -680,7 +723,7 @@ impl CellStore {
             let coordinate = if let Some(reference) = args.first() {
                 let range = match (range_from_ast(reference, self.name_scope(sheet)), reference) {
                     (Some(range), _) => range,
-                    (None, Ast::Func(func @ (Func::Offset | Func::Indirect), args)) => {
+                    (None, Ast::Func(func @ (Func::Offset | Func::Indirect), args, _)) => {
                         match self.runtime_range(*func, args, sheet, pass, depth + 1) {
                             Ok(range) => range,
                             Err(error) => return Value::Error(error),

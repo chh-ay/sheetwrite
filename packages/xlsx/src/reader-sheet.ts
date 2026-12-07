@@ -1,6 +1,13 @@
-import type { SheetSnapshot } from "@sheetwrite/core";
-import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core";
+import type { SheetSnapshot, SheetSplit } from "@sheetwrite/core";
+import { MAX_HYPERLINK_DISPLAY_LENGTH, MAX_VALIDATION_RULES } from "@sheetwrite/core/codec";
 
+import { type CellRect, parseCellReference } from "./cell-reference.js";
+import {
+  FULL_ZOOM_PERCENT,
+  MAX_ZOOM_PERCENT,
+  MIN_ZOOM_PERCENT,
+  TWIPS_PER_PIXEL,
+} from "./format.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
 import { isRetainedRelationship } from "./preservation.js";
 import { parseAutoFilter, rowMetaShownByFilter } from "./reader-autofilter.js";
@@ -8,13 +15,13 @@ import { parseColumns } from "./reader-columns.js";
 import { parseComments } from "./reader-comments.js";
 import { parseHyperlinks } from "./reader-hyperlinks.js";
 import { ingestWorksheetRows } from "./reader-rows.js";
-import { parseValidation, parseConditionalFormats, xmlHasDescendant } from "./reader-rules.js";
+import { hasConditionalFormats, parseConditionalFormats, parseValidation } from "./reader-rules.js";
 import { parseTables, parseSortState } from "./reader-tables.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseRange } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
 import { ParsedStyles } from "./styles.js";
-import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren, xmlLocalName } from "./xml.js";
+import { xmlAttribute, xmlBoolean, xmlChild, xmlChildren } from "./xml.js";
 
 type RowGroups = NonNullable<SheetSnapshot["rowGroups"]>;
 
@@ -24,38 +31,38 @@ type RowGroups = NonNullable<SheetSnapshot["rowGroups"]>;
  * row after it is marked collapsed, or when every row of the group is hidden.
  * Each level is one walk over the outlined rows in order.
  */
-function outlineRowGroups(
+function outline_row_groups(
   levels: ReadonlyMap<number, number>,
-  collapsedRows: ReadonlySet<number>,
-  hiddenRows: ReadonlySet<number>,
+  collapsed_rows: ReadonlySet<number>,
+  hidden_rows: ReadonlySet<number>,
 ): RowGroups {
   const rows = Uint32Array.from(levels.keys()).sort();
-  const rowLevels = Uint8Array.from(rows, (row) => levels.get(row) ?? 0);
-  const maxLevel = rowLevels.reduce((maximum, level) => Math.max(maximum, level), 0);
+  const row_levels = Uint8Array.from(rows, (row) => levels.get(row) ?? 0);
+  const max_level = row_levels.reduce((maximum, level) => Math.max(maximum, level), 0);
   const groups: RowGroups = [];
 
-  for (let level = 1; level <= maxLevel; level++) {
+  for (let level = 1; level <= max_level; level++) {
     let start = -1;
     let end = -1;
-    let allHidden = true;
+    let all_hidden = true;
     const close = (): void => {
-      const collapsed = collapsedRows.has(end + 1) || collapsedRows.has(end) || allHidden;
+      const collapsed = collapsed_rows.has(end + 1) || collapsed_rows.has(end) || all_hidden;
       groups.push({ start, end, collapsed });
     };
 
     rows.forEach((row, index) => {
-      if ((rowLevels[index] ?? 0) < level) return;
+      if ((row_levels[index] ?? 0) < level) return;
 
       if (start >= 0 && row === end + 1) {
         end = row;
-        allHidden &&= hiddenRows.has(row);
+        all_hidden &&= hidden_rows.has(row);
         return;
       }
 
       if (start >= 0) close();
       start = row;
       end = row;
-      allHidden = hiddenRows.has(row);
+      all_hidden = hidden_rows.has(row);
     });
 
     if (start >= 0) close();
@@ -77,14 +84,15 @@ export async function parseSheet(
   const {
     root,
     cells,
-    cellStyles,
-    columnCells,
-    sharedFormulas,
-    rowMeta,
-    outlineLevels,
-    collapsedRows,
-    maxRow: rowMaximum,
-    maxCol: colMaximum,
+    cellStyles: cell_styles,
+    columnCells: column_cells,
+    sharedFormulas: shared_formulas,
+    dynamicArrays: dynamic_arrays,
+    rowMeta: row_meta,
+    outlineLevels: outline_levels,
+    collapsedRows: collapsed_rows,
+    maxRow: row_maximum,
+    maxCol: col_maximum,
   } = await ingestWorksheetRows(
     packageFile,
     reference,
@@ -94,92 +102,119 @@ export async function parseSheet(
     usage,
     date1904,
   );
-  let maxRow = rowMaximum;
-  let maxCol = colMaximum;
+  let max_row = row_maximum;
+  let max_col = col_maximum;
 
   const dimension = xmlAttribute(
-    xmlChild(root, "dimension") ?? { attributes: {}, children: [], name: "", text: "" },
+    xmlChild(root, "dimension") ?? {
+      attributes: {},
+      children: [],
+      name: "",
+      text: "",
+    },
     "ref",
   );
   if (dimension) {
     const range = parseRange(dimension);
     assertResource(context, "maxRowsPerSheet", range.r1 + 1);
     assertResource(context, "maxColumnsPerSheet", range.c1 + 1);
-    maxRow = Math.max(maxRow, range.r1);
-    maxCol = Math.max(maxCol, range.c1);
+    max_row = Math.max(max_row, range.r1);
+    max_col = Math.max(max_col, range.c1);
   }
 
   const columns = parseColumns(root, styles, context, reference.relationship.target);
-  for (const index of columns.keys()) maxCol = Math.max(maxCol, index);
-  const mergeCollection = xmlChild(root, "mergeCells");
-  const mergeElements = mergeCollection ? xmlChildren(mergeCollection, "mergeCell") : [];
-  usage.merges += mergeElements.length;
+  for (const index of columns.keys()) max_col = Math.max(max_col, index);
+  const merge_collection = xmlChild(root, "mergeCells");
+  const merge_elements = merge_collection ? xmlChildren(merge_collection, "mergeCell") : [];
+  usage.merges += merge_elements.length;
   assertResource(context, "maxMerges", usage.merges);
-  const merges = mergeElements.map((merge) => {
+  const merges = merge_elements.map((merge) => {
     const value = xmlAttribute(merge, "ref");
     if (!value) return readerFailure(`merge in ${reference.name} has no range`);
     const parsed = parseRange(value);
-    maxRow = Math.max(maxRow, parsed.r1);
-    maxCol = Math.max(maxCol, parsed.c1);
+    max_row = Math.max(max_row, parsed.r1);
+    max_col = Math.max(max_col, parsed.c1);
     return parsed;
   });
-  assertResource(context, "maxRowsPerSheet", maxRow + 1);
-  assertResource(context, "maxColumnsPerSheet", maxCol + 1);
+  assertResource(context, "maxRowsPerSheet", max_row + 1);
+  assertResource(context, "maxColumnsPerSheet", max_col + 1);
 
-  const autoFilter = parseAutoFilter(root, context, reference.name);
-  const shownRowMeta =
-    autoFilter && autoFilter.columns.length > 0
-      ? rowMetaShownByFilter(rowMeta, autoFilter.range)
-      : rowMeta;
-  const hiddenOutlineRows = new Set(
-    shownRowMeta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
-  );
-  const rowGroups = outlineRowGroups(outlineLevels, collapsedRows, hiddenOutlineRows);
+  const auto_filter = parseAutoFilter(root, context, reference.name);
 
-  const view = xmlChildren(xmlChild(root, "sheetViews") ?? root, "sheetView").at(-1);
+  // Each sheetView belongs to the workbook window its workbookViewId names; Excel opens the
+  // first window, so its view is the one the sheet shows.
+  // https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.sheetview
+  const views = xmlChildren(xmlChild(root, "sheetViews") ?? root, "sheetView");
+  const view =
+    views.find((candidate) => (xmlAttribute(candidate, "workbookViewId") ?? "0") === "0") ??
+    views[0];
   const pane = view ? xmlChild(view, "pane") : undefined;
-  const paneState = pane ? xmlAttribute(pane, "state") : undefined;
-  const frozen = pane && (paneState === "frozen" || paneState === "frozenSplit");
-  const frozenRows = frozen ? Number(xmlAttribute(pane, "ySplit") ?? 0) : 0;
-  const frozenCols = frozen ? Number(xmlAttribute(pane, "xSplit") ?? 0) : 0;
+  const pane_state = pane ? xmlAttribute(pane, "state") : undefined;
+  const frozen = pane && (pane_state === "frozen" || pane_state === "frozenSplit");
+  const y_split = frozen ? Number(xmlAttribute(pane, "ySplit") ?? 0) : 0;
+  const x_split = frozen ? Number(xmlAttribute(pane, "xSplit") ?? 0) : 0;
+  const frozen_rows = Number.isInteger(y_split) && y_split > 0 ? y_split : 0;
+  const frozen_cols = Number.isInteger(x_split) && x_split > 0 ? x_split : 0;
+  assertResource(context, "maxRowsPerSheet", frozen_rows);
+  assertResource(context, "maxColumnsPerSheet", frozen_cols);
+  // The saved active cell: the selection of the pane that is active (the
+  // only one without frozen panes), as Excel reads it.
+  const active_pane = (pane && xmlAttribute(pane, "activePane")) ?? "topLeft";
+  const selections = view ? xmlChildren(view, "selection") : [];
+  const selection =
+    selections.find(
+      (candidate) => (xmlAttribute(candidate, "pane") ?? "topLeft") === active_pane,
+    ) ?? selections[0];
+  const active_reference = selection ? xmlAttribute(selection, "activeCell") : undefined;
+  const active_cell = active_reference ? parseCellReference(active_reference) : undefined;
   // Excel's Tab Color, as an ARGB `rgb`; theme and indexed colors are not read.
-  const sheetProperties = xmlChild(root, "sheetPr");
-  const tabColorElement = sheetProperties ? xmlChild(sheetProperties, "tabColor") : undefined;
-  const tabColorArgb = tabColorElement ? xmlAttribute(tabColorElement, "rgb") : undefined;
-  const tabColor =
-    tabColorArgb && /^[\dA-Fa-f]{8}$/u.test(tabColorArgb)
-      ? `#${tabColorArgb.slice(2).toUpperCase()}`
+  const sheet_properties = xmlChild(root, "sheetPr");
+  const tab_color_element = sheet_properties ? xmlChild(sheet_properties, "tabColor") : undefined;
+  const tab_color_argb = tab_color_element ? xmlAttribute(tab_color_element, "rgb") : undefined;
+  const tab_color =
+    tab_color_argb && /^[\dA-Fa-f]{8}$/u.test(tab_color_argb)
+      ? `#${tab_color_argb.slice(2).toUpperCase()}`
       : undefined;
-  if (view && xmlBoolean(xmlAttribute(view, "rightToLeft"))) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: "Right-to-left worksheet view presentation was dropped",
-      sheet: reference.name,
-    });
-  }
-  if (
-    view &&
-    [xmlAttribute(view, "zoomScale"), xmlAttribute(view, "zoomScaleNormal")].some(
-      (value) => value !== undefined && value !== "100",
-    )
-  ) {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: "Worksheet zoom presentation was dropped",
-      sheet: reference.name,
-    });
-  }
-  if (pane && paneState === "split") {
-    emitWarning(context, {
-      code: "unsupported-feature",
-      message: "Split-pane worksheet view presentation was dropped",
-      sheet: reference.name,
-    });
-  }
+  const right_to_left = view !== undefined && xmlBoolean(xmlAttribute(view, "rightToLeft"));
+  // `zoomScale` is the zoom of the view the sheet shows; Sheetwrite shows the Normal view.
+  const view_kind = view ? xmlAttribute(view, "view") : undefined;
+  const zoom_percent = Number(
+    (view &&
+      xmlAttribute(
+        view,
+        view_kind === undefined || view_kind === "normal" ? "zoomScale" : "zoomScaleNormal",
+      )) ??
+      FULL_ZOOM_PERCENT,
+  );
+  const zoom =
+    Number.isInteger(zoom_percent) &&
+    zoom_percent >= MIN_ZOOM_PERCENT &&
+    zoom_percent <= MAX_ZOOM_PERCENT &&
+    zoom_percent !== FULL_ZOOM_PERCENT
+      ? zoom_percent / FULL_ZOOM_PERCENT
+      : undefined;
+  // A pane without a state is a split, as without frozen panes.
+  const split_x = pane && !frozen ? Number(xmlAttribute(pane, "xSplit") ?? 0) : 0;
+  const split_y = pane && !frozen ? Number(xmlAttribute(pane, "ySplit") ?? 0) : 0;
+  const split_top_left_reference = pane ? xmlAttribute(pane, "topLeftCell") : undefined;
+  const split_top_left = split_top_left_reference
+    ? parseCellReference(split_top_left_reference)
+    : undefined;
+  const split: SheetSplit | undefined =
+    (pane_state === undefined || pane_state === "split") &&
+    split_x >= 0 &&
+    split_y >= 0 &&
+    split_x + split_y > 0
+      ? {
+          x: split_x / TWIPS_PER_PIXEL,
+          y: split_y / TWIPS_PER_PIXEL,
+          ...(split_top_left ? { topLeftCell: split_top_left } : {}),
+        }
+      : undefined;
 
-  const validationCollection = xmlChild(root, "dataValidations");
-  const validations = validationCollection
-    ? xmlChildren(validationCollection, "dataValidation").flatMap((validation) =>
+  const validation_collection = xmlChild(root, "dataValidations");
+  const validations = validation_collection
+    ? xmlChildren(validation_collection, "dataValidation").flatMap((validation) =>
         parseValidation(validation, context, reference.name, date1904),
       )
     : [];
@@ -191,24 +226,30 @@ export async function parseSheet(
     });
     validations.length = MAX_VALIDATION_RULES;
   }
-  const conditionalFormats = parseConditionalFormats(root, styles, reference.name, context);
-  const sortState = parseSortState(root, styles, context, reference.name);
+  const conditional_formats = parseConditionalFormats(
+    root,
+    styles,
+    reference.name,
+    context,
+    reference.relationship.target,
+  );
+  const sort_state = parseSortState(root, styles, context, reference.name);
 
   const relationships = packageFile.relationships(reference.relationship.target);
-  const hyperlinkCollection = xmlChild(root, "hyperlinks");
-  const hyperlinks = parseHyperlinks(hyperlinkCollection, relationships, reference.name, context);
-  let missingDisplays: Map<string, number[]> | undefined;
+  const hyperlink_collection = xmlChild(root, "hyperlinks");
+  const hyperlinks = parseHyperlinks(hyperlink_collection, relationships, reference.name, context);
+  let missing_displays: Map<string, number[]> | undefined;
   for (const [index, hyperlink] of hyperlinks.entries()) {
     if (hyperlink.display !== undefined) continue;
-    missingDisplays ??= new Map();
+    missing_displays ??= new Map();
     const key = `${hyperlink.range.start.row}:${hyperlink.range.start.col}`;
-    const indices = missingDisplays.get(key) ?? [];
+    const indices = missing_displays.get(key) ?? [];
     indices.push(index);
-    missingDisplays.set(key, indices);
+    missing_displays.set(key, indices);
   }
-  if (missingDisplays) {
+  if (missing_displays) {
     for (const cell of cells) {
-      const indices = missingDisplays.get(`${cell.rowOffset}:${cell.colOffset}`);
+      const indices = missing_displays.get(`${cell.rowOffset}:${cell.colOffset}`);
       if (!indices || cell.value.kind !== "literal" || cell.value.value === null) continue;
       const display = String(cell.value.value);
       if (display.length > MAX_HYPERLINK_DISPLAY_LENGTH) continue;
@@ -219,26 +260,15 @@ export async function parseSheet(
     }
   }
   for (const hyperlink of hyperlinks) {
-    maxRow = Math.max(maxRow, hyperlink.range.end.row);
-    maxCol = Math.max(maxCol, hyperlink.range.end.col);
+    max_row = Math.max(max_row, hyperlink.range.end.row);
+    max_col = Math.max(max_col, hyperlink.range.end.col);
   }
-  for (const rule of conditionalFormats) {
-    maxRow = Math.max(maxRow, rule.range.end.row);
-    maxCol = Math.max(maxCol, rule.range.end.col);
+  for (const rule of conditional_formats) {
+    max_row = Math.max(max_row, rule.range.end.row);
+    max_col = Math.max(max_col, rule.range.end.col);
   }
-  assertResource(context, "maxRowsPerSheet", maxRow + 1);
-  assertResource(context, "maxColumnsPerSheet", maxCol + 1);
-
-  const extensionList = xmlChild(root, "extLst");
-  const hasConditionalFormatExtensions =
-    extensionList !== undefined && xmlHasDescendant(extensionList, "conditionalFormattings");
-  if (hasConditionalFormatExtensions) {
-    emitWarning(context, {
-      code: "format-loss",
-      message: "Extended conditional formatting is unsupported and was dropped",
-      sheet: reference.name,
-    });
-  }
+  assertResource(context, "maxRowsPerSheet", max_row + 1);
+  assertResource(context, "maxColumnsPerSheet", max_col + 1);
 
   const comments = parseComments(
     packageFile,
@@ -247,6 +277,31 @@ export async function parseSheet(
     context,
   );
   const tables = parseTables(packageFile, root, relationships, reference.name, context, styles);
+  // Excel stores the rows an AutoFilter hides, the sheet's or a table's, as
+  // hidden rows; a table's filters only its data rows, below the header.
+  const filter_ranges: CellRect[] = tables.flatMap((table) =>
+    table.headerRow &&
+    (table.filterColumns.length > 0 ||
+      table.autoFilter?.children.some(
+        (child) => child.name === "filterColumn" && child.children.length > 0,
+      ))
+      ? [
+          {
+            r0: table.range.start.row,
+            c0: table.range.start.col,
+            r1: table.range.end.row - (table.totalsRow ? 1 : 0),
+            c1: table.range.end.col,
+          },
+        ]
+      : [],
+  );
+  if (auto_filter && auto_filter.columns.length > 0) filter_ranges.push(auto_filter.range);
+  const shown_row_meta =
+    filter_ranges.length > 0 ? rowMetaShownByFilter(row_meta, filter_ranges) : row_meta;
+  const hidden_outline_rows = new Set(
+    shown_row_meta.filter(([, metadata]) => metadata.hidden).map(([row]) => row),
+  );
+  const row_groups = outline_row_groups(outline_levels, collapsed_rows, hidden_outline_rows);
   for (const relationship of relationships) {
     if (
       ["comments", "vmlDrawing", "hyperlink", "table"].some((kind) =>
@@ -273,34 +328,37 @@ export async function parseSheet(
     state: reference.state,
     part: reference.relationship.target,
     cells,
-    cellStyles,
-    columnCells,
-    sharedFormulas,
-    rowCount: Math.max(0, maxRow + 1),
-    columnCount: Math.max(1, maxCol + 1),
+    cellStyles: cell_styles,
+    columnCells: column_cells,
+    sharedFormulas: shared_formulas,
+    dynamicArrays: dynamic_arrays,
+    // Excel freezes panes past the used range, as on an empty sheet with its top row frozen.
+    rowCount: Math.max(0, max_row + 1, frozen_rows),
+    columnCount: Math.max(1, max_col + 1, frozen_cols),
     columns,
-    rowMeta: shownRowMeta,
+    rowMeta: shown_row_meta,
     merges,
-    rowGroups,
-    ...(Number.isInteger(frozenRows) && frozenRows > 0 ? { frozenRows } : {}),
-    ...(Number.isInteger(frozenCols) && frozenCols > 0 ? { frozenCols } : {}),
-    ...(tabColor ? { tabColor } : {}),
+    rowGroups: row_groups,
+    ...(frozen_rows > 0 ? { frozenRows: frozen_rows } : {}),
+    ...(frozen_cols > 0 ? { frozenCols: frozen_cols } : {}),
+    ...(active_cell ? { activeCell: active_cell } : {}),
+    ...(zoom !== undefined ? { zoom } : {}),
+    ...(right_to_left ? { rightToLeft: true } : {}),
+    ...(split ? { split } : {}),
+    ...(tab_color ? { tabColor: tab_color } : {}),
     validations,
-    conditionalFormats,
-    ...(sortState ? { sortState } : {}),
-    ...(autoFilter ? { autoFilter } : {}),
+    conditionalFormats: conditional_formats,
+    ...(sort_state ? { sortState: sort_state } : {}),
+    ...(auto_filter ? { autoFilter: auto_filter } : {}),
     notes: comments.comments,
     hyperlinks,
-    hasUnsupportedValidation: Boolean(validationCollection && validations.length === 0),
+    hasUnsupportedValidation: Boolean(validation_collection && validations.length === 0),
     tables,
-    hasConditionalFormatting: root.children.some(
-      (child) => xmlLocalName(child.name) === "conditionalFormatting",
-    ),
-    hasRowOutlines: outlineLevels.size > 0,
+    hasConditionalFormatting: hasConditionalFormats(root),
+    hasRowOutlines: outline_levels.size > 0,
     hasProtection: Boolean(xmlChild(root, "sheetProtection")),
-    hasValidationCollection: Boolean(validationCollection),
+    hasValidationCollection: Boolean(validation_collection),
     hasComments: comments.present,
-    hasHyperlinks: hyperlinkCollection !== undefined,
-    hasConditionalFormatExtensions,
+    hasHyperlinks: hyperlink_collection !== undefined,
   };
 }

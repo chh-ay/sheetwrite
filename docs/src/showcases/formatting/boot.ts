@@ -4,12 +4,9 @@ import "@sheetwrite/core/styles.css";
 import "@sheetwrite/core/shell.css";
 import { observeSiteTheme } from "@docs/lib/site-theme.js";
 import {
-  applyNumberFormat,
-  applyStyleCommand,
   createFormattingSnapshot,
   FORMATTING_TARGET,
   roundTripFormatting,
-  type StyleCommand,
 } from "@docs/showcases/scenarios/formatting.js";
 import { siteGridTheme } from "@docs/showcases/site-grid-theme.js";
 import {
@@ -21,6 +18,9 @@ import {
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { createFormulaBar, createNameBox } from "@sheetwrite/core/shell";
+
+import { fitColumnsToHost, flashCells } from "../lib/grid-view.js";
+import { shareLiveWorkbook } from "../lib/live-workbook.js";
 
 declare global {
   interface Window {
@@ -34,10 +34,10 @@ const theme = (): Partial<Theme> => ({ ...siteGridTheme(), rowHeight: ROW_HEIGHT
 export type RoundTrip = Awaited<ReturnType<typeof roundTripFormatting>>;
 
 export interface FormattingBudget {
-  /** Styles the revenue pair, B3:C3. */
+  /** Styles the revenue pair, B3:C3, and flashes it. */
   styleTarget(style: Partial<CellStyle>): void;
-  applyStyleCommand(command: StyleCommand): void;
-  applyNumberFormat(code: string): void;
+  /** Selects B3:C3 and opens Format Cells, as Ctrl+1 does. */
+  formatTarget(): void;
   /** Exports the current edits to XLSX, decodes them and compares. */
   roundTrip(): Promise<RoundTrip>;
   dispose(): void;
@@ -49,21 +49,32 @@ export async function startFormattingBudget(
   formulaHost: HTMLElement,
 ): Promise<FormattingBudget> {
   await initSheetwrite();
-  const grid = createGridFromSnapshot(host, createFormattingSnapshot(), {
+  const snapshot = createFormattingSnapshot();
+  for (const sheet of snapshot.sheets) {
+    fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount);
+  }
+  const grid = createGridFromSnapshot(host, snapshot, {
     theme: theme(),
     config: { toolbar: false },
   });
   grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
   const pieces = [createNameBox(formulaHost, grid), createFormulaBar(formulaHost, grid)];
   window.__sheetwriteFormattingGrid = grid;
-  const stopTheme = observeSiteTheme(() => grid.replaceTheme(theme()));
+  const stop_theme = observeSiteTheme(() => grid.replaceTheme(theme()));
+  const withdraw_workbook = shareLiveWorkbook(grid);
   return {
-    styleTarget: (style) => grid.styleRange(FORMATTING_TARGET, style),
-    applyStyleCommand: (command) => applyStyleCommand(grid, command),
-    applyNumberFormat: (code) => applyNumberFormat(grid, code),
+    styleTarget(style) {
+      grid.styleRange(FORMATTING_TARGET, style);
+      flashCells(grid, [FORMATTING_TARGET]);
+    },
+    formatTarget() {
+      grid.setSelection({ kind: "range", range: FORMATTING_TARGET });
+      grid.actions.formatCells();
+    },
     roundTrip: () => roundTripFormatting(grid),
     dispose() {
-      stopTheme();
+      withdraw_workbook();
+      stop_theme();
       for (const piece of pieces) piece.destroy();
       grid.destroy();
       delete window.__sheetwriteFormattingGrid;
@@ -77,9 +88,9 @@ export function showImportedBudget(host: HTMLElement, snapshot: WorkbookSnapshot
     theme: theme(),
     config: { toolbar: false },
   });
-  const stopTheme = observeSiteTheme(() => imported.replaceTheme(theme()));
+  const stop_theme = observeSiteTheme(() => imported.replaceTheme(theme()));
   return () => {
-    stopTheme();
+    stop_theme();
     imported.destroy();
   };
 }

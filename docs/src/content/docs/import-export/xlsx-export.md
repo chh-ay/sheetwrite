@@ -14,11 +14,13 @@ await grid.exportXlsx("sales.xlsx");
 
 For columns named Customer and Total with one row `Ada, 120`, the table file opens as:
 
-<div class="sw-grid-result" data-caption="sales.xlsx: synthesized headers, then data">
+<div class="sw-grid-result">
 
 | Customer | Total |
 | --- | --- |
 | Ada | 120 |
+
+<figcaption><code>sales.xlsx</code>: synthesized headers, then data</figcaption>
 
 </div>
 
@@ -75,9 +77,11 @@ dynamic arrays back as formulas that spill.
 | Feature | Workbook result |
 | --- | --- |
 | Worksheets, order and active sheet | Preserved. |
-| Formula source, including cross-sheet formulas | Preserved; requests full recalculation on open. |
-| Styles, borders, number/date formats, merges, dimensions and frozen panes | Preserved. |
-| Named ranges and native booleans | Preserved. |
+| Formula source, including cross-sheet formulas | Preserved; requests full recalculation on open. Exported from a grid or store, each formula also carries its current value, as Excel writes it, so previews, Protected View and readers that don't calculate show it. A circular reference is written as 0, as Excel shows it; a value still loading is left for Excel to calculate. |
+| Styles, borders, number/date formats, merges, dimensions and frozen panes | Preserved, with Excel's underline styles, diagonal borders, pattern fills and gradient fills. |
+| Sheet zoom, Sheet Right-to-Left and split panes | Preserved in each sheet's view. |
+| Workbook default font (`workbook.defaultFont`) | Written as the Normal style's font (font 0), and as the family and size of every cell font that sets none. A workbook without one is written in Calibri 11. Column widths are written in characters of the default font's widest digit, and the default row height is its row height, as Excel computes them. |
+| Named ranges and native booleans | Preserved. A sheet's `Print_Area` and `Print_Titles` names are written as Excel's `_xlnm.Print_Area` and `_xlnm.Print_Titles`. |
 | HTTPS/mailto and internal range hyperlinks | Preserved, with stable IDs in Sheetwrite metadata. |
 | Supported ordered conditional formats | Native rules preserve priority and stop behavior. |
 | Tables | Autofilter rules, sort state, calculated-column formulas and totals-row functions round-trip. An in-place sort of a table body records the table sort state, as Excel does. |
@@ -92,11 +96,13 @@ dynamic arrays back as formulas that spill.
 
 Every dropped native feature is reported through `onWarning` (`XlsxWorkbookWarning`). Surface these warnings when fidelity matters. [Import limits and conditional-rule support](/docs/import-export/xlsx-import/#conditional-formats) describe the supported subset.
 
+A workbook without a default font is written in Calibri 11, not in Aptos Narrow 11, Excel 365's default for new workbooks. Aptos Narrow is a cloud font that Excel 2007 to 2021, LibreOffice and Google Sheets don't have, while Calibri comes with every Office and has a metric-compatible substitute (Carlito) elsewhere. Both draw digits 7 px wide at 11pt, so column widths are the same either way, and such a workbook exports the same bytes as in 0.7.
+
 ## Errors and built-in actions
 
 `grid.exportXlsx(...)` rejects when the XLSX add-on is not installed or encoding fails, and preserves the codec error. The four buffered table/workbook import/export functions are asynchronous. A missing add-on and codec failures reject with `SheetwriteError`; inspect `code`, not the installation message. Resource failures remain `XlsxResourceError` instances and satisfy `isSheetwriteError`.
 
-Built-in toolbar and context-menu actions show an alert and emit one `export-error` event with `{ format: "csv" | "xlsx", error }`:
+Built-in toolbar and context-menu actions show a message over the grid for 6 seconds (an element with `role="alert"`, not a browser `alert()` dialog) and emit one `export-error` event with `{ format: "csv" | "xlsx", error }`:
 
 ```ts prelude="core" partial="requires an initialized grid" title="Observe built-in failures"
 grid.on("export-error", ({ format, error }) => {
@@ -127,11 +133,20 @@ const auditedExport: SheetwriteAddon = {
 await initSheetwrite({ addons: [xlsxAddon(), auditedExport] });
 ```
 
-Hosts can implement `XlsxWorkbookBackend`, `XlsxTableExportBackend`, or `XlsxTableImportBackend` to replace a role. `@sheetwrite/xlsx` is the only concrete implementation package. Its bounded OOXML codec owns OPC part resolution, XML tokenization, styles and worksheet mapping over the audited compression primitive `fflate`.
+Hosts can implement `XlsxWorkbookBackend`, `XlsxTableExportBackend`, or `XlsxTableImportBackend` to replace a role. `@sheetwrite/xlsx` is the only concrete implementation package. Its bounded OOXML codec owns OPC part resolution, XML tokenization, styles and worksheet mapping over the audited compression primitive `fflate`. Import inflates ZIP entries with the runtime's `DecompressionStream` when it has one; when that rejects an entry, `fflate` reads the entry again and decides, so the files that import do not depend on the runtime.
 
 ## Options and limits
 
-All XLSX paths share `XlsxWorkbookOptions`: `maxCells`, `resourceLimits`, `signal` and `onWarning`. See [resource limits and streaming](/docs/import-export/large-files-and-streaming/#resource-limits) before increasing a budget. Buffered export holds its output in memory.
+All XLSX paths share `XlsxWorkbookOptions`: `maxCells`, `resourceLimits`, `signal`, `onWarning` and `powerQuery` (the codec for saved Power Query queries). See [resource limits and streaming](/docs/import-export/large-files-and-streaming/#resource-limits) before increasing a budget. Buffered export holds its output in memory.
+
+Export also takes `compression`, which import ignores:
+
+| `compression` | Result |
+| --- | --- |
+| `"deterministic"` (default) | The bundled `fflate` codec compresses the file. One workbook gives the same bytes in every runtime. |
+| `"native"` | The runtime's `CompressionStream` compresses the file where it has one, `fflate` elsewhere. Export is faster: in a November 2026 measurement before release 0.7.0, a 50,000-row workbook took 12% less time in Bun and 29% less in Node. The compressed bytes differ between runtimes and can change when the runtime is updated. |
+
+With either value the file holds the same parts, and Excel reads the same workbook from it. Use `"native"` when export speed matters more than identical bytes, for example for downloads; keep the default when you compare or hash saved files. `toXlsxWorkbook`, `toXlsxWorkbookStream`, `toXlsxTable` and `toXlsxTableStream` all take it.
 
 ## See also
 

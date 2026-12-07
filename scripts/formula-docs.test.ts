@@ -24,7 +24,7 @@ function catalog(names: readonly string[]): unknown {
 }
 
 describe("Excel function coverage", () => {
-  test("shows engine availability, compatibility aliases, missing functions and concrete differences", async () => {
+  test("shows availability, compatibility aliases, missing functions and concrete differences", async () => {
     const inventory = await loadFormulaContractInventory(ROOT);
     const page = renderExcelCoveragePage(
       inventory,
@@ -33,22 +33,21 @@ describe("Excel function coverage", () => {
     const rows = page.content.split("\n").filter((line) => line.startsWith("| [`"));
 
     expect(rows).toHaveLength(6);
-    expect(rows.find((row) => row.startsWith("| [`SUM`]"))).toContain("| Supported | Supported |");
+    expect(rows.find((row) => row.startsWith("| [`SUM`]"))).toContain("| Supported |");
     const forecast = rows.find((row) => row.startsWith("| [`FORECAST`]"));
-    expect(forecast).toContain("| Supported | Not supported |");
+    expect(forecast).toContain("| Supported |");
     expect(forecast).toContain("Alias of `FORECAST.LINEAR`");
-    expect(forecast).toContain("Lite engine: not registered.");
     const regex = rows.find((row) => row.startsWith("| [`REGEXTEST`]"));
-    expect(regex).toContain("| Partly supported | Not supported |");
+    expect(regex).toContain("| Partly supported |");
     expect(regex).toContain("not full PCRE2");
     const cell = rows.find((row) => row.startsWith("| [`CELL`]"));
-    expect(cell).toContain("| Partly supported | Partly supported |");
+    expect(cell).toContain("| Partly supported |");
     expect(cell).toContain("Other info types return #VALUE!");
     expect(rows.find((row) => row.startsWith("| [`FORECAST.ETS`]"))).toContain(
-      "| Not supported | Not supported | Not registered in either engine.",
+      "| Not supported | Not registered.",
     );
     expect(rows.find((row) => row.startsWith("| [`CUBEVALUE`]"))).toContain(
-      "| Not supported | Not supported | Unsupported by design: OLAP cube members",
+      "| Not supported | Unsupported by design: OLAP cube members",
     );
     expect(page.content).toContain(
       "**2 supported**, **2 partly supported**, and **2 not supported**",
@@ -65,13 +64,16 @@ describe("Excel function coverage", () => {
 
   test("publishes every catalog name once and explains every partly supported row", async () => {
     const inventory = await loadFormulaContractInventory(ROOT);
-    const source: unknown = JSON.parse(
+    const source = JSON.parse(
       await readFile(resolve(ROOT, "scripts/excel-functions.json"), "utf8"),
-    );
+    ) as { families: { functions: { name: string }[] }[] };
     const page = renderExcelCoveragePage(inventory, source);
     const rows = page.content.split("\n").filter((line) => line.startsWith("| [`"));
 
-    expect(rows).toHaveLength(520);
+    const catalog_names = source.families.flatMap((family) => family.functions.map((f) => f.name));
+    expect(rows.map((row) => /^\| \[`([^`]+)`\]/.exec(row)?.[1]).sort()).toEqual(
+      catalog_names.sort(),
+    );
     for (const row of rows.filter((line) => line.includes("| Partly supported |"))) {
       const notes = row.split(" | ").at(-1) ?? "";
       expect(notes.replace(/\[Reference\]\([^)]+\)/u, "").trim().length).toBeGreaterThan(20);

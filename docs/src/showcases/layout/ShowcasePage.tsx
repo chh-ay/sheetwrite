@@ -18,7 +18,7 @@ export interface ShowcaseFact {
    * by hand. A value the demo measures is an island that renders it.
    */
   readonly value: JSX.Element;
-  /** The value is a code token, such as a package path: set in the code face, it wraps only after a "/". */
+  /** The value is a code token, such as a package path: it shows as a line under the task, not a card. */
   readonly code?: boolean;
 }
 
@@ -44,7 +44,6 @@ export interface ShowcaseGuide {
   readonly label: string;
 }
 
-/** Props of {@link ShowcasePage}. */
 export interface ShowcasePageProps {
   /** The showcase's path segment, such as `spreadsheet`; marks Showcases in the top bar. */
   readonly id: string;
@@ -65,6 +64,11 @@ export interface ShowcasePageProps {
 }
 
 export function ShowcasePage(props: ShowcasePageProps) {
+  // Measured facts help the reader follow the demo, so they get cards; a code
+  // token such as the package path is a reference, so it rides in the intro.
+  const facts = props.facts ?? [];
+  const card_facts = facts.filter((fact) => fact.code !== true);
+  const code_facts = facts.filter((fact) => fact.code === true);
   return (
     <div class="sw-showcase">
       <SiteTopbar pathname={`/showcases/${props.id}/`} />
@@ -74,9 +78,16 @@ export function ShowcasePage(props: ShowcasePageProps) {
             <p class="sw-eyebrow">{props.eyebrow}</p>
             <h1 class="sw-showcase__title">{props.title}</h1>
             <p class="sw-showcase__task">{props.task}</p>
+            <For each={code_facts}>
+              {(fact) => (
+                <p class="sw-showcase__code-fact">
+                  {fact.label} <code>{fact.value}</code>
+                </p>
+              )}
+            </For>
           </div>
-          <Show when={(props.facts ?? []).length > 0}>
-            <ShowcaseFacts facts={props.facts ?? []} />
+          <Show when={card_facts.length > 0}>
+            <ShowcaseFacts facts={card_facts} />
           </Show>
         </header>
         {props.stage}
@@ -97,37 +108,11 @@ function ShowcaseFacts(props: { readonly facts: readonly ShowcaseFact[] }) {
         {(fact) => (
           <div class="sw-showcase__fact">
             <dt>{fact.label}</dt>
-            <dd>
-              {fact.code === true && typeof fact.value === "string" ? (
-                <CodeFactValue value={fact.value} />
-              ) : (
-                fact.value
-              )}
-            </dd>
+            <dd>{fact.value}</dd>
           </div>
         )}
       </For>
     </dl>
-  );
-}
-
-/** A package path that may wrap after each "/", never inside a name. */
-function CodeFactValue(props: { readonly value: string }) {
-  return (
-    <code>
-      <For each={props.value.split("/")}>
-        {(part, index) => (
-          <>
-            {index() > 0 && (
-              <>
-                /<wbr />
-              </>
-            )}
-            {part}
-          </>
-        )}
-      </For>
-    </code>
   );
 }
 
@@ -138,10 +123,11 @@ function CodeFactValue(props: { readonly value: string }) {
  */
 const FOLDED_LINES = 34;
 
-/** The fenced code of a snippet file, without the fences. */
-function fencedCode(source: string): string {
-  const fence = source.match(/^(`{3,}|~{3,}).*\n([\s\S]*?)^\1\s*$/m);
-  return fence?.[2] ?? source;
+/** The fenced code of a snippet file, without the fences, and the hover prelude its fence names. */
+function fenced_code(source: string): { readonly code: string; readonly prelude?: string } {
+  const fence = source.match(/^(`{3,}|~{3,})(.*)\n([\s\S]*?)^\1\s*$/m);
+  const prelude = /\bprelude="([^"]+)"/.exec(fence?.[2] ?? "")?.[1];
+  return { code: fence?.[3] ?? source, prelude };
 }
 
 /**
@@ -153,14 +139,16 @@ export function ShowcaseCodeBlock(props: {
   readonly guide: ShowcaseGuide | undefined;
 }) {
   const Snippet = props.code.Snippet;
-  const code = fencedCode(props.code.source);
+  const { code, prelude } = fenced_code(props.code.source);
   const lines = code.trimEnd().split("\n").length;
   // The client build compiles route modules too; the guard keeps the API
   // manifest out of it.
-  const calls = import.meta.env.SSR ? showcaseCalls(code, props.code.notes) : [];
-  const hasFigure = "figure" in props.code;
+  const calls = import.meta.env.SSR
+    ? showcaseCalls(code, { prelude, notes: props.code.notes })
+    : [];
+  const has_figure = "figure" in props.code;
   return (
-    <div class="sw-showcase__code-row" data-figure={hasFigure ? "" : undefined}>
+    <div class="sw-showcase__code-row" data-figure={has_figure ? "" : undefined}>
       <section aria-labelledby="showcase-code-title" class="sw-showcase__code">
         <header class="sw-showcase__section-header">
           <h2 class="sw-showcase__section-title" id="showcase-code-title">
@@ -190,10 +178,10 @@ export function ShowcaseCodeBlock(props: {
                 <For each={calls}>{(call) => <ShowcaseCallRow call={call} />}</For>
               </ul>
               {/* Pointing at or focusing a call tints the code lines that use it. */}
-              <style>{callHighlightRules(calls)}</style>
+              <style>{call_highlight_rules(calls)}</style>
             </>
           }
-          when={hasFigure}
+          when={has_figure}
         >
           {props.code.figure}
         </Show>
@@ -237,7 +225,7 @@ function ShowcaseCallRow(props: { readonly call: ShowcaseCall }) {
 }
 
 /** One rule per listed call: its row, pointed at or focused, tints the code lines naming it. */
-function callHighlightRules(calls: readonly ShowcaseCall[]): string {
+function call_highlight_rules(calls: readonly ShowcaseCall[]): string {
   const selectors = calls.map(
     ({ symbol }) =>
       `.sw-showcase__code-row:has([data-symbol="${symbol}"]:is(:hover, :focus-within)) .ec-line:has([data-sw-symbol="${symbol}"])`,

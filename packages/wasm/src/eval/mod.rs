@@ -4,6 +4,7 @@
 pub(crate) mod analysis;
 mod areas;
 mod array;
+mod branches;
 mod criteria;
 #[cfg(feature = "host-functions")]
 pub(crate) mod custom;
@@ -17,12 +18,13 @@ mod index;
 mod info;
 mod iteration;
 mod let_slots;
+mod lift;
 mod lookup;
 #[cfg(test)]
 mod lookup_rule_tests;
 mod math;
 mod matrix;
-mod number_format;
+pub(crate) mod number_format;
 #[cfg(test)]
 mod number_format_case_tests;
 #[cfg(test)]
@@ -44,12 +46,10 @@ mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
 mod statistic_args;
-mod statistics;
+pub(crate) mod statistics;
 mod subtotal;
 #[cfg(test)]
 mod subtotal_tests;
-#[cfg(test)]
-mod test_support;
 mod text;
 mod value;
 mod wildcard;
@@ -69,12 +69,13 @@ use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, StringStorage,
-    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
-    RANGE_CELL_LIMIT,
+    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
+    KIND_STRING, RANGE_CELL_LIMIT,
 };
 
+use areas::has_areas;
 use array::dynamic_recompute_within_limit;
-pub(crate) use array::{ast_produces_array, Shapes};
+pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
@@ -83,10 +84,11 @@ use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
 };
-use functions::{apply_func, treats_cell_as_reference, FuncAccumulator, ReductionFold};
+use functions::{apply_func_inline, treats_cell_as_reference, FuncAccumulator, ReductionFold};
 pub(crate) use iteration::IterationLimits;
 use iteration::IterationPassGuard;
 pub(crate) use let_slots::{resolve_let_names, LetFrame};
+pub(crate) use lift::value_args;
 use lookup::option_code;
 pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
@@ -97,6 +99,7 @@ pub(crate) use operators::comparison;
 pub(crate) use random::RandomSource;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteScope, RuntimeReads};
 use statistic_args::StatisticCall;
+pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 use value::{bool_from_value, cached_formula_value, compare_values};
 pub(crate) use wildcard::Wildcard;
@@ -282,6 +285,7 @@ fn literal_cell_value(strings: &StringStorage, kind: u8, payload: u64) -> Value 
             .map(Value::text)
             .unwrap_or(Value::Error(FormulaError::Ref)),
         KIND_BOOL => Value::Bool(payload_num(payload) != 0.0),
+        KIND_ERROR => Value::Error(FormulaError::of_payload(payload)),
         _ => Value::Blank,
     }
 }
@@ -293,7 +297,32 @@ pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8
         Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
         Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
         Value::Blank => (KIND_EMPTY, 0),
-        Value::Error(error) => (KIND_FORMULA, error.slot() as u64),
+        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
+    }
+}
+
+/// The value a formula's cell holds for the formula's result. In Excel a
+/// formula cell is never blank: a result that ends in an empty cell (`=C1`,
+/// `INDEX` or a lookup that finds one, a gap in a spilled range) is the
+/// number 0, and only `""` shows nothing. Functions that take the reference
+/// as an argument (`ISBLANK(C1)`, `COUNTBLANK`) still see the blank, so this
+/// applies only where a result becomes a cell's value.
+#[inline]
+pub(crate) fn cell_value(result: Value) -> Value {
+    match result {
+        Value::Blank => Value::Number(0.0),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => result,
+    }
+}
+
+/// [`calculated_slot`] of a spilled element, which [`cell_value`] turns from
+/// an empty cell into 0.
+fn spilled_slot(strings: &mut StringStorage, value: &Value) -> (u8, u64) {
+    match value {
+        Value::Blank => (KIND_NUMBER, encode_num(0.0)),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => {
+            calculated_slot(strings, value)
+        }
     }
 }
 
@@ -463,6 +492,7 @@ fn expand_let_node<'a>(
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::DefinedName(..)
         | Ast::UnresolvedStructured(_)
@@ -479,9 +509,9 @@ fn expand_let_node<'a>(
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::Array { .. } => None,
         #[cfg(feature = "analysis")]
@@ -548,10 +578,10 @@ fn expand_let_node<'a>(
                 body,
             }))
         }
-        Ast::Func(Func::Let, args) => {
+        Ast::Func(Func::Let, args, _) => {
             return expand_let_args(args, bindings, nodes, next_slot, lambdas)
         }
-        Ast::Func(func, args) => Ast::Func(
+        Ast::Func(func, args, _) => Ast::call(
             *func,
             args.iter()
                 .map(|arg| expand(arg, bindings, nodes, next_slot))
@@ -567,19 +597,21 @@ fn expand_let_node<'a>(
                 .collect::<Result<Vec<_>, _>>()?
                 .into(),
         })),
-        Ast::Bin(op, left, right) => Ast::Bin(
+        Ast::Bin(op, left, right, _) => Ast::bin(
             *op,
             Box::new(expand(left, bindings, nodes, next_slot)?),
             Box::new(expand(right, bindings, nodes, next_slot)?),
         ),
-        Ast::Cmp(op, left, right) => Ast::Cmp(
+        Ast::Cmp(op, left, right, _) => Ast::cmp(
             *op,
             Box::new(expand(left, bindings, nodes, next_slot)?),
             Box::new(expand(right, bindings, nodes, next_slot)?),
         ),
-        Ast::Neg(inner) => Ast::Neg(Box::new(expand(inner, bindings, nodes, next_slot)?)),
-        Ast::Pos(inner) => Ast::Pos(Box::new(expand(inner, bindings, nodes, next_slot)?)),
-        Ast::Percent(inner) => Ast::Percent(Box::new(expand(inner, bindings, nodes, next_slot)?)),
+        Ast::Neg(inner, _) => Ast::neg(Box::new(expand(inner, bindings, nodes, next_slot)?)),
+        Ast::Pos(inner, _) => Ast::pos(Box::new(expand(inner, bindings, nodes, next_slot)?)),
+        Ast::Percent(inner, _) => {
+            Ast::percent(Box::new(expand(inner, bindings, nodes, next_slot)?))
+        }
         other => other.clone(),
     })
 }
@@ -597,6 +629,7 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             Ast::Num(_)
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Parameter { .. }
             | Ast::RegexPattern(_)
@@ -616,9 +649,9 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
             | Ast::UnknownFunc(_)
             | Ast::Bin(..)
             | Ast::Cmp(..)
-            | Ast::Neg(_)
-            | Ast::Pos(_)
-            | Ast::Percent(_)
+            | Ast::Neg(..)
+            | Ast::Pos(..)
+            | Ast::Percent(..)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. }
             | Ast::Array(_) => {
@@ -925,9 +958,10 @@ impl CellStore {
         self.recompute_at_volatile_serial(&seeds);
     }
 
-    /// Every other recalculation reads the clock once, as Excel does, so all
-    /// NOW and TODAY formulas of one pass see the same instant. A pass without
-    /// volatile formulas never reads it.
+    /// Recalculates the formulas that the dirty cells of the `seeds` sheets
+    /// affect. A pass with volatile formulas reads the host clock once, as
+    /// Excel does, so all NOW and TODAY formulas of the pass see the same
+    /// instant. A pass without volatile formulas never reads the clock.
     pub(crate) fn recompute_seed_sheets(&mut self, seeds: &[usize]) {
         // Without formulas or pivot tables an edit can change no calculated
         // value, so the barrier only ends the pass. Doing that here keeps the
@@ -1005,7 +1039,9 @@ impl CellStore {
     }
 
     /// Ends a pass of a workbook without formulas. No formula reads the edited
-    /// values, so only the sums cached by the last pass and the dirty seeds go.
+    /// values, so the pass only clears the dirty seeds and drops the formula
+    /// state: the dependency index, the formula store and the results of the
+    /// last pass, with their cached range sums.
     fn finish_formula_free_pass(&mut self, seeds: &[usize]) {
         self.finish_recompute(seeds.iter().copied(), None);
         self.graph.invalidate();
@@ -1126,7 +1162,7 @@ impl CellStore {
         let mut vacated_spill = VacatedSpill::default();
 
         loop {
-            let mut pending: Vec<(AbsCellKey, Ast, bool)> = affected
+            let mut pending: Vec<(AbsCellKey, bool)> = affected
                 .keys(&self.formula_slots)
                 .filter(|key| !processed_arrays.contains(key))
                 .filter_map(|key| {
@@ -1147,7 +1183,7 @@ impl CellStore {
                     };
                     self.dynamic_array_bound(ast, key.sheet as usize, &mut pass)
                         .is_some()
-                        .then(|| (key, ast.clone(), entry.has_spill_refs()))
+                        .then(|| (key, entry.has_spill_refs()))
                 })
                 .collect();
 
@@ -1160,8 +1196,17 @@ impl CellStore {
             let mut changed_sheets = FxHashSet::default();
             let mut spill_changes: Vec<SpillChange> = Vec::new();
 
-            for (key, stored_ast, has_spill_refs) in pending {
+            for (key, has_spill_refs) in pending {
                 let Some(id) = self.formula_id(key) else {
+                    continue;
+                };
+                // The entry is read in place: evaluating anchors changes
+                // values and spills, never formulas.
+                let Some(stored_ast) = self
+                    .formula_slots
+                    .get(id)
+                    .and_then(|entry| entry.ast.as_ref())
+                else {
                     continue;
                 };
                 processed_arrays.insert(key);
@@ -1188,25 +1233,29 @@ impl CellStore {
                 #[cfg(test)]
                 FORMULA_EVALUATIONS.with(|count| count.set(count.get() + 1));
                 let enclosing_reads = has_spill_refs.then(start_runtime_reads);
+                let resolved;
                 let ast = if has_spill_refs {
-                    self.resolve_spill_refs(&stored_ast, output_sheet, &mut pass, 0)
+                    resolved = self.resolve_spill_refs(stored_ast, output_sheet, &mut pass, 0);
+                    &resolved
                 } else {
                     stored_ast
                 };
 
-                let evaluated = match self.dynamic_array_bound(&ast, output_sheet, &mut pass) {
+                let evaluated = match self.dynamic_array_bound(ast, output_sheet, &mut pass) {
                     _ if cyclic.contains(&key) => Err(FormulaError::Cycle),
                     Some(Ok(bound)) => match dynamic_recompute_within_limit(spill_work, bound) {
                         Some(total) => {
                             spill_work = total;
                             let _origin = FormulaOriginGuard::push(local);
-                            // A LET that resolves to one cell leaves no array
-                            // expression; its scalar value is the result.
+                            // After its spill references resolve, an
+                            // expression such as a LET over one cell can leave
+                            // no array expression; its scalar value is the
+                            // result.
                             let evaluated =
-                                match self.eval_dynamic_array(&ast, output_sheet, &mut pass, 0) {
+                                match self.eval_dynamic_array(ast, output_sheet, &mut pass, 0) {
                                     Some(result) => result,
                                     None if has_spill_refs => {
-                                        match self.eval_ast(&ast, output_sheet, &mut pass, 0) {
+                                        match self.eval_ast(ast, output_sheet, &mut pass, 0) {
                                             Value::Error(error) => Err(error),
                                             value @ (Value::Number(_)
                                             | Value::Text(_)
@@ -1242,7 +1291,7 @@ impl CellStore {
                     Some(Err(error)) => Err(error),
                     // Resolving a missing spill removes its array marker.
                     // Keep the scalar expression's error instead of replacing it.
-                    None => match self.eval_ast(&ast, output_sheet, &mut pass, 0) {
+                    None => match self.eval_ast(ast, output_sheet, &mut pass, 0) {
                         Value::Error(error) => Err(error),
                         // A runtime reference that resolved to one cell can
                         // leave a scalar expression; its value is the result.
@@ -1278,7 +1327,7 @@ impl CellStore {
                         if data.spill.attempt(local).is_some() {
                             data.spill.forget(local, &mut data.cells);
                         }
-                        pass.results.pull(id, matrix.into_first());
+                        pass.results.pull(id, cell_value(matrix.into_first()));
                         Vec::new()
                     }
                     result => self.install_spill_result(key, result, &vacated_spill, pass.results),
@@ -1517,10 +1566,10 @@ impl CellStore {
             return Vec::new();
         }
 
-        let first = matrix.values.first().cloned().unwrap_or(Value::Blank);
+        let first = cell_value(matrix.values.first().cloned().unwrap_or(Value::Blank));
         results.pull(id, first);
         let strings = &mut self.strings;
-        let value_at = |offset: usize| calculated_slot(strings, &matrix.values[offset]);
+        let value_at = |offset: usize| spilled_slot(strings, &matrix.values[offset]);
         if vacated.owned_cells() == 0 {
             data.spill.install(range, &mut data.cells, value_at)
         } else {
@@ -1696,7 +1745,7 @@ impl CellStore {
             Value::Text(_) => (KIND_STRING, interned.map_or(0, encode_str_id)),
             Value::Bool(value) => (KIND_BOOL, encode_num(f64::from(value))),
             Value::Blank => (KIND_EMPTY, 0),
-            Value::Error(error) => (KIND_FORMULA, error.slot() as u64),
+            Value::Error(error) => (KIND_ERROR, error.slot() as u64),
         };
 
         assert!(
@@ -1737,7 +1786,7 @@ impl CellStore {
             (source_kind, source_payload)
         };
 
-        // Literal range scans avoid per-cell formula and calculated-error lookups.
+        // A literal value needs no formula or calculated-error lookup.
         if kind != KIND_FORMULA {
             debug_assert!(cell_key(row, col).is_none_or(|key| { !s.formulas.contains(key) }));
             return literal_cell_value(&self.strings, kind, payload);
@@ -1745,8 +1794,8 @@ impl CellStore {
 
         if let Some(key) = cell_key(row, col) {
             if let Some(id) = s.formulas.id(key) {
-                // A settled formula's result is already in its cell, read as
-                // a clean formula is; iteration still records the read.
+                // A formula this pass settled has its result in its cell
+                // already; iteration still records the read.
                 if pass.affected.contains(id) {
                     if !pass.results.is_settled(id) {
                         // A formula evaluated inside a shifted read, such as
@@ -1765,9 +1814,6 @@ impl CellStore {
                     // This pass wrote the whole result, errors included, to
                     // the calculated slot, so no source-error lookup is needed.
                     return match s.cells.calculated_cell_at(i) {
-                        Some((KIND_FORMULA, payload)) => Value::Error(
-                            FormulaError::from_slot(payload).unwrap_or(FormulaError::Ref),
-                        ),
                         Some((kind, payload)) => literal_cell_value(&self.strings, kind, payload),
                         None => Value::number(s.cells.num_at(i)),
                     };
@@ -1862,7 +1908,7 @@ impl CellStore {
             Some(entry) => match &entry.ast {
                 Some(ast) => {
                     let _origin = FormulaOriginGuard::push(local);
-                    if entry.has_spill_refs() {
+                    let result = if entry.has_spill_refs() {
                         let resolved = self.resolve_spill_refs(ast, sheet, pass, depth + 1);
                         if range_from_ast(&resolved, self.name_scope(sheet)).is_some() {
                             self.eval_matrix_arg(&resolved, sheet, pass, depth + 1)
@@ -1873,7 +1919,8 @@ impl CellStore {
                         }
                     } else {
                         self.eval_ast(ast, sheet, pass, depth + 1)
-                    }
+                    };
+                    cell_value(result)
                 }
                 None => Value::Error(entry.source_error().unwrap_or(FormulaError::Value)),
             },
@@ -1885,7 +1932,7 @@ impl CellStore {
     /// cell. `shift` is the target's distance from the cell the expression
     /// is written for, which its relative references move by; the caller
     /// keeps every shifted reference inside the sheet. The pass recomputes
-    /// nothing, so referenced formula cells use their recomputed cache. The
+    /// nothing, so referenced formula cells give their stored results. The
     /// origin guard gives zero-argument ROW/COLUMN the target cell's
     /// coordinates.
     pub(crate) fn eval_conditional_ast(
@@ -1917,31 +1964,16 @@ impl CellStore {
         }
 
         match ast {
+            // LAMBDA parameters and values, and REGEX patterns, take one call
+            // out of line, so the full engine's `eval_ast` is the default's.
             #[cfg(feature = "analysis")]
-            Ast::Parameter { depth, index, .. } => {
-                analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
-            }
-            #[cfg(feature = "analysis")]
-            Ast::RegexPattern(pattern) => Value::text(pattern.text()),
-            // A LAMBDA is not a value until it is called.
-            #[cfg(feature = "analysis")]
-            Ast::Lambda(_) => Value::Error(FormulaError::Calc),
-            #[cfg(feature = "analysis")]
-            Ast::UnknownFunc(call) if call.name == analysis::lambda::CALL => {
-                let crate::calc::UnknownCall { args, .. } = &**call;
-
-                analysis::lambda::evaluate(
-                    self,
-                    analysis::lambda::Invocation::Call,
-                    args,
-                    sheet,
-                    pass,
-                    depth + 1,
-                )
+            Ast::Parameter { .. } | Ast::RegexPattern(_) | Ast::Lambda(_) => {
+                self.eval_analysis_node_family(ast, pass)
             }
             Ast::Num(n) => Value::number(*n),
             Ast::Str(text) => Value::Text(std::rc::Rc::clone(text)),
             Ast::Bool(value) => Value::Bool(*value),
+            Ast::Error(error) => Value::Error(*error),
             Ast::Missing => Value::Blank,
             Ast::Array(array) => {
                 let crate::calc::ArrayLiteral { values, .. } = &**array;
@@ -1990,17 +2022,10 @@ impl CellStore {
             Ast::LetName { slot, .. } => self.eval_let_name_family(*slot, sheet, pass, depth),
             Ast::DefinedName(id, _) => self.eval_defined_name_family(*id, sheet, pass, depth),
             #[cfg(feature = "host-functions")]
-            Ast::UnknownFunc(call) => {
-                let crate::calc::UnknownCall {
-                    name,
-                    args: arguments,
-                } = &**call;
-
-                self.eval_custom_function(name, arguments, sheet, pass, depth + 1)
-            }
-            // With host functions the arm above takes every unknown call; the
-            // default engine keeps this arm as it was, so its binary does not
-            // change.
+            Ast::UnknownFunc(call) => self.eval_unknown_call_family(call, sheet, pass, depth),
+            // With host functions the arm above takes every unknown call, so
+            // the `UnknownFunc` pattern here is unreachable in that build. One
+            // arm serves both builds, so the default engine compiles the same code.
             #[cfg_attr(feature = "host-functions", allow(unreachable_patterns))]
             Ast::Name(_) | Ast::UnresolvedStructured(_) | Ast::UnknownFunc(_) => {
                 Value::Error(FormulaError::Name)
@@ -2015,13 +2040,14 @@ impl CellStore {
             Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
             }
-            Ast::Neg(expr) | Ast::Pos(expr) | Ast::Percent(expr) => {
+            Ast::Neg(expr, _) | Ast::Pos(expr, _) | Ast::Percent(expr, _) => {
                 let op = match ast {
-                    Ast::Neg(_) => operators::UnaryOp::Neg,
-                    Ast::Pos(_) => operators::UnaryOp::Pos,
+                    Ast::Neg(..) => operators::UnaryOp::Neg,
+                    Ast::Pos(..) => operators::UnaryOp::Pos,
                     Ast::Num(_)
                     | Ast::Str(_)
                     | Ast::Bool(_)
+                    | Ast::Error(_)
                     | Ast::Missing
                     | Ast::Name(_)
                     | Ast::DefinedName(..)
@@ -2039,7 +2065,7 @@ impl CellStore {
                     | Ast::UnknownFunc(..)
                     | Ast::Bin(..)
                     | Ast::Cmp(..)
-                    | Ast::Percent(_)
+                    | Ast::Percent(..)
                     | Ast::LetSlot { .. }
                     | Ast::LetName { .. }
                     | Ast::Array { .. } => operators::UnaryOp::Percent,
@@ -2050,13 +2076,13 @@ impl CellStore {
                 };
                 operators::unary(op, &self.eval_ast(expr, sheet, pass, depth + 1))
             }
-            Ast::Bin(op, left, right) => {
+            Ast::Bin(op, left, right, _) => {
                 let left_value = self.eval_ast(left, sheet, pass, depth + 1);
                 operators::binary(*op, &left_value, || {
                     self.eval_ast(right, sheet, pass, depth + 1)
                 })
             }
-            Ast::Cmp(op, left, right) => {
+            Ast::Cmp(op, left, right, _) => {
                 let left_value = self.eval_ast(left, sheet, pass, depth + 1);
                 let right_value = self.eval_ast(right, sheet, pass, depth + 1);
                 operators::comparison(*op, &left_value, &right_value)
@@ -2072,7 +2098,7 @@ impl CellStore {
                 | Func::ChooseCols
                 | Func::ChooseRows
                 | Func::TrimRange,
-                _,
+                ..,
             ) => {
                 match self
                     .eval_dynamic_array(ast, sheet, pass, depth + 1)
@@ -2082,18 +2108,70 @@ impl CellStore {
                     Err(error) => Value::Error(error),
                 }
             }
-            Ast::Func(func, args) => self.eval_func(*func, args, sheet, pass, depth + 1),
+            // `eval_func_family` would check the depth of the call, then try
+            // the same `SUM` path; `None` there reads no argument.
+            Ast::Func(Func::Sum, args, _) if depth < FORMULA_RECURSION_LIMIT => self
+                .eval_sum_family(args, sheet, pass, depth + 2)
+                .unwrap_or_else(|| self.eval_func_family(Func::Sum, args, sheet, pass, depth + 1)),
+            Ast::Func(func, args, _) => self.eval_func_family(*func, args, sheet, pass, depth + 1),
         }
+    }
+
+    /// The value of a LAMBDA parameter, a LAMBDA (not a value until it is
+    /// called) or a REGEX pattern. Out of line, so the full engine's
+    /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func_family`].
+    #[cfg(feature = "analysis")]
+    #[inline(never)]
+    #[allow(
+        clippy::wildcard_enum_match_arm,
+        reason = "`eval_ast` sends only LAMBDA parameters, LAMBDAs and REGEX patterns here"
+    )]
+    fn eval_analysis_node_family(&self, ast: &Ast, pass: &EvalPass<'_>) -> EvalResult {
+        match ast {
+            Ast::Parameter { depth, index, .. } => {
+                analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
+            }
+            Ast::RegexPattern(pattern) => Value::text(pattern.text()),
+            _ => Value::Error(FormulaError::Calc),
+        }
+    }
+
+    /// A call of a name that is no built-in: a LAMBDA called on its value
+    /// (`LAMBDA(x,x)(1)`, or a name holding one) on the full engine, else a
+    /// host function. Out of line; see [`Self::eval_func_family`].
+    #[cfg(feature = "host-functions")]
+    #[inline(never)]
+    fn eval_unknown_call_family(
+        &self,
+        call: &crate::calc::UnknownCall,
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> EvalResult {
+        let crate::calc::UnknownCall {
+            name,
+            args: arguments,
+        } = call;
+        #[cfg(feature = "analysis")]
+        if name == analysis::lambda::CALL {
+            return analysis::lambda::evaluate(
+                self,
+                analysis::lambda::Invocation::Call,
+                arguments,
+                sheet,
+                pass,
+                depth + 1,
+            );
+        }
+        self.eval_custom_function(name, arguments, sheet, pass, depth + 1)
     }
 
     /// The value of a defined name for a formula on `sheet`. A formula read
     /// in place is evaluated here; every other name takes
     /// [`Self::eval_defined_name_read_family`]. Out of line, so the name adds
-    /// one call to `eval_ast`, which must stay under the size above which
-    /// JavaScriptCore does not optimize a function; the `_family` suffix
-    /// keeps wasm-opt from inlining it back. The read path has its own
-    /// function, so this one keeps a small frame and its calls stay tail
-    /// calls.
+    /// one call to `eval_ast`; see [`Self::eval_func_family`] for why. The
+    /// read path has its own function, so this one keeps a small frame and
+    /// its calls stay tail calls.
     #[inline(never)]
     fn eval_defined_name_family(
         &self,
@@ -2158,23 +2236,36 @@ impl CellStore {
     }
 
     /// Routes a function call. Only the hottest calls run here: `LET`, `IF`,
-    /// `IFERROR`, `IFNA`, `SUM` over one range, streamed reductions and the
-    /// argument collection of scalar functions, plus the text and date
-    /// families in `apply_func` (out of line, they slowed the paired gate's
-    /// unicode-text-date-edit row 1.64×). Every other family runs in an
+    /// `IFERROR`, `IFNA`, `SUM` over one range and streamed reductions. The
+    /// argument collection of scalar functions runs in
+    /// [`Self::eval_scalar_call_family`], and every other family in an
     /// out-of-line `*_family` handler.
     ///
-    /// `eval_func` and its one-caller callees are inlined into `eval_ast`.
-    /// JavaScriptCore never compiles a WebAssembly function of 100,000 bytes or
-    /// more with its optimizing tier, and `eval_ast` reached that size when
-    /// every family was inlined into it. `#[inline(never)]` keeps the handlers
-    /// out of line in LLVM. wasm-opt inlines one-caller functions again
-    /// afterwards, so `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`.
+    /// `eval_ast` calls this function without inlining it, though it is the
+    /// only caller. Every operand of every formula recurses through
+    /// `eval_ast`, so its frame and the registers it saves are paid per cell
+    /// reference, number and operator, by formulas without a function call
+    /// too. With the routing inlined, any change to it or to what LLVM inlines
+    /// into it moved those costs: building the engine with the analysis
+    /// functions made `=$A$1+1` recalculation 3–5% slower on JavaScriptCore
+    /// on Apple Silicon, though no line of that path changed. Out of line, a
+    /// function call pays one more call and every other node is faster.
+    /// `SUM` over one range keeps its own arm in `eval_ast`: its call is
+    /// cheaper than the routing, and the routing is first compiled by
+    /// JavaScriptCore's optimizing tier only once other functions have run.
+    ///
+    /// The routing keeps every family in an out-of-line `*_family` handler, so
+    /// no function grows near 100,000 bytes, the size from which
+    /// JavaScriptCore never compiles a WebAssembly function with its
+    /// optimizing tier. wasm-opt inlines one-caller functions after LLVM, so
+    /// `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`, and the
+    /// suffix keeps these out of line too.
     #[allow(
         clippy::wildcard_enum_match_arm,
         reason = "every function without its own arm takes the generic path; listing the 200 other Func variants adds nothing"
     )]
-    fn eval_func(
+    #[inline(never)]
+    fn eval_func_family(
         &self,
         func: Func,
         args: &[Ast],
@@ -2188,22 +2279,8 @@ impl CellStore {
 
         #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
-            let family = analysis::family(id);
-            if let Some(hooks) = &family.array {
-                if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
-                    return match (hooks.evaluate)(self, id, args, sheet, pass, depth).and_then(
-                        |matrix| {
-                            matrix.validate_bytes()?;
-                            Ok(matrix)
-                        },
-                    ) {
-                        Ok(matrix) => matrix.into_first(),
-                        Err(error) => Value::Error(error),
-                    };
-                }
-            }
-            if let Some(evaluate) = family.evaluate_ast {
-                return evaluate(self, id, args, sheet, pass, depth);
+            if let Some(result) = self.eval_analysis_call_family(id, args, sheet, pass, depth) {
+                return result;
             }
         }
 
@@ -2234,6 +2311,7 @@ impl CellStore {
             Func::Offset
             | Func::Indirect
             | Func::Intersect
+            | Func::Single
             | Func::Union
             | Func::Areas
             | Func::Choose
@@ -2259,10 +2337,12 @@ impl CellStore {
             } else {
                 args.get(2)
             };
-            return if let Some(branch) = chosen {
-                self.eval_ast(branch, sheet, pass, depth + 1)
-            } else {
-                Value::Number(0.0)
+            // As in Excel: an omitted `value_if_false` gives FALSE, and an
+            // empty branch (`IF(TRUE,)`, `IF(FALSE,1,)`) gives 0.
+            return match chosen {
+                Some(Ast::Missing) => Value::Number(0.0),
+                Some(branch) => self.eval_ast(branch, sheet, pass, depth + 1),
+                None => Value::Bool(false),
             };
         }
 
@@ -2272,11 +2352,11 @@ impl CellStore {
             }
             let primary = &args[0];
             let value = self.eval_ast(primary, sheet, pass, depth + 1);
+            // As in Excel, a missing or empty fallback gives 0.
             return if matches!(value, Value::Error(_)) {
-                if let Some(fallback) = args.get(1) {
-                    self.eval_ast(fallback, sheet, pass, depth + 1)
-                } else {
-                    Value::Number(0.0)
+                match args.get(1) {
+                    Some(Ast::Missing) | None => Value::Number(0.0),
+                    Some(fallback) => self.eval_ast(fallback, sheet, pass, depth + 1),
                 }
             } else {
                 value
@@ -2289,7 +2369,10 @@ impl CellStore {
             }
             let value = self.eval_ast(&args[0], sheet, pass, depth + 1);
             return if value == Value::Error(FormulaError::Na) {
-                self.eval_ast(&args[1], sheet, pass, depth + 1)
+                match &args[1] {
+                    Ast::Missing => Value::Number(0.0),
+                    fallback => self.eval_ast(fallback, sheet, pass, depth + 1),
+                }
             } else {
                 value
             };
@@ -2319,6 +2402,12 @@ impl CellStore {
             | Func::IsRef
             | Func::Sheet
             | Func::Sheets => return self.eval_information_family(func, args, sheet, pass, depth),
+            // Excel refuses an argument to a function that takes none when
+            // the formula is entered, so the argument is never evaluated:
+            // `=PI(1/0)` is #VALUE!, not #DIV/0!.
+            Func::Pi | Func::True | Func::False | Func::Na if !args.is_empty() => {
+                return Value::Error(FormulaError::Value)
+            }
             Func::Today | Func::Now | Func::Rand | Func::RandBetween => {
                 return self.eval_volatile_family(func, args, sheet, pass, depth)
             }
@@ -2341,7 +2430,10 @@ impl CellStore {
         }
 
         if func == Func::SumProduct {
-            if let Some(result) = self.sum_product_range_family(args, sheet, depth + 1) {
+            if let Some(result) = self
+                .sum_product_range_family(args, sheet, depth + 1)
+                .or_else(|| self.sum_product_streamed_family(args, sheet, pass, depth + 1))
+            {
                 return result;
             }
         }
@@ -2371,125 +2463,198 @@ impl CellStore {
             return result;
         }
 
-        #[cfg(feature = "analysis")]
-        if let Func::Analysis(id) = func {
-            let result = match id {
-                analysis::SUMSQ_ID => {
-                    analysis::math::streamed_sum_squares(self, args, sheet, pass, depth + 1)
-                }
-                analysis::SUMX2MY2_ID | analysis::SUMX2PY2_ID | analysis::SUMXMY2_ID => {
-                    analysis::math::streamed_paired_squares(
-                        self,
-                        analysis::math::Function::of(id),
-                        args,
-                        sheet,
-                        pass,
-                        depth + 1,
-                    )
-                }
-                _ => None,
-            };
-            if let Some(handled) = result {
-                return handled;
-            }
-        }
-
-        let mut values = FuncAccumulator::default();
-        for arg in args {
-            // An array parameter's values go straight into the accumulator.
-            #[cfg(feature = "analysis")]
-            if let Some(read) = analysis::lambda::read_parameter_values(
-                self,
-                pass.results.call_frame(),
-                arg,
-                &mut |value| {
-                    if let Value::Error(error) = value {
-                        return Err(error);
-                    }
-                    values.push_range(value)
-                },
-            ) {
-                let finished =
-                    read.and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
-                if let Err(error) = finished {
-                    return Value::Error(error);
-                }
-                continue;
-            }
-            let shape = if let Some(area) = argument_range(arg, self.name_scope(sheet)) {
-                match self.eval_range_values(area, pass, depth + 1, &mut values) {
-                    Ok(shape) => shape,
-                    Err(error) => return Value::Error(error),
-                }
-            } else if matches!(arg, Ast::Func(Func::Union, _) | Ast::SheetSpan(_)) {
-                match self.eval_area_values(func, arg, sheet, pass, depth + 1, &mut values) {
-                    Ok(shape) => shape,
-                    Err(error) => return Value::Error(error),
-                }
-            } else if ast_produces_array(arg, pass.shapes(self.name_scope(sheet))) {
-                match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
-                    Some(Ok(matrix)) => {
-                        if let Err(error) = matrix.validate_copies(2) {
-                            return Value::Error(error);
-                        }
-                        let shape = (matrix.rows, matrix.cols);
-                        for value in &matrix.values {
-                            if let Value::Error(error) = value {
-                                return Value::Error(*error);
-                            }
-                            if let Err(error) = values.push_range(value.clone()) {
-                                return Value::Error(error);
-                            }
-                        }
-                        shape
-                    }
-                    Some(Err(error)) => return Value::Error(error),
-                    None => {
-                        let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                        if let Value::Error(error) = value {
-                            return Value::Error(error);
-                        }
-                        let pushed = if treats_cell_as_reference(func)
-                            && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
-                        {
-                            values.push_range(value)
-                        } else {
-                            values.push_scalar(value)
-                        };
-                        if let Err(error) = pushed {
-                            return Value::Error(error);
-                        }
-                        (1, 1)
-                    }
-                }
-            } else {
-                let value = self.eval_ast(arg, sheet, pass, depth + 1);
-                if let Value::Error(error) = value {
-                    return Value::Error(error);
-                }
-                let pushed = if treats_cell_as_reference(func)
-                    && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
-                {
-                    values.push_range(value)
-                } else {
-                    values.push_scalar(value)
-                };
-                if let Err(error) = pushed {
-                    return Value::Error(error);
-                }
-                (1, 1)
-            };
-            if let Err(error) =
-                values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
-            {
-                return Value::Error(error);
-            }
-        }
-
-        apply_func(func, &values)
+        self.eval_scalar_call_family(func, args, sheet, pass, depth)
     }
 
-    /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in `eval_func`.
+    /// The argument collection of a scalar built-in and the built-in itself
+    /// (`apply_func_inline`). Out of line, so the routing in
+    /// [`Self::eval_func_family`] keeps a small frame for the calls it
+    /// finishes itself, such as `IF` and `SUM` over one range.
+    #[inline(never)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "forwards the arguments of `eval_func_family` unchanged"
+    )]
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "the argument loop `eval_func_family` held, moved out of line whole; helpers per argument kind would add a call per argument"
+    )]
+    fn eval_scalar_call_family(
+        &self,
+        func: Func,
+        args: &[Ast],
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> EvalResult {
+        let mut values = FuncAccumulator::for_func(func);
+        let counts_errors = values.counts_errors();
+        // An argument's error ends the collection; the list goes back for
+        // the next call either way.
+        let collected = 'collect: {
+            for arg in args {
+                // An array parameter's values go straight into the accumulator.
+                #[cfg(feature = "analysis")]
+                if let Some(read) = analysis::lambda::read_parameter_values(
+                    self,
+                    pass.results.call_frame(),
+                    arg,
+                    &mut |value| {
+                        if let (Value::Error(error), false) = (&value, counts_errors) {
+                            return Err(*error);
+                        }
+                        values.push_range(value)
+                    },
+                ) {
+                    let finished = read
+                        .and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
+                    if let Err(error) = finished {
+                        break 'collect Err(error);
+                    }
+                    continue;
+                }
+                let shape = if let Some(area) = argument_range(arg, self.name_scope(sheet)) {
+                    match self.eval_range_values(area, pass, depth + 1, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else if has_areas(arg, self.name_scope(sheet)) {
+                    match self.eval_area_values(func, arg, sheet, pass, depth + 1, &mut values) {
+                        Ok(shape) => shape,
+                        Err(error) => break 'collect Err(error),
+                    }
+                } else if produces_array_with(arg, || pass.shapes(self.name_scope(sheet))) {
+                    match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
+                        Some(Ok(matrix)) => {
+                            if let Err(error) = matrix.validate_copies(2) {
+                                break 'collect Err(error);
+                            }
+                            let shape = (matrix.rows, matrix.cols);
+                            for value in &matrix.values {
+                                if let (Value::Error(error), false) = (value, counts_errors) {
+                                    break 'collect Err(*error);
+                                }
+                                if let Err(error) = values.push_range(value.clone()) {
+                                    break 'collect Err(error);
+                                }
+                            }
+                            shape
+                        }
+                        Some(Err(error)) => break 'collect Err(error),
+                        None => {
+                            let value = self.eval_ast(arg, sheet, pass, depth + 1);
+                            if let (Value::Error(error), false) = (&value, counts_errors) {
+                                break 'collect Err(*error);
+                            }
+                            let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                                && treats_cell_as_reference(func)
+                            {
+                                values.push_range(value)
+                            } else {
+                                values.push_scalar(value)
+                            };
+                            if let Err(error) = pushed {
+                                break 'collect Err(error);
+                            }
+                            (1, 1)
+                        }
+                    }
+                } else {
+                    let value = self.eval_ast(arg, sheet, pass, depth + 1);
+                    if let (Value::Error(error), false) = (&value, counts_errors) {
+                        break 'collect Err(*error);
+                    }
+                    let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                        && treats_cell_as_reference(func)
+                    {
+                        values.push_range(value)
+                    } else {
+                        values.push_scalar(value)
+                    };
+                    if let Err(error) = pushed {
+                        break 'collect Err(error);
+                    }
+                    (1, 1)
+                };
+                if let Err(error) =
+                    values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
+                {
+                    break 'collect Err(error);
+                }
+            }
+            Ok(())
+        };
+
+        let result = match collected {
+            Ok(()) => apply_func_inline(func, &values),
+            Err(error) => Value::Error(error),
+        };
+        values.finish_call();
+        result
+    }
+
+    /// An analysis function's call when its family evaluates it: `#LOADING!`
+    /// while the family is not resident, an array call through the family's
+    /// array hooks, a call its family evaluates from the arguments' trees,
+    /// and the sums of squares streamed from their ranges. `None` leaves the
+    /// call to the argument collection of [`Self::eval_scalar_call_family`].
+    /// Out of line, so a built-in call pays one comparison for the analysis
+    /// functions.
+    #[cfg(feature = "analysis")]
+    #[inline(never)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "forwards the arguments of `eval_func_family` unchanged"
+    )]
+    fn eval_analysis_call_family(
+        &self,
+        id: u16,
+        args: &[Ast],
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<EvalResult> {
+        if !analysis::resident(id) {
+            return Some(Value::Error(FormulaError::Loading));
+        }
+        let family = analysis::family(id);
+        if let Some(hooks) = &family.array {
+            if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
+                return Some(
+                    match (hooks.evaluate)(self, id, args, sheet, pass, depth).and_then(|matrix| {
+                        matrix.validate_bytes()?;
+                        Ok(matrix)
+                    }) {
+                        Ok(matrix) => matrix.into_first(),
+                        Err(error) => Value::Error(error),
+                    },
+                );
+            }
+        }
+        if let Some(evaluate) = family.evaluate_ast {
+            return Some(evaluate(self, id, args, sheet, pass, depth));
+        }
+        match id {
+            analysis::SUMSQ_ID => {
+                analysis::math::streamed_sum_squares(self, args, sheet, pass, depth + 1)
+            }
+            analysis::SUMX2MY2_ID | analysis::SUMX2PY2_ID | analysis::SUMXMY2_ID => {
+                analysis::math::streamed_paired_squares(
+                    self,
+                    analysis::math::Function::of(id),
+                    args,
+                    sheet,
+                    pass,
+                    depth + 1,
+                )
+            }
+            _ => None,
+        }
+    }
+
+    /// `IFS` and `SWITCH`; `IF`, `IFERROR` and `IFNA` stay in
+    /// `eval_func_family`.
     #[inline(never)]
     fn eval_conditional_family(
         &self,
@@ -2589,12 +2754,18 @@ impl CellStore {
         depth: usize,
     ) -> Option<EvalResult> {
         let mut fold = ReductionFold::new(func)?;
+        #[cfg(feature = "analysis")]
+        if let Some(folded) =
+            analysis::lambda::fold_row_parameters(self, pass.results.call_frame(), args, &mut fold)
+        {
+            return Some(folded.map_or_else(Value::Error, |()| fold.finish()));
+        }
         let mut ranges = Vec::with_capacity(args.len());
         for arg in args {
             ranges.push(range_from_ast(arg, self.name_scope(sheet))?);
         }
         for range in ranges {
-            if let Err(error) = self.fold_range(range, &mut fold, false, pass, depth) {
+            if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {
                 return Some(Value::Error(error));
             }
         }
@@ -2662,8 +2833,8 @@ impl CellStore {
                 } else {
                     self.eval_at(sheet, row, col, pass, depth + 1)
                 };
-                if let Value::Error(error) = value {
-                    return Err(error);
+                if let (Value::Error(error), false) = (&value, values.counts_errors()) {
+                    return Err(*error);
                 }
                 values.push_range(value)?;
             }

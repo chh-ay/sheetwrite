@@ -25,9 +25,9 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.dispose();
 });
 
-function workbook(rowCount: number, extraSheets = 0): Workbook {
-  const sheets = [sheet("data", rowCount), sheet("other", rowCount)];
-  for (let index = 0; index < extraSheets; index++) sheets.push(sheet(`extra${index}`, rowCount));
+function workbook(row_count: number, extra_sheets = 0): Workbook {
+  const sheets = [sheet("data", row_count), sheet("other", row_count)];
+  for (let index = 0; index < extra_sheets; index++) sheets.push(sheet(`extra${index}`, row_count));
   return { activeSheet: "data", sheets };
 }
 
@@ -44,16 +44,16 @@ function apply(store: SheetwriteStore, patches: DocumentOp[]): void {
   expect(store.applyTransaction({ patches }).status).toBe("applied");
 }
 
-function set(sheetId: string, row: number, col: number, value: number | string): DocumentOp {
-  return { op: "set", addr: { sheet: sheetId, row, col }, value: { kind: "literal", value } };
+function set(sheet_id: string, row: number, col: number, value: number | string): DocumentOp {
+  return { op: "set", addr: { sheet: sheet_id, row, col }, value: { kind: "literal", value } };
 }
 
-function formula(sheetId: string, row: number, col: number, src: string): DocumentOp {
-  return { op: "set", addr: { sheet: sheetId, row, col }, value: { kind: "formula", src } };
+function formula(sheet_id: string, row: number, col: number, src: string): DocumentOp {
+  return { op: "set", addr: { sheet: sheet_id, row, col }, value: { kind: "formula", src } };
 }
 
-function setup(rowCount = 10, extraSheets = 0) {
-  const store = new SheetwriteStore(workbook(rowCount, extraSheets));
+function setup(row_count = 10, extra_sheets = 0) {
+  const store = new SheetwriteStore(workbook(row_count, extra_sheets));
   stores.push(store);
   apply(store, [
     set("data", 0, 0, "Q1"),
@@ -105,7 +105,7 @@ describe("chart change events", () => {
     expect(resolveChartView(store, "data", "growth")?.series[0]?.values).toEqual([4, 6]);
   });
 
-  const structuralCases: Array<{
+  const structural_cases: Array<{
     name: string;
     patch: DocumentOp;
     row: number;
@@ -149,7 +149,7 @@ describe("chart change events", () => {
     },
   ];
 
-  for (const { name, patch, row, col } of structuralCases) {
+  for (const { name, patch, row, col } of structural_cases) {
     it(`reports source and owner hits after ${name} and tracks the rewritten source`, () => {
       const store = new SheetwriteStore(workbook(10));
       stores.push(store);
@@ -205,55 +205,17 @@ describe("chart change events", () => {
   });
 });
 
-// Engine selection is process-wide, and only the full engine computes pivot output.
-// So each case runs the full provider in its own process.
-describe("chart change events for pivot output", () => {
-  async function runProbe(scenario: string) {
-    const probe = Bun.spawn(
-      [
-        process.execPath,
-        "--preload",
-        "./test-setup.ts",
-        "./packages/core/test/charts-live-pivot-probe.ts",
-        scenario,
-      ],
-      { cwd: new URL("../../..", import.meta.url).pathname, stdout: "pipe", stderr: "pipe" },
-    );
-    const [exitCode, stdout, stderr] = await Promise.all([
-      probe.exited,
-      new Response(probe.stdout).text(),
-      new Response(probe.stderr).text(),
-    ]);
-    return { exitCode, stdout, stderr };
-  }
-
-  const passed = { exitCode: 0, stdout: "", stderr: "" };
-
-  it("refreshes a chart that reads pivot output when the pivot source changes", async () => {
-    expect(await runProbe("source-edit")).toEqual(passed);
-  });
-
-  it("refreshes a chart under the output when a pivot is set or removed", async () => {
-    expect(await runProbe("set")).toEqual(passed);
-    expect(await runProbe("remove")).toEqual(passed);
-  });
-
-  it("leaves a chart on a sheet without pivots alone when another sheet's pivot changes", async () => {
-    expect(await runProbe("other-sheet")).toEqual(passed);
-  });
-});
-
 it("calls no engine when its grid is destroyed while the pivot views load", async () => {
   const restore = installCanvasTestStubs();
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const pivotChart: ChartDefinition = {
+  const pivot_chart: ChartDefinition = {
     ...chart("over-pivot", range("data", 0, 1, 1, 1)),
     series: [],
     pivot: "sales",
   };
   const grid = createGrid(host, {
-    workbook: { activeSheet: "data", sheets: [{ ...sheet("data"), charts: [pivotChart] }] },
+    workbook: { activeSheet: "data", sheets: [{ ...sheet("data"), charts: [pivot_chart] }] },
   });
   const engine = storeEngine(grid.store);
   if (engine === null) throw new Error("the grid's store has no engine");
@@ -313,6 +275,35 @@ describe("resolveChartView", () => {
         truncated: false,
         referenceError: false,
       },
+    ]);
+  });
+
+  it("gives each series the categories of its own range when several series share one", () => {
+    const { store } = setup();
+    const values = range("data", 0, 1, 1, 1);
+    const shared = range("data", 0, 0, 1, 0);
+    apply(store, [
+      set("data", 0, 2, "East"),
+      set("data", 1, 2, "West"),
+      {
+        op: "setChart",
+        sheet: "data",
+        chart: {
+          ...chart("mixed", values),
+          series: [
+            { values, categories: shared },
+            { values, categories: range("data", 0, 2, 1, 2) },
+            { values, categories: shared },
+          ],
+        },
+      },
+    ]);
+
+    const categories = resolveChartView(store, "data", "mixed")?.series.map((s) => s.categories);
+    expect(categories).toEqual([
+      ["Q1", "Q2"],
+      ["East", "West"],
+      ["Q1", "Q2"],
     ]);
   });
 

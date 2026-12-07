@@ -1,35 +1,69 @@
-import type { Page } from "@playwright/test";
-
 import { expect, test } from "./fixtures.js";
-
-/** A control group of the side panel, found by its title. */
-const group = (page: Page, title: string) =>
-  page.locator("section", { has: page.getByRole("heading", { name: title, exact: true }) });
+import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("an in-place sort moves the cells and a view sort does not", async ({ page }) => {
   await page.goto("/showcases/sort/");
-  const cells = group(page, "Sort the cells");
-  const view = group(page, "Sort the view only");
-  const firstOrder = page.getByTestId("sort-watch-Order in row 1");
-  await expect(cells.getByRole("button", { name: "Revenue, largest first" })).toBeEnabled({
-    timeout: 30_000,
-  });
-  const startOrder = (await firstOrder.textContent()) ?? "";
-  const largest = (await page.getByTestId("sort-watch-Largest order").textContent()) ?? "";
-  expect(startOrder).not.toBe(largest);
+  const first_order = page.getByTestId("sort-watch-Order in row 1");
+  const sort_view = page.getByRole("button", { name: /^Sort the view/ });
+  await expect(sort_view).toBeEnabled({ timeout: 30_000 });
+  const start_order = (await first_order.textContent()) ?? "";
+  expect(start_order).toMatch(/^ORD-/);
 
-  // The view sort shows the largest order first, but row 1 still holds the first order.
-  await view.getByRole("button", { name: "Revenue, largest first" }).click();
+  // The view sort reorders what the grid shows, but row 1 still holds the first order.
+  await sort_view.click();
+  await expect(sort_view).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Cells in their original rows")).toBeVisible();
-  await expect(firstOrder).toHaveText(startOrder);
-  await view.getByRole("button", { name: "Clear view sort" }).click();
+  await expect(first_order).toHaveText(start_order);
 
-  // The in-place sort moves the largest order into row 1, and the Watch formula follows it.
-  await cells.getByRole("button", { name: "Revenue, largest first" }).click();
-  await expect(firstOrder).toHaveText(largest);
+  // The in-place sort clears the view sort and moves another order into row 1; the Watch formula follows.
+  await page.getByRole("button", { name: /^Sort the cells/ }).click();
+  await expect(first_order).not.toHaveText(start_order);
   await expect(page.getByText(/orders on new rows/)).toBeVisible();
+  await expect(sort_view).toHaveAttribute("aria-pressed", "false");
 
   // One undo step puts every order back.
-  await group(page, "What the formulas read").getByRole("button", { name: "Undo" }).click();
-  await expect(firstOrder).toHaveText(startOrder);
+  await page
+    .getByRole("region", { name: "Ribbon" })
+    .getByRole("button", { name: "Undo", exact: true })
+    .click();
+  await expect(first_order).toHaveText(start_order);
+
+  // Data › Custom Sort opens Excel's Sort dialog; Add Level adds a Then by level.
+  await page.getByRole("button", { name: /^Data › Custom Sort/ }).click();
+  const sort = page.getByRole("dialog", { name: "Sort" });
+  await expect(sort).toBeVisible();
+  const pick = async (label: string, option: string) => {
+    await sort.getByRole("combobox", { name: label }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  await pick("Sort by Column", "Column B");
+  await sort.getByRole("button", { name: "Add Level" }).click();
+  await pick("Then by Column", "Column C");
+  await sort.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(sort).toBeHidden();
+  // Region, then Rep: ORD-1001 (Americas, Ana Ruiz) stays first, but other orders move.
+  await expect(page.getByText(/orders on new rows/)).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("Download .xlsx saves a view sort as the sheet's sort state", async ({ page }) => {
+    await page.goto("/showcases/sort/");
+    const sort_view = page.getByRole("button", { name: /^Sort the view/ });
+    await expect(sort_view).toBeEnabled({ timeout: 30_000 });
+    await sort_view.tap();
+    await expect(sort_view).toHaveAttribute("aria-pressed", "true");
+
+    const orders = (await downloadShowcaseXlsx(page, "sheetwrite-sort.xlsx")).get(
+      "xl/worksheets/sheet1.xml",
+    );
+    // The rows stay in their original order under the sort state.
+    expect(orders).toContain(
+      '<row r="1"><c r="A1" t="inlineStr"><is><t xml:space="preserve">ORD-1001<',
+    );
+    expect(orders).toContain(
+      '<sortState ref="A1:F40"><sortCondition ref="F1:F40" descending="1"/></sortState>',
+    );
+  });
 });

@@ -48,6 +48,17 @@ Framework users should normally install only `@sheetwrite/react`, `@sheetwrite/v
 
 `styles.css` imports every part of the stylesheet. To ship less CSS, import only the parts your grid uses from `@sheetwrite/core/styles/` (`grid.css` first); see [Stylesheet parts](https://www.sheetwrite.dev/docs/features/formatting/styles/#stylesheet-parts).
 
+## New in 0.7.0
+
+Read the [0.7.0 upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-0-7-0/) before you upgrade. Add-ons install only through `initSheetwrite({ engine, addons })`; the `/register` imports and the positional `initSheetwrite(source, engine)` are removed.
+
+- **Sort in place.** `grid.sortBy`, `grid.sortRange` and `store.sortRange` move the cells in Excel's sort order, as one undoable, synced change. The display-only sort is now `grid.setViewSort`. See [Sort cells in place](https://www.sheetwrite.dev/docs/features/data/data-operations/#sort-cells-in-place).
+- **Data model and dashboards.** Tables relate one-to-many, pivots use fields from related tables, and measures calculate in each pivot cell's filter context. Dashboard sheets hold pivots, slicers, PivotCharts and KPI cards. See [Data model](https://www.sheetwrite.dev/docs/features/analysis/data-model/) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
+- **Version history.** `historyAddon()` from `@sheetwrite/core/history` adds Review › Version History. `HistoryArchive` saves, compares and restores versions; it replaces `RevisionCoordinator`. See [Version archives](https://www.sheetwrite.dev/docs/features/data/persistence/#opt-in-version-archives).
+- **Linked workbooks and custom functions.** Formulas read other workbooks, such as `[Budget.xlsx]Annual!C10`. `externalLinksAddon({ resolve })` from `@sheetwrite/core/external-links` updates the links. `functionsAddon([...])` from `@sheetwrite/core/functions` installs JavaScript functions. Defined-name formulas and a Name Manager are new too. See [References and named ranges](https://www.sheetwrite.dev/docs/features/formulas/authoring-and-references/#references-ranges-and-named-ranges) and [Custom functions](https://www.sheetwrite.dev/docs/features/formulas/custom-functions/).
+- **Excel editing.** AutoFilter, cut and paste that moves cells, Paste Special, Data Validation, Format Cells, Excel's keys with a Keyboard shortcuts panel (`config.keyboardSettings: true`), AutoComplete, formula help and a compact ribbon (`config.ribbon: { mode: "compact" }`). New sheets and columns without a `type` use the `general` column type. See [AutoFilter](https://www.sheetwrite.dev/docs/features/data/autofilter/), [Keyboard shortcuts](https://www.sheetwrite.dev/docs/features/grid/keyboard-shortcuts/) and [Formula help](https://www.sheetwrite.dev/docs/features/formulas/formula-help/).
+- **Grid.** `grid.importWorkbook` replaces the document without recreating the grid. `grid.trimMemory()` gives back memory the grid can build again.
+
 ## New in 0.6.0
 
 - **Ribbon.** Set `config.ribbon: true`, or `ribbon: true` in the shell, to get an Excel-style ribbon with Home, Insert, Data and View tabs. Groups shrink, then fold into dropdowns, as the grid narrows. The ribbon loads as its own chunk, so grids without a ribbon do not download it. New `GridActions` include `setBorders`, `setFontFamily`, `setNumberFormat`, `mergeAndCenter`, `autoSum` and `freezePanes`. See [Toolbar and ribbon](https://www.sheetwrite.dev/docs/features/grid/toolbar-and-ribbon/).
@@ -56,18 +67,19 @@ Framework users should normally install only `@sheetwrite/react`, `@sheetwrite/v
 - **Streaming export.** `toCsvStream` and `toTsvStream` return a `ReadableStream<Uint8Array>`. The XLSX streams need `@sheetwrite/xlsx`. See [Large files and streaming](https://www.sheetwrite.dev/docs/import-export/large-files-and-streaming/).
 - **Undo and sync.** Large undo restores packed engine snapshots without expanding them into JavaScript arrays. History keeps at most 200 entries and 256 MiB of reported range-snapshot bytes; the newest entry always stays undoable. This is not a total memory cap. A `SyncCoordinator` commit no longer scans the pending queue. See [Editing and clipboard](https://www.sheetwrite.dev/docs/features/grid/editing-and-clipboard/) and [Collaboration](https://www.sheetwrite.dev/docs/features/collaboration/).
 
-## Full formula engine
+## Engine families
 
-The default engine, `@sheetwrite/wasm`, has the standard functions and the smaller download. For analysis functions such as `GROUPBY`, `PIVOTBY`, `LAMBDA`, statistics, regression, and finance, install `@sheetwrite/formulas` and select it before you create a grid or store:
+The engine, `@sheetwrite/wasm`, computes every function, LAMBDA, GROUPBY and PIVOTBY, pivot table and data model. The first download holds the common functions; families such as statistics, finance and pivot tables load the first time a formula needs them. Until its family arrives, the formula shows `#LOADING!`. To load families up front, name them, or `"all"`, when you initialize:
 
 ```ts
-import { initSheetwrite } from "@sheetwrite/core";
-import * as formulas from "@sheetwrite/formulas";
+import { initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";
 
-await initSheetwrite({ engine: formulas });
+await initSheetwrite({ engine: { preload: ["stats", "finance"] } });
+// Later, before an export that runs every formula:
+await loadEngineFamilies(["dates", "text"]);
 ```
 
-See [Choose an engine](https://www.sheetwrite.dev/docs/start/choose-an-engine/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/) for the functions in each engine.
+See [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/) and the [function reference](https://www.sheetwrite.dev/docs/reference/formula-functions/).
 
 ## Optional XLSX support
 

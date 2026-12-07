@@ -7,7 +7,7 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { cellA1, sheetNameKey } from "@sheetwrite/core";
+import { cellA1, sheetNameKey } from "@sheetwrite/core/codec";
 
 import { META_MARKER, META_STEM } from "./format.js";
 import type { ParsedSheet } from "./reader-types.js";
@@ -42,10 +42,10 @@ export function claimSidecarSheets(
   const claims: (SheetSnapshot | undefined)[] = sources.map(() => undefined);
   if (!metadata) return claims;
 
-  const claimedIds = new Set<string>();
+  const claimed_ids = new Set<string>();
   const claim = (order: number, meta: SheetSnapshot | undefined): boolean => {
-    if (!meta || claimedIds.has(meta.id)) return false;
-    claimedIds.add(meta.id);
+    if (!meta || claimed_ids.has(meta.id)) return false;
+    claimed_ids.add(meta.id);
     claims[order] = meta;
     return true;
   };
@@ -130,30 +130,40 @@ export function restoredDashboard(
   };
 }
 
+/**
+ * Restore what only Sheetwrite's metadata holds, once the sheets' formulas
+ * are in editor spelling, as the metadata writes them.
+ */
 export function restoreSidecarFields(
   snapshot: WorkbookSnapshot,
   claims: readonly (SheetSnapshot | undefined)[],
 ): void {
   for (const sheet of snapshot.sheets) {
     const meta = claims[sheet.order];
+    if (sheet.conditionalFormats && meta?.conditionalFormats) {
+      sheet.conditionalFormats = reconcile_conditional_formats(
+        sheet.conditionalFormats,
+        meta.conditionalFormats,
+      );
+    }
     if (!meta || sheet.cells.length === 0) continue;
     // Index the sidecar, which holds only the cells it restores, so the sheet's
     // cells are scanned once instead of indexed.
-    const sidecarCells = new Map<number, SnapshotCell[]>();
+    const sidecar_cells = new Map<number, SnapshotCell[]>();
     for (const block of meta.cells) {
       for (const sidecar of block.cells) {
         const row = block.startRow + sidecar.rowOffset;
         const col = block.startCol + sidecar.colOffset;
         const offset = row * sheet.columns.length + col;
-        const restored = sidecarCells.get(offset);
+        const restored = sidecar_cells.get(offset);
         if (restored) restored.push(sidecar);
-        else sidecarCells.set(offset, [sidecar]);
+        else sidecar_cells.set(offset, [sidecar]);
       }
     }
-    if (sidecarCells.size === 0) continue;
+    if (sidecar_cells.size === 0) continue;
     for (const existing of sheet.cells[0]?.cells ?? []) {
       const offset = existing.rowOffset * sheet.columns.length + existing.colOffset;
-      for (const sidecar of sidecarCells.get(offset) ?? []) {
+      for (const sidecar of sidecar_cells.get(offset) ?? []) {
         if (sidecar.value.kind === "ref" && existing.value.kind === "formula") {
           const reference = sidecar.value;
           const target = snapshot.sheets.find(
@@ -163,11 +173,11 @@ export function restoreSidecarFields(
           const expected = `='${target.name.replaceAll("'", "''")}'!${cellA1(reference.target.row, reference.target.col)}`;
           if (existing.value.src === expected) existing.value = structuredClone(reference);
         }
-        const sidecarBorder = sidecar.style?.border;
-        const hasExactWidth = Object.values(sidecarBorder ?? {}).some(
+        const sidecar_border = sidecar.style?.border;
+        const has_exact_width = Object.values(sidecar_border ?? {}).some(
           (border) => border.width !== undefined && border.width !== 1 && border.width !== 2,
         );
-        if (hasExactWidth) {
+        if (has_exact_width) {
           existing.style = structuredClone(sidecar.style);
         }
       }
@@ -175,13 +185,13 @@ export function restoreSidecarFields(
   }
 }
 
-function projectedConditionalStyle(style: CellStyle): string {
+function projected_conditional_style(style: CellStyle): string {
   const color = (value: string | undefined): string | undefined =>
     value?.replace(/^#/, "").toUpperCase();
   const projected: CellStyle = {
     ...(style.bold ? { bold: true } : {}),
     ...(style.italic ? { italic: true } : {}),
-    ...(style.underline ? { underline: true } : {}),
+    ...(style.underline ? { underline: style.underline } : {}),
     ...(style.strikethrough ? { strikethrough: true } : {}),
     ...(style.fontSize !== undefined ? { fontSize: style.fontSize } : {}),
     ...(style.color ? { color: `#${color(style.color)}` } : {}),
@@ -210,7 +220,17 @@ function projectedConditionalStyle(style: CellStyle): string {
   return JSON.stringify(projected);
 }
 
-function conditionalPredicateFingerprint(predicate: ConditionalFormatPredicate): string {
+/** `value` as JSON with each object's keys sorted, so key order does not matter. */
+function sorted_json(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sorted_json).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1));
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${sorted_json(entry)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function conditional_predicate_fingerprint(predicate: ConditionalFormatPredicate): string {
   if (predicate.kind === "contains") {
     return JSON.stringify({
       kind: predicate.kind,
@@ -218,32 +238,40 @@ function conditionalPredicateFingerprint(predicate: ConditionalFormatPredicate):
       matchCase: predicate.matchCase === true,
     });
   }
-  if (predicate.kind === "formula") {
-    return JSON.stringify({ kind: predicate.kind, source: predicate.source });
-  }
-  return JSON.stringify({ kind: predicate.kind, value: predicate.value });
+  return sorted_json(predicate);
 }
 
-export function reconcileConditionalFormats(
-  nativeRules: readonly ConditionalFormatRule[],
-  sidecarRules: readonly ConditionalFormatRule[] | undefined,
+/** A rule's areas as row and column numbers, sheet left out. */
+function areas_fingerprint(rule: ConditionalFormatRule): string {
+  return JSON.stringify(
+    [rule.range, ...(rule.ranges ?? [])].map(({ start, end }) => [
+      start.row,
+      start.col,
+      end.row,
+      end.col,
+    ]),
+  );
+}
+
+/** Each rule, with the style of the sidecar rule it matches. */
+function reconcile_conditional_formats(
+  native_rules: readonly ConditionalFormatRule[],
+  sidecar_rules: readonly ConditionalFormatRule[],
 ): ConditionalFormatRule[] {
-  const remaining = new Set(sidecarRules?.map((_, index) => index) ?? []);
-  return nativeRules.map((native) => {
-    const match = sidecarRules?.findIndex(
+  const remaining = new Set(sidecar_rules.map((_, index) => index));
+  return native_rules.map((native) => {
+    const native_areas = areas_fingerprint(native);
+    const match = sidecar_rules.findIndex(
       (sidecar, index) =>
         remaining.has(index) &&
-        sidecar.range.start.row === native.range.start.row &&
-        sidecar.range.start.col === native.range.start.col &&
-        sidecar.range.end.row === native.range.end.row &&
-        sidecar.range.end.col === native.range.end.col &&
-        conditionalPredicateFingerprint(sidecar.when) ===
-          conditionalPredicateFingerprint(native.when) &&
+        areas_fingerprint(sidecar) === native_areas &&
+        conditional_predicate_fingerprint(sidecar.when) ===
+          conditional_predicate_fingerprint(native.when) &&
         sidecar.stopIfTrue === native.stopIfTrue &&
-        projectedConditionalStyle(sidecar.style) === projectedConditionalStyle(native.style),
+        projected_conditional_style(sidecar.style) === projected_conditional_style(native.style),
     );
-    const sidecar = match === undefined ? undefined : sidecarRules?.[match];
-    if (match === undefined || !sidecar) return structuredClone(native);
+    const sidecar = sidecar_rules[match];
+    if (!sidecar) return structuredClone(native);
     remaining.delete(match);
     return {
       ...structuredClone(native),

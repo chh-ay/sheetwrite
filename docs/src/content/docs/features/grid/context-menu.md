@@ -5,9 +5,8 @@ description: Configure the built-in right-click menu, build your own menu, and d
 
 `GridConfig.contextMenu` turns the built-in right-click menu on or off, or replaces its rows with a static list or a context-aware factory.
 
-```ts prelude="core" partial="requires an initialized grid and the config from the partial setup below" title="Install a context-aware menu"
-declare const config: GridConfig;
-grid.setConfig(config);
+```ts prelude="core" partial="requires the grid and contextMenu from Full setup below" title="Install a context-aware menu"
+grid.setConfig({ contextMenu });
 // Right-click a cell, then choose Inspect cell to log its stored value.
 ```
 
@@ -17,38 +16,56 @@ grid.setConfig(config);
 | --- |
 
 <div class="sw-mini-menu" aria-label="Context menu preview">
-  <div><span>Copy value</span><kbd>Ctrl+C</kbd></div>
+  <div><span><span class="sheetwrite-icon" data-icon="copy" aria-hidden="true"></span> Copy value</span><kbd>Ctrl+C</kbd></div>
   <hr />
   <div><span>Inspect cell</span></div>
   <div><span>Download CSV</span></div>
 </div>
 
-<figcaption>Result: right-clicking Ada opens these three menu rows, with a separator after Copy value. The cell value is unchanged. Static preview; the copy shortcut is shown for Windows/Linux.</figcaption>
+<figcaption>Result: right-clicking Ada opens these three menu rows, with a separator after Copy value. This static preview shows the Windows and Linux copy shortcut.</figcaption>
 
 </div>
 
 <details>
-<summary>Configuration example (requires an initialized grid)</summary>
+<summary>Full setup</summary>
 
-This configuration excerpt needs an initialized grid. For the result above, use a sheet with `"Ada"` in A1, then pass `config` to `createGrid` or call `grid.setConfig(config)`.
+```ts compile title="Context-aware bundled menu"
+import { createGrid, initSheetwrite, type ContextMenuItems, type Workbook } from "@sheetwrite/core";
+import "@sheetwrite/core/styles.css";
 
-```ts prelude="core" partial="requires an initialized Grid host" title="Context-aware bundled menu"
-const config = {
-  contextMenu: (context) => [
-    { id: "copy", action: "copy", label: "Copy value", shortcut: "copy" },
-    { action: "separator" },
-    {
-      id: "inspect",
-      label: "Inspect cell",
-      visible: context.cell !== null,
-      disabled: ({ cell }) => cell === null,
-      onClick(grid, cell) {
-        if (cell !== null) console.log(grid.store.getCell(cell));
-      },
+const host = document.querySelector<HTMLElement>("#grid");
+if (host === null) throw new Error("Missing #grid host");
+host.style.height = "320px";
+
+const workbook: Workbook = {
+  activeSheet: "people",
+  sheets: [{ id: "people", name: "People", rowCount: 1, columns: [{ key: "name", header: "Name", type: "text", width: 160 }] }],
+};
+
+const contextMenu: ContextMenuItems = (context) => [
+  { id: "copy", action: "copy", label: "Copy value", shortcut: "copy" },
+  { action: "separator" },
+  {
+    id: "inspect",
+    label: "Inspect cell",
+    visible: context.cell !== null,
+    disabled: ({ cell }) => cell === null,
+    onClick(grid, cell) {
+      if (cell !== null) console.log(grid.store.getCell(cell));
     },
-    { action: "exportCsv", label: "Download CSV" },
-  ],
-} satisfies GridConfig;
+  },
+  { action: "exportCsv", label: "Download CSV" },
+];
+
+await initSheetwrite();
+const grid = createGrid(host, {
+  workbook,
+  data: { rowCount: 1, columns: { name: ["Ada"] } },
+  config: { contextMenu },
+});
+
+// Tear down when the page goes away.
+window.addEventListener("pagehide", () => grid.destroy());
 ```
 
 </details>
@@ -58,6 +75,8 @@ A right-click on a cell shows three rows: **Copy value**, **Inspect cell** and *
 ## How the bundled menu works
 
 On a right-click, Sheetwrite prevents the browser menu, hit-tests the pointer, and selects the resolved cell. Then it evaluates each item's `visible` and `disabled` policy.
+
+On a desktop, a submenu opens beside the row that opened it. On a phone-width screen (up to 600 px at the default font size) or a touch screen, it opens in the menu's place instead, under a **‹ Back** row that returns to the menu. The keys are the same on both: Right or Enter opens a submenu, and Left or Escape goes back.
 
 ## Menu items
 
@@ -88,19 +107,22 @@ The built-in action names are:
 
 | Clipboard/content | Cells | Rows | Columns | View/export |
 | --- | --- | --- | --- | --- |
-| `cut`, `copy`, `paste`, `pasteValues`, `pasteFormulas`, `pasteFormatting`, `pasteTranspose`, `pasteLink`, `pasteVisibleRows`, `pasteSpecial`, `clearContents`, `pickFromList`, `editNote`, `deleteNote` | `insertCells`, `deleteCells`, `formatCells` | `insertRowAbove`, `insertRowBelow`, `deleteRow`, `hideRow`, `showAllRows`, `autoFitRow` | `insertColumnLeft`, `insertColumnRight`, `deleteColumn`, `hideColumn`, `showAllColumns`, `autoFitColumn`, `sortAscending`, `sortDescending`, `sortViewAscending`, `sortViewDescending` | `clearFilter`, `filterBySelection`, `reapplyFilter`, `merge`, `unmerge`, `pivotFields`, `exportCsv`, `exportXlsx` |
+| `cut`, `copy`, `paste`, `pasteValues`, `pasteFormulas`, `pasteFormatting`, `pasteTranspose`, `pasteLink`, `pasteVisibleRows`, `pasteSpecial`, `clearContents`, `pickFromList`, `editNote`, `deleteNote`, `showHideNote` | `insertCells`, `deleteCells`, `formatCells` | `insertRowAbove`, `insertRowBelow`, `deleteRow`, `hideRow`, `showAllRows`, `autoFitRow` | `insertColumnLeft`, `insertColumnRight`, `deleteColumn`, `hideColumn`, `showAllColumns`, `autoFitColumn`, `sortAscending`, `sortDescending`, `sortViewAscending`, `sortViewDescending` | `clearFilter`, `filterBySelection`, `reapplyFilter`, `merge`, `unmerge`, `pivotFields`, `exportCsv`, `exportXlsx` |
 
 `separator` draws a line between groups.
 
 The default menu has these groups, in this order:
 
 - Cut, Copy, the Paste Options row (Paste, Values, Formulas, Transpose, Formatting, Paste Link, and Paste into visible rows only after a paste over hidden rows), and **Paste Special…**
-- Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and Clear contents.
-- Row and Column submenus: hide, show all and auto-fit. The Column submenu also sorts in place and sorts the view.
+- Insert and Delete submenus (Cells…, which opens Excel's Insert or Delete dialog, rows and columns), and **Clear Contents**.
+- Row and Column submenus: **Hide**, **Unhide** and **AutoFit Row Height** or **AutoFit Column Width**. The Column submenu also sorts in place and sorts the view.
 - A Filter submenu: filter by the selected cell's value, reapply, and clear the column's filter.
 - A Merge submenu, **Format Cells…** and **Pick From Drop-down List…**
-- PivotTable Fields, in a pivot table only.
-- New note, or Edit note and Delete note on a cell that has a note.
+- **Show Field List**, which opens the PivotTable Fields panel, in a pivot table only.
+- **Open Hyperlink** on an active cell with a link, as in Excel. It emits `hyperlink-activate`, as Ctrl+click on the link does, and is left out when `hyperlinkActivation` is `"disabled"`.
+- **New Note**, or **Edit Note**, **Delete Note** and **Show/Hide Note** on a cell that has a note, as in Excel.
+
+On a touch screen, a tap on the active cell opens the default menu as Excel mobile's action bar: one row of Cut, Copy, Paste, Clear, Fill, Insert, Delete and the note command by the selection, and More for the rest, with no keyboard shortcuts. iOS opens no menu on a long press. A static list or a factory opens as a menu. See [The action bar](/docs/features/grid/touch/#the-action-bar).
 
 `exportCsv` and `exportXlsx` are not in the default menu, but you can use them in a custom list. XLSX also needs `xlsxAddon()` from `@sheetwrite/xlsx` in `initSheetwrite({ addons })`.
 
@@ -139,8 +161,6 @@ grid.highlightCells(null);
 - Choose a distinct overlay color, so users can tell it from selection and cell formatting.
 - Use `grid.styleRange` when a fill must be saved and undoable.
 
-The Vanilla workbench offers **Clear highlight** in its context menu. Right-click the highlighted cell to toggle it off, or right-click another cell and choose **Clear highlight**. Both actions write to the host event log.
-
 ## Styles
 
 The menu needs `@sheetwrite/core/styles/context-menu.css`, and `@sheetwrite/core/styles/icons.css` for its built-in icons. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
@@ -154,5 +174,5 @@ The menu needs `@sheetwrite/core/styles/context-menu.css`, and `@sheetwrite/core
 ## See also
 
 - [Toolbar and ribbon → Feature flags](/docs/features/grid/toolbar-and-ribbon/#feature-flags)
-- [Styling → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling) for the bundled menu CSS hooks
+- [Styles and themes → Widget and context-menu styling](/docs/features/formatting/styles/#widget-and-context-menu-styling) for the bundled menu CSS hooks
 - Generated [`ContextMenuContext`](/docs/api/core/context-menu-context/), [`ContextMenuItems`](/docs/api/core/context-menu-items/), [`ContextMenuItem`](/docs/api/core/context-menu-item/), and [`Grid.getCellAtPoint`](/docs/api/core/grid/#grid-get-cell-at-point) contracts

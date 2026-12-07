@@ -66,7 +66,7 @@ Bounds can be formulas too (`"=B1"`, `"=TODAY()"`). A custom rule passes a value
 
 ### The dropdown list
 
-A selected cell of a list rule shows a dropdown arrow just right of it, as in Excel. The arrow and Alt+Down open the list, an ARIA `combobox` with a `listbox`. Typing in the cell opens the list too, and keeps only the items that contain the typed text, ignoring case, as Excel's AutoComplete for dropdown lists does.
+A selected cell of a list rule shows a dropdown arrow just right of it, as in Excel. The arrow and Alt+Down open the list, an ARIA `combobox` with a `listbox`, with the cell's value highlighted; the cell keeps showing its value, as in Excel. Typing, in the cell or with the list open, replaces the value as in Excel, and keeps only the items that contain the typed text, ignoring case, as Excel's AutoComplete for dropdown lists does.
 
 | Key | Result |
 | --- | --- |
@@ -80,7 +80,7 @@ Checkbox rules open a real ARIA `checkbox`; Space toggles it.
 
 ### Error alerts and input messages
 
-A typed value that fails a rule shows Excel's error alert before it is stored. A formula is checked by its result. The alert shows `errorTitle` and `helpText`, or Excel's default message.
+A typed value that fails a rule shows Excel's error alert before it is stored. A formula is checked by its result. The alert's title is `errorTitle` and its message is `helpText`. A rule without them shows Excel's default title and message, followed by what the rule allows, with its bounds in the cell's number format.
 
 | Rule | Alert and its buttons |
 | --- | --- |
@@ -101,7 +101,7 @@ With `GridConfig.paste.keepValidation: true`, a paste keeps the target's rules i
 
 - a value a `reject` rule refuses is not pasted;
 - a value a `warn` rule refuses lands;
-- the status bar names both kinds of cell, such as "3 cells refused: B4, B7, B9.", with a **Select them** button.
+- the status bar names both kinds of cell, such as "2 cells refused: B4, B7. 1 cell outside the rules: B9.", with a **Select them** button.
 
 This goes beyond Excel: a dropdown list keeps working after a paste, and the user sees at once which pasted values did not fit.
 
@@ -112,6 +112,19 @@ This goes beyond Excel: a dropdown list keeps working after a paste, and the use
 ## Notes
 
 Plain-text notes use `setNote(addr, text)` and `getNote(addr)`. The focused cell's note is its ARIA description. Notes serialize, rebase with structural edits, take part in undo and redo, and round-trip through Sheetwrite XLSX metadata.
+
+Users add and edit notes as in Excel: **New Note** on the cell's context menu, Shift+F2, or Review › Notes. The note editor opens beside its cell, to the right or else to the left. On a phone, where neither side has room, it opens under the cell, or over it near the bottom of the screen, so it never covers the cell. Its accessible name is the cell's reference, such as "Note for B2". Ctrl or Cmd+Enter or leaving the editor saves the note; Escape cancels.
+
+Review › Notes has Excel's note commands:
+
+- **New Note** opens the note editor on the active cell.
+- **Previous Note** and **Next Note** select the note before or after the active cell and open its editor. They go through each sheet by rows, then on to the next sheet, and wrap around at the end of the workbook. Hidden sheets are skipped. A read-only grid shows the note instead.
+- **Show/Hide Note** keeps the active cell's note on screen beside its cell, or stops keeping it there. It is also on the context menu of a cell with a note.
+- **Show All Notes** keeps every note on screen.
+
+Hosts run them with `grid.actions.editNote()`, `previousNote()`, `nextNote()`, `showHideNote()` and `showAllNotes()`. The command states `showHideNote` and `showAllNotes` say whether the notes are shown.
+
+As in Excel, a shown note is saved with the workbook. Show/Hide Note sets the note's `visible` (`CellNote.visible`) as one undoable change, which collaborators receive. XLSX export writes it as Excel does, with `<x:Visible/>` in the note's VML shape, and import reads it, so a note shown in Excel shows here. Editing a note's text keeps it shown or hidden. Show All Notes is a display setting, as in Excel: it lasts for the session and is not saved.
 
 ## Options
 
@@ -129,7 +142,8 @@ Plain-text notes use `setNote(addr, text)` and `getNote(addr)`. The focused cell
 | `ProtectedRange.label` / `permissionKey` | `string` | Optional metadata for the resolver and UI. |
 | `GridOptions.protectionResolver` / `grid.setProtectionResolver(resolver, mode?)` | `(request) => "allow" \| "deny"` | Decides each local write to a protected range. |
 | `GridOptions.mutationPolicy` | `"atomic"`, `"partial"` | Reject the whole transaction, or skip only the denied operations. |
-| `grid.setNote(addr, text)` | `string`, or `null` to remove | Set or remove a cell's note. |
+| `grid.setNote(addr, text)` | `string`, or `null` to remove | Set or remove a cell's note; a note keeps its visibility. |
+| `{ op: "setNote", addr, text, visible }` | `visible`: `boolean` | Show or hide the note beside its cell; left out, the note keeps its visibility and a new note is hidden. |
 
 Sheets can also carry `validationRules`, `protectedRanges` and `notes` in the workbook. See [DataValidationRule](/docs/api/core/data-validation-rule/), [ProtectedRange](/docs/api/core/protected-range/) and [ProtectionResolver](/docs/api/core/protection-resolver/).
 

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it } from "bun:test";
 
-import type { CellStyle } from "@sheetwrite/core";
+import { type CellStyle, initSheetwrite, SheetwriteStore } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import { BASE_STYLES_BODY, rawXlsx, stylesXml, worksheet } from "./raw-opc.js";
@@ -21,7 +21,7 @@ import {
  * `0.00%` in 18pt Georgia aligned top, xf3 General aligned center. Column A mixes xf1 and
  * xf2; column B uses xf1 for two numbers and General (xf0) for a third.
  */
-const nativeStyledWorkbook = () =>
+const native_styled_workbook = () =>
   rawXlsx({
     styles: stylesXml(
       '<numFmts count="1"><numFmt numFmtId="164" formatCode="$#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><sz val="18"/><name val="Georgia"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="1" fillId="0" borderId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs>',
@@ -36,10 +36,16 @@ const nativeStyledWorkbook = () =>
     ],
   });
 
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
 describe("XLSX cell font family, vertical alignment, and number formats", () => {
   it("imports native styles per cell, keeping mixed column formats and the default font out", async () => {
-    const { warnings, onWarning } = collectWarnings();
-    const imported = await backend.fromXlsxWorkbook(nativeStyledWorkbook(), { onWarning });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(native_styled_workbook(), {
+      onWarning: on_warning,
+    });
     const prices = sheetAt(imported);
 
     // Column A mixes two formats: no column default, each cell keeps its own.
@@ -61,7 +67,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
   });
 
   it("exports font family, vertical alignment, and per-cell number formats natively", async () => {
-    const imported = await backend.fromXlsxWorkbook(nativeStyledWorkbook());
+    const imported = await backend.fromXlsxWorkbook(native_styled_workbook());
     const styles = partText(await backend.toXlsxWorkbook(imported), "xl/styles.xml");
     for (const fragment of [
       '<name val="Georgia"/>',
@@ -74,9 +80,9 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       expect(styles).toContain(fragment);
     }
     // LibreOffice uses Normal for unstyled cells, independently of cellXfs0.
-    const normalStyle = styles.match(/<cellStyleXfs\b[^>]*>([\s\S]*?)<\/cellStyleXfs>/)?.[1];
-    expect(normalStyle).toContain('applyAlignment="1"');
-    expect(normalStyle).toContain('vertical="center"');
+    const normal_style = styles.match(/<cellStyleXfs\b[^>]*>([\s\S]*?)<\/cellStyleXfs>/)?.[1];
+    expect(normal_style).toContain('applyAlignment="1"');
+    expect(normal_style).toContain('vertical="center"');
   });
 
   it.each([
@@ -87,7 +93,7 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     ["top", '<alignment vertical="top"/>', "top", "top"],
   ] as const)(
     "maps native %s for cellXfs0, column defaults, and differential styles",
-    async (_name, alignment, verticalAlign, differentialVertical) => {
+    async (_name, alignment, vertical_align, differential_vertical) => {
       const imported = await backend.fromXlsxWorkbook(
         rawXlsx({
           styles: stylesXml(
@@ -105,12 +111,14 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
           ],
         }),
       );
-      const importedSheet = sheetAt(imported);
-      expect(styleAt(imported, 0, 0)?.verticalAlign).toBe(verticalAlign);
-      expect(styleAt(imported, 0, 1)?.verticalAlign).toBe(verticalAlign);
-      expect(importedSheet.columns[1]?.cellStyle?.verticalAlign).toBe(verticalAlign);
-      expect(importedSheet.conditionalFormats?.[0]?.style).toMatchObject({ bold: true });
-      expect(importedSheet.conditionalFormats?.[0]?.style.verticalAlign).toBe(differentialVertical);
+      const imported_sheet = sheetAt(imported);
+      expect(styleAt(imported, 0, 0)?.verticalAlign).toBe(vertical_align);
+      expect(styleAt(imported, 0, 1)?.verticalAlign).toBe(vertical_align);
+      expect(imported_sheet.columns[1]?.cellStyle?.verticalAlign).toBe(vertical_align);
+      expect(imported_sheet.conditionalFormats?.[0]?.style).toMatchObject({ bold: true });
+      expect(imported_sheet.conditionalFormats?.[0]?.style.verticalAlign).toBe(
+        differential_vertical,
+      );
     },
   );
 
@@ -152,8 +160,11 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
     ["middle", "middle", "center"],
   ] as const)(
     "exports %s alignment as native bytes without changing differential absence",
-    async (_name, verticalAlign, nativeVertical) => {
-      const style: CellStyle = { bold: true, ...(verticalAlign ? { verticalAlign } : {}) };
+    async (_name, vertical_align, native_vertical) => {
+      const style: CellStyle = {
+        bold: true,
+        ...(vertical_align ? { verticalAlign: vertical_align } : {}),
+      };
       const cells = block([[1]]);
       const [cell] = cells.cells;
       if (cell) cell.style = style;
@@ -176,14 +187,108 @@ describe("XLSX cell font family, vertical alignment, and number formats", () => 
       const xfs = styles
         .match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1]
         ?.match(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g);
-      const cellStyleId = Number(
+      const cell_style_id = Number(
         partText(bytes, "xl/worksheets/sheet1.xml").match(
           /<c\b[^>]*\br="A1"[^>]*\bs="(\d+)"/,
         )?.[1] ?? 0,
       );
       expect(xfs?.[0]).toContain('vertical="center"');
-      expect(xfs?.[cellStyleId]?.match(/\bvertical="([^"]+)"/)?.[1]).toBe(nativeVertical);
+      expect(xfs?.[cell_style_id]?.match(/\bvertical="([^"]+)"/)?.[1]).toBe(native_vertical);
       expect(styles.match(/<dxfs\b[^>]*>([\s\S]*?)<\/dxfs>/)?.[1]).not.toContain("<alignment");
     },
   );
+
+  it.each([
+    // Excel 365's default, from the report.
+    ["Aptos Narrow", 11, "15"],
+    ["Arial", 10, "12.75"],
+    // Chinese-locale Excel names its default by the local name.
+    ["等线", 11, "14.25"],
+  ] as const)(
+    "keeps the %s %fpt workbook default font through a grid round trip",
+    async (family, points, row_height) => {
+      const font_xml = `<sz val="${points}"/><name val="${family}"/>`;
+      const bytes = rawXlsx({
+        styles: stylesXml(
+          `<fonts count="2"><font><sz val="${points}"/><color theme="1"/><name val="${family}"/><family val="2"/><scheme val="minor"/></font><font><b/>${font_xml}</font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>`,
+        ),
+        sheets: [
+          {
+            xml: worksheet(
+              '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>plain</t></is></c><c r="B1" s="1" t="inlineStr"><is><t>bold</t></is></c></row></sheetData>',
+            ),
+          },
+        ],
+      });
+      const default_font = { fontFamily: family, fontSize: (points * 96) / 72 };
+
+      const imported = await backend.fromXlsxWorkbook(bytes);
+      expect(imported.workbook.defaultFont).toEqual(default_font);
+      expect(styleAt(imported, 0, 1)).toEqual({ bold: true, verticalAlign: "bottom" });
+
+      // The grid's store keeps the font; export writes it as font 0 and fills it in for every cell font.
+      const exported = await backend.toXlsxWorkbook(
+        SheetwriteStore.fromSnapshot(imported).exportSnapshot(),
+      );
+      const fonts = partText(exported, "xl/styles.xml").match(/<font>[\s\S]*?<\/font>/g);
+      expect(fonts).toEqual([`<font>${font_xml}</font>`, `<font><b/>${font_xml}</font>`]);
+      expect(partText(exported, "xl/worksheets/sheet1.xml")).toContain(
+        `<sheetFormatPr defaultRowHeight="${row_height}"/>`,
+      );
+      expect((await backend.fromXlsxWorkbook(exported)).workbook.defaultFont).toEqual(default_font);
+    },
+  );
+
+  // Format Cells › Alignment in SpreadsheetML (ECMA-376 Part 1, §18.8.1
+  // alignment): a negative angle is written as 90 plus its size, and 255 is
+  // Vertical Text.
+  it("reads and writes Excel's alignment options: fill, justify, center across selection, distributed, indent, shrink to fit and rotation", async () => {
+    const alignments: readonly (readonly [xml: string, style: CellStyle])[] = [
+      ['horizontal="fill"', { align: "fill" }],
+      ['horizontal="justify" vertical="justify"', { align: "justify", verticalAlign: "justify" }],
+      ['horizontal="centerContinuous"', { align: "centerAcrossSelection" }],
+      [
+        'horizontal="distributed" vertical="distributed" indent="2"',
+        { align: "distributed", verticalAlign: "distributed", indent: 2 },
+      ],
+      ['shrinkToFit="1"', { shrinkToFit: true }],
+      ['textRotation="45"', { textRotation: 45 }],
+      ['textRotation="135"', { textRotation: -45 }],
+      ['textRotation="255"', { textRotation: "vertical" }],
+    ];
+    const xfs = alignments
+      .map(
+        ([xml]) =>
+          `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1"><alignment ${xml}/></xf>`,
+      )
+      .join("");
+    const rows = alignments
+      .map((_, row) => `<row r="${row + 1}"><c r="A${row + 1}" s="${row + 1}"><v>1</v></c></row>`)
+      .join("");
+    const imported = await backend.fromXlsxWorkbook(
+      rawXlsx({
+        styles: stylesXml(
+          BASE_STYLES_BODY.replace(
+            '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellXfs>',
+            `<cellXfs count="${alignments.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>${xfs}</cellXfs>`,
+          ),
+        ),
+        sheets: [{ xml: worksheet(`<sheetData>${rows}</sheetData>`) }],
+      }),
+    );
+    const expected = alignments.map(([, style]): CellStyle => ({
+      verticalAlign: "bottom",
+      ...style,
+    }));
+    const styles = (snapshot: typeof imported) =>
+      alignments.map((_, row) => styleAt(snapshot, row, 0));
+    expect(styles(imported)).toEqual(expected);
+
+    const exported = await backend.toXlsxWorkbook(imported);
+    const styles_xml = partText(exported, "xl/styles.xml");
+    for (const [xml] of alignments) {
+      for (const attribute of xml.split(" ")) expect(styles_xml).toContain(attribute);
+    }
+    expect(styles(await backend.fromXlsxWorkbook(exported))).toEqual(expected);
+  });
 });

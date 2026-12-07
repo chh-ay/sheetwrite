@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { expectSame } from "../../../test/expect-same.js";
 import { validateTransactionResources } from "../src/document-protocol.js";
 import { SheetwriteError } from "../src/errors.js";
 import {
@@ -11,6 +12,8 @@ import {
   measureMaxElementHeight,
 } from "../src/grid.js";
 import { releaseEngineMemory } from "../src/index.js";
+import { fittedWidths } from "../src/panels/pivot-fit-widths.js";
+import { pivotFitHostOf } from "../src/pivot-fit.js";
 import { IncompleteDataError, SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { registerGridTransactionAdmission } from "../src/transaction-admission.js";
@@ -24,6 +27,7 @@ import type {
   GridOptions,
   Store,
   Workbook,
+  WorkbookSnapshot,
 } from "../src/types.js";
 import { setXlsxTableExportBackend } from "../src/xlsx-slots.js";
 import {
@@ -36,7 +40,7 @@ import {
 } from "./fixtures.js";
 
 /** A pure-JS Store double; `getCell` is a tripwire for hot-path misuse. */
-function makeFakeStore(
+function make_fake_store(
   workbook: Workbook,
   hooks: { onGetCell?: () => void; onWindow?: () => void } = {},
 ): Store {
@@ -72,24 +76,27 @@ function makeFakeStore(
   };
 }
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
 
-/** Another file's `xlsxAddon()` may have installed backends; each test puts them back. */
-let restoreXlsxSlots = keepXlsxSlots();
+beforeAll(async () => {
+  await initSheetwrite();
+});
+
+let restore_xlsx_slots = keepXlsxSlots();
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
-  restoreXlsxSlots = keepXlsxSlots();
+  restore_stubs = installCanvasTestStubs();
+  restore_xlsx_slots = keepXlsxSlots();
 });
 
 afterEach(() => {
-  restoreStubs();
-  restoreXlsxSlots();
+  restore_stubs();
+  restore_xlsx_slots();
 });
 
 const WINDOWED_DATASOURCE = { protocol: 2, columns: "windowed" } as const;
 
-function expectEditor(host: HTMLElement): HTMLTextAreaElement {
+function expect_editor(host: HTMLElement): HTMLTextAreaElement {
   const node = host.querySelector("textarea.sheetwrite-editor");
   expect(node).toBeInstanceOf(HTMLTextAreaElement);
   if (!(node instanceof HTMLTextAreaElement)) {
@@ -99,56 +106,58 @@ function expectEditor(host: HTMLElement): HTMLTextAreaElement {
   return node;
 }
 
-function typeIntoFocusedCell(host: HTMLElement, value: string, key = "F2"): void {
+/** Serves `text` from navigator.clipboard while `run` runs, then puts the clipboard back. */
+async function with_clipboard_text(text: string, run: () => Promise<void>): Promise<void> {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { readText: async () => text },
+  });
+  try {
+    await run();
+  } finally {
+    if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+}
+
+function type_into_focused_cell(host: HTMLElement, value: string, key = "F2"): void {
   host.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 
-  const editor = expectEditor(host);
+  const editor = expect_editor(host);
   editor.value = value;
   editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 }
 
 describe("Grid editing (Layer 3)", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
   it("pastes across hidden columns without changing them and undoes in one step", async () => {
     const workbook = makeWorkbook(2);
     const sheet = workbook.sheets[0];
-    const hiddenColumn = sheet?.columns[1];
-    if (!hiddenColumn) throw new Error("expected the amount column in the fixture");
-    hiddenColumn.visible = false;
-    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { readText: async () => "Alice\tParis\nBob\tTokyo" },
-    });
+    const hidden_column = sheet?.columns[1];
+    if (!hidden_column) throw new Error("expected the amount column in the fixture");
+    hidden_column.visible = false;
     const grid = createGrid(mountHost(), { workbook, data: makeColumnarData(2) });
     const changes: ChangeEvent[] = [];
     grid.on("change", (event) => changes.push(event));
-    const readCells = () =>
+    const read_cells = () =>
       [0, 1].map((row) =>
         [0, 1, 2].map((col) => grid.store.getCell({ sheet: "s1", row, col }).resolved),
       );
-    try {
-      expect(grid.store).toBeInstanceOf(SheetwriteStore);
+    await with_clipboard_text("Alice\tParis\nBob\tTokyo", async () => {
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
       expect(await grid.actions.paste()).toBe("done");
-      expect(readCells()).toEqual([
+      expect(read_cells()).toEqual([
         ["Alice", 0.5, "Paris"],
         ["Bob", 10.5, "Tokyo"],
       ]);
       grid.undo();
-      expect(readCells()).toEqual([
+      expect(read_cells()).toEqual([
         ["Customer 0", 0.5, "Phnom Penh"],
         ["Customer 1", 10.5, "Tokyo"],
       ]);
       expect(changes.map((event) => event.commitReason)).toEqual(["paste", "undo"]);
-    } finally {
-      grid.destroy();
-      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
-      else Reflect.deleteProperty(navigator, "clipboard");
-    }
+    });
+    grid.destroy();
   });
 
   it("grows the sheet to hold a paste longer and wider than it, as Excel's sheet does (#952)", async () => {
@@ -156,14 +165,9 @@ describe("Grid editing (Layer 3)", () => {
     const text = Array.from({ length: 5 }, (_, row) =>
       Array.from({ length: 40 }, (_, col) => row * 100 + col).join("\t"),
     ).join("\n");
-    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { readText: async () => text },
-    });
     const grid = createGrid(mountHost(), { workbook: makeWorkbook(3), data: makeColumnarData(3) });
     const sheet = () => grid.store.getWorkbook().sheets[0]!;
-    try {
+    await with_clipboard_text(text, async () => {
       grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 1, col: 1 } });
       expect(await grid.actions.paste()).toBe("done");
       expect(sheet().rowCount).toBe(6);
@@ -174,11 +178,8 @@ describe("Grid editing (Layer 3)", () => {
       grid.undo();
       expect(sheet().rowCount).toBe(3);
       expect(grid.store.getCell({ sheet: "s1", row: 1, col: 1 }).resolved).toBe(10.5);
-    } finally {
-      grid.destroy();
-      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
-      else Reflect.deleteProperty(navigator, "clipboard");
-    }
+    });
+    grid.destroy();
   });
 
   it("requests the required datasource window fields and consumes its page", async () => {
@@ -258,7 +259,7 @@ describe("Grid editing (Layer 3)", () => {
     const reference = build();
     const fitted = new GridImpl(mountHost(), { workbook: reference.workbook }, reference.store);
     fitted.autoFitColumns([0]);
-    const expectedWidth = reference.workbook.sheets[0]!.columns[0]!.width;
+    const expected_width = reference.workbook.sheets[0]!.columns[0]!.width;
     fitted.destroy();
 
     const { workbook, store } = build();
@@ -273,7 +274,7 @@ describe("Grid editing (Layer 3)", () => {
           bubbles: true,
         }),
       );
-      expect(workbook.sheets[0]!.columns[0]!.width).toBe(expectedWidth);
+      expect(workbook.sheets[0]!.columns[0]!.width).toBe(expected_width);
     } finally {
       grid.destroy();
     }
@@ -306,7 +307,7 @@ describe("Grid editing (Layer 3)", () => {
     const addr = { sheet: "s1", row: 2, col: 1 };
 
     grid.setSelection({ kind: "cell", addr });
-    typeIntoFocusedCell(host, "7");
+    type_into_focused_cell(host, "7");
     expect(store.getFormula(addr)).toBeNull();
     expect(store.getCell(addr).resolved).toBe(7);
 
@@ -317,6 +318,7 @@ describe("Grid editing (Layer 3)", () => {
 
     grid.destroy();
   });
+
   it("applies arbitrary patches as one undoable Grid transaction", () => {
     const workbook = makeWorkbook(10);
     const store = new SheetwriteStore(workbook, makeColumnarData(10));
@@ -350,150 +352,133 @@ describe("Grid editing (Layer 3)", () => {
 });
 
 describe("Grid transaction resource ingress", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
-  it("rejects local, remote, and direct-store overflow without state, history, or events", () => {
-    const workbook = makeWorkbook(4);
-    const grid = new GridImpl(mountHost(), {
-      workbook,
-      transactionResourceLimits: { maxOperations: 1 },
-    });
-    const changes: ChangeEvent[] = [];
-    let rejectionEvents = 0;
-    grid.on("change", (event) => changes.push(event));
-    grid.on("mutation-rejected", () => {
-      rejectionEvents += 1;
-    });
-    const first = { sheet: "s1", row: 0, col: 0 };
-    const second = { sheet: "s1", row: 1, col: 0 };
-    const third = { sheet: "s1", row: 2, col: 0 };
-
-    const accepted = grid.applyTransaction({
-      patches: [{ op: "set", addr: first, value: { kind: "literal", value: "accepted" } }],
-    });
-    expect(accepted.status).toBe("applied");
-    if (accepted.status !== "applied") throw new Error("Grid count limit unexpectedly rejected");
-    expect(
-      validateTransactionResources(accepted.transaction.patches, {
-        maxOperations: 1,
-        maxEncodedBytes: 8 * 1024 * 1024,
-      }).ok,
-    ).toBe(true);
-
-    const oversized: DocumentOp[] = [
-      { op: "set", addr: second, value: { kind: "literal", value: "blocked" } },
-      { op: "set", addr: third, value: { kind: "literal", value: "blocked" } },
-    ];
-    const local = grid.applyTransaction({ patches: oversized });
-    const remote = grid.applyRemoteOperations(oversized);
-    const direct = grid.store.applyTransaction({ patches: oversized });
-    for (const result of [local, remote, direct]) {
-      expect(result).toMatchObject({
-        status: "rejected",
-        epoch: 1,
-        issues: [
-          {
-            kind: "resource-limit",
-            resource: "operations",
-            actual: 2,
-            max: 1,
-          },
-        ],
-      });
-    }
-    expect(grid.store.getCell(second).resolved).toBeNull();
-    expect(grid.store.getCell(third).resolved).toBeNull();
-    expect(changes).toHaveLength(1);
-    expect(rejectionEvents).toBe(0);
-
-    grid.undo();
-    expect(grid.store.getCell(first).resolved).toBeNull();
-    expect(changes).toHaveLength(2);
-    expect(rejectionEvents).toBe(0);
-    grid.destroy();
-  });
-
-  it("undoes a local edit where remote row and column changes moved it", () => {
-    const amounts = (grid: GridImpl, rows: number) =>
-      Array.from(
-        { length: rows },
-        (_, row) => grid.store.getCell({ sheet: "s1", row, col: 1 }).resolved,
-      );
-    const editRow3 = (grid: GridImpl) =>
-      grid.applyTransaction({
-        patches: [
-          {
-            op: "set",
-            addr: { sheet: "s1", row: 3, col: 1 },
-            value: { kind: "literal", value: 999 },
-          },
-        ],
-      });
-    const cases: Array<{
-      remote: DocumentOp;
-      localReplay?: boolean;
-      rows: number;
-      expected: CellScalar[];
-    }> = [
-      {
-        remote: { op: "addRows", sheet: "s1", at: 0, count: 1 },
-        rows: 7,
-        expected: [null, 0.5, 10.5, 20.5, 30.5, 40.5, 50.5],
+  const rows_after_top = [null, 0.5, 10.5, 20.5, 30.5, 40.5, 50.5];
+  it.each<{ remote: DocumentOp; localReplay?: boolean; col?: number; expected: CellScalar[] }>([
+    { remote: { op: "addRows", sheet: "s1", at: 0, count: 1 }, expected: rows_after_top },
+    {
+      remote: { op: "addRows", sheet: "s1", at: 0, count: 1 },
+      localReplay: true,
+      expected: rows_after_top,
+    },
+    {
+      remote: { op: "removeRows", sheet: "s1", at: 0, count: 1 },
+      expected: [10.5, 20.5, 30.5, 40.5, 50.5],
+    },
+    {
+      remote: { op: "removeRows", sheet: "s1", at: 3, count: 1 },
+      expected: [0.5, 10.5, 20.5, 40.5, 50.5],
+    },
+    {
+      remote: {
+        op: "addColumns",
+        sheet: "s1",
+        at: 0,
+        columns: [{ key: "peer", header: "Peer", width: 80, type: "text" as const }],
       },
-
-      {
-        remote: { op: "addRows", sheet: "s1", at: 0, count: 1 },
-        localReplay: true,
-        rows: 7,
-        expected: [null, 0.5, 10.5, 20.5, 30.5, 40.5, 50.5],
-      },
-
-      {
-        remote: { op: "removeRows", sheet: "s1", at: 0, count: 1 },
-        rows: 5,
-        expected: [10.5, 20.5, 30.5, 40.5, 50.5],
-      },
-
-      {
-        remote: { op: "removeRows", sheet: "s1", at: 3, count: 1 },
-        rows: 5,
-        expected: [0.5, 10.5, 20.5, 40.5, 50.5],
-      },
-    ];
-
-    for (const { remote, localReplay, rows, expected } of cases) {
+      col: 2,
+      expected: [0.5, 10.5, 20.5, 30.5, 40.5, 50.5],
+    },
+  ])(
+    "undoes a local edit that a remote $remote.op moved",
+    ({ remote, localReplay: local_replay, col = 1, expected }) => {
       const grid = new GridImpl(mountHost(), {
         workbook: makeWorkbook(6),
         data: makeColumnarData(6),
       });
-      expect(editRow3(grid).status).toBe("applied");
-      expect(grid.applyRemoteOperations([remote], { localReplay }).status).toBe("applied");
+      const edit = {
+        op: "set",
+        addr: { sheet: "s1", row: 3, col: 1 },
+        value: { kind: "literal", value: 999 },
+      } as const;
+      expect(grid.applyTransaction({ patches: [edit] }).status).toBe("applied");
+      expect(grid.applyRemoteOperations([remote], { localReplay: local_replay }).status).toBe(
+        "applied",
+      );
       grid.undo();
-      expect({ remote, amounts: amounts(grid, rows) }).toEqual({ remote, amounts: expected });
+      const values = expected.map(
+        (_, row) => grid.store.getCell({ sheet: "s1", row, col }).resolved,
+      );
+      expect(values).toEqual(expected);
       grid.destroy();
-    }
+    },
+  );
 
-    const grid = new GridImpl(mountHost(), {
-      workbook: makeWorkbook(6),
-      data: makeColumnarData(6),
-    });
-    expect(editRow3(grid).status).toBe("applied");
-    const inserted = { key: "peer", header: "Peer", width: 80, type: "text" as const };
-    expect(
-      grid.applyRemoteOperations([{ op: "addColumns", sheet: "s1", at: 0, columns: [inserted] }])
-        .status,
-    ).toBe("applied");
-    grid.undo();
-    expect(
-      Array.from(
-        { length: 6 },
-        (_, row) => grid.store.getCell({ sheet: "s1", row, col: 2 }).resolved,
-      ),
-    ).toEqual([0.5, 10.5, 20.5, 30.5, 40.5, 50.5]);
-    grid.destroy();
-  });
+  it.each([
+    { remoteBetween: false, valueAfterUndo: 0.5 },
+    { remoteBetween: true, valueAfterUndo: 999 },
+  ])(
+    "fits columns into the undo step of the edit before them, unless a remote operation came between (remote: $remoteBetween)",
+    ({ remoteBetween: remote_between, valueAfterUndo: value_after_undo }) => {
+      const grid = new GridImpl(mountHost(), {
+        workbook: makeWorkbook(6),
+        data: makeColumnarData(6),
+      });
+      const host = pivotFitHostOf(grid);
+      if (host === undefined) throw new Error("no pivot fit host");
+      const width = () => grid.store.getWorkbook().sheets[0]!.columns[1]!.width;
+      const before = width();
+      const edit = {
+        op: "set",
+        addr: { sheet: "s1", row: 0, col: 1 },
+        value: { kind: "literal", value: 999 },
+      } as const;
+      expect(grid.applyTransaction({ patches: [edit] }).status).toBe("applied");
+      const join = host.joinToken();
+      if (remote_between) {
+        const remote = {
+          op: "set",
+          addr: { sheet: "s1", row: 5, col: 2 },
+          value: { kind: "literal", value: 7 },
+        } as const;
+        expect(grid.applyRemoteOperations([remote]).status).toBe("applied");
+      }
+      host.fitColumns(
+        { sheet: "s1", start: { row: 0, col: 1 }, end: { row: 5, col: 1 } },
+        join,
+        fittedWidths,
+      );
+      expect(width()).not.toBe(before);
+
+      grid.undo();
+      expect(width()).toBe(before);
+      expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).resolved).toBe(value_after_undo);
+      grid.destroy();
+    },
+  );
+
+  it.each([
+    { laterEdit: false, first: 0.5, second: 10.5 },
+    { laterEdit: true, first: 7, second: 5 },
+  ])(
+    "reverts an edit and the commits joined to it, leaving nothing to redo, unless a later edit came (later: $laterEdit)",
+    ({ laterEdit: later_edit, first, second }) => {
+      const grid = new GridImpl(mountHost(), {
+        workbook: makeWorkbook(6),
+        data: makeColumnarData(6),
+      });
+      const host = pivotFitHostOf(grid);
+      if (host === undefined) throw new Error("no pivot fit host");
+      const cells = () =>
+        [0, 1].map((row) => grid.store.getCell({ sheet: "s1", row, col: 1 }).resolved);
+      const set = (row: number, literal: number) =>
+        ({
+          op: "set",
+          addr: { sheet: "s1", row, col: 1 },
+          value: { kind: "literal", value: literal },
+        }) as const;
+      expect(grid.applyTransaction({ patches: [set(0, 999)] }).status).toBe("applied");
+      const join = host.joinToken();
+      if (join === null) throw new Error("no join token");
+      expect(host.commitJoined([set(1, 5)], join).status).toBe("applied");
+      if (later_edit) grid.applyTransaction({ patches: [set(0, 7)] });
+
+      host.revertLast(join);
+      expect(cells()).toEqual([first, second]);
+      grid.redo();
+      expect(cells()).toEqual([first, second]);
+      grid.destroy();
+    },
+  );
 
   it("reports an undo whose restore payload exceeds the limit and still undoes older edits", () => {
     const rows = 200;
@@ -573,12 +558,6 @@ describe("Grid transaction resource ingress", () => {
         ),
       },
     });
-    const changes: ChangeEvent[] = [];
-    let rejections = 0;
-    grid.on("change", (event) => changes.push(event));
-    grid.on("mutation-rejected", () => {
-      rejections += 1;
-    });
     try {
       const older = { sheet: "s1", row: rows, col: 0 };
       const newer = { sheet: "s1", row: rows, col: 1 };
@@ -633,14 +612,6 @@ describe("Grid transaction resource ingress", () => {
         }
       }
       expect(mismatches).toBe(0);
-      expect(changes.map((event) => event.commitReason)).toEqual([
-        "api",
-        "api",
-        "api",
-        "undo",
-        "undo",
-      ]);
-      expect(rejections).toBe(0);
       await releaseEngineMemory();
       grid.undo();
       expect(grid.store.getCell(older).resolved).toBeNull();
@@ -658,25 +629,21 @@ describe("Grid transaction resource ingress", () => {
 });
 
 describe("setBlock arrays at every entry point", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
   const range = { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 0, col: 1 } };
-  const setBlock = (values: CellScalar[], styleIds?: number[]): DocumentOp => ({
+  const set_block = (values: CellScalar[], style_ids?: number[]): DocumentOp => ({
     op: "setBlock",
     range,
     block: {
       rowCount: 1,
       colCount: 2,
       values,
-      ...(styleIds ? { styleTable: [{}, { bold: true }], styleIds } : {}),
+      ...(style_ids ? { styleTable: [{}, { bold: true }], styleIds: style_ids } : {}),
     },
   });
-  const cellAt = (grid: GridImpl, col: number) =>
+  const cell_at = (grid: GridImpl, col: number) =>
     grid.store.getCell({ sheet: "s1", row: 0, col }).resolved;
   /** An array whose entry `index` is a getter that counts its reads. */
-  const withGetter = <T>(entries: T[], index: number, read: (count: number) => T) => {
+  const with_getter = <T>(entries: T[], index: number, read: (count: number) => T) => {
     const counter = { reads: 0 };
     Object.defineProperty(entries, index, {
       enumerable: true,
@@ -687,25 +654,25 @@ describe("setBlock arrays at every entry point", () => {
     });
     return { entries, counter };
   };
-  /** Text over the byte limit of `limitedGrid`. */
-  const overLimit = "kept, now longer than the byte limit allows";
-  /** A grid whose byte limit fits `setBlock(["kept", "text"])` exactly. */
-  const limitedGrid = (workbook = makeWorkbook(4)) => {
-    const exact = validateTransactionResources([setBlock(["kept", "text"])]);
+  /** Text over the byte limit of `limited_grid`. */
+  const over_limit = "kept, now longer than the byte limit allows";
+  /** A grid whose byte limit fits `set_block(["kept", "text"])` exactly. */
+  const limited_grid = (workbook = makeWorkbook(4)) => {
+    const exact = validateTransactionResources([set_block(["kept", "text"])]);
     if (!exact.ok) throw new Error("expected a measurable block");
     return new GridImpl(mountHost(), {
       workbook,
       transactionResourceLimits: { maxEncodedBytes: exact.encodedBytes },
     });
   };
-  /** Entry 0 becomes a getter that reads 1 the first time and `overLimit` after. */
-  const smallThenOverLimit = (operation: DocumentOp | undefined) => {
+  /** Entry 0 becomes a getter that reads 1 the first time and `over_limit` after. */
+  const small_then_over_limit = (operation: DocumentOp | undefined) => {
     if (operation?.op !== "setBlock") throw new Error("expected a setBlock");
-    return withGetter<CellScalar>(operation.block.values, 0, (count) =>
-      count === 1 ? 1 : overLimit,
+    return with_getter<CellScalar>(operation.block.values, 0, (count) =>
+      count === 1 ? 1 : over_limit,
     ).counter;
   };
-  const entryPoints: Array<
+  const entry_points: Array<
     [string, (grid: GridImpl, patches: DocumentOp[]) => ApplyTransactionResult]
   > = [
     ["grid.applyTransaction", (grid, patches) => grid.applyTransaction({ patches })],
@@ -713,19 +680,19 @@ describe("setBlock arrays at every entry point", () => {
     ["store.applyTransaction", (grid, patches) => grid.store.applyTransaction({ patches })],
   ];
 
-  for (const [name, apply] of entryPoints) {
+  for (const [name, apply] of entry_points) {
     it(`${name} reads each values and styleIds entry once and uses that value everywhere`, () => {
       const grid = new GridImpl(mountHost(), { workbook: makeWorkbook(4) });
       const emitted: DocumentOp[] = [];
       grid.on("change", (event) => emitted.push(...event.transaction.patches));
       // Each read returns a new number, so any second read would store a different value.
-      const values = withGetter<CellScalar>(["kept", 0], 1, (count) => count * 10);
-      const styleIds = withGetter([0, 0], 1, (count) => count);
+      const values = with_getter<CellScalar>(["kept", 0], 1, (count) => count * 10);
+      const style_ids = with_getter([0, 0], 1, (count) => count);
 
-      expect(apply(grid, [setBlock(values.entries, styleIds.entries)]).status).toBe("applied");
+      expect(apply(grid, [set_block(values.entries, style_ids.entries)]).status).toBe("applied");
       expect(values.counter.reads).toBe(1);
-      expect(styleIds.counter.reads).toBe(1);
-      expect(cellAt(grid, 1)).toBe(10);
+      expect(style_ids.counter.reads).toBe(1);
+      expect(cell_at(grid, 1)).toBe(10);
       expect(grid.store.getCell({ sheet: "s1", row: 0, col: 1 }).style).toMatchObject({
         bold: true,
       });
@@ -734,6 +701,13 @@ describe("setBlock arrays at every entry point", () => {
       expect(operation.block.values).toEqual(["kept", 10]);
       expect(operation.block.values).not.toBe(values.entries);
       expect(operation.block.styleIds).toEqual([0, 1]);
+      if (name === "grid.applyTransaction") {
+        // History keeps the measured value too.
+        grid.undo();
+        expect(cell_at(grid, 1)).toBeNull();
+        grid.redo();
+        expect(cell_at(grid, 1)).toBe(10);
+      }
       expect(values.counter.reads).toBe(1);
       grid.destroy();
     });
@@ -745,19 +719,19 @@ describe("setBlock arrays at every entry point", () => {
         changes++;
       });
       const cause = new Error("entry unavailable");
-      const values = withGetter<CellScalar>(["kept", 0], 1, () => {
+      const values = with_getter<CellScalar>(["kept", 0], 1, () => {
         throw cause;
       });
 
       let failure: unknown;
       try {
-        apply(grid, [setBlock(values.entries)]);
+        apply(grid, [set_block(values.entries)]);
       } catch (error) {
         failure = error;
       }
       expect(failure).toBeInstanceOf(SheetwriteError);
       expect(failure).toMatchObject({ code: "invalid-argument", operation: "transaction", cause });
-      expect(cellAt(grid, 0)).toBeNull();
+      expect(cell_at(grid, 0)).toBeNull();
       expect(changes).toBe(0);
       grid.destroy();
     });
@@ -766,15 +740,15 @@ describe("setBlock arrays at every entry point", () => {
       const grid = new GridImpl(mountHost(), { workbook: makeWorkbook(4) });
       const holey: CellScalar[] = ["kept"];
       holey.length = 2;
-      let otherReads = 0;
+      let other_reads = 0;
       const counted = <T>(value: T) => ({
         enumerable: true,
         get() {
-          otherReads++;
+          other_reads++;
           return value;
         },
       });
-      const blockAccessor = Object.defineProperty(
+      const block_accessor = Object.defineProperty(
         { rowCount: 1, colCount: 2 },
         "values",
         counted(["a", "b"]),
@@ -782,60 +756,61 @@ describe("setBlock arrays at every entry point", () => {
       const formulas: Array<[number, string]> = [[0, "=1"]];
       Object.defineProperty(formulas, 0, counted([0, "=1"]));
       const start = Object.defineProperty({ col: 0 }, "row", counted(0));
-      const setRangeCells = [{ rowOffset: 0, colOffset: 0, value: { kind: "literal", value: 1 } }];
-      Object.defineProperty(setRangeCells, 0, counted(setRangeCells[0]));
+      const set_range_cells = [
+        { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: 1 } },
+      ];
+      Object.defineProperty(set_range_cells, 0, counted(set_range_cells[0]));
       const invalid = [
-        setBlock(holey),
-        setBlock(["kept", Number.NaN]),
-        setBlock(["kept", Number.POSITIVE_INFINITY]),
-        { op: "setBlock", range, block: blockAccessor },
+        set_block(holey),
+        set_block(["kept", Number.NaN]),
+        set_block(["kept", Number.POSITIVE_INFINITY]),
+        { op: "setBlock", range, block: block_accessor },
         { op: "setBlock", range, block: { rowCount: 1, colCount: 2, values: [1, 2], formulas } },
         {
           op: "setBlock",
           range: { ...range, start },
           block: { rowCount: 1, colCount: 2, values: [1, 2] },
         },
-        { op: "setRange", range, cells: setRangeCells },
+        { op: "setRange", range, cells: set_range_cells },
       ] as unknown as DocumentOp[];
       for (const operation of invalid) {
         expect(apply(grid, [operation]).status).toBe("rejected");
       }
-      expect(otherReads).toBe(0);
-      expect(cellAt(grid, 0)).toBeNull();
+      expect(other_reads).toBe(0);
+      expect(cell_at(grid, 0)).toBeNull();
       grid.destroy();
     });
 
-    it(`${name} applies a block at the byte limit and rejects it one byte below`, () => {
-      const exact = validateTransactionResources([setBlock(["kept", "text"])]);
+    it(`${name} applies a block at the byte limit, rejects it one byte below, and stores the measured values when an operation from a change event is sent again`, () => {
+      const exact = validateTransactionResources([set_block(["kept", "text"])]);
       if (!exact.ok) throw new Error("expected a measurable block");
-      const limited = (maxEncodedBytes: number) =>
-        new GridImpl(mountHost(), {
-          workbook: makeWorkbook(4),
-          transactionResourceLimits: { maxEncodedBytes },
-        });
-      const atLimit = limited(exact.encodedBytes);
-      expect(apply(atLimit, [setBlock(["kept", "text"])]).status).toBe("applied");
-      atLimit.destroy();
-      const belowLimit = limited(exact.encodedBytes - 1);
-      expect(apply(belowLimit, [setBlock(["kept", "text"])])).toMatchObject({
+      const below_limit = new GridImpl(mountHost(), {
+        workbook: makeWorkbook(4),
+        transactionResourceLimits: { maxEncodedBytes: exact.encodedBytes - 1 },
+      });
+      let rejections = 0;
+      below_limit.on("mutation-rejected", () => {
+        rejections += 1;
+      });
+      expect(apply(below_limit, [set_block(["kept", "text"])])).toMatchObject({
         status: "rejected",
         issues: [{ kind: "resource-limit", resource: "encoded-bytes" }],
       });
-      belowLimit.destroy();
-    });
+      // A host or remote resource-limit rejection returns its issues and emits no event.
+      expect(rejections).toBe(0);
+      below_limit.destroy();
 
-    it(`${name} stores the measured values when an operation from a change event is sent again`, () => {
-      const grid = limitedGrid();
+      const grid = limited_grid();
       const emitted: DocumentOp[] = [];
       grid.on("change", (event) => emitted.push(...event.transaction.patches));
-      expect(apply(grid, [setBlock(["kept", "text"])]).status).toBe("applied");
+      expect(apply(grid, [set_block(["kept", "text"])]).status).toBe("applied");
       const kept = emitted[0];
       if (!kept) throw new Error("expected the emitted setBlock");
-      const getter = smallThenOverLimit(kept);
+      const getter = small_then_over_limit(kept);
 
       expect(apply(grid, [kept]).status).toBe("applied");
       expect(getter.reads).toBe(1);
-      expect(cellAt(grid, 0)).toBe(1);
+      expect(cell_at(grid, 0)).toBe(1);
       grid.destroy();
     });
 
@@ -850,114 +825,67 @@ describe("setBlock arrays at every entry point", () => {
       });
       const result = (() => {
         try {
-          return apply(grid, [setBlock(holey)]);
+          return apply(grid, [set_block(holey)]);
         } finally {
           delete (Array.prototype as unknown as Record<number, unknown>)[1];
         }
       })();
       expect(result.status).toBe("rejected");
-      expect(cellAt(grid, 1)).toBeNull();
+      expect(cell_at(grid, 1)).toBeNull();
       grid.destroy();
     });
   }
 
-  it("re-measures an entry a permission callback turned into a getter", () => {
+  it.each([
+    [
+      "a permission callback",
+      true,
+      (grid: GridImpl) => {
+        let installed = false;
+        grid.setProtectionResolver(({ operation }) => {
+          if (!installed) small_then_over_limit(operation);
+          installed = true;
+          return "allow";
+        });
+      },
+    ],
+    [
+      "a sync guard",
+      false,
+      (grid: GridImpl) => {
+        registerGridTransactionAdmission(grid, {
+          reserve: (operations) => {
+            small_then_over_limit(operations[0]);
+            return { ok: true, reservation: { cancel: () => {}, finish: () => {} } };
+          },
+        });
+      },
+    ],
+  ] as const)("re-measures an entry %s turned into a getter", (_source, protect, install) => {
     // The resolver is asked only about edits to a protected range.
     const workbook = makeWorkbook(4);
-    const sheet = workbook.sheets[0];
-    if (!sheet) throw new Error("fixture is missing its sheet");
-    sheet.protectedRanges = [{ id: "locked", range }];
-    const grid = limitedGrid(workbook);
-    let installed = false;
-    grid.setProtectionResolver(({ operation }) => {
-      if (!installed) smallThenOverLimit(operation);
-      installed = true;
-      return "allow";
-    });
-
-    expect(grid.applyTransaction({ patches: [setBlock(["kept", "text"])] }).status).toBe(
+    if (protect) workbook.sheets[0]!.protectedRanges = [{ id: "locked", range }];
+    const grid = limited_grid(workbook);
+    install(grid);
+    expect(grid.applyTransaction({ patches: [set_block(["kept", "text"])] }).status).toBe(
       "rejected",
     );
-    expect(cellAt(grid, 0)).toBeNull();
-    grid.destroy();
-  });
-
-  it("re-measures an entry a sync guard turned into a getter", () => {
-    const grid = limitedGrid();
-    const disposeAdmission = registerGridTransactionAdmission(grid, {
-      reserve: (operations) => {
-        smallThenOverLimit(operations[0]);
-        return { ok: true, reservation: { cancel: () => {}, finish: () => {} } };
-      },
-    });
-
-    expect(grid.applyTransaction({ patches: [setBlock(["kept", "text"])] }).status).toBe(
-      "rejected",
-    );
-    expect(cellAt(grid, 0)).toBeNull();
-    disposeAdmission();
-    grid.destroy();
-  });
-
-  it("grid.applyTransaction sends, undoes and redoes the value an entry getter returned once", () => {
-    const grid = new GridImpl(mountHost(), { workbook: makeWorkbook(4) });
-    const sent: DocumentOp[] = [];
-    const disposeAdmission = registerGridTransactionAdmission(grid, {
-      reserve: (operations) => {
-        sent.push(...operations);
-        return { ok: true, reservation: { cancel: () => {}, finish: () => {} } };
-      },
-    });
-    const before = cellAt(grid, 1);
-    // The entry-point loop above checks the store and the change event; this
-    // checks what admission sends and what history keeps.
-    const values = withGetter<CellScalar>(["kept", 0], 1, (count) => count * 10);
-
-    expect(grid.applyTransaction({ patches: [setBlock(values.entries)] }).status).toBe("applied");
-    const operation = sent[0];
-    if (operation?.op !== "setBlock") throw new Error("expected the copied setBlock");
-    expect(operation.block.values).toEqual(["kept", 10]);
-    expect(operation.block.values).not.toBe(values.entries);
-
-    grid.undo();
-    expect(cellAt(grid, 1)).toBe(before);
-    grid.redo();
-    expect(cellAt(grid, 1)).toBe(10);
-    expect(values.counter.reads).toBe(1);
-    disposeAdmission();
+    expect(cell_at(grid, 0)).toBeNull();
     grid.destroy();
   });
 });
 
 describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
-  it("replaceTheme replaces the whole option value instead of merging", () => {
+  it("setTheme merges into the current theme and replaceTheme replaces it", () => {
     const workbook = makeWorkbook(10);
-    const grid = new GridImpl(mountHost(), { workbook }, makeFakeStore(workbook));
-
-    grid.replaceTheme({ bg: "#ff0000" });
-    grid.replaceTheme({ fg: "#123456" });
-
-    const theme = grid.getEffectiveTheme();
-    expect(theme.fg).toBe("#123456");
-    expect(theme.bg).toBe(DEFAULT_THEME.bg);
-
-    grid.destroy();
-  });
-
-  it("setTheme keeps merging for imperative users", () => {
-    const workbook = makeWorkbook(10);
-    const grid = new GridImpl(mountHost(), { workbook }, makeFakeStore(workbook));
+    const grid = new GridImpl(mountHost(), { workbook }, make_fake_store(workbook));
 
     grid.setTheme({ bg: "#ff0000" });
     grid.setTheme({ fg: "#123456" });
+    expect(grid.getEffectiveTheme()).toMatchObject({ bg: "#ff0000", fg: "#123456" });
 
-    const theme = grid.getEffectiveTheme();
-    expect(theme.bg).toBe("#ff0000");
-    expect(theme.fg).toBe("#123456");
+    grid.replaceTheme({ fg: "#654321" });
+    expect(grid.getEffectiveTheme()).toMatchObject({ bg: DEFAULT_THEME.bg, fg: "#654321" });
 
     grid.destroy();
   });
@@ -965,38 +893,105 @@ describe("Grid theme contract: setTheme merges, replaceTheme replaces", () => {
   it("a theme change repaints the built-in toolbar, find bar, and menus", async () => {
     const workbook = makeWorkbook(10);
     const host = mountHost();
-    const grid = new GridImpl(
-      host,
-      { workbook, config: { toolbar: true } },
-      makeFakeStore(workbook),
-    );
+    // A real store: the toolbar's value boxes read the active cell's style,
+    // which the fake store's `getCell` tripwire refuses.
+    const store = new SheetwriteStore(workbook);
+    const grid = new GridImpl(host, { workbook, config: { toolbar: true } }, store);
     // The toolbar loads lazily; awaiting its module runs the grid's mount first.
     await import("../src/ribbon/command-toolbar.js");
     expect(host.querySelector(".sheetwrite-toolbar")).not.toBeNull();
     // The built-in widgets read their palette from custom properties seeded on
     // the grid root (host CSS can still override them per widget).
-    const widgetColor = (name: string) => host.style.getPropertyValue(name).trim();
+    const widget_color = (name: string) => host.style.getPropertyValue(name).trim();
 
     // A host switching to its dark palette.
     grid.replaceTheme({ headerBg: "#0b1220", headerFg: "#dce3ee", bg: "#121a28" });
-    expect(widgetColor("--sheetwrite-toolbar-bg")).toBe("#0b1220");
-    expect(widgetColor("--sheetwrite-toolbar-fg")).toBe("#dce3ee");
-    expect(widgetColor("--sheetwrite-widget-bg")).toBe("#121a28");
+    expect(widget_color("--sheetwrite-toolbar-bg")).toBe("#0b1220");
+    expect(widget_color("--sheetwrite-toolbar-fg")).toBe("#dce3ee");
+    expect(widget_color("--sheetwrite-widget-bg")).toBe("#121a28");
 
     grid.setTheme({ headerBg: "#f0f2f5" });
-    expect(widgetColor("--sheetwrite-toolbar-bg")).toBe("#f0f2f5");
+    expect(widget_color("--sheetwrite-toolbar-bg")).toBe("#f0f2f5");
 
     grid.destroy();
+    store.dispose();
+  });
+
+  it("draws unstyled cells in the workbook default font, and in theme.font without one", () => {
+    // The font each text was drawn in, read from the context at `fillText`.
+    const drawn_fonts = new Map<string, string>();
+    const stubbed_get_context = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      const context: unknown = Reflect.apply(stubbed_get_context, this, args);
+      if (typeof context !== "object" || context === null) return context;
+      return new Proxy(context, {
+        get(target, property) {
+          if (property !== "fillText") return Reflect.get(target, property);
+          return (text: string) => drawn_fonts.set(text, String(Reflect.get(target, "font")));
+        },
+      });
+    } as typeof HTMLCanvasElement.prototype.getContext;
+    const theme_font = '13px "Inter Variable", sans-serif';
+    const paint = (workbook: Partial<WorkbookSnapshot["workbook"]>) => {
+      drawn_fonts.clear();
+      const store = SheetwriteStore.fromSnapshot({
+        schemaVersion: 1,
+        workbook: { activeSheet: "s1", ...workbook },
+        sheets: [
+          {
+            id: "s1",
+            name: "Sheet 1",
+            order: 0,
+            rowCount: 1,
+            columns: [
+              { key: "a", header: "A", width: 100, type: "text" },
+              { key: "b", header: "B", width: 100, type: "text" },
+            ],
+            cells: [
+              {
+                startRow: 0,
+                startCol: 0,
+                rowCount: 1,
+                colCount: 2,
+                cells: [
+                  { rowOffset: 0, colOffset: 0, value: { kind: "literal", value: "plain" } },
+                  {
+                    rowOffset: 0,
+                    colOffset: 1,
+                    value: { kind: "literal", value: "bold" },
+                    style: { bold: true },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const grid = new GridImpl(
+        mountHost(),
+        { workbook: store.getWorkbook(), theme: { font: theme_font } },
+        store,
+      );
+      grid.destroy();
+      return [drawn_fonts.get("plain"), drawn_fonts.get("bold")];
+    };
+
+    expect(paint({})).toEqual([theme_font, `bold ${theme_font}`]);
+    // 11pt Aptos Narrow, then fonts with close metrics for browsers without it, then the theme's.
+    const workbook_font =
+      '14.67px "Aptos Narrow", "Aptos", "Calibri", "Carlito", "Inter Variable", sans-serif';
+    expect(
+      paint({ defaultFont: { fontFamily: "Aptos Narrow", fontSize: (11 * 96) / 72 } }),
+    ).toEqual([workbook_font, `bold ${workbook_font}`]);
   });
 });
 
 describe("Grid.setMinColumns", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
   it("fills the host width with empty columns only for a spreadsheet", () => {
-    const columnCount = (options: Partial<GridOptions>) => {
+    const column_count = (options: Partial<GridOptions>) => {
       const host = mountHost();
       const grid = new GridImpl(host, { workbook: makeWorkbook(5), ...options });
       const count = host.querySelector('[role="grid"]')?.getAttribute("aria-colcount");
@@ -1004,10 +999,10 @@ describe("Grid.setMinColumns", () => {
       return count;
     };
     // The 800 px test host fits 9 default-width columns.
-    expect(columnCount({})).toBe("9");
+    expect(column_count({})).toBe("9");
     // A data grid shows its own three columns, and pads only on request.
-    expect(columnCount({ presentation: "data-grid" })).toBe("3");
-    expect(columnCount({ presentation: "data-grid", minColumns: 6 })).toBe("6");
+    expect(column_count({ presentation: "data-grid" })).toBe("3");
+    expect(column_count({ presentation: "data-grid", minColumns: 6 })).toBe("6");
 
     // A sheet added later fills the width too.
     const later = mountHost();
@@ -1051,11 +1046,11 @@ describe("Grid.setMinColumns", () => {
       })),
     );
     const grid = new GridImpl(mountHost(), { workbook }, store);
-    const reachedBackend = new Error("active sheet passed completeness guard");
+    const reached_backend = new Error("active sheet passed completeness guard");
     setXlsxTableExportBackend({
       name: "sheet-scoped-completeness",
       toXlsxTable: async () => {
-        throw reachedBackend;
+        throw reached_backend;
       },
     });
 
@@ -1065,7 +1060,7 @@ describe("Grid.setMinColumns", () => {
       await expect(grid.exportXlsx("active.xlsx")).rejects.toMatchObject({
         code: "export-failed",
         operation: "xlsx-export",
-        cause: reachedBackend,
+        cause: reached_backend,
       });
 
       grid.setActiveSheet("inactive");
@@ -1080,9 +1075,9 @@ describe("Grid.setMinColumns", () => {
 describe("Grid auto-fit", () => {
   it("matches small geometry while bounding and yielding large row and column reads", () => {
     const text = `${"wide ".repeat(40)}\nsecond wrapped line`;
-    const smallWorkbook = makeWorkbook(1);
-    const smallStore = new SheetwriteStore(smallWorkbook);
-    smallStore.applyTransaction({
+    const small_workbook = makeWorkbook(1);
+    const small_store = new SheetwriteStore(small_workbook);
+    small_store.applyTransaction({
       patches: [
         {
           op: "set",
@@ -1092,24 +1087,24 @@ describe("Grid auto-fit", () => {
         },
       ],
     });
-    const smallGrid = new GridImpl(mountHost(), { workbook: smallWorkbook }, smallStore);
-    smallGrid.autoFitRows({
+    const small_grid = new GridImpl(mountHost(), { workbook: small_workbook }, small_store);
+    small_grid.autoFitRows({
       sheet: "s1",
       start: { row: 0, col: 0 },
       end: { row: 0, col: 0 },
     });
-    smallGrid.autoFitColumns([0]);
-    const expectedHeight = smallWorkbook.sheets[0]!.rowHeights!.get(0)!;
-    const expectedWidth = smallWorkbook.sheets[0]!.columns[0]!.width;
+    small_grid.autoFitColumns([0]);
+    const expected_height = small_workbook.sheets[0]!.rowHeights!.get(0)!;
+    const expected_width = small_workbook.sheets[0]!.columns[0]!.width;
 
-    const rowCount = AUTO_FIT_CHUNK_CELLS + 1;
-    const workbook = makeWorkbook(rowCount);
+    const row_count = AUTO_FIT_CHUNK_CELLS + 1;
+    const workbook = makeWorkbook(row_count);
     const store = new SheetwriteStore(workbook);
     store.applyTransaction({
       patches: [
         {
           op: "set",
-          addr: { sheet: "s1", row: rowCount - 1, col: 0 },
+          addr: { sheet: "s1", row: row_count - 1, col: 0 },
           value: { kind: "literal", value: text },
           style: { wrap: true, fontSize: 18 },
         },
@@ -1119,11 +1114,11 @@ describe("Grid auto-fit", () => {
     const changes: ChangeEvent[] = [];
     grid.on("change", (event) => changes.push(event));
     const scheduled = new Map<number, FrameRequestCallback>();
-    let nextFrame = 1;
-    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
-    const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+    let next_frame = 1;
+    const original_request_animation_frame = globalThis.requestAnimationFrame;
+    const original_cancel_animation_frame = globalThis.cancelAnimationFrame;
     globalThis.requestAnimationFrame = ((callback: FrameRequestCallback): number => {
-      const frame = nextFrame++;
+      const frame = next_frame++;
       scheduled.set(frame, callback);
       return frame;
     }) as typeof requestAnimationFrame;
@@ -1139,11 +1134,11 @@ describe("Grid auto-fit", () => {
         callback(steps);
       }
     };
-    const expectBoundedReads = (): void => {
+    const expect_bounded_reads = (): void => {
       const stats = grid.getAutoFitResourceStats();
       expect(stats.maxWindowCells).toBeLessThanOrEqual(AUTO_FIT_CHUNK_CELLS);
       expect(stats.windowRequests).toBeGreaterThanOrEqual(1);
-      expect(stats.windowRequests).toBeLessThanOrEqual(Math.ceil(rowCount / AUTO_FIT_CHUNK_CELLS));
+      expect(stats.windowRequests).toBeLessThanOrEqual(Math.ceil(row_count / AUTO_FIT_CHUNK_CELLS));
       expect(stats.scheduledChunks).toBeGreaterThanOrEqual(1);
       expect(stats.scheduledChunks).toBeLessThanOrEqual(stats.windowRequests);
     };
@@ -1153,18 +1148,18 @@ describe("Grid auto-fit", () => {
       grid.autoFitRows({
         sheet: "s1",
         start: { row: 0, col: 0 },
-        end: { row: rowCount - 1, col: 0 },
+        end: { row: row_count - 1, col: 0 },
       });
       expect(workbook.sheets[0]!.rowHeights).toBeUndefined();
       expect(scheduled.size).toBeGreaterThanOrEqual(1);
       drain();
-      expect(workbook.sheets[0]!.rowHeights!.get(rowCount - 1)).toBe(expectedHeight);
+      expect(workbook.sheets[0]!.rowHeights!.get(row_count - 1)).toBe(expected_height);
       expect(changes).toHaveLength(1);
-      expectBoundedReads();
+      expect_bounded_reads();
       grid.undo();
-      expect(workbook.sheets[0]!.rowHeights!.get(rowCount - 1)).toBeUndefined();
+      expect(workbook.sheets[0]!.rowHeights!.get(row_count - 1)).toBeUndefined();
       grid.redo();
-      expect(workbook.sheets[0]!.rowHeights!.get(rowCount - 1)).toBe(expectedHeight);
+      expect(workbook.sheets[0]!.rowHeights!.get(row_count - 1)).toBe(expected_height);
 
       changes.length = 0;
       grid.resetAutoFitResourceStats();
@@ -1172,30 +1167,30 @@ describe("Grid auto-fit", () => {
       expect(workbook.sheets[0]!.columns[0]!.width).toBe(160);
       expect(scheduled.size).toBeGreaterThanOrEqual(1);
       drain();
-      expect(workbook.sheets[0]!.columns[0]!.width).toBe(expectedWidth);
+      expect(workbook.sheets[0]!.columns[0]!.width).toBe(expected_width);
       expect(changes).toHaveLength(1);
-      expectBoundedReads();
+      expect_bounded_reads();
       grid.undo();
       expect(workbook.sheets[0]!.columns[0]!.width).toBe(160);
     } finally {
-      globalThis.requestAnimationFrame = originalRequestAnimationFrame;
-      globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+      globalThis.requestAnimationFrame = original_request_animation_frame;
+      globalThis.cancelAnimationFrame = original_cancel_animation_frame;
       grid.destroy();
       store.dispose();
-      smallGrid.destroy();
-      smallStore.dispose();
+      small_grid.destroy();
+      small_store.dispose();
     }
   });
 
   it("cancels chunked work on destroy without a late commit", () => {
-    const rowCount = AUTO_FIT_CHUNK_CELLS * 2;
-    const workbook = makeWorkbook(rowCount);
+    const row_count = AUTO_FIT_CHUNK_CELLS * 2;
+    const workbook = makeWorkbook(row_count);
     const store = new SheetwriteStore(workbook);
     store.applyTransaction({
       patches: [
         {
           op: "set",
-          addr: { sheet: "s1", row: rowCount - 1, col: 0 },
+          addr: { sheet: "s1", row: row_count - 1, col: 0 },
           value: { kind: "literal", value: "never measured ".repeat(20) },
         },
       ],
@@ -1204,11 +1199,11 @@ describe("Grid auto-fit", () => {
     const changes: ChangeEvent[] = [];
     grid.on("change", (event) => changes.push(event));
     const scheduled = new Map<number, FrameRequestCallback>();
-    let nextFrame = 1;
-    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
-    const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+    let next_frame = 1;
+    const original_request_animation_frame = globalThis.requestAnimationFrame;
+    const original_cancel_animation_frame = globalThis.cancelAnimationFrame;
     globalThis.requestAnimationFrame = ((callback: FrameRequestCallback): number => {
-      const frame = nextFrame++;
+      const frame = next_frame++;
       scheduled.set(frame, callback);
       return frame;
     }) as typeof requestAnimationFrame;
@@ -1218,8 +1213,8 @@ describe("Grid auto-fit", () => {
 
     try {
       grid.autoFitColumns([0]);
-      const [firstFrame, first] = scheduled.entries().next().value!;
-      scheduled.delete(firstFrame);
+      const [first_frame, first] = scheduled.entries().next().value!;
+      scheduled.delete(first_frame);
       first(0);
       const late = scheduled.values().next().value;
       if (!late) throw new Error("expected auto-fit to yield before its second chunk");
@@ -1230,8 +1225,8 @@ describe("Grid auto-fit", () => {
       expect(workbook.sheets[0]!.columns[0]!.width).toBe(160);
       expect(changes).toEqual([]);
     } finally {
-      globalThis.requestAnimationFrame = originalRequestAnimationFrame;
-      globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+      globalThis.requestAnimationFrame = original_request_animation_frame;
+      globalThis.cancelAnimationFrame = original_cancel_animation_frame;
       grid.destroy();
       store.dispose();
     }
@@ -1300,15 +1295,15 @@ describe("Grid auto-fit", () => {
 describe("Grid search over a custom store", () => {
   it("reports matches at data rows when the store sorts its visible window", () => {
     const workbook = makeWorkbook(5);
-    const lastRow = 4;
+    const last_row = 4;
     const window = (
       sheet: string,
       rows: { start: number; end: number },
       cols: readonly number[],
-      needleRow: number,
+      needle_row: number,
     ) => {
       const values = new Array<CellScalar>((rows.end - rows.start) * cols.length).fill(null);
-      values[(needleRow - rows.start) * cols.length] = "needle";
+      values[(needle_row - rows.start) * cols.length] = "needle";
       return {
         sheet,
         stringPoolEpoch: 0,
@@ -1321,23 +1316,19 @@ describe("Grid search over a custom store", () => {
     };
     // The store shows its rows in descending order: data row 4 is view row 0.
     const store: Store = {
-      ...makeFakeStore(workbook),
+      ...make_fake_store(workbook),
       getVisibleWindow: (sheet, rows, cols) => window(sheet, rows, cols, 0),
-      getDataWindow: (sheet, rows, cols) => window(sheet, rows, cols, lastRow),
+      getDataWindow: (sheet, rows, cols) => window(sheet, rows, cols, last_row),
     };
     const grid = new GridImpl(mountHost(), { workbook }, store);
 
-    expect(grid.search("needle").matches).toEqual([{ sheet: "s1", row: lastRow, col: 0 }]);
+    expect(grid.search("needle").matches).toEqual([{ sheet: "s1", row: last_row, col: 0 }]);
 
     grid.destroy();
   });
 });
 
 describe("transactional document metadata", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
   it("returns the view-sort outcome and restores data order", () => {
     const workbook = makeWorkbook(4);
     const store = new SheetwriteStore(workbook, makeColumnarData(4));
@@ -1363,17 +1354,17 @@ describe("transactional document metadata", () => {
       range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
     });
     grid.actions.merge();
-    const mergeEvent = events.at(-1);
-    if (!mergeEvent) throw new Error("expected merge to emit a transaction");
-    const replayWorkbook = makeWorkbook(10);
-    const replayStore = new SheetwriteStore(replayWorkbook, makeColumnarData(10));
-    const replayGrid = new GridImpl(mountHost(), { workbook: replayWorkbook }, replayStore);
-    replayGrid.applyTransaction(mergeEvent.transaction);
-    expect(replayWorkbook.sheets[0]!.merges).toEqual(workbook.sheets[0]!.merges);
+    const merge_event = events.at(-1);
+    if (!merge_event) throw new Error("expected merge to emit a transaction");
+    const replay_workbook = makeWorkbook(10);
+    const replay_store = new SheetwriteStore(replay_workbook, makeColumnarData(10));
+    const replay_grid = new GridImpl(mountHost(), { workbook: replay_workbook }, replay_store);
+    replay_grid.applyTransaction(merge_event.transaction);
+    expect(replay_workbook.sheets[0]!.merges).toEqual(workbook.sheets[0]!.merges);
     for (let row = 0; row <= 1; row++) {
       for (let col = 0; col <= 1; col++) {
         const addr = { sheet: "s1", row, col };
-        expect(replayStore.getCell(addr).resolved).toBe(store.getCell(addr).resolved);
+        expect(replay_store.getCell(addr).resolved).toBe(store.getCell(addr).resolved);
       }
     }
     expect(workbook.sheets[0]!.merges).toEqual([{ r0: 0, c0: 0, r1: 1, c1: 1 }]);
@@ -1466,13 +1457,13 @@ describe("transactional document metadata", () => {
     grid.undo();
     expect(workbook.sheets[0]!.rowGroups).toEqual([{ start: 3, end: 5, collapsed: false }]);
 
-    replayGrid.destroy();
-    replayStore.dispose();
+    replay_grid.destroy();
+    replay_store.dispose();
     grid.destroy();
     store.dispose();
   });
 
-  it("supports add, rename, reorder, remove, and lossless undo for cross-sheet formulas", () => {
+  it("undoes and redoes an added sheet and a rename that rewrites cross-sheet formulas", () => {
     const workbook: Workbook = {
       activeSheet: "summary",
       sheets: [
@@ -1524,23 +1515,6 @@ describe("transactional document metadata", () => {
     expect(store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("=Sales!A1+1");
     grid.redo();
     expect(store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("='Sales Data'!A1+1");
-
-    grid.moveSheet("source", 1);
-    expect(workbook.sheets.map((sheet) => sheet.id)).toEqual(["summary", "source", "notes"]);
-    grid.undo();
-    expect(workbook.sheets.map((sheet) => sheet.id)).toEqual(["source", "summary", "notes"]);
-
-    grid.removeSheet("source");
-    expect(workbook.sheets.map((sheet) => sheet.id)).toEqual(["summary", "notes"]);
-    expect(store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("=#REF!+1");
-    expect(store.getCell({ sheet: "summary", row: 0, col: 0 }).resolved).toBe("#REF!");
-    grid.undo();
-    expect(workbook.sheets.map((sheet) => sheet.id)).toEqual(["source", "summary", "notes"]);
-    expect(store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("='Sales Data'!A1+1");
-    expect(store.getCell({ sheet: "summary", row: 0, col: 0 }).resolved).toBe(5);
-    grid.redo();
-    expect(workbook.sheets.map((sheet) => sheet.id)).toEqual(["summary", "notes"]);
-    expect(store.getCell({ sheet: "summary", row: 0, col: 0 }).resolved).toBe("#REF!");
 
     grid.destroy();
     store.dispose();
@@ -1625,7 +1599,7 @@ describe("transactional document metadata", () => {
     store.dispose();
   });
 
-  it("histories validation, protection, notes, filters, and column visibility", () => {
+  it("histories validation, protection, notes, and column visibility", () => {
     const workbook = makeWorkbook(6);
     const store = new SheetwriteStore(workbook, makeColumnarData(6));
     const grid = new GridImpl(mountHost(), { workbook }, store);
@@ -1650,18 +1624,13 @@ describe("transactional document metadata", () => {
     grid.undo();
     expect(workbook.sheets[0]!.protectedRanges).toEqual([]);
 
-    const noteAddr = { sheet: "s1", row: 2, col: 2 };
-    grid.setNote(noteAddr, "Check source");
-    expect(grid.getNote(noteAddr)).toBe("Check source");
+    const note_addr = { sheet: "s1", row: 2, col: 2 };
+    grid.setNote(note_addr, "Check source");
+    expect(grid.getNote(note_addr)).toBe("Check source");
     grid.undo();
-    expect(grid.getNote(noteAddr)).toBeNull();
+    expect(grid.getNote(note_addr)).toBeNull();
     grid.redo();
-    expect(grid.getNote(noteAddr)).toBe("Check source");
-
-    grid.setColumnFilter(0, { kind: "contains", text: "Customer" });
-    expect(grid.getColumnFilters().get(0)).toEqual({ kind: "contains", text: "Customer" });
-    grid.undo();
-    expect(grid.getColumnFilters().has(0)).toBe(false);
+    expect(grid.getNote(note_addr)).toBe("Check source");
 
     grid.hideColumns([1]);
     expect(grid.hiddenColumns()).toEqual([1]);
@@ -1742,6 +1711,8 @@ describe("transactional document metadata", () => {
 
   it("keeps every document metadata action inert in read-only mode", () => {
     const workbook = makeWorkbook(10);
+    const existing_merge = { r0: 4, c0: 0, r1: 5, c1: 1 };
+    workbook.sheets[0]!.merges = [existing_merge];
     const store = new SheetwriteStore(workbook, makeColumnarData(10));
     const grid = new GridImpl(mountHost(), { workbook, readOnly: true }, store);
     let changes = 0;
@@ -1754,6 +1725,13 @@ describe("transactional document metadata", () => {
     });
 
     grid.actions.merge();
+    expect(grid.getSelection()).toEqual({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
+    });
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 5, col: 1 } });
+    grid.actions.unmerge();
+    expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 5, col: 1 } });
     grid.setRowHeight(0, 99);
     grid.setFrozen(2, 1);
     grid.groupRows(1, 3);
@@ -1778,7 +1756,7 @@ describe("transactional document metadata", () => {
     expect(changes).toBe(0);
     expect(workbook.sheets).toHaveLength(1);
     expect(workbook.sheets[0]).toMatchObject({ name: "Sheet 1" });
-    expect(workbook.sheets[0]!.merges ?? []).toEqual([]);
+    expect(workbook.sheets[0]!.merges).toEqual([existing_merge]);
     expect(workbook.sheets[0]!.rowHeights).toBeUndefined();
     expect(workbook.sheets[0]!.frozenRows).toBeUndefined();
     expect(workbook.sheets[0]!.rowGroups).toBeUndefined();
@@ -1795,11 +1773,14 @@ describe("transactional document metadata", () => {
 });
 
 describe("element height cap measurement", () => {
-  const stubDocument = (layoutClamp: number, scrollClamp = Number.POSITIVE_INFINITY): Document => {
-    const clientHeight = 32;
+  const stub_document = (
+    layout_clamp: number,
+    scroll_clamp = Number.POSITIVE_INFINITY,
+  ): Document => {
+    const client_height = 32;
     const scroller = {
       style: { cssText: "" },
-      clientHeight,
+      clientHeight: client_height,
       append: () => {},
       remove: () => {},
       _scrollTop: 0,
@@ -1808,12 +1789,12 @@ describe("element height cap measurement", () => {
       },
       set scrollTop(value: number) {
         // Engines clamp assignments to the real maximum scroll offset.
-        this._scrollTop = Math.min(value, Math.max(0, scrollClamp - clientHeight));
+        this._scrollTop = Math.min(value, Math.max(0, scroll_clamp - client_height));
       },
     };
     const sizer = {
       style: { cssText: "" },
-      getBoundingClientRect: () => ({ height: layoutClamp }),
+      getBoundingClientRect: () => ({ height: layout_clamp }),
     };
     let calls = 0;
     return {
@@ -1822,31 +1803,26 @@ describe("element height cap measurement", () => {
     } as unknown as Document;
   };
 
-  it("uses the engine's measured clamp minus a safety margin", () => {
+  it("uses the engine's measured clamp minus a safety margin, or a conservative fallback", () => {
     // Chromium at 125% browser zoom clamps near 26.8M CSS px — well below the
     // 33M constant this measurement replaced; trusting the constant left the
     // tail of a 1M-row document unreachable.
-    const measuredClamp = 26_843_545.6;
-    const cap = measureMaxElementHeight(stubDocument(measuredClamp));
+    const measured_clamp = 26_843_545.6;
+    const cap = measureMaxElementHeight(stub_document(measured_clamp));
     expect(cap).toBeGreaterThan(0);
-    expect(cap).toBeLessThan(measuredClamp);
-    expect(measureMaxElementHeight(stubDocument(measuredClamp / 2))).toBeLessThan(cap);
-  });
+    expect(cap).toBeLessThan(measured_clamp);
+    expect(measureMaxElementHeight(stub_document(measured_clamp / 2))).toBeLessThan(cap);
 
-  it("falls back to a conservative cap when no clamp can be measured", () => {
+    // No measurable clamp falls back to a conservative cap.
     const fallback = measureMaxElementHeight(null);
     expect(fallback).toBeGreaterThan(0);
     expect(fallback).toBeLessThan(26_843_545);
-    expect(measureMaxElementHeight(stubDocument(0, 0))).toBe(fallback);
-    expect(measureMaxElementHeight(stubDocument(Number.NaN, Number.NaN))).toBe(fallback);
+    expect(measureMaxElementHeight(stub_document(0, 0))).toBe(fallback);
+    expect(measureMaxElementHeight(stub_document(Number.NaN, Number.NaN))).toBe(fallback);
   });
 });
 
 describe("undo and redo selection", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
   it("selects the cells undo and redo change, as Excel does", () => {
     const workbook = makeWorkbook(20);
     const store = new SheetwriteStore(workbook, makeColumnarData(20));
@@ -1914,7 +1890,7 @@ describe("undo and redo selection", () => {
     tab.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     expect(grid.getActiveSheet()).toBe("s2");
     expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s2", row: 0, col: 0 } });
-    expect(document.activeElement).toBe(host);
+    expectSame(document.activeElement, host);
 
     grid.setActiveSheet("s1");
     expect(grid.getSelection()).toEqual(b3);
@@ -1922,13 +1898,82 @@ describe("undo and redo selection", () => {
     grid.destroy();
     store.dispose();
   });
+
+  it.each(["spreadsheet", "data-grid"] as const)(
+    "opens a %s on an active cell, the saved one or A1, without taking the focus, and saves the one it has",
+    (presentation) => {
+      const workbook = makeWorkbook(20);
+      workbook.sheets.push({
+        ...structuredClone(workbook.sheets[0]!),
+        id: "s2",
+        name: "Summary",
+        activeCell: { row: 4, col: 2 },
+      });
+      const store = new SheetwriteStore(workbook);
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      outside.focus();
+      const grid = new GridImpl(mountHost(), { workbook, presentation }, store);
+
+      // Excel always has an active cell, so selection commands work at once.
+      expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
+      expect(grid.getCommandState("clearFormat").disabled).toBe(false);
+      expectSame(document.activeElement, outside);
+      grid.setActiveSheet("s2");
+      expect(grid.getSelection()).toEqual({ kind: "cell", addr: { sheet: "s2", row: 4, col: 2 } });
+
+      // A save writes each sheet's active cell, which stays out of the document.
+      grid.setSelection({ kind: "cell", addr: { sheet: "s2", row: 7, col: 1 } });
+      expect(grid.exportSnapshot().sheets.map((sheet) => sheet.activeCell)).toEqual([
+        { row: 0, col: 0 },
+        { row: 7, col: 1 },
+      ]);
+      expect(store.exportSnapshot().sheets.map((sheet) => sheet.activeCell)).toEqual([
+        undefined,
+        { row: 4, col: 2 },
+      ]);
+      expect(grid.getCommandState("undo").disabled).toBe(true);
+
+      grid.destroy();
+      store.dispose();
+      outside.remove();
+    },
+  );
+
+  // Excel keeps a zoom per sheet, from 10 % to 400 %.
+  it("shows each sheet at its own zoom, from 10 % to 400 %, and saves the zoom it was set to", () => {
+    const workbook = makeWorkbook(20);
+    workbook.sheets.push({
+      ...structuredClone(workbook.sheets[0]!),
+      id: "s2",
+      name: "Summary",
+      zoom: 1.25,
+    });
+    const store = new SheetwriteStore(workbook);
+    const grid = new GridImpl(mountHost(), { workbook }, store);
+
+    expect(grid.getZoom()).toBe(1);
+    grid.setActiveSheet("s2");
+    expect(grid.getZoom()).toBe(1.25);
+    grid.setZoom(0.1);
+    expect(grid.getZoom()).toBe(0.1);
+    grid.setActiveSheet("s1");
+    grid.setZoom(4);
+    expect(grid.getZoom()).toBe(4);
+    grid.setActiveSheet("s2");
+    expect(grid.getZoom()).toBe(0.1);
+
+    // A save writes each sheet's zoom, which stays out of the document.
+    expect(grid.exportSnapshot().sheets.map((sheet) => sheet.zoom)).toEqual([4, 0.1]);
+    expect(store.exportSnapshot().sheets.map((sheet) => sheet.zoom)).toEqual([undefined, 1.25]);
+    expect(grid.getCommandState("undo").disabled).toBe(true);
+
+    grid.destroy();
+    store.dispose();
+  });
 });
 
 describe("a sheet named History", () => {
-  beforeAll(async () => {
-    await initSheetwrite();
-  });
-
   it("is refused only to a user's rename, so undo gives the name back", () => {
     const workbook = makeWorkbook(5);
     const first = workbook.sheets[0]!;

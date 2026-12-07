@@ -1,6 +1,10 @@
+import { fadeOutCover } from "./cover.js";
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
-import { initSheetwrite, isSheetwriteReady } from "./grid.js";
+import { initSheetwrite, isSheetwriteReady, whenFirstFramePainted } from "./grid.js";
 import { Scope, ScopeSlot } from "./scope.js";
+
+export { type GridSkeletonOptions, gridSkeletonStyle } from "./skeleton.js";
 
 export {
   isSheetwriteError,
@@ -131,9 +135,11 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onRendererFallback?: (event: GridEvents["renderer-fallback"]) => void;
   /** Receives failed datasource requests and their errors. */
   onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
+  /** Fires when the rows the grid shows start or stop waiting on the datasource. */
+  onLoadingChange?: (event: GridEvents["loading-change"]) => void;
   /** Receives failures from built-in XLSX export actions. */
   onExportError?: (event: GridEvents["export-error"]) => void;
-  /** Receives the user's key bindings after each change in the Keyboard shortcuts panel. */
+  /** Receives the user's key bindings after each change in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: (event: GridReadyEvent) => void;
@@ -143,7 +149,12 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
 
 /** Optional explicit WASM source and initialization error callback for adapters. */
 export interface SheetwriteInitializationProps {
-  /** Explicit source passed to process-wide WASM initialization; concurrent initialization is first-source-wins. */
+  /**
+   * Explicit source passed to process-wide WASM initialization. The first
+   * source wins: a different source after initialization is ignored with a
+   * warning, and a different source while initialization is in flight makes
+   * that call fail with `initialization-failed`.
+   */
   wasmSource?: BufferSource | URL | string | Request | WebAssembly.Module;
   /** Called when WASM initialization fails while the adapter is mounted. */
   onInitializationError?: (error: SheetwriteError) => void;
@@ -197,7 +208,10 @@ export function assertGridSize(size: OptionalGridSizeProps): void {
     throw new SheetwriteError(
       "invalid-argument",
       "create-grid",
-      "Sheetwrite: provide exactly one of height or fill",
+      errorMessage(
+        "grid-size-needs-height-or-fill",
+        "Sheetwrite: provide exactly one of height or fill",
+      ),
     );
   }
 }
@@ -255,7 +269,10 @@ export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
   options: GridOptions;
   /** Turns grid changes into row changes; a different bridge creates a new grid. */
   rowBridge?: RowBridgeInstance<Id>;
-  /** Where to load the engine's WASM from; a different source initializes again. */
+  /**
+   * Where to load the engine's WASM from. A changed source runs
+   * initialization again, which keeps the module that loaded first.
+   */
   wasmSource?: SheetwriteInitializationProps["wasmSource"];
 }
 
@@ -263,7 +280,11 @@ export interface AdapterGridInput<Id extends RowBridgeId = RowBridgeId> {
 export interface GridPublicationAdapter {
   /** Resolves only after the imperative handle is visible to consumers. */
   publish(grid: Grid | null): void | Promise<void>;
-  /** Called when WASM initialization starts, succeeds or fails. */
+  /**
+   * Called when WASM initialization starts or fails, and with `"ready"` once
+   * the grid's first frame is painted and the host's `.sheetwrite-fallback`
+   * cover has faded. Adapters show their cover until then.
+   */
   setInitializationState(state: "loading" | "ready" | "error"): void;
   /**
    * Receives asynchronous construction or consumer failures unchanged.
@@ -303,6 +324,17 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   let lifetime = new Scope();
   let initialization = new ScopeSlot(lifetime);
 
+  /**
+   * Publishes the initialization state. While the engine loads, and until the
+   * grid's first frame is painted, the host shows the adapter's cover, so it
+   * carries `aria-busy` until then or until initialization fails.
+   */
+  function set_initialization_state(state: "loading" | "ready" | "error"): void {
+    if (state === "loading") host?.setAttribute("aria-busy", "true");
+    else host?.removeAttribute("aria-busy");
+    publication.setInitializationState(state);
+  }
+
   function retire(): void {
     const retiring = owned;
     const attachment = lifetime;
@@ -340,25 +372,43 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     const created = createGridController(host, options, handlers, input.rowBridge);
     owned = created;
     applied = previous = options;
-    const currentGeneration = ++generation;
+    const current_generation = ++generation;
     const attachment = lifetime;
     function failed(error: unknown): void {
       if (attachment.closed || owned !== created) return;
       try {
         if (owned === created) retire();
-      } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], "Grid publication and retirement failed");
+      } catch (cleanup_error) {
+        throw new AggregateError([error, cleanup_error], "Grid publication and retirement failed");
       }
       throw error;
     }
     function ready(): void {
       if (attachment.closed || owned !== created) return;
       try {
-        publication.setInitializationState("ready");
-        handlers.onReady?.({ grid: created.grid, generation: currentGeneration, reason });
+        handlers.onReady?.({ grid: created.grid, generation: current_generation, reason });
       } catch (error) {
         failed(error);
+        return;
       }
+      // The host's cover stays until the grid's first frame is on screen, so
+      // a slow renderer start never shows an empty box.
+      whenFirstFramePainted(created.grid, uncover);
+    }
+    /** Fades the cover off the painted grid, then lets the framework remove it. */
+    function uncover(): void {
+      if (attachment.closed || owned !== created) return;
+      const show_grid = (): void => {
+        if (attachment.closed || owned !== created) return;
+        try {
+          set_initialization_state("ready");
+        } catch (error) {
+          publication.reportConsumerFailure(error);
+        }
+      };
+      const cover = host?.querySelector<HTMLElement>(":scope > .sheetwrite-fallback");
+      if (cover) fadeOutCover(cover, show_grid);
+      else show_grid();
     }
     try {
       const pending = publication.publish(created.grid);
@@ -378,15 +428,15 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
   function initialize(): void {
     if (!input) return;
     const operation = initialization.next();
-    const alreadyReady = isSheetwriteReady();
-    if (!alreadyReady) publication.setInitializationState("loading");
+    const already_ready = isSheetwriteReady();
+    if (!already_ready) set_initialization_state("loading");
     const pending = initSheetwrite({ source: input.wasmSource });
     const attachment = lifetime;
     void pending
       .then(
         () => {
           // Initialization is shared: an earlier source can make this attachment ready.
-          if (alreadyReady || attachment.closed) return;
+          if (already_ready || attachment.closed) return;
           try {
             create();
           } catch (error) {
@@ -395,7 +445,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
         },
         (error: SheetwriteError) => {
           if (operation.closed) return;
-          publication.setInitializationState("error");
+          set_initialization_state("error");
           handlers.onInitializationError?.(error);
         },
       )
@@ -416,7 +466,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       },
     };
     if (!host) return;
-    const sourceChanged = !old || old.wasmSource !== input.wasmSource;
+    const source_changed = !old || old.wasmSource !== input.wasmSource;
     if (
       owned &&
       old &&
@@ -428,7 +478,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
       applyChangedLiveGridOptions(owned, applied, input.options);
       applied = input.options;
     }
-    if (sourceChanged) initialize();
+    if (source_changed) initialize();
     else create();
   }
 
@@ -443,6 +493,7 @@ export function createAdapterGridController<Id extends RowBridgeId = RowBridgeId
     },
     update,
     unmount() {
+      host?.removeAttribute("aria-busy");
       host = null;
       lifetime.close();
       retire();
@@ -521,12 +572,13 @@ export interface SimpleGridInput {
   presentation: "data-grid";
 }
 
-function invalidSimpleColumn(message: string): SheetwriteError {
+function invalid_simple_column(message: string): SheetwriteError {
   return new SheetwriteError("invalid-argument", "create-grid", message);
 }
 
 /**
- * Converts simple columns and row objects into canonical workbook and columnar input.
+ * Builds grid input from simple columns and row objects. The result is the
+ * canonical workbook and columnar input.
  *
  * @param options - The simple columns, rows and sheet name.
  * @throws SheetwriteError with code `invalid-argument` when a column has no key or
@@ -538,12 +590,12 @@ export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
   const keys = new Set<string>();
   const columns = options.columns.map((column) => {
     if (!column.key) {
-      throw invalidSimpleColumn("Sheetwrite: every simple column requires a non-empty key");
+      throw invalid_simple_column("Sheetwrite: every simple column requires a non-empty key");
     }
     if (!column.title)
-      throw invalidSimpleColumn("Sheetwrite: every simple column requires a title");
+      throw invalid_simple_column("Sheetwrite: every simple column requires a title");
     if (keys.has(column.key)) {
-      throw invalidSimpleColumn(`Sheetwrite: duplicate simple column key "${column.key}"`);
+      throw invalid_simple_column(`Sheetwrite: duplicate simple column key "${column.key}"`);
     }
     keys.add(column.key);
     return {
@@ -559,28 +611,28 @@ export function createSimpleGridInput<Row extends Record<string, CellScalar>>(
     };
   });
 
-  const dataColumns: Record<string, CellScalar[]> = Object.fromEntries(
+  const data_columns: Record<string, CellScalar[]> = Object.fromEntries(
     columns.map((column) => [column.key, new Array<CellScalar>(options.defaultRows.length)]),
   );
-  for (let rowIndex = 0; rowIndex < options.defaultRows.length; rowIndex += 1) {
-    const row = options.defaultRows[rowIndex]!;
-    for (const column of columns) dataColumns[column.key]![rowIndex] = row[column.key] ?? null;
+  for (let row_index = 0; row_index < options.defaultRows.length; row_index += 1) {
+    const row = options.defaultRows[row_index]!;
+    for (const column of columns) data_columns[column.key]![row_index] = row[column.key] ?? null;
   }
 
-  const sheetId = DEFAULT_SHEET_ID;
+  const sheet_id = DEFAULT_SHEET_ID;
   return {
     workbook: {
-      activeSheet: sheetId,
+      activeSheet: sheet_id,
       sheets: [
         {
-          id: sheetId,
+          id: sheet_id,
           name: options.sheetName ?? "Sheet 1",
           columns,
           rowCount: options.defaultRows.length,
         },
       ],
     },
-    data: { rowCount: options.defaultRows.length, columns: dataColumns },
+    data: { rowCount: options.defaultRows.length, columns: data_columns },
     presentation: "data-grid",
   };
 }

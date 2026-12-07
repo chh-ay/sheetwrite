@@ -1,6 +1,6 @@
 {
   "name": "@sheetwrite/charts",
-  "version": "0.6.1",
+  "version": "0.7.4",
   "type": "module",
   "description": "Optional live chart views for Sheetwrite.",
   "license": "MIT",
@@ -26,6 +26,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./svg": {
+      "types": "./dist/svg.d.ts",
+      "default": "./dist/svg.js"
     }
   },
   "files": [

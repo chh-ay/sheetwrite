@@ -3,7 +3,7 @@ import type { Range, SheetId } from "./coordinates.js";
 /** Chart families that the document model supports. */
 export type ChartKind = "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
 
-/** A deleted source remains explicit instead of silently reading another cell. */
+/** The cells a chart reads, or `"#REF!"` once they are deleted, so the chart never silently reads other cells. */
 export type ChartRange = Range | "#REF!";
 
 /** Position in worksheet coordinates; dimensions and offsets use CSS pixels. */
@@ -22,8 +22,141 @@ export interface ChartAnchor {
   height: number;
 }
 
-/** Sources are read in row-major order. */
-export interface ChartSeries {
+/**
+ * A color: `#rrggbb`, or a theme color `accent1` to `accent6`, which follows
+ * the theme as Excel's Theme Colors do.
+ */
+export type ChartColor = string;
+
+/** Excel's Format pane › Line › Dash type, from Solid to Long Dash Dot Dot. */
+export type ChartDash =
+  | "solid"
+  | "roundDot"
+  | "squareDot"
+  | "dash"
+  | "dashDot"
+  | "longDash"
+  | "longDashDot"
+  | "longDashDotDot";
+
+/** Format pane › Border (or Line). Absent fields are Automatic. */
+export interface ChartLine {
+  /** Solid line color; `"none"` is No line. */
+  color?: ChartColor | "none";
+  /** Width in points, from 0 to 1584. */
+  width?: number;
+  /** Dash type. */
+  dash?: ChartDash;
+}
+
+/** Format pane › Fill and Border of an area: the chart area, the plot area or a series. */
+export interface ChartShape {
+  /** Solid fill color; `"none"` is No fill; absent is Automatic. */
+  fill?: ChartColor | "none";
+  /** The border, or the line of a line or scatter series. */
+  line?: ChartLine;
+}
+
+/** Format Data Series › Marker › Marker Options › Built-in Type, or `none`. */
+export type ChartMarkerSymbol =
+  | "none"
+  | "circle"
+  | "square"
+  | "diamond"
+  | "triangle"
+  | "x"
+  | "star"
+  | "dash"
+  | "dot"
+  | "plus";
+
+/** The markers of a line or scatter series; absent fields are Automatic. */
+export interface ChartMarker {
+  symbol?: ChartMarkerSymbol;
+  /** Size in points, a whole number from 2 to 72. */
+  size?: number;
+}
+
+/**
+ * Format Data Labels › Label Position. Columns and bars take `center`,
+ * `insideEnd`, `insideBase` and `outsideEnd`; lines and scatter `center`,
+ * `left`, `right`, `above` and `below`; pies `center`, `insideEnd`,
+ * `outsideEnd` and `bestFit`. Another kind draws its default position.
+ */
+export type ChartLabelPosition =
+  | "center"
+  | "insideEnd"
+  | "insideBase"
+  | "outsideEnd"
+  | "left"
+  | "right"
+  | "above"
+  | "below"
+  | "bestFit";
+
+/** Data labels: Format Data Labels › Label Options. A label shows each `true` part. */
+export interface ChartDataLabels {
+  /** Value. */
+  value?: boolean;
+  /** Category Name. */
+  category?: boolean;
+  /** Series Name. */
+  seriesName?: boolean;
+  /** Percentage; pie and doughnut charts only. */
+  percent?: boolean;
+  /** Label Position; absent is the kind's default. */
+  position?: ChartLabelPosition;
+  /** Number format code; absent is Linked to source. */
+  numberFormat?: string;
+}
+
+/** Format Axis › Axis Options, and the axis's gridlines. Absent fields are Automatic. */
+export interface ChartAxis {
+  /** Bounds › Minimum, on a value axis. */
+  min?: number;
+  /** Bounds › Maximum, on a value axis; more than `min`. */
+  max?: number;
+  /** Units › Major, on a value axis; more than 0. */
+  majorUnit?: number;
+  /** Number › Format Code; absent is Linked to source. */
+  numberFormat?: string;
+  /** Major gridlines; absent draws them on the value axis only. */
+  majorGridlines?: boolean;
+  /** Minor gridlines; absent draws none. */
+  minorGridlines?: boolean;
+}
+
+/**
+ * Chart Design › Change Colors. Absent is Colorful Palette 1, the theme's
+ * colors in order. Colorful Palette 2 uses Accent 1, 3 and 5, Palette 3
+ * Accent 2, 4 and 6, and Palette 4 Accent 6, 5 and 4. Monochromatic
+ * Palettes 1 to 6 run from dark to light shades of Accent 1 to 6, Palette 7
+ * through tints of the text color, and Palettes 8 to 13 from light to dark
+ * shades of Accent 1 to 6.
+ */
+export type ChartColors =
+  | "colorful2"
+  | "colorful3"
+  | "colorful4"
+  | "monochromatic1"
+  | "monochromatic2"
+  | "monochromatic3"
+  | "monochromatic4"
+  | "monochromatic5"
+  | "monochromatic6"
+  | "monochromatic7"
+  | "monochromatic8"
+  | "monochromatic9"
+  | "monochromatic10"
+  | "monochromatic11"
+  | "monochromatic12"
+  | "monochromatic13";
+
+/**
+ * One series of a chart: its values, and optionally its name, category labels
+ * and format. Sources are read in row-major order.
+ */
+export interface ChartSeries extends ChartShape {
   /** Name shown in the legend; it wins over `nameRange`. */
   name?: string;
   /** Cell that holds the name; only its top-left cell is read. */
@@ -32,6 +165,10 @@ export interface ChartSeries {
   values: ChartRange;
   /** Cells that hold the category labels; several columns or rows give levels of labels. */
   categories?: ChartRange;
+  /** Markers of a line or scatter series. */
+  marker?: ChartMarker;
+  /** This series's data labels; they replace the chart's `dataLabels`. */
+  dataLabels?: ChartDataLabels;
 }
 
 /** Persisted chart definition; IDs are unique within the owning sheet. */
@@ -56,7 +193,27 @@ export interface ChartDefinition {
      * of labels per level.
      */
     multiLevelLabels?: boolean;
+    /** The horizontal axis: the category axis, or the value axis of a bar chart. */
+    x?: ChartAxis;
+    /** The vertical axis: the value axis, or the category axis of a bar chart. */
+    y?: ChartAxis;
   };
+  /** Data labels of every series; absent shows none. */
+  dataLabels?: ChartDataLabels;
+  /** Chart Design › Change Colors: the automatic series colors. */
+  colors?: ChartColors;
+  /**
+   * Chart Design › Chart Styles: the ID of the chart's Office chart style,
+   * such as 201, as the `id` of its Chart Style part (MS-ODRAWXML). XLSX keeps
+   * it as it is.
+   */
+  style?: number;
+  /** The chart's ECMA-376 `c:style`, 1 to 48, which XLSX keeps as it is. */
+  legacyStyle?: number;
+  /** Format Chart Area: the fill and border behind the whole chart. */
+  chartArea?: ChartShape;
+  /** Format Plot Area: the fill and border behind the plotted data. */
+  plotArea?: ChartShape;
   /** Legend position; `undefined` lets the renderer use its default position. */
   legend?: "none" | "top" | "right" | "bottom" | "left";
   /** Where the chart sits on the sheet, and its size. */
@@ -64,24 +221,25 @@ export interface ChartDefinition {
   /** The data series, in drawing order; empty when `pivot` is set. */
   series: ChartSeries[];
   /**
-   * The ID of a pivot on the same sheet whose result the chart shows, as an
-   * Excel PivotChart does: the leaf row items are the categories, the outer
-   * row items are the outer category levels, and each value field (for each
-   * column item) is a series. Subtotals and grand totals are never points.
+   * The ID of a pivot on the same sheet whose result the chart shows. It works
+   * as an Excel PivotChart does: the leaf row items are the categories, the
+   * outer row items are the outer category levels, and each value field (for
+   * each column item) is a series. Subtotals and grand totals are never points.
    * `series` is empty then.
    */
   pivot?: string;
   /**
-   * The value fields of the pivot that the chart plots, by position in the
-   * pivot's `values`, as the Field List picks a PivotChart's values in
+   * The pivot value fields that the chart plots. They are given by position in
+   * the pivot's `values`, as the Field List picks a PivotChart's values in
    * Excel. Absent plots every value field. Only valid with `pivot`.
    */
   pivotValues?: number[];
 }
 
 /**
- * One outer level of multi-level category labels, as Excel reads a category
- * range of several columns (or rows) or the outer row fields of a PivotChart.
+ * One outer level of multi-level category labels. Excel reads these from a
+ * category range of several columns (or rows) or the outer row fields of a
+ * PivotChart.
  */
 export interface ChartCategoryLevel {
   /**
@@ -129,7 +287,7 @@ type DeepReadonly<T> = T extends readonly (infer Element)[]
  */
 export type ReadonlyChartDefinition = DeepReadonly<ChartDefinition>;
 
-/** One immutable-by-convention rendering input, refreshed on chart-change events. */
+/** Read-only rendering input for one chart, refreshed on chart-change events; development builds freeze it. */
 export interface ChartView {
   /**
    * The store's own definition, not a copy. The store replaces a chart when
@@ -145,7 +303,7 @@ export interface ChartView {
 export interface ChartRef {
   /** Stable ID of the sheet that holds the chart. */
   readonly sheet: SheetId;
-  /** The chart's ID on that sheet. */
+  /** The chart's `ChartDefinition.id`, unique only on that sheet. */
   readonly id: string;
 }
 

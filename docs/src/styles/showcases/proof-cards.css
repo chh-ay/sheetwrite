@@ -27,15 +27,15 @@
   height: 100%;
   grid-template-rows: auto 1fr;
   overflow: clip;
-  border: var(--sw-border-width) solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 
 .sw-proof-card__art {
   display: block;
   height: 10rem;
-  border-bottom: var(--sw-border-width) solid var(--sw-border);
+  border-bottom: var(--sw-hairline) solid var(--sw-border);
 }
 
 .sw-proof-card__art > svg {
@@ -78,7 +78,7 @@
   }
 
   .sw-proof-cards > li:last-child:nth-child(odd) .sw-proof-card__art {
-    border-right: var(--sw-border-width) solid var(--sw-border);
+    border-right: var(--sw-hairline) solid var(--sw-border);
     border-bottom: 0;
   }
 }
@@ -100,7 +100,7 @@
 
   .sw-proof-cards > li:last-child:nth-child(odd) .sw-proof-card__art {
     border-right: 0;
-    border-bottom: var(--sw-border-width) solid var(--sw-border);
+    border-bottom: var(--sw-hairline) solid var(--sw-border);
   }
 
   /* Five cards: three, then two wider; four: two by two. */

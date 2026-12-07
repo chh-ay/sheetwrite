@@ -7,7 +7,10 @@ import {
   type SheetVisibility,
   SheetwriteStore,
 } from "@sheetwrite/core";
+import { analyzeFormula } from "@sheetwrite/core/functions";
+import { openFormulaEdit } from "@sheetwrite/core/testing";
 
+import { openWorkbookFormulas } from "../src/signals/workbook.js";
 import { shapeOf, WorkbookPatterns } from "../src/workbook-patterns.js";
 
 /** The shape of `=B1+1` and its copies down a column; the engine computes it. */
@@ -54,9 +57,9 @@ function workbook(...sheets: SheetSnapshot[]): SheetwriteStore {
   });
 }
 
-function set(store: SheetwriteStore, sheetId: string, row: number, value: CellValue): void {
+function set(store: SheetwriteStore, sheet_id: string, row: number, value: CellValue): void {
   store.applyTransaction({
-    patches: [{ op: "set", addr: { sheet: sheetId, row, col: 0 }, value }],
+    patches: [{ op: "set", addr: { sheet: sheet_id, row, col: 0 }, value }],
   });
 }
 
@@ -103,5 +106,22 @@ it("counts a cell changed during an idle count once, whether the count has read 
   set(store, "s", 599, empty);
   while (patterns.step(Number.POSITIVE_INFINITY));
   expect(patterns.count(DOWN)).toBe(598);
+  patterns.dispose();
+});
+
+it("proposes no workbook formula until the count is done: the cells read so far aren't the workbook", async () => {
+  const store = workbook(sheet("s", "visible", down(600)));
+  set(store, "s", 599, empty);
+  const edit = await openFormulaEdit(store, { sheet: "s", row: 599, col: 0 });
+  const analysis = analyzeFormula("=", 1, edit.functions());
+
+  // More rows than one slice reads, so the count stops part way.
+  const patterns = new WorkbookPatterns(store, "idle");
+  expect(patterns.step(0)).toBe(true);
+  expect(openWorkbookFormulas(edit, patterns).proposals("=", analysis)).toEqual([]);
+
+  while (patterns.step(Number.POSITIVE_INFINITY));
+  const [proposal] = openWorkbookFormulas(edit, patterns).proposals("=", analysis);
+  expect(proposal?.formula).toBe("=B600+1");
   patterns.dispose();
 });

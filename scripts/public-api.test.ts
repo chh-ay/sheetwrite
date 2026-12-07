@@ -13,7 +13,7 @@ import { analyzePublicApi } from "./public-api.js";
 
 const roots: string[] = [];
 
-const canonicalDeclarations = `
+const canonical_declarations = `
 /** Canonical document operation. */
 export type DocumentOp = { op: "set" };
 /** Cancellable host datasource contract. */
@@ -51,28 +51,28 @@ export interface Box<T extends string = string> { value: T; }
 `;
 
 async function fixture(
-  index = canonicalDeclarations,
-  extraFiles?: Record<string, string>,
+  index = canonical_declarations,
+  extra_files?: Record<string, string>,
 ): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "sheetwrite-api-policy-"));
   roots.push(root);
-  const packageRoot = join(root, "packages/core");
-  await mkdir(packageRoot, { recursive: true });
+  const package_root = join(root, "packages/core");
+  await mkdir(package_root, { recursive: true });
   await writeFile(
     join(root, "package.json"),
     JSON.stringify({ private: true, workspaces: ["packages/*"] }),
   );
   await writeFile(
-    join(packageRoot, "package.json"),
+    join(package_root, "package.json"),
     JSON.stringify({
       name: "@sheetwrite/core",
       types: "./index.d.ts",
       exports: { ".": { types: "./index.d.ts", default: "./index.js" } },
     }),
   );
-  await writeFile(join(packageRoot, "index.d.ts"), index);
-  for (const [name, content] of Object.entries(extraFiles ?? {})) {
-    const path = join(packageRoot, name);
+  await writeFile(join(package_root, "index.d.ts"), index);
+  for (const [name, content] of Object.entries(extra_files ?? {})) {
+    const path = join(package_root, name);
     await mkdir(join(path, ".."), { recursive: true });
     await writeFile(path, content);
   }
@@ -86,7 +86,7 @@ afterEach(async () => {
 describe("re-export documentation", () => {
   it("keeps interface kind, signature, and member docs through re-exports", async () => {
     const root = await fixture(
-      `${canonicalDeclarations}\nexport * from "./generated.js";\n/** Instantiated module exports. */\nexport type { GeneratedOutput } from "./generated.js";\nexport type { ExternalService } from "framework";\n`,
+      `${canonical_declarations}\nexport * from "./generated.js";\n/** Instantiated module exports. */\nexport type { GeneratedOutput } from "./generated.js";\nexport type { ExternalService } from "framework";\n`,
       {
         "generated.d.ts":
           "export interface GeneratedOutput {\n  /** Shared linear memory. */\n  readonly memory: object;\n}\n",
@@ -145,7 +145,7 @@ describe("re-export documentation", () => {
       "}",
     ].join("\n");
     const { manifest } = await analyzePublicApi(
-      await fixture(`${canonicalDeclarations}\n${tagged}`),
+      await fixture(`${canonical_declarations}\n${tagged}`),
     );
     const service = manifest.packages[0]?.entryPoints[0]?.exports.find(
       (candidate) => candidate.name === "Service",
@@ -166,7 +166,7 @@ describe("re-export documentation", () => {
     });
   });
 
-  it("keeps param, returns and throws tags, a thrown type as code, and drops empty ones", async () => {
+  it("keeps param, returns and throws tags, a thrown type as code or link, and drops empty ones", async () => {
     const tagged = [
       "/**",
       " * Mounts a widget.",
@@ -174,6 +174,8 @@ describe("re-export documentation", () => {
       " * @param size",
       " * @returns {number} The widget's id.",
       " * @throws {TypeError} when `host` is detached.",
+      " * @throws {@link RangeError} when `size` is negative,",
+      " *   or too large.",
       " * @throws SheetwriteError with code `aborted` when cancelled.",
       " */",
       "export declare function mount(host: object, size: number): number;",
@@ -184,61 +186,22 @@ describe("re-export documentation", () => {
       "export declare function nothing(): number;",
     ].join("\n");
     const { manifest } = await analyzePublicApi(
-      await fixture(`${canonicalDeclarations}\n${tagged}`),
+      await fixture(`${canonical_declarations}\n${tagged}`),
     );
     const exports = manifest.packages[0]?.entryPoints[0]?.exports ?? [];
     const documentation = (name: string) =>
       exports.find((candidate) => candidate.name === name)?.documentation;
     expect(documentation("mount")).toBe(
-      "Mounts a widget.\n@param host - Element the widget mounts into.\n@returns The widget's id.\n@throws `TypeError` when `host` is detached.\n@throws SheetwriteError with code `aborted` when cancelled.",
+      "Mounts a widget.\n@param host - Element the widget mounts into.\n@returns The widget's id.\n@throws `TypeError` when `host` is detached.\n@throws {@link RangeError} when `size` is negative, or too large.\n@throws SheetwriteError with code `aborted` when cancelled.",
     );
     expect(documentation("nothing")).toBe("Reads nothing.");
   });
 });
-describe("interface heritage flattening", () => {
-  it("inlines repository-owned base members and keeps dependency bases as heritage", async () => {
-    const root = await fixture(
-      `import type { ExternalBase } from "framework";
-${canonicalDeclarations}
-/** Framework-neutral readiness callbacks shared by adapters. */
-export interface OwnedHandlers {
-  /** Fires after readiness. */
-  onReady?: () => void;
-}
-/** Advanced adapter props. */
-export interface AdapterProps extends OwnedHandlers, ExternalBase {
-  /** Local sizing knob. */
-  height?: number;
-}
-`,
-      {
-        "node_modules/framework/package.json": JSON.stringify({
-          name: "framework",
-          types: "./index.d.ts",
-        }),
-        "node_modules/framework/index.d.ts":
-          "export interface ExternalBase { tabIndex?: number; hidden?: boolean; }\n",
-      },
-    );
-    const { manifest } = await analyzePublicApi(root);
-    const entry = manifest.packages[0]?.entryPoints[0];
-    const props = entry?.exports.find((candidate) => candidate.name === "AdapterProps");
-    expect(props?.signature).toContain("height?: number;");
-    expect(props?.signature).toContain("onReady?: () => void;");
-    expect(props?.signature).toContain("extends ExternalBase");
-    expect(props?.signature).not.toContain("OwnedHandlers");
-    expect(props?.signature).not.toContain("tabIndex");
-    expect(props?.signature).not.toContain("hidden");
-    expect(props?.memberDocs).toContainEqual({
-      name: "onReady",
-      documentation: "Fires after readiness.",
-    });
-  });
-});
+
 describe("public API policy", () => {
   it("rejects untyped error payloads, Error subclasses and ambiguous re-exports", async () => {
     const root = await fixture(
-      `${canonicalDeclarations}
+      `${canonical_declarations}
 /** Untyped operational failure. */
 export interface OperationalFailure { error: unknown; }
 /** Non-canonical public exception. */
@@ -260,55 +223,60 @@ export * from "./right.js";`,
     );
   });
 
-  it("writes one export and signature digest per line and reads them back", async () => {
+  it("writes one file per entry point with one block per export and reads them back", async () => {
     const root = await fixture();
     const { manifest } = await analyzePublicApi(root);
-    await mkdir(join(root, "scripts"), { recursive: true });
+    const directory = join(root, "scripts/public-api");
+    await mkdir(join(directory, "core"), { recursive: true });
+    await writeFile(join(directory, "core/removed-entry.txt"), "type Gone\n  type Gone = 1;\n");
     const written = await writePublicApiBaseline(root, manifest);
 
-    expect(written).toEqual(baselineFromManifest(manifest));
     expect(await readPublicApiBaseline(root)).toEqual(written);
-    const text = await readFile(join(root, "scripts/public-api-baseline.json"), "utf8");
-    for (const name of ["DataSource", "DocumentOp", "toXlsxTable"]) {
-      expect(text).toMatch(
-        new RegExp(`\\n    "@sheetwrite/core#\\.#${name}": "[0-9a-f]{12}",?\\n`),
-      );
-    }
+    const text = await readFile(join(directory, "core/index.txt"), "utf8");
+    expect(text).toContain(
+      [
+        "",
+        "interface DataSource",
+        "  export interface DataSource {",
+        "    getRows(request: unknown): Promise<unknown>;",
+        "  }",
+        "",
+        "",
+      ].join("\n"),
+    );
   });
 
-  it("rejects malformed baselines and files that are not one export per line", async () => {
+  it("rejects baseline files that are not in the written form", async () => {
     const root = await fixture();
-    const path = join(root, "scripts/public-api-baseline.json");
-    await mkdir(join(root, "scripts"), { recursive: true });
-    const exports = {
-      "@sheetwrite/core#.#Box": "0123456789ab",
-      "@sheetwrite/core#.#Store": "ba9876543210",
-    };
-    const baseline = { schemaVersion: 4, manifestFormatVersion: 2, exports };
+    const directory = join(root, "scripts/public-api");
+    const path = join(directory, "core/index.txt");
+    await writePublicApiBaseline(root, (await analyzePublicApi(root)).manifest);
+    const text = await readFile(path, "utf8");
+    const [first = "", second = "", ...rest] = text.slice(0, -1).split("\n\n");
 
-    await writeFile(path, `${JSON.stringify({ ...baseline, schemaVersion: 3 }, null, 2)}\n`);
-    await expect(readPublicApiBaseline(root)).rejects.toThrow(
-      "Invalid public API baseline artifact",
-    );
-    const unsorted = {
-      "@sheetwrite/core#.#Store": "ba9876543210",
-      "@sheetwrite/core#.#Box": "0123456789ab",
-    };
-    await writeFile(path, `${JSON.stringify({ ...baseline, exports: unsorted }, null, 2)}\n`);
-    await expect(readPublicApiBaseline(root)).rejects.toThrow("not sorted");
-    await writeFile(path, `${JSON.stringify(baseline)}\n`);
-    await expect(readPublicApiBaseline(root)).rejects.toThrow("not one export per line");
+    for (const [written, error] of [
+      [`${[second, first, ...rest].join("\n\n")}\n`, "sorted by name"],
+      [text.slice(0, -1), "does not end with a newline"],
+      [`${text}\n`, "indented declaration"],
+      [text.replace("\n  ", "\n"), "indented declaration"],
+    ] as const) {
+      await writeFile(path, written);
+      await expect(readPublicApiBaseline(root)).rejects.toThrow(error);
+    }
+    await writeFile(path, text);
+    await writeFile(join(directory, "core/index.json"), "{}\n");
+    await expect(readPublicApiBaseline(root)).rejects.toThrow("is not a .txt baseline file");
   });
 
   it("reports unlisted, removed and changed signatures but not documentation edits", async () => {
     const baseline = baselineFromManifest((await analyzePublicApi(await fixture())).manifest);
-    const issuesAfter = async (from: string, to: string) =>
+    const issues_after = async (from: string, to: string) =>
       checkPublicApiBaseline(
-        (await analyzePublicApi(await fixture(canonicalDeclarations.replace(from, to)))).manifest,
+        (await analyzePublicApi(await fixture(canonical_declarations.replace(from, to)))).manifest,
         baseline,
       ).map((issue) => [issue.code, issue.symbol]);
 
-    expect(await issuesAfter("interface DataSource", "interface DataProvider")).toEqual([
+    expect(await issues_after("interface DataSource", "interface DataProvider")).toEqual([
       ["unlisted-export", "DataProvider"],
       ["removed-export", "DataSource"],
     ]);
@@ -317,10 +285,10 @@ export * from "./right.js";`,
       ['{ op: "set" };', '{ op: "set" } | { op: "clear" };', "DocumentOp"],
       ["Box<T extends string = string>", "Box<T extends string | number = string>", "Box"],
     ] as const) {
-      expect(await issuesAfter(from, to)).toContainEqual(["changed-signature", symbol]);
+      expect(await issues_after(from, to)).toContainEqual(["changed-signature", symbol]);
     }
     expect(
-      await issuesAfter(
+      await issues_after(
         "/** Canonical document operation. */",
         "/** Changed document operation. */",
       ),

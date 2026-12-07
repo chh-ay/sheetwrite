@@ -8,8 +8,8 @@
   justify-content: space-between;
   margin-top: clamp(var(--sw-space-20), 10vh, var(--sw-space-section));
   padding: clamp(var(--sw-space-8), 4vw, var(--sw-space-12));
-  border: 1px solid color-mix(in srgb, var(--sw-accent) 40%, var(--sw-border));
-  border-radius: var(--sw-radius-xl);
+  border: var(--sw-hairline) solid color-mix(in srgb, var(--sw-accent) 40%, var(--sw-border));
+  border-radius: var(--sw-radius-lg);
   background: color-mix(in srgb, var(--sw-surface-1) 94%, transparent);
 }
 
@@ -21,7 +21,7 @@
 }
 
 .sw-lp-close p {
-  max-width: 38rem;
+  max-width: var(--sw-measure-lead);
   margin: var(--sw-space-3) 0 0;
   color: var(--sw-fg-muted);
   line-height: 1.6;
@@ -31,17 +31,17 @@
 
 .sw-landing-footer {
   position: relative;
-  border-top: 1px solid var(--sw-border);
+  border-top: var(--sw-hairline) solid var(--sw-border);
   background: color-mix(in srgb, var(--sw-surface-1) 82%, transparent);
   color: var(--sw-fg-muted);
 }
 
 .sw-landing-footer::before {
   position: absolute;
-  top: -1px;
+  top: calc(-1 * var(--sw-hairline));
   left: 50%;
-  width: min(36rem, 70%);
-  height: 1px;
+  width: min(var(--sw-footer-glow-width), 70%);
+  height: var(--sw-hairline);
   background: linear-gradient(90deg, transparent, var(--sw-accent), transparent);
   content: "";
   transform: translateX(-50%);
@@ -49,7 +49,7 @@
 
 .sw-landing-footer__inner {
   display: grid;
-  grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(var(--sw-card-min), 1fr) minmax(0, 2fr);
   gap: var(--sw-space-10) clamp(var(--sw-space-8), 6vw, var(--sw-space-20));
   width: min(var(--sw-frame-max), calc(100% - 2 * var(--sw-page-inset)));
   margin-inline: auto;
@@ -64,20 +64,24 @@
 }
 
 .sw-landing-footer__brand p {
-  max-width: 22rem;
+  max-width: var(--sw-footer-brand-measure);
   margin: var(--sw-space-3) 0 var(--sw-space-4);
   color: var(--sw-fg-muted);
   font-size: var(--sw-text-small);
   line-height: 1.55;
 }
 
+/* A chip: its own padding, a pill from its own line. */
 .sw-landing-footer__meta {
+  --sw-py: 0.3em;
+  --sw-px: 0.9em;
   display: inline-block;
-  padding: var(--sw-space-1) var(--sw-space-3);
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-pill);
+  padding: var(--sw-py) var(--sw-px);
+  border: var(--sw-hairline) solid var(--sw-border);
+  border-radius: calc(var(--sw-py) + var(--sw-lh) / 2 + var(--sw-hairline));
   color: var(--sw-fg-muted);
-  font: var(--sw-weight-semibold) var(--sw-text-caption) / 1 var(--sw-font-mono);
+  font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-control)
+    var(--sw-font-mono);
 }
 
 .sw-landing-footer__nav {
@@ -128,7 +132,7 @@
 
 .sw-landing__glow {
   position: fixed;
-  z-index: -1;
+  z-index: var(--sw-z-behind);
   inset: 0;
   width: 100vw;
   height: 100vh;

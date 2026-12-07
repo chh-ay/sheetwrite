@@ -5,6 +5,7 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
+use super::super::array::ast_produces_array;
 use super::super::matrix::{
     EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
@@ -41,8 +42,15 @@ impl Context<'_, '_> {
         )
     }
 
-    /// Reads a matrix whose cells must all be numbers.
+    /// Reads a matrix whose cells must all be numbers. A single value is a
+    /// 1×1 matrix, as Excel reads `MDETERM(5)`.
     fn numbers(&mut self, ast: &Ast) -> Result<(usize, usize, Vec<f64>), FormulaError> {
+        if !ast_produces_array(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
+            let value = self
+                .store
+                .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
+            return Ok((1, 1, vec![matrix_number(&value)?]));
+        }
         let matrix = self
             .store
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
@@ -51,13 +59,18 @@ impl Context<'_, '_> {
             .try_reserve_exact(matrix.values.len())
             .map_err(|_| FormulaError::Num)?;
         for value in &matrix.values {
-            numbers.push(match value {
-                Value::Number(number) => *number,
-                Value::Error(error) => return Err(*error),
-                Value::Text(_) | Value::Bool(_) | Value::Blank => return Err(FormulaError::Value),
-            });
+            numbers.push(matrix_number(value)?);
         }
         Ok((matrix.rows, matrix.cols, numbers))
+    }
+}
+
+/// A matrix cell as a number: text, logical values and blanks are `#VALUE!`.
+const fn matrix_number(value: &Value) -> Result<f64, FormulaError> {
+    match value {
+        Value::Number(number) => Ok(*number),
+        Value::Error(error) => Err(*error),
+        Value::Text(_) | Value::Bool(_) | Value::Blank => Err(FormulaError::Value),
     }
 }
 
@@ -174,9 +187,11 @@ pub(crate) fn evaluate_matrix(
             check_work(rows, inner, cols)?;
             EvalMatrix::validate_shape(rows, cols, 1, 0)?;
             let mut product = zeros(rows * cols)?;
-            // Iterator sums start at -0.0. Keep that sign for zero products.
+            // Start at -0.0, as an iterator sum does, so a product whose terms are all zero
+            // keeps the sign a dot product would give.
             product.fill(-0.0);
-            // Read each right-hand row once. Keep the original sum order.
+            // Read each right-hand row once. Each cell still adds its terms in order of the
+            // inner index.
             for (left_row, product_row) in
                 left.chunks_exact(inner).zip(product.chunks_exact_mut(cols))
             {
@@ -203,10 +218,11 @@ pub(crate) fn evaluate_matrix(
 fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
     let number = match ast {
         Ast::Num(number) => *number,
-        Ast::Pos(inner) => number_literal(inner)?,
-        Ast::Neg(inner) => -number_literal(inner)?,
+        Ast::Pos(inner, _) => number_literal(inner)?,
+        Ast::Neg(inner, _) => -number_literal(inner)?,
         Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)
@@ -227,7 +243,7 @@ fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Percent(_)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => return None,
@@ -235,12 +251,12 @@ fn literal_dimension(ast: &Ast) -> Option<Result<usize, FormulaError>> {
     Some(dimension_from_number(number))
 }
 
-/// The value of a number literal, `None` for any other node.
 const fn number_literal(ast: &Ast) -> Option<f64> {
     match ast {
         Ast::Num(number) => Some(*number),
         Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Parameter { .. }
         | Ast::Lambda(_)
@@ -261,9 +277,9 @@ const fn number_literal(ast: &Ast) -> Option<f64> {
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => None,
@@ -404,154 +420,5 @@ fn inverse(dimension: usize, mut matrix: Vec<f64>) -> Result<Vec<f64>, FormulaEr
         Ok(result)
     } else {
         Err(FormulaError::Num)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::store::CellStore;
-
-    const TOLERANCE: f64 = 1e-9;
-
-    fn store_with(blocks: &[(usize, usize, &[&[f64]])]) -> (CellStore, usize) {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(20, 30);
-        for (top, left, rows) in blocks {
-            for (row, numbers) in rows.iter().enumerate() {
-                for (col, number) in numbers.iter().enumerate() {
-                    store.set_number(sheet, top + row, left + col, *number, 0);
-                }
-            }
-        }
-        (store, sheet)
-    }
-
-    fn assert_block(store: &CellStore, sheet: usize, top: usize, left: usize, expected: &[&[f64]]) {
-        for (row, numbers) in expected.iter().enumerate() {
-            for (col, number) in numbers.iter().enumerate() {
-                let cell = store.get_cell(sheet, top + row, left + col);
-                assert_eq!(cell.string(), None, "({row}, {col})");
-                assert!(
-                    (cell.num() - number).abs() < TOLERANCE,
-                    "({row}, {col}): {}",
-                    cell.num()
-                );
-            }
-        }
-    }
-
-    fn text(store: &CellStore, sheet: usize, row: usize, col: usize) -> Option<String> {
-        store.get_cell(sheet, row, col).string()
-    }
-
-    #[test]
-    fn microsoft_determinant_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/mdeterm-function
-        let (mut store, sheet) = store_with(&[
-            (
-                0,
-                0,
-                &[
-                    &[1.0, 3.0, 8.0, 5.0],
-                    &[1.0, 3.0, 6.0, 1.0],
-                    &[1.0, 1.0, 1.0, 0.0],
-                    &[7.0, 3.0, 10.0, 2.0],
-                ],
-            ),
-            (
-                5,
-                0,
-                &[&[3.0, 6.0, 1.0], &[1.0, 1.0, 0.0], &[3.0, 10.0, 2.0]],
-            ),
-            (9, 0, &[&[3.0, 6.0], &[1.0, 1.0]]),
-            (12, 0, &[&[1.0, 2.0], &[2.0, 4.0]]),
-        ]);
-        store.set_string(sheet, 15, 1, "text", 0);
-        store.set_number(sheet, 15, 0, 1.0, 0);
-        store.set_number(sheet, 16, 0, 1.0, 0);
-        store.set_number(sheet, 16, 1, 1.0, 0);
-        for (row, formula) in [
-            "=MDETERM(A1:D4)",
-            "=MDETERM(A6:C8)",
-            "=MDETERM(A10:B11)",
-            "=MDETERM(A1:D2)",
-            "=MDETERM(A13:B14)",
-            "=MDETERM(A16:B17)",
-            "=MDETERM(MUNIT(3))",
-        ]
-        .iter()
-        .enumerate()
-        {
-            store.set_formula(sheet, row, 10, formula, 0);
-        }
-        store.recompute(sheet);
-        assert_block(&store, sheet, 0, 10, &[&[88.0], &[1.0], &[-3.0]]);
-        assert_eq!(text(&store, sheet, 3, 10).as_deref(), Some("#VALUE!"));
-        assert_block(&store, sheet, 4, 10, &[&[0.0]]);
-        assert_eq!(text(&store, sheet, 5, 10).as_deref(), Some("#VALUE!"));
-        assert_block(&store, sheet, 6, 10, &[&[1.0]]);
-    }
-
-    #[test]
-    fn microsoft_inverse_examples_and_singular_matrices() {
-        // https://support.microsoft.com/en-us/excel/functions/minverse-function
-        let (mut store, sheet) = store_with(&[
-            (0, 0, &[&[4.0, -1.0], &[2.0, 0.0]]),
-            (
-                3,
-                0,
-                &[&[1.0, 2.0, 1.0], &[3.0, 4.0, -1.0], &[0.0, 2.0, 0.0]],
-            ),
-            (7, 0, &[&[1.0, 2.0], &[2.0, 4.0]]),
-        ]);
-        store.set_formula(sheet, 0, 10, "=MINVERSE(A1:B2)", 0);
-        store.set_formula(sheet, 3, 10, "=MINVERSE(A4:C6)", 0);
-        store.set_formula(sheet, 7, 10, "=MINVERSE(A8:B9)", 0);
-        store.set_formula(sheet, 9, 10, "=MINVERSE(A1:C2)", 0);
-        store.recompute(sheet);
-        assert_block(&store, sheet, 0, 10, &[&[0.0, 0.5], &[-1.0, 2.0]]);
-        assert_block(
-            &store,
-            sheet,
-            3,
-            10,
-            &[
-                &[0.25, 0.25, -0.75],
-                &[0.0, 0.0, 0.5],
-                &[0.75, -0.25, -0.25],
-            ],
-        );
-        assert_eq!(text(&store, sheet, 7, 10).as_deref(), Some("#NUM!"));
-        assert_eq!(text(&store, sheet, 9, 10).as_deref(), Some("#VALUE!"));
-    }
-
-    #[test]
-    fn microsoft_product_and_identity_examples() {
-        // https://support.microsoft.com/en-us/excel/functions/mmult-function
-        // https://support.microsoft.com/en-us/excel/functions/munit-function
-        let (mut store, sheet) = store_with(&[
-            (0, 0, &[&[1.0, 3.0], &[7.0, 2.0]]),
-            (0, 2, &[&[2.0, 0.0], &[0.0, 2.0]]),
-            (3, 0, &[&[1.0, 2.0, 3.0]]),
-        ]);
-        store.set_number(sheet, 5, 0, 3.0, 0);
-        store.set_formula(sheet, 0, 10, "=MMULT(A1:B2,C1:D2)", 0);
-        store.set_formula(sheet, 3, 10, "=MUNIT(3)", 0);
-        store.set_formula(sheet, 7, 10, "=MMULT(A4:C4,MUNIT(3))", 0);
-        store.set_formula(sheet, 9, 10, "=MUNIT(A6)", 0);
-        store.set_formula(sheet, 13, 10, "=MMULT(A1:B2,A4:C4)", 0);
-        store.set_formula(sheet, 14, 10, "=MMULT(A1:B2,E1:F2)", 0);
-        store.set_formula(sheet, 15, 10, "=MUNIT(0)", 0);
-        store.set_formula(sheet, 16, 10, "=MUNIT(2000)", 0);
-        store.recompute(sheet);
-        assert_block(&store, sheet, 0, 10, &[&[2.0, 6.0], &[14.0, 4.0]]);
-        let identity: &[&[f64]] = &[&[1.0, 0.0, 0.0], &[0.0, 1.0, 0.0], &[0.0, 0.0, 1.0]];
-        assert_block(&store, sheet, 3, 10, identity);
-        assert_block(&store, sheet, 7, 10, &[&[1.0, 2.0, 3.0]]);
-        assert_block(&store, sheet, 9, 10, identity);
-        assert_eq!(text(&store, sheet, 13, 10).as_deref(), Some("#VALUE!"));
-        assert_eq!(text(&store, sheet, 14, 10).as_deref(), Some("#VALUE!"));
-        assert_eq!(text(&store, sheet, 15, 10).as_deref(), Some("#VALUE!"));
-        assert_eq!(text(&store, sheet, 16, 10).as_deref(), Some("#NUM!"));
     }
 }

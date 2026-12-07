@@ -9,11 +9,15 @@
 //! non-finite number reads as `#NUM!`, text missing from the pool as `#REF!`,
 //! and the first error in item order, or the first non-finite product or
 //! running total, decides the result. Items are visited in the same row-major
-//! order, so the total is the same.
+//! order, so the total is the same. Nothing is copied, so unlike the
+//! accumulator the kernel has no cell limit, as Excel has none.
 
 use super::matrix::written_range;
 use super::preview_limits::RangeRead;
+use super::range_reader::RangeReader;
 use super::range_view::{LiteralColumns, RangeView};
+use super::value::aggregate_number;
+use super::EvalPass;
 
 use crate::calc::Ast;
 use crate::cells::{payload_num, payload_str_id};
@@ -48,10 +52,6 @@ impl CellStore {
         for arg in args {
             let range = written_range(arg, self.name_scope(sheet))?;
             let reader = RangeView::clipped(self, range, depth).ok()?;
-            let (rows, cols) = reader.shape();
-            if (rows as u64).saturating_mul(cols as u64) > crate::types::RANGE_CELL_LIMIT {
-                return None;
-            }
             reader.charge_preview(RangeRead::Typed).ok()?;
             if *shape.get_or_insert(reader.shape()) != reader.shape() {
                 return None;
@@ -113,10 +113,76 @@ impl CellStore {
 
         Some(Value::number(total))
     }
+
+    /// `SUMPRODUCT` of `args` when each one is a written range and all have
+    /// one shape, in any storage and with formulas: the ranges are read in
+    /// step, one item at a time, so nothing is copied and no cell limit
+    /// applies. It answers as the accumulator path does: the first error
+    /// value of the first argument that has one wins, then a non-finite
+    /// product or total is `#NUM!`. `None` keeps the accumulator path, which
+    /// also reports shape and reference errors.
+    #[inline(never)]
+    pub(super) fn sum_product_streamed_family(
+        &self,
+        args: &[Ast],
+        sheet: usize,
+        pass: &mut EvalPass<'_>,
+        depth: usize,
+    ) -> Option<EvalResult> {
+        let mut readers: Vec<RangeReader<'_>> = Vec::new();
+        readers.try_reserve_exact(args.len()).ok()?;
+        for arg in args {
+            let range = written_range(arg, self.name_scope(sheet))?;
+            let reader = RangeReader::new(self, range, depth).ok()?;
+            if readers
+                .first()
+                .is_some_and(|first| first.shape() != reader.shape())
+            {
+                return None;
+            }
+            readers.push(reader);
+        }
+        let (rows, cols) = readers.first()?.shape();
+
+        // The accumulator reads each argument whole before it multiplies, so
+        // an argument's first error comes before any later argument's.
+        let mut first_errors: Vec<Option<FormulaError>> = Vec::new();
+        first_errors.try_reserve_exact(readers.len()).ok()?;
+        first_errors.resize(readers.len(), None);
+        let mut total = 0.0;
+        for _ in 0..rows * cols {
+            let mut product = 1.0;
+            for (reader, first_error) in readers.iter_mut().zip(&mut first_errors) {
+                let value = match reader.next_allow_errors(pass) {
+                    Ok(Some(value)) => value,
+                    Ok(None) => Value::Blank,
+                    Err(error) => return Some(Value::Error(error)),
+                };
+                product *= match value {
+                    Value::Error(error) => {
+                        first_error.get_or_insert(error);
+                        0.0
+                    }
+                    // Only a non-finite number fails here; it makes the
+                    // total non-finite, as the accumulator's `#NUM!`.
+                    Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
+                        aggregate_number(&value, true)
+                            .map_or(f64::NAN, |number| number.unwrap_or(0.0))
+                    }
+                };
+            }
+            // A non-finite product keeps the total non-finite, which
+            // `Value::number` reads as `#NUM!`.
+            total += product;
+        }
+
+        Some(match first_errors.into_iter().flatten().next() {
+            Some(error) => Value::Error(error),
+            None => Value::number(total),
+        })
+    }
 }
 
-// The slice loop tells empty and number kinds apart from the rest by their
-// bits alone.
 const _: () = assert!(
     KIND_EMPTY == 0 && KIND_NUMBER == 1,
     "the slice loop tells empty and number kinds apart by their bits"
@@ -178,10 +244,10 @@ mod tests {
 
     const ROWS: usize = 40;
 
-    /// Columns A–F mixing numbers, text, booleans and blanks; B also holds a
-    /// non-finite number and F numbers large enough to overflow a product.
-    /// G and H hold only numbers and blanks, with a non-finite number in H's
-    /// last rows.
+    /// Columns A–E mix numbers, text, booleans and blanks; B also holds a
+    /// non-finite number. F holds numbers large enough to overflow a
+    /// product. G and H hold only numbers and blanks, with a non-finite
+    /// number near the end of H.
     fn mixed_store() -> (CellStore, usize) {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(12, ROWS + 2);

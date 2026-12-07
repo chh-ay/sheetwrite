@@ -6,6 +6,7 @@ use regex_lite::{Captures, Regex};
 
 use super::super::regex_patterns::build_regex;
 
+use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
@@ -26,6 +27,23 @@ family_functions! {
     TEXTBEFORE,
     TEXTSPLIT,
     VALUETOTEXT,
+}
+
+/// The arguments of `function` that take one value. The delimiter of
+/// TEXTBEFORE and TEXTAFTER is not lifted: Excel reads an array there as a
+/// list of delimiters to match any of, as in TEXTSPLIT
+/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array; REGEXEXTRACT and
+/// TEXTSPLIT return arrays of their own.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::DOLLAR
+        | Function::FIXED
+        | Function::REGEXREPLACE
+        | Function::REGEXTEST
+        | Function::VALUETOTEXT => ValueArgs::ALL,
+        Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
+        Function::ARRAYTOTEXT | Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::NONE,
+    }
 }
 const MAX_TEXT_CHARS: usize = 32_767;
 const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 4;
@@ -69,10 +87,7 @@ impl Context<'_, '_> {
     }
 
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
-        let names = self.store.name_scope(self.sheet);
-        if range_from_ast(ast, names).is_some()
-            || super::super::array::ast_produces_array(ast, self.pass.shapes(names))
-        {
+        if self.is_array(ast) {
             self.store
                 .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)
         } else {
@@ -86,10 +101,37 @@ impl Context<'_, '_> {
         }
     }
 
+    /// Whether `ast` is a range or gives an array.
+    fn is_array(&self, ast: &Ast) -> bool {
+        let names = self.store.name_scope(self.sheet);
+        range_from_ast(ast, names).is_some()
+            || super::super::array::ast_produces_array(ast, self.pass.shapes(names))
+    }
+
+    /// The delimiter argument of TEXTBEFORE and TEXTAFTER: one text, read
+    /// as a scalar argument without a list to hold it, or the texts of an
+    /// array or range to match any of.
+    fn any_delimiter(&mut self, args: &[Ast]) -> Result<AnyDelimiter, FormulaError> {
+        match optional_ast(args, 1) {
+            Some(ast) if self.is_array(ast) => self.delimiter_list(ast).map(AnyDelimiter::Many),
+            _ => self.text(args, 1, "").map(AnyDelimiter::One),
+        }
+    }
+
     fn delimiters(&mut self, args: &[Ast], index: usize) -> Result<Vec<String>, FormulaError> {
         let Some(ast) = optional_ast(args, index) else {
             return Ok(Vec::new());
         };
+        let delimiters = self.delimiter_list(ast)?;
+        if delimiters.iter().any(String::is_empty) {
+            return Err(FormulaError::Value);
+        }
+        Ok(delimiters)
+    }
+
+    /// The texts of a delimiter argument: one value, or an array or range
+    /// of delimiters to match any of.
+    fn delimiter_list(&mut self, ast: &Ast) -> Result<Vec<String>, FormulaError> {
         let matrix = self.matrix(ast)?;
         let mut delimiters = Vec::new();
         let mut bytes = 0usize;
@@ -100,9 +142,6 @@ impl Context<'_, '_> {
                 .ok_or(FormulaError::Num)?;
             if bytes > MAX_TEXT_BYTES {
                 return Err(FormulaError::Num);
-            }
-            if delimiter.is_empty() {
-                return Err(FormulaError::Value);
             }
             delimiters.push(delimiter);
         }
@@ -163,6 +202,36 @@ fn delimiter_length(
     Ok(Some(end))
 }
 
+/// The delimiters of TEXTBEFORE and TEXTAFTER.
+enum AnyDelimiter {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl AnyDelimiter {
+    fn as_slice(&self) -> &[String] {
+        match self {
+            Self::One(delimiter) => std::slice::from_ref(delimiter),
+            Self::Many(delimiters) => delimiters,
+        }
+    }
+}
+
+/// The length of the first of `delimiters` that `text` starts with.
+fn first_delimiter_length(
+    text: &str,
+    delimiters: &[String],
+    insensitive: bool,
+    work: &mut usize,
+) -> Result<Option<usize>, FormulaError> {
+    for delimiter in delimiters {
+        if let Some(length) = delimiter_length(text, delimiter, insensitive, work)? {
+            return Ok(Some(length));
+        }
+    }
+    Ok(None)
+}
+
 fn split_parts<'a>(
     text: &'a str,
     delimiters: &[String],
@@ -178,7 +247,8 @@ fn split_parts<'a>(
         let mut parts = Vec::new();
         let mut comparisons = 0usize;
         for (index, part) in text.split(delimiter).enumerate() {
-            // ASCII byte lengths preserve the general scanner's comparison budget.
+            // Charge what the general scanner would: one comparison per character of each
+            // part, and one per match. In ASCII text each byte is one character.
             comparisons += part.len() + usize::from(index != 0);
             if !ignore_empty || !part.is_empty() {
                 parts.push(part);
@@ -197,14 +267,9 @@ fn split_parts<'a>(
     let mut start = 0;
     let mut offset = 0;
     while offset < text.len() {
-        let mut matched = None;
-        for delimiter in delimiters {
-            if let Some(length) = delimiter_length(&text[offset..], delimiter, insensitive, work)? {
-                matched = Some(length);
-                break;
-            }
-        }
-        if let Some(length) = matched {
+        if let Some(length) =
+            first_delimiter_length(&text[offset..], delimiters, insensitive, work)?
+        {
             if !ignore_empty || start != offset {
                 parts.push(&text[start..offset]);
             }
@@ -231,7 +296,8 @@ fn before_after(
 ) -> Result<Value, FormulaError> {
     arity(args, 2, 6)?;
     let text = context.text(args, 0, "")?;
-    let delimiter = context.text(args, 1, "")?;
+    let delimiter = context.any_delimiter(args)?;
+    let delimiters = delimiter.as_slice();
     let instance = context.integer(args, 2, 1)?;
     let insensitive = mode(context, args, 3)?;
     let match_end = mode(context, args, 4)?;
@@ -243,7 +309,8 @@ fn before_after(
         return Ok(Value::text(""));
     }
     let is_before = function == Function::TEXTBEFORE;
-    if delimiter.is_empty() {
+    // An empty delimiter matches at once.
+    if delimiters.iter().any(String::is_empty) {
         return text_value(if is_before == (instance > 0) {
             String::new()
         } else {
@@ -256,7 +323,7 @@ fn before_after(
     if instance > 0 {
         while offset < text.len() {
             if let Some(length) =
-                delimiter_length(&text[offset..], &delimiter, insensitive, &mut work)?
+                first_delimiter_length(&text[offset..], delimiters, insensitive, &mut work)?
             {
                 matches.push((offset, offset + length));
                 offset += length;
@@ -274,9 +341,9 @@ fn before_after(
     } else {
         let mut boundary = text.len();
         for (position, _) in text.char_indices().rev() {
-            if let Some(length) = delimiter_length(
+            if let Some(length) = first_delimiter_length(
                 &text[position..boundary],
-                &delimiter,
+                delimiters,
                 insensitive,
                 &mut work,
             )? {
@@ -333,7 +400,8 @@ fn fixed(
     text_value(format_number(rounded, &code)?.ok_or(FormulaError::Value)?)
 }
 
-/// Append directly so ARRAYTOTEXT does not allocate a string for each cell.
+/// Writes `value` at the end of `output`, so ARRAYTOTEXT builds one string, not one per
+/// cell. Only a number allocates, in `general_text`.
 fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), FormulaError> {
     match value {
         Value::Text(text) if strict => {
@@ -401,8 +469,9 @@ fn to_text(
 }
 
 /// The compiled program for a REGEX call's pattern. A literal pattern uses
-/// the program its formulas share. A computed pattern uses the program this
-/// recalculation keeps for it, which the pass drops when it ends.
+/// the program its formulas share. A computed pattern reuses a program this
+/// pass compiled for the same pattern and case mode, or compiles one and keeps
+/// it in the pass's small table of recent programs.
 fn compile_regex(
     results: &mut FormulaResults,
     args: &[Ast],
@@ -715,163 +784,6 @@ pub(super) fn bound(
 mod tests {
     use crate::store::CellStore;
 
-    fn assert_formulas(cases: &[(&str, &str)]) {
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(4, cases.len());
-        for (row, (formula, _)) in cases.iter().enumerate() {
-            store.set_formula(sheet, row, 0, formula, 0);
-        }
-        store.recompute(sheet);
-        for (row, (formula, expected)) in cases.iter().enumerate() {
-            assert_eq!(
-                store.get_cell(sheet, row, 0).string().as_deref(),
-                Some(*expected),
-                "{formula}"
-            );
-        }
-    }
-
-    #[test]
-    fn published_text_examples_and_delimiter_options() {
-        // https://support.microsoft.com/en-us/excel/functions/textbefore-function
-        // https://support.microsoft.com/en-us/excel/functions/textafter-function
-        // https://support.microsoft.com/en-us/excel/functions/fixed-function
-        // https://support.microsoft.com/en-us/excel/functions/dollar-function
-        assert_formulas(&[
-            (
-                r#"=TEXTBEFORE("Little red Riding Hood's red hood","red",2)"#,
-                "Little red Riding Hood's ",
-            ),
-            (
-                r#"=TEXTBEFORE("Little red Riding Hood's red hood","red",-2)"#,
-                "Little ",
-            ),
-            (r#"=TEXTAFTER("a-b-c","-",-1)"#, "c"),
-            (r#"=TEXTBEFORE("Socrates"," ",,,1)"#, "Socrates"),
-            (r#"=TEXTAFTER("Socrates"," ",,,1)"#, ""),
-            (r#"=TEXTBEFORE("ABCdef","c",,1)"#, "AB"),
-            (r#"=TEXTAFTER("éÉend","é",2,1)"#, "end"),
-            (r#"=TEXTBEFORE("abc","",-1)"#, "abc"),
-            (r#"=TEXTAFTER("abc","",-1)"#, ""),
-            (r#"=TEXTBEFORE("","x")"#, ""),
-            (r#"=TEXTBEFORE("a","x",,,, "missing")"#, "missing"),
-            (r#"=TEXTAFTER("a-b","-",,,,1/0)"#, "b"),
-            ("=FIXED(1234.567,1)", "1,234.6"),
-            ("=FIXED(1234.567,-1,TRUE)", "1230"),
-            ("=DOLLAR(-1234.567,2)", "($1,234.57)"),
-            ("=FIXED(1.005,2)", "1.01"),
-            ("=DOLLAR(2.675)", "$2.68"),
-            (r#"=VALUETOTEXT("a""b",1)"#, "\"a\"\"b\""),
-            ("=VALUETOTEXT(1/0)", "#DIV/0!"),
-        ]);
-    }
-
-    #[test]
-    fn documented_errors_and_unsupported_regex() {
-        // https://support.microsoft.com/en-us/excel/functions/textbefore-function
-        // https://support.microsoft.com/en-us/excel/functions/regexextract-function
-        assert_formulas(&[
-            (r#"=TEXTBEFORE("abc","x",0)"#, "#VALUE!"),
-            (r#"=TEXTBEFORE("abc","x",4)"#, "#VALUE!"),
-            (r#"=TEXTBEFORE("abc","x")"#, "#N/A"),
-            (r#"=TEXTAFTER("a-b","-",2)"#, "#N/A"),
-            (r#"=TEXTBEFORE("abc","b",,2)"#, "#VALUE!"),
-            (r#"=TEXTAFTER("abc","b",,,2)"#, "#VALUE!"),
-            (r#"=TEXTSPLIT("a","")"#, "#VALUE!"),
-            (r#"=TEXTSPLIT("a",",",,,2)"#, "#VALUE!"),
-            (r#"=REGEXEXTRACT("abc","[0-9]+")"#, "#N/A"),
-            (r#"=REGEXEXTRACT("abc","a",3)"#, "#VALUE!"),
-            (r#"=REGEXTEST("abc","[")"#, "#VALUE!"),
-            (r#"=REGEXTEST("ab","a(?=b)")"#, "#VALUE!"),
-            (r#"=REGEXEXTRACT("aa","(a)\1")"#, "#VALUE!"),
-            (r#"=REGEXREPLACE("ab","(?<=a)b","c")"#, "#VALUE!"),
-            (r#"=REGEXTEST("a","a",2)"#, "#VALUE!"),
-            ("=FIXED(1,128)", "#VALUE!"),
-            ("=DOLLAR(1,2,TRUE)", "#VALUE!"),
-            ("=VALUETOTEXT(1,2)", "#VALUE!"),
-            ("=VALUETOTEXT(1,0.5)", "#VALUE!"),
-            (r#"=REGEXEXTRACT("a","a",1.5)"#, "#VALUE!"),
-            (r#"=REGEXTEST("a","a",0.5)"#, "#VALUE!"),
-            ("=ARRAYTOTEXT(A1:A2,2)", "#VALUE!"),
-            (r#"=REGEXREPLACE("aaa","a",REPT("x",32767))"#, "#VALUE!"),
-        ]);
-    }
-
-    #[test]
-    fn regex_lite_limits_return_value_error() {
-        // https://docs.rs/regex-lite/0.1.9/regex_lite/#differences-with-the-regex-crate
-        assert_formulas(&[
-            (r#"=REGEXTEST("é","\p{L}")"#, "#VALUE!"),
-            (r#"=REGEXEXTRACT("é","\P{L}")"#, "#VALUE!"),
-            (r#"=REGEXTEST("É","é",1)"#, "#VALUE!"),
-            (r#"=REGEXTEST("É","(?i)é")"#, "#VALUE!"),
-            (r#"=REGEXREPLACE("É","\x{e9}","e",,1)"#, "#VALUE!"),
-            (r#"=VALUETOTEXT(REGEXTEST("é","é"))"#, "TRUE"),
-            (r#"=VALUETOTEXT(REGEXTEST("É","é"))"#, "FALSE"),
-            (r#"=VALUETOTEXT(REGEXTEST("AB","(?i)ab"))"#, "TRUE"),
-            (r#"=VALUETOTEXT(REGEXTEST("Ab","(?-i)ab",1))"#, "FALSE"),
-            (r#"=REGEXEXTRACT("Zé9","(?:[a-z]+)",0,1)"#, "Z"),
-            (r#"=REGEXEXTRACT("éabc","\w+")"#, "abc"),
-            (r#"=REGEXEXTRACT("١2","\d+")"#, "2"),
-            (r#"=REGEXEXTRACT("  ","\s+")"#, " "),
-        ]);
-    }
-
-    #[test]
-    fn regex_results_and_spill_shapes() {
-        // https://support.microsoft.com/en-us/excel/functions/regexextract-function
-        // https://support.microsoft.com/en-us/excel/functions/regexreplace-function
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(6, 20);
-        for (row, formula) in [
-            (0, r#"=REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+",1)"#),
-            (3, r#"=REGEXEXTRACT("12-ab","([0-9]+)-([a-z]+)",2)"#),
-            (6, r#"=REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+")"#),
-            (7, r#"=REGEXREPLACE("a1 a2 a3","a([0-9])","b$1",2)"#),
-            (8, r#"=REGEXREPLACE("a1 a2 a3","a[0-9]","x",-1)"#),
-            (9, r#"=REGEXREPLACE("a1 a2","a[0-9]","x")"#),
-            (10, r#"=REGEXREPLACE("abc","x","y")"#),
-            (11, r#"=VALUETOTEXT(REGEXTEST("Ab","ab"))"#),
-            (12, r#"=VALUETOTEXT(REGEXTEST("Ab","ab",1))"#),
-            (13, r#"=REGEXEXTRACT("ab","(a)(z)?(b)",2)"#),
-            (
-                14,
-                r#"=REGEXREPLACE("SoniaBrown","([A-Z][a-z]+)([A-Z][a-z]+)","$2, $1")"#,
-            ),
-            (15, r#"=REGEXREPLACE("a2","a([0-9])","$1x")"#),
-            (16, r#"=REGEXREPLACE("a2","a([0-9])","$$$1")"#),
-        ] {
-            store.set_formula(sheet, row, 2, formula, 0);
-        }
-        store.recompute(sheet);
-        for (row, column, expected) in [
-            (0, 2, "Dylan"),
-            (1, 2, "Williams"),
-            (3, 2, "12"),
-            (3, 3, "ab"),
-            (6, 2, "Dylan"),
-            (7, 2, "a1 b2 a3"),
-            (8, 2, "a1 a2 x"),
-            (9, 2, "x x"),
-            (10, 2, "abc"),
-            (11, 2, "FALSE"),
-            (12, 2, "TRUE"),
-            (13, 2, "a"),
-            (13, 3, ""),
-            (13, 4, "b"),
-            (14, 2, "Brown, Sonia"),
-            (15, 2, "2x"),
-            (16, 2, "$2"),
-        ] {
-            assert_eq!(
-                store.get_cell(sheet, row, column).string().as_deref(),
-                Some(expected)
-            );
-        }
-        assert_eq!(store.get_cell(sheet, 2, 2).kind(), 0);
-        assert_eq!(store.get_cell(sheet, 4, 2).kind(), 0);
-    }
-
     /// Six patterns read from cells, each in both case modes, give every
     /// formula its own result, and an edited pattern recalculates each
     /// REGEX function and the wildcard criteria that read the same text.
@@ -956,55 +868,6 @@ mod tests {
                     offset + 1
                 );
             }
-        }
-    }
-
-    #[test]
-    fn textsplit_range_delimiters_padding_and_serialization() {
-        // https://support.microsoft.com/en-us/excel/functions/textsplit-function
-        // https://support.microsoft.com/en-us/excel/functions/arraytotext-function
-        let mut store = CellStore::new();
-        let sheet = store.add_sheet(7, 16);
-        store.set_string(sheet, 0, 0, ",", 0);
-        store.set_string(sheet, 1, 0, ";", 0);
-        store.set_formula(sheet, 0, 2, r#"=TEXTSPLIT("a,b;c",A1:A2)"#, 0);
-        store.set_formula(sheet, 3, 2, r#"=TEXTSPLIT("a,b;c",",",";")"#, 0);
-        store.set_formula(
-            sheet,
-            6,
-            2,
-            r#"=TEXTSPLIT("a,,b;c",",",";",TRUE,0,"pad")"#,
-            0,
-        );
-        store.set_formula(sheet, 9, 2, r#"=TEXTSPLIT("aXbxc","x",,FALSE,1)"#, 0);
-        store.set_string(sheet, 12, 0, "say \"hi\"", 0);
-        store.set_number(sheet, 12, 1, 2.0, 0);
-        store.set_bool(sheet, 13, 0, true, 0);
-        store.set_formula(sheet, 12, 2, "=ARRAYTOTEXT(A13:B14,1)", 0);
-        store.set_formula(sheet, 13, 2, "=ARRAYTOTEXT(A13:B14)", 0);
-        store.recompute(sheet);
-        for (row, column, expected) in [
-            (0, 2, "a"),
-            (0, 3, "b"),
-            (0, 4, "c"),
-            (3, 2, "a"),
-            (3, 3, "b"),
-            (4, 2, "c"),
-            (4, 3, "#N/A"),
-            (6, 2, "a"),
-            (6, 3, "b"),
-            (7, 2, "c"),
-            (7, 3, "pad"),
-            (9, 2, "a"),
-            (9, 3, "b"),
-            (9, 4, "c"),
-            (12, 2, "{\"say \"\"hi\"\"\",2;TRUE,\"\"}"),
-            (13, 2, "say \"hi\", 2, TRUE, "),
-        ] {
-            assert_eq!(
-                store.get_cell(sheet, row, column).string().as_deref(),
-                Some(expected)
-            );
         }
     }
 }

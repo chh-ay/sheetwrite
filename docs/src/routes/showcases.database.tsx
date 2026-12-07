@@ -24,7 +24,7 @@ const description =
 
 export const Route = createFileRoute("/showcases/database")({
   head: () => ({
-    meta: pageMeta("Database and document lifecycle — Sheetwrite", description),
+    meta: pageMeta("Database and document lifecycle — Sheetwrite showcases", description),
     links: [
       { rel: "stylesheet", href: artStylesheet },
       { rel: "stylesheet", href: targetsStylesheet },

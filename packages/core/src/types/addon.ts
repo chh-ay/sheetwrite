@@ -1,6 +1,7 @@
 // Add-on contracts for @sheetwrite/core.
 // No runtime values live here.
 
+import type { EngineFamily } from "../engine.js";
 import type { FormulaSuggester } from "./formula-suggestion.js";
 import type { Grid } from "./grid.js";
 import type { QueryCommands } from "./query.js";
@@ -58,10 +59,10 @@ export interface SheetwriteAddonGridContext<Settings> {
    */
   historyCommand(command: (action: "open" | "save") => void): void;
   /**
-   * Gives the grid's formula bar a suggester: while a formula is typed in the
-   * bar, its suggestion shows as dimmed text after the caret and Tab takes
-   * it. The grid removes it when it is destroyed; the returned function
-   * removes it earlier.
+   * Gives the grid's formula bar a suggester. While a formula is typed in the
+   * bar, its suggestion shows as dimmed text after the caret and Tab takes it.
+   * The grid removes it when it is destroyed; the returned function removes it
+   * earlier.
    */
   formulaSuggestions(suggester: FormulaSuggester): () => void;
 }
@@ -79,6 +80,11 @@ export interface SheetwriteAddonGridContext<Settings> {
 export interface SheetwriteAddon<Settings = unknown> {
   /** Unique add-on name; it is also the key of its per-grid settings. */
   readonly name: string;
+  /**
+   * Engine families the add-on's hooks call; `initSheetwrite` loads them
+   * before `setup` runs.
+   */
+  readonly engineFamilies?: readonly EngineFamily[];
   /** Registers the add-on's page-wide parts with core. */
   setup?(context: SheetwriteAddonContext): void;
   /** Applies the add-on to one new grid. */

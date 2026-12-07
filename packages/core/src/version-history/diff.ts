@@ -1,9 +1,10 @@
 import type { DiffKernel } from "@sheetwrite/wasm/history";
 
+import { errorMessage } from "../error-text.js";
+import { editedCells, movedCellBounds } from "../operation-facts.js";
 import type { SheetwriteStore } from "../store.js";
 import type { StoreDataEngine } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
-import { movedCellBounds } from "../store/ranges.js";
 import { styleKey } from "../style-dictionary.js";
 import type { CellScalar, CellStyle } from "../types/cell.js";
 import type { SheetId } from "../types/coordinates.js";
@@ -26,9 +27,9 @@ export const HistoryDiffFlag = Object.freeze({
 });
 
 /**
- * Author index of a change that no write in the retained log reaches: the
- * difference is older than the log, so its author is not known. Also the
- * `beforeRow` and `beforeCol` of a cell on a row or column added later.
+ * Author index for a change whose author is not known. No write in the
+ * retained log reaches the change: the difference is older than the log. Also
+ * the `beforeRow` and `beforeCol` of a cell on a row or column added later.
  */
 export const HISTORY_DIFF_NONE = 0xffff_ffff;
 
@@ -36,7 +37,7 @@ export const HISTORY_DIFF_NONE = 0xffff_ffff;
 export const MAX_HISTORY_DIFF_ENTRIES = 1_000;
 
 /** Cells read from each version per window. */
-const WINDOW_CELLS = 65_536;
+export const WINDOW_CELLS = 65_536;
 
 /** Where the next page of a diff starts. Pass it back unchanged. */
 export interface HistoryDiffCursor {
@@ -77,9 +78,9 @@ export interface HistoryDiffCells {
   readonly row: Uint32Array;
   /** Zero-based column of each changed cell. */
   readonly col: Uint32Array;
-  /** Position in the earlier version, or `HISTORY_DIFF_NONE` on an added row or column. */
+  /** Row in the earlier version, or `HISTORY_DIFF_NONE` on an added row or column. */
   readonly beforeRow: Uint32Array;
-  /** Column in the earlier version, or `HISTORY_DIFF_NONE` on an added column. */
+  /** Column in the earlier version, or `HISTORY_DIFF_NONE` on an added row or column. */
   readonly beforeCol: Uint32Array;
   /** `HistoryDiffFlag` bits. */
   readonly flags: Uint8Array;
@@ -136,9 +137,9 @@ export interface HistoryDiffPage {
   /** Before and after of each changed cell, in `cells` order. */
   details: readonly HistoryDiffDetail[];
   /**
-   * `false` when part of the log between the versions is no longer retained:
-   * rows and columns are then compared by position before the retained part,
-   * and changes there have no known author.
+   * Whether the whole log between the versions is still retained. When
+   * `false`, rows and columns are compared by position before the retained
+   * part, and changes there have no known author.
    */
   logComplete: boolean;
   /** Present when more changes follow; pass it to the next request. */
@@ -159,16 +160,28 @@ export interface DiffInput {
 export function diffPageSize(request: HistoryDiffRequest): number {
   const size = request.maxEntries ?? MAX_HISTORY_DIFF_ENTRIES;
   if (!Number.isInteger(size) || size < 1 || size > MAX_HISTORY_DIFF_ENTRIES) {
-    throw new HistoryError("invalid-scope", "A diff page holds 1 to 1,000 changes");
+    throw new HistoryError(
+      "invalid-scope",
+      errorMessage(
+        "history-diff-page-holds-1-1000-changes",
+        "A diff page holds 1 to 1,000 changes",
+      ),
+    );
   }
 
   return size;
 }
 
-function engineOf(store: SheetwriteStore): StoreDataEngine {
+function engine_of(store: SheetwriteStore): StoreDataEngine {
   const engine = storeEngine(store);
   if (!engine) {
-    throw new HistoryError("integrity", "A rebuilt version has no document engine");
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-rebuilt-version-no-document-engine",
+        "A rebuilt version has no document engine",
+      ),
+    );
   }
 
   return engine;
@@ -187,7 +200,7 @@ function intern(list: string[], index: Map<string, number>, id: string): number 
 }
 
 /** Log state of one diff: sheet slots in the kernel and who last changed sheet settings. */
-interface Tracking {
+export interface Tracking {
   kernel: DiffKernel;
   slots: Map<SheetId, number>;
   authors: string[];
@@ -196,7 +209,14 @@ interface Tracking {
   workbookAuthor: number;
 }
 
-function sheetOf(operation: DocumentOp): SheetId | undefined {
+/** A version's sheet as the diff kernel sees it. */
+export interface SheetShape {
+  id: SheetId;
+  rowCount: number;
+  colCount: number;
+}
+
+function sheet_of(operation: DocumentOp): SheetId | undefined {
   if ("addr" in operation) {
     return operation.addr.sheet;
   }
@@ -213,37 +233,19 @@ function sheetOf(operation: DocumentOp): SheetId | undefined {
 }
 
 /** Cells that an operation writes, as a rectangle, or `null` for other operations. */
-function writtenCells(
+export function writtenCells(
   operation: DocumentOp,
 ): { sheet: SheetId; r0: number; c0: number; r1: number; c1: number } | null {
-  switch (operation.op) {
-    case "set":
-      return {
-        sheet: operation.addr.sheet,
-        r0: operation.addr.row,
-        c0: operation.addr.col,
-        r1: operation.addr.row,
-        c1: operation.addr.col,
-      };
-    case "setRange":
-    case "setBlock":
-    case "restoreBlock":
-    case "setRangeStyle":
-    case "clearRange":
-    case "permuteRows": {
-      const { start, end } = operation.range;
-
-      return {
-        sheet: operation.range.sheet,
-        r0: Math.min(start.row, end.row),
-        c0: Math.min(start.col, end.col),
-        r1: Math.max(start.row, end.row),
-        c1: Math.max(start.col, end.col),
-      };
-    }
-    default:
-      return null;
-  }
+  const range = operation.op === "setNote" ? null : editedCells(operation);
+  if (!range) return null;
+  const { start, end } = range;
+  return {
+    sheet: range.sheet,
+    r0: Math.min(start.row, end.row),
+    c0: Math.min(start.col, end.col),
+    r1: Math.max(start.row, end.row),
+    c1: Math.max(start.col, end.col),
+  };
 }
 
 /** Feed one logged operation to the kernel: writes, structure and sheet lifecycle. */
@@ -272,7 +274,7 @@ function track(state: Tracking, operation: DocumentOp, author: number): void {
     return;
   }
 
-  const sheet = sheetOf(operation);
+  const sheet = sheet_of(operation);
   if (sheet === undefined) {
     state.workbookAuthor = author;
     return;
@@ -317,7 +319,7 @@ function track(state: Tracking, operation: DocumentOp, author: number): void {
   }
 }
 
-/** Plain value of a sheet field, so maps and sets compare by content. */
+/** JSON text of a field value. Map entries and set items are sorted, so they compare by content. */
 function plain(value: unknown): string {
   if (value instanceof Map) {
     return JSON.stringify([...value.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -334,7 +336,10 @@ function plain(value: unknown): string {
  * Content IDs for the style IDs of both stores: two stores intern styles
  * independently, so equal styles are matched by content.
  */
-function styleTables(before: StoreDataEngine, after: StoreDataEngine): [Uint32Array, Uint32Array] {
+export function styleTables(
+  before: StoreDataEngine,
+  after: StoreDataEngine,
+): [Uint32Array, Uint32Array] {
   const ids = new Map<string, number>();
   const table = (engine: StoreDataEngine) => {
     const styles = engine.styleTable();
@@ -358,7 +363,7 @@ function styleTables(before: StoreDataEngine, after: StoreDataEngine): [Uint32Ar
 }
 
 /** Fields of two objects whose values differ, ignoring `skip`. */
-function changedFields(
+function changed_fields(
   before: object,
   after: object,
   skip: Readonly<Record<string, true>>,
@@ -389,7 +394,7 @@ const WORKBOOK_SKIP: Readonly<Record<string, true>> = {
 };
 
 /** Sheets that were added, removed, or changed outside their cell values. */
-function sheetChanges(before: Workbook, after: Workbook, state: Tracking): HistoryDiffSheet[] {
+function sheet_changes(before: Workbook, after: Workbook, state: Tracking): HistoryDiffSheet[] {
   const changes: HistoryDiffSheet[] = [];
   const earlier = new Map(before.sheets.map((sheet, order) => [sheet.id, { sheet, order }]));
   const later = new Set(after.sheets.map((sheet) => sheet.id));
@@ -408,7 +413,7 @@ function sheetChanges(before: Workbook, after: Workbook, state: Tracking): Histo
       return;
     }
 
-    const fields = changedFields(previous.sheet, sheet, SHEET_SKIP);
+    const fields = changed_fields(previous.sheet, sheet, SHEET_SKIP);
     if (previous.order !== order) {
       fields.push("order");
     }
@@ -439,8 +444,8 @@ function sheetChanges(before: Workbook, after: Workbook, state: Tracking): Histo
   return changes;
 }
 
-/** Rectangle pieces of one window: each lies inside one row and one column segment. */
-interface Piece {
+/** A rectangle piece of one window. It lies inside one row segment and one column segment. */
+export interface Piece {
   /** Offsets inside the window. */
   row: number;
   col: number;
@@ -475,33 +480,33 @@ function spans(
 }
 
 function pieces(
-  rowSegments: Uint32Array,
-  colSegments: Uint32Array,
+  row_segments: Uint32Array,
+  col_segments: Uint32Array,
   row0: number,
   rows: number,
   cols: number,
-  earlier: Sheet | undefined,
+  earlier: SheetShape | undefined,
 ): Piece[] {
   const out: Piece[] = [];
 
-  for (const [row, rowCount, beforeRow] of spans(rowSegments, row0, rows)) {
-    for (const [col, colCount, beforeCol] of spans(colSegments, 0, cols)) {
+  for (const [row, row_count, before_row] of spans(row_segments, row0, rows)) {
+    for (const [col, col_count, before_col] of spans(col_segments, 0, cols)) {
       // A position outside the earlier sheet can only come from a log that is
       // not complete; such cells are compared with nothing.
       const known =
         earlier !== undefined &&
-        beforeRow !== HISTORY_DIFF_NONE &&
-        beforeCol !== HISTORY_DIFF_NONE &&
-        beforeRow + rowCount <= earlier.rowCount &&
-        beforeCol + colCount <= earlier.columns.length;
+        before_row !== HISTORY_DIFF_NONE &&
+        before_col !== HISTORY_DIFF_NONE &&
+        before_row + row_count <= earlier.rowCount &&
+        before_col + col_count <= earlier.colCount;
 
       out.push({
         row: row - row0,
         col,
-        rows: rowCount,
-        cols: colCount,
-        beforeRow: known ? beforeRow : HISTORY_DIFF_NONE,
-        beforeCol: known ? beforeCol : HISTORY_DIFF_NONE,
+        rows: row_count,
+        cols: col_count,
+        beforeRow: known ? before_row : HISTORY_DIFF_NONE,
+        beforeCol: known ? before_col : HISTORY_DIFF_NONE,
       });
     }
   }
@@ -509,7 +514,42 @@ function pieces(
   return out;
 }
 
-function transferOf(
+/** Rows of the later version that one scan window holds. */
+function window_rows(cols: number): number {
+  return Math.max(1, Math.floor(WINDOW_CELLS / cols));
+}
+
+/**
+ * Every piece that a scan of `later` compares, in scan order, with `row` as
+ * the later sheet row. Callers use it to know which earlier cells each later
+ * cell is compared with.
+ */
+export function comparedPieces(
+  state: Tracking,
+  later: SheetShape,
+  earlier: SheetShape | undefined,
+): Piece[] {
+  const slot = state.slots.get(later.id);
+  if (slot === undefined || later.rowCount === 0 || later.colCount === 0) {
+    return [];
+  }
+
+  const row_segments = Uint32Array.from(state.kernel.rowSegments(slot));
+  const col_segments = Uint32Array.from(state.kernel.colSegments(slot));
+  const step = window_rows(later.colCount);
+  const out: Piece[] = [];
+
+  for (let row0 = 0; row0 < later.rowCount; row0 += step) {
+    const rows = Math.min(step, later.rowCount - row0);
+    for (const part of pieces(row_segments, col_segments, row0, rows, later.colCount, earlier)) {
+      out.push({ ...part, row: row0 + part.row });
+    }
+  }
+
+  return out;
+}
+
+export function transferOf(
   engine: StoreDataEngine,
   sheet: SheetId,
   row: number,
@@ -523,14 +563,17 @@ function transferOf(
     end: { row: row + rows - 1, col: col + cols - 1 },
   });
   if (!bytes) {
-    throw new HistoryError("integrity", "A rebuilt version could not be read");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-rebuilt-version-not-read", "A rebuilt version could not be read"),
+    );
   }
 
   return bytes;
 }
 
 /** Validate a cursor against the later version's sheets. */
-function startAt(cursor: HistoryDiffCursor | undefined, sheets: number): HistoryDiffCursor {
+function start_at(cursor: HistoryDiffCursor | undefined, sheets: number): HistoryDiffCursor {
   if (!cursor) {
     return { sheet: 0, row: 0, piece: 0, cell: 0 };
   }
@@ -540,7 +583,13 @@ function startAt(cursor: HistoryDiffCursor | undefined, sheets: number): History
       (value) => Number.isInteger(value) && value >= 0,
     ) && cursor.sheet < sheets;
   if (!valid) {
-    throw new HistoryError("invalid-scope", "The diff cursor does not belong to these versions");
+    throw new HistoryError(
+      "invalid-scope",
+      errorMessage(
+        "history-diff-cursor-not-belong-versions",
+        "The diff cursor does not belong to these versions",
+      ),
+    );
   }
 
   return cursor;
@@ -560,7 +609,7 @@ function scan(
   signal: AbortSignal | undefined,
 ): HistoryDiffCursor | undefined {
   const { kernel } = state;
-  const earlierSheets = new Map(earlier.sheets.map((sheet) => [sheet.id, sheet]));
+  const earlier_sheets = new Map(shapes_of(earlier).map((sheet) => [sheet.id, sheet]));
 
   for (let index = start.sheet; index < later.sheets.length; index++) {
     const sheet = later.sheets[index];
@@ -570,20 +619,33 @@ function scan(
     }
 
     const cols = sheet.columns.length;
-    const windowRows = Math.max(1, Math.floor(WINDOW_CELLS / cols));
-    const rowSegments = Uint32Array.from(kernel.rowSegments(slot));
-    const colSegments = Uint32Array.from(kernel.colSegments(slot));
+    const step = window_rows(cols);
+    const row_segments = Uint32Array.from(kernel.rowSegments(slot));
+    const col_segments = Uint32Array.from(kernel.colSegments(slot));
     const resuming = index === start.sheet;
 
-    for (let row0 = resuming ? start.row : 0; row0 < sheet.rowCount; row0 += windowRows) {
+    for (let row0 = resuming ? start.row : 0; row0 < sheet.rowCount; row0 += step) {
       signal?.throwIfAborted();
 
-      const rows = Math.min(windowRows, sheet.rowCount - row0);
+      const rows = Math.min(step, sheet.rowCount - row0);
       if (!kernel.loadAfter(transferOf(after, sheet.id, row0, 0, rows, cols))) {
-        throw new HistoryError("integrity", "The diff kernel rejected a rebuilt window");
+        throw new HistoryError(
+          "integrity",
+          errorMessage(
+            "history-diff-kernel-rejected-rebuilt-window",
+            "The diff kernel rejected a rebuilt window",
+          ),
+        );
       }
 
-      const parts = pieces(rowSegments, colSegments, row0, rows, cols, earlierSheets.get(sheet.id));
+      const parts = pieces(
+        row_segments,
+        col_segments,
+        row0,
+        rows,
+        cols,
+        earlier_sheets.get(sheet.id),
+      );
       const first = resuming && row0 === start.row ? start.piece : 0;
 
       for (let at = first; at < parts.length; at++) {
@@ -592,20 +654,26 @@ function scan(
           continue;
         }
 
-        const earlierCells = part.beforeRow !== HISTORY_DIFF_NONE;
+        const earlier_cells = part.beforeRow !== HISTORY_DIFF_NONE;
         if (
-          earlierCells &&
+          earlier_cells &&
           !kernel.loadBefore(
             transferOf(before, sheet.id, part.beforeRow, part.beforeCol, part.rows, part.cols),
           )
         ) {
-          throw new HistoryError("integrity", "The diff kernel rejected a rebuilt window");
+          throw new HistoryError(
+            "integrity",
+            errorMessage(
+              "history-diff-kernel-rejected-rebuilt-window",
+              "The diff kernel rejected a rebuilt window",
+            ),
+          );
         }
 
         const from = resuming && row0 === start.row && at === start.piece ? start.cell : 0;
         const next = kernel.compare(
           slot,
-          earlierCells,
+          earlier_cells,
           part.row,
           part.col,
           part.rows,
@@ -627,7 +695,13 @@ function scan(
   return undefined;
 }
 
-function cellIn(store: SheetwriteStore, sheet: SheetId, row: number, col: number): HistoryDiffCell {
+/** One cell of a rebuilt version as a diff detail. */
+export function cellIn(
+  store: SheetwriteStore,
+  sheet: SheetId,
+  row: number,
+  col: number,
+): HistoryDiffCell {
   const addr = { sheet, row, col };
   const cell = store.getCell(addr);
   const formula = store.getFormula(addr);
@@ -639,39 +713,47 @@ function cellIn(store: SheetwriteStore, sheet: SheetId, row: number, col: number
   };
 }
 
+/** The sheets of a rebuilt version, as the diff kernel sees them. */
+function shapes_of(workbook: Workbook): SheetShape[] {
+  return workbook.sheets.map((sheet) => ({
+    id: sheet.id,
+    rowCount: sheet.rowCount,
+    colCount: sheet.columns.length,
+  }));
+}
+
 /**
- * One page of the difference between two rebuilt versions. The kernel module
- * loads on the first call; both stores stay owned by the caller.
+ * Load the kernel module and feed it the log between two versions with the
+ * sheets `earlier` and `later`: sheet slots, row and column axis maps, and
+ * who wrote what. The caller frees `kernel` of the result.
  */
-export async function diffStores(input: DiffInput): Promise<HistoryDiffPage> {
-  const { request } = input;
+export async function trackLog(
+  earlier: readonly SheetShape[],
+  later: readonly SheetShape[],
+  commits: AsyncIterable<CommittedTransaction>,
+  request: HistoryDiffRequest,
+): Promise<Tracking> {
   const size = diffPageSize(request);
-  const { DiffKernel, loadHistoryKernel } = await import("@sheetwrite/wasm/history");
-  await loadHistoryKernel(request.kernel);
+  const { DiffKernel, loadHistoryKernel: load_history_kernel } =
+    await import("@sheetwrite/wasm/history");
+  await load_history_kernel(request.kernel);
   request.signal?.throwIfAborted();
 
-  const before = engineOf(input.before);
-  const after = engineOf(input.after);
-  const earlier = input.before.getWorkbook();
-  const later = input.after.getWorkbook();
-  const start = startAt(request.cursor, later.sheets.length);
+  const state: Tracking = {
+    kernel: new DiffKernel(size),
+    slots: new Map(),
+    authors: [],
+    authorIndex: new Map(),
+    sheetAuthors: new Map(),
+    workbookAuthor: HISTORY_DIFF_NONE,
+  };
 
-  const kernel = new DiffKernel(size);
   try {
-    const state: Tracking = {
-      kernel,
-      slots: new Map(),
-      authors: [],
-      authorIndex: new Map(),
-      sheetAuthors: new Map(),
-      workbookAuthor: HISTORY_DIFF_NONE,
-    };
-
-    for (const sheet of earlier.sheets) {
-      state.slots.set(sheet.id, kernel.addSheet(sheet.rowCount, sheet.columns.length, true));
+    for (const sheet of earlier) {
+      state.slots.set(sheet.id, state.kernel.addSheet(sheet.rowCount, sheet.colCount, true));
     }
 
-    for await (const commit of input.commits) {
+    for await (const commit of commits) {
       const author = intern(state.authors, state.authorIndex, commit.authorId);
       for (const operation of commit.operations) {
         track(state, operation, author);
@@ -680,36 +762,79 @@ export async function diffStores(input: DiffInput): Promise<HistoryDiffPage> {
     }
 
     // A sheet the retained log does not explain is compared by position.
-    for (const sheet of later.sheets) {
+    for (const sheet of later) {
       if (!state.slots.has(sheet.id)) {
-        const known = earlier.sheets.some((candidate) => candidate.id === sheet.id);
-        state.slots.set(sheet.id, kernel.addSheet(sheet.rowCount, sheet.columns.length, known));
+        const known = earlier.some((candidate) => candidate.id === sheet.id);
+        state.slots.set(sheet.id, state.kernel.addSheet(sheet.rowCount, sheet.colCount, known));
       }
     }
+  } catch (error) {
+    state.kernel.free();
+    throw error;
+  }
 
-    const [beforeStyles, afterStyles] = styleTables(before, after);
-    kernel.setStyles(beforeStyles, afterStyles);
+  return state;
+}
 
-    const cursor = scan(state, before, after, earlier, later, start, request.signal);
+/** Two rebuilt versions, whole or sparse, compared under one tracked log. */
+export interface TrackedInput {
+  before: SheetwriteStore;
+  after: SheetwriteStore;
+  logComplete: boolean;
+  request: HistoryDiffRequest;
+}
 
-    return page(state, input, later, earlier, cursor);
+/**
+ * One page of the difference between two rebuilt versions whose log `state`
+ * holds. Both stores and the kernel stay owned by the caller.
+ */
+export function diffTracked(state: Tracking, input: TrackedInput): HistoryDiffPage {
+  const { request } = input;
+  const before = engine_of(input.before);
+  const after = engine_of(input.after);
+  const earlier = input.before.getWorkbook();
+  const later = input.after.getWorkbook();
+  const start = start_at(request.cursor, later.sheets.length);
+
+  const [before_styles, after_styles] = styleTables(before, after);
+  state.kernel.setStyles(before_styles, after_styles);
+
+  const cursor = scan(state, before, after, earlier, later, start, request.signal);
+
+  return page(state, input, later, earlier, cursor);
+}
+
+/**
+ * One page of the difference between two rebuilt versions. The kernel module
+ * loads on the first call; both stores stay owned by the caller.
+ */
+export async function diffStores(input: DiffInput): Promise<HistoryDiffPage> {
+  const state = await trackLog(
+    shapes_of(input.before.getWorkbook()),
+    shapes_of(input.after.getWorkbook()),
+    input.commits,
+    input.request,
+  );
+
+  try {
+    return diffTracked(state, input);
   } finally {
-    kernel.free();
+    state.kernel.free();
   }
 }
 
 /** Read the page out of the kernel, with details for its cells. */
 function page(
   state: Tracking,
-  input: DiffInput,
+  input: TrackedInput,
   later: Workbook,
   earlier: Workbook,
   cursor: HistoryDiffCursor | undefined,
 ): HistoryDiffPage {
   const { kernel } = state;
-  const slotSheets = new Map([...state.slots].map(([sheet, slot]) => [slot, sheet]));
-  const sheetIds: SheetId[] = [];
-  const sheetIndex = new Map<string, number>();
+  const slot_sheets = new Map([...state.slots].map(([sheet, slot]) => [slot, sheet]));
+  const sheet_ids: SheetId[] = [];
+  const sheet_index = new Map<string, number>();
 
   const slots = Uint32Array.from(kernel.pageSheets());
   const cells: HistoryDiffCells = {
@@ -725,26 +850,28 @@ function page(
   const details: HistoryDiffDetail[] = [];
   for (let at = 0; at < slots.length; at++) {
     const slot = slots[at] ?? 0;
-    const sheet = slotSheets.get(slot) ?? "";
-    cells.sheet[at] = intern(sheetIds, sheetIndex, sheet);
+    const sheet = slot_sheets.get(slot) ?? "";
+    cells.sheet[at] = intern(sheet_ids, sheet_index, sheet);
 
     const row = cells.row[at] ?? 0;
     const col = cells.col[at] ?? 0;
-    const beforeRow = cells.beforeRow[at] ?? HISTORY_DIFF_NONE;
-    const beforeCol = cells.beforeCol[at] ?? HISTORY_DIFF_NONE;
+    const before_row = cells.beforeRow[at] ?? HISTORY_DIFF_NONE;
+    const before_col = cells.beforeCol[at] ?? HISTORY_DIFF_NONE;
 
     details.push({
       before:
-        beforeRow === HISTORY_DIFF_NONE ? null : cellIn(input.before, sheet, beforeRow, beforeCol),
+        before_row === HISTORY_DIFF_NONE
+          ? null
+          : cellIn(input.before, sheet, before_row, before_col),
       after: cellIn(input.after, sheet, row, col),
       writers: [...kernel.cellAuthors(slot, row, col)],
     });
   }
 
   return {
-    sheets: sheetChanges(earlier, later, state),
-    workbook: changedFields(earlier, later, WORKBOOK_SKIP),
-    sheetIds,
+    sheets: sheet_changes(earlier, later, state),
+    workbook: changed_fields(earlier, later, WORKBOOK_SKIP),
+    sheetIds: sheet_ids,
     authors: state.authors,
     cells,
     details,

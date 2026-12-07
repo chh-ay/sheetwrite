@@ -34,9 +34,15 @@ charts.dispose();
 - The cache removes the old views before it calls the listeners, so `get` in a listener returns the new data.
 - `dispose()` stops the cache. After `dispose`, `get` and `subscribe` throw.
 
-A `ChartView` contains plain data. Each series has its values, categories, and number formats, and it shows if the source was truncated or refers to a deleted range (`#REF!`). Core reads at most `MAX_CHART_POINTS` points for each series.
+A `ChartView` contains plain data. Each series has its values, categories, and number formats, and it shows if the source was truncated or refers to a deleted range (`#REF!`). Core reads at most `MAX_CHART_POINTS` (10,000) points for each series.
+
+`view.chart` is the store's own definition, typed `ReadonlyChartDefinition`, and development builds freeze it. To change a chart, edit a copy from `grid.getCharts(sheet)` and commit it with `grid.setChart`.
 
 When you replace the workbook, you get a new store. Make a new cache for the new store.
+
+## Charts over pivots
+
+A chart with `pivot` plots that pivot's result, as an Excel PivotChart does. The categories are the leaf row items, and each value field, measures included, is one series. Subtotals and grand totals are never points. Until the engine's `pivot` family loads, the chart has no series. On a dashboard sheet, a chart item charts a pivot the same way. See [Charts over pivots](https://www.sheetwrite.dev/docs/features/analysis/charts/#charts-over-pivots) and [Dashboards](https://www.sheetwrite.dev/docs/features/analysis/dashboards/).
 
 ## Install the add-on
 
@@ -52,14 +58,16 @@ const charts = openChartViews(store);
 const view = charts.get({ sheet: "s", id: "sales" });
 ```
 
-The `@sheetwrite/charts` root entry installs nothing when you import it.
+The `@sheetwrite/charts` root entry installs nothing when you import it, and it does not hold the drawing code: `chartsAddon()` loads that on its own, when a grid first draws a chart.
 
 ## Draw a chart
+
+The drawing code is its own entry, `@sheetwrite/charts/svg`. Import it only where you draw charts yourself; a page that imports it loads the drawing code with it.
 
 `renderChartSvg(view, { width, height })` returns an `<svg>` element for one `ChartView`. It draws column, bar, line, area, pie, doughnut and scatter charts:
 
 ```ts
-import { renderChartSvg } from "@sheetwrite/charts";
+import { renderChartSvg } from "@sheetwrite/charts/svg";
 
 host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 ```
@@ -74,5 +82,13 @@ host.replaceChildren(renderChartSvg(view, { width: 320, height: 200 }));
 - The element has `role="img"`, a `<title>` with the chart title and kind, and a `<desc>` with the series names and point counts.
 
 Series colors come from the CSS variables `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, and text uses `--sheetwrite-fg`. `@sheetwrite/core/styles/charts.css`, which `@sheetwrite/core/styles.css` includes, sets these variables for the light and dark themes. Set them on the grid or the page to change the colors.
+
+The chart's format draws as Excel's Format pane sets it:
+
+- `colors` picks a Change Colors palette over the first six variables, which stand for the theme's Accent 1 to 6; monochromatic palettes mix them with black or white. A color `accent1` to `accent6` reads the same variables, so it follows the theme too.
+- Each series takes its `fill`, its `line` (color, width in points and dash type) and its `marker`; a scatter series draws a line only when it has one.
+- `dataLabels` and a series's own `dataLabels` draw the series name, category, value and percentage, joined by commas, at their Label Position. A series with more points than the plot has pixels draws no labels.
+- `axes.x` and `axes.y` set the bounds, the major unit, the tick labels' number format and the gridlines; minor gridlines split each major step in five.
+- `chartArea` and `plotArea` draw a fill and a border behind the chart and the plot.
 
 `createChartRenderer(store)` is the renderer that `chartsAddon()` gives to core. A grid uses it to draw each chart in its box. A chart draws again only when an edit changes it or its box size changes, at most once in each animation frame.

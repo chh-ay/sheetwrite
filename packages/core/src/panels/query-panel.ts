@@ -1,8 +1,10 @@
-// Data › Queries & Connections and Data › Get Data (#227). The panel lists the
+// Data › Queries & Connections and Data › Get Data. The panel lists the
 // saved queries and edits one at a time. It never runs a query itself: saving
 // goes through the session's `define`, which checks the plan in the query
 // engine first, and refresh goes through the session's host fetch callback.
 
+import { h } from "../dom.js";
+import { dropdown, type Dropdown } from "../dropdown.js";
 import {
   onQueryCommandsChange,
   queryCommandsOf,
@@ -12,7 +14,22 @@ import {
 import type { DocumentOp } from "../types/document.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import type { QueryStep, SavedQuery, SavedQuerySource } from "../types/query.js";
-import { panelField, panelSection, rejectionMessage, selectOf } from "./panel-dom.js";
+import {
+  panelActions,
+  panelButton as button,
+  panelCard,
+  panelCheckbox,
+  panelControl,
+  panelField,
+  panelList,
+  panelMeta,
+  panelNote as note,
+  panelSection,
+  panelStatus,
+  panelSubmit,
+  panelTextInput as text_input,
+  rejectionMessage,
+} from "./panel-dom.js";
 import {
   columnsAfter,
   columnsAfterStep,
@@ -30,156 +47,132 @@ import { formatRangeText, parseRangeText } from "./range-text.js";
 const SOURCE_KINDS: readonly (readonly [SavedQuerySource["kind"], string])[] = [
   ["csv", "CSV"],
   ["json", "JSON"],
-  ["host", "Host data"],
+  ["host", "Data from this app"],
 ];
 
-const NO_SESSION = "Queries are not connected in this grid.";
+const NO_SESSION = "Queries aren't available in this workbook.";
 const NO_NAME = "Enter a query name.";
-const NO_SOURCE_ID = "Enter the source ID that the host fetch callback knows.";
-const NO_TABLE_NAME = "Enter a table name for the output.";
+const NO_SOURCE_ID = "Enter the name this app uses for the data.";
+const NO_TABLE_NAME = "Enter a name for the table the query loads.";
 const REFRESHED = "Queries refreshed.";
-const REFRESHING = "Refreshing queries.";
+const REFRESHING = "Refreshing queries…";
 const SAVED = "Query saved.";
 const KEPT_IN_FILE =
-  "It stays in the file unchanged while the saved queries are not edited; a change to the saved queries drops it on the next XLSX save.";
-
-function button(label: string, run: () => void, focusKey?: string): HTMLButtonElement {
-  const control = document.createElement("button");
-  control.type = "button";
-  control.className = "sheetwrite-panel-control";
-  control.textContent = label;
-  if (focusKey !== undefined) control.dataset.focusKey = focusKey;
-  control.addEventListener("click", run);
-  return control;
-}
-
-function textInput(value = ""): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  input.value = value;
-  return input;
-}
-
-function note(text = ""): HTMLParagraphElement {
-  const paragraph = document.createElement("p");
-  paragraph.className = "sheetwrite-panel-note";
-  paragraph.textContent = text;
-  return paragraph;
-}
+  "It stays in the file as it is. If you change a query here, it is left out the next time you save as Excel.";
 
 /** One step row of the editor: a kind and its one-line text. */
 interface StepRow {
-  readonly kind: HTMLSelectElement;
+  readonly kind: Dropdown;
   readonly text: HTMLInputElement;
   readonly error: HTMLParagraphElement;
 }
 
-function savedQueries(grid: Grid): readonly SavedQuery[] {
+function saved_queries(grid: Grid): readonly SavedQuery[] {
   return grid.store.getWorkbook().queries ?? [];
 }
 
-function outputText(grid: Grid, query: SavedQuery): string {
+function output_text(grid: Grid, query: SavedQuery): string {
   const output = query.output;
-  if (output === undefined) return "Connection only";
+  if (output === undefined) return "Connection only, not loaded to a sheet";
   const sheets = grid.store.getWorkbook().sheets;
   const anchor = formatRangeText(
     { sheet: output.anchor.sheet, start: output.anchor, end: output.anchor },
     sheets,
     "",
   );
-  return `Table ${output.tableName} at ${anchor}`;
+  return `Loads table ${output.tableName} at ${anchor}`;
 }
 
-/** The panel; `create` opens it with an empty new-query form focused. */
+/** The Queries & Connections panel; `create` opens it with an empty new-query form focused. */
 export function queryPanel(grid: Grid, create: boolean): GridPanel {
   return {
     title: "Queries & Connections",
     render(body) {
-      const status = note();
-      status.setAttribute("role", "status");
+      const status = panelStatus();
       const cancel = button("Cancel refresh", () => void toggleQueryRefresh(grid, null));
-      const refreshAll = button("Refresh All", () => refresh(null), "refresh-all");
-      const statusSection = panelSection("Refresh");
-      statusSection.append(refreshAll, cancel, status);
+      const refresh_all = button("Refresh All", () => refresh(null), "refresh-all");
+      const status_section = panelSection("Refresh");
+      status_section.append(panelActions(refresh_all, cancel), status);
 
       const list = panelSection("Queries");
-      const entries = document.createElement("div");
-      list.append(entries);
+      const empty = note("No saved queries yet.");
+      const entries = panelList("Saved queries");
+      list.append(empty, entries);
 
-      const kept = panelSection("Kept from the file");
-      const keptEntries = document.createElement("div");
-      kept.append(keptEntries);
+      const kept = panelSection("Queries Sheetwrite can't edit");
+      const kept_entries = panelList();
+      kept.append(kept_entries);
       kept.hidden = true;
 
-      const editor = panelSection("Query");
-      const form = document.createElement("form");
-      const name = panelField("Name", textInput(), "query-name");
-      const kind = panelField("Source", selectOf(SOURCE_KINDS, "csv"), "query-source-kind");
-      const sourceId = panelField("Source ID", textInput(), "query-source-id");
-      const locator = panelField("Address (public, no credentials)", textInput(), "query-locator");
-      const columnsArea = document.createElement("textarea");
-      columnsArea.rows = 4;
-      columnsArea.className = "sheetwrite-panel-control";
-      columnsArea.dataset.focusKey = "query-columns";
-      columnsArea.placeholder = "Region: text\nTotal: number";
-      const columnsLabel = document.createElement("label");
-      columnsLabel.className = "sheetwrite-panel-field";
-      const columnsTitle = document.createElement("span");
-      columnsTitle.className = "sheetwrite-panel-label";
-      columnsTitle.textContent = "Columns (Name: type, one per line)";
-      const columnsError = note();
-      columnsLabel.append(columnsTitle, columnsArea, columnsError);
+      const editor = panelSection("Query details");
+      const form = h("form", "sheetwrite-panel-form");
+      const name = panelField("Name", text_input(), "query-name");
+      const kind = panelField("Source", dropdown(SOURCE_KINDS, "csv"), "query-source-kind");
+      const source_id = panelField("Source name", text_input(), "query-source-id");
+      const locator = panelField("Web address", text_input(), "query-locator");
+      const locator_hint = note("Use a public address. Don't put a password or key in it.");
+      const columns_area = panelControl(
+        h("textarea", {
+          rows: 4,
+          "data-focus-key": "query-columns",
+          placeholder: "Region: text\nTotal: number",
+        }),
+      );
+      const columns_hint = note("One per line, as Name: type.");
+      const columns_error = note();
+      const columns_label = h(
+        "label",
+        "sheetwrite-panel-field",
+        h("span", "sheetwrite-panel-label", "Columns"),
+        columns_area,
+        columns_hint,
+        columns_error,
+      );
 
-      const stepsList = document.createElement("ol");
-      stepsList.className = "sheetwrite-query-steps";
-      const stepsLabel = note("Steps run in order. Name columns as they are before each step.");
-      const addStep = button("Add step", () => appendStep("filter", ""), "query-add-step");
+      const steps_list = h("ol", { className: "sheetwrite-panel-list", "aria-label": "Steps" });
+      const steps_label = note("Steps run in order. Name columns as they are before each step.");
+      const add_step = button("Add step", () => append_step("filter", ""), "query-add-step");
 
-      const load = document.createElement("input");
-      load.type = "checkbox";
-      load.checked = true;
-      load.dataset.focusKey = "query-load";
-      const loadLabel = document.createElement("label");
-      loadLabel.className = "sheetwrite-panel-check";
-      loadLabel.append(load, "Load to a table");
-      const tableName = panelField("Table name", textInput(), "query-table-name");
-      const anchor = panelField("Top-left cell", textInput("A1"), "query-anchor");
+      const { element: load_label, box: load } = panelCheckbox(
+        "Load to a table",
+        true,
+        "query-load",
+      );
+      const table_name = panelField("Table name", text_input(), "query-table-name");
+      const anchor = panelField("Top-left cell", text_input("A1"), "query-anchor");
 
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.className = "sheetwrite-panel-control";
-      save.textContent = "Save";
-      save.dataset.focusKey = "query-save";
-      const formError = note();
-      formError.setAttribute("role", "alert");
+      const save = panelSubmit("Save", "query-save");
+      const form_error = note();
+      form_error.setAttribute("role", "alert");
       form.append(
         name.element,
         kind.element,
-        sourceId.element,
+        source_id.element,
         locator.element,
-        columnsLabel,
-        stepsLabel,
-        stepsList,
-        addStep,
-        loadLabel,
-        tableName.element,
+        locator_hint,
+        columns_label,
+        steps_label,
+        steps_list,
+        panelActions(add_step),
+        load_label,
+        table_name.element,
         anchor.element,
-        save,
-        button("New query", () => edit(undefined), "query-new"),
-        formError,
+        panelActions(
+          save,
+          button("New query", () => edit(undefined), "query-new"),
+        ),
+        form_error,
       );
       editor.append(form);
-      body.append(statusSection, list, kept, editor);
+      body.append(status_section, list, kept, editor);
 
       let editing: SavedQuery | undefined;
       let rows: StepRow[] = [];
 
-      const showStatus = (): void => {
+      const show_status = (): void => {
         const running = queryRefreshRunning(grid);
         cancel.hidden = !running;
-        refreshAll.hidden = running;
+        refresh_all.hidden = running;
         if (running) status.textContent = REFRESHING;
       };
 
@@ -190,73 +183,81 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         });
       };
 
-      const appendStep = (stepKind: StepKind, text: string): void => {
-        const item = document.createElement("li");
-        const kindSelect = selectOf(
+      const append_step = (step_kind: StepKind, text: string): void => {
+        const item = h("li", "sheetwrite-panel-card");
+        const kind_select = dropdown(
           STEP_KINDS.map(([value, label]) => [value, label] as const),
-          stepKind,
+          step_kind,
         );
-        kindSelect.className = "sheetwrite-panel-control";
-        kindSelect.setAttribute("aria-label", "Step kind");
-        const input = textInput(text);
-        input.className = "sheetwrite-panel-control";
+        panelControl(kind_select);
+        kind_select.setAttribute("aria-label", "Step kind");
+        const input = text_input(text);
+        panelControl(input);
         input.setAttribute("aria-label", "Step");
-        const hint = (): void => {
-          input.placeholder = STEP_KINDS.find(([value]) => value === kindSelect.value)?.[2] ?? "";
+        // A long step runs past the field; its tooltip has it whole, as in Excel.
+        const show_full_text = (): void => {
+          input.title = input.value;
         };
-        kindSelect.addEventListener("change", hint);
+        input.addEventListener("input", show_full_text);
+        show_full_text();
+        const hint = (): void => {
+          input.placeholder = STEP_KINDS.find(([value]) => value === kind_select.value)?.[2] ?? "";
+        };
+        kind_select.addEventListener("change", hint);
         hint();
         const error = note();
-        const row: StepRow = { kind: kindSelect, text: input, error };
+        const row: StepRow = { kind: kind_select, text: input, error };
         const move = (offset: number): void => {
           const index = rows.indexOf(row);
           const target = index + offset;
           if (target < 0 || target >= rows.length) return;
           rows.splice(index, 1);
           rows.splice(target, 0, row);
-          const sibling = stepsList.children[offset < 0 ? target : target + 1] ?? null;
-          stepsList.insertBefore(item, sibling);
+          const sibling = steps_list.children[offset < 0 ? target : target + 1] ?? null;
+          steps_list.insertBefore(item, sibling);
           input.focus();
         };
         item.append(
-          kindSelect,
+          kind_select,
           input,
-          button("Move up", () => move(-1)),
-          button("Move down", () => move(1)),
-          button("Remove step", () => {
-            rows = rows.filter((candidate) => candidate !== row);
-            item.remove();
-          }),
+          panelActions(
+            button("Move up", () => move(-1)),
+            button("Move down", () => move(1)),
+            button("Remove step", () => {
+              rows = rows.filter((candidate) => candidate !== row);
+              item.remove();
+            }),
+          ),
           error,
         );
         rows.push(row);
-        stepsList.append(item);
+        steps_list.append(item);
       };
 
       const edit = (query: SavedQuery | undefined): void => {
         editing = query;
-        formError.textContent = "";
-        columnsError.textContent = "";
+        form_error.textContent = "";
+        columns_error.textContent = "";
         name.setError(null);
-        sourceId.setError(null);
-        tableName.setError(null);
+        source_id.setError(null);
+        table_name.setError(null);
         anchor.setError(null);
         name.control.value = query?.name ?? "";
         kind.control.value = query?.source.kind ?? "csv";
-        sourceId.control.value = query?.source.sourceId ?? "";
+        source_id.control.value = query?.source.sourceId ?? "";
         locator.control.value =
           query !== undefined && query.source.kind !== "host" ? (query.source.locator ?? "") : "";
-        columnsArea.value = query === undefined ? "" : sourceColumnsText(query.source.columns);
-        stepsList.replaceChildren();
+        columns_area.value = query === undefined ? "" : sourceColumnsText(query.source.columns);
+        steps_list.replaceChildren();
         rows = [];
         if (query !== undefined) {
-          const queries = savedQueries(grid);
+          const queries = saved_queries(grid);
           query.steps.forEach((step, index) => {
-            appendStep(step.kind, stepText(step, columnsAfter(query, queries, index), queries));
+            append_step(step.kind, stepText(step, columnsAfter(query, queries, index), queries));
           });
         }
         load.checked = query === undefined || query.output !== undefined;
-        tableName.control.value = query?.output?.tableName ?? "";
+        table_name.control.value = query?.output?.tableName ?? "";
         const sheets = grid.store.getWorkbook().sheets;
         const output = query?.output;
         anchor.control.value =
@@ -270,42 +271,44 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         name.control.focus();
       };
 
-      const syncKind = (): void => {
-        locator.element.hidden = kind.control.value === "host";
+      const sync_kind = (): void => {
+        const host_data = kind.control.value === "host";
+        locator.element.hidden = host_data;
+        locator_hint.hidden = host_data;
       };
-      kind.control.addEventListener("change", syncKind);
-      const syncLoad = (): void => {
-        tableName.element.hidden = !load.checked;
+      kind.control.addEventListener("change", sync_kind);
+      const sync_load = (): void => {
+        table_name.element.hidden = !load.checked;
         anchor.element.hidden = !load.checked;
       };
-      load.addEventListener("change", syncLoad);
+      load.addEventListener("change", sync_load);
 
       /** Builds the definition from the form, or shows why it cannot. */
       const definition = (): SavedQuery | undefined => {
-        const queries = savedQueries(grid);
-        const queryName = name.control.value.trim();
-        name.setError(queryName === "" ? NO_NAME : null);
-        const id = sourceId.control.value.trim();
-        sourceId.setError(id === "" ? NO_SOURCE_ID : null);
-        const columns = parseSourceColumns(columnsArea.value, editing?.source.columns);
-        columnsError.textContent = "error" in columns ? columns.error : "";
-        if (queryName === "" || id === "" || "error" in columns) return undefined;
+        const queries = saved_queries(grid);
+        const query_name = name.control.value.trim();
+        name.setError(query_name === "" ? NO_NAME : null);
+        const id = source_id.control.value.trim();
+        source_id.setError(id === "" ? NO_SOURCE_ID : null);
+        const columns = parseSourceColumns(columns_area.value, editing?.source.columns);
+        columns_error.textContent = "error" in columns ? columns.error : "";
+        if (query_name === "" || id === "" || "error" in columns) return undefined;
 
-        const queryId =
-          editing?.id ?? freshId(queryName, new Set(queries.map((query) => query.id)));
+        const query_id =
+          editing?.id ?? freshId(query_name, new Set(queries.map((query) => query.id)));
         const address = locator.control.value.trim();
-        const sourceKind = SOURCE_KINDS.find(([value]) => value === kind.control.value)?.[0];
+        const source_kind = SOURCE_KINDS.find(([value]) => value === kind.control.value)?.[0];
         let source: SavedQuerySource;
-        if (sourceKind === "host" || sourceKind === undefined) {
+        if (source_kind === "host" || source_kind === undefined) {
           source = { kind: "host", sourceId: id, columns: columns.value };
         } else {
           // Options the form does not show stay as they were saved.
-          const previous = editing?.source.kind === sourceKind ? editing.source : undefined;
+          const previous = editing?.source.kind === source_kind ? editing.source : undefined;
           const options =
             previous === undefined ? {} : (({ locator: _locator, ...rest }) => rest)(previous);
           source = {
             ...options,
-            kind: sourceKind,
+            kind: source_kind,
             sourceId: id,
             columns: columns.value,
             ...(address === "" ? {} : { locator: address }),
@@ -313,14 +316,14 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         }
 
         const steps: QueryStep[] = [];
-        let schema: ModelColumn[] = columns.value.map(({ id: columnId, name: columnName }) => ({
-          id: columnId,
-          name: columnName,
+        let schema: ModelColumn[] = columns.value.map(({ id: column_id, name: column_name }) => ({
+          id: column_id,
+          name: column_name,
         }));
         let valid = true;
         for (const row of rows) {
-          const stepKind = STEP_KINDS.find(([value]) => value === row.kind.value)?.[0] ?? "filter";
-          const parsed = parseStep(stepKind, row.text.value, schema, queries, queryId);
+          const step_kind = STEP_KINDS.find(([value]) => value === row.kind.value)?.[0] ?? "filter";
+          const parsed = parseStep(step_kind, row.text.value, schema, queries, query_id);
           row.error.textContent = "error" in parsed ? parsed.error : "";
           if ("error" in parsed) {
             valid = false;
@@ -331,11 +334,11 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         }
         if (!valid) return undefined;
 
-        const base: SavedQuery = { id: queryId, name: queryName, source, steps };
+        const base: SavedQuery = { id: query_id, name: query_name, source, steps };
         if (!load.checked) return base;
 
-        const table = tableName.control.value.trim();
-        tableName.setError(table === "" ? NO_TABLE_NAME : null);
+        const table = table_name.control.value.trim();
+        table_name.setError(table === "" ? NO_TABLE_NAME : null);
         const workbook = grid.store.getWorkbook();
         const sheet = grid.getActiveSheet();
         const cell = parseRangeText(anchor.control.value, workbook.sheets, sheet);
@@ -343,13 +346,13 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         if (table === "" || "error" in cell) return undefined;
 
         const tables = workbook.sheets.flatMap((candidate) => candidate.tables ?? []);
-        const tableId =
+        const table_id =
           editing?.output?.table ??
-          freshId(`query-${queryId}`, new Set(tables.map((candidate) => candidate.id)));
+          freshId(`query-${query_id}`, new Set(tables.map((candidate) => candidate.id)));
         return {
           ...base,
           output: {
-            table: tableId,
+            table: table_id,
             tableName: table,
             anchor: { sheet: cell.range.sheet, ...cell.range.start },
           },
@@ -360,24 +363,24 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         event.preventDefault();
         const commands = queryCommandsOf(grid);
         if (commands === undefined) {
-          formError.textContent = NO_SESSION;
+          form_error.textContent = NO_SESSION;
           return;
         }
         const query = definition();
         if (query === undefined) return;
         const message = commands.define(query);
-        formError.textContent = message ?? SAVED;
+        form_error.textContent = message ?? SAVED;
         if (message === null) editing = query;
       });
 
       const remove = (query: SavedQuery): void => {
         const patches: DocumentOp[] = [{ op: "removeQuery", id: query.id }];
         const message = rejectionMessage(grid.applyTransaction({ patches }));
-        status.textContent = message ?? `Removed ${query.name}; its table values stay.`;
+        status.textContent = message ?? `Removed “${query.name}”. Its table keeps the last values.`;
         if (message === null && editing?.id === query.id) edit(undefined);
       };
 
-      const selectOutput = (query: SavedQuery): void => {
+      const select_output = (query: SavedQuery): void => {
         const output = query.output;
         if (output === undefined) return;
         const table = grid.store
@@ -391,68 +394,65 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
 
       const draw = (): void => {
         entries.replaceChildren();
-        const queries = savedQueries(grid);
-        if (queries.length === 0) entries.append(note("No saved queries yet."));
+        const queries = saved_queries(grid);
+        empty.hidden = queries.length > 0;
         for (const query of queries) {
-          const row = document.createElement("div");
-          row.className = "sheetwrite-query-row";
-          const title = document.createElement("strong");
-          title.textContent = query.name;
-          const detail = note(
-            `${query.source.kind.toUpperCase()} source · ${outputText(grid, query)}`,
-          );
-          row.append(
-            title,
-            detail,
+          const row = panelCard(query.name);
+          const source = SOURCE_KINDS.find(([value]) => value === query.source.kind)?.[1];
+          const actions = panelActions(
             button("Refresh", () => refresh([query.id])),
             button("Edit", () => edit(query)),
             ...(query.output === undefined
               ? []
-              : [button("Select output", () => selectOutput(query))]),
+              : [button("Select output", () => select_output(query))]),
             button("Remove", () => remove(query)),
+          );
+          for (const action of actions.children) {
+            action.setAttribute("aria-label", `${action.textContent} ${query.name}`);
+          }
+          row.append(
+            panelMeta(`${source ?? query.source.kind} · ${output_text(grid, query)}`),
+            actions,
           );
           entries.append(row);
         }
-        showStatus();
+        show_status();
       };
 
-      const drawKept = (): void => {
+      const draw_kept = (): void => {
         // XLSX import records them on the kept DataMashup graph; they leave with it.
         const members =
           grid.store
             .getWorkbook()
             .xlsxSource?.graphs.flatMap((graph) => graph.unsupportedQueries ?? []) ?? [];
-        keptEntries.replaceChildren(
+        kept_entries.replaceChildren(
           ...members.map((member) => {
-            const row = document.createElement("div");
-            row.className = "sheetwrite-query-row";
+            const row = panelCard(member.member);
             row.setAttribute("aria-disabled", "true");
-            const title = document.createElement("strong");
-            title.textContent = member.member;
-            row.append(title, note(`Not supported: ${member.reason}. ${KEPT_IN_FILE}`));
+            row.append(panelMeta(`Not supported: ${member.reason}. ${KEPT_IN_FILE}`));
             return row;
           }),
         );
         kept.hidden = members.length === 0;
       };
 
-      syncKind();
-      syncLoad();
+      sync_kind();
+      sync_load();
       draw();
-      drawKept();
+      draw_kept();
       if (create) {
         edit(undefined);
         // The side panel focuses its first control after render; Get Data starts at the name.
         queueMicrotask(() => name.control.focus());
       }
-      const stopChange = grid.on("change", () => {
+      const stop_change = grid.on("change", () => {
         draw();
-        drawKept();
+        draw_kept();
       });
-      const stopCommands = onQueryCommandsChange(grid, showStatus);
+      const stop_commands = onQueryCommandsChange(grid, show_status);
       return () => {
-        stopChange();
-        stopCommands();
+        stop_change();
+        stop_commands();
       };
     },
   };

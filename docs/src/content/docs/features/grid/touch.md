@@ -66,14 +66,27 @@ For `pointerType: "touch"` the policy is:
 | Tap on a cell | Select the cell (same as a click). |
 | Tap on a column header | Select the column. |
 | Drag starting on a plain cell | **Native scroll**. The grid neither captures the pointer nor calls `preventDefault`. |
-| Drag starting on the fill handle | Drag-to-fill (pointer captured). |
+| Drag starting on the fill handle | Drag-to-fill (pointer captured). On a touch screen the handle is a round grip, and a finger within 22 px of it grabs it; a tap there that drags no fill selects the tapped cell. |
 | Drag starting on a row/column resize boundary | Resize (pointer captured). |
 | Drag starting on the border of a multi-cell selection (±6px band) | Extend the selection (pointer captured). |
 | Double-tap on a cell | Begin editing (the browser's synthesized `dblclick`). |
+| Tap on the active cell | Open the cell menu as Excel mobile's action bar, once the double-tap window (300 ms) has passed. As in Excel for iPad, where a tap opens a cell's Edit menu ([Excel for iPad touch guide](https://support.microsoft.com/en-us/excel/excel-for-ipad-touch-guide)). |
+| Tap on a selected chart | Open the chart's menu: **Edit chart** and **Delete chart**. |
+| **Edit chart** on a selected chart's frame | Open the Chart panel. The button shows on a coarse pointer only. |
+
+### The action bar
+
+On a touch screen the cell menu is one row of commands, centred above the selection, or below it when there is no room above: **Cut**, **Copy**, **Paste**, **Clear** (Clear Contents), **Fill** (**Down** and **Right**, as Ctrl+D and Ctrl+R fill), **Insert**, **Delete** and **New Note** or **Edit Note**. **More** lists the rest of the menu, such as **Paste Special…**, **Format Cells…**, **Show Field List** on a pivot and **Open Hyperlink**, which a mouse also reaches with Ctrl+click on the link. Commands that do not fit the screen's width move into More, from the end: on a 390 px phone, the note command; a tablet shows them all. Insert, Delete, Fill and More open their lists in the bar's place, under a Back row. Each command is a 44 px target, and menus on a touch screen show no keyboard shortcuts.
+
+A long press opens the same bar where the browser makes one a menu, such as Chrome on Android. A host's own `contextMenu` rows open as a menu instead.
+
+### Dialogs
+
+On a touch screen a dialog's buttons paint a 36 px box inside their 44 px target, as Excel's phone dialogs and Fluent's touch controls do: a tap within 4 px of the box still presses it. Plain buttons are flat, a tint without an outline; the default button keeps its fill, and a colour button keeps the look of the lists beside it. On a phone (a window under 600 px), the actions over a dialog's list, such as the Rules Manager's **New Rule…** to **Move Down** and the Sort dialog's level buttons, fill a grid of equal cells, and a text field in a list's rows, such as a rule's **Applies to**, reads as text until you tap it. Lists and other pickers keep their outline.
 
 ## Mouse and pen
 
-Mouse and pen behave classically: any drag from a cell extends the selection, and hovering a resize boundary shows the resize cursor.
+Mouse and pen work as on a desktop: a drag from a cell extends the selection, and hovering a resize boundary shows the resize cursor.
 
 ## Options
 
@@ -82,8 +95,8 @@ Touch has no options of its own. The gestures above follow the same settings as 
 ## Edge cases and limits
 
 - A `pointercancel` (for example, when the browser reclaims the gesture) abandons the drag without committing.
-- The scroller sets `touch-action: pan-x pan-y`. This keeps native panning, but disables double-tap zoom so that captured drags keep receiving `pointermove`.
-- Long-press to open the context menu on touch is deferred. When it is added, it must cancel on move to respect the native-scroll rule.
+- The scroller sets `touch-action: pan-x pan-y`. This keeps native panning but disables double-tap zoom. A drag the grid captures cancels its `touchstart`, so the browser does not pan instead.
+- A long press opens the cell or chart menu only where the browser fires `contextmenu` for one, such as Chrome on Android; iOS Safari does not. A tap on the active cell or the selected chart works in both.
 
 ## See also
 

@@ -3,57 +3,51 @@ import {
   ANALYSIS_SHEET_ID,
   FORMULA_PANELS,
   type FormulaPanel,
-  ORDER_ROWS,
-  ORDERS_SHEET_ID,
   PLAYGROUND_EXAMPLE,
 } from "@docs/showcases/scenarios/formulas.js";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 
-import { HighlightedCode } from "../../components/HighlightedCode.js";
-import { Icon } from "../../components/Icon.js";
-import { ShowcaseControlGroup, ShowcaseStage } from "../layout/ShowcaseLayout.js";
+import { Select } from "../../components/Select.js";
+import { ShowcaseAction, ShowcaseActions, ShowcaseStage } from "../layout/ShowcaseLayout.js";
+import { flashCells } from "../lib/grid-view.js";
 import { whenNearViewport } from "../lib/near-viewport.js";
 import { Button } from "../ui/Button.js";
 import type { FormulasWorkbook, Recalc } from "./boot.js";
 
 type GridState = "loading" | "ready" | "error";
 
-/** Props of {@link FormulasStage}: each panel's A1 address and the playground's. */
+/** Each panel's A1 address and the playground's. */
 export interface FormulasStageProps {
   readonly addresses: Readonly<Record<string, string>>;
   readonly playgroundAddress: string;
 }
 
-const SHEETS = [
-  { id: ANALYSIS_SHEET_ID, label: "Analysis" },
-  { id: ORDERS_SHEET_ID, label: `Orders · ${ORDER_ROWS.toLocaleString("en")} rows` },
-];
-
 /** The formulas showcase's island: the order ledger, its dashboard and the playground. */
 export function FormulasStage(props: FormulasStageProps) {
   let host!: HTMLDivElement;
-  const [workbook, setWorkbook] = createSignal<FormulasWorkbook | null>(null);
-  const [state, setState] = createSignal<GridState>("loading");
-  const [error, setError] = createSignal("");
-  const [activeSheet, setActiveSheet] = createSignal<string>(ANALYSIS_SHEET_ID);
-  const [selected, setSelected] = createSignal<FormulaPanel["id"]>(FORMULA_PANELS[0].id);
-  const [promoted, setPromoted] = createSignal(false);
-  const [recalc, setRecalc] = createSignal<Recalc | null>(null);
-  const [draft, setDraft] = createSignal(PLAYGROUND_EXAMPLE);
-  const [playground, setPlayground] = createSignal<{ result: string; ms: number } | null>(null);
-  const [revision, setRevision] = createSignal(0);
+  let formula_host!: HTMLDivElement;
+  const [workbook, set_workbook] = createSignal<FormulasWorkbook | null>(null);
+  const [state, set_state] = createSignal<GridState>("loading");
+  const [error, set_error] = createSignal("");
+  const [selected, set_selected] = createSignal<FormulaPanel["id"]>(FORMULA_PANELS[0].id);
+  const [promoted, set_promoted] = createSignal(false);
+  const [recalc, set_recalc] = createSignal<Recalc | null>(null);
+  const [draft, set_draft] = createSignal(PLAYGROUND_EXAMPLE);
+  const [playground, set_playground] = createSignal<{ result: string; ms: number } | null>(null);
+  const [revision, set_revision] = createSignal(0);
 
   onMount(() => {
     let disposed = false;
-    const stopWaiting = whenNearViewport(host, () => {
+    const stop_waiting = whenNearViewport(host, () => {
       import("./boot.js")
-        .then(({ startFormulasWorkbook }) =>
-          startFormulasWorkbook(
+        .then(({ startFormulasWorkbook: start_formulas_workbook }) =>
+          start_formulas_workbook(
             host,
+            formula_host,
             {
-              onFollow: setSelected,
-              onActiveSheet: setActiveSheet,
-              onChange: () => setRevision((value) => value + 1),
+              onFollow: set_selected,
+              onActiveSheet: () => set_revision((value) => value + 1),
+              onChange: () => set_revision((value) => value + 1),
             },
             () => disposed,
           ),
@@ -61,19 +55,19 @@ export function FormulasStage(props: FormulasStageProps) {
         .then((started) => {
           if (started === null) return;
           if (disposed) return started.dispose();
-          setWorkbook(started);
-          setRecalc(started.firstRecalc);
-          setState("ready");
+          set_workbook(started);
+          set_recalc(started.firstRecalc);
+          set_state("ready");
         })
         .catch((cause: unknown) => {
           if (disposed) return;
-          setState("error");
-          setError(errorText(cause));
+          set_state("error");
+          set_error(errorText(cause));
         });
     });
     onCleanup(() => {
       disposed = true;
-      stopWaiting();
+      stop_waiting();
       workbook()?.dispose();
     });
   });
@@ -81,164 +75,137 @@ export function FormulasStage(props: FormulasStageProps) {
   const ready = () => state() === "ready";
   const panel = () =>
     FORMULA_PANELS.find((candidate) => candidate.id === selected()) ?? FORMULA_PANELS[0];
-  const panelValue = createMemo(() => {
+  const panel_value = createMemo(() => {
     revision();
     const current = workbook();
-    return current === null ? "—" : current.describeResult(panel().row, panel().col);
+    return current === null ? "…" : current.describeResult(panel().row, panel().col);
   });
 
-  const showPanel = (next: FormulaPanel) => {
-    setSelected(next.id);
+  /** Selects a recipe's anchor on the Analysis sheet and flashes it, so the jump is visible. */
+  const show_panel = (id: string) => {
+    const next = FORMULA_PANELS.find((candidate) => candidate.id === id);
     const grid = workbook()?.grid;
-    if (!grid) return;
+    if (!next || !grid) return;
+    set_selected(next.id);
     grid.setActiveSheet(ANALYSIS_SHEET_ID);
     const addr = { sheet: ANALYSIS_SHEET_ID, row: next.row, col: next.col };
     grid.setSelection({ kind: "cell", addr });
     grid.scrollToCell(addr);
+    flashCells(grid, [{ sheet: ANALYSIS_SHEET_ID, start: addr, end: addr }]);
   };
-  const togglePromotion = () => {
+  const toggle_promotion = () => {
     const result = workbook()?.togglePromotion();
     if (!result) return;
-    setRecalc(result);
-    setPromoted(workbook()?.promoted() ?? false);
-  };
-  const switchSheet = (sheet: string) => {
-    workbook()?.grid.setActiveSheet(sheet);
-    setActiveSheet(sheet);
+    set_recalc(result);
+    set_promoted(workbook()?.promoted() ?? false);
   };
 
   return (
     <ShowcaseStage
-      controls={
-        <>
-          <ShowcaseControlGroup
-            description="One transaction rewrites every APAC order; every answer follows."
-            title="Change the data"
-          >
-            <Button
-              aria-pressed={promoted()}
-              data-testid="formulas-promotion"
-              disabled={!ready()}
-              onClick={togglePromotion}
-              variant="primary"
-            >
-              <Icon name={promoted() ? "undo" : "bolt"} />
-              {promoted() ? "Undo the APAC promotion" : "Run an APAC promotion: +20% units"}
-            </Button>
-            <output aria-live="polite" class="sw-fx-recalc" data-testid="formulas-recalc">
-              <Show
-                fallback={
-                  <Show fallback={<span>Loading the full formula engine…</span>} when={recalc()}>
-                    {(current) => (
-                      <>
-                        <strong>{current().ms.toFixed(0)} ms</strong>
-                        <span>
-                          {current().label}
+      actions={
+        <ShowcaseActions>
+          <ShowcaseAction
+            disabled={!ready()}
+            icon="bolt"
+            label="Run an APAC promotion: +20% units"
+            onClick={toggle_promotion}
+            pressed={promoted()}
+            result={
+              <span data-testid="formulas-recalc">
+                <Show
+                  fallback={
+                    <Show fallback="Loading the full formula engine…" when={recalc()}>
+                      {(current) => (
+                        <>
+                          {current().ms.toFixed(0)} ms · {current().label}
                           {current().cells > 0
                             ? ` · ${current().cells.toLocaleString("en")} cells`
                             : ""}
-                        </span>
-                      </>
-                    )}
-                  </Show>
-                }
-                when={state() === "error"}
-              >
-                <span>The engine did not start: {error()}</span>
-              </Show>
-            </output>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup
-            description="Jump to a formula and read it."
-            title="Formula recipes"
+                        </>
+                      )}
+                    </Show>
+                  }
+                  when={state() === "error"}
+                >
+                  The engine did not start: {error()}
+                </Show>
+              </span>
+            }
+            testId="formulas-promotion"
+          />
+          <ShowcaseAction
+            label="Jump to a formula"
+            result={
+              <>
+                {panel().explanation} First value:{" "}
+                <span data-testid="formulas-detail-value">{panel_value()}</span>
+              </>
+            }
           >
-            <ol aria-label="Formula recipes" class="sw-fx-recipes">
-              <For each={FORMULA_PANELS}>
-                {(candidate) => (
-                  <li>
-                    <Button
-                      aria-pressed={candidate.id === selected()}
-                      data-size="sm"
-                      data-testid={`formulas-recipe-${candidate.id}`}
-                      disabled={!ready()}
-                      onClick={() => showPanel(candidate)}
-                      variant="quiet"
-                    >
-                      <code>{props.addresses[candidate.id]}</code>
-                      {candidate.title}
-                    </Button>
-                  </li>
-                )}
-              </For>
-            </ol>
-            <article class="sw-fx-detail" data-testid="formulas-detail">
-              <p class="sw-fx-detail__kicker">
-                {props.addresses[panel().id]} · {panel().families.join(" · ")} · first value{" "}
-                <span data-testid="formulas-detail-value">{panelValue()}</span>
-              </p>
-              <h3>{panel().title}</h3>
-              <p>{panel().explanation}</p>
-              <HighlightedCode code={panel().formula} language="formula" />
-            </article>
-          </ShowcaseControlGroup>
-          <ShowcaseControlGroup title={`Try your own formula in ${props.playgroundAddress}`}>
+            <Select
+              id="formulas-recipe"
+              label="Formula"
+              onChange={show_panel}
+              options={FORMULA_PANELS.map((candidate) => ({
+                label: `${props.addresses[candidate.id]} · ${candidate.title}`,
+                value: candidate.id,
+              }))}
+              value={selected()}
+            />
+          </ShowcaseAction>
+          <ShowcaseAction
+            label={`Write your own formula in ${props.playgroundAddress}`}
+            result={
+              <span data-testid="formulas-draft-result">
+                {playground()
+                  ? `${playground()?.result} · ${playground()?.ms.toFixed(1)} ms`
+                  : "Orders columns A–H: month, region, product, channel, units, price, revenue, order code."}
+              </span>
+            }
+          >
             <form
-              class="sw-fx-try"
+              class="sw-showcase__try-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 const result = workbook()?.runDraft(draft());
-                if (result) setPlayground(result);
+                if (result) set_playground(result);
               }}
             >
               <input
-                aria-label="Formula"
+                aria-label={`Formula for ${props.playgroundAddress}`}
                 autocomplete="off"
+                class="sw-fx-draft"
                 data-testid="formulas-draft"
-                onInput={(event) => setDraft(event.currentTarget.value)}
+                onInput={(event) => set_draft(event.currentTarget.value)}
                 spellcheck={false}
                 value={draft()}
               />
               <Button data-testid="formulas-run" disabled={!ready()} type="submit">
-                <Icon name="function" />
                 Calculate
               </Button>
-              <output aria-live="polite" data-testid="formulas-draft-result">
-                {playground()
-                  ? `${playground()?.result} · ${playground()?.ms.toFixed(1)} ms`
-                  : "Orders columns A–H: month, region, product, channel, units, price, revenue, order code."}
-              </output>
             </form>
-          </ShowcaseControlGroup>
-        </>
+          </ShowcaseAction>
+        </ShowcaseActions>
       }
       demo={
-        <div
-          aria-label="Sales analysis workbook"
-          class="sw-showcase__grid"
-          data-state={state()}
-          data-testid="formulas-grid"
-          ref={(element) => {
-            host = element;
-          }}
-          role="group"
-        />
-      }
-      demoActions={
-        <div aria-label="Sheet" class="sw-fx-sheets" role="group">
-          <For each={SHEETS}>
-            {(sheet) => (
-              <Button
-                aria-pressed={activeSheet() === sheet.id}
-                data-size="sm"
-                disabled={!ready()}
-                onClick={() => switchSheet(sheet.id)}
-                variant="quiet"
-              >
-                {sheet.label}
-              </Button>
-            )}
-          </For>
-        </div>
+        <>
+          <div
+            class="sw-showcase__formula-row"
+            ref={(element) => {
+              formula_host = element;
+            }}
+          />
+          <div
+            aria-label="Sales analysis workbook"
+            class="sw-showcase__grid"
+            data-state={state()}
+            data-testid="formulas-grid"
+            ref={(element) => {
+              host = element;
+            }}
+            role="group"
+          />
+        </>
       }
       demoLabel="Live formula workbook"
       demoTitle="Sales analysis.xlsx"

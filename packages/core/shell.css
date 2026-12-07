@@ -1,9 +1,12 @@
 /* Sheetwrite spreadsheet-shell chrome. Import AFTER the core stylesheet:
-   the shell only styles its own scoped elements and reads the same
-   --sheetwrite-widget-* tokens the built-in widgets use (seeded from the
+   the shell only styles its own scoped elements, and its controls are the
+   core's shared primitives, derived from the same tokens and the
+   --sheetwrite-widget-* colours the built-in widgets use (seeded from the
    grid theme at runtime), so host CSS overrides win without !important.
-   Every rule is scoped under .sheetwrite-shell; multiple shells per page
-   stay isolated. The mount host owns the shell's size. */
+   Rules are scoped under .sheetwrite-shell, so multiple shells per page stay
+   isolated, except the name box and formula bar: hosts mount those on their
+   own (createNameBox, createFormulaBar), so they select on their own classes.
+   The mount host owns the shell's size. */
 
 .sheetwrite-shell {
   display: flex;
@@ -12,15 +15,22 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  color: var(--sheetwrite-widget-fg, #111111);
-  background: var(--sheetwrite-widget-bg, #ffffff);
+  font: var(--sheetwrite-widget-font);
+  color: var(--sheetwrite-color-ink);
+  background: var(--sheetwrite-color-surface);
+}
+
+/* Tabs that show with the shell's first frame load their code first
+   (src/shell/spreadsheet-shell.ts): until then the shell stays hidden, so its
+   cells never show without their tabs. */
+.sheetwrite-shell-tabs-loading {
+  visibility: hidden;
 }
 
 .sheetwrite-shell-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sheetwrite-space-2);
   flex: none;
   min-width: 0;
 }
@@ -33,61 +43,58 @@
    must fill the row. If they sized to their content, folded groups and the
    toolbar's More commands list would never unfold. Their look comes from
    styles.css. */
-.sheetwrite-shell-toolbar-row > :is(.sheetwrite-ribbon, .sheetwrite-command-toolbar) {
+.sheetwrite-shell-toolbar-row > .sheetwrite-ribbon,
+.sheetwrite-shell-toolbar-row > .sheetwrite-command-toolbar,
+.sheetwrite-shell-toolbar-row > .sheetwrite-chrome-placeholder {
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .sheetwrite-shell-formula-row {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--sheetwrite-widget-border, #eeeeee);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
 }
 
-.sheetwrite-shell-namebox {
-  width: 72px;
+/* The name box fits a reference such as AB1048 at any text size, and on a
+   fine pointer a defined name of about 11 characters, as Excel's does; a
+   longer name ends in an ellipsis, and formula-controls.ts puts it whole in
+   the tooltip. On a coarse pointer the control height is already a touch
+   target's, so the narrower box leaves the formula field its width. It stays
+   one control high in a taller host row. Rules on a primitive are qualified
+   by the primitive's class, so they win wherever a bundler puts this file
+   relative to primitives.css, inside a shell or not. */
+.sheetwrite-input.sheetwrite-shell-namebox {
   flex: none;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--sheetwrite-widget-border, #eeeeee);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
-  font: inherit;
+  align-self: center;
+  width: calc(3.5 * var(--sheetwrite-control-height));
   text-align: center;
-  box-sizing: border-box;
+  text-overflow: ellipsis;
 }
 
-.sheetwrite-shell-namebox[aria-invalid="true"] {
-  border-color: #dc2626;
-  outline: 1px solid #dc2626;
+@media (pointer: coarse) {
+  .sheetwrite-input.sheetwrite-shell-namebox {
+    width: calc(2.25 * var(--sheetwrite-control-height));
+  }
 }
 
 .sheetwrite-shell-fx {
   flex: none;
-  font-style: italic;
+  padding: 0 var(--sheetwrite-space-1);
   /* A colour, not opacity: it reaches 4.5:1 on the bar in both themes. */
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  padding: 0 2px;
+  color: var(--sheetwrite-color-muted);
+  font-style: italic;
 }
 
-.sheetwrite-shell-formula {
-  resize: none;
-  overflow: auto;
-  white-space: pre;
+/* The formula bar is one control high, its line centred in it, and
+   formula-controls.ts grows it by a line per line of text. */
+.sheetwrite-textarea.sheetwrite-shell-formula {
   flex: 1;
   min-width: 0;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--sheetwrite-widget-border, #eeeeee);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
-  font: inherit;
-  line-height: 24px;
-  box-sizing: border-box;
+  min-height: var(--sheetwrite-control-height);
+  padding-block: calc((var(--sheetwrite-control-height) - 1lh) / 2 - var(--sheetwrite-hairline));
+  overflow: auto;
+  white-space: pre;
+  resize: none;
 }
 
 .sheetwrite-shell-grid {
@@ -96,32 +103,82 @@
   position: relative;
 }
 
+/* The sheet tabs and the status share the tab bar's inputs and type
+   (tabs.css), so the row is a tab bar's height. */
 .sheetwrite-shell-bottom-row {
   justify-content: space-between;
-  padding: 0 8px;
-  border-top: 1px solid var(--sheetwrite-widget-border, #eeeeee);
-  min-height: 28px;
+  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-space-1));
+  padding: 0 var(--sheetwrite-space-2);
 }
 
-/* Tabs reuse .sheetwrite-tab / .sheetwrite-tab-active cosmetics from styles.css. */
+/* When the row is too narrow, the tab strip gives way first and scrolls, down
+   to half the row (or its own width, if less); only then does the status
+   drop parts. spreadsheet-shell.ts measures the strip's own width into
+   --sheetwrite-shell-tabs-width. */
 .sheetwrite-shell-tabs {
   display: flex;
+  flex: 0 1000 auto;
   align-items: stretch;
-  height: 28px;
+  height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-space-1));
   overflow-x: auto;
-  min-width: 0;
+  /* The strip's scroll arrows (sheet-tabs.ts) replace a scrollbar, as in
+     Excel. A macOS overlay scrollbar would also show over the arrows after
+     each scroll and take the next press on their lower half. */
+  scrollbar-width: none;
+  min-width: min(50%, var(--sheetwrite-shell-tabs-width, 0px));
 }
 
 .sheetwrite-shell-status {
-  flex: none;
+  /* Once the tab strip is at its floor, the status narrows, down to its cell
+     mode and no further: its parts drop out whole instead, Sum last. It never
+     runs under the tabs or out of the row. */
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  /* selection-status.ts sets the least width: its cell mode. */
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  padding-left: 12px;
+  color: var(--sheetwrite-color-muted);
+  padding-inline: var(--sheetwrite-space-3);
 }
 
 .sheetwrite-shell-mode {
-  margin-right: 12px;
+  flex: none;
+  margin-inline-end: var(--sheetwrite-space-3);
+}
+
+/* A block, so the last part left after selection-status.ts drops the others
+   ends in an ellipsis instead of being cut; the status's title holds the
+   whole line. */
+.sheetwrite-shell-status-parts {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheetwrite-shell-status-part {
+  display: inline;
+}
+
+.sheetwrite-shell-status-parts[hidden],
+.sheetwrite-shell-status-part[hidden],
+.sheetwrite-shell-status-dropped {
+  display: none;
+}
+
+.sheetwrite-shell-status-part:not([hidden], .sheetwrite-shell-status-dropped)
+  ~ .sheetwrite-shell-status-part:not([hidden], .sheetwrite-shell-status-dropped)::before {
+  content: " · ";
+  white-space: pre;
+}
+
+/* The whole line, for screen readers, which skip the drawn parts. */
+.sheetwrite-shell-status-text {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
 }

@@ -1,7 +1,7 @@
 //! Financial function family dispatch.
 
 use crate::calc::Func;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
 
 use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::value::aggregate_number;
@@ -64,7 +64,7 @@ fn pmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 }
 
 fn npv(values: &FuncAccumulator) -> Result<f64, FormulaError> {
-    require_arity(values, 2, 254)?;
+    require_arity(values, 2, MAX_FUNCTION_ARGS)?;
     let rate = number_arg(values, 0, None)?;
     let base = 1.0 + rate;
     let mut discount = base;
@@ -99,13 +99,18 @@ fn npv(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 
 fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 2)?;
-    let cashflows = values.arg(0).ok_or(FormulaError::Value)?;
+    let entries = values.arg(0).ok_or(FormulaError::Value)?;
+    // The solver samples the cashflows dozens of times (40 for six yearly
+    // cashflows from a 0.1 guess), so each entry is read as a number once
+    // and every sample is only multiply-adds.
+    let mut cashflows = Vec::with_capacity(entries.len());
     let mut has_positive = false;
     let mut has_negative = false;
-    for entry in cashflows {
+    for entry in entries {
         if let Some(cashflow) = cashflow_number(entry)? {
             has_positive |= cashflow > 0.0;
             has_negative |= cashflow < 0.0;
+            cashflows.push(cashflow);
         }
     }
     if !has_positive || !has_negative {
@@ -113,7 +118,7 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     }
 
     let guess = number_arg(values, 1, Some(0.1))?;
-    solve_root(guess, |x| irr_sample(cashflows, x))
+    solve_root(guess, |x| irr_sample(&cashflows, x))
 }
 
 fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -308,14 +313,11 @@ impl RootSample {
     }
 }
 
-fn irr_sample(cashflows: &[FuncValue], x: f64) -> Result<RootSample, FormulaError> {
+fn irr_sample(cashflows: &[f64], x: f64) -> Result<RootSample, FormulaError> {
     let inverse_growth = (-x).exp();
     let mut value = 0.0;
     let mut scale = 0.0;
-    for entry in cashflows.iter().rev() {
-        let Some(cashflow) = cashflow_number(entry)? else {
-            continue;
-        };
+    for &cashflow in cashflows.iter().rev() {
         value = value * inverse_growth + cashflow;
         scale = scale * inverse_growth + cashflow.abs();
     }
@@ -533,159 +535,5 @@ fn rate_from_x(x: f64) -> Result<f64, FormulaError> {
         Ok(rate)
     } else {
         Err(FormulaError::Num)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scalar_args(args: impl IntoIterator<Item = Value>) -> FuncAccumulator {
-        let mut values = FuncAccumulator::default();
-        for value in args {
-            values.push_scalar(value).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-        values
-    }
-
-    fn number_args(args: impl IntoIterator<Item = f64>) -> FuncAccumulator {
-        scalar_args(args.into_iter().map(Value::Number))
-    }
-
-    fn irr_args(cashflows: impl IntoIterator<Item = f64>, guess: Option<f64>) -> FuncAccumulator {
-        let collected: Vec<f64> = cashflows.into_iter().collect();
-        let mut values = FuncAccumulator::default();
-        for cashflow in collected {
-            values.push_range(Value::Number(cashflow)).unwrap();
-        }
-        values.finish_arg(1, values.len()).unwrap();
-        if let Some(rate_guess) = guess {
-            values.push_scalar(Value::Number(rate_guess)).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-        values
-    }
-
-    fn result_number(func: Func, values: &FuncAccumulator) -> f64 {
-        match apply(func, values).unwrap() {
-            Value::Number(value) => value,
-            value @ (Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_)) => {
-                panic!("expected number, got {value:?}")
-            }
-        }
-    }
-
-    fn assert_close(actual: f64, expected: f64) {
-        let tolerance = 1e-10 * expected.abs().max(1.0);
-        assert!(
-            (actual - expected).abs() <= tolerance,
-            "{actual} differs from {expected} by more than {tolerance}"
-        );
-    }
-
-    fn assert_error(func: Func, values: &FuncAccumulator, expected: FormulaError) {
-        assert_eq!(apply(func, values), Some(Value::Error(expected)));
-    }
-
-    #[test]
-    fn computes_normal_financial_values() {
-        assert_close(
-            result_number(Func::Pv, &number_args([0.1, 5.0, 100.0])),
-            -379.0786769408448,
-        );
-        assert_close(
-            result_number(Func::Fv, &number_args([0.1, 5.0, 100.0])),
-            -610.51,
-        );
-        assert_close(
-            result_number(Func::Pmt, &number_args([0.1, 5.0, 1000.0])),
-            -263.79748079474524,
-        );
-        assert_close(
-            result_number(Func::Npv, &number_args([0.1, 100.0, 200.0])),
-            256.198347107438,
-        );
-        assert_close(
-            result_number(
-                Func::Irr,
-                &irr_args(
-                    [-70_000.0, 12_000.0, 15_000.0, 18_000.0, 21_000.0, 26_000.0],
-                    None,
-                ),
-            ),
-            0.08663094803653158,
-        );
-        assert_close(
-            result_number(Func::Rate, &number_args([10.0, -150.0, 1000.0])),
-            0.08144165646436567,
-        );
-        assert_close(
-            result_number(Func::Ipmt, &number_args([0.1, 1.0, 10.0, 1000.0])),
-            -100.0,
-        );
-        assert_close(
-            result_number(Func::Ppmt, &number_args([0.1, 1.0, 10.0, 1000.0])),
-            -62.7453948825115,
-        );
-        assert_close(
-            result_number(Func::Ipmt, &number_args([0.1, 1.5, 10.0, 1000.0])),
-            -96.93746954780329,
-        );
-        assert_close(
-            result_number(Func::Ppmt, &number_args([0.1, 1.5, 10.0, 1000.0])),
-            -65.80792533470833,
-        );
-    }
-
-    #[test]
-    fn handles_zero_rate_near_zero_rate_and_beginning_timing() {
-        assert_close(
-            result_number(Func::Pv, &number_args([0.0, 10.0, 100.0, 500.0])),
-            -1500.0,
-        );
-        assert_close(
-            result_number(Func::Fv, &number_args([0.0, 10.0, 100.0, 500.0])),
-            -1500.0,
-        );
-        assert_close(
-            result_number(Func::Pmt, &number_args([0.0, 10.0, 1000.0])),
-            -100.0,
-        );
-        let near_zero_payment = result_number(Func::Pmt, &number_args([1e-14, 360.0, 250_000.0]));
-        assert_close(near_zero_payment, -250_000.0 / 360.0);
-        assert_close(
-            result_number(Func::Ipmt, &number_args([0.1, 1.0, 10.0, 1000.0, 0.0, 7.0])),
-            0.0,
-        );
-        assert_error(
-            Func::Npv,
-            &number_args([-1.0, 100.0]),
-            FormulaError::DivZero,
-        );
-        assert_error(
-            Func::Pmt,
-            &number_args([0.0, 0.0, 1000.0]),
-            FormulaError::DivZero,
-        );
-    }
-
-    #[test]
-    fn reports_root_non_convergence() {
-        assert_error(
-            Func::Irr,
-            &irr_args([-100.0, 50.0, -10.0], None),
-            FormulaError::Num,
-        );
-        assert_error(
-            Func::Rate,
-            &number_args([10.0, 100.0, 1000.0]),
-            FormulaError::Num,
-        );
-        assert_error(
-            Func::Irr,
-            &irr_args([-100.0, 110.0], Some(-1.0)),
-            FormulaError::Num,
-        );
     }
 }

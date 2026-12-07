@@ -3,6 +3,7 @@ import apiNav from "../generated/api-nav.json" with { type: "json" };
 import formulaNav from "../generated/formula-nav.json" with { type: "json" };
 import releaseFacts from "../generated/release-facts.json" with { type: "json" };
 import type { IconName } from "../icons/icon-names.js";
+import { minorVersion } from "./releases.js";
 
 interface NavigationEntry {
   label: string;
@@ -73,7 +74,6 @@ const API_PACKAGE_ICONS: Readonly<Record<string, IconName>> = {
   "@sheetwrite/charts": "chart",
   "@sheetwrite/core": "sheet",
   "@sheetwrite/formula-assist": "function",
-  "@sheetwrite/formulas": "formula",
   "@sheetwrite/queries": "database",
   "@sheetwrite/react": "framework-react",
   "@sheetwrite/svelte": "framework-svelte",
@@ -83,7 +83,7 @@ const API_PACKAGE_ICONS: Readonly<Record<string, IconName>> = {
 };
 
 /** An API package's icon. Every package has its own; a new one must add it here. */
-function apiPackageIcon(name: string): IconName {
+function api_package_icon(name: string): IconName {
   const icon = API_PACKAGE_ICONS[name];
   if (icon === undefined) throw new Error(`No sidebar icon for API package ${name}`);
   return icon;
@@ -105,7 +105,7 @@ const FORMULA_FAMILY_ICONS: Readonly<Record<string, IconName>> = {
 };
 
 /** A formula family page's icon. Every family has its own; a new one must add it here. */
-function formulaFamilyIcon(href: string): IconName {
+function formula_family_icon(href: string): IconName {
   const slug = /\/formula-functions\/([^/]+)\/$/.exec(href)?.[1] ?? "";
   const icon = FORMULA_FAMILY_ICONS[slug];
   if (icon === undefined) throw new Error(`No sidebar icon for formula family ${slug}`);
@@ -113,7 +113,7 @@ function formulaFamilyIcon(href: string): IconName {
 }
 
 /** Narrows a linkable entry without copying its authored metadata. */
-function isPage(item: NavigationItem): item is NavigationPage {
+function is_page(item: NavigationItem): item is NavigationPage {
   return item.href !== undefined;
 }
 
@@ -122,6 +122,8 @@ const API_PACKAGES_LABEL = "API packages";
 
 /** The release that added the pages marked with it below. */
 const RELEASE = "0.6.0";
+/** The release that added the engine families page and its upgrade guide. */
+const ENGINE_FAMILIES_RELEASE = "0.8.0";
 
 /**
  * The newest release the docs describe, published or next: only pages it
@@ -146,10 +148,10 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "Installation", href: "/docs/start/installation/", icon: "package" },
       { label: "First grid", href: "/docs/start/first-grid/", icon: "table" },
       {
-        label: "Choose an engine",
-        href: "/docs/start/choose-an-engine/",
+        label: "Engine families",
+        href: "/docs/start/engine-families/",
         icon: "bolt",
-        added: RELEASE,
+        added: ENGINE_FAMILIES_RELEASE,
       },
       {
         label: "Upgrade to 0.6.0",
@@ -157,11 +159,16 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
         icon: "arrow-up",
         added: RELEASE,
       },
-      // Not released yet; the label says so beside the 0.6.x version in the header.
       {
-        label: "Upgrade to 0.7.0 (next)",
+        label: "Upgrade to 0.7.0",
         href: "/docs/start/upgrade-to-0-7-0/",
-        icon: "upgrade-next",
+        icon: "arrow-up",
+      },
+      {
+        label: "Upgrade to 0.8.0",
+        href: "/docs/start/upgrade-to-0-8-0/",
+        icon: "arrow-up",
+        added: ENGINE_FAMILIES_RELEASE,
       },
     ],
   },
@@ -286,6 +293,12 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             href: "/docs/features/formatting/conditional-formats/",
             icon: "conditional",
           },
+          {
+            label: "Tables and table styles",
+            href: "/docs/features/formatting/table-styles/",
+            icon: "table",
+            added: RELEASE,
+          },
         ],
       },
       {
@@ -350,7 +363,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
             icon: "filter",
           },
           {
-            label: "Analysis formulas (full engine)",
+            label: "Analysis formulas",
             href: "/docs/features/formulas/analysis-formulas/",
             icon: "sigma",
           },
@@ -508,6 +521,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
       { label: "API contract", href: "/docs/reference/api-contract/", icon: "book" },
       { label: "Document operations", href: "/docs/reference/document-operations/", icon: "file" },
       { label: "Events", href: "/docs/reference/events/", icon: "live" },
+      { label: "Errors", href: "/docs/reference/errors/", icon: "warning" },
       {
         label: "Compatibility limits",
         href: "/docs/reference/compatibility-limits/",
@@ -532,7 +546,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     tab: "api",
     items: [
       { label: "All entry points", href: "/docs/api/", icon: "package" },
-      ...apiNav.map((entry) => ({ ...entry, icon: apiPackageIcon(entry.label) })),
+      ...apiNav.map((entry) => ({ ...entry, icon: api_package_icon(entry.label) })),
     ],
   },
   {
@@ -540,7 +554,7 @@ export const DOCS_NAVIGATION: readonly NavigationSection[] = [
     tab: "formulas",
     items: [
       { label: "Overview", href: "/docs/reference/formula-functions/", icon: "formula" },
-      ...formulaNav.map((entry) => ({ ...entry, icon: formulaFamilyIcon(entry.href) })),
+      ...formulaNav.map((entry) => ({ ...entry, icon: formula_family_icon(entry.href) })),
       {
         label: "Excel function coverage",
         href: "/docs/reference/excel-function-coverage/",
@@ -583,7 +597,7 @@ export function tabForHref(activeHref: string | undefined): DocsTabId {
 export function navigationPages(items: readonly NavigationItem[]): NavigationPage[] {
   const pages: NavigationPage[] = [];
   const visit = (item: NavigationItem): void => {
-    if (isPage(item)) pages.push(item);
+    if (is_page(item)) pages.push(item);
     for (const child of item.items ?? []) visit(child);
   };
   for (const item of items) visit(item);
@@ -613,11 +627,6 @@ const READING_ORDER: readonly NavigationPage[] = navigationPages(
 
 export type NavigationBadge = "new" | "updated";
 
-/** The major and minor version; patch releases share the same feature set. */
-function minorVersion(version: string): string {
-  return version.replace(/\.\d+$/, "");
-}
-
 /**
  * Badge for an entry in the given release. A group shows the strongest badge
  * of its pages, so a collapsed group still tells the reader something inside
@@ -629,16 +638,16 @@ export function navigationBadge(
   release: string,
 ): NavigationBadge | undefined {
   const minor = minorVersion(release);
-  const sameMinor = (version: string | undefined) =>
+  const same_minor = (version: string | undefined) =>
     version !== undefined && minorVersion(version) === minor;
 
-  if (sameMinor(item.added)) return "new";
+  if (same_minor(item.added)) return "new";
 
-  let badge: NavigationBadge | undefined = sameMinor(item.updated) ? "updated" : undefined;
+  let badge: NavigationBadge | undefined = same_minor(item.updated) ? "updated" : undefined;
   for (const child of item.items ?? []) {
-    const childBadge = navigationBadge(child, release);
-    if (childBadge === "new") return "new";
-    badge ??= childBadge;
+    const child_badge = navigationBadge(child, release);
+    if (child_badge === "new") return "new";
+    badge ??= child_badge;
   }
   return badge;
 }

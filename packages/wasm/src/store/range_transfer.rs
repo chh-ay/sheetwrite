@@ -9,6 +9,7 @@ const RANGE_TAG: u32 = 0x32484d53;
 impl RangeSnapshot {
     /// Transfer packed scalars and the local dictionary, never JS cell patches.
     #[wasm_bindgen(js_name = exportMemoryState)]
+    #[must_use]
     pub fn export_memory_state(&self, sheet: u32) -> Vec<u8> {
         let mut out = Writer::new(RANGE_TAG);
 
@@ -35,7 +36,9 @@ impl RangeSnapshot {
 /// string of the range's own pool, before any cell reaches the store.
 #[cfg(any(target_arch = "wasm32", test))]
 fn check_range_cells(kind: &[u8], payload: &[u64], strings: usize) -> TransferResult<()> {
-    let kinds_valid = kind.iter().all(|&cell_kind| cell_kind <= KIND_FORMULA);
+    let kinds_valid = kind
+        .iter()
+        .all(|&cell_kind| crate::types::is_source_kind(cell_kind));
     let strings_valid = payload.iter().all(|&cell_payload| {
         let id = payload_str_id(cell_payload);
         id == NO_STRING || (id as usize) < strings
@@ -63,7 +66,11 @@ impl CellStore {
         let payload = input.words()?;
         let style = input.ints()?;
 
-        if rows.checked_mul(cols) != Some(kind.len())
+        // `capture_range` never writes an empty range, and restoring one would
+        // take its last row or column as one before its first.
+        if rows == 0
+            || cols == 0
+            || rows.checked_mul(cols) != Some(kind.len())
             || kind.len() != payload.len()
             || kind.len() != style.len()
         {
@@ -138,17 +145,31 @@ pub struct SourceSnapshot {
     spill_derived: Vec<u8>,
 }
 
+/// A summary: the lists hold one entry per captured cell.
+impl std::fmt::Debug for SourceSnapshot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SourceSnapshot")
+            .field("formulas", &self.formula_offsets.len())
+            .field("references", &self.reference_offsets.len())
+            .field("spill_derived", &self.spill_derived.len())
+            .finish_non_exhaustive()
+    }
+}
+
 #[wasm_bindgen]
 impl SourceSnapshot {
     /// Row-major offset, among the captured cells, of each cell with formula
     /// text, ascending; [`Self::formula_sources`] holds the matching text.
     #[wasm_bindgen(js_name = formulaOffsets)]
+    #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
         self.formula_offsets.clone()
     }
 
     /// The formula text of each cell in [`Self::formula_offsets`], in order.
     #[wasm_bindgen(js_name = formulaSources)]
+    #[must_use]
     pub fn formula_sources(&self) -> Vec<String> {
         self.formula_sources.clone()
     }
@@ -156,6 +177,7 @@ impl SourceSnapshot {
     /// Row-major offset of each cell that refers to one other cell by
     /// position instead of by formula text, ascending.
     #[wasm_bindgen(js_name = referenceOffsets)]
+    #[must_use]
     pub fn reference_offsets(&self) -> Vec<u32> {
         self.reference_offsets.clone()
     }
@@ -163,6 +185,7 @@ impl SourceSnapshot {
     /// The cell each of [`Self::reference_offsets`] refers to, as packed
     /// `[sheet_handle, row, col]` triples in the same order.
     #[wasm_bindgen(js_name = referenceTargets)]
+    #[must_use]
     pub fn reference_targets(&self) -> Vec<u32> {
         self.reference_targets.clone()
     }
@@ -170,6 +193,7 @@ impl SourceSnapshot {
     /// One byte per captured cell, row-major: 1 where another cell's spill
     /// fills it. Empty when no captured cell is spill-filled.
     #[wasm_bindgen(js_name = spillDerived)]
+    #[must_use]
     pub fn spill_derived(&self) -> Vec<u8> {
         self.spill_derived.clone()
     }
@@ -185,11 +209,23 @@ impl SourceSnapshot {
 pub struct RangeSnapshot {
     rows: usize,
     cols: usize,
-    kind: Vec<u8>,
+    pub(super) kind: Vec<u8>,
     pub(super) payload: Vec<u64>,
     style: Vec<u32>,
     formulas: Vec<(u32, u32, FormulaEntry)>,
     pub(super) strings: StringStorage,
+}
+
+/// A summary: the snapshot holds every cell of the block.
+impl std::fmt::Debug for RangeSnapshot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RangeSnapshot")
+            .field("rows", &self.rows)
+            .field("cols", &self.cols)
+            .field("formulas", &self.formulas.len())
+            .finish_non_exhaustive()
+    }
 }
 
 #[wasm_bindgen]
@@ -197,6 +233,7 @@ impl RangeSnapshot {
     /// Packed `[row, col]` pairs, relative to the range's first cell, of the
     /// cells with formula text; [`Self::formula_sources`] holds the text.
     #[wasm_bindgen(js_name = formulaOffsets)]
+    #[must_use]
     pub fn formula_offsets(&self) -> Vec<u32> {
         let mut offsets = Vec::new();
 
@@ -213,6 +250,7 @@ impl RangeSnapshot {
     /// Packed `[row, col]` pairs, relative to the range's first cell, of the
     /// cells that refer to one other cell by position instead of by formula text.
     #[wasm_bindgen(js_name = referenceOffsets)]
+    #[must_use]
     pub fn reference_offsets(&self) -> Vec<u32> {
         let mut offsets = Vec::new();
 
@@ -229,6 +267,7 @@ impl RangeSnapshot {
     /// The cell each of [`Self::reference_offsets`] refers to, as packed
     /// `[sheet_handle, row, col]` triples in the same order.
     #[wasm_bindgen(js_name = referenceTargets)]
+    #[must_use]
     pub fn reference_targets(&self) -> Vec<u32> {
         let mut targets = Vec::new();
 
@@ -246,12 +285,14 @@ impl RangeSnapshot {
     /// The kind of each cell's stored value (`KIND_*`), one byte per cell,
     /// column by column.
     #[wasm_bindgen(js_name = kinds)]
+    #[must_use]
     pub fn kinds(&self) -> Vec<u8> {
         self.kind.clone()
     }
 
     /// The style id of each cell, column by column, as in [`Self::kinds`].
     #[wasm_bindgen(js_name = styleIds)]
+    #[must_use]
     pub fn style_ids(&self) -> Vec<u32> {
         self.style.clone()
     }
@@ -259,6 +300,7 @@ impl RangeSnapshot {
     /// Bytes the snapshot holds: cell data, its text and formulas. History
     /// counts it against its memory budget.
     #[wasm_bindgen(js_name = byteLength)]
+    #[must_use]
     pub fn byte_length(&self) -> usize {
         self.kind.len()
             + self.payload.len() * std::mem::size_of::<u64>()
@@ -281,6 +323,7 @@ impl RangeSnapshot {
 
     /// The formula text of each cell in [`Self::formula_offsets`], in order.
     #[wasm_bindgen(js_name = formulaSources)]
+    #[must_use]
     pub fn formula_sources(&self) -> Vec<String> {
         self.formulas
             .iter()
@@ -460,7 +503,8 @@ impl CellStore {
     }
 
     /// Sparse persisted-cell records. Each record starts with
-    /// `[row, col, kind, number, style, string_id, source_kind, source_length]`.
+    /// `[row, col, kind, number, style, string_id, source_kind, source_length]`;
+    /// a typed error's number is its error slot.
     /// Formula UTF-8 is packed into little-endian u32 words; references append
     /// one `[sheet, row, col]` triple. The allocation scales with serialized
     /// cells and source bytes, never the logical sheet rectangle.
@@ -507,7 +551,11 @@ impl CellStore {
                 f64::from(row),
                 f64::from(col),
                 f64::from(kind),
-                payload_num(source_payload),
+                if kind == KIND_ERROR {
+                    source_payload as f64
+                } else {
+                    payload_num(source_payload)
+                },
                 f64::from(s.cells.style_at(index)),
                 string_id,
                 f64::from(source_kind),
@@ -697,14 +745,13 @@ impl CellStore {
 
     /// Packed writes and history restores share source replacement so a local
     /// native undo has the same result as its serialized replay on another peer.
-    /// Readers supply source kinds directly, avoiding a second per-cell source
-    /// test after the packed reader has already selected formula or literal.
-    /// Choose the literal-only loop once per range; a numeric/text import must
-    /// not test the source map for every cell.
+    /// `cell(row_offset, col_offset)` gives each cell's kind, payload and
+    /// style, so the reader that already chose formula or literal for a cell
+    /// is not asked again. The literal-only loop is chosen once per range, so
+    /// a numeric or text import does not test the source map for every cell.
     ///
-    /// The rectangle is dirtied and its spills detached once, so readers
-    /// outside it keep their calculated values and the per-cell writes skip
-    /// both the spill scan and the dirty mark.
+    /// [`prepare_rect_write`] dirties the rectangle and detaches its spills
+    /// once, so the per-cell writes skip both the spill scan and the dirty mark.
     pub(crate) fn replace_range_sources(
         &mut self,
         sheet: usize,
@@ -739,9 +786,10 @@ impl CellStore {
         mut sources: FxHashMap<(u32, u32), FormulaEntry>,
         cell: impl Fn(usize, usize) -> (u8, u64, u32),
     ) -> bool {
-        // A literal-only dense block needs no per-cell source decision: write
-        // storage column by column, then retire any formulas the block covered.
-        // Dense sheets are capped below u32 coordinates, so keys always exist.
+        // A literal-only block needs no per-cell source decision when the
+        // storage takes it whole: write storage column by column, then retire
+        // any formulas the block covered. A cell past `u32` coordinates has no
+        // key and holds no formula, so skipping it retires nothing.
         if !HAS_SOURCES {
             let sheet_data = &mut self.sheets[sheet];
             if sheet_data
@@ -853,5 +901,26 @@ mod tests {
         bytes[row..row + 4].copy_from_slice(&1u32.to_le_bytes());
 
         assert!(store.read_range_memory(&bytes, 0, 0, 0).is_err());
+    }
+
+    #[test]
+    fn range_transfer_rejects_a_range_without_rows_or_columns() {
+        let mut store = CellStore::new();
+        store.add_sheet(2, 2);
+
+        for (rows, cols) in [(0, 2), (2, 0), (0, 0)] {
+            let mut out = Writer::new(RANGE_TAG);
+            out.usize(rows);
+            out.usize(cols);
+            out.bytes(&[]);
+            out.words(&[]);
+            out.ints(&[]);
+            out.strings(&StringStorage::new());
+            out.usize(0);
+            assert!(
+                store.read_range_memory(&out.0, 0, 0, 0).is_err(),
+                "{rows} by {cols}"
+            );
+        }
     }
 }

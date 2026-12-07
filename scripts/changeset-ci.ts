@@ -14,6 +14,14 @@ const ALLOWED_PACKAGE_SIZE_HISTORY_FILES = new Set([
   // The release's measured size report; the docs build renders the landing data from it.
   "scripts/size-report.json",
 ]);
+/**
+ * Paths inside a published package that never reach a user: tests, test
+ * fixtures, benchmarks, Rust test modules (`tests.rs`, `*_tests.rs`) and
+ * Markdown. Each package's tarball ships a README, but a README change ships
+ * with the next release whatever it bumps.
+ */
+const UNPUBLISHED_PACKAGE_PATH =
+  /(?:^|\/)(?:test|tests|bench|fixtures)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:[^/]+_)?tests\.rs$|\.md$/;
 
 export interface ChangesetComparison {
   readonly baseRef: string;
@@ -24,11 +32,11 @@ export interface ChangesetComparison {
 export function changesetComparisonFromBaseRef(
   githubBaseRef: string | undefined,
 ): ChangesetComparison {
-  const baseRef = `origin/${githubBaseRef?.trim() || "develop"}`;
+  const base_ref = `origin/${githubBaseRef?.trim() || "develop"}`;
   return {
-    baseRef,
-    diffRange: `${baseRef}...HEAD`,
-    sinceArgument: `--since=${baseRef}`,
+    baseRef: base_ref,
+    diffRange: `${base_ref}...HEAD`,
+    sinceArgument: `--since=${base_ref}`,
   };
 }
 
@@ -47,19 +55,41 @@ export function packageSizeHistoryVersionFromHeadRef(
   return STABLE_VERSION.test(version) ? version : undefined;
 }
 export function isGeneratedPackageSizeHistoryChange(paths: readonly string[]): boolean {
-  const uniquePaths = new Set(paths);
+  const unique_paths = new Set(paths);
   return (
-    uniquePaths.size === paths.length &&
-    [...REQUIRED_PACKAGE_SIZE_HISTORY_FILES].every((path) => uniquePaths.has(path)) &&
+    unique_paths.size === paths.length &&
+    [...REQUIRED_PACKAGE_SIZE_HISTORY_FILES].every((path) => unique_paths.has(path)) &&
     paths.every((path) => ALLOWED_PACKAGE_SIZE_HISTORY_FILES.has(path))
   );
 }
 
-async function changedFilesSince(comparison: ChangesetComparison): Promise<string[]> {
-  const stdout = await captureProcess(["git", "diff", "--name-only", comparison.diffRange], {
-    cwd: REPOSITORY_ROOT,
-    failure: ({ stderr }) => `Unable to inspect package size history diff: ${stderr}`,
+/**
+ * Whether a pull request changing `paths` needs a changeset: only when it
+ * changes the shipped source of a published package. Changes to tests, test
+ * fixtures, benchmarks, scripts, docs or CI need none, so they leave no empty
+ * changeset behind.
+ */
+export function changesetRequired(
+  paths: readonly string[],
+  publishable: readonly string[] = PUBLISHABLE_PACKAGE_ORDER,
+): boolean {
+  const package_roots = publishable.map((name) => `packages/${name.slice("@sheetwrite/".length)}/`);
+  return paths.some((path) => {
+    const root = package_roots.find((candidate) => path.startsWith(candidate));
+    return root !== undefined && !UNPUBLISHED_PACKAGE_PATH.test(path.slice(root.length));
   });
+}
+
+async function changed_files_since(comparison: ChangesetComparison): Promise<string[]> {
+  // Without renames, a file moved out of a package's source lists its old path too.
+  const stdout = await captureProcess(
+    ["git", "diff", "--name-only", "--no-renames", comparison.diffRange],
+    {
+      cwd: REPOSITORY_ROOT,
+      failure: ({ stderr }) =>
+        `Unable to list the files changed since ${comparison.baseRef}: ${stderr}`,
+    },
+  );
   return stdout
     .split("\n")
     .map((path) => path.trim())
@@ -84,6 +114,18 @@ const CHANGESET_FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 const CHANGESET_RELEASE = /^\s*["']?([^"':\s]+)["']?\s*:\s*(?:major|minor|patch|none)\s*$/;
 
 /**
+ * The packages a changeset releases: the names in its frontmatter. An empty
+ * changeset (`---\n---`) releases none.
+ */
+export function changesetPackages(changeset: string): string[] {
+  const frontmatter = CHANGESET_FRONTMATTER.exec(changeset)?.[1] ?? "";
+  return frontmatter.split(/\r?\n/).flatMap((line) => {
+    const name = CHANGESET_RELEASE.exec(line)?.[1];
+    return name === undefined ? [] : [name];
+  });
+}
+
+/**
  * The packages a changeset names that are not published. Changesets never
  * versions a private package, so such a changeset stays in `.changeset/`
  * after every release.
@@ -92,49 +134,78 @@ export function unpublishedChangesetPackages(
   changeset: string,
   publishable: readonly string[] = PUBLISHABLE_PACKAGE_ORDER,
 ): string[] {
-  const frontmatter = CHANGESET_FRONTMATTER.exec(changeset)?.[1] ?? "";
-  return frontmatter.split(/\r?\n/).flatMap((line) => {
-    const name = CHANGESET_RELEASE.exec(line)?.[1];
-    return name === undefined || publishable.includes(name) ? [] : [name];
-  });
+  return changesetPackages(changeset).filter((name) => !publishable.includes(name));
 }
 
-function assertChangesetsNamePublishedPackages(root = REPOSITORY_ROOT): void {
+/** The changeset files in `.changeset/`, without its README. */
+export function changesetFiles(root = REPOSITORY_ROOT): string[] {
+  return readdirSync(resolve(root, ".changeset")).filter(
+    (file) => file.endsWith(".md") && file !== "README.md",
+  );
+}
+
+function assert_changesets_name_published_packages(root = REPOSITORY_ROOT): void {
   const directory = resolve(root, ".changeset");
-  const problems = readdirSync(directory)
-    .filter((file) => file.endsWith(".md") && file !== "README.md")
-    .flatMap((file) =>
-      unpublishedChangesetPackages(readFileSync(resolve(directory, file), "utf8")).map(
-        (name) => `${file} names ${name}`,
-      ),
-    );
+  const problems = changesetFiles(root).flatMap((file) =>
+    unpublishedChangesetPackages(readFileSync(resolve(directory, file), "utf8")).map(
+      (name) => `${file} names ${name}`,
+    ),
+  );
   if (problems.length === 0) return;
   throw new Error(
     `A changeset may name only published packages, because a changeset for a private package is never used up: ${problems.join("; ")}`,
   );
 }
 
+/**
+ * `bun scripts/changeset-ci.ts pending`, from the checkout root: fails when
+ * `.changeset/` holds a changeset that releases a package, so the docs deploy
+ * refuses a commit whose packages are newer than npm's. An empty changeset
+ * (`---\n---`) releases nothing and does not block.
+ */
+function assert_no_pending_changesets(): void {
+  // The checkout the workflow runs in, not this file's directory: the guard
+  // test runs this script in a temporary repository.
+  const checkout_root = process.cwd();
+  const pending = changesetFiles(checkout_root).filter(
+    (file) =>
+      changesetPackages(readFileSync(resolve(checkout_root, ".changeset", file), "utf8")).length >
+      0,
+  );
+  if (pending.length === 0) return;
+  // `%0A` is a line break inside a workflow command.
+  console.error(`::error::Unreleased changesets at this commit:%0A${pending.join("%0A")}`);
+  process.exit(1);
+}
+
 async function main(): Promise<void> {
-  const releaseVersion = releaseVersionFromHeadRef(process.env.GITHUB_HEAD_REF);
-  if (releaseVersion !== undefined) {
-    validateReleasePackageVersions(releaseVersion);
-    console.log(`Release package versions match branch ${releaseVersion}`);
+  const release_version = releaseVersionFromHeadRef(process.env.GITHUB_HEAD_REF);
+  if (release_version !== undefined) {
+    validateReleasePackageVersions(release_version);
+    console.log(`Release package versions match branch ${release_version}`);
     return;
   }
-  assertChangesetsNamePublishedPackages();
+  assert_changesets_name_published_packages();
   const comparison = changesetComparisonFromBaseRef(process.env.GITHUB_BASE_REF);
-  const packageSizeHistoryVersion = packageSizeHistoryVersionFromHeadRef(
+  const changed_files = await changed_files_since(comparison);
+  const package_size_history_version = packageSizeHistoryVersionFromHeadRef(
     process.env.GITHUB_HEAD_REF,
   );
-  if (packageSizeHistoryVersion !== undefined) {
-    validateReleasePackageVersions(packageSizeHistoryVersion);
-    if (isGeneratedPackageSizeHistoryChange(await changedFilesSince(comparison))) {
-      console.log(`Package size history versions match branch ${packageSizeHistoryVersion}`);
+  if (package_size_history_version !== undefined) {
+    validateReleasePackageVersions(package_size_history_version);
+    if (isGeneratedPackageSizeHistoryChange(changed_files)) {
+      console.log(`Package size history versions match branch ${package_size_history_version}`);
       return;
     }
     console.log(
       "Package size history branch contains non-generated changes; requiring a changeset",
     );
+  }
+  if (!changesetRequired(changed_files)) {
+    console.log(
+      `No published package source changed since ${comparison.baseRef}; no changeset needed`,
+    );
+    return;
   }
   const child = Bun.spawn(["bun", "run", "changeset:status", "--", comparison.sinceArgument], {
     cwd: REPOSITORY_ROOT,
@@ -145,4 +216,7 @@ async function main(): Promise<void> {
   process.exit(await child.exited);
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  if (process.argv[2] === "pending") assert_no_pending_changesets();
+  else await main();
+}

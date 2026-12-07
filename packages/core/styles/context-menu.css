@@ -1,4 +1,6 @@
-/* @sheetwrite/core/styles/context-menu.css: the right-click menu. Its icons
+/* @sheetwrite/core/styles/context-menu.css: the right-click menu and the
+   AutoFilter dropdown. Both are built from the menu, row and control
+   primitives (primitives.css); this part adds only their layout. Their icons
    need icons.css. */
 
 /* Development builds read this to warn once when this part is missing. */
@@ -6,146 +8,109 @@
   --sheetwrite-context-menu-ready: 1;
 }
 
-/* Context menu: icon column, label, then shortcut or submenu chevron. Rows are
-   inset with rounded highlights; hover and keyboard focus look the same. */
+/* Context menu: rows of icon, label, then a shortcut hint or a submenu
+   chevron. src/context-menu.ts reads the menu's inset to line a submenu's
+   first row up with the row that opened it. */
 .sheetwrite-context-menu {
-  min-width: 200px;
-  /* Keep in sync with MENU_PADDING_PX in src/context-menu.ts. */
-  padding: 4px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-radius: 8px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111));
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-shadow: var(--sheetwrite-menu-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
-  box-sizing: border-box;
-  user-select: none;
-  z-index: 1000;
+  z-index: var(--sheetwrite-z-menu);
+  min-width: var(--sheetwrite-width-sm);
+  font: var(--sheetwrite-widget-font);
 }
 
 /* A submenu stacks above the menu that opened it. */
 .sheetwrite-context-menu-sub {
-  z-index: 1001;
+  z-index: var(--sheetwrite-z-float);
 }
 
-.sheetwrite-context-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 28px;
-  padding: 0 10px 0 8px;
-  border-radius: 5px;
-  cursor: pointer;
-  white-space: nowrap;
-  background: transparent;
-  outline: none;
+.sheetwrite-context-menu .sheetwrite-icon-slot {
+  color: var(--sheetwrite-color-muted);
 }
 
-.sheetwrite-context-menu-item:is(:hover, :focus-visible, :focus):not(
-    .sheetwrite-context-menu-item-disabled
-  ),
-.sheetwrite-context-menu-item[aria-expanded="true"] {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
+/* An option row that is on (Subtotal "Field", Summarize Values By) shows a
+   check mark in its icon column, as Excel's menu does. */
+.sheetwrite-context-menu-item[aria-checked="true"] > .sheetwrite-icon-slot::before {
+  content: "";
+  width: 100%;
+  height: 100%;
+  background-color: currentColor;
+  -webkit-mask: var(--sheetwrite-check-mark) center / 75% no-repeat;
+  mask: var(--sheetwrite-check-mark) center / 75% no-repeat;
 }
 
-/* High Contrast drops backgrounds; an outline keeps the active row visible. */
-@media (forced-colors: active) {
-  .sheetwrite-context-menu-item:is(:focus, [aria-expanded="true"]) {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
+/* A shortcut or submenu arrow keeps clear of a long label: the gap plus two
+   py. The Back row's arrow sits in the icon column instead. */
+.sheetwrite-context-menu .sheetwrite-row-hint,
+.sheetwrite-context-menu-item > .sheetwrite-chevron {
+  margin-inline-start: var(--sheetwrite-space-4);
 }
 
-.sheetwrite-context-menu-item-disabled {
-  cursor: default;
-  opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
-}
-
-.sheetwrite-context-menu-icon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
-.sheetwrite-context-menu-label {
-  flex: 1;
-}
-
-.sheetwrite-context-menu-shortcut {
-  margin-left: 24px;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 0.9em;
-}
-
-/* Submenu chevron, drawn with borders so it follows the text color. */
-.sheetwrite-context-menu-arrow {
-  width: 6px;
-  height: 6px;
-  margin: 0 2px 0 24px;
-  border-top: 1.5px solid currentColor;
-  border-right: 1.5px solid currentColor;
-  opacity: 0.6;
-  transform: rotate(45deg);
-}
-
-.sheetwrite-context-menu-sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-}
-
-/* A row of icon buttons under its label, as Excel's "Paste Options:". Each
-   button shows its name in a tooltip and gives it to screen readers. */
-.sheetwrite-context-menu-inline-label {
-  padding: 4px 10px 2px 8px;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
+/* A row of icon buttons under its heading, as Excel's "Paste Options:". Each
+   button is an icon-only row, so the edge pattern makes it square. */
 .sheetwrite-context-menu-inline > div:last-child {
   display: flex;
-  gap: 2px;
-  padding: 0 4px 2px;
+  gap: var(--sheetwrite-space-1);
 }
 
-.sheetwrite-context-menu-inline .sheetwrite-context-menu-item {
+.sheetwrite-context-menu-inline .sheetwrite-row {
+  flex: none;
+  width: auto;
+}
+
+/* Excel mobile's action bar (src/context-menu.ts `openBar`): on a touch
+   screen the cell menu is one row of commands by the selection, each its
+   glyph over its short label. More's chevron stands in for a glyph. */
+.sheetwrite-context-menu.sheetwrite-context-menu-bar {
+  flex-direction: row;
+  min-width: 0;
+}
+
+.sheetwrite-context-menu-bar > .sheetwrite-row {
+  flex: none;
+  flex-direction: column;
   justify-content: center;
-  min-width: 28px;
-  padding: 0;
+  gap: 0;
+  width: auto;
+  min-width: var(--sheetwrite-control-height);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
 }
 
-.sheetwrite-context-menu-inline
-  :is(.sheetwrite-context-menu-label, .sheetwrite-context-menu-shortcut) {
+.sheetwrite-context-menu.sheetwrite-context-menu-bar
+  > .sheetwrite-row
+  > :is(.sheetwrite-icon-slot, .sheetwrite-label, .sheetwrite-chevron) {
+  flex: none;
+  margin: 0;
+}
+
+.sheetwrite-context-menu-bar .sheetwrite-label {
+  font-size: var(--sheetwrite-text-sm);
+}
+
+/* The bar names its commands only; the lists they open show their arrows. */
+.sheetwrite-context-menu-bar .sheetwrite-row-hint,
+.sheetwrite-context-menu-bar
+  > .sheetwrite-row:not([data-context-menu-item="more"])
+  > .sheetwrite-chevron,
+.sheetwrite-context-menu-bar > [data-context-menu-item="more"] > .sheetwrite-icon-slot {
   display: none;
+}
+
+.sheetwrite-context-menu-bar > [data-context-menu-item="more"] > .sheetwrite-chevron {
+  order: -1;
+}
+
+/* A touch screen has no keys to press, so its menus show no shortcuts. */
+@media (pointer: coarse) {
+  .sheetwrite-context-menu .sheetwrite-row-hint {
+    display: none;
+  }
 }
 
 /* AutoFilter dropdown: the menu of a header's filter button. */
 .sheetwrite-autofilter {
   --sheetwrite-context-menu-ready: 1;
-  display: flex;
-  flex-direction: column;
-  width: 260px;
-  padding: 4px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-radius: 8px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #111111));
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-shadow: var(--sheetwrite-menu-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
-  box-sizing: border-box;
-  z-index: 1000;
+  z-index: var(--sheetwrite-z-menu);
+  width: var(--sheetwrite-width-sm);
+  font: var(--sheetwrite-widget-font);
 }
 
 .sheetwrite-autofilter-main,
@@ -159,172 +124,187 @@
   display: none;
 }
 
-.sheetwrite-autofilter-command {
-  min-height: 28px;
-  padding: 0 10px;
+/* On a short screen the dropdown is capped to the viewport
+   (src/menu-surface.ts): the value list gives up its rows, down to two, so
+   OK and Cancel stay in view. */
+.sheetwrite-autofilter-main {
+  min-height: 0;
+}
+
+/* On a phone the dropdown fills the screen, as a large dialog does there
+   (grid.css; src/menu-surface.ts's fillsScreen). The value list takes the
+   height the commands, the search and the footer leave, so it shows every
+   value that fits, scrolls the rest, and OK and Cancel stay at the bottom. */
+.sheetwrite-autofilter[data-layout="screen"] {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
   border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  border-radius: 0;
 }
 
-.sheetwrite-autofilter-command:is(:hover, :focus-visible):not(:disabled),
-.sheetwrite-autofilter-command[aria-expanded="true"] {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
-  outline: none;
+.sheetwrite-autofilter[data-layout="screen"] > .sheetwrite-autofilter-main {
+  flex: 1 1 auto;
 }
 
-.sheetwrite-autofilter-command:disabled {
-  cursor: default;
-  opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
+.sheetwrite-autofilter[data-layout="screen"] .sheetwrite-autofilter-list {
+  flex: 1 1 auto;
+  max-height: none;
 }
 
+/* A filter submenu opens in place, indented under its row by one px. */
 .sheetwrite-autofilter-presets {
-  margin: 0 0 4px 12px;
-  padding-left: 4px;
-  border-left: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
+  margin: 0 0 var(--sheetwrite-inset) var(--sheetwrite-space-3);
+  padding-inline-start: var(--sheetwrite-inset);
+  border-inline-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
 }
 
-.sheetwrite-autofilter-sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
+.sheetwrite-autofilter-search {
+  margin-block: var(--sheetwrite-inset);
 }
 
-.sheetwrite-autofilter-search,
-.sheetwrite-autofilter-condition :is(select, input) {
-  min-height: 26px;
-  margin: 4px 0;
-  padding: 0 6px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #cccccc));
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
-  color: inherit;
-  font: inherit;
-  box-sizing: border-box;
+/* A pivot dropdown's Select field: its caption, then the choice of field. */
+.sheetwrite-autofilter-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-2);
+  margin-block-end: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
 }
 
+.sheetwrite-autofilter-field > .sheetwrite-select {
+  flex: 1 1 auto;
+}
+
+/* The value list draws only the rows in view (src/autofilter-menu.ts). Each
+   row's place is its index times the row height, below the list's inset;
+   the script sets the index, the row count and the rows in view. The rows
+   are inset on every side, so their radius is concentric with the list's.
+   The list is as tall as its rows, up to the rows in view, and scrolls
+   beyond them; on a short screen it shrinks to two rows so the dropdown fits. */
 .sheetwrite-autofilter-list {
   position: relative;
+  flex: 0 1 auto;
+  min-height: calc(2 * var(--sheetwrite-control-height));
+  max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-control-height));
+  padding-block: var(--sheetwrite-inset);
   overflow-y: auto;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #cccccc));
-  border-radius: 4px;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
   outline: none;
 }
 
 .sheetwrite-autofilter-list:focus-visible {
-  outline: 2px solid var(--sheetwrite-selection-border, #1a73e8);
-  outline-offset: -2px;
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+.sheetwrite-autofilter-spacer {
+  height: calc(var(--sheetwrite-autofilter-rows) * var(--sheetwrite-control-height));
 }
 
 .sheetwrite-autofilter-option {
   position: absolute;
-  right: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  inset-inline: var(--sheetwrite-inset);
+  top: calc(
+    var(--sheetwrite-inset) + var(--sheetwrite-autofilter-index) * var(--sheetwrite-control-height)
+  );
+  width: auto;
+  height: var(--sheetwrite-control-height);
   cursor: pointer;
-  box-sizing: border-box;
 }
 
-.sheetwrite-autofilter-list:focus .sheetwrite-autofilter-active {
-  background: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
+/* In this multi-select list aria-selected is the check, which the check box
+   shows, so a checked row looks like any other: hovered or active, or bare.
+   The active row shows only while the list has the focus. */
+.sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"],
+.sheetwrite-autofilter-list:not(:focus) > .sheetwrite-row[data-active]:not(:hover) {
+  background-color: transparent;
 }
 
-/* A date list's open or closed arrow; months and days indent before it. */
+.sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"]:hover,
+.sheetwrite-autofilter-list:focus > .sheetwrite-row[aria-selected="true"][data-active] {
+  background-color: var(--sheetwrite-color-hover);
+}
+
+@media (forced-colors: active) {
+  .sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"]:not([data-active]) {
+    outline: none;
+  }
+}
+
+/* A date list's open or closed chevron; months and days indent before it by
+   one line per level. A day opens nothing, so its chevron keeps only its
+   place. */
 .sheetwrite-autofilter-expander {
-  flex: none;
-  width: 10px;
-  text-align: center;
+  padding-inline-start: calc(var(--sheetwrite-autofilter-level) * 1lh);
 }
 
-.sheetwrite-autofilter-expander[data-open="false"]::before {
-  content: "▸";
-}
-
-.sheetwrite-autofilter-expander[data-open="true"]::before {
-  content: "▾";
-}
-
-/* How many rows hold a value, after its label: "North 12". */
-.sheetwrite-autofilter-tally {
-  margin-inline-start: auto;
-  padding-inline-start: 8px;
-  opacity: 0.65;
-}
-
-.sheetwrite-autofilter-check {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-}
-
-.sheetwrite-autofilter-check[data-state="true"] {
-  background: var(--sheetwrite-selection-border, #1a73e8);
-  border-color: var(--sheetwrite-selection-border, #1a73e8);
-  box-shadow: inset 0 0 0 2px var(--sheetwrite-widget-bg, #ffffff);
-}
-
-.sheetwrite-autofilter-check[data-state="mixed"] {
-  background: linear-gradient(currentColor, currentColor) center / 6px 2px no-repeat;
+.sheetwrite-autofilter-expander:not([data-open]) {
+  visibility: hidden;
 }
 
 .sheetwrite-autofilter-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.sheetwrite-autofilter-footer .sheetwrite-autofilter-command {
-  min-width: 64px;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #cccccc));
-  text-align: center;
-}
-
-.sheetwrite-autofilter-heading {
-  padding: 4px 2px;
+  gap: var(--sheetwrite-space-2);
+  margin-top: var(--sheetwrite-space-2);
 }
 
 .sheetwrite-autofilter-condition {
   display: flex;
-  gap: 6px;
+  gap: var(--sheetwrite-space-2);
+  margin-block: var(--sheetwrite-inset);
 }
 
-.sheetwrite-autofilter-condition select {
+.sheetwrite-autofilter-condition > .sheetwrite-select {
   flex: 1 1 55%;
 }
 
-.sheetwrite-autofilter-condition input {
+.sheetwrite-autofilter-condition > .sheetwrite-input {
   flex: 1 1 45%;
-  min-width: 0;
 }
 
 .sheetwrite-autofilter-join {
   display: flex;
-  gap: 12px;
-  padding: 2px 4px;
+  gap: var(--sheetwrite-space-3);
+  padding-inline: var(--sheetwrite-inset);
 }
 
 /* The filter button of an AutoFilter header cell, drawn in the overlay. */
 .sheetwrite-autofilter-button {
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #c8c8c8));
-  border-radius: 3px;
-  background: var(--sheetwrite-widget-bg, var(--sheetwrite-bg, #ffffff));
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: calc(var(--sheetwrite-radius) / 2);
+  background: var(--sheetwrite-color-surface);
 }
 
 /* The button's glyph, over it: a chevron, or a funnel and a chevron on a
    filtered column, as Excel's button shows. The glyphs come from icons.css. */
 .sheetwrite-autofilter-glyph {
-  color: var(--sheetwrite-widget-fg, var(--sheetwrite-fg, #333333));
+  color: var(--sheetwrite-color-ink);
+}
+
+/* A pivot item's +/- button before its label, as Excel draws it: a box
+   with a minus, and a plus on a collapsed item, in the label's ink. The
+   overlay sizes it on device pixels and sets the line width, which grows
+   with the zoom, so the lines stay crisp. */
+.sheetwrite-pivot-expand-button {
+  --sheetwrite-expand-stroke: var(--sheetwrite-expand-line, var(--sheetwrite-hairline));
+  --sheetwrite-expand-sign: var(--sheetwrite-expand-arm, 60%);
+  border: var(--sheetwrite-expand-stroke) solid currentColor;
+  color: var(--sheetwrite-color-ink);
+  background:
+    linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-sign)
+      var(--sheetwrite-expand-stroke) no-repeat,
+    var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-pivot-expand-button[data-icon="pivotExpand"] {
+  background:
+    linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-sign)
+      var(--sheetwrite-expand-stroke) no-repeat,
+    linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-stroke)
+      var(--sheetwrite-expand-sign) no-repeat,
+    var(--sheetwrite-color-surface);
 }

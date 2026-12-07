@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import type { ChartKind, ChartView } from "@sheetwrite/core";
 
-import { renderChartSvg } from "../src/chart-svg.js";
+import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
 import { chartView, seriesView } from "./fixtures.js";
 
@@ -13,14 +13,14 @@ function texts(svg: Element, selector: string): string[] {
   return [...svg.querySelectorAll(selector)].map((node) => node.textContent ?? "");
 }
 
-function numberAttribute(node: Element | null | undefined, name: string): number {
+function number_attribute(node: Element | null | undefined, name: string): number {
   const value = node?.getAttribute(name);
   if (value === null || value === undefined) throw new Error(`Missing attribute ${name}`);
   return Number(value);
 }
 
 /** Every coordinate pair of an `M x yL x y…` path. */
-function pathPoints(d: string | null | undefined): Array<[number, number]> {
+function path_points(d: string | null | undefined): Array<[number, number]> {
   return [...(d ?? "").matchAll(/[ML](-?[\d.e-]+) (-?[\d.e-]+)/g)].map((match) => [
     Number(match[1]),
     Number(match[2]),
@@ -40,14 +40,38 @@ describe("renderChartSvg", () => {
   it("lays bars along the category axis for column charts and across it for bar charts", () => {
     const sizes = (kind: ChartKind, name: string) =>
       [...render(chartView(kind, [SALES])).querySelectorAll(".sheetwrite-chart-bar")].map((rect) =>
-        numberAttribute(rect, name),
+        number_attribute(rect, name),
       );
     const [jan = 0, feb = 0, mar = 0] = sizes("column", "height");
-    const [janWidth = 0, febWidth = 0] = sizes("bar", "width");
+    const [jan_width = 0, feb_width = 0] = sizes("bar", "width");
 
     expect(feb > jan && jan > mar).toBe(true);
-    expect(febWidth).toBeGreaterThan(janWidth);
+    expect(feb_width).toBeGreaterThan(jan_width);
     expect(new Set(sizes("bar", "height")).size).toBe(1);
+  });
+
+  it("draws each series of a column chart with more categories than pixels as one path of its bars", () => {
+    const values = Array.from({ length: 1_000 }, (_, index) => (index % 7) + 1);
+    const gaps = values.map((value, index) => (index % 2 === 0 ? value : null));
+    const svg = render(
+      chartView("column", [seriesView("Dense", values), seriesView("Gaps", gaps)]),
+    );
+
+    expect(svg.querySelectorAll(".sheetwrite-chart-bar")).toHaveLength(0);
+    const [dense, sparse] = [...svg.querySelectorAll(".sheetwrite-chart-bars")].map((path) => [
+      ...(path.getAttribute("d") ?? "").matchAll(
+        /M(-?[\d.e-]+) (-?[\d.e-]+)h(-?[\d.e-]+)v(-?[\d.e-]+)h(-?[\d.e-]+)Z/g,
+      ),
+    ]);
+    // One closed rectangle per value; a gap draws nothing.
+    expect(dense).toHaveLength(1_000);
+    expect(sparse).toHaveLength(500);
+    // Bars stand on one baseline, as tall as their values, side by side in value order.
+    const height = (index: number) => Number(dense?.[index]?.[4]);
+    const bottom = (index: number) => Number(dense?.[index]?.[2]) + height(index);
+    expect(height(6) / height(0)).toBeCloseTo(7);
+    expect(bottom(6)).toBeCloseTo(bottom(0));
+    expect(Number(dense?.[1]?.[1])).toBeGreaterThan(Number(dense?.[0]?.[1]));
   });
 
   it("names the chart, describes its series, and draws axis titles and the legend", () => {
@@ -81,11 +105,11 @@ describe("renderChartSvg", () => {
   });
 
   describe("multi-level category labels", () => {
-    const levelLabels = (svg: Element, level: number): Element[] => [
+    const level_labels = (svg: Element, level: number): Element[] => [
       ...svg.querySelectorAll(`.sheetwrite-chart-category-axis text[data-level="${level}"]`),
     ];
     const contents = (nodes: Element[]) => nodes.map((node) => node.textContent);
-    const isUpward = (node: Element) => node.getAttribute("transform")?.startsWith("rotate(-90");
+    const is_upward = (node: Element) => node.getAttribute("transform")?.startsWith("rotate(-90");
 
     it("draws the outer labels of a bar chart left of the inner labels, reading upward", () => {
       const regions = seriesView("Sales", [3, 5, 2, 4], {
@@ -95,15 +119,15 @@ describe("renderChartSvg", () => {
         ],
       });
       const svg = render(chartView("bar", [regions]));
-      const inner = levelLabels(svg, 0);
-      const outer = levelLabels(svg, 1);
-      const innerMiddle = (numberAttribute(inner[0], "y") + numberAttribute(inner[1], "y")) / 2;
+      const inner = level_labels(svg, 0);
+      const outer = level_labels(svg, 1);
+      const inner_middle = (number_attribute(inner[0], "y") + number_attribute(inner[1], "y")) / 2;
       const dividers = [...svg.querySelectorAll(".sheetwrite-chart-category-dividers line")];
 
       expect(contents(outer)).toEqual(["East", "West"]);
-      expect(outer.every(isUpward)).toBe(true);
-      expect(numberAttribute(outer[0], "x")).toBeLessThan(numberAttribute(inner[0], "x"));
-      expect(numberAttribute(outer[0], "y")).toBeCloseTo(innerMiddle);
+      expect(outer.every(is_upward)).toBe(true);
+      expect(number_attribute(outer[0], "x")).toBeLessThan(number_attribute(inner[0], "x"));
+      expect(number_attribute(outer[0], "y")).toBeCloseTo(inner_middle);
       expect(dividers.every((line) => line.getAttribute("y1") === line.getAttribute("y2"))).toBe(
         true,
       );
@@ -120,13 +144,13 @@ describe("renderChartSvg", () => {
         { categories, categoryLevels: [{ labels: groups, formats: groups.map(() => null) }] },
       );
       const svg = render(chartView("column", [series]));
-      const inner = levelLabels(svg, 0);
-      const outer = levelLabels(svg, 1);
+      const inner = level_labels(svg, 0);
+      const outer = level_labels(svg, 1);
 
       expect(contents(inner)).toEqual(categories);
-      expect(inner.every(isUpward)).toBe(true);
+      expect(inner.every(is_upward)).toBe(true);
       expect(contents(outer)).toEqual(["Group 1", "Group 2"]);
-      expect(outer.some(isUpward)).toBe(false);
+      expect(outer.some(is_upward)).toBe(false);
     });
 
     it("wraps an outer label onto more lines when its group is narrow", () => {
@@ -135,16 +159,16 @@ describe("renderChartSvg", () => {
         categories: ["a", "b", "c", "d", "e", "f", "g", "h"],
         categoryLevels: [{ labels, formats: labels.map(() => null) }],
       });
-      const outer = levelLabels(render(chartView("column", [series])), 1);
+      const outer = level_labels(render(chartView("column", [series])), 1);
       const [north, east] = outer;
 
       expect(contents(outer)).toEqual(["North", "East", "South"]);
-      expect(numberAttribute(east, "x")).toBe(numberAttribute(north, "x"));
-      expect(numberAttribute(east, "y")).toBeGreaterThan(numberAttribute(north, "y"));
+      expect(number_attribute(east, "x")).toBe(number_attribute(north, "x"));
+      expect(number_attribute(east, "y")).toBeGreaterThan(number_attribute(north, "y"));
     });
   });
 
-  // #700: the value axis of a wide bar chart drew labels into each other.
+  // A wide bar chart keeps its value-axis labels apart.
   describe("value-axis labels", () => {
     /** The renderer's font size, and its estimate of a glyph's width as a share of it. */
     const FONT_SIZE = 11;
@@ -178,11 +202,11 @@ describe("renderChartSvg", () => {
     }
 
     /** The box of an unrotated label from its anchor, baseline and estimated width. */
-    function labelBox(node: Element): LabelBox {
+    function label_box(node: Element): LabelBox {
       const text = node.textContent ?? "";
       const width = text.length * FONT_SIZE * GLYPH_WIDTH_RATIO;
-      const x = numberAttribute(node, "x");
-      const y = numberAttribute(node, "y");
+      const x = number_attribute(node, "x");
+      const y = number_attribute(node, "y");
       const anchor = node.getAttribute("text-anchor");
       const left = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
       const centered = node.getAttribute("dominant-baseline") === "central";
@@ -195,20 +219,20 @@ describe("renderChartSvg", () => {
       };
     }
 
-    function horizontalSpans(svg: Element, selector: string): Array<[number, number]> {
+    function horizontal_spans(svg: Element, selector: string): Array<[number, number]> {
       return [...svg.querySelectorAll(selector)]
-        .map(labelBox)
+        .map(label_box)
         .map((box): [number, number] => [box.left, box.right]);
     }
 
-    function verticalSpans(svg: Element, selector: string): Array<[number, number]> {
+    function vertical_spans(svg: Element, selector: string): Array<[number, number]> {
       return [...svg.querySelectorAll(selector)]
-        .map(labelBox)
+        .map(label_box)
         .map((box): [number, number] => [box.top, box.bottom])
-        .sort(([top], [otherTop]) => top - otherTop);
+        .sort(([top], [other_top]) => top - other_top);
     }
 
-    function expectApart(spans: Array<[number, number]>, end: number): void {
+    function expect_apart(spans: Array<[number, number]>, end: number): void {
       expect(spans.length).toBeGreaterThan(0);
       spans.slice(1).forEach(([start], index) => {
         expect(start).toBeGreaterThanOrEqual(spans[index]?.[1] ?? Number.POSITIVE_INFINITY);
@@ -222,8 +246,8 @@ describe("renderChartSvg", () => {
       ["scatter", chartView("scatter", [SPEND]), ".sheetwrite-chart-category-axis text"],
     ])("keeps the %s chart's horizontal value labels apart at every width", (_, view, selector) => {
       const counts = LENGTHS.map((width) => {
-        const spans = horizontalSpans(renderChartSvg(view, { width, height: 300 }), selector);
-        expectApart(spans, width);
+        const spans = horizontal_spans(renderChartSvg(view, { width, height: 300 }), selector);
+        expect_apart(spans, width);
         return spans.length;
       });
 
@@ -235,7 +259,7 @@ describe("renderChartSvg", () => {
     it("keeps the column chart's vertical value labels apart at every height", () => {
       for (const height of LENGTHS) {
         const svg = renderChartSvg(chartView("column", [REVENUE]), { width: 400, height });
-        expectApart(verticalSpans(svg, ".sheetwrite-chart-value-axis text"), height);
+        expect_apart(vertical_spans(svg, ".sheetwrite-chart-value-axis text"), height);
       }
     });
 
@@ -264,7 +288,7 @@ describe("renderChartSvg", () => {
           ...svg.querySelectorAll(
             ".sheetwrite-chart-value-axis text, .sheetwrite-chart-category-axis text",
           ),
-        ].map(labelBox);
+        ].map(label_box);
         const touching = boxes.flatMap((box, index) =>
           boxes
             .slice(index + 1)
@@ -292,7 +316,7 @@ describe("renderChartSvg", () => {
 
     // The first point stands alone between gaps, so it is a marker, not a segment.
     expect(lines).toHaveLength(1);
-    expect(pathPoints(lines[0]?.getAttribute("d"))).toHaveLength(2);
+    expect(path_points(lines[0]?.getAttribute("d"))).toHaveLength(2);
     expect(svg.querySelectorAll(".sheetwrite-chart-point")).toHaveLength(1);
     expect(columns.querySelectorAll(".sheetwrite-chart-bar")).toHaveLength(2);
     expect(texts(svg, ".sheetwrite-chart-note").join(" ")).toContain("Not all points are shown");
@@ -304,7 +328,7 @@ describe("renderChartSvg", () => {
       ".sheetwrite-chart-point",
     );
     const [first = 0, second = 0, third = 0] = [...points].map((point) =>
-      numberAttribute(point, "cx"),
+      number_attribute(point, "cx"),
     );
 
     expect((third - second) / (second - first)).toBeCloseTo(9);
@@ -315,7 +339,7 @@ describe("renderChartSvg", () => {
     values[4_321] = 100;
     values[7_654] = -100;
     const svg = render(chartView("line", [seriesView("Signal", values)]));
-    const ys = pathPoints(svg.querySelector(".sheetwrite-chart-line")?.getAttribute("d")).map(
+    const ys = path_points(svg.querySelector(".sheetwrite-chart-line")?.getAttribute("d")).map(
       ([, y]) => y,
     );
     const top = Math.min(...ys);
@@ -325,6 +349,131 @@ describe("renderChartSvg", () => {
     // The spike is the top of the plot and the dip is the bottom, so both extremes survived.
     expect(ys.filter((y) => y === top || y === bottom)).toHaveLength(2);
     expect(bottom - top).toBeGreaterThan(SIZE.height / 2);
+  });
+
+  describe("format", () => {
+    const SOURCE = { sheet: "s", start: { row: 0, col: 0 }, end: { row: 2, col: 0 } };
+    const COST = seriesView("Cost", [2, 4, 1], { categories: ["Jan", "Feb", "Mar"] });
+
+    it("colors series from the palette and from their own fill, line and markers", () => {
+      const columns = render(
+        chartView("column", [SALES, COST], {
+          colors: "colorful3",
+          series: [
+            {
+              values: SOURCE,
+              fill: "#1f6fd1",
+              line: { color: "accent4", width: 1.5, dash: "dash" },
+            },
+            { values: SOURCE },
+          ],
+        }),
+      );
+      const [own, automatic] = columns.querySelectorAll(".sheetwrite-chart-series");
+      expect(own?.getAttribute("fill")).toBe("#1f6fd1");
+      expect(own?.getAttribute("stroke")).toBe("var(--sheetwrite-chart-4)");
+      // 1.5 points are 2 pixels; a dash is 4 widths on and 3 off.
+      expect(own?.getAttribute("stroke-width")).toBe("2");
+      expect(own?.getAttribute("stroke-dasharray")).toBe("8 6");
+      // Colorful Palette 3 runs Accent 2, 4 and 6.
+      expect(automatic?.getAttribute("fill")).toBe("var(--sheetwrite-chart-4)");
+
+      const lines = render(
+        chartView("line", [SALES, COST], {
+          colors: "monochromatic1",
+          series: [
+            { values: SOURCE, marker: { symbol: "diamond", size: 6 } },
+            { values: SOURCE, line: { color: "none" } },
+          ],
+        }),
+      );
+      const paths = lines.querySelectorAll(".sheetwrite-chart-line");
+      expect(paths).toHaveLength(1);
+      expect(paths[0]?.getAttribute("stroke")).toContain("var(--sheetwrite-chart-1)");
+      const markers = lines.querySelectorAll(".sheetwrite-chart-markers");
+      expect(markers).toHaveLength(1);
+      expect(markers[0]?.getAttribute("d")?.match(/M/g)).toHaveLength(3);
+    });
+
+    it("draws data labels with their parts and number format", () => {
+      const labels = (view: ChartView) => texts(render(view), ".sheetwrite-chart-data-labels text");
+
+      expect(
+        labels(chartView("column", [SALES], { dataLabels: { value: true, numberFormat: "0.0" } })),
+      ).toEqual(["3.0", "5.0", "2.0"]);
+      // A series's own labels replace the chart's.
+      expect(
+        labels(
+          chartView("line", [SALES], {
+            dataLabels: { value: true },
+            series: [{ values: SOURCE, dataLabels: { seriesName: true, category: true } }],
+          }),
+        ),
+      ).toEqual(["Sales, Jan", "Sales, Feb", "Sales, Mar"]);
+      expect(
+        labels(chartView("pie", [SALES], { dataLabels: { category: true, percent: true } })),
+      ).toEqual(["Jan, 30%", "Feb, 50%", "Mar, 20%"]);
+    });
+
+    it("puts a column's label above its top at Outside End and inside it at Center", () => {
+      const label_y = (position: "outsideEnd" | "center") =>
+        number_attribute(
+          render(
+            chartView("column", [SALES], { dataLabels: { value: true, position } }),
+          ).querySelector(".sheetwrite-chart-data-labels text"),
+          "y",
+        );
+      const bar = render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-bar");
+      const top = number_attribute(bar, "y");
+
+      expect(label_y("outsideEnd")).toBeLessThan(top);
+      expect(label_y("center")).toBeGreaterThan(top);
+    });
+
+    it("uses the axis bounds, major unit, number format and gridlines", () => {
+      const svg = render(
+        chartView("column", [SALES], {
+          axes: {
+            x: { majorGridlines: true },
+            y: { min: 0, max: 50, majorUnit: 10, numberFormat: "0.0", minorGridlines: true },
+          },
+        }),
+      );
+
+      expect(texts(svg, ".sheetwrite-chart-value-axis text")).toEqual([
+        "0.0",
+        "10.0",
+        "20.0",
+        "30.0",
+        "40.0",
+        "50.0",
+      ]);
+      // Excel's minor unit is a fifth of the major unit.
+      expect(svg.querySelectorAll(".sheetwrite-chart-minor-gridlines line")).toHaveLength(20);
+      expect(svg.querySelectorAll(".sheetwrite-chart-category-gridlines line").length).toBe(4);
+      const bare = render(chartView("column", [SALES], { axes: { y: { majorGridlines: false } } }));
+      expect(bare.querySelectorAll(".sheetwrite-chart-value-axis line")).toHaveLength(0);
+    });
+
+    it("fills and borders the chart area and the plot area", () => {
+      const svg = render(
+        chartView("column", [SALES], {
+          chartArea: { fill: "#fafafa", line: { color: "accent2", width: 0.75 } },
+          plotArea: { fill: "accent1", line: { color: "none" } },
+        }),
+      );
+      const chart_area = svg.querySelector(".sheetwrite-chart-chart-area");
+      const plot_area = svg.querySelector(".sheetwrite-chart-plot-area");
+
+      expect(chart_area?.getAttribute("fill")).toBe("#fafafa");
+      expect(chart_area?.getAttribute("stroke")).toBe("var(--sheetwrite-chart-2)");
+      expect(chart_area?.getAttribute("stroke-width")).toBe("1");
+      expect(plot_area?.getAttribute("fill")).toBe("var(--sheetwrite-chart-1)");
+      expect(plot_area?.getAttribute("stroke")).toBe("none");
+      expect(
+        render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-plot-area"),
+      ).toBe(null);
+    });
   });
 });
 

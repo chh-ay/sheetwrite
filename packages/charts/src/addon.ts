@@ -1,19 +1,43 @@
 import type { ChartRenderer, MountedChart, SheetwriteAddon, Store } from "@sheetwrite/core";
 
+import type * as SvgRendererChunk from "./svg-renderer.js";
 import { createChartViewCache } from "./view-cache.js";
+
+let loading: Promise<typeof SvgRendererChunk> | null = null;
+
+/**
+ * Load the drawing code once; a failed load is not kept, so the next chart
+ * tries again. The lazy module imports no module of this package that this
+ * one imports (the view cache comes from here), so bundlers keep it out of the
+ * page's initial chunks.
+ */
+function load_drawing_code(): Promise<typeof SvgRendererChunk> {
+  loading ??= import("./svg-renderer.js").catch((error: unknown) => {
+    loading = null;
+    throw error;
+  });
+  return loading;
+}
+
+/** A chart mounted while the drawing code is missing stays empty; the next chart loads it again. */
+function report_load_failure(error: unknown): void {
+  console.warn("Sheetwrite: charts could not load the chart drawing code", error);
+}
 
 /**
  * The chart renderer of one grid. The SVG drawing code loads when the grid
  * creates it; a chart mounted before then draws as soon as it loads.
  */
-function createLazyChartRenderer(store: Store): ChartRenderer {
+function create_lazy_chart_renderer(store: Store): ChartRenderer {
   let renderer: ChartRenderer | undefined;
-  let isDisposed = false;
+  let is_disposed = false;
 
-  const loaded = import("./chart-renderer.js").then(({ createChartRenderer }) => {
-    if (!isDisposed) renderer = createChartRenderer(store);
-    return renderer;
-  });
+  const load = () =>
+    load_drawing_code().then(({ createSvgChartRenderer: create_svg_chart_renderer }) => {
+      if (!is_disposed) renderer ??= create_svg_chart_renderer(createChartViewCache(store));
+      return renderer;
+    });
+  load().catch(report_load_failure);
 
   return {
     mount(host, chart, size) {
@@ -22,26 +46,40 @@ function createLazyChartRenderer(store: Store): ChartRenderer {
       let width = size.width;
       let height = size.height;
       let mounted: MountedChart | undefined;
-      let isUnmounted = false;
+      let is_unmounted = false;
+      // A static chart shape (`.sheetwrite-chart-skeleton` in charts.css) holds
+      // the frame until the drawing code arrives, so it is never an empty box.
+      const skeleton = document.createElement("div");
+      skeleton.className = "sheetwrite-chart-skeleton";
+      skeleton.setAttribute("aria-hidden", "true");
+      host.appendChild(skeleton);
 
-      void loaded.then((ready) => {
-        if (ready && !isUnmounted) mounted = ready.mount(host, chart, { width, height });
-      });
+      load().then(
+        (ready) => {
+          skeleton.remove();
+          if (ready && !is_unmounted) mounted = ready.mount(host, chart, { width, height });
+        },
+        (error: unknown) => {
+          skeleton.remove();
+          report_load_failure(error);
+        },
+      );
 
       return {
-        resize(nextWidth, nextHeight) {
-          width = nextWidth;
-          height = nextHeight;
-          mounted?.resize(nextWidth, nextHeight);
+        resize(next_width, next_height) {
+          width = next_width;
+          height = next_height;
+          mounted?.resize(next_width, next_height);
         },
         dispose() {
-          isUnmounted = true;
+          is_unmounted = true;
+          skeleton.remove();
           mounted?.dispose();
         },
       };
     },
     dispose() {
-      isDisposed = true;
+      is_disposed = true;
       renderer?.dispose();
     },
   };
@@ -74,7 +112,7 @@ export function chartsAddon(): SheetwriteAddon {
   return {
     name: "charts",
     setup(context) {
-      context.charts({ views: createChartViewCache, renderer: createLazyChartRenderer });
+      context.charts({ views: createChartViewCache, renderer: create_lazy_chart_renderer });
     },
   };
 }

@@ -1,6 +1,7 @@
 // Field-list edits of a pivot definition, as plain data. Each function returns
 // the next definition, which the field list commits with ONE `setPivot`.
 
+import { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
 import type { CellScalar } from "../types/cell.js";
 import type { Range } from "../types/coordinates.js";
 import type { TableColumnRef, TableRelationship } from "../types/data-model.js";
@@ -22,6 +23,20 @@ export const PIVOT_AREAS: readonly (readonly [PivotArea, string])[] = [
   ["values", "Values"],
 ];
 
+/** Excel's names for the areas in its Add to and Move to menu entries, in its menu order. */
+export const AREA_MENU_NAMES: readonly (readonly [PivotArea, string])[] = [
+  ["filters", "Report Filter"],
+  ["rows", "Row Labels"],
+  ["columns", "Column Labels"],
+  ["values", "Values"],
+];
+
+/**
+ * What the field list knows of a source field: the engine's type, or `date`
+ * for a number field whose column holds dates.
+ */
+export type PivotFieldKind = PivotFieldType | "date";
+
 /** One entry of an area, by its position in that area's list. */
 export interface PivotPlacement {
   readonly area: PivotArea;
@@ -35,14 +50,44 @@ export const AGGREGATION_LABELS: readonly (readonly [PivotAggregation, string])[
   ["AVERAGE", "Average"],
   ["MAX", "Max"],
   ["MIN", "Min"],
+  ["PRODUCT", "Product"],
   ["COUNT", "Count Numbers"],
+  ["STDEV", "StdDev"],
+  ["STDEVP", "StdDevp"],
+  ["VAR", "Var"],
+  ["VARP", "Varp"],
   ["DISTINCTCOUNT", "Distinct Count"],
 ];
 
 /** Most keep-list values a filter may hold; the pivot validator's bound. */
 export const MAX_FILTER_VALUES = 10_000;
 
-/** The source fields of one area, in area order. */
+/**
+ * The caption of field `field` of `pivot`, as Excel names it in the field
+ * list: `header` names a source field; a grouped field takes its own name,
+ * else Excel's default ("Months (Date)", the field's own name for number
+ * ranges, "Region2" for a Group Selection); a calculated field its name.
+ */
+export function pivotFieldCaption(
+  pivot: PivotDefinition,
+  field: number,
+  header: (source: number) => string,
+): string {
+  if (field >= PIVOT_CALCULATED_FIELD_BASE) {
+    return pivot.calculatedFields?.[field - PIVOT_CALCULATED_FIELD_BASE]?.name ?? header(field);
+  }
+  const group = pivot.groups?.[field - PIVOT_GROUP_FIELD_BASE];
+  if (field < PIVOT_GROUP_FIELD_BASE || group === undefined) return header(field);
+  if (group.name !== undefined) return group.name;
+  const base = header(group.field);
+  if ("dates" in group) {
+    const part = group.dates.by;
+    return `${part.charAt(0).toUpperCase()}${part.slice(1)} (${base})`;
+  }
+  return "numbers" in group ? base : `${base}2`;
+}
+
+/** The source fields of one area, in area order; a measure value shows as `-1`. */
 export function areaFields(pivot: PivotDefinition, area: PivotArea): number[] {
   switch (area) {
     case "rows":
@@ -56,23 +101,28 @@ export function areaFields(pivot: PivotDefinition, area: PivotArea): number[] {
   }
 }
 
-/** Excel's default: numbers are summed, everything else is counted. */
-export function defaultAggregation(type: PivotFieldType | undefined): PivotAggregation {
-  return type === "number" ? "SUM" : "COUNTA";
+/** Excel's default: numbers are summed, everything else (dates too) is counted. */
+export function defaultAggregation(kind: PivotFieldKind | undefined): PivotAggregation {
+  return kind === "number" ? "SUM" : "COUNTA";
 }
 
-function insertAt<T>(list: readonly T[], at: number | undefined, entry: T): T[] {
+/** Where Excel puts a ticked field: numbers in Values, text, dates and the rest in Rows. */
+export function defaultArea(kind: PivotFieldKind | undefined): "rows" | "values" {
+  return kind === "number" ? "values" : "rows";
+}
+
+function insert_at<T>(list: readonly T[], at: number | undefined, entry: T): T[] {
   const next = [...list];
   next.splice(at === undefined ? next.length : Math.max(0, Math.min(at, next.length)), 0, entry);
   return next;
 }
 
-function withoutIndex<T>(list: readonly T[], index: number): T[] {
+function without_index<T>(list: readonly T[], index: number): T[] {
   return list.filter((_, position) => position !== index);
 }
 
 /** Sort keys may only name fields that group their axis. */
-function pruneSort(pivot: PivotDefinition): PivotDefinition {
+function prune_sort(pivot: PivotDefinition): PivotDefinition {
   if (pivot.sort === undefined) return pivot;
   const sort = pivot.sort.filter((entry) =>
     (entry.axis === "rows" ? pivot.rows : pivot.columns).includes(entry.field),
@@ -80,14 +130,18 @@ function pruneSort(pivot: PivotDefinition): PivotDefinition {
   return { ...pivot, sort };
 }
 
-/** What a moved field brings to its new area: a value field keeps its settings, a filter its keep-list. */
+/**
+ * What a moved field brings to its new area: a value field keeps its
+ * settings, a filter its keep-list. A measure value has no source field, so
+ * its `field` is -1 and it can only move inside Values.
+ */
 interface MovedField {
   readonly field: number;
   readonly value?: PivotDefinition["values"][number];
   readonly filterValues?: CellScalar[];
 }
 
-function removePlacement(
+function remove_placement(
   pivot: PivotDefinition,
   { area, index }: PivotPlacement,
 ): [PivotDefinition, MovedField | null] {
@@ -95,21 +149,19 @@ function removePlacement(
     case "rows": {
       const field = pivot.rows[index];
       if (field === undefined) return [pivot, null];
-      return [{ ...pivot, rows: withoutIndex(pivot.rows, index) }, { field }];
+      return [{ ...pivot, rows: without_index(pivot.rows, index) }, { field }];
     }
     case "columns": {
       const field = pivot.columns[index];
       if (field === undefined) return [pivot, null];
-      return [{ ...pivot, columns: withoutIndex(pivot.columns, index) }, { field }];
+      return [{ ...pivot, columns: without_index(pivot.columns, index) }, { field }];
     }
     case "values": {
       const value = pivot.values[index];
       if (value === undefined) return [pivot, null];
-      if ("measure" in value)
-        return [{ ...pivot, values: withoutIndex(pivot.values, index) }, null];
       return [
-        { ...pivot, values: withoutIndex(pivot.values, index) },
-        { field: value.field, value },
+        { ...pivot, values: without_index(pivot.values, index) },
+        { field: "field" in value ? value.field : -1, value },
       ];
     }
     case "filters": {
@@ -117,7 +169,7 @@ function removePlacement(
       const filter = filters[index];
       if (filter === undefined) return [pivot, null];
       return [
-        { ...pivot, filters: withoutIndex(filters, index) },
+        { ...pivot, filters: without_index(filters, index) },
         { field: filter.field, filterValues: filter.values },
       ];
     }
@@ -126,8 +178,8 @@ function removePlacement(
 
 /** The facts about the moved field that a new placement needs. */
 export interface FieldFacts {
-  /** Type of the field, which picks the default aggregation. */
-  readonly type: PivotFieldType | undefined;
+  /** Kind of the field, which picks the default aggregation. */
+  readonly type: PivotFieldKind | undefined;
   /** Distinct values of the field, for a new filter that keeps every row. */
   readonly distinctValues: () => CellScalar[];
 }
@@ -136,7 +188,8 @@ export interface FieldFacts {
  * Put `field` into `to` at index `at` (the end when omitted). With `from`, the
  * entry leaves its old place first, so a move inside one area reorders it.
  * A field groups at most one axis, so a field moved to Rows leaves Columns
- * and the other way around. A field has at most one filter.
+ * and the other way around. A field has at most one filter. A measure value
+ * stays in Values: moving it elsewhere returns `pivot` unchanged.
  */
 export function placeField(
   pivot: PivotDefinition,
@@ -149,8 +202,8 @@ export function placeField(
   let next = pivot;
   let moved: MovedField = { field };
   if (from !== null) {
-    const [removed, entry] = removePlacement(pivot, from);
-    if (entry === null) return pivot;
+    const [removed, entry] = remove_placement(pivot, from);
+    if (entry === null || (entry.field < 0 && to !== "values")) return pivot;
     next = removed;
     moved = entry;
   }
@@ -162,36 +215,40 @@ export function placeField(
       const columns = next.columns.filter((candidate) => candidate !== field);
       next =
         to === "rows"
-          ? { ...next, rows: insertAt(rows, at, field), columns }
-          : { ...next, rows, columns: insertAt(columns, at, field) };
+          ? { ...next, rows: insert_at(rows, at, field), columns }
+          : { ...next, rows, columns: insert_at(columns, at, field) };
       break;
     }
     case "values": {
       const value = moved.value ?? { field, aggregation: defaultAggregation(facts.type) };
-      next = { ...next, values: insertAt(next.values, at, value) };
+      next = { ...next, values: insert_at(next.values, at, value) };
       break;
     }
     case "filters": {
       const filters = (next.filters ?? []).filter((filter) => filter.field !== field);
       const values = moved.filterValues ?? facts.distinctValues();
-      next = { ...next, filters: insertAt(filters, at, { field, values }) };
+      next = { ...next, filters: insert_at(filters, at, { field, values }) };
       break;
     }
   }
-  return pruneSort(next);
+  return prune_sort(next);
 }
 
-/** Remove one entry from its area. */
+/** Remove one entry from its area, and the sort keys that named it. */
 export function removeField(pivot: PivotDefinition, placement: PivotPlacement): PivotDefinition {
-  // A measure value has no source field to carry anywhere, so removing it
-  // is the one edit it takes.
-  const value = placement.area === "values" ? pivot.values[placement.index] : undefined;
-  if (value !== undefined && "measure" in value) {
-    return { ...pivot, values: withoutIndex(pivot.values, placement.index) };
-  }
+  const [next, entry] = remove_placement(pivot, placement);
+  return entry === null ? pivot : prune_sort(next);
+}
 
-  const [next, entry] = removePlacement(pivot, placement);
-  return entry === null ? pivot : pruneSort(next);
+/** Remove `field` from every area, as unticking it in Excel's field list does. */
+export function removeFieldEverywhere(pivot: PivotDefinition, field: number): PivotDefinition {
+  return prune_sort({
+    ...pivot,
+    rows: pivot.rows.filter((candidate) => candidate !== field),
+    columns: pivot.columns.filter((candidate) => candidate !== field),
+    values: pivot.values.filter((value) => !("field" in value) || value.field !== field),
+    filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
+  });
 }
 
 /** Move one entry up (`-1`) or down (`1`) inside its area; the ends do not wrap. */
@@ -208,32 +265,19 @@ export function shiftField(
   return placeField(pivot, field, placement.area, facts, placement, target);
 }
 
-/**
- * Number formats the field list offers, as Excel's Format Cells
- * categories: General (no format), then a code for each category. Custom
- * codes are typed.
- */
-export const VALUE_NUMBER_FORMATS: readonly (readonly [string, string])[] = [
-  ["", "General"],
-  ["#,##0.00", "Number"],
-  ["$#,##0.00", "Currency"],
-  ["0.00%", "Percentage"],
-  ["0.00E+00", "Scientific"],
-];
-
-/** `pivot` with value field `index` shown in `format`; undefined shows it as General. */
-export function setNumberFormat(
+/** `pivot` with value field `index` captioned `name`; undefined restores the default caption. */
+export function setValueName(
   pivot: PivotDefinition,
   index: number,
-  format: string | undefined,
+  name: string | undefined,
 ): PivotDefinition {
   return {
     ...pivot,
     values: pivot.values.map((value, position) => {
       if (position !== index) return value;
       const next = { ...value };
-      if (format === undefined) delete next.numberFormat;
-      else next.numberFormat = format;
+      if (name === undefined) delete next.name;
+      else next.name = name;
       return next;
     }),
   };
@@ -304,30 +348,6 @@ export function pivotSourceFor(range: Range, tables: readonly WorkbookTable[]): 
   return table === undefined ? { range } : { table: table.id };
 }
 
-/** The rectangle of data rows a source reads, without header and totals rows. */
-export function sourceDataRange(
-  source: PivotSource,
-  tables: readonly WorkbookTable[],
-): Range | null {
-  if ("range" in source) {
-    const { range } = source;
-    if (range.end.row <= range.start.row) return null;
-    return { ...range, start: { row: range.start.row + 1, col: range.start.col } };
-  }
-
-  const id = "model" in source ? source.model.table : source.table;
-  const table = tables.find((candidate) => candidate.id === id);
-  if (table === undefined) return null;
-  const first = table.range.start.row + (table.headerRow ? 1 : 0);
-  const last = table.range.end.row - (table.totalsRow ? 1 : 0);
-  if (last < first) return null;
-  return {
-    ...table.range,
-    start: { row: first, col: table.range.start.col },
-    end: { row: last, col: table.range.end.col },
-  };
-}
-
 /** The base table of a table or model source; a range source has none. */
 export function baseTable(source: PivotSource): string | undefined {
   if (source.invalid || "range" in source) return undefined;
@@ -359,7 +379,7 @@ export function relatedTables(
  * table's columns as fields in order, so field indices stay the same. Null
  * for a range source.
  */
-function modelSourceOf(
+function model_source_of(
   pivot: PivotDefinition,
   tables: readonly WorkbookTable[],
 ): { table: string; fields: TableColumnRef[] } | null {
@@ -389,7 +409,7 @@ export function withModelField(
   tables: readonly WorkbookTable[],
   column: TableColumnRef,
 ): { pivot: PivotDefinition; field: number } | null {
-  const model = modelSourceOf(pivot, tables);
+  const model = model_source_of(pivot, tables);
   if (model === null) return null;
   const fields = model.fields;
 
@@ -414,7 +434,7 @@ export function withMeasureValue(
   id: string,
 ): PivotDefinition | null {
   if (pivot.values.some((value) => "measure" in value && value.measure === id)) return null;
-  const model = modelSourceOf(pivot, tables);
+  const model = model_source_of(pivot, tables);
   if (model === null) return null;
   return { ...pivot, source: { model }, values: [...pivot.values, { measure: id }] };
 }
@@ -451,8 +471,8 @@ export function compareScalars(a: CellScalar, b: CellScalar): number {
         : typeof value === "boolean"
           ? 2
           : 3;
-  const byRank = rank(a) - rank(b);
-  if (byRank !== 0) return byRank;
+  const by_rank = rank(a) - rank(b);
+  if (by_rank !== 0) return by_rank;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "string" && typeof b === "string") return a.localeCompare(b);
   return Number(a) - Number(b);

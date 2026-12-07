@@ -21,7 +21,7 @@ grid.applyTransaction({
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: A1 is bold with a light #eef1f5 fill and a 2 px solid #111111 bottom border. The grid headers use #e8eef7 and #1f3a5f; Item is bold, and Qty cells are right-aligned.">
+<div class="sw-grid-result">
 
 | <strong>Total</strong> | |
 | --- | ---: |
@@ -29,6 +29,8 @@ grid.applyTransaction({
 | | |
 | | |
 | | |
+
+<figcaption>Result: A1 is bold, with a light <code>#eef1f5</code> fill and a 2 px solid <code>#111111</code> bottom border. The grid headers use <code>#e8eef7</code> and <code>#1f3a5f</code>; Item is bold, and Qty cells are right-aligned.</figcaption>
 
 </div>
 
@@ -96,6 +98,7 @@ interface Theme {
   gridLine: string;
   headerBg: string;
   headerFg: string;
+  accent: string;            // primary buttons, checked boxes, pressed toggles, focus rings
   selection: string;
   selectionBorder: string;
   rowHeight: number;
@@ -117,6 +120,7 @@ interface Theme {
 | `gridLine` | `"#eeeeee"` |
 | `headerBg` | `"#f4ede1"` |
 | `headerFg` | `"#6b4a1f"` |
+| `accent` | `"#00744f"` (the stylesheet's dark variant: `"#3edc9b"`) |
 | `selection` | `"#2563eb22"` |
 | `selectionBorder` | `"#2563eb"` |
 | `rowHeight` | `28` |
@@ -136,11 +140,11 @@ grid.setTheme({ searchMatch: "#fff47580", searchActiveMatch: "#fbbc04" });
 
 ### Resolution order
 
-Sheetwrite computes the effective theme once at construction, and again on `setTheme`:
+Sheetwrite computes the effective theme once at construction, and again on `setTheme`. Each source overrides the one before it:
 
-```text partial="illustrative output or schema" title="Illustrative excerpt"
-DEFAULT_THEME  <  --sheetwrite-* CSS custom properties (resolveThemeFromCss)  <  opts.theme / setTheme
-```
+1. `DEFAULT_THEME`
+2. The `--sheetwrite-*` CSS custom properties, read by `resolveThemeFromCss`
+3. `opts.theme` and `setTheme`
 
 `resolveThemeFromCss(host)` reads CSS custom properties from the host's computed style into a partial theme. `opts.theme` wins last.
 
@@ -170,12 +174,29 @@ const DARK: Partial<Theme> = {
   gridLine: "#26262a",
   headerBg: "#1a160f",
   headerFg: "#e8c98a",
+  accent: "#3edc9b",
   selection: "#e8c98a22",
   selectionBorder: "#e8c98a",
 };
 
 grid.setTheme(DARK);
 ```
+
+### The workbook default font
+
+`font` is the font of cells without their own `fontFamily` or `fontSize` only in a workbook without a default font. A workbook imported from XLSX keeps the font of Excel's Normal cell style as `workbook.defaultFont` (see [XLSX import](/docs/import-export/xlsx-import/#default-font)), and the grid draws those cells, the row and column headers, the cell editor and column auto-fit in it, as Excel does. `getEffectiveTheme().font` is that font; `getTheme().font` stays yours, and the toolbar and panels keep it.
+
+The workbook font comes first, then families with close metrics for a browser that lacks it, then the families of the theme `font`. The theme font's size, weight and style don't apply to it.
+
+| Workbook font | Fallbacks before the theme's families |
+| --- | --- |
+| Aptos Narrow | Aptos, Calibri, Carlito |
+| Calibri | Carlito (metric-compatible) |
+| Arial | Liberation Sans, Arimo (both metric-compatible), Helvetica |
+| 等线 or DengXian | The other name, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Sans SC |
+| 宋体 or SimSun | The other name, Songti SC, STSong, Noto Serif CJK SC, Source Han Serif SC |
+
+There is no option to draw a workbook that has a default font in the theme font instead: the font is part of the document, and XLSX export writes it back. A host that wants its own font for an imported workbook can delete `defaultFont` from the snapshot before it creates the grid; that workbook then exports in Calibri 11, like one created in Sheetwrite.
 
 ## CSS custom properties and the stylesheet
 
@@ -191,16 +212,17 @@ import "@sheetwrite/core/styles.css";
 
 | Part | What it styles | Needed when |
 | --- | --- | --- |
-| `grid.css` | The grid host, the cell editor, data validation lists, notes, action messages, dialogs such as the merge warning, and the theme variables | Always |
+| `grid.css` | The grid host, the cell editor, data validation lists, notes, action messages, every dialog (Format Cells, Data Validation, Paste Special, Insert and Delete, the merge warning and the alerts), and the theme variables. It imports `tokens.css`, which holds the theme variables and the chart series colors, and `primitives.css` (below) | Always |
 | `formula-help.css` | The function list, argument guide and colored references while a formula is edited | Always, unless users never type formulas |
 | `find.css` | The find and replace bar | `find` is not `false` |
 | `ribbon.css` | The ribbon, the toolbar, and their menus and forms | `toolbar` or `ribbon` is set, or you call `createToolbar` or `createRibbon` |
-| `panels.css` | Side panels and dialogs: chart, pivot field list, names, sort, queries, links, version history, Explain Formula | A command or `grid.openPanel` opens a panel |
+| `panels.css` | Side panels: chart, pivot field list, names, sort, queries, links, version history, Explain Formula, and the Keyboard shortcuts dialog | A command or `grid.openPanel` opens a panel |
 | `context-menu.css` | The right-click menu | `contextMenu` is not `false` |
 | `tabs.css` | The sheet tab bar | `tabs` is not `false`, or the shell shows sheet tabs |
-| `charts.css` | Chart series colors and charts over the cells | The grid shows charts from `@sheetwrite/charts`, also on a dashboard |
+| `charts.css` | Charts over the cells | The grid shows charts from `@sheetwrite/charts`, also on a dashboard |
 | `icons.css` | Command icons | The ribbon, the toolbar, the context menu, the sheet tab menu, the chart panel or an AutoFilter's header buttons show built-in icons |
 | `dashboard.css` | The dashboard view | The workbook has a dashboard |
+| `pivot-dialogs.css` | The previews of Recommended PivotTables | Users insert pivot tables from the ribbon |
 
 The find bar, the context menu, formula help and the sheet tabs are on by default. This is the default grid, with no toolbar or ribbon:
 
@@ -213,7 +235,7 @@ import "@sheetwrite/core/styles/tabs.css";
 import "@sheetwrite/core/styles/icons.css";
 ```
 
-A grid with `find`, `contextMenu` and `tabs` set to `false` whose users do not type formulas needs only `grid.css`, about 5 KB.
+A grid with `find`, `contextMenu` and `tabs` set to `false` whose users do not type formulas needs only `grid.css`. With the `tokens.css` and `primitives.css` it imports, that is about 42 KB minified, or 7 KB gzipped.
 
 In a development build (one where your bundler sets `process.env.NODE_ENV` to `"development"`), a widget whose part is missing logs one console warning that names the part to import.
 
@@ -226,8 +248,10 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-bg` | `bg` |
 | `--sheetwrite-fg` | `fg` |
 | `--sheetwrite-grid-line` | `gridLine` |
+| `--sheetwrite-automatic-border` | `automaticBorder`: a border with no color of its own, Excel's Automatic (black, light in the dark theme) |
 | `--sheetwrite-header-bg` | `headerBg` |
 | `--sheetwrite-header-fg` | `headerFg` |
+| `--sheetwrite-accent` | `accent` |
 | `--sheetwrite-selection` | `selection` |
 | `--sheetwrite-selection-border` | `selectionBorder` |
 | `--sheetwrite-row-height` | `rowHeight` (parsed as a number) |
@@ -237,6 +261,8 @@ In a development build (one where your bundler sets `process.env.NODE_ENV` to `"
 | `--sheetwrite-font` | `font` (a `/ line-height` segment is removed for the canvas) |
 
 `headerHeight` and `rowHeaderWidth` have no CSS variable. Set them with the `theme` option. An explicit `--sheetwrite-*` value on the `.sheetwrite` element itself wins over both dark selectors (the same element wins over an ancestor).
+
+`--sheetwrite-skeleton` is not a theme field. The stylesheet derives it as the foreground at 12 % over the background, and the canvas paints its [loading placeholder](/docs/frameworks/lifecycle/#cells-that-have-not-loaded) in the same mix, from the theme's colors. Use it for host skeletons shown before the grid mounts.
 
 ### Widget and context-menu styling
 
@@ -248,16 +274,18 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-widget-bg` | Widget and dashboard card background | theme `bg` |
 | `--sheetwrite-widget-fg` | Widget text color | theme `fg` |
 | `--sheetwrite-widget-border` | Borders and separators for toolbar, find and menu chrome | theme `gridLine` |
-| `--sheetwrite-widget-accent` | Accented labels | theme `headerFg` |
+| `--sheetwrite-widget-accent` | Accents: primary buttons, checked boxes, pressed toggles, focus rings, the active ribbon tab | theme `accent` |
+| `--sheetwrite-widget-on-accent` | Text and marks on the accent: primary buttons, checked boxes | theme `bg` or `fg`, whichever contrasts more with `accent` |
 | `--sheetwrite-widget-selection` | Selected rows and values | theme `selection` |
-| `--sheetwrite-toolbar-bg` | Toolbar background | theme `headerBg` |
-| `--sheetwrite-toolbar-fg` | Toolbar text | theme `headerFg` |
+| `--sheetwrite-toolbar-bg` | Toolbar and ribbon tab row background: their `--sheetwrite-surface` input | theme `headerBg` |
+| `--sheetwrite-toolbar-fg` | Toolbar and ribbon tab row text: their `--sheetwrite-ink` input | theme `headerFg` |
 | `--sheetwrite-menu-hover` | Context-menu item hover background | theme `gridLine` |
+| `--sheetwrite-tab-bg`, `--sheetwrite-tab-fg`, `--sheetwrite-tab-border`, `--sheetwrite-tab-active-fg` | The sheet tab bar's surface, ink, line and accent inputs. Its text is the widget font one step up the type scale (`--sheetwrite-text-lg`) | theme `bg`, `headerFg`, `gridLine` and `selectionBorder` |
 | `--sheetwrite-widget-muted` | Secondary text | `--sheetwrite-widget-fg` mixed 62% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-muted-bg` | Dashboard background under its cards | `--sheetwrite-widget-fg` mixed 4% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-error` | Error text and outlines | red mixed 80% with `--sheetwrite-widget-fg` |
 | `--sheetwrite-menu-shadow` | Menu and popup shadow | a soft dark shadow |
-| `--sheetwrite-menu-disabled-opacity` | Disabled context-menu rows; disabled and mixed ribbon buttons | `0.5` on menu rows, `0.45` on ribbon buttons |
+| `--sheetwrite-menu-disabled-opacity` | Disabled context-menu rows | `0.5` |
 
 The bundled menu uses these public classes:
 
@@ -292,6 +320,45 @@ darkBtn.addEventListener("click", () => {
 });
 ```
 
+### Theming and CSS tokens
+
+Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/core/styles/tokens.css`. The rest is derived from them with `calc()`, `max()` and `color-mix()`, so a change to one input reaches every control, menu, panel and dialog. Set an input in your own CSS on any ancestor of the grid, on the grid host, or on one widget:
+
+| Input | Default | Controls |
+| --- | --- | --- |
+| `--sheetwrite-py` | `0.5em` | Vertical padding: the density. A control is `2 × py` plus one line tall |
+| `--sheetwrite-px` | `0.75em` | Horizontal padding |
+| `--sheetwrite-font-size` | the inherited size (the theme's `font`) | Base of the type scale (ratio `--sheetwrite-type-ratio`, `1.08`) |
+| `--sheetwrite-radius-policy` | `0.375` | Corner radius as a fraction of half a control's height: `0` square, `1` a pill |
+| `--sheetwrite-target-fine` | `32px` | Smallest control with a mouse |
+| `--sheetwrite-target-dense` | `24px` | Smallest dense control (toolbars, dense lists) and chip |
+| `--sheetwrite-target-coarse` | `44px` | Smallest target on a touch screen. A dialog's buttons paint a box 8 px smaller inside it |
+| `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
+| `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid host, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
+| `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
+| `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
+
+Hover, pressed, selected, muted text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colors, so cells and chrome stay in step when you change the theme.
+
+This makes every control roomier and squarer, and gives the chrome a blue accent on a warm surface:
+
+```css partial="host-scoped visual override" title="Change the density and the base colors"
+.my-app .sheetwrite {
+  --sheetwrite-py: 0.65em;
+  --sheetwrite-px: 1em;
+  --sheetwrite-radius-policy: 0.2;
+  --sheetwrite-surface: #fffaf3;
+  --sheetwrite-accent: #1f6fd1;
+}
+```
+
+An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-color-*`, `--sheetwrite-control-height` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
+
+`@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it. `.sheetwrite-select` is the button of Sheetwrite's dropdown, holding a `.sheetwrite-label` and a `.sheetwrite-chevron`; its list is a `.sheetwrite-dropdown` menu. The built-in dialogs and panels use no native `<select>`, so the list looks the same in every browser and stays inside the window on a phone.
+
+The tokens use the `lh` and `cap` units and `color-mix()`, which the browsers Sheetwrite supports all have.
+
 ## CellStyle
 
 `CellStyle` formats individual cells. It appears in three places:
@@ -305,17 +372,23 @@ darkBtn.addEventListener("click", () => {
 `Column.cellStyle` is a default, not a lock. A per-cell `set` style overrides the column default for that cell. A cell paints with its column's `cellStyle` until its own patch supplies styling.
 
 ```ts prelude="theming" partial="requires surrounding host state" title="CellStyle fields"
+import type { CellGradientFill, CellPatternStyle } from "@sheetwrite/core";
+
 interface CellStyle {
   bold?: boolean;
   italic?: boolean;
-  underline?: boolean;
+  underline?: boolean | "double" | "singleAccounting" | "doubleAccounting"; // true = Single
   strikethrough?: boolean;
   fontSize?: number;
-  fontFamily?: string;       // e.g. "Calibri"; the theme font is the fallback
+  fontFamily?: string;       // e.g. "Calibri"; the workbook default font, else the theme font, is the fallback
   color?: string;            // hex text color, e.g. "#111111"
-  backgroundColor?: string;  // hex fill, e.g. "#ffffff"
+  backgroundColor?: string;  // hex fill, e.g. "#ffffff"; under a pattern, its background
+  patternStyle?: CellPatternStyle; // one of Excel's 17 patterns, e.g. "darkVertical"
+  patternColor?: string;     // hex color of the pattern; omitted = black (Excel's Automatic)
+  gradientFill?: CellGradientFill; // Excel's Fill Effects; replaces the fill color and pattern
   align?: "left" | "center" | "right";
   verticalAlign?: "top" | "middle" | "bottom"; // omitted = centered
+  indent?: number;           // 0-250 levels from the text's edge
   numberFormat?: string;     // overrides the column's numberFormat
   wrap?: boolean;
   border?: CellBorders;
@@ -324,10 +397,14 @@ interface CellStyle {
 
 The font, alignment and wrap fields are on [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/). `numberFormat` is on [Number formats](/docs/features/formatting/number-formats/).
 
+`patternStyle` takes the XLSX names of Excel's Format Cells › Fill › Pattern Style: `darkGray`, `mediumGray`, `lightGray`, `gray125` and `gray0625` (75 % to 6.25 % gray), then `darkHorizontal`, `darkVertical`, `darkDown`, `darkUp`, `darkGrid`, `darkTrellis` and their `light` versions. `gradientFill` holds Excel's Fill Effects: a `linear` gradient at `degree` (0 runs left to right, 90 top to bottom), or a `path` gradient that runs from an inner rectangle out to the cell's edges, with 1 to 16 `stops` of `{ position, color }`. The rectangle's `left` and `right` edges are fractions of the cell's width from its left edge, and `top` and `bottom` fractions of its height from its top edge: 0.5 on all four is Excel's From center. XLSX files keep both.
+
+The grid draws a pattern as Excel's 8-pixel tile in `patternColor` (the text color when it is absent, as Excel's Automatic) over `backgroundColor` (the sheet when it is absent), and a gradient over the whole cell; automatic text takes its contrast from a gradient's first color.
+
 Apply a style to a cell with a transaction. A `set` replaces the value and the style, so pass the current value back when you only change the style:
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Style one cell"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     {
       op: "set",
@@ -341,7 +418,7 @@ grid.store.applyTransaction({
 
 ### Borders
 
-Borders are per side. `CellBorders.all` applies to each side that has no border of its own:
+Borders are per side. `CellBorders.all` applies to each side that has no border of its own. `diagonal` is Excel's diagonal line, drawn from corner to corner where `up` or `down` is set; `all` does not apply to it:
 
 ```ts prelude="theming" partial="requires surrounding host state" title="Border types"
 interface CellBorders {
@@ -350,6 +427,7 @@ interface CellBorders {
   right?: CellBorder;
   bottom?: CellBorder;
   left?: CellBorder;
+  diagonal?: CellBorder & { up?: boolean; down?: boolean }; // CellDiagonalBorder
 }
 
 interface CellBorder {
@@ -379,6 +457,6 @@ const style: CellStyle = {
 - [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/)
 - [Number formats](/docs/features/formatting/number-formats/)
 - [Conditional formats](/docs/features/formatting/conditional-formats/)
-- [Configuration](/docs/features/grid/options-and-presentation/) for `theme`, `renderers`, and the toolbar color controls.
+- [Grid options and presentation](/docs/features/grid/options-and-presentation/) for `theme` and `renderers`, and [Toolbar and ribbon](/docs/features/grid/toolbar-and-ribbon/) for the toolbar color controls.
 - [Concepts](/docs/concepts/runtime-ownership/#headers-letters-vs-field-names) for the styled row-0 field-header pattern.
 - [`Theme`](/docs/api/core/theme/) and [`CellStyle`](/docs/api/core/cell-style/) API reference.

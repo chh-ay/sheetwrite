@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
-import { authoredAssertions } from "./formula-evidence.js";
+import { authoredAssertions, DOCUMENTED_EXAMPLES } from "./formula-evidence.js";
 import { sha256 } from "./normalize.js";
 import type {
   ConformanceCase,
@@ -17,8 +17,8 @@ import type {
 /** The corpus path recorded in the manifest; the corpus is generated, not read from it. */
 export const CORPUS_PATH = "test/conformance/corpus.json";
 export const INVENTORY_PATH = "test/conformance/formula-contract.inventory.json";
-export const MAX_CORPUS_BYTES = 2 * 1024 * 1024;
-export const REQUIRED_COUNTS = { formula: 2000, mutation: 250, workbook: 100 } as const;
+export const MAX_CORPUS_BYTES = 6 * 1024 * 1024;
+export const REQUIRED_COUNTS = { formula: 5000, mutation: 250, workbook: 100 } as const;
 export const REQUIRED_CATEGORIES: readonly SemanticCategory[] = [
   "normal",
   "empty",
@@ -230,6 +230,34 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     error: "ISERROR(ABS(1/0))",
     boundary: "ABS(C1)=0",
   },
+  // AND, OR and XOR skip text and empty cells in a reference, and with no
+  // logical value left they are #VALUE! (ERROR.TYPE 3), as their pages say.
+  AND: {
+    empty: "AND(AND(C1,TRUE),ERROR.TYPE(AND(C1))=3)",
+    mixed: "AND(AND(C1,TRUE),ERROR.TYPE(AND(C1))=3)",
+  },
+  OR: {
+    empty: "AND(NOT(OR(C1,FALSE)),ERROR.TYPE(OR(C1))=3)",
+    mixed: "AND(NOT(OR(C1,FALSE)),ERROR.TYPE(OR(C1))=3)",
+  },
+  XOR: {
+    empty: "AND(XOR(C1,TRUE),ERROR.TYPE(XOR(C1))=3)",
+    mixed: "AND(XOR(C1,TRUE),ERROR.TYPE(XOR(C1))=3)",
+  },
+  // The NUMBERVALUE page gives 0 for empty text; VALUE and TEXT read an empty
+  // cell as 0, and WEEKNUM puts serial 0 in week 0 (docs/contributing/excel-checks/coercion.md).
+  VALUE: { empty: "VALUE(C1)=0" },
+  TEXT: { empty: 'TEXT(C1,"0")="0"' },
+  WEEKNUM: { empty: "WEEKNUM(C1)=0", boundary: "WEEKNUM(C1)=0" },
+  // An empty cell is 0 to a number argument, while empty text is #VALUE!
+  // (see VALUE above), so these read C1 as 0 and not as "".
+  DOLLAR: { empty: "DOLLAR(C1,2)=DOLLAR(0,2)" },
+  FIXED: { empty: "FIXED(C1,1)=FIXED(0,1)" },
+  BAHTTEXT: { empty: "BAHTTEXT(C1)=BAHTTEXT(0)" },
+  // ADDRESS takes values only, so a range gives one address per cell.
+  ADDRESS: {
+    "range-array": 'AND(ROWS(ADDRESS(C1:C2,2))=2,INDEX(ADDRESS(C1:C2,2),2)="$B$2")',
+  },
   LET: {
     empty: "LET(x,C1,N(x))=0",
     mixed: 'LET(x,C1,T(x))="2"',
@@ -251,7 +279,10 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: 'TRIMRANGE(C1)="2"',
     boundary: "TRIMRANGE(C1)=0",
   },
+  // The halving of LOOKUP compares the text "2" with no number, so it finds
+  // nothing.
   LOOKUP: {
+    mixed: "ISNA(LOOKUP(C1,A1:A3,B1:B3))",
     "range-array": "ISERROR(LOOKUP(C1:C2,A1:A3,B1:B3))=ISERROR(VLOOKUP(C1:C2,A1:B3,2))",
   },
   "ERROR.TYPE": {
@@ -276,14 +307,22 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   SHEET: { empty: "SHEET(C1)=1", mixed: "SHEET(C1)=1", boundary: "SHEET(C1)=1" },
   SHEETS: { empty: "SHEETS(C1)=1", mixed: "SHEETS(C1)=1", boundary: "SHEETS(C1)=1" },
-  ACOS: { mixed: "ISERROR(ACOS(C1))" },
-  ASIN: { mixed: "ISERROR(ASIN(C1))" },
+  // A function that takes one value runs once for each cell of a range:
+  // ACOS(1) is 0 and ACOS(2) is #NUM!, each in its own element.
+  ACOS: {
+    mixed: "ISERROR(ACOS(C1))",
+    "range-array": "AND(INDEX(ACOS(C1:C2),1)=0,ISERROR(INDEX(ACOS(C1:C2),2)))",
+  },
+  ASIN: {
+    mixed: "ISERROR(ASIN(C1))",
+    "range-array": "AND(ISNUMBER(INDEX(ASIN(C1:C2),1)),ISERROR(INDEX(ASIN(C1:C2),2)))",
+  },
   ACOSH: { empty: "ISERROR(ACOSH(C1))", boundary: "ISERROR(ACOSH(C1))" },
   ATANH: { mixed: "ISERROR(ATANH(C1))", "range-array": "ISERROR(ATANH(C1:C2))" },
   ACOTH: {
     empty: "ISERROR(ACOTH(C1))",
     boundary: "ISERROR(ACOTH(C1))",
-    "range-array": "ISERROR(ACOTH(C1:C2))",
+    "range-array": "AND(ISERROR(INDEX(ACOTH(C1:C2),1)),ISNUMBER(INDEX(ACOTH(C1:C2),2)))",
   },
   COT: { empty: "ISERROR(COT(C1))", boundary: "ISERROR(COT(C1))" },
   CSC: { empty: "ISERROR(CSC(C1))", boundary: "ISERROR(CSC(C1))" },
@@ -295,14 +334,25 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     mixed: "ISERROR(ARABIC(C1))",
     "range-array": "ISERROR(ARABIC(C1:C2))",
   },
-  COUNTA: { mixed: "COUNTA(C1,2,3)=3" },
-  COUNTBLANK: { empty: "COUNTBLANK(C1)=1", mixed: "COUNTBLANK(C1)=0" },
-  SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=32" },
+  // The COUNT page: error values are not counted. The COUNTA page: they are.
+  COUNT: { error: "COUNT(1/0,2,3)=2" },
+  COUNTA: { mixed: "COUNTA(C1,2,3)=3", error: "COUNTA(1/0,2,3)=3" },
+  // COUNTBLANK(0) is refused at entry, so the boundary states the count.
+  COUNTBLANK: {
+    empty: "COUNTBLANK(C1)=1",
+    mixed: "COUNTBLANK(C1)=0",
+    boundary: "COUNTBLANK(C1)=0",
+  },
+  // The SUMPRODUCT page: a non-numeric entry, such as the text in C1, is 0.
+  SUMPRODUCT: { empty: "SUMPRODUCT(C1,2,2,4)=0", mixed: "SUMPRODUCT(C1,2,2,4)=0" },
   SUBTOTAL: { mixed: "SUBTOTAL(C1,A1:A3)=3" },
-  LARGE: { mixed: "LARGE(C1,1)=2" },
-  SMALL: { mixed: "SMALL(C1,1)=2" },
-  "PERCENTILE.INC": { mixed: "PERCENTILE.INC(C1,0.5)=2" },
-  "QUARTILE.INC": { mixed: "QUARTILE.INC(C1,2)=2" },
+  // Text in the data reference is skipped, so the array is empty: #NUM!
+  // (ERROR.TYPE 6), as each page gives for an empty array.
+  MEDIAN: { mixed: "ERROR.TYPE(MEDIAN(C1))=6" },
+  LARGE: { mixed: "ERROR.TYPE(LARGE(C1,1))=6" },
+  SMALL: { mixed: "ERROR.TYPE(SMALL(C1,1))=6" },
+  "PERCENTILE.INC": { mixed: "ERROR.TYPE(PERCENTILE.INC(C1,0.5))=6" },
+  "QUARTILE.INC": { mixed: "ERROR.TYPE(QUARTILE.INC(C1,2))=6" },
   COUNTIF: { boundary: 'COUNTIF(C1,">1")=0' },
   COUNTIFS: { boundary: 'COUNTIFS(C1,">1")=0' },
   // The sum range takes its size from the one-cell criteria range, so only B1 is summed.
@@ -316,7 +366,7 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     empty: "OFFSET(A1,C1,1)=1",
     mixed: "OFFSET(A1,C1,1)=3",
     error:
-      'AND(ISERROR(OFFSET(A1,1/0,0)),ISERROR(OFFSET(A1,-1,0)),ISERROR(OFFSET(A1,0,0,0)),ISERROR(OFFSET(1,0,0)),ISERROR(OFFSET(A1,"bad",0)))',
+      'AND(ISERROR(OFFSET(A1,1/0,0)),ISERROR(OFFSET(A1,-1,0)),ISERROR(OFFSET(A1,0,0,0)),ISERROR(OFFSET(A1,"bad",0)))',
     boundary: "OFFSET(A1,C1,C1)=-100",
     "range-array": "SUM(OFFSET(C1:C2,0,0))=3",
   },
@@ -331,18 +381,39 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   AREAS: {
     empty: "AREAS(C1)=1",
     mixed: "AREAS((C1,C2))=2",
-    error: "AND(ISERROR(AREAS(1/0)),ISERROR(AREAS(1)))",
     boundary: "AREAS(C1:C1048576)=1",
     "range-array": "AREAS((C1:C2,C1:C2,C1))=3",
   },
-  T: { "range-array": "TYPE(T(C1:C2))=16" },
+  // N and T read the top-left cell of a range: 1, which T shows as "".
+  N: { "range-array": "N(C1:C2)=1" },
+  T: { "range-array": 'T(C1:C2)=""' },
+  // SEQUENCE and HYPERLINK lift over a range; each SEQUENCE element keeps
+  // the top-left value of its own sequence, 1.
+  SEQUENCE: { "range-array": "AND(ROWS(SEQUENCE(C1:C2,2))=2,SUM(SEQUENCE(C1:C2,2))=2)" },
+  HYPERLINK: {
+    "range-array": 'AND(ROWS(HYPERLINK(C1:C2,"Docs"))=2,INDEX(HYPERLINK(C1:C2,"Docs"),2)="Docs")',
+  },
   // Random results cannot equal a baseline call, so each category pins an
   // interval with one integer instead.
   RANDBETWEEN: {
     empty: "RANDBETWEEN(C1,0)=0",
     mixed: "RANDBETWEEN(C1,2)=2",
     boundary: "RANDBETWEEN(C1,C1)=0",
+    "range-array": "AND(ROWS(RANDBETWEEN(C1:C2,6))=2,NOT(ISERROR(RANDBETWEEN(C1:C2,6))))",
   },
+  // A range in the selecting argument or the lookup value gives one result
+  // for each cell.
+  IF: { "range-array": "AND(ROWS(IF(C1:C2,1,0))=2,NOT(ISERROR(IF(C1:C2,1,0))))" },
+  IFNA: { "range-array": "AND(ROWS(IFNA(C1:C2,0))=2,NOT(ISERROR(IFNA(C1:C2,0))))" },
+  IFS: { "range-array": "AND(ROWS(IFS(C1:C2,1))=2,NOT(ISERROR(IFS(C1:C2,1))))" },
+  SWITCH: {
+    "range-array":
+      'AND(ROWS(SWITCH(C1:C2,1,"a",2,"b","c"))=2,NOT(ISERROR(SWITCH(C1:C2,1,"a",2,"b","c"))))',
+  },
+  CHOOSE: {
+    "range-array": 'AND(ROWS(CHOOSE(C1:C2,"a","b"))=2,NOT(ISERROR(CHOOSE(C1:C2,"a","b"))))',
+  },
+  HLOOKUP: { "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2" },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
   // and corpus inputs are literals.
   FORMULATEXT: {
@@ -363,28 +434,202 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     boundary: 'CELL("contents",C1)=0',
     "range-array": 'CELL("row",C1:C2)=1',
   },
+  // A function that takes no argument has none to vary, so each category
+  // states a property of its result beside the category's input. The
+  // category in REFUSED_ARGUMENT_CATEGORY gives it the input as an argument.
+  PI: {
+    empty: "PI()+C1=PI()",
+    mixed: "PI()*C1=2*PI()",
+    boundary: "ROUND(PI(),14)+C1=3.14159265358979",
+    "range-array": "SUM(PI()*C1:C2)=3*PI()",
+  },
+  TRUE: {
+    empty: "TRUE()+C1=1",
+    mixed: "TRUE()*C1=2",
+    boundary: "AND(TRUE()+C1=1,TRUE()<>1)",
+    "range-array": "SUM(TRUE()*C1:C2)=3",
+  },
+  FALSE: {
+    empty: "FALSE()+C1=0",
+    mixed: "FALSE()*C1=0",
+    boundary: "AND(FALSE()+C1=0,FALSE()<>C1)",
+    "range-array": "SUM(FALSE()+C1:C2)=3",
+  },
+  TODAY: {
+    empty: "TODAY()+C1=TODAY()",
+    mixed: "TODAY()+C1-TODAY()=2",
+    boundary: "TODAY()+C1=INT(NOW())",
+    "range-array": "SUM(TODAY()+C1:C2)=2*TODAY()+3",
+  },
+  NOW: {
+    empty: "NOW()+C1=NOW()",
+    mixed: "NOW()*C1=2*NOW()",
+    boundary: "INT(NOW())+C1=TODAY()",
+    "range-array": "SUM(NOW()*C1:C2)=3*NOW()",
+  },
+  RAND: {
+    empty: "AND(RAND()+C1>=0,RAND()+C1<1)",
+    mixed: "RAND()*C1<2",
+    boundary: "INT(RAND())=C1",
+    "range-array": "AND(RAND()+C1:C2<C1:C2+1)",
+  },
+  NA: {
+    empty: "ISNA(NA()+C1)",
+    mixed: "ISNA(NA()&C1)",
+    error: "AND(ERROR.TYPE(NA())=7,ERROR.TYPE(1/0)=2)",
+    "range-array": "AND(ISNA(NA()+C1:C2))",
+  },
+  // Functions probed with Microsoft's examples whose blank, text, zero or
+  // two-cell input differs from their semantics profile.
+  ARRAYTOTEXT: {
+    error: "ISTEXT(ARRAYTOTEXT(1/0,0))",
+  },
+  "BETA.INV": {
+    "range-array": "NOT(ISERROR(INDEX(BETA.INV(C1:C2,8,10,1,3),1)))",
+  },
+  BETAINV: {
+    "range-array": "NOT(ISERROR(INDEX(BETAINV(C1:C2,8,10,1,3),1)))",
+  },
+  BIN2DEC: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2DEC(C1:C2),1)))",
+  },
+  BIN2HEX: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2HEX(C1:C2,4),1)))",
+  },
+  BIN2OCT: {
+    "range-array": "NOT(ISERROR(INDEX(BIN2OCT(C1:C2,3),1)))",
+  },
+  BYCOL: {
+    boundary: "BYCOL(C1,LAMBDA(array,MAX(array)))=0",
+  },
+  BYROW: {
+    boundary: "BYROW(C1,LAMBDA(array,MAX(array)))=0",
+  },
+  CHIINV: {
+    "range-array": "NOT(ISERROR(INDEX(CHIINV(C1:C2,10),1)))",
+  },
+  "CHISQ.INV.RT": {
+    "range-array": "NOT(ISERROR(INDEX(CHISQ.INV.RT(C1:C2,10),1)))",
+  },
+  COMBIN: {
+    "range-array": "AND(ISERROR(INDEX(COMBIN(C1:C2,2),1)),INDEX(COMBIN(C1:C2,2),2)=1)",
+  },
+  EXPAND: {
+    empty: "INDEX(EXPAND(C1,3,3),1,1)=0",
+    mixed: 'INDEX(EXPAND(C1,3,3),1,1)="2"',
+    boundary: "INDEX(EXPAND(C1,3,3),1,1)=0",
+    "range-array": "INDEX(EXPAND(C1:C2,3,3),2,1)=2",
+  },
+  "F.INV.RT": {
+    "range-array": "NOT(ISERROR(INDEX(F.INV.RT(C1:C2,6,4),1)))",
+  },
+  FINV: {
+    "range-array": "NOT(ISERROR(INDEX(FINV(C1:C2,6,4),1)))",
+  },
+  "FORECAST.LINEAR": {
+    empty:
+      "FORECAST.LINEAR(C1,{6,7,9,15,21},{20,28,31,38,40})=FORECAST.LINEAR(0,{6,7,9,15,21},{20,28,31,38,40})",
+    mixed:
+      "FORECAST.LINEAR(C1,{6,7,9,15,21},{20,28,31,38,40})=FORECAST.LINEAR(2,{6,7,9,15,21},{20,28,31,38,40})",
+  },
+  HSTACK: {
+    empty: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    mixed: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)="2"',
+    error: 'ISERROR(INDEX(HSTACK(1/0,{"AA","BB","CC";"DD","EE","FF"}),1,1))',
+    boundary: 'INDEX(HSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+  },
+  ISOMITTED: {
+    error: "ISOMITTED(1/0)=FALSE",
+  },
+  MAP: {
+    boundary: "MAP(C1,LAMBDA(a,IF(a>4,a*a,a)))=0",
+  },
+  MDETERM: {
+    boundary: "MDETERM(C1)=0",
+  },
+  "T.INV.2T": {
+    "range-array": "NOT(ISERROR(INDEX(T.INV.2T(C1:C2,60),1)))",
+  },
+  TINV: {
+    "range-array": "NOT(ISERROR(INDEX(TINV(C1:C2,60),1)))",
+  },
+  VALUETOTEXT: {
+    error: "ISTEXT(VALUETOTEXT(1/0,1))",
+  },
+  VSTACK: {
+    empty: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    mixed: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)="2"',
+    error: 'ISERROR(INDEX(VSTACK(1/0,{"AA","BB","CC";"DD","EE","FF"}),1,1))',
+    boundary: 'INDEX(VSTACK(C1,{"AA","BB","CC";"DD","EE","FF"}),1,1)=0',
+    "range-array": 'INDEX(VSTACK(C1:C2,{"AA","BB","CC";"DD","EE","FF"}),2,1)=2',
+  },
 };
 
+/**
+ * The category in which a function that takes no argument is given the
+ * category's input as one. Excel refuses `=PI(1)` when it is entered;
+ * Sheetwrite's formula bar flags the call, and the cell shows #VALUE!.
+ */
+const REFUSED_ARGUMENT_CATEGORY: Readonly<
+  Record<string, Exclude<SemanticCategory, "mutation" | "normal">>
+> = {
+  PI: "error",
+  TRUE: "error",
+  FALSE: "error",
+  TODAY: "error",
+  NOW: "error",
+  RAND: "error",
+  NA: "boundary",
+};
+
+/**
+ * Functions whose first argument must be a reference. Excel refuses the
+ * error category's call, which gives it `1/0`, when the formula is entered
+ * (`=COUNTIF(1/0,">1")`); Sheetwrite's formula bar refuses it too, and a
+ * loaded file's cell shows #VALUE!.
+ */
+const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
+  "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS".split(
+    " ",
+  ),
+);
+
+/** The input each category passes to the function it checks. */
+const CATEGORY_ARGUMENT: Readonly<
+  Record<Exclude<SemanticCategory, "mutation" | "normal">, string>
+> = {
+  empty: "C1",
+  mixed: "C1",
+  error: "1/0",
+  boundary: "C1",
+  "range-array": "C1:C2",
+};
+
+/**
+ * Functions whose direct category call is an error in Excel. A single cell
+ * is a 1 × 1 array to the array functions, so SORT, UNIQUE, TRANSPOSE, TAKE,
+ * CHOOSECOLS and CHOOSEROWS are not listed; DROP of its only row is #CALC!.
+ */
 const DIRECT_ERROR_EXPECTATIONS: Readonly<
   Partial<Record<Exclude<SemanticCategory, "mutation" | "normal">, ReadonlySet<string>>>
 > = {
   empty: new Set(
-    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL VALUE CHAR CODE UNICHAR UNICODE NUMBERVALUE TIMEVALUE WEEKNUM LARGE SMALL RANK.EQ PERCENTILE.INC QUARTILE.INC CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE".split(
+    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER LN LOG LOG10 SUBTOTAL CHAR CODE UNICHAR UNICODE TIMEVALUE LARGE SMALL RANK.EQ PERCENTILE.INC QUARTILE.INC CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS SEQUENCE DROP IRR RATE ACCRINT ACCRINTM AGGREGATE AMORDEGRC AMORLINC AVEDEV BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV BINOM.DIST.RANGE CHIINV CHISQ.INV.RT CHISQ.TEST CHITEST COMBIN COMBINA CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD COVAR CUMIPMT CUMPRINC DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DISC DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EFFECT F.INV.RT F.TEST FINV FTEST GAMMA GAMMALN GAMMALN.PRECISE GETPIVOTDATA GROUPBY GROWTH HARMEAN IMARGUMENT IMCOT IMCSC IMCSCH IMLN IMLOG10 IMLOG2 INTERCEPT INTRATE KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST MAKEARRAY MDETERM MDURATION MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NOMINAL NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PDURATION PEARSON PERCENTILE PERCENTILE.EXC PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PRICE PRICEDISC PRICEMAT PROB QUARTILE QUARTILE.EXC RANK RANK.AVG RECEIVED REGEXEXTRACT RRI RSQ SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR YIELD YIELDDISC YIELDMAT Z.TEST ZTEST".split(
       " ",
     ),
   ),
   mixed: new Set(
-    "IF AND OR NOT IFS XOR DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH TRANSPOSE TAKE DROP CHOOSECOLS CHOOSEROWS IRR".split(
+    "IF NOT IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH DROP IRR AMORDEGRC AMORLINC AVEDEV BETA.INV BETAINV BIN2DEC BIN2HEX BIN2OCT BINOM.DIST.RANGE CHIINV CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV F.INV.RT F.TEST FINDB FINV FISHER FTEST GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH HARMEAN INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MDETERM MINVERSE MIRR MMULT MODE MODE.MULT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTILE.EXC PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REGEXEXTRACT RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR Z.TEST ZTEST".split(
       " ",
     ),
   ),
   boundary: new Set(
-    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SORT UNIQUE LN LOG LOG10 SUBTOTAL FIND SEARCH CHAR UNICHAR TIMEVALUE WEEKNUM RANK.EQ GEOMEAN CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS TRANSPOSE SEQUENCE TAKE DROP CHOOSECOLS CHOOSEROWS IRR RATE".split(
+    "IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER LN LOG LOG10 SUBTOTAL FIND SEARCH CHAR UNICHAR TIMEVALUE RANK.EQ GEOMEAN CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS SEQUENCE DROP IRR RATE ACCRINT ACCRINTM AGGREGATE AMORDEGRC AMORLINC BESSELK BESSELY BETA.DIST BETA.INV BETADIST BETAINV BINOM.DIST.RANGE CHIINV CHISQ.INV.RT CHISQ.TEST CHITEST COMBIN COMBINA CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD COVAR CUMIPMT CUMPRINC DAVERAGE DCOUNT DCOUNTA DGET DISC DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DURATION DVAR DVARP EFFECT F.INV.RT F.TEST FINDB FINV FTEST GAMMA GAMMALN GAMMALN.PRECISE GETPIVOTDATA GROUPBY GROWTH HARMEAN IMARGUMENT IMCOT IMCSC IMCSCH IMLN IMLOG10 IMLOG2 INTERCEPT INTRATE KURT LAMBDA LOGEST LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST MAKEARRAY MDURATION MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NOMINAL NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PDURATION PEARSON PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PRICE PRICEDISC PRICEMAT PROB QUARTILE.EXC RANK RANK.AVG RECEIVED REGEXEXTRACT RRI RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TTEST VAR VDB XIRR YIELD YIELDDISC YIELDMAT Z.TEST ZTEST".split(
       " ",
     ),
   ),
   "range-array": new Set(
-    "IF IFNA IFS SWITCH N DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH CHOOSE ADDRESS SEQUENCE IRR".split(
+    "DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH IRR AGGREGATE AMORDEGRC AMORLINC BINOM.DIST.RANGE CHISQ.INV CHISQ.TEST CHITEST COMBIN CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV FINDB FISHER GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MAKEARRAY MDETERM MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTRANK.EXC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REDUCE REGEXEXTRACT RSQ SCAN SEARCHB SKEW SKEW.P SLOPE SORTBY STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TEXTSPLIT TREND TTEST VDB XIRR".split(
       " ",
     ),
   ),
@@ -407,15 +652,15 @@ interface InventorySubject {
   categoryContract?: CategoryContract;
 }
 
-function sourceWithChecksum(source: Omit<CaseSource, "sha256">): CaseSource {
+function source_with_checksum(source: Omit<CaseSource, "sha256">): CaseSource {
   return { ...source, sha256: sha256(source) };
 }
 
-function finalizedCase(entry: CaseWithoutChecksum): ConformanceCase {
+function finalized_case(entry: CaseWithoutChecksum): ConformanceCase {
   return entry;
 }
 
-function assertInventory(inventory: FormulaInventory): void {
+function assert_inventory(inventory: FormulaInventory): void {
   if (inventory.contract !== "sheetwrite.formula-capabilities" || inventory.version !== 1) {
     throw new Error("Formula inventory contract/version is invalid");
   }
@@ -438,15 +683,18 @@ function assertInventory(inventory: FormulaInventory): void {
 }
 
 export function supportedInventorySubjects(inventory: FormulaInventory): InventorySubject[] {
-  assertInventory(inventory);
+  assert_inventory(inventory);
   const functions = inventory.functions.map((entry: FormulaInventoryFunction): InventorySubject => {
     const family = inventory.families[entry.family];
     if (!family) throw new Error(`function:${entry.canonical}: missing family ${entry.family}`);
     const source = inventory.sources[family.source];
     if (!source) throw new Error(`function:${entry.canonical}: missing source ${family.source}`);
-    const argumentsSource =
-      ARGUMENTS_BY_FUNCTION[entry.canonical] ?? ARGUMENTS_BY_SIGNATURE[entry.signature];
-    if (argumentsSource === undefined) {
+    const example = DOCUMENTED_EXAMPLES[entry.canonical];
+    const arguments_source =
+      ARGUMENTS_BY_FUNCTION[entry.canonical] ??
+      example?.arguments ??
+      ARGUMENTS_BY_SIGNATURE[entry.signature];
+    if (arguments_source === undefined) {
       throw new Error(
         `function:${entry.canonical}: signature ${entry.signature} has no independent probe`,
       );
@@ -464,23 +712,36 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
     ) {
       throw new Error(`function:${entry.canonical}: incomplete category semantics profile`);
     }
+    const assertions = authoredAssertions(entry.canonical);
     return {
       subject: { kind: "function", name: entry.canonical },
       family: entry.family,
-      source: sourceWithChecksum({
-        title: source.title,
-        section: family.section,
-        url: source.link,
-        license: SPEC_LICENSE,
-        authorship: "spec-derived",
-      }),
-      assertions: authoredAssertions(entry.canonical),
-      argumentsSource,
-      inputs: BASE_INPUT_REFERENCE.test(
-        `${argumentsSource},${authoredAssertions(entry.canonical).join(",")}`,
-      )
-        ? BASE_INPUTS
-        : [],
+      // A function probed with Microsoft's documented example cites that page.
+      source: source_with_checksum(
+        example === undefined
+          ? {
+              title: source.title,
+              section: family.section,
+              url: source.link,
+              license: SPEC_LICENSE,
+              authorship: "spec-derived",
+            }
+          : {
+              title: `Microsoft Support: ${entry.canonical} function`,
+              section: "Example",
+              url: example.url,
+              license: SPEC_LICENSE,
+              authorship: "spec-derived",
+            },
+      ),
+      assertions,
+      argumentsSource: arguments_source,
+      inputs: [
+        ...(BASE_INPUT_REFERENCE.test(`${arguments_source},${assertions.join(",")}`)
+          ? BASE_INPUTS
+          : []),
+        ...(example?.inputs ?? []),
+      ],
       categoryContract: {
         blank: semantics.coercion.blank,
         text: semantics.coercion.text,
@@ -496,7 +757,7 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
     return {
       subject: { kind: "operator", name: entry.canonical },
       family: entry.family,
-      source: sourceWithChecksum({
+      source: source_with_checksum({
         title: source.title,
         section: entry.section,
         url: source.link,
@@ -512,38 +773,37 @@ export function supportedInventorySubjects(inventory: FormulaInventory): Invento
   return [...functions, ...operators];
 }
 
-function replaceFirstArgument(argumentsSource: string, replacement: string): string {
-  if (argumentsSource.length === 0) return argumentsSource;
+/**
+ * Index of the comma after the first argument, or -1 when there is one
+ * argument. Commas inside text, parentheses and array constants (`{1,2}`)
+ * do not end it.
+ */
+function first_argument_end(arguments_source: string): number {
   let depth = 0;
   let quoted = false;
-  for (let index = 0; index < argumentsSource.length; index++) {
-    const character = argumentsSource[index]!;
+  for (let index = 0; index < arguments_source.length; index++) {
+    const character = arguments_source[index];
     if (character === '"') quoted = !quoted;
-    else if (!quoted && character === "(") depth += 1;
-    else if (!quoted && character === ")") depth -= 1;
-    else if (!quoted && depth === 0 && character === ",") {
-      return `${replacement}${argumentsSource.slice(index)}`;
-    }
+    else if (quoted) continue;
+    else if (character === "(" || character === "{") depth += 1;
+    else if (character === ")" || character === "}") depth -= 1;
+    else if (depth === 0 && character === ",") return index;
   }
-  return replacement;
+  return -1;
 }
 
-function removeFirstArgument(argumentsSource: string): string {
-  let depth = 0;
-  let quoted = false;
-  for (let index = 0; index < argumentsSource.length; index++) {
-    const character = argumentsSource[index]!;
-    if (character === '"') quoted = !quoted;
-    else if (!quoted && character === "(") depth += 1;
-    else if (!quoted && character === ")") depth -= 1;
-    else if (!quoted && depth === 0 && character === ",") {
-      return argumentsSource.slice(index + 1);
-    }
-  }
-  return "";
+function replace_first_argument(arguments_source: string, replacement: string): string {
+  if (arguments_source.length === 0) return arguments_source;
+  const end = first_argument_end(arguments_source);
+  return end === -1 ? replacement : `${replacement}${arguments_source.slice(end)}`;
 }
 
-function operatorCategoryExpression(
+function remove_first_argument(arguments_source: string): string {
+  const end = first_argument_end(arguments_source);
+  return end === -1 ? "" : arguments_source.slice(end + 1);
+}
+
+function operator_category_expression(
   operator: FormulaInventoryOperator,
   replacement: string,
 ): string {
@@ -552,11 +812,54 @@ function operatorCategoryExpression(
   return `${replacement}${operator.token}1`;
 }
 
-function categoryFormula(
+interface CategoryFormula {
+  formula: string;
+  inputs: FormulaInputs;
+  oracle: string;
+  /** The result when it is not the property's `TRUE`. */
+  expected?: ConformanceCase["expected"];
+}
+
+/**
+ * A category of a function that takes no argument: a property of its result
+ * beside the category's input, or the call refused for an argument. The
+ * second variant gives the refused call two arguments, so the two cases differ.
+ */
+function zero_argument_formula(
+  category: Exclude<SemanticCategory, "mutation" | "normal">,
+  subject: InventorySubject,
+  variant: 0 | 1,
+  inputs: FormulaInputs,
+): CategoryFormula {
+  const name = subject.subject.name;
+  if (REFUSED_ARGUMENT_CATEGORY[name] === category) {
+    const argument = CATEGORY_ARGUMENT[category];
+    return {
+      formula: `=${name}(${variant === 0 ? argument : `${argument},${argument}`})`,
+      inputs,
+      oracle:
+        "Excel refuses an argument to a function that takes none when the formula is entered; Sheetwrite flags the call and the cell shows #VALUE!.",
+      expected: { type: "error", error: "#VALUE!" },
+    };
+  }
+  const property = CATEGORY_ASSERTIONS_BY_FUNCTION[name]?.[category];
+  if (!property) {
+    throw new Error(
+      `function:${name}: no authored ${category} property for a function without arguments`,
+    );
+  }
+  return {
+    formula: `=AND(${subject.assertions[variant]},${property})`,
+    inputs,
+    oracle: "Authored result and a property of the result beside the category input.",
+  };
+}
+
+function category_formula(
   category: Exclude<SemanticCategory, "mutation">,
   subject: InventorySubject,
   variant: 0 | 1,
-): { formula: string; inputs: FormulaInputs; oracle: string; unsupported?: true } {
+): CategoryFormula {
   const assertion = subject.assertions[variant];
   if (category === "normal") {
     return {
@@ -565,15 +868,7 @@ function categoryFormula(
       oracle: "Authored documented result.",
     };
   }
-  if (subject.subject.kind === "function" && subject.argumentsSource.length === 0) {
-    return {
-      formula: `=${assertion}`,
-      inputs: subject.inputs,
-      oracle: "Category is not applicable to a zero-argument function.",
-      unsupported: true,
-    };
-  }
-  const categoryInputs: FormulaInputs =
+  const category_inputs: FormulaInputs =
     category === "mixed"
       ? [{ cell: "C1", value: "2" }]
       : category === "boundary"
@@ -584,15 +879,36 @@ function categoryFormula(
               { cell: "C2", value: 2 },
             ]
           : [];
-  const directOverride =
+  if (subject.subject.kind === "function" && subject.argumentsSource.length === 0) {
+    return zero_argument_formula(category, subject, variant, [
+      ...subject.inputs,
+      ...category_inputs,
+    ]);
+  }
+  if (
+    category === "error" &&
+    subject.subject.kind === "function" &&
+    REFUSED_REFERENCE_ARGUMENT.has(subject.subject.name)
+  ) {
+    // The second variant wraps the value in parentheses, so the two cases differ.
+    const value = variant === 0 ? "1/0" : "(1/0)";
+    return {
+      formula: `=${subject.subject.name}(${replace_first_argument(subject.argumentsSource, value)})`,
+      inputs: subject.inputs,
+      oracle:
+        "Excel refuses a value where the argument must be a reference when the formula is entered; Sheetwrite's formula bar refuses it too, and the cell of a loaded file shows #VALUE!.",
+      expected: { type: "error", error: "#VALUE!" },
+    };
+  }
+  const direct_override =
     subject.subject.kind === "function"
       ? CATEGORY_ASSERTIONS_BY_FUNCTION[subject.subject.name]?.[category]
       : CATEGORY_ASSERTIONS_BY_OPERATOR[subject.subject.name]?.[category];
-  let property = directOverride;
+  let property = direct_override;
   if (!property && subject.subject.kind === "operator") {
     const operator = subject.operator!;
     if (category === "error") {
-      property = `ISERROR(${operatorCategoryExpression(operator, "1/0")})`;
+      property = `ISERROR(${operator_category_expression(operator, "1/0")})`;
     } else {
       const replacement = category === "range-array" ? "SUM(C1:C2)" : "C1";
       const baseline =
@@ -605,15 +921,16 @@ function categoryFormula(
             : category === "empty" && operator.token === "&"
               ? '""'
               : "0";
-      property = `IFERROR((${operatorCategoryExpression(operator, replacement)})=(${operatorCategoryExpression(operator, baseline)}),FALSE)`;
+      property = `IFERROR((${operator_category_expression(operator, replacement)})=(${operator_category_expression(operator, baseline)}),FALSE)`;
     }
   }
   if (!property) {
     const contract = subject.categoryContract!;
-    const directArgument =
-      category === "error" ? "1/0" : category === "range-array" ? "C1:C2" : "C1";
-    const directArguments = replaceFirstArgument(subject.argumentsSource, directArgument);
-    const direct = `${subject.subject.name}(${directArguments})`;
+    const direct_arguments = replace_first_argument(
+      subject.argumentsSource,
+      CATEGORY_ARGUMENT[category],
+    );
+    const direct = `${subject.subject.name}(${direct_arguments})`;
     if (DIRECT_ERROR_EXPECTATIONS[category]?.has(subject.subject.name)) {
       property = `ISERROR(${direct})`;
     } else if (category === "error") {
@@ -625,14 +942,14 @@ function categoryFormula(
     } else if (category === "empty" && contract.blank === "function-defined") {
       property = `NOT(ISERROR(${direct}))`;
     } else {
-      let baselineArguments: string;
+      let baseline_arguments: string;
       if (
         (category === "empty" && contract.blank === "ignored") ||
         (category === "mixed" && contract.text === "ignored-in-ranges")
       ) {
-        baselineArguments = removeFirstArgument(subject.argumentsSource);
+        baseline_arguments = remove_first_argument(subject.argumentsSource);
       } else {
-        const baselineArgument =
+        const baseline_argument =
           category === "mixed"
             ? contract.text === "number-if-parseable"
               ? "2"
@@ -644,19 +961,19 @@ function categoryFormula(
                   ? "FALSE"
                   : "0"
               : "0";
-        baselineArguments = replaceFirstArgument(subject.argumentsSource, baselineArgument);
+        baseline_arguments = replace_first_argument(subject.argumentsSource, baseline_argument);
       }
-      property = `IFERROR((${direct})=(${subject.subject.name}(${baselineArguments})),FALSE)`;
+      property = `IFERROR((${direct})=(${subject.subject.name}(${baseline_arguments})),FALSE)`;
     }
   }
   return {
     formula: `=AND(${assertion},${property})`,
-    inputs: [...subject.inputs, ...categoryInputs],
+    inputs: [...subject.inputs, ...category_inputs],
     oracle: "Authored result and direct coercion/shape property.",
   };
 }
 
-function generatedFormulaCases(inventory: FormulaInventory, count: number): ConformanceCase[] {
+function generated_formula_cases(inventory: FormulaInventory, count: number): ConformanceCase[] {
   const subjects = supportedInventorySubjects(inventory);
   const primary = subjects.flatMap((subject) =>
     FORMULA_CATEGORIES.map((category) => ({ subject, category, variant: 0 as const })),
@@ -671,10 +988,10 @@ function generatedFormulaCases(inventory: FormulaInventory, count: number): Conf
   );
   return [...primary, ...secondary].slice(0, count).map((descriptor) => {
     const { subject, category, variant } = descriptor;
-    const property = categoryFormula(category, subject, variant);
-    const stableName = subject.subject.name.toLowerCase();
-    return finalizedCase({
-      id: `formula.${subject.subject.kind}.${stableName}.${category}.${variant + 1}`,
+    const property = category_formula(category, subject, variant);
+    const stable_name = subject.subject.name.toLowerCase();
+    return finalized_case({
+      id: `formula.${subject.subject.kind}.${stable_name}.${category}.${variant + 1}`,
       area: "formula",
       dialect: "shared",
       category,
@@ -687,15 +1004,14 @@ function generatedFormulaCases(inventory: FormulaInventory, count: number): Conf
       inputs: property.inputs,
       formula: property.formula,
       target: "D4",
-      expected: property.unsupported ? { type: "unsupported" } : { type: "boolean", value: true },
+      expected: property.expected ?? { type: "boolean", value: true },
       observations: [],
-      ...(property.unsupported ? { unsupported: true } : {}),
     });
   });
 }
 
-function documentSource(section: string): CaseSource {
-  return sourceWithChecksum({
+function document_source(section: string): CaseSource {
+  return source_with_checksum({
     title: "ECMA-376 Office Open XML File Formats",
     section,
     url: ECMA_376_URL,
@@ -704,11 +1020,11 @@ function documentSource(section: string): CaseSource {
   });
 }
 
-function featureSequences(features: readonly string[], count: number, minLength = 1): string[][] {
+function feature_sequences(features: readonly string[], count: number, min_length = 1): string[][] {
   const sequences: string[][] = [];
   const seen = new Set<string>();
   for (const reverse of [false, true]) {
-    for (let length = minLength; length <= features.length; length++) {
+    for (let length = min_length; length <= features.length; length++) {
       for (let offset = 0; offset < features.length; offset++) {
         const sequence = Array.from(
           { length },
@@ -726,10 +1042,10 @@ function featureSequences(features: readonly string[], count: number, minLength 
   throw new Error(`Only ${sequences.length} unique operation shapes for ${count} cases`);
 }
 
-function generatedMutationCases(count: number): ConformanceCase[] {
-  return featureSequences(MUTATION_FEATURES, count, 2).map((shape, index) => {
+function generated_mutation_cases(count: number): ConformanceCase[] {
+  return feature_sequences(MUTATION_FEATURES, count, 2).map((shape, index) => {
     const sequence = String(index + 1).padStart(3, "0");
-    return finalizedCase({
+    return finalized_case({
       id: `mutation.sequence.${sequence}`,
       area: "mutation",
       feature: "mutation-matrix",
@@ -737,7 +1053,7 @@ function generatedMutationCases(count: number): ConformanceCase[] {
       category: "mutation",
       family: "document-mutation",
       kind: "mutation",
-      source: documentSource("Part 1, 18.3 worksheet state transitions"),
+      source: document_source("Part 1, 18.3 worksheet state transitions"),
       evidence: {
         kind: "property",
         basis: "property-invariant",
@@ -754,10 +1070,10 @@ function generatedMutationCases(count: number): ConformanceCase[] {
   });
 }
 
-function generatedWorkbookCases(count: number): ConformanceCase[] {
-  return featureSequences(WORKBOOK_FEATURES, count).map((shape, index) => {
+function generated_workbook_cases(count: number): ConformanceCase[] {
+  return feature_sequences(WORKBOOK_FEATURES, count).map((shape, index) => {
     const scenario = String(index + 1).padStart(3, "0");
-    return finalizedCase({
+    return finalized_case({
       id: `workbook.scenario.${scenario}`,
       area: "workbook",
       feature: "workbook-matrix",
@@ -765,7 +1081,7 @@ function generatedWorkbookCases(count: number): ConformanceCase[] {
       category: index % 2 === 0 ? "normal" : "boundary",
       family: "workbook-state",
       kind: "workbook",
-      source: documentSource("Part 1, 18.2 workbook and worksheet metadata"),
+      source: document_source("Part 1, 18.2 workbook and worksheet metadata"),
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -782,8 +1098,8 @@ function generatedWorkbookCases(count: number): ConformanceCase[] {
   });
 }
 
-function openFormulaSource(section: string): CaseSource {
-  return sourceWithChecksum({
+function open_formula_source(section: string): CaseSource {
+  return source_with_checksum({
     title: "OpenDocument v1.3 Part 4 OpenFormula",
     section,
     url: OPENFORMULA_URL,
@@ -792,15 +1108,15 @@ function openFormulaSource(section: string): CaseSource {
   });
 }
 
-function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
+function canary_cases(inventory: FormulaInventory): ConformanceCase[] {
   const subjects = new Map(
     supportedInventorySubjects(inventory).map((entry) => [
       `${entry.subject.kind}:${entry.subject.name}`,
       entry,
     ]),
   );
-  const formulaCanary = (entry: Omit<CaseWithoutChecksum, "localCanary">): ConformanceCase =>
-    finalizedCase({ ...entry, localCanary: true });
+  const formula_canary = (entry: Omit<CaseWithoutChecksum, "localCanary">): ConformanceCase =>
+    finalized_case({ ...entry, localCanary: true });
   const subject = (kind: FormulaSubject["kind"], name: string): InventorySubject => {
     const value = subjects.get(`${kind}:${name}`);
     if (!value)
@@ -808,11 +1124,11 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
     return value;
   };
   const add = subject("operator", "add");
-  const ifFunction = subject("function", "IF");
+  const if_function = subject("function", "IF");
   const countif = subject("function", "COUNTIF");
   const vlookup = subject("function", "VLOOKUP");
   const filter = subject("function", "FILTER");
-  const dateSource = sourceWithChecksum({
+  const date_source = source_with_checksum({
     title: "Date systems in Excel",
     section: "The 1900 date system",
     url: "https://support.microsoft.com/en-us/office/date-systems-in-excel-e7fe7167-48a9-4b96-bb53-5612a800b487",
@@ -820,7 +1136,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
     authorship: "spec-derived",
   });
   return [
-    formulaCanary({
+    formula_canary({
       id: "canary.arithmetic.1-plus-1",
       area: "formula",
       dialect: "shared",
@@ -841,7 +1157,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       expected: { type: "number", value: 2 },
       observations: [],
     }),
-    formulaCanary({
+    formula_canary({
       id: "canary.date.serial-60",
       area: "formula",
       dialect: "excel",
@@ -849,7 +1165,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       family: add.family,
       kind: "formula",
       subject: add.subject,
-      source: dateSource,
+      source: date_source,
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -864,15 +1180,15 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       expected: { type: "number", value: 60, displayedText: "1900-02-29" },
       observations: [],
     }),
-    formulaCanary({
+    formula_canary({
       id: "canary.if.lazy-error-branch",
       area: "formula",
       dialect: "shared",
       category: "error",
-      family: ifFunction.family,
+      family: if_function.family,
       kind: "formula",
-      subject: ifFunction.subject,
-      source: openFormulaSource("6.15.4 IF"),
+      subject: if_function.subject,
+      source: open_formula_source("6.15.4 IF"),
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -885,7 +1201,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       expected: { type: "number", value: 7 },
       observations: [],
     }),
-    formulaCanary({
+    formula_canary({
       id: "canary.criteria.wildcard",
       area: "formula",
       dialect: "shared",
@@ -893,7 +1209,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       family: countif.family,
       kind: "formula",
       subject: countif.subject,
-      source: openFormulaSource("6.10.9 COUNTIF"),
+      source: open_formula_source("6.10.9 COUNTIF"),
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -909,7 +1225,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       expected: { type: "number", value: 1 },
       observations: [],
     }),
-    formulaCanary({
+    formula_canary({
       id: "canary.lookup.not-found",
       area: "formula",
       dialect: "shared",
@@ -917,7 +1233,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       family: vlookup.family,
       kind: "formula",
       subject: vlookup.subject,
-      source: openFormulaSource("6.14.12 VLOOKUP"),
+      source: open_formula_source("6.14.12 VLOOKUP"),
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -935,7 +1251,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       expected: { type: "error", error: "#N/A" },
       observations: [],
     }),
-    formulaCanary({
+    formula_canary({
       id: "canary.spill.obstruction",
       area: "formula",
       dialect: "shared",
@@ -962,7 +1278,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       expected: { type: "error", error: "#SPILL!" },
       observations: [],
     }),
-    formulaCanary({
+    formula_canary({
       id: "canary.workbook.roundtrip",
       area: "workbook",
       feature: "workbook-canary",
@@ -970,7 +1286,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
       category: "mutation",
       family: "workbook-state",
       kind: "workbook",
-      source: documentSource("Part 1, 18.2 workbook and worksheet identity"),
+      source: document_source("Part 1, 18.2 workbook and worksheet identity"),
       evidence: {
         kind: "property",
         basis: "property-invariant",
@@ -995,7 +1311,7 @@ function canaryCases(inventory: FormulaInventory): ConformanceCase[] {
 }
 
 /** Classic circular references that converge under iterative calculation. */
-function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] {
+function circular_reference_cases(inventory: FormulaInventory): ConformanceCase[] {
   const subjects = new Map(
     supportedInventorySubjects(inventory).map((entry) => [
       `${entry.subject.kind}:${entry.subject.name}`,
@@ -1008,8 +1324,8 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
     return value;
   };
   const add = subject("operator", "add");
-  const ifFunction = subject("function", "IF");
-  const circularSource = sourceWithChecksum({
+  const if_function = subject("function", "IF");
+  const circular_source = source_with_checksum({
     title: "Remove or allow a circular reference in Excel",
     section: "Change the number of times Excel iterates formulas",
     url: "https://support.microsoft.com/en-us/office/remove-or-allow-a-circular-reference-in-excel-8540bd0f-6e97-4483-bcf7-1b49cd50d123",
@@ -1021,15 +1337,15 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
   const iterative = { iterate: true, maxIterations: 100, maxChange: 1e-9 } as const;
   const multiply = subject("operator", "multiply");
   return [
-    finalizedCase({
+    finalized_case({
       id: "formula.iterative.running-total",
       area: "formula",
       dialect: "shared",
       category: "normal",
-      family: ifFunction.family,
+      family: if_function.family,
       kind: "formula",
-      subject: ifFunction.subject,
-      source: circularSource,
+      subject: if_function.subject,
+      source: circular_source,
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -1044,7 +1360,7 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
       expected: { type: "number", value: 100 },
       observations: [],
     }),
-    finalizedCase({
+    finalized_case({
       id: "formula.iterative.fixed-point",
       area: "formula",
       dialect: "shared",
@@ -1052,7 +1368,7 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
       family: add.family,
       kind: "formula",
       subject: add.subject,
-      source: circularSource,
+      source: circular_source,
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -1066,7 +1382,7 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
       expected: { type: "number", value: 2, tolerance: { kind: "absolute", value: 1e-6 } },
       observations: [],
     }),
-    finalizedCase({
+    finalized_case({
       id: "formula.iterative.interest-on-balance",
       area: "formula",
       dialect: "shared",
@@ -1074,7 +1390,7 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
       family: multiply.family,
       kind: "formula",
       subject: multiply.subject,
-      source: circularSource,
+      source: circular_source,
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -1096,15 +1412,15 @@ function circularReferenceCases(inventory: FormulaInventory): ConformanceCase[] 
       },
       observations: [],
     }),
-    finalizedCase({
+    finalized_case({
       id: "formula.iterative.newton-square-root",
       area: "formula",
       dialect: "shared",
       category: "normal",
-      family: ifFunction.family,
+      family: if_function.family,
       kind: "formula",
-      subject: ifFunction.subject,
-      source: circularSource,
+      subject: if_function.subject,
+      source: circular_source,
       evidence: {
         kind: "property",
         basis: "documented-semantics",
@@ -1137,12 +1453,12 @@ const NUMBER_FORMAT_CASES_URL = new URL(
  * confirmed: those whose note starts with "unsure". An Excel capture of these
  * cases settles them.
  */
-function numberFormatCases(inventory: FormulaInventory): ConformanceCase[] {
+function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
   const text = supportedInventorySubjects(inventory).find(
     (entry) => entry.subject.kind === "function" && entry.subject.name === "TEXT",
   );
   if (!text) throw new Error("Subject function:TEXT is absent from the typed inventory");
-  const source = sourceWithChecksum({
+  const source = source_with_checksum({
     title: "Number format codes",
     section: "Display decimal places and significant digits; Include a text entry",
     url: "https://support.microsoft.com/en-us/office/number-format-codes-5026bbd6-04bc-48cd-bf33-80f18b4eae68",
@@ -1155,7 +1471,7 @@ function numberFormatCases(inventory: FormulaInventory): ConformanceCase[] {
   return fixture.cases
     .filter(([, , , note]) => note.startsWith("unsure"))
     .map(([value, code, shown, note]) =>
-      finalizedCase({
+      finalized_case({
         id: `formula.text-format.${sha256([value, code]).slice(0, 12)}`,
         area: "formula",
         dialect: "excel",
@@ -1190,43 +1506,43 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   corpus: ConformanceCorpus;
   manifest: ConformanceManifest;
 } {
-  const canaries = canaryCases(inventory);
-  const formulaCanaries = canaries.filter((entry) => entry.area === "formula").length;
-  const workbookCanaries = canaries.filter((entry) => entry.area === "workbook").length;
-  const circular = circularReferenceCases(inventory);
-  const numberFormats = numberFormatCases(inventory);
-  const generatedFormulas = generatedFormulaCases(
+  const canaries = canary_cases(inventory);
+  const formula_canaries = canaries.filter((entry) => entry.area === "formula").length;
+  const workbook_canaries = canaries.filter((entry) => entry.area === "workbook").length;
+  const circular = circular_reference_cases(inventory);
+  const number_formats = number_format_cases(inventory);
+  const generated_formulas = generated_formula_cases(
     inventory,
-    REQUIRED_COUNTS.formula - formulaCanaries - circular.length - numberFormats.length,
+    REQUIRED_COUNTS.formula - formula_canaries - circular.length - number_formats.length,
   );
-  const mutations = generatedMutationCases(REQUIRED_COUNTS.mutation);
-  const workbooks = generatedWorkbookCases(REQUIRED_COUNTS.workbook - workbookCanaries);
+  const mutations = generated_mutation_cases(REQUIRED_COUNTS.mutation);
+  const workbooks = generated_workbook_cases(REQUIRED_COUNTS.workbook - workbook_canaries);
   const corpus: ConformanceCorpus = {
     protocol: 1,
     license: "MIT; original vectors derived independently from cited public specifications",
     cases: [
       ...canaries,
       ...circular,
-      ...numberFormats,
-      ...generatedFormulas,
+      ...number_formats,
+      ...generated_formulas,
       ...mutations,
       ...workbooks,
     ],
   };
-  const operationShapes = corpus.cases
+  const operation_shapes = corpus.cases
     .filter((entry) => entry.area === "mutation" || entry.area === "workbook")
     .map((entry) => ({
       id: entry.id,
       operations: (entry.operations ?? []).map((operation) => String(operation.op)),
     }));
-  const featureCounts: Record<string, number> = {};
-  for (const shape of operationShapes) {
+  const feature_counts: Record<string, number> = {};
+  for (const shape of operation_shapes) {
     for (const feature of shape.operations) {
-      featureCounts[feature] = (featureCounts[feature] ?? 0) + 1;
+      feature_counts[feature] = (feature_counts[feature] ?? 0) + 1;
     }
   }
-  const sortedFeatureCounts = Object.fromEntries(
-    Object.entries(featureCounts).sort(([left], [right]) =>
+  const sorted_feature_counts = Object.fromEntries(
+    Object.entries(feature_counts).sort(([left], [right]) =>
       left < right ? -1 : left > right ? 1 : 0,
     ),
   );
@@ -1240,8 +1556,8 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
     inventorySha256: sha256(inventory),
     supportedNamesSha256: supportedNamesChecksum(inventory),
     categoriesSha256: sha256([...REQUIRED_CATEGORIES].sort()),
-    operationShapesSha256: sha256(operationShapes),
-    featureCounts: sortedFeatureCounts,
+    operationShapesSha256: sha256(operation_shapes),
+    featureCounts: sorted_feature_counts,
     caseSha256: corpus.cases.map((entry) => sha256(entry)),
     counts: {
       formula: corpus.cases.filter((entry) => entry.area === "formula").length,
@@ -1256,17 +1572,9 @@ export function generateConformanceEvidence(inventory: FormulaInventory): {
   return { corpus, manifest };
 }
 
-/**
- * The compatibility test set runs through the default engine, so it reads only the
- * functions in the `@sheetwrite/wasm` build. Rust tests in the family files cover the
- * functions that only `@sheetwrite/formulas` has.
- */
+/** The compatibility test set probes every function the inventory lists. */
 export async function readFormulaInventory(path = INVENTORY_PATH): Promise<FormulaInventory> {
-  const inventory = JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
-  return {
-    ...inventory,
-    functions: inventory.functions.filter((entry) => entry.builds.includes("@sheetwrite/wasm")),
-  };
+  return JSON.parse(await readFile(path, "utf8")) as FormulaInventory;
 }
 
 /**

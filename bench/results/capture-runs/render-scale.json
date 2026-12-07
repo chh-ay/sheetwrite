@@ -2,13 +2,13 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "render-scale",
   "metadata": {
-    "commit": "b368152d58a0e6b1facb0878bee2951c363284e0",
+    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "dirty": false,
-    "engineCommit": "b368152d58a0e6b1facb0878bee2951c363284e0",
-    "harnessCommit": "b368152d58a0e6b1facb0878bee2951c363284e0",
+    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "purpose": "capture",
-    "timestamp": "2026-11-14T17:07:24.497Z",
-    "machine": "hypr-zephyrus",
+    "timestamp": "2026-11-28T11:20:23.682Z",
+    "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
     "node": "v26.12.1",
@@ -22,9 +22,9 @@
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "run-p986990-i9391930.scope",
+    "scope": "bench-run-2023631-1795864823554505437.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 2897292,
+    "sliceHighBefore": 44415055,
     "command": [
       "bun",
       "run",
@@ -32,15 +32,15 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-11-14T17:43:05.372Z",
+  "endedAt": "2026-11-28T12:21:31.245Z",
   "exitCode": 0,
-  "sliceHighAfter": 2897292,
-  "memoryPeakBytes": 2581766144,
+  "sliceHighAfter": 44415055,
+  "memoryPeakBytes": 2011652096,
   "artifacts": [
     {
       "file": "render-scale.json",
-      "sha256": "32dc286320cfe179835f01168e5031a737850bc51b7b2a1a15dd5b18a3f9753b",
-      "modifiedAtMs": 1794678185361
+      "sha256": "02ecfd77433eb2abedc3de4d409bfa2cabf9c0cf17a92c52eb056ca3fb028470",
+      "modifiedAtMs": 1795868491227
     }
   ]
 }

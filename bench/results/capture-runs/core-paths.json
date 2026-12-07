@@ -2,14 +2,13 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "core-paths",
   "metadata": {
-    "commit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
+    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "dirty": false,
-    "engineCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
-    "harnessCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
-    "harnessPatchSha256": "350a7073f76f6dca899e1b31aacb6550dc852360914cc4afabadcd6adff6d8b7",
+    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "purpose": "capture",
-    "timestamp": "2026-10-28T17:40:59.241Z",
-    "machine": "hypr-zephyrus",
+    "timestamp": "2026-11-28T12:41:51.795Z",
+    "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
     "node": "v26.12.1",
@@ -17,12 +16,15 @@
     "bunNodeCompat": "v26.3.0",
     "kernel": "7.3.0-4-cachyos",
     "cpuSlot": 4,
+    "effectiveCpuAffinity": "4",
+    "affinityProof": "Cpus_allowed_list:\t4",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "run-p72725-i56151.scope",
+    "scope": "bench-run-2036793-1795869711702960159.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 201,
+    "sliceHighBefore": 44415055,
     "command": [
       "bun",
       "run",
@@ -30,15 +32,15 @@
     ]
   },
   "status": "passed",
-  "endedAt": "2026-10-28T17:41:21.604Z",
+  "endedAt": "2026-11-28T12:42:30.478Z",
   "exitCode": 0,
-  "sliceHighAfter": 201,
-  "memoryPeakBytes": 1419251712,
+  "sliceHighAfter": 44415055,
+  "memoryPeakBytes": 1283227648,
   "artifacts": [
     {
       "file": "core-paths-results.json",
-      "sha256": "1f6a56313b52a8938e605ac51c2a800b2ef20c46f6499df4782e35558e4092e9",
-      "modifiedAtMs": 1793209281587
+      "sha256": "0000bbbc7856715fdd97591b48df7adbff8c2192c12cddc56ef9a9fcb7f65f0e",
+      "modifiedAtMs": 1795869750436
     }
   ]
 }

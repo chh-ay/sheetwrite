@@ -1,4 +1,5 @@
-import { validateWorkbookSnapshot } from "../document-protocol.js";
+import { CheckedSnapshot, validateWorkbookSnapshot } from "../document-protocol.js";
+import { errorMessage } from "../error-text.js";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "../types/document.js";
 import {
   decodeRecord,
@@ -17,8 +18,8 @@ import type { HistoryLimits, HistoryStoredRecord } from "./types.js";
  * cells keep the per-page overhead (ID, header, index entry) under the page
  * payload for typical sheets.
  */
-const PAGE_ROWS = 16;
-const PAGE_COLS = 4;
+export const PAGE_ROWS = 16;
+export const PAGE_COLS = 4;
 
 /** Large metadata arrays (names, notes, rules) split into blocks, so one change stores one block. */
 const METADATA_ENTRIES_PER_BLOCK = 128;
@@ -37,12 +38,28 @@ const SNAPSHOT_RESERVATION_MULTIPLIER = 8;
 
 const CHECKPOINT_SCHEMA_VERSION = 1;
 
-const WORKBOOK_FIELDS: readonly string[] = [
-  "activeSheet",
-  "namedRanges",
-  "xlsxSource",
-  "calculation",
-];
+/**
+ * Every field of a snapshot's workbook record: what a checkpoint writes and
+ * all it reads back. The type requires every field of
+ * `WorkbookSnapshot["workbook"]`, so a new field fails to compile until it is
+ * listed here, instead of making its checkpoints unreadable.
+ */
+const WORKBOOK_FIELDS = {
+  activeSheet: true,
+  namedRanges: true,
+  xlsxSource: true,
+  calculation: true,
+  defaultFont: true,
+  dataModel: true,
+  queries: true,
+  externalLinks: true,
+} as const satisfies Record<keyof WorkbookSnapshot["workbook"], true>;
+
+function is_workbook_field(field: string): field is keyof typeof WORKBOOK_FIELDS {
+  return Object.hasOwn(WORKBOOK_FIELDS, field);
+}
+
+const WORKBOOK_FIELD_NAMES = Object.keys(WORKBOOK_FIELDS).filter(is_workbook_field);
 
 /** Keys that must never be written onto a decoded sheet object. */
 const FORBIDDEN_SHEET_FIELDS: readonly string[] = [
@@ -61,16 +78,25 @@ export interface CheckpointWrite {
 /** Fetch one verified record by ID. */
 export type HistoryRecordReader = (id: string) => Promise<HistoryStoredRecord>;
 
-function reserveSnapshot(input: unknown, limits: Readonly<HistoryLimits>): void {
+/** Check the working-set reservation of `input`; returns its JSON size in bytes. */
+function reserve_snapshot(input: unknown, limits: Readonly<HistoryLimits>): number {
   const encoded = historyJsonSize(input, limits.maxSnapshotBytes);
 
   if (encoded * SNAPSHOT_RESERVATION_MULTIPLIER > limits.maxWorkingBytes) {
-    throw new HistoryError("capacity", "History snapshot exceeds its working-set reservation");
+    throw new HistoryError(
+      "capacity",
+      errorMessage(
+        "history-snapshot-exceeds-working-set-reservation",
+        "History snapshot exceeds its working-set reservation",
+      ),
+    );
   }
+
+  return encoded;
 }
 
 /** Store one metadata value; a large array becomes a list of block records. */
-async function writeMetadata(
+async function write_metadata(
   value: unknown,
   records: HistoryStoredRecord[],
   limits: Readonly<HistoryLimits>,
@@ -103,30 +129,32 @@ async function writeMetadata(
 }
 
 /** Group a sheet's cells into fixed pages keyed by their top-left data coordinates. */
-function cellPages(sheet: SheetSnapshot): Array<[row: number, col: number, cells: SnapshotCell[]]> {
+function cell_pages(
+  sheet: SheetSnapshot,
+): Array<[row: number, col: number, cells: SnapshotCell[]]> {
   const pages = new Map<string, [number, number, SnapshotCell[]]>();
 
   for (const block of sheet.cells) {
     for (const cell of block.cells) {
       const row = block.startRow + cell.rowOffset;
       const col = block.startCol + cell.colOffset;
-      const pageRow = Math.floor(row / PAGE_ROWS) * PAGE_ROWS;
-      const pageCol = Math.floor(col / PAGE_COLS) * PAGE_COLS;
-      const key = `${pageRow}:${pageCol}`;
+      const page_row = Math.floor(row / PAGE_ROWS) * PAGE_ROWS;
+      const page_col = Math.floor(col / PAGE_COLS) * PAGE_COLS;
+      const key = `${page_row}:${page_col}`;
 
       let page = pages.get(key);
       if (!page) {
-        page = [pageRow, pageCol, []];
+        page = [page_row, page_col, []];
         pages.set(key, page);
       }
 
-      page[2].push({ ...cell, rowOffset: row - pageRow, colOffset: col - pageCol });
+      page[2].push({ ...cell, rowOffset: row - page_row, colOffset: col - page_col });
     }
   }
 
   // A canonical order gives equal pages equal bytes, so equal content gets one ID.
   const ordered = [...pages.values()].sort(
-    ([leftRow, leftCol], [rightRow, rightCol]) => leftRow - rightRow || leftCol - rightCol,
+    ([left_row, left_col], [right_row, right_col]) => left_row - right_row || left_col - right_col,
   );
 
   for (const [, , cells] of ordered) {
@@ -138,7 +166,7 @@ function cellPages(sheet: SheetSnapshot): Array<[row: number, col: number, cells
   return ordered;
 }
 
-async function writeSheet(
+async function write_sheet(
   sheet: SheetSnapshot,
   records: HistoryStoredRecord[],
   limits: Readonly<HistoryLimits>,
@@ -146,12 +174,12 @@ async function writeSheet(
   const metadata: Array<[field: string, id: string]> = [];
   for (const [field, value] of Object.entries(sheet)) {
     if (field !== "cells" && value !== undefined) {
-      metadata.push([field, await writeMetadata(value, records, limits)]);
+      metadata.push([field, await write_metadata(value, records, limits)]);
     }
   }
 
   const pages: Array<[row: number, col: number, id: string]> = [];
-  for (const [row, col, cells] of cellPages(sheet)) {
+  for (const [row, col, cells] of cell_pages(sheet)) {
     const page = await encodeRecord("cells", cells, [], limits.maxSnapshotBytes);
 
     records.push(page);
@@ -195,7 +223,7 @@ export async function writeCheckpoint(
   transactions: readonly string[] = [],
   previous?: string,
 ): Promise<CheckpointWrite> {
-  reserveSnapshot(input, limits);
+  reserve_snapshot(input, limits);
 
   const checked = validateWorkbookSnapshot(input, {
     storage: "paged",
@@ -205,7 +233,10 @@ export async function writeCheckpoint(
   if (!checked.ok) {
     throw new HistoryError(
       "invalid-history",
-      "History checkpoint is not a valid workbook snapshot",
+      errorMessage(
+        "history-checkpoint-not-valid-workbook-snapshot",
+        "History checkpoint is not a valid workbook snapshot",
+      ),
     );
   }
 
@@ -213,16 +244,20 @@ export async function writeCheckpoint(
   if (snapshot.documentId !== documentId || (snapshot.version ?? 0) !== revision) {
     throw new HistoryError(
       "invalid-history",
-      "History checkpoint does not describe the committed document revision",
+      errorMessage(
+        "history-checkpoint-not-describe-committed-document-revision",
+        "History checkpoint does not describe the committed document revision",
+      ),
     );
   }
 
   const records: HistoryStoredRecord[] = [];
 
   const fields: Array<[field: string, id: string]> = [];
-  for (const [field, value] of Object.entries(snapshot.workbook)) {
+  for (const field of WORKBOOK_FIELD_NAMES) {
+    const value = snapshot.workbook[field];
     if (value !== undefined) {
-      fields.push([field, await writeMetadata(value, records, limits)]);
+      fields.push([field, await write_metadata(value, records, limits)]);
     }
   }
 
@@ -236,7 +271,7 @@ export async function writeCheckpoint(
 
   const sheets: string[] = [];
   for (const sheet of snapshot.sheets) {
-    sheets.push(await writeSheet(sheet, records, limits));
+    sheets.push(await write_sheet(sheet, records, limits));
   }
 
   const root = await encodeRecord(
@@ -261,19 +296,25 @@ export async function writeCheckpoint(
   return { checkpoint: root.id, records: [...unique.values()] };
 }
 
-async function readMetadata(
+async function read_metadata(
   id: string,
   read: HistoryRecordReader,
   limits: Readonly<HistoryLimits>,
 ): Promise<unknown> {
   const record = await read(id);
   if (record.kind !== "metadata") {
-    throw new HistoryError("integrity", "Expected history metadata block");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-expected-metadata-block", "Expected history metadata block"),
+    );
   }
 
   const decoded = await decodeRecord(record, limits);
   if (!object(decoded)) {
-    throw new HistoryError("integrity", "Invalid history metadata block");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-metadata-block", "Invalid history metadata block"),
+    );
   }
 
   if (Object.hasOwn(decoded, "value")) {
@@ -282,19 +323,28 @@ async function readMetadata(
 
   const pieces = decoded.pieces;
   if (!strings(pieces) || pieces.length * METADATA_ENTRIES_PER_BLOCK > MAX_METADATA_ENTRIES) {
-    throw new HistoryError("integrity", "Invalid metadata block list");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-metadata-block-list", "Invalid metadata block list"),
+    );
   }
 
   const combined: unknown[] = [];
-  for (const pieceId of pieces) {
-    if (!record.references.includes(pieceId)) {
-      throw new HistoryError("integrity", "Unowned history metadata block");
+  for (const piece_id of pieces) {
+    if (!record.references.includes(piece_id)) {
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-unowned-metadata-block", "Unowned history metadata block"),
+      );
     }
 
-    const pieceRecord = await read(pieceId);
-    const piece = await decodeRecord(pieceRecord, limits);
-    if (pieceRecord.kind !== "metadata" || !object(piece) || !Array.isArray(piece.value)) {
-      throw new HistoryError("integrity", "Invalid history metadata slice");
+    const piece_record = await read(piece_id);
+    const piece = await decodeRecord(piece_record, limits);
+    if (piece_record.kind !== "metadata" || !object(piece) || !Array.isArray(piece.value)) {
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-invalid-metadata-slice", "Invalid history metadata slice"),
+      );
     }
 
     combined.push(...piece.value);
@@ -304,7 +354,7 @@ async function readMetadata(
 }
 
 /** A `[field, id]` pair whose ID the owning record refers to. */
-function fieldReference(
+function field_reference(
   field: unknown,
   owner: HistoryStoredRecord,
 ): field is [field: string, id: string] {
@@ -317,7 +367,7 @@ function fieldReference(
   );
 }
 
-async function readWorkbook(
+async function read_workbook(
   id: string,
   read: HistoryRecordReader,
   limits: Readonly<HistoryLimits>,
@@ -325,165 +375,267 @@ async function readWorkbook(
   const record = await read(id);
   const source = await decodeRecord(record, limits);
   if (record.kind !== "metadata" || !object(source) || !Array.isArray(source.fields)) {
-    throw new HistoryError("integrity", "Invalid historical workbook metadata");
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-invalid-historical-workbook-metadata",
+        "Invalid historical workbook metadata",
+      ),
+    );
   }
 
   const workbook: Record<string, unknown> = {};
   for (const field of source.fields) {
-    if (!fieldReference(field, record) || !WORKBOOK_FIELDS.includes(field[0])) {
-      throw new HistoryError("integrity", "Invalid historical workbook metadata reference");
+    if (!field_reference(field, record) || !is_workbook_field(field[0])) {
+      throw new HistoryError(
+        "integrity",
+        errorMessage(
+          "history-invalid-historical-workbook-metadata-reference",
+          "Invalid historical workbook metadata reference",
+        ),
+      );
     }
 
-    workbook[field[0]] = await readMetadata(field[1], read, limits);
+    workbook[field[0]] = await read_metadata(field[1], read, limits);
   }
 
   return workbook;
 }
 
-/** Running count of decoded cell-page bytes, checked against the reconstruction reservation. */
-interface DecodedBudget {
-  bytes: number;
+/** One cell page of a sheet: its top-left cell and its record ID. */
+export type CheckpointPage = readonly [row: number, col: number, id: string];
+
+/** A checkpoint sheet whose fields are read and whose cell pages are not. */
+export interface CheckpointSheet {
+  /** The sheet's fields other than `cells`, as stored. */
+  fields: Record<string, unknown>;
+  rowCount: number;
+  colCount: number;
+  pages: readonly CheckpointPage[];
 }
 
-async function readSheet(
+/** A checkpoint whose root, workbook and sheet records are read and checked; no cell page is. */
+export interface CheckpointManifest {
+  documentId: string;
+  revision: number;
+  workbook: Record<string, unknown>;
+  sheets: CheckpointSheet[];
+  /** Decoded bytes that count against the reconstruction reservation before any page. */
+  decodedBytes: number;
+}
+
+function valid_page(page: unknown, owned: ReadonlySet<string>): page is CheckpointPage {
+  return (
+    Array.isArray(page) &&
+    page.length === 3 &&
+    integer(page[0]) &&
+    integer(page[1]) &&
+    typeof page[2] === "string" &&
+    owned.has(page[2])
+  );
+}
+
+async function read_sheet(
   id: string,
   read: HistoryRecordReader,
   limits: Readonly<HistoryLimits>,
-  budget: DecodedBudget,
-): Promise<Record<string, unknown>> {
+): Promise<CheckpointSheet> {
   const record = await read(id);
   const source = await decodeRecord(record, limits);
   if (record.kind !== "sheet" || !object(source)) {
-    throw new HistoryError("integrity", "Invalid history sheet manifest");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-sheet-manifest", "Invalid history sheet manifest"),
+    );
   }
 
-  const metadataFields = source.metadata;
-  const pageReferences = source.pages;
-  if (!Array.isArray(metadataFields) || !Array.isArray(pageReferences)) {
-    throw new HistoryError("integrity", "Invalid history sheet manifest");
+  const metadata_fields = source.metadata;
+  const page_references = source.pages;
+  if (!Array.isArray(metadata_fields) || !Array.isArray(page_references)) {
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-sheet-manifest", "Invalid history sheet manifest"),
+    );
   }
 
-  const sheet: Record<string, unknown> = {};
-  for (const field of metadataFields) {
-    if (!fieldReference(field, record) || FORBIDDEN_SHEET_FIELDS.includes(field[0])) {
-      throw new HistoryError("integrity", "Invalid history sheet metadata reference");
+  const fields: Record<string, unknown> = {};
+  for (const field of metadata_fields) {
+    if (!field_reference(field, record) || FORBIDDEN_SHEET_FIELDS.includes(field[0])) {
+      throw new HistoryError(
+        "integrity",
+        errorMessage(
+          "history-invalid-sheet-metadata-reference",
+          "Invalid history sheet metadata reference",
+        ),
+      );
     }
 
-    sheet[field[0]] = await readMetadata(field[1], read, limits);
+    fields[field[0]] = await read_metadata(field[1], read, limits);
   }
 
-  const rowCount = sheet.rowCount;
-  const columns = sheet.columns;
-  if (!integer(rowCount) || !Array.isArray(columns)) {
-    throw new HistoryError("integrity", "Invalid historical sheet dimensions");
+  const { rowCount: row_count, columns } = fields;
+  if (!integer(row_count) || !Array.isArray(columns)) {
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-invalid-historical-sheet-dimensions",
+        "Invalid historical sheet dimensions",
+      ),
+    );
   }
 
-  const cells: unknown[] = [];
-  for (const page of pageReferences) {
-    const validPage =
-      Array.isArray(page) &&
-      page.length === 3 &&
-      integer(page[0]) &&
-      integer(page[1]) &&
-      typeof page[2] === "string" &&
-      record.references.includes(page[2]);
-
-    if (!validPage) {
-      throw new HistoryError("integrity", "Invalid history cell page reference");
+  const owned = new Set(record.references);
+  const pages: CheckpointPage[] = [];
+  for (const page of page_references) {
+    if (!valid_page(page, owned)) {
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-invalid-cell-page-reference", "Invalid history cell page reference"),
+      );
     }
 
-    const pageRecord = await read(page[2]);
-    budget.bytes += pageRecord.decodedBytes;
-
-    const overBudget =
-      budget.bytes * SNAPSHOT_RESERVATION_MULTIPLIER > limits.maxWorkingBytes ||
-      budget.bytes > limits.maxSnapshotBytes;
-
-    if (overBudget) {
-      throw new HistoryError("capacity", "Historical cells exceed the reconstruction reservation");
-    }
-
-    const values = await decodeRecord(pageRecord, limits);
-    if (
-      pageRecord.kind !== "cells" ||
-      !Array.isArray(values) ||
-      values.length > PAGE_ROWS * PAGE_COLS
-    ) {
-      throw new HistoryError("integrity", "Invalid history cell page");
-    }
-
-    // Page bounds outside the sheet fail the snapshot validation below.
-    cells.push({
-      startRow: page[0],
-      startCol: page[1],
-      rowCount: Math.min(PAGE_ROWS, rowCount - page[0]),
-      colCount: Math.min(PAGE_COLS, columns.length - page[1]),
-      cells: values,
-    });
+    pages.push(page);
   }
 
-  sheet.cells = cells;
-
-  return sheet;
+  return { fields, rowCount: row_count, colCount: columns.length, pages };
 }
 
 /**
- * Rebuild a checkpoint into a validated snapshot. Every reference is checked
- * against its owner, and decoded bytes are counted against the working-set
- * reservation before the next page is read.
+ * Read a checkpoint's root, workbook metadata and sheet records, with every
+ * reference checked against its owner. Cell pages are listed, not read.
  */
-export async function readCheckpoint(
+export async function readCheckpointManifest(
   id: string,
   read: HistoryRecordReader,
   limits: Readonly<HistoryLimits>,
-): Promise<WorkbookSnapshot> {
+): Promise<CheckpointManifest> {
   const record = await read(id);
   const root = await decodeRecord(record, limits);
   if (record.kind !== "checkpoint" || !object(root)) {
-    throw new HistoryError("integrity", "Invalid history checkpoint manifest");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-checkpoint-manifest", "Invalid history checkpoint manifest"),
+    );
   }
 
-  const documentId = root.documentId;
+  const document_id = root.documentId;
   const revision = root.revision;
-  const workbookId = root.workbook;
-  const sheetIds = root.sheets;
-  const validRoot =
+  const workbook_id = root.workbook;
+  const sheet_ids = root.sheets;
+  const valid_root =
     root.schemaVersion === CHECKPOINT_SCHEMA_VERSION &&
-    typeof documentId === "string" &&
+    typeof document_id === "string" &&
     integer(revision) &&
-    typeof workbookId === "string" &&
-    strings(sheetIds) &&
-    sheetIds.length <= MAX_SHEETS;
+    typeof workbook_id === "string" &&
+    strings(sheet_ids) &&
+    sheet_ids.length <= MAX_SHEETS;
 
-  if (!validRoot) {
-    throw new HistoryError("integrity", "Invalid history checkpoint manifest");
+  if (!valid_root) {
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-checkpoint-manifest", "Invalid history checkpoint manifest"),
+    );
   }
 
-  if (!record.references.includes(workbookId)) {
-    throw new HistoryError("integrity", "Unowned workbook metadata");
+  if (!record.references.includes(workbook_id)) {
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-unowned-workbook-metadata", "Unowned workbook metadata"),
+    );
   }
 
-  const workbook = await readWorkbook(workbookId, read, limits);
+  const workbook = await read_workbook(workbook_id, read, limits);
 
-  const budget: DecodedBudget = { bytes: record.decodedBytes };
-  const sheets: unknown[] = [];
-  for (const sheetId of sheetIds) {
-    if (!record.references.includes(sheetId)) {
-      throw new HistoryError("integrity", "Unowned history sheet");
+  const sheets: CheckpointSheet[] = [];
+  for (const sheet_id of sheet_ids) {
+    if (!record.references.includes(sheet_id)) {
+      throw new HistoryError(
+        "integrity",
+        errorMessage("history-unowned-sheet", "Unowned history sheet"),
+      );
     }
 
-    sheets.push(await readSheet(sheetId, read, limits, budget));
+    sheets.push(await read_sheet(sheet_id, read, limits));
+  }
+
+  return { documentId: document_id, revision, workbook, sheets, decodedBytes: record.decodedBytes };
+}
+
+/**
+ * Read the cell pages of a manifest that `keep` selects (every page when it
+ * is omitted) into a validated snapshot, which a replay store takes without
+ * validating every cell again. Each page's decoded size is counted against
+ * the working-set reservation before the page is decoded. Cells of pages that
+ * are not kept are empty in the snapshot.
+ */
+export async function readCheckpointCells(
+  manifest: CheckpointManifest,
+  read: HistoryRecordReader,
+  limits: Readonly<HistoryLimits>,
+  keep?: (sheet: number, page: CheckpointPage) => boolean,
+): Promise<CheckedSnapshot> {
+  let decoded_bytes = manifest.decodedBytes;
+  const sheets: unknown[] = [];
+
+  for (const [index, sheet] of manifest.sheets.entries()) {
+    const cells: unknown[] = [];
+    for (const page of sheet.pages) {
+      if (keep && !keep(index, page)) {
+        continue;
+      }
+
+      const [row, col, id] = page;
+      const page_record = await read(id);
+      decoded_bytes += page_record.decodedBytes;
+
+      const over_budget =
+        decoded_bytes * SNAPSHOT_RESERVATION_MULTIPLIER > limits.maxWorkingBytes ||
+        decoded_bytes > limits.maxSnapshotBytes;
+
+      if (over_budget) {
+        throw new HistoryError(
+          "capacity",
+          errorMessage(
+            "history-historical-cells-exceed-reconstruction-reservation",
+            "Historical cells exceed the reconstruction reservation",
+          ),
+        );
+      }
+
+      const values = await decodeRecord(page_record, limits);
+      if (
+        page_record.kind !== "cells" ||
+        !Array.isArray(values) ||
+        values.length > PAGE_ROWS * PAGE_COLS
+      ) {
+        throw new HistoryError(
+          "integrity",
+          errorMessage("history-invalid-cell-page", "Invalid history cell page"),
+        );
+      }
+
+      // Page bounds outside the sheet fail the snapshot validation below.
+      cells.push({
+        startRow: row,
+        startCol: col,
+        rowCount: Math.min(PAGE_ROWS, sheet.rowCount - row),
+        colCount: Math.min(PAGE_COLS, sheet.colCount - col),
+        cells: values,
+      });
+    }
+
+    sheets.push({ ...sheet.fields, cells });
   }
 
   const input = {
     schemaVersion: 1,
-    documentId,
-    version: revision,
-    workbook,
+    documentId: manifest.documentId,
+    version: manifest.revision,
+    workbook: manifest.workbook,
     sheets,
   };
 
-  reserveSnapshot(input, limits);
+  const serialized_bytes = reserve_snapshot(input, limits);
 
   const checked = validateWorkbookSnapshot(input, {
     storage: "paged",
@@ -491,10 +643,25 @@ export async function readCheckpoint(
   });
 
   if (!checked.ok) {
-    throw new HistoryError("integrity", "Reconstructed history snapshot is invalid");
+    throw new HistoryError(
+      "integrity",
+      errorMessage(
+        "history-reconstructed-snapshot-invalid",
+        "Reconstructed history snapshot is invalid",
+      ),
+    );
   }
 
-  return checked.value;
+  return new CheckedSnapshot(checked.value, serialized_bytes);
+}
+
+/** Rebuild a whole checkpoint into a validated snapshot; see `readCheckpointCells`. */
+export async function readCheckpoint(
+  id: string,
+  read: HistoryRecordReader,
+  limits: Readonly<HistoryLimits>,
+): Promise<CheckedSnapshot> {
+  return readCheckpointCells(await readCheckpointManifest(id, read, limits), read, limits);
 }
 
 /** Read only the log fields of a checkpoint; its cells are not decoded. */
@@ -506,7 +673,10 @@ export async function readCheckpointLog(
   const record = await read(id);
   const root = await decodeRecord(record, limits);
   if (record.kind !== "checkpoint" || !object(root)) {
-    throw new HistoryError("integrity", "Invalid history checkpoint manifest");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-checkpoint-manifest", "Invalid history checkpoint manifest"),
+    );
   }
 
   const { revision, transactions, previous } = root;
@@ -518,7 +688,10 @@ export async function readCheckpointLog(
     (previous === undefined || typeof previous === "string");
 
   if (!valid) {
-    throw new HistoryError("integrity", "Invalid history checkpoint manifest");
+    throw new HistoryError(
+      "integrity",
+      errorMessage("history-invalid-checkpoint-manifest", "Invalid history checkpoint manifest"),
+    );
   }
 
   return { revision, transactions, ...(previous !== undefined ? { previous } : {}) };

@@ -1,67 +1,6 @@
-/**
- * Stable discriminator for every consumer-visible Sheetwrite failure. Messages
- * are diagnostic and are not API contracts. Each `SheetwriteError` subclass
- * narrows `code` to its own codes; this union is the sum of all of them, so a
- * host can `switch (error.code)`. The union costs no bytes at run time.
- */
-export type SheetwriteErrorCode =
-  | "initialization-failed"
-  | "initialization-required"
-  | "engine-failed"
-  | "datasource-request-failed"
-  | "renderer-fallback"
-  | "export-failed"
-  | "xlsx-import-failed"
-  | "optional-backend-unavailable"
-  | "delimited-text-resource-limit"
-  | "delimited-text-invalid-limit"
-  | "xlsx-resource-limit"
-  | "resource-limit"
-  | "invalid-snapshot"
-  | "invalid-history"
-  | "invalid-scope"
-  | "capacity"
-  | "integrity"
-  | "invalid-argument"
-  | "aborted"
-  | "not-found"
-  | "commit-rejected"
-  | "unavailable"
-  | "blocked"
-  | "quota"
-  | "unsupported-schema"
-  | "transaction"
-  | "conflict"
-  | "limit"
-  | "invalid-limits"
-  | "invalid-version"
-  | "invalid-id"
-  | "invalid-operations"
-  | "operation-limit"
-  | "payload-limit"
-  | "response-id-mismatch"
-  | "future-distance-limit"
-  | "buffer-count-limit"
-  | "buffer-operation-limit"
-  | "buffer-byte-limit"
-  | "pending-count-limit"
-  | "pending-operation-limit"
-  | "pending-byte-limit"
-  | "late-echo"
-  | "remote-operations-rejected"
-  | "invalid-batch"
-  | "batch-limit"
-  | "pending-capacity"
-  | "presence-failed"
-  | "comment-failed"
-  | "sync-failed"
-  | "sync-storage-failed"
-  | "incomplete-data"
-  | "xlsx-invalid-options"
-  | "unsafe-hyperlink"
-  | "invalid-shortcut"
-  | "shortcut-conflict"
-  | "invalid-function";
+import { errorMessage, type SheetwriteErrorMessage } from "./error-text.js";
+
+export type { SheetwriteErrorMessage } from "./error-text.js";
 
 /**
  * Every `SheetwriteErrorCode`, for hosts that list the codes at run time.
@@ -126,41 +65,15 @@ export const SHEETWRITE_ERROR_CODES = [
   "invalid-shortcut",
   "shortcut-conflict",
   "invalid-function",
-] as const satisfies readonly SheetwriteErrorCode[];
+] as const;
 
-/** Stable operation at which a consumer-visible failure can surface. */
-export type SheetwriteErrorOperation =
-  | "initialize"
-  | "create-grid"
-  | "engine"
-  | "store"
-  | "transaction"
-  | "render"
-  | "datasource-request"
-  | "renderer-worker"
-  | "xlsx-import"
-  | "xlsx-export"
-  | "delimited-parse"
-  | "delimited-import"
-  | "delimited-encode"
-  | "delimited-export"
-  | "delimited-options"
-  | "snapshot-validate"
-  | "snapshot-allocate"
-  | "persistence"
-  | "pending-storage"
-  | "history"
-  | "synchronize"
-  | "presence"
-  | "comment"
-  | "query"
-  | "row-bridge"
-  | "resource-diagnostics"
-  | "hyperlink-activate"
-  | "keyboard-configure"
-  | "chart-view"
-  | "host-function"
-  | "external-link";
+/**
+ * Stable discriminator for every consumer-visible Sheetwrite failure. Messages
+ * are diagnostic and are not API contracts. Each `SheetwriteError` subclass
+ * narrows `code` to its own codes; this union is the sum of all of them, so a
+ * host can `switch (error.code)`. The union costs no bytes at run time.
+ */
+export type SheetwriteErrorCode = (typeof SHEETWRITE_ERROR_CODES)[number];
 
 /**
  * Every `SheetwriteErrorOperation`, for hosts that list the operations at run
@@ -198,7 +111,10 @@ export const SHEETWRITE_ERROR_OPERATIONS = [
   "chart-view",
   "host-function",
   "external-link",
-] as const satisfies readonly SheetwriteErrorOperation[];
+] as const;
+
+/** Stable operation at which a consumer-visible failure can surface. */
+export type SheetwriteErrorOperation = (typeof SHEETWRITE_ERROR_OPERATIONS)[number];
 
 /** JSON-safe values accepted in a public failure context. */
 export type SheetwriteErrorContextValue =
@@ -218,6 +134,11 @@ export interface SheetwriteErrorEnvelope {
   readonly name: string;
   /** Human-readable explanation for logs; branch on `code`, not on this text. */
   readonly message: string;
+  /**
+   * Stable id of a message Sheetwrite wrote, such as `"addon-listed-twice"`,
+   * finer than `code`; the errors reference lists every id.
+   */
+  readonly messageId?: string;
   /** Stable failure category to branch on, such as `"resource-limit"`. */
   readonly code: SheetwriteErrorCode;
   /** The Sheetwrite operation that failed, such as `"xlsx-import"`. */
@@ -274,41 +195,41 @@ interface ContextInspection {
 }
 
 /**
- * Cut text to at most `maxBytes` UTF-8 bytes. The start and the end stay,
+ * Cut text to at most `max_bytes` UTF-8 bytes. The start and the end stay,
  * because a message names the failure after the data it quotes. No cut splits
  * a code point.
  */
-function boundedErrorText(text: string, maxBytes: number = MAX_ERROR_TEXT_BYTES): string {
-  if (text.length * MAX_UTF8_BYTES_PER_UNIT <= maxBytes) return text;
+function bounded_error_text(text: string, max_bytes: number = MAX_ERROR_TEXT_BYTES): string {
+  if (text.length * MAX_UTF8_BYTES_PER_UNIT <= max_bytes) return text;
 
-  const whole = ERROR_TEXT_ENCODER.encodeInto(text, new Uint8Array(maxBytes));
+  const whole = ERROR_TEXT_ENCODER.encodeInto(text, new Uint8Array(max_bytes));
   if (whole.read === text.length) return text;
 
-  const keptEndBytes = Math.floor(maxBytes / 2) - ELLIPSIS.length * MAX_UTF8_BYTES_PER_UNIT;
-  if (keptEndBytes <= 0) return ELLIPSIS;
-  const head = ERROR_TEXT_ENCODER.encodeInto(text, new Uint8Array(keptEndBytes));
+  const kept_end_bytes = Math.floor(max_bytes / 2) - ELLIPSIS.length * MAX_UTF8_BYTES_PER_UNIT;
+  if (kept_end_bytes <= 0) return ELLIPSIS;
+  const head = ERROR_TEXT_ENCODER.encodeInto(text, new Uint8Array(kept_end_bytes));
   // Each tail unit encodes to at most three bytes, so the tail fits in its half.
-  let tailStart = text.length - Math.floor(keptEndBytes / MAX_UTF8_BYTES_PER_UNIT);
-  const first = text.charCodeAt(tailStart);
-  if (first >= LOW_SURROGATE_MIN && first <= LOW_SURROGATE_MAX) tailStart += 1;
-  return `${text.slice(0, head.read)}${ELLIPSIS}${text.slice(tailStart)}`;
+  let tail_start = text.length - Math.floor(kept_end_bytes / MAX_UTF8_BYTES_PER_UNIT);
+  const first = text.charCodeAt(tail_start);
+  if (first >= LOW_SURROGATE_MIN && first <= LOW_SURROGATE_MAX) tail_start += 1;
+  return `${text.slice(0, head.read)}${ELLIPSIS}${text.slice(tail_start)}`;
 }
 
-function isPlainContextObject(value: object): boolean {
+function is_plain_context_object(value: object): boolean {
   if (Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (prototype === null) return true;
-  const constructorDescriptor = Object.getOwnPropertyDescriptor(prototype, "constructor");
+  const constructor_descriptor = Object.getOwnPropertyDescriptor(prototype, "constructor");
   return (
     Object.getPrototypeOf(prototype) === null &&
-    constructorDescriptor !== undefined &&
-    "value" in constructorDescriptor &&
-    typeof constructorDescriptor.value === "function" &&
-    constructorDescriptor.value.name === "Object"
+    constructor_descriptor !== undefined &&
+    "value" in constructor_descriptor &&
+    typeof constructor_descriptor.value === "function" &&
+    constructor_descriptor.value.name === "Object"
   );
 }
 
-function hasUnsafeToJSON(value: object): boolean {
+function has_unsafe_to_json(value: object): boolean {
   let current: object | null = value;
   while (current !== null) {
     const descriptor = Object.getOwnPropertyDescriptor(current, "toJSON");
@@ -322,15 +243,15 @@ function hasUnsafeToJSON(value: object): boolean {
 
 type ContextFailure = typeof INVALID_CONTEXT_VALUE | typeof OVERSIZED_CONTEXT;
 
-function isContextFailure(value: unknown): value is ContextFailure {
+function is_context_failure(value: unknown): value is ContextFailure {
   return value === INVALID_CONTEXT_VALUE || value === OVERSIZED_CONTEXT;
 }
 
 /** Keep a context string inside the error's remaining text budget. */
-function budgetedContextText(text: string, inspection: ContextInspection): string {
+function budgeted_context_text(text: string, inspection: ContextInspection): string {
   if (inspection.textBudget === undefined) return text;
 
-  const kept = boundedErrorText(text, inspection.textBudget);
+  const kept = bounded_error_text(text, inspection.textBudget);
   inspection.textBudget = Math.max(
     0,
     inspection.textBudget - ERROR_TEXT_ENCODER.encode(kept).byteLength,
@@ -338,12 +259,12 @@ function budgetedContextText(text: string, inspection: ContextInspection): strin
   return kept;
 }
 
-function inspectContextValue(
+function inspect_context_value(
   value: unknown,
   depth: number,
   inspection: ContextInspection,
 ): SheetwriteErrorContextValue | ContextFailure {
-  if (typeof value === "string") return budgetedContextText(value, inspection);
+  if (typeof value === "string") return budgeted_context_text(value, inspection);
   if (value === null || typeof value === "boolean") return value;
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : INVALID_CONTEXT_VALUE;
@@ -352,15 +273,15 @@ function inspectContextValue(
   if (depth > MAX_ERROR_CONTEXT_DEPTH) return OVERSIZED_CONTEXT;
 
   const source = value;
-  const isArray = Array.isArray(source);
-  if ((!isArray && !isPlainContextObject(source)) || hasUnsafeToJSON(source)) {
+  const is_array = Array.isArray(source);
+  if ((!is_array && !is_plain_context_object(source)) || has_unsafe_to_json(source)) {
     return INVALID_CONTEXT_VALUE;
   }
   if (inspection.active.has(source)) return INVALID_CONTEXT_VALUE;
 
   let target = inspection.clones?.get(source);
   if (inspection.clones && inspection.snapshots && target === undefined) {
-    target = isArray
+    target = is_array
       ? (Object.setPrototypeOf([], null) as SheetwriteErrorContextValue[])
       : (Object.create(null) as Record<string, SheetwriteErrorContextValue>);
     inspection.clones.set(source, target);
@@ -369,11 +290,11 @@ function inspectContextValue(
 
   inspection.active.add(source);
   try {
-    if (isArray) {
+    if (is_array) {
       if (source.length > MAX_ERROR_CONTEXT_WIDTH) return OVERSIZED_CONTEXT;
-      const ownKeys = Reflect.ownKeys(source);
-      if (ownKeys.length !== source.length + 1) return INVALID_CONTEXT_VALUE;
-      for (const key of ownKeys) {
+      const own_keys = Reflect.ownKeys(source);
+      if (own_keys.length !== source.length + 1) return INVALID_CONTEXT_VALUE;
+      for (const key of own_keys) {
         if (key === "length") continue;
         if (
           typeof key !== "string" ||
@@ -391,8 +312,8 @@ function inspectContextValue(
       for (let index = 0; index < source.length; index += 1) {
         const descriptor = Object.getOwnPropertyDescriptor(source, String(index));
         if (descriptor === undefined || !("value" in descriptor)) return INVALID_CONTEXT_VALUE;
-        const child = inspectContextValue(descriptor.value, depth + 1, inspection);
-        if (isContextFailure(child)) return child;
+        const child = inspect_context_value(descriptor.value, depth + 1, inspection);
+        if (is_context_failure(child)) return child;
         if (target) (target as SheetwriteErrorContextValue[])[index] = child;
       }
     } else {
@@ -407,8 +328,8 @@ function inspectContextValue(
         if (descriptor === undefined || !descriptor.enumerable || !("value" in descriptor)) {
           return INVALID_CONTEXT_VALUE;
         }
-        const child = inspectContextValue(descriptor.value, depth + 1, inspection);
-        if (isContextFailure(child)) return child;
+        const child = inspect_context_value(descriptor.value, depth + 1, inspection);
+        if (is_context_failure(child)) return child;
         if (target) {
           (target as Record<string, SheetwriteErrorContextValue>)[key] = child;
         }
@@ -420,7 +341,7 @@ function inspectContextValue(
   }
 }
 
-function inspectSheetwriteErrorContext(
+function inspect_sheetwrite_error_context(
   context: unknown,
   snapshot: boolean,
 ): SheetwriteErrorContext | ContextFailure {
@@ -436,15 +357,15 @@ function inspectSheetwriteErrorContext(
   };
   let inspected: SheetwriteErrorContextValue | ContextFailure;
   try {
-    if (!isPlainContextObject(context)) return INVALID_CONTEXT_VALUE;
-    inspected = inspectContextValue(context, 0, inspection);
+    if (!is_plain_context_object(context)) return INVALID_CONTEXT_VALUE;
+    inspected = inspect_context_value(context, 0, inspection);
   } catch {
     // A throwing getter or proxy trap makes a value unusable as context. The
     // result is a typed failure: the guard reports "not a Sheetwrite error",
     // and the constructor reports a bad context, instead of the host's error.
     return INVALID_CONTEXT_VALUE;
   }
-  if (isContextFailure(inspected)) return inspected;
+  if (is_context_failure(inspected)) return inspected;
   if (Array.isArray(inspected)) return INVALID_CONTEXT_VALUE;
 
   if (snapshots) {
@@ -460,8 +381,10 @@ function inspectSheetwriteErrorContext(
  * `{ truncated: true }`, so a large failure still builds its error. A context
  * that is not JSON-safe is a bug in the caller.
  */
-function snapshotSheetwriteErrorContext(context: SheetwriteErrorContext): SheetwriteErrorContext {
-  const snapshot = inspectSheetwriteErrorContext(context, true);
+function snapshot_sheetwrite_error_context(
+  context: SheetwriteErrorContext,
+): SheetwriteErrorContext {
+  const snapshot = inspect_sheetwrite_error_context(context, true);
   if (snapshot === OVERSIZED_CONTEXT) return TRUNCATED_CONTEXT;
   if (snapshot === INVALID_CONTEXT_VALUE) {
     throw new TypeError("SheetwriteError context must be a record of JSON-safe values");
@@ -469,8 +392,8 @@ function snapshotSheetwriteErrorContext(context: SheetwriteErrorContext): Sheetw
   return snapshot;
 }
 
-function isSheetwriteErrorContext(context: unknown): context is SheetwriteErrorContext {
-  return !isContextFailure(inspectSheetwriteErrorContext(context, false));
+function is_sheetwrite_error_context(context: unknown): context is SheetwriteErrorContext {
+  return !is_context_failure(inspect_sheetwrite_error_context(context, false));
 }
 
 /**
@@ -486,28 +409,41 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
   readonly context?: SheetwriteErrorContext;
   /** Whether trying the same call again can succeed; absent when Sheetwrite cannot tell. */
   readonly retryable?: boolean;
+  /**
+   * Stable id of the message, such as `"addon-listed-twice"`, when Sheetwrite
+   * wrote it; absent for a message a host passed as text. The errors reference
+   * lists every id with its English text.
+   */
+  readonly messageId?: string;
 
-  /** Creates an error for `operation` with the stable `code`; a message over 8 KiB of UTF-8 is shortened. */
+  /**
+   * Creates an error for `operation` with the stable `code`. `message` is the
+   * text, or a message Sheetwrite wrote with its id. A message over 8 KiB of
+   * UTF-8 is shortened.
+   */
   constructor(
     /** Stable failure category to branch on, such as `"resource-limit"`. */
     readonly code: SheetwriteErrorCode,
     /** The Sheetwrite operation that failed, such as `"xlsx-import"`. */
     readonly operation: SheetwriteErrorOperation,
-    message: string,
+    message: string | SheetwriteErrorMessage,
     options: SheetwriteErrorOptions = {},
   ) {
     super(
-      boundedErrorText(message),
+      bounded_error_text(typeof message === "string" ? message : message.text),
       options.cause === undefined ? undefined : { cause: options.cause },
     );
     Object.defineProperty(this, "context", {
       value:
-        options.context === undefined ? undefined : snapshotSheetwriteErrorContext(options.context),
+        options.context === undefined
+          ? undefined
+          : snapshot_sheetwrite_error_context(options.context),
       enumerable: true,
       writable: false,
       configurable: false,
     });
     this.retryable = options.retryable;
+    if (typeof message !== "string") this.messageId = message.id;
   }
 
   /** The envelope as a plain object, for `JSON.stringify` or `postMessage`; `name` is always `"SheetwriteError"`. */
@@ -517,6 +453,7 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
       message: this.message,
       code: this.code,
       operation: this.operation,
+      ...(this.messageId === undefined ? {} : { messageId: this.messageId }),
       ...(this.context === undefined ? {} : { context: this.context }),
       ...(this.retryable === undefined ? {} : { retryable: this.retryable }),
     };
@@ -524,11 +461,12 @@ export class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
 }
 
 /**
- * Narrow same-realm errors, cross-realm errors, and serialized failure
- * envelopes by shape: a string `name` and `message`, a non-empty string `code`
- * and `operation`, and a JSON-safe `context` when present. The guard does not
- * check `code` against a list, so a code from a newer Sheetwrite still passes;
- * handle unknown codes in the `default` branch of a `switch`.
+ * Check whether a value is a Sheetwrite error. It matches same-realm errors,
+ * cross-realm errors, and serialized failure envelopes by shape: a string
+ * `name` and `message`, a non-empty string `code` and `operation`, and a
+ * JSON-safe `context` when present. The guard does not check `code` against a
+ * list, so a code from a newer Sheetwrite still passes; handle unknown codes
+ * in the `default` branch of a `switch`.
  *
  * @param value - Anything caught or received, such as a `catch` binding or a
  *   parsed message from a worker.
@@ -547,8 +485,9 @@ export function isSheetwriteError(value: unknown): value is SheetwriteErrorEnvel
       candidate.code.length > 0 &&
       typeof candidate.operation === "string" &&
       candidate.operation.length > 0 &&
-      (candidate.context === undefined || isSheetwriteErrorContext(candidate.context)) &&
-      (candidate.retryable === undefined || typeof candidate.retryable === "boolean")
+      (candidate.context === undefined || is_sheetwrite_error_context(candidate.context)) &&
+      (candidate.retryable === undefined || typeof candidate.retryable === "boolean") &&
+      (candidate.messageId === undefined || typeof candidate.messageId === "string")
     );
   } catch {
     // A throwing getter or proxy trap means the value has no readable failure
@@ -575,19 +514,26 @@ export function normalizeSheetwriteError(
   return new SheetwriteError(
     code,
     operation,
-    error instanceof Error ? error.message : `Sheetwrite ${operation} failed`,
+    error instanceof Error
+      ? error.message
+      : errorMessage("operation-failed", `Sheetwrite ${operation} failed`),
     { cause: error, context },
   );
 }
 
 /** The one failure for a sheet ID that no sheet of the workbook has. */
 export function unknownSheetError(sheet: string): SheetwriteError {
-  return new SheetwriteError("not-found", "store", `Sheetwrite: unknown sheet ${sheet}`, {
-    context: { sheet },
-  });
+  return new SheetwriteError(
+    "not-found",
+    "store",
+    errorMessage("unknown-sheet", `Sheetwrite: unknown sheet ${sheet}`),
+    {
+      context: { sheet },
+    },
+  );
 }
 
 /** A datasource page or option that breaks the datasource protocol. */
-export function datasourceFailure(message: string): SheetwriteError {
+export function datasourceFailure(message: SheetwriteErrorMessage): SheetwriteError {
   return new SheetwriteError("datasource-request-failed", "datasource-request", message);
 }

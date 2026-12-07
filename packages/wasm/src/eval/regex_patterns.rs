@@ -17,7 +17,8 @@ use crate::calc::{Ast, Func};
 use crate::memory::MemoryOwnerStats;
 use crate::types::FormulaError;
 
-/// Compiled program size limit, matching the `regex-lite` default bound.
+/// The largest compiled program a pattern may build: 2 MiB, below the
+/// `regex-lite` default of 10 MiB.
 const MAX_REGEX_BYTES: usize = 2 * 1024 * 1024;
 
 /// The index sweeps dead entries once it holds this many, and after that
@@ -121,7 +122,7 @@ impl PatternIndex {
     /// Replaces the literal pattern arguments of the REGEX calls in `ast`
     /// with shared pattern nodes.
     pub(crate) fn bind(&mut self, ast: &mut Ast) {
-        if let Ast::Func(Func::Analysis(id), args) = ast {
+        if let Ast::Func(Func::Analysis(id), args, _) = ast {
             if is_regex_function(*id) {
                 self.bind_pattern(args);
             }
@@ -155,20 +156,13 @@ impl PatternIndex {
     }
 }
 
-const fn is_regex_function(id: u16) -> bool {
+/// Whether the analysis function `id` is a REGEX function, whose literal
+/// pattern the store's formulas share. The parser records such a call, so
+/// installing other formulas skips the pattern walk.
+pub(crate) const fn is_regex_function(id: u16) -> bool {
     use super::analysis::{REGEXEXTRACT_ID, REGEXREPLACE_ID, REGEXTEST_ID};
 
     matches!(id, REGEXTEST_ID | REGEXREPLACE_ID | REGEXEXTRACT_ID)
-}
-
-/// Whether formula source text may call a REGEX function, so installing other
-/// formulas skips the pattern walk.
-pub(crate) fn may_call_regex(source: &str) -> bool {
-    const NAME_PREFIX: &[u8] = b"REGEX";
-    source
-        .as_bytes()
-        .windows(NAME_PREFIX.len())
-        .any(|window| window.eq_ignore_ascii_case(NAME_PREFIX))
 }
 
 /// `regex-lite` folds case for ASCII only, so a case-insensitive pattern with

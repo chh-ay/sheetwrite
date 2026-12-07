@@ -14,9 +14,9 @@ permissions:
   contents: read
 
 env:
-  BUN_VERSION: "1.4.4"
-  NODE_VERSION: "26.12.1"
-  NPM_VERSION: "11.19.1"
+  BUN_VERSION: "1.4.5"
+  NODE_VERSION: "26.14.0"
+  NPM_VERSION: "12.2.3"
 
 jobs:
   identity:
@@ -35,17 +35,16 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - name: Validate successful CI release identity
+      # npm trusted publishing cannot publish the first version of a package,
+      # so the preflight also requires every package on npm: it stops here,
+      # before any publication, instead of partway through the list.
+      - name: Validate successful CI release identity and npm packages
         id: preflight
         env:
           EXPECTED_SHA: ${{ github.sha }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/release-preflight.ts
-      # npm trusted publishing cannot publish the first version of a package.
-      # Stop here, before any publication, instead of partway through the list.
-      - name: Require every package on npm
-        run: bun scripts/release-registry-check.ts
 
   publish:
     needs: identity
@@ -117,7 +116,9 @@ jobs:
           # measurement of the same CI run whose tarballs were published. The
           # docs build renders the Performance pages and landing data from
           # these two files, so the pull request commits only them.
-          gh run download "$CI_RUN_ID" --name size-evidence --dir scripts
+          # gh refuses to overwrite the committed report, so download beside it.
+          gh run download "$CI_RUN_ID" --name size-evidence --dir "$RUNNER_TEMP/size-evidence"
+          mv "$RUNNER_TEMP/size-evidence/size-report.json" scripts/size-report.json
       - name: Open package size history pull request
         if: steps.publish.outputs.verified != '[]'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1

@@ -1,6 +1,18 @@
 //! Host functions: formula names that the host registers at run time on one
 //! store. Formulas keep only their source text, so a workbook that names a
 //! function the host did not register evaluates it to `#NAME?`.
+//!
+//! The native build has no JavaScript adapter, so only the engine tests call
+//! the accessors of `CustomArgument` and the install, insert and remove
+//! methods; the WASM adapter uses them to register functions and to write each
+//! argument's shape and values into the flat argument buffers.
+#![cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        dead_code,
+        reason = "only the WASM adapter calls these outside the engine tests"
+    )
+)]
 
 use super::matrix::EvalMatrix;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalPass};
@@ -17,15 +29,6 @@ pub(crate) struct CustomArgument {
     block: EvalMatrix,
 }
 
-// The native build has no JavaScript adapter, so only the engine tests read
-// the shape; the WASM adapter reads it to build nested arrays.
-#[cfg_attr(
-    not(target_arch = "wasm32"),
-    allow(
-        dead_code,
-        reason = "only the WASM adapter calls this outside the engine tests"
-    )
-)]
 impl CustomArgument {
     pub(crate) const fn rows(&self) -> usize {
         self.block.rows
@@ -52,15 +55,9 @@ pub(crate) struct CustomFunction {
 pub(crate) type CustomFunctions = FxHashMap<String, CustomFunction>;
 
 impl CellStore {
-    /// Adds or replaces a host function and recalculates the workbook.
-    // Only the WASM adapter calls this outside the engine tests.
-    #[cfg_attr(
-        not(target_arch = "wasm32"),
-        allow(
-            dead_code,
-            reason = "only the WASM adapter calls this outside the engine tests"
-        )
-    )]
+    /// Adds or replaces a host function, then recalculates the workbook.
+    /// Returns `false`, and changes nothing, when
+    /// [`Self::insert_custom_function`] refuses the name.
     pub(crate) fn install_custom_function(&mut self, name: &str, function: CustomFunction) -> bool {
         let installed = self.insert_custom_function(name, function);
         if installed {
@@ -79,13 +76,6 @@ impl CellStore {
     /// function. A name that is also a cell reference (`A1`, `R1C1`) is refused
     /// as in Excel, because a sheet with more columns would read it as a
     /// reference.
-    #[cfg_attr(
-        not(target_arch = "wasm32"),
-        allow(
-            dead_code,
-            reason = "only the WASM adapter calls this outside the engine tests"
-        )
-    )]
     pub(crate) fn insert_custom_function(
         &mut self,
         raw_name: &str,
@@ -107,13 +97,6 @@ impl CellStore {
     }
 
     /// Removes a host function. Its callers then show `#NAME?`.
-    #[cfg_attr(
-        not(target_arch = "wasm32"),
-        allow(
-            dead_code,
-            reason = "only the WASM adapter calls this outside the engine tests"
-        )
-    )]
     pub(crate) fn remove_custom_function(&mut self, name: &str) -> bool {
         let removed = self
             .custom_functions
@@ -295,12 +278,12 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
                 .is_some_and(|function| function.volatile)
                 || any(arguments)
         }
-        Ast::Func(_, arguments) => any(arguments),
-        Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => {
+        Ast::Func(_, arguments, _) => any(arguments),
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             calls_volatile_custom(left, functions, names)
                 || calls_volatile_custom(right, functions, names)
         }
-        Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => {
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
             calls_volatile_custom(inner, functions, names)
         }
         Ast::LetSlot { expression, .. } => calls_volatile_custom(expression, functions, names),
@@ -311,6 +294,7 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::UnresolvedStructured(_)

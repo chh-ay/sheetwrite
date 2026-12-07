@@ -2,9 +2,12 @@
 
 use super::*;
 
-/// Resolve sheet-qualified refs to numeric sheet handles once, at formula ingest.
-/// `place_span` gives a resolved 3-D reference the sheets it spans, and fails
-/// when an endpoint is not in the tab order.
+/// Bind the detached sheet references of a tree to sheet handles: a
+/// sheet-qualified cell or range whose sheet `resolve` finds gets its
+/// handle, and so does each endpoint of a 3-D reference. `place_span` gives
+/// a 3-D reference with both endpoints bound the sheets it spans, and fails
+/// when an endpoint is not in the tab order. A sheet that `resolve` does not
+/// find stays detached. Returns whether any reference changed.
 pub(crate) fn bind_sheet_refs(
     ast: &mut Ast,
     resolve: &SheetResolver<'_>,
@@ -58,7 +61,6 @@ pub(crate) fn bind_sheet_refs(
 }
 
 pub(crate) fn has_unresolved_local_sheets(ast: &Ast) -> bool {
-    // Other nodes hold sheet references only through their children.
     if let Ast::SheetCell(reference) = ast {
         return !is_external_sheet(&reference.sheet.name);
     }
@@ -72,7 +74,6 @@ pub(crate) fn has_unresolved_local_sheets(ast: &Ast) -> bool {
 }
 
 pub(crate) fn unresolved_sheet_names(ast: &Ast, out: &mut Vec<String>) {
-    // Other nodes hold sheet references only through their children.
     if let Ast::SheetCell(reference) = ast {
         out.push(sheet_name_key(&reference.sheet.name));
     } else if let Ast::SheetRange(reference) = ast {
@@ -140,6 +141,7 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[u32], names: &[String]
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
+        | Ast::Error(_)
         | Ast::Missing
         | Ast::Name(_)
         | Ast::DefinedName(..)
@@ -156,9 +158,9 @@ pub(crate) fn refresh_sheet_spans(ast: &mut Ast, order: &[u32], names: &[String]
         | Ast::UnknownFunc(..)
         | Ast::Bin(..)
         | Ast::Cmp(..)
-        | Ast::Neg(_)
-        | Ast::Pos(_)
-        | Ast::Percent(_)
+        | Ast::Neg(..)
+        | Ast::Pos(..)
+        | Ast::Percent(..)
         | Ast::LetSlot { .. }
         | Ast::LetName { .. }
         | Ast::Array { .. } => {
@@ -242,7 +244,7 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
                 }
             }
         }
-        Ast::Func(Func::Let, args) if args.len() >= 3 && args.len() % 2 == 1 => {
+        Ast::Func(Func::Let, args, _) if args.len() >= 3 && args.len() % 2 == 1 => {
             let outer = locals.len();
             let last = args.len() - 1;
             for index in (1..last).step_by(2) {
@@ -255,7 +257,7 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
             locals.truncate(outer);
         }
         #[cfg(feature = "analysis")]
-        Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), args) => {
+        Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), args, _) => {
             let outer = locals.len();
             if let Some((body, parameters)) = args.split_last_mut() {
                 locals.extend(parameters.iter().filter_map(|parameter| match parameter {

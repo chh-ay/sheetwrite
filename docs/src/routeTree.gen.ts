@@ -37,6 +37,7 @@ import { Route as ShowcasesSortRouteImport } from './routes/showcases.sort'
 import { Route as ShowcasesSpreadsheetRouteImport } from './routes/showcases.spreadsheet'
 import { Route as ShowcasesVersionHistoryRouteImport } from './routes/showcases.version-history'
 import { Route as TestCollaborationRouteImport } from './routes/test.collaboration'
+import { Route as TestFormulaControlsRouteImport } from './routes/test.formula-controls'
 import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-engine'
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
@@ -185,6 +186,11 @@ const TestCollaborationRoute = TestCollaborationRouteImport.update({
   path: '/test/collaboration',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestFormulaControlsRoute = TestFormulaControlsRouteImport.update({
+  id: '/test/formula-controls',
+  path: '/test/formula-controls',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestFormulasEngineRoute = TestFormulasEngineRouteImport.update({
   id: '/test/formulas-engine',
   path: '/test/formulas-engine',
@@ -244,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
+  '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
@@ -280,6 +287,7 @@ export interface FileRoutesByTo {
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
+  '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
@@ -317,6 +325,7 @@ export interface FileRoutesById {
   '/showcases/spreadsheet': typeof ShowcasesSpreadsheetRoute
   '/showcases/version-history': typeof ShowcasesVersionHistoryRoute
   '/test/collaboration': typeof TestCollaborationRoute
+  '/test/formula-controls': typeof TestFormulaControlsRoute
   '/test/formulas-engine': typeof TestFormulasEngineRoute
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
@@ -355,6 +364,7 @@ export interface FileRouteTypes {
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
+    | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
+    | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
@@ -427,6 +438,7 @@ export interface FileRouteTypes {
     | '/showcases/spreadsheet'
     | '/showcases/version-history'
     | '/test/collaboration'
+    | '/test/formula-controls'
     | '/test/formulas-engine'
     | '/test/grid-memory'
     | '/test/islands'
@@ -464,6 +476,7 @@ export interface RootRouteChildren {
   ShowcasesSpreadsheetRoute: typeof ShowcasesSpreadsheetRoute
   ShowcasesVersionHistoryRoute: typeof ShowcasesVersionHistoryRoute
   TestCollaborationRoute: typeof TestCollaborationRoute
+  TestFormulaControlsRoute: typeof TestFormulaControlsRoute
   TestFormulasEngineRoute: typeof TestFormulasEngineRoute
   TestGridMemoryRoute: typeof TestGridMemoryRoute
   TestIslandsRoute: typeof TestIslandsRoute
@@ -672,6 +685,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestCollaborationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/formula-controls': {
+      id: '/test/formula-controls'
+      path: '/test/formula-controls'
+      fullPath: '/test/formula-controls'
+      preLoaderRoute: typeof TestFormulaControlsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/formulas-engine': {
       id: '/test/formulas-engine'
       path: '/test/formulas-engine'
@@ -744,6 +764,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShowcasesSpreadsheetRoute: ShowcasesSpreadsheetRoute,
   ShowcasesVersionHistoryRoute: ShowcasesVersionHistoryRoute,
   TestCollaborationRoute: TestCollaborationRoute,
+  TestFormulaControlsRoute: TestFormulaControlsRoute,
   TestFormulasEngineRoute: TestFormulasEngineRoute,
   TestGridMemoryRoute: TestGridMemoryRoute,
   TestIslandsRoute: TestIslandsRoute,

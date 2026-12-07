@@ -12,13 +12,9 @@ import {
   type WorkbookTable,
 } from "@sheetwrite/core";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
-import {
-  createListeners,
-  mountShowcaseShell,
-  pressRibbonCommand,
-  requireApplied,
-} from "./showcase-shell.js";
+import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
 // The data model showcase: an Orders table related to Products and Regions
 // tables by key columns, a pivot on the Report sheet that groups orders by a
@@ -70,7 +66,7 @@ function table(
       start,
       end: { row: start.row + rows, col: start.col + columns.length - 1 },
     },
-    columns: columns.map(([columnId, columnName]) => ({ id: columnId, name: columnName })),
+    columns: columns.map(([column_id, column_name]) => ({ id: column_id, name: column_name })),
     headerRow: true,
     totalsRow: false,
   };
@@ -139,17 +135,10 @@ export const ROW_FIELDS = {
 
 export type RowFieldId = keyof typeof ROW_FIELDS;
 
-/**
- * Rows the model pivot can fill: its header, one row per group of the widest
- * row field, a blank group for an unmatched order, and the total.
- */
-export const PIVOT_ROWS_USED =
-  3 + Math.max(new Set(PRODUCTS.map((product) => product[2])).size, REGIONS.length);
-
 /** A model pivot: rows from a related table, revenue and orders from Orders, and the measure. */
-function modelPivot(rowField: RowFieldId): PivotDefinition {
+function model_pivot(row_field: RowFieldId): PivotDefinition {
   const fields: TableColumnRef[] = [
-    ROW_FIELDS[rowField].field,
+    ROW_FIELDS[row_field].field,
     { table: "orders", column: "amount" },
     { table: "orders", column: "order" },
   ];
@@ -182,7 +171,7 @@ const REPORT_ROWS = 24;
 const READ_LABEL_COL = 6;
 
 /** A deterministic order: product and region keys, units and an amount. */
-function orderRow(index: number): CellScalar[] {
+function order_row(index: number): CellScalar[] {
   const product = PRODUCTS[(index * 5 + Math.floor(index / 7)) % PRODUCTS.length] ?? PRODUCTS[0];
   const region = REGIONS[(index * 3 + Math.floor(index / 5)) % REGIONS.length] ?? REGIONS[0];
   const units = 1 + ((index * 7) % 9);
@@ -190,7 +179,7 @@ function orderRow(index: number): CellScalar[] {
   return [`ORD-${5001 + index}`, product[0], region[0], units, units * price];
 }
 
-function setRow(
+function set_row(
   sheet: string,
   row: number,
   col: number,
@@ -203,34 +192,34 @@ function setRow(
   }));
 }
 
-function modelOperations(): DocumentOp[] {
+function model_operations(): DocumentOp[] {
   const header = (source: WorkbookTable) => source.columns.map((column) => column.name);
   const operations: DocumentOp[] = [
-    ...setRow(ORDERS_SHEET, 0, 0, header(ORDERS_TABLE)),
-    ...setRow(LOOKUPS_SHEET, 0, 0, header(PRODUCTS_TABLE)),
-    ...setRow(LOOKUPS_SHEET, 0, 4, header(REGIONS_TABLE)),
+    ...set_row(ORDERS_SHEET, 0, 0, header(ORDERS_TABLE)),
+    ...set_row(LOOKUPS_SHEET, 0, 0, header(PRODUCTS_TABLE)),
+    ...set_row(LOOKUPS_SHEET, 0, 4, header(REGIONS_TABLE)),
   ];
   for (let index = 0; index < ORDER_ROWS; index++) {
-    operations.push(...setRow(ORDERS_SHEET, index + 1, 0, orderRow(index)));
+    operations.push(...set_row(ORDERS_SHEET, index + 1, 0, order_row(index)));
   }
   PRODUCTS.forEach((product, index) =>
-    operations.push(...setRow(LOOKUPS_SHEET, index + 1, 0, product)),
+    operations.push(...set_row(LOOKUPS_SHEET, index + 1, 0, product)),
   );
   REGIONS.forEach((region, index) =>
-    operations.push(...setRow(LOOKUPS_SHEET, index + 1, 4, region)),
+    operations.push(...set_row(LOOKUPS_SHEET, index + 1, 4, region)),
   );
   PIVOT_READS.forEach((read, row) => {
-    operations.push(...setRow(REPORT_SHEET, row, READ_LABEL_COL, [read.label]), {
+    operations.push(...set_row(REPORT_SHEET, row, READ_LABEL_COL, [read.label]), {
       op: "set",
       addr: { sheet: REPORT_SHEET, row, col: READ_LABEL_COL + 1 },
       value: { kind: "formula", src: read.src },
     });
   });
-  const format = (sheet: string, rows: [number, number], col: number, numberFormat: string) =>
+  const format = (sheet: string, rows: [number, number], col: number, number_format: string) =>
     operations.push({
       op: "setRangeStyle",
       range: { sheet, start: { row: rows[0], col }, end: { row: rows[1], col } },
-      style: { numberFormat },
+      style: { numberFormat: number_format },
     });
   format(ORDERS_SHEET, [1, ORDER_ROWS], ORDERS_AMOUNT_COL, MONEY);
   // The pivot's Revenue and Average order columns, for every row a row field can produce.
@@ -242,7 +231,7 @@ function modelOperations(): DocumentOp[] {
   return operations;
 }
 
-function modelWorkbook(): Workbook {
+function model_workbook(): Workbook {
   const columns = (widths: readonly number[]) =>
     widths.map((width, index) => ({
       key: `c${index}`,
@@ -321,40 +310,52 @@ export interface DataModelScenario extends LiveScenario<DataModelSnapshot> {
   duplicateProductKey(): void;
   /** Point the first order at a product that is in no row of Products. */
   orphanOrder(): void;
-  openRelationships(): void;
-  openFieldList(): void;
   undo(): void;
 }
+
+/** The Report cells that hold the GETPIVOTDATA reads, which a broken key changes. */
+const READS_RANGE = {
+  sheet: REPORT_SHEET,
+  start: { row: 0, col: READ_LABEL_COL + 1 },
+  end: { row: PIVOT_READS.length - 1, col: READ_LABEL_COL + 1 },
+};
 
 /** Mount the three tables, their relationships, the measure and the model pivot. */
 export function createDataModelScenario(host: HTMLElement): DataModelScenario {
   const controller = new AbortController();
   const listeners = createListeners();
   let grid: Grid | null = null;
-  let shellElement: HTMLElement | null = null;
   let dispose = () => {};
-  let rowField = FIRST_ROW_FIELD;
+  let clear_flash = () => {};
+  let row_field = FIRST_ROW_FIELD;
 
   const ready = (async () => {
+    const workbook = model_workbook();
+    for (const sheet of workbook.sheets) {
+      fitColumnsToHost(sheet.columns, host.clientWidth, sheet.rowCount ?? REPORT_ROWS);
+    }
     // Letter headers without filler columns: the grid ends with each sheet's columns.
     const shell = await mountShowcaseShell(
       host,
-      { workbook: modelWorkbook(), presentation: "data-grid" },
+      { workbook, presentation: "data-grid" },
       controller.signal,
     );
     if (!shell) return;
     grid = shell.grid;
-    shellElement = shell.element;
-    requireApplied(grid.applyRemoteOperations(modelOperations()), "The model tables");
-    requireApplied(grid.setPivot(modelPivot(rowField), REPORT_SHEET), "The model pivot");
-    const stopChanges = grid.on("change", () => listeners.notify());
+    requireApplied(grid.applyRemoteOperations(model_operations()), "The model tables");
+    requireApplied(grid.setPivot(model_pivot(row_field), REPORT_SHEET), "The model pivot");
+    // Open on the first GETPIVOTDATA read: the formula bar shows how it reads
+    // the pivot. A pivot cell would open its field list before the reader acts.
+    openAtTopLeft(grid, { sheet: REPORT_SHEET, row: 0, col: READ_LABEL_COL + 1 });
+    const stop_changes = grid.on("change", () => listeners.notify());
     dispose = () => {
-      stopChanges();
+      clear_flash();
+      stop_changes();
       shell.dispose();
     };
   })();
 
-  const requireGrid = (): Grid => {
+  const require_grid = (): Grid => {
     if (!grid) throw new Error("The data model is still loading");
     return grid;
   };
@@ -365,7 +366,7 @@ export function createDataModelScenario(host: HTMLElement): DataModelScenario {
     snapshot() {
       const current = grid;
       return {
-        rowField,
+        rowField: row_field,
         relationships: RELATIONSHIPS.map((relationship) => ({
           id: relationship.id,
           label: relationship.label,
@@ -390,40 +391,34 @@ export function createDataModelScenario(host: HTMLElement): DataModelScenario {
       };
     },
     setRowField(id) {
-      requireApplied(requireGrid().setPivot(modelPivot(id), REPORT_SHEET), "The pivot change");
-      rowField = id;
+      requireApplied(require_grid().setPivot(model_pivot(id), REPORT_SHEET), "The pivot change");
+      row_field = id;
       listeners.notify();
     },
     duplicateProductKey() {
       const [first] = PRODUCTS;
+      const current = require_grid();
       requireApplied(
-        requireGrid().applyTransaction({
-          patches: setRow(LOOKUPS_SHEET, 2, 0, [first[0]]),
+        current.applyTransaction({
+          patches: set_row(LOOKUPS_SHEET, 2, 0, [first[0]]),
         }),
         "The key change",
       );
+      clear_flash = flashCells(current, [READS_RANGE]);
     },
     orphanOrder() {
-      const productCol = ORDERS_TABLE.columns.findIndex((column) => column.id === "product");
+      const product_col = ORDERS_TABLE.columns.findIndex((column) => column.id === "product");
+      const current = require_grid();
       requireApplied(
-        requireGrid().applyTransaction({
-          patches: setRow(ORDERS_SHEET, 1, productCol, [UNKNOWN_PRODUCT]),
+        current.applyTransaction({
+          patches: set_row(ORDERS_SHEET, 1, product_col, [UNKNOWN_PRODUCT]),
         }),
         "The order change",
       );
-    },
-    openRelationships() {
-      if (!shellElement) throw new Error("The data model is still loading");
-      pressRibbonCommand(shellElement, "Data", "relationships");
-    },
-    openFieldList() {
-      const current = requireGrid();
-      current.setActiveSheet(REPORT_SHEET);
-      current.setSelection({ kind: "cell", addr: { sheet: REPORT_SHEET, row: 1, col: 0 } });
-      current.actions.showPivotFields();
+      clear_flash = flashCells(current, [READS_RANGE]);
     },
     undo() {
-      requireGrid().undo();
+      require_grid().undo();
     },
     dispose() {
       controller.abort();

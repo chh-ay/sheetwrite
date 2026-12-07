@@ -1,5 +1,5 @@
 import headingFont from "@docs/fonts/bricolage-grotesque-latin-650-opsz.woff2?url";
-import { SITE_URL } from "@docs/lib/seo.js";
+import { SITE_NAME, SITE_URL, siteStructuredData } from "@docs/lib/seo.js";
 import bodyFont from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import { createRootRoute, HeadContent, Outlet, ScriptOnce } from "@tanstack/solid-router";
 import type { JSX } from "solid-js";
@@ -31,30 +31,9 @@ const SITE_DESCRIPTION =
   "Spreadsheet and data-grid engine for multi-sheet workbooks, with XLSX/CSV exchange, Rust/WASM core, and React/Vue/Svelte framework adapters.";
 const SOCIAL_IMAGE_ALT =
   "Sheetwrite multi-sheet workbook with selected formula cell and sheet tabs";
-const STRUCTURED_DATA = JSON.stringify({
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "WebSite",
-      "@id": `${SITE_URL}/#website`,
-      name: "Sheetwrite",
-      url: SITE_URL,
-      description: SITE_DESCRIPTION,
-      inLanguage: "en",
-    },
-    {
-      "@type": "SoftwareSourceCode",
-      "@id": `${SITE_URL}/#source`,
-      name: "Sheetwrite",
-      description: SITE_DESCRIPTION,
-      url: SITE_URL,
-      codeRepository: "https://github.com/chh-ay/sheetwrite",
-      license: "https://opensource.org/license/mit",
-      programmingLanguage: ["TypeScript", "Rust"],
-      runtimePlatform: ["Web", "WebAssembly"],
-      version: corePackage.version,
-    },
-  ],
+const STRUCTURED_DATA = siteStructuredData({
+  description: SITE_DESCRIPTION,
+  version: corePackage.version,
 });
 
 /**
@@ -90,7 +69,7 @@ const stylesheet = (href: string) => ({ rel: "stylesheet", href });
  * script (islands/page-scripts.ts), which keeps it only where the page's
  * markup uses its classes.
  */
-const featureStylesheet = (href: string) => ({ rel: "stylesheet", href, "data-feature": "" });
+const feature_stylesheet = (href: string) => ({ rel: "stylesheet", href, "data-feature": "" });
 
 export const Route = createRootRoute({
   head: ({ matches }) => {
@@ -102,16 +81,16 @@ export const Route = createRootRoute({
         { ...FONT_PRELOAD, href: bodyFont },
         // Head links are render-blocking; link order is the cascade (site.css's order).
         stylesheet(siteCoreStylesheet),
-        featureStylesheet(apiReferenceStylesheet),
-        featureStylesheet(performanceStylesheet),
-        featureStylesheet(upgradeGuideStylesheet),
-        featureStylesheet(formulaReferenceStylesheet),
+        feature_stylesheet(apiReferenceStylesheet),
+        feature_stylesheet(performanceStylesheet),
+        feature_stylesheet(upgradeGuideStylesheet),
+        feature_stylesheet(formulaReferenceStylesheet),
         stylesheet(siteMidStylesheet),
-        featureStylesheet(playgroundStylesheet),
+        feature_stylesheet(playgroundStylesheet),
         stylesheet(siteTailStylesheet),
         // The site chrome outside the docs (the 404 page).
-        featureStylesheet(showcaseStylesheet),
-        featureStylesheet(docsFiguresStylesheet),
+        feature_stylesheet(showcaseStylesheet),
+        feature_stylesheet(docsFiguresStylesheet),
         { rel: "canonical", href: canonical },
         { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
         // The changelog feed, written by the docs build (scripts/docs-feed.ts).
@@ -129,7 +108,8 @@ export const Route = createRootRoute({
         { name: "robots", content: "index, follow" },
         { name: "theme-color", content: "#080b12" },
         { property: "og:type", content: "website" },
-        { property: "og:site_name", content: "Sheetwrite" },
+        { name: "application-name", content: SITE_NAME },
+        { property: "og:site_name", content: SITE_NAME },
         { property: "og:locale", content: "en_US" },
         { property: "og:title", content: SITE_TITLE },
         { property: "og:description", content: SITE_DESCRIPTION },

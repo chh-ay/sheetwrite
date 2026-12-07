@@ -1,10 +1,10 @@
 //! Statistical function family dispatch.
 
 use crate::calc::Func;
-use crate::types::{EvalResult, FormulaError, Value, RANGE_CELL_LIMIT};
+use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
-use super::functions::{require_arity, FuncAccumulator};
+use super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::statistic_args::StatisticArgs;
 use super::value::{aggregate_number, number_from_value};
 
@@ -35,9 +35,24 @@ impl NumberStatistic {
     pub(super) const fn is_paired(self) -> bool {
         matches!(self, Self::Paired(_))
     }
+
+    /// The argument whose range LARGE, SMALL and RANK.EQ may read as the
+    /// sorted numbers of a range shared in the pass.
+    pub(super) const fn ordered_arg(self) -> Option<usize> {
+        match self {
+            Self::Large | Self::Small => Some(0),
+            Self::Rank => Some(1),
+            Self::Median
+            | Self::Mode
+            | Self::Percentile
+            | Self::Quartile
+            | Self::Variance { .. }
+            | Self::GeoMean
+            | Self::Paired(_) => None,
+        }
+    }
 }
 
-/// What a statistical function computes.
 enum Statistic {
     Numbers(NumberStatistic),
     CountBlank,
@@ -54,7 +69,6 @@ enum Statistic {
     },
 }
 
-/// The statistic `func` computes, or `None` for a function of another family.
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
@@ -118,7 +132,6 @@ const fn statistic(func: Func) -> Option<Statistic> {
     })
 }
 
-/// The statistic of `func` that reads only numbers, if it is one.
 pub(super) const fn number_statistic(func: Func) -> Option<NumberStatistic> {
     match statistic(func) {
         Some(Statistic::Numbers(statistic)) => Some(statistic),
@@ -150,7 +163,6 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
     })
 }
 
-/// `statistic` of `values`.
 pub(super) fn apply_numbers(statistic: NumberStatistic, values: &mut StatisticArgs) -> EvalResult {
     aggregate_result(match statistic {
         NumberStatistic::Median => median(values),
@@ -188,7 +200,7 @@ fn require_args(
 }
 
 fn require_at_least_one_arg(values: &StatisticArgs) -> Result<(), FormulaError> {
-    require_args(values, 1, 254)
+    require_args(values, 1, MAX_FUNCTION_ARGS)
 }
 
 /// Argument `index` as one number; `default` when it is left out.
@@ -219,7 +231,7 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
     if numbers.is_empty() {
-        return Ok(0.0);
+        return Err(FormulaError::Num);
     }
     let middle = numbers.len() / 2;
     let odd = middle * 2 != numbers.len();
@@ -241,7 +253,7 @@ fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     if numbers.len() < 2 {
         return Err(FormulaError::Na);
     }
-    numbers.sort_unstable_by(f64::total_cmp);
+    crate::sorting::sort_f64(numbers);
     let mut best_value = numbers[0];
     let mut best_count = 1usize;
     let mut run_count = 1usize;
@@ -271,6 +283,13 @@ fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, Formu
     require_args(values, 2, 2)?;
     values.numbers(0, MAX_SELECTION_VALUES)?;
     let k = usize::try_from(integer_at(values, 1)?).map_err(|_| FormulaError::Num)?;
+    if let Some(sorted) = values.ordered() {
+        if k == 0 || k > sorted.len() {
+            return Err(FormulaError::Num);
+        }
+        let index = if ascending { k - 1 } else { sorted.len() - k };
+        return sorted.get(index).copied().ok_or(FormulaError::Num);
+    }
     let numbers = values.numbers(0, MAX_SELECTION_VALUES)?;
     if k == 0 || k > numbers.len() {
         return Err(FormulaError::Num);
@@ -284,6 +303,10 @@ fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, Formu
 fn rank_eq(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_args(values, 2, 3)?;
     let target = number_at(values, 0, None)?;
+    if values.ordered().is_some() {
+        values.numbers(1, MAX_SELECTION_VALUES)?;
+        return sorted_rank(values, target);
+    }
     let numbers = values.numbers(1, MAX_SELECTION_VALUES)?;
     if numbers.is_empty() || !numbers.contains(&target) {
         return Err(FormulaError::Na);
@@ -300,6 +323,24 @@ fn rank_eq(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
             }
         })
         .count();
+    Ok((before + 1) as f64)
+}
+
+/// [`rank_eq`] over the sorted numbers of a shared range: the same checks
+/// and count, found by binary search.
+fn sorted_rank(values: &StatisticArgs, target: f64) -> Result<f64, FormulaError> {
+    let sorted = values.ordered().unwrap_or_default();
+    let below = sorted.partition_point(|&value| value < target);
+    let through = sorted.partition_point(|&value| value <= target);
+    if below == through {
+        return Err(FormulaError::Na);
+    }
+    let ascending = number_at(values, 2, Some(0.0))? != 0.0;
+    let before = if ascending {
+        below
+    } else {
+        sorted.len() - through
+    };
     Ok((before + 1) as f64)
 }
 
@@ -320,8 +361,9 @@ fn quartile_inc(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     percentile(numbers, quartile as f64 * 0.25)
 }
 
-/// The `PERCENTILE.INC` of `numbers` at `fraction`.
-fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
+/// The `PERCENTILE.INC` of `numbers` at `fraction`, which it reorders;
+/// conditional-format percentile thresholds read it too.
+pub(crate) fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, FormulaError> {
     if numbers.is_empty() || !(0.0..=1.0).contains(&fraction) {
         return Err(FormulaError::Num);
     }
@@ -404,7 +446,7 @@ fn variance(numbers: &[f64], sample: bool, standard_deviation: bool) -> Result<f
 /// as an argument is read as a number, and empty text is 0. Empty cells
 /// are skipped.
 fn counted_numbers(values: &FuncAccumulator) -> Result<Vec<f64>, FormulaError> {
-    require_arity(values, 1, 254)?;
+    require_arity(values, 1, MAX_FUNCTION_ARGS)?;
 
     let entries = values.entries();
 
@@ -485,7 +527,6 @@ fn geomean(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     }
 }
 
-/// The statistic a paired function computes.
 #[derive(Clone, Copy)]
 pub(super) enum PairedKind {
     Correlation,
@@ -493,7 +534,6 @@ pub(super) enum PairedKind {
     PopulationCovariance,
 }
 
-/// The running moments of a paired statistic.
 #[derive(Default)]
 pub(super) struct PairedMoments {
     count: usize,
@@ -549,7 +589,6 @@ pub(super) enum PairedCell {
 }
 
 impl PairedCell {
-    /// The cell holding `value`.
     pub(super) const fn of(value: &Value) -> Self {
         match value {
             Value::Number(number) => Self::Number(*number),
@@ -613,14 +652,23 @@ impl PairedMoments {
     }
 }
 
+/// COUNTBLANK: the empty cells and empty text of its range. An error cell is
+/// a value that is not blank. A value written as the argument, which Excel
+/// refuses at entry since the argument must be a range, is `#VALUE!`, as
+/// ROW and COUNTIF give for one.
 fn count_blank(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 1, 1) {
         return Value::Error(error);
     }
+    let entries = values.arg(0).unwrap_or_default();
+    if let [FuncValue {
+        from_range: false, ..
+    }] = entries
+    {
+        return Value::Error(FormulaError::Value);
+    }
     Value::number(
-        values
-            .arg(0)
-            .unwrap_or_default()
+        entries
             .iter()
             .filter(|entry| {
                 matches!(entry.value, Value::Blank)
@@ -677,202 +725,4 @@ fn conditional_extreme(values: &FuncAccumulator, maximum: bool) -> Value {
         }
     }
     Value::number(result.unwrap_or_default())
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::calc::Func;
-    use crate::types::{FormulaError, Value};
-
-    use super::super::test_support::{range_arguments, scalar};
-    use super::{apply, FuncAccumulator};
-
-    fn shaped_accumulator(args: &[(Vec<Value>, usize, usize)]) -> FuncAccumulator {
-        let mut values = FuncAccumulator::default();
-        for (arg, rows, cols) in args {
-            for value in arg {
-                values.push_range(value.clone()).unwrap();
-            }
-            values.finish_arg(*rows, *cols).unwrap();
-        }
-        values
-    }
-
-    fn result(func: Func, args: &[Vec<Value>]) -> Value {
-        apply(func, &range_arguments(args)).unwrap()
-    }
-
-    fn assert_near(value: Value, expected: f64) {
-        let Value::Number(actual) = value else {
-            panic!("expected number, got {value:?}");
-        };
-        assert!((actual - expected).abs() <= 1e-12 * expected.abs().max(1.0));
-    }
-
-    #[test]
-    fn order_statistics_cover_boundaries_and_ties() {
-        let data = vec![5.0, 1.0, 3.0, 3.0]
-            .into_iter()
-            .map(Value::number)
-            .collect::<Vec<_>>();
-        assert_near(result(Func::Median, std::slice::from_ref(&data)), 3.0);
-        assert_near(result(Func::ModeSngl, std::slice::from_ref(&data)), 3.0);
-        assert_near(result(Func::Large, &[data.clone(), scalar(2.0)]), 3.0);
-        assert_near(result(Func::Small, &[data.clone(), scalar(1.0)]), 1.0);
-        assert_eq!(
-            result(Func::Large, &[data.clone(), scalar(0.0)]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            result(Func::Small, &[data.clone(), scalar(i64::MAX as f64)]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_near(
-            result(Func::PercentileInc, &[data.clone(), scalar(0.25)]),
-            2.5,
-        );
-        assert_near(result(Func::QuartileInc, &[data, scalar(3.0)]), 3.5);
-    }
-
-    #[test]
-    fn rank_requires_the_target_in_both_orders() {
-        let data = vec![Value::number(5.0), Value::number(3.0), Value::number(1.0)];
-        assert_eq!(
-            result(Func::RankEq, &[scalar(3.0), data.clone()]),
-            Value::number(2.0)
-        );
-        assert_eq!(
-            result(Func::RankEq, &[scalar(3.0), data.clone(), scalar(1.0)],),
-            Value::number(2.0)
-        );
-        for order in [0.0, 1.0] {
-            assert_eq!(
-                result(Func::RankEq, &[scalar(4.0), data.clone(), scalar(order)],),
-                Value::Error(FormulaError::Na)
-            );
-        }
-    }
-
-    #[test]
-    fn conditional_extremes_share_criteria_and_require_equal_shapes() {
-        let target = vec![Value::number(-4.0), Value::number(8.0), Value::number(3.0)];
-        let groups = vec![
-            Value::text("west"),
-            Value::text("east"),
-            Value::text("west"),
-        ];
-        assert_near(
-            result(
-                Func::MaxIfs,
-                &[target.clone(), groups.clone(), vec![Value::text("w*")]],
-            ),
-            3.0,
-        );
-        assert_near(
-            result(Func::MinIfs, &[target, groups, vec![Value::text("w*")]]),
-            -4.0,
-        );
-        assert_eq!(
-            result(
-                Func::MaxIfs,
-                &[
-                    scalar(1.0),
-                    vec![Value::number(1.0), Value::number(2.0)],
-                    scalar(1.0)
-                ],
-            ),
-            Value::Error(FormulaError::Value)
-        );
-        let shape_mismatch = shaped_accumulator(&[
-            (
-                vec![
-                    Value::number(1.0),
-                    Value::number(2.0),
-                    Value::number(3.0),
-                    Value::number(4.0),
-                ],
-                2,
-                2,
-            ),
-            (
-                vec![
-                    Value::text("x"),
-                    Value::text("x"),
-                    Value::text("x"),
-                    Value::text("x"),
-                ],
-                1,
-                4,
-            ),
-            (vec![Value::text("x")], 1, 1),
-        ]);
-        assert_eq!(
-            apply(Func::MaxIfs, &shape_mismatch).unwrap(),
-            Value::Error(FormulaError::Value)
-        );
-    }
-
-    /// The example tables of the Microsoft Support pages,
-    /// `https://support.microsoft.com/en-us/excel/functions/<name>-function`.
-    /// Each data column is one range argument.
-    #[test]
-    fn counted_functions_match_the_microsoft_examples() {
-        let strength: Vec<Value> = [
-            1345.0, 1301.0, 1368.0, 1322.0, 1310.0, 1370.0, 1318.0, 1350.0, 1303.0, 1299.0,
-        ]
-        .map(Value::number)
-        .to_vec();
-        let averaged = vec![
-            Value::number(10.0),
-            Value::number(7.0),
-            Value::number(9.0),
-            Value::number(2.0),
-            Value::text("Not available"),
-        ];
-        let with_blank = vec![
-            Value::number(10.0),
-            Value::number(7.0),
-            Value::number(9.0),
-            Value::number(2.0),
-        ];
-        let maximum = vec![
-            Value::number(0.0),
-            Value::number(0.2),
-            Value::number(0.5),
-            Value::number(0.4),
-            Value::Bool(true),
-        ];
-        let minimum = vec![
-            Value::Bool(false),
-            Value::number(0.2),
-            Value::number(0.5),
-            Value::number(0.4),
-            Value::number(0.8),
-        ];
-        let cases: Vec<(Func, Vec<Vec<Value>>, f64, f64)> = vec![
-            (Func::AverageA, vec![averaged], 5.6, 1e-12),
-            // The page shows 5.6 for AVERAGEA(A2:A5,A7) with A7 empty, but
-            // its remarks say empty cells are skipped, which gives 28 / 4.
-            (
-                Func::AverageA,
-                vec![with_blank, vec![Value::Blank]],
-                7.0,
-                1e-12,
-            ),
-            (Func::MaxA, vec![maximum], 1.0, 0.0),
-            (Func::MinA, vec![minimum], 0.0, 0.0),
-            (Func::StdevA, vec![strength.clone()], 27.463_915_72, 5e-9),
-            (Func::StdevPA, vec![strength.clone()], 26.054_56, 5e-6),
-            (Func::VarA, vec![strength.clone()], 754.266_67, 5e-6),
-            (Func::VarPA, vec![strength], 678.84, 5e-3),
-        ];
-
-        for (func, args, expected, tolerance) in cases {
-            let Value::Number(actual) = result(func, &args) else {
-                panic!("{func:?} is not a number");
-            };
-
-            assert!((actual - expected).abs() <= tolerance, "{func:?}: {actual}");
-        }
-    }
 }

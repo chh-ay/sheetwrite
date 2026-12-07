@@ -6,7 +6,7 @@ description: Formula AutoComplete, the argument guide, live errors, colored refe
 When a cell editor or the formula bar holds a formula (text that starts with `=`), the grid shows formula help:
 
 - **Autocomplete.** As Excel's [Formula AutoComplete](https://support.microsoft.com/en-us/excel/use-formula-autocomplete), a list of what can go at the caret:
-  - the functions, defined names and tables whose names start with the name at the caret, shorter names first. Functions are the built-in functions of the active engine and the [custom functions](/docs/features/formulas/custom-functions/) of the store; defined names are the workbook's and those of the formula's sheet.
+  - the functions, defined names and tables whose names start with the name at the caret. Functions are the built-in functions of the active engine and the [custom functions](/docs/features/formulas/custom-functions/) of the store; defined names are the workbook's and those of the formula's sheet. Excel sorts this list A to Z; Sheetwrite puts first the item Tab most likely saves keys with: the name typed in full, then the functions real workbooks call most often (`SUM`, `IF`, `NA`, `COUNTA`, `VLOOKUP`, …), then longer names, then A to Z. Typing `=S` and pressing Tab gives `SUM(`, not a rare function such as `SEC(`.
   - inside `Table1[`, the table's columns; after `Table1[[`, the sections `#Headers` and `#Totals`. In a cell of a table, `[` alone lists that table's columns, as in `=[Sales]`.
   - where an argument takes one of a few values, those values with Excel's words for them: `TRUE - Approximate match` and `FALSE - Exact match` for the last argument of `VLOOKUP` and `HLOOKUP`, and the values of `CELL`'s `info_type`, the `type` of `FV`, `PMT` and `PV`, `MATCH`'s `match_type`, the `order` of `RANK`, `RANK.AVG` and `RANK.EQ`, `SUBTOTAL`'s `function_num`, and the `match_mode` and `search_mode` of `XLOOKUP` and `XMATCH`. The list closes once the argument holds a whole value.
 - **Argument guide.** The signature of the function around the caret with Excel's argument names, for example `ROUND(number, num_digits)` or `SUM(number1, [number2], …)`, with the current argument in bold, and the function's description.
@@ -16,9 +16,9 @@ When a cell editor or the formula bar holds a formula (text that starts with `=`
   - **Remove the extra )** for a `)` that closes nothing;
   - **Did you mean SUM?** for an unknown function within two edits of a known one, such as `SUMM`;
   - **Did you mean SalesUnits?** for a name that no defined name or table has but one comes within two edits of. Such a name is marked as an error too, because the cell would show `#NAME?`. A formula with `LET` or `LAMBDA` gets no name fixes, because it names its own values.
+
   Excel offers a correction only after Enter, as a yes or no question about the whole formula. Here the fix shows while you type, says in words what it changes, and changes only the marked text. Without a fix to offer, Tab commits and moves right, as in Excel.
 - **Colored references.** Each reference gets a color in the text, and its range on the grid gets a fill in the same color. Equal references share one color.
-
 - **Result preview.** When you stop typing for a moment and the formula has no problem and does not end in a name you are still typing (such as `=AVER` while the list offers AVERAGE), as in Excel, a line under the guide shows its result, such as `= 0.99`, or the first value and size of an array, such as `= 5 … (2 × 3 array)`.
 
 ## Result preview
@@ -72,7 +72,7 @@ While the list is closed, the keys do what the editor does: Enter commits, Tab m
 
 ## Explain Formula
 
-**Formulas › Formula Auditing › Explain Formula** opens a side panel for the formula in the focus cell. The panel shows:
+**Formulas › Formula Auditing › Explain Formula** opens a side panel for the formula in the focus cell. Explain Formula is Sheetwrite's own command; Excel's nearest is Evaluate Formula. The panel shows:
 
 - the formula, with each reference in its color;
 - each function call, with its signature, its description and the text of each argument;

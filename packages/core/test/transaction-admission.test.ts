@@ -18,48 +18,61 @@ function reservation(log: string[], name: string): GridTransactionAdmissionReser
   };
 }
 
+/** Admits an empty transaction through two guards on a fresh grid. */
+function admit_two_guards(log: string[]): GridTransactionAdmissionReservation {
+  const grid = {} as Grid;
+  for (const name of ["first", "second"]) {
+    registerGridTransactionAdmission(grid, {
+      reserve: () => ({ ok: true, reservation: reservation(log, name) }),
+    });
+  }
+  const admitted = beginGridTransactionAdmission(grid, []);
+  if (!admitted.ok) throw new Error("multi-guard admission unexpectedly rejected");
+  return admitted.reservation;
+}
+
 describe("grid transaction admission", () => {
-  it("finishes or cancels every reservation exactly once", () => {
+  it("keeps a later guard when an earlier guard's dispose runs twice", () => {
     const grid = {} as Grid;
-    const finishLog: string[] = [];
-    const cancelLog: string[] = [];
-    const disposers = ["first", "second"].map((name) =>
-      registerGridTransactionAdmission(grid, {
-        reserve: () => ({ ok: true, reservation: reservation(finishLog, name) }),
-      }),
-    );
+    const log: string[] = [];
+    const dispose_first = registerGridTransactionAdmission(grid, {
+      reserve: () => ({ ok: true, reservation: reservation(log, "first") }),
+    });
+    dispose_first();
+    registerGridTransactionAdmission(grid, {
+      reserve: () => ({ ok: true, reservation: reservation(log, "second") }),
+    });
+    dispose_first();
 
-    const finished = beginGridTransactionAdmission(grid, []);
-    expect(finished.ok).toBe(true);
-    if (!finished.ok) throw new Error("multi-guard admission unexpectedly rejected");
-    finished.reservation.finish(outcome);
-    finished.reservation.finish(outcome);
-    finished.reservation.cancel();
-    expect(finishLog).toEqual(["first:finish:noop", "second:finish:noop"]);
+    const admitted = beginGridTransactionAdmission(grid, []);
+    if (!admitted.ok) throw new Error("admission unexpectedly rejected");
+    admitted.reservation.finish(outcome);
+    expect(log).toEqual(["second:finish:noop"]);
+  });
 
-    for (const dispose of disposers) dispose();
-    const cancelDisposers = ["first", "second"].map((name) =>
-      registerGridTransactionAdmission(grid, {
-        reserve: () => ({ ok: true, reservation: reservation(cancelLog, name) }),
-      }),
-    );
-    const cancelled = beginGridTransactionAdmission(grid, []);
-    expect(cancelled.ok).toBe(true);
-    if (!cancelled.ok) throw new Error("multi-guard admission unexpectedly rejected");
-    cancelled.reservation.cancel();
-    cancelled.reservation.cancel();
-    cancelled.reservation.finish(outcome);
-    expect(cancelLog).toEqual(["first:cancel", "second:cancel"]);
-    for (const dispose of cancelDisposers) dispose();
+  it("finishes or cancels every reservation exactly once", () => {
+    const finish_log: string[] = [];
+    const finished = admit_two_guards(finish_log);
+    finished.finish(outcome);
+    finished.finish(outcome);
+    finished.cancel();
+    expect(finish_log).toEqual(["first:finish:noop", "second:finish:noop"]);
+
+    const cancel_log: string[] = [];
+    const cancelled = admit_two_guards(cancel_log);
+    cancelled.cancel();
+    cancelled.cancel();
+    cancelled.finish(outcome);
+    expect(cancel_log).toEqual(["first:cancel", "second:cancel"]);
   });
 
   it("cancels earlier reservations when a later guard rejects or throws", () => {
-    const rejectedGrid = {} as Grid;
-    const rejectedLog: string[] = [];
-    registerGridTransactionAdmission(rejectedGrid, {
-      reserve: () => ({ ok: true, reservation: reservation(rejectedLog, "first") }),
+    const rejected_grid = {} as Grid;
+    const rejected_log: string[] = [];
+    registerGridTransactionAdmission(rejected_grid, {
+      reserve: () => ({ ok: true, reservation: reservation(rejected_log, "first") }),
     });
-    registerGridTransactionAdmission(rejectedGrid, {
+    registerGridTransactionAdmission(rejected_grid, {
       reserve: () => ({
         ok: false,
         issue: {
@@ -72,22 +85,22 @@ describe("grid transaction admission", () => {
         },
       }),
     });
-    const rejected = beginGridTransactionAdmission(rejectedGrid, []);
+    const rejected = beginGridTransactionAdmission(rejected_grid, []);
     expect(rejected.ok).toBe(false);
-    expect(rejectedLog).toEqual(["first:cancel"]);
+    expect(rejected_log).toEqual(["first:cancel"]);
 
-    const thrownGrid = {} as Grid;
-    const thrownLog: string[] = [];
-    const throwingGuard: GridTransactionAdmissionGuard = {
+    const thrown_grid = {} as Grid;
+    const thrown_log: string[] = [];
+    const throwing_guard: GridTransactionAdmissionGuard = {
       reserve: () => {
         throw new Error("guard failed");
       },
     };
-    registerGridTransactionAdmission(thrownGrid, {
-      reserve: () => ({ ok: true, reservation: reservation(thrownLog, "first") }),
+    registerGridTransactionAdmission(thrown_grid, {
+      reserve: () => ({ ok: true, reservation: reservation(thrown_log, "first") }),
     });
-    registerGridTransactionAdmission(thrownGrid, throwingGuard);
-    expect(() => beginGridTransactionAdmission(thrownGrid, [])).toThrow("guard failed");
-    expect(thrownLog).toEqual(["first:cancel"]);
+    registerGridTransactionAdmission(thrown_grid, throwing_guard);
+    expect(() => beginGridTransactionAdmission(thrown_grid, [])).toThrow("guard failed");
+    expect(thrown_log).toEqual(["first:cancel"]);
   });
 });

@@ -2,14 +2,13 @@
   "protocol": "sheetwrite-capture-scope-v1",
   "label": "regression-baseline",
   "metadata": {
-    "commit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
+    "commit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "dirty": false,
-    "engineCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
-    "harnessCommit": "ac4ab632d80abf8d0c2986685c04ebce7747e5fa",
-    "harnessPatchSha256": "350a7073f76f6dca899e1b31aacb6550dc852360914cc4afabadcd6adff6d8b7",
+    "engineCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
+    "harnessCommit": "69359099e40313bd9aadcfd2d03229b802138c21",
     "purpose": "capture",
-    "timestamp": "2026-10-29T03:59:37.721Z",
-    "machine": "hypr-zephyrus",
+    "timestamp": "2026-11-28T12:58:02.331Z",
+    "machine": "linux-i9-12900h",
     "cpu": "12th Gen Intel(R) Core(TM) i9-12900H",
     "bun": "1.4.4",
     "node": "v26.12.1",
@@ -17,49 +16,36 @@
     "bunNodeCompat": "v26.3.0",
     "kernel": "7.3.0-4-cachyos",
     "cpuSlot": 4,
+    "effectiveCpuAffinity": "4",
+    "affinityProof": "Cpus_allowed_list:\t4",
+    "cpuSlotMeaning": "Reserved entry slot; effectiveCpuAffinity records the actual mask.",
     "memoryMax": "8G",
     "effectiveMemoryMaxBytes": 8589934592,
     "memoryMaxProof": "MemoryMax=8589934592",
-    "scope": "run-p34321-i57989.scope",
+    "scope": "bench-run-2062762-1795870682236190153.scope",
     "slice": "/user.slice/user-1000.slice/user@1000.service/sheetwrite.slice/sheetwrite-heavy.slice",
-    "sliceHighBefore": 0,
+    "sliceHighBefore": 44415055,
     "command": [
       "bash",
       "-c",
       "bun run src/render-driver.ts --rounds 10 --output results/render-baseline-raw.json --markdown-output results/render-baseline-raw.md && bun run src/generate-baseline.ts --input results/render-baseline-raw.json --power-mode balanced --concurrency 1 --write-baseline"
-    ],
-    "verifiedToolchain": {
-      "npm": "11.19.1",
-      "node": "v26.12.1",
-      "bun": "1.4.4",
-      "kernel": "7.3.0-4-cachyos"
-    },
-    "effectiveCpuAffinity": "4",
-    "affinityProof": "Cpus_allowed_list:\t4",
-    "affinityProofSource": "/proc/self/status before starting the frozen capture runner; child inherits affinity",
-    "cpuSlotMeaning": "reserved entry slot; effectiveCpuAffinity records the actual CPU mask",
-    "reservationMode": "slot 4, both slot locks held, exclusive quiet lock",
-    "selectedRootWasmSha256": {
-      "packages/wasm/pkg/sheetwrite_wasm_bg.wasm": "1da0830e9c1467f6921de9c6031491f8c1e12b1a78dbd16410f538b9cedb4bd7",
-      "packages/formulas/pkg/sheetwrite_wasm_bg.wasm": "37093c76ab59a9d45343108d5a17e8cd6a412ccf0d4745151e033c01f6a0f38a"
-    },
-    "affinityRecorderSha256": "ed97771b10b314ab67c9fbe3e6d55c552d1be542b3219966ff7faf48200339e6"
+    ]
   },
   "status": "passed",
-  "endedAt": "2026-10-29T04:05:12.732Z",
+  "endedAt": "2026-11-28T13:14:23.285Z",
   "exitCode": 0,
-  "sliceHighAfter": 0,
-  "memoryPeakBytes": 685883392,
+  "sliceHighAfter": 44415055,
+  "memoryPeakBytes": 793018368,
   "artifacts": [
     {
       "file": "render-baseline-raw.json",
-      "sha256": "33bf0905f6c69f33b30742f343db5b7c01f0e13a281614a344f42f7b0c90a519",
-      "modifiedAtMs": 1793246712671
+      "sha256": "14a709306607ea8cbd6c0f2004de9f3202b62ab03aa1a9aa9d488122d027d68c",
+      "modifiedAtMs": 1795871663032
     },
     {
       "file": "render-baseline.json",
-      "sha256": "87ed91f5f2e7a3458960b55525b4b0a1ea4a550f20a662a74c0b61c922f7d79c",
-      "modifiedAtMs": 1793246712726
+      "sha256": "e03450ffe3af431f8d0749eb70ae2d80db3c9e85c1eda199ec3238c3d1c14054",
+      "modifiedAtMs": 1795871663274
     }
   ]
 }

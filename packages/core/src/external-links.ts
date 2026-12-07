@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { externalSheetText, rewriteExternalSheets } from "./external-link-formula.js";
 import { connectExternalLinkResolver, type ExternalLinkResolver } from "./external-link-session.js";
@@ -28,14 +29,14 @@ export interface ExternalLinkUpdate {
    */
   readonly status: "updated" | "unavailable" | "failed";
   /**
-   * Why a `failed` update failed: `datasource-request-failed` when the
-   * resolver failed (the cause is its error), `commit-rejected` when the
+   * Why a `failed` update failed. `datasource-request-failed` means the
+   * resolver failed (the cause is its error); `commit-rejected` means the
    * document rejected the values.
    */
   readonly error?: SheetwriteError;
 }
 
-function sameBook(left: string, right: string): boolean {
+function same_book(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }
 
@@ -94,7 +95,7 @@ export function listExternalLinks(grid: Grid): readonly ExternalLink[] {
 }
 
 /** Every formula cell of the workbook that names one of `books`, with its source. */
-function formulasNaming(
+function formulas_naming(
   grid: Grid,
   books: readonly string[],
 ): { addr: CellAddress; source: string }[] {
@@ -106,7 +107,7 @@ function formulasNaming(
         if (cell.value.kind !== "formula") continue;
         let names = false;
         rewriteExternalSheets(cell.value.src, ({ book }) => {
-          names ||= books.some((candidate) => sameBook(book, candidate));
+          names ||= books.some((candidate) => same_book(book, candidate));
           return "";
         });
         if (!names) continue;
@@ -125,10 +126,11 @@ function formulasNaming(
 }
 
 /**
- * Ask `resolve` for the current values of the links named in `books` (all
- * links when omitted), then save the new values in one undoable change that
- * recalculates the formulas that read them, as Excel's "Update Values" does.
- * Links whose resolver gives `null` or fails keep their saved values.
+ * Fetch fresh values for linked workbooks and save them in one undoable change.
+ * It asks `resolve` for the current values of the links named in `books` (all
+ * links when omitted), then saves them and recalculates the formulas that read
+ * them, as Excel's "Update Values" does. Links whose resolver gives `null` or
+ * fails keep their saved values.
  *
  * @param grid - The grid whose workbook holds the links.
  * @param resolve - Gives the current values of one linked workbook, or `null`
@@ -143,7 +145,7 @@ export async function updateExternalLinks(
   books?: readonly string[],
 ): Promise<ExternalLinkUpdate[]> {
   const selected = listExternalLinks(grid).filter(
-    (link) => books === undefined || books.some((book) => sameBook(book, link.book)),
+    (link) => books === undefined || books.some((book) => same_book(book, link.book)),
   );
   const results: ExternalLinkUpdate[] = [];
   const values = new Map<string, ExternalLinkSheet[]>();
@@ -164,7 +166,10 @@ export async function updateExternalLinks(
       const error = new SheetwriteError(
         "datasource-request-failed",
         "external-link",
-        `The values of ${link.book} could not be resolved`,
+        errorMessage(
+          "external-link-resolve-failed",
+          `The values of ${link.book} could not be resolved`,
+        ),
         { cause, context: { book: link.book } },
       );
       results.push({ book: link.book, status: "failed", error });
@@ -176,7 +181,10 @@ export async function updateExternalLinks(
     throw new SheetwriteError(
       "aborted",
       "external-link",
-      "The grid was destroyed while the links resolved",
+      errorMessage(
+        "external-link-grid-destroyed",
+        "The grid was destroyed while the links resolved",
+      ),
     );
   }
 
@@ -192,7 +200,10 @@ export async function updateExternalLinks(
   const error = new SheetwriteError(
     "commit-rejected",
     "external-link",
-    `The document rejected the new link values (${outcome.status})`,
+    errorMessage(
+      "external-link-update-rejected",
+      `The document rejected the new link values (${outcome.status})`,
+    ),
   );
   return results.map((result) =>
     result.status === "updated" ? { ...result, status: "failed", error } : result,
@@ -200,8 +211,8 @@ export async function updateExternalLinks(
 }
 
 /**
- * Point the link of `book` at another workbook, as Excel's "Change Source"
- * does: formulas that name `book` name `next.book`, and the link keeps its
+ * Point the link of `book` at another workbook. This is Excel's "Change
+ * Source": formulas that name `book` name `next.book`, and the link keeps its
  * saved values until the next update. One undoable change. Returns whether
  * the document applied it.
  *
@@ -216,40 +227,40 @@ export function changeExternalLinkSource(
   next: { readonly book: string; readonly target: string },
 ): boolean {
   const links = listExternalLinks(grid);
-  if (!links.some((link) => sameBook(link.book, book))) return false;
+  if (!links.some((link) => same_book(link.book, book))) return false;
 
-  const patches: DocumentOp[] = formulasNaming(grid, [book]).map(({ addr, source }) => ({
+  const patches: DocumentOp[] = formulas_naming(grid, [book]).map(({ addr, source }) => ({
     op: "set",
     addr,
     value: {
       kind: "formula",
       src:
         rewriteExternalSheets(source, (name) =>
-          sameBook(name.book, book) ? externalSheetText(next.book, name.sheet) : name.text,
+          same_book(name.book, book) ? externalSheetText(next.book, name.sheet) : name.text,
         ) ?? source,
     },
   }));
   patches.push({
     op: "setExternalLinks",
     links: links
-      .filter((link) => sameBook(link.book, book) || !sameBook(link.book, next.book))
-      .map((link) => (sameBook(link.book, book) ? { ...link, ...next } : link)),
+      .filter((link) => same_book(link.book, book) || !same_book(link.book, next.book))
+      .map((link) => (same_book(link.book, book) ? { ...link, ...next } : link)),
   });
   return grid.applyTransaction({ patches }).status === "applied";
 }
 
 /**
- * Replace every formula that reads one of `books` with its current value and
- * remove those links, as Excel's "Break Link" does. An error value becomes its
- * text, such as `#N/A`. One undoable change. Returns whether the document
- * applied it.
+ * Replace formulas that read the given workbooks with their values, and remove
+ * those links. Every formula that reads one of `books` gets its current value,
+ * as Excel's "Break Link" does. An error value becomes its text, such as
+ * `#N/A`. One undoable change. Returns whether the document applied it.
  *
  * @param grid - The grid whose workbook holds the links.
  * @param books - Names of the linked workbooks to break; case is ignored.
  * @returns `false` when the document refused the change.
  */
 export function breakExternalLinks(grid: Grid, books: readonly string[]): boolean {
-  const patches: DocumentOp[] = formulasNaming(grid, books).map(({ addr }) => ({
+  const patches: DocumentOp[] = formulas_naming(grid, books).map(({ addr }) => ({
     op: "set",
     addr,
     value: { kind: "literal", value: grid.store.getCell(addr).resolved },
@@ -257,7 +268,7 @@ export function breakExternalLinks(grid: Grid, books: readonly string[]): boolea
   patches.push({
     op: "setExternalLinks",
     links: listExternalLinks(grid).filter(
-      (link) => !books.some((book) => sameBook(book, link.book)),
+      (link) => !books.some((book) => same_book(book, link.book)),
     ),
   });
   return grid.applyTransaction({ patches }).status === "applied";

@@ -19,8 +19,8 @@ Excel's Open command. Save or export the old document first if you need it later
 
 If parsing, validation or cancellation fails, the old document and history stay
 intact. A new import aborts the previous import. Destroying the grid also aborts
-import. The command and picker live in lazy chrome. Document replacement loads
-on first import; core does not load the XLSX codec unless the host installs the add-on.
+import. The command and its file picker load the first time they are used, and
+so does document replacement; core does not load the XLSX codec unless the host installs the add-on.
 
 ## Replace a document through the API
 
@@ -63,6 +63,8 @@ const snapshot = await fromXlsxWorkbook(bytes, {
   onWarning: (warning) => console.warn(warning.code, warning.message),
 });
 const importedStore = SheetwriteStore.fromSnapshot(snapshot);
+// ... use the store, then free its WASM memory when you no longer need it:
+importedStore.dispose();
 ```
 
 For a workbook containing `10`, `20` and `=SUM(A1:A2)` in A1:A3, the imported grid evaluates:
@@ -112,6 +114,7 @@ const snapshot = await fromXlsxWorkbook(bytes, {
 });
 const importedStore = SheetwriteStore.fromSnapshot(snapshot);
 console.log(importedStore.exportSnapshot().sheets[0]?.name); // Sales
+importedStore.dispose(); // a store holds WASM memory until you dispose it
 ```
 
 </details>
@@ -128,25 +131,45 @@ Table import reads boolean literals. It is not a workbook round-trip API. See th
 
 Workbook formulas import as source. `SheetwriteStore.fromSnapshot` recompiles them into the selected formula engine; no raw handles enter the serialized snapshot. Import also keeps eligible [opaque parts](/docs/import-export/kept-parts-and-round-trips/).
 
+## Default font
+
+Import keeps the workbook's default font, the font of Excel's Normal cell style, as `workbook.defaultFont`: its family and its size in CSS pixels (11pt is `11 * 96 / 72`). It is Aptos Narrow 11 in files from Excel 365, Calibri 11 from Excel 2007 to 2021, Arial 10 from Excel 97 to 2003, and 等线 11 or 宋体 11 from Chinese-locale Excel and WPS. Cells whose font has the same family and size get no `fontFamily` or `fontSize` of their own, so they follow it. The grid draws them in it, as Excel does; see [the workbook default font](/docs/features/formatting/styles/#the-workbook-default-font).
+
+Excel counts column widths in characters of the default font's widest digit, so import converts them with that font: a column 9 characters wide is 63 px in a Calibri 11 workbook and 72 px in an 等线 11 one, as Excel shows them.
+
+A file Sheetwrite wrote for a workbook without a default font imports without one, as long as its Normal font is still the Calibri 11 that export wrote. A family that a cell style cannot name, such as one with a comma, leaves the workbook without a default font.
+
 ## Warnings
 
-`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
+`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
 
 Supported native hyperlinks, conditional formats, tables, validation and notes are not all dropped merely because a file lacks Sheetwrite metadata. Unsupported content still produces warnings. The [checked compatibility results](/docs/reference/compatibility-results/) distinguish evaluated, preserved, flattened, warning and unsupported behavior by file and producer.
 
+## Defined names
+
+Import reads each workbook and sheet-level defined name. A name that refers to one range becomes a range name. Any other definition, such as a constant, an error value or an expression, becomes a formula name that holds it. Excel writes a name that holds `#N/A` for each slicer and timeline, such as `Slicer_Region` or `NativeTimeline_OrderDate`, and `Sheet1!#REF!` for a name whose cells were deleted. These import as names, and a formula that uses one returns the error, as in Excel. The slicer and timeline parts themselves are kept for Excel; see [Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines).
+
+A sheet's print area and print titles (`_xlnm.Print_Area` and `_xlnm.Print_Titles`) import as names scoped to their sheet, `Print_Area` and `Print_Titles`, as Excel's Name Manager lists them, and export as Excel's names again. Other reserved `_xlnm.` names, names with external references and names with an invalid `localSheetId` are dropped with warnings. So is a name that a store would refuse: its formula does not parse (Sheetwrite does not read a name qualified with a sheet, such as `=Sheet1!Rate`), it refers to a sheet the workbook does not have, or Sheetwrite does not accept its spelling. That warning has the code `unsupported-feature`, the name in `name`, and the reason in `message`; the rest of the workbook imports.
+
+`SheetwriteStore.fromSnapshot` does not drop names. A snapshot that your code builds or saved with a name the engine refuses fails with an `invalid-snapshot` error whose `context.name` is that name, so a store never discards part of your data without telling you.
+
+## Sheet views
+
+Each sheet takes the view of the file's first window: its frozen panes, active cell, zoom (`Sheet.zoom`, from 0.1 to 4 for Excel's 10 % to 400 %), Sheet Right-to-Left (`Sheet.rightToLeft`) and split (`Sheet.split`: where the split bars sit, in CSS pixels, and the first cell of the pane below and right of them). Export writes them back in the sheet's `<sheetView>`. Frozen panes replace a split, as Excel keeps one or the other.
+
 ## Hyperlinks
 
-Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activation of stale host-held targets fails closed.
+Hyperlinks retain stable IDs in Sheetwrite metadata. Internal targets use stable sheet IDs: a sheet rename does not retarget a link. Removing the destination atomically removes inbound links; undo restores them with the sheet. Activating a link whose target no longer exists is refused.
 
 External mutation and activation allow only absolute `https://` and `mailto:` targets. `javascript:`, `data:`, `file:`, HTTP, credentials, malformed URLs and internal OOXML relationship traversal are rejected before document mutation or activation.
 
-Sheetwrite never calls `window.open`. Ctrl/Meta-click and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
+Sheetwrite never calls `window.open`. Ctrl/Meta-click, the cell menu's **Open Hyperlink** and `grid.activateHyperlink()` emit `hyperlink-activate` with a validated target. Set `hyperlinkActivation: "internal-navigation"` to also navigate internal targets, or `"disabled"` to suppress activation.
 
 ## Conditional formats
 
-Rules run in array order. Earlier rules have style precedence. A matching `stopIfTrue` blocks later rules from the main/Worker match mask. Formula predicates are anchored at the rule range's top-left: relative A1 references move per cell; `$`-absolute components stay fixed.
+Rules run in array order. Earlier rules have style precedence. A matching `stopIfTrue` rule stops later rules from applying to that cell. Formula predicates are anchored at the rule range's top-left: relative A1 references move per cell; `$`-absolute components stay fixed.
 
-A sheet supports at most 32 rules (the renderer's deterministic `u32` mask). One predicate formula is limited to 8,192 characters. SpreadsheetML `cellIs`, blank/text and expression rules round-trip with priority and stop behavior. Color scales, data bars, icon sets and unrepresentable differential styles enter neither the live model nor the renderer. Import emits a deterministic `format-loss` warning naming the dropped rule kind.
+A sheet supports at most 65,536 rules. One predicate formula is limited to 8,192 characters. Every SpreadsheetML rule type round-trips with priority and stop behavior: cell-value comparisons with all operators and reference operands, text, blank, error, date, top/bottom, average, duplicate and unique rules, colour scales, data bars and icon sets, with the Excel 2010 (x14) extensions of data bars and icon sets. x14 rules of other types and unrepresentable differential styles enter neither the live model nor the renderer; import emits a deterministic `format-loss` warning naming the dropped rule kind. See [Conditional formats](/docs/features/formatting/conditional-formats/#xlsx-import-and-export) for the mapping.
 
 ## Options and limits
 

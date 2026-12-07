@@ -5,7 +5,7 @@ import { labelToCol, rangeA1 } from "../a1.js";
 import { sheetNameKey } from "../name-key.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 
-/** The sheet facts that parsing needs: the ID, the name and the size. */
+/** A sheet as parsing sees it; its size bounds the ranges it accepts. */
 export interface RangeTextSheet {
   readonly id: SheetId;
   readonly name: string;
@@ -24,7 +24,10 @@ const BOUNDS_ERROR = "The range is outside the sheet.";
 const RANGE_TEXT =
   /^(?:(?:'((?:[^']|'')+)'|([^!'\s][^!]*))!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?$/;
 
-/** Sheet names that hold other characters than letters, digits and `_` are quoted. */
+/**
+ * Sheet names written without quotes: a letter or `_`, then letters, digits,
+ * `_` or `.`. Every other name is quoted.
+ */
 const PLAIN_SHEET_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/;
 
 /**
@@ -39,7 +42,8 @@ export function parseRangeText(
   const match = RANGE_TEXT.exec(text.trim());
   if (!match) return { error: RANGE_ERROR };
 
-  const [, quoted, plain, startCol = "", startRow, endCol = startCol, endRow = startRow] = match;
+  const [, quoted, plain, start_col = "", start_row, end_col = start_col, end_row = start_row] =
+    match;
   const name = quoted === undefined ? plain : quoted.replaceAll("''", "'");
   const sheet =
     name === undefined
@@ -51,8 +55,8 @@ export function parseRangeText(
     row: Number(row) - 1,
     col: labelToCol(col.toUpperCase()),
   });
-  const a = corner(startCol, startRow);
-  const b = corner(endCol, endRow);
+  const a = corner(start_col, start_row);
+  const b = corner(end_col, end_row);
   const inside = ({ row, col }: { row: number; col: number }): boolean =>
     row >= 0 && row < sheet.rowCount && col >= 0 && col < sheet.columns.length;
   if (!inside(a) || !inside(b)) return { error: BOUNDS_ERROR };

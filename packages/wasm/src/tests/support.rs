@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// Load numeric fixture data through the retained packed column writer.
+/// Loads numeric fixture data with the packed column writer.
 pub(crate) fn write_number_column(
     store: &mut CellStore,
     sheet: usize,
@@ -48,12 +48,178 @@ pub(crate) fn string(store: &CellStore, sheet: usize, row: usize, col: usize) ->
     store.get_cell(sheet, row, col).string()
 }
 
+/// The formula text of a cell, empty when it holds no formula.
+pub(crate) fn formula_text(store: &CellStore, sheet: usize, row: usize, col: usize) -> String {
+    store.formula_source(sheet, row, col).unwrap_or_default()
+}
+
+/// Marsaglia's xorshift32 shift triple.
+const XORSHIFT_SHIFTS: (u32, u32, u32) = (13, 17, 5);
+
+/// The next xorshift32 draw below `bound`, shared by the random model tests.
+pub(crate) const fn xorshift(seed: &mut u32, bound: usize) -> usize {
+    let (left, right, last) = XORSHIFT_SHIFTS;
+    *seed ^= *seed << left;
+    *seed ^= *seed >> right;
+    *seed ^= *seed << last;
+    *seed as usize % bound
+}
+
+/// What a cell shows: its text or error code, `TRUE` or `FALSE`, its number
+/// in Rust's shortest form, or "" when it is blank.
+pub(crate) fn shown(store: &CellStore, sheet: usize, row: usize, col: usize) -> String {
+    let cell = store.get_cell(sheet, row, col);
+    match cell.string() {
+        Some(text) => text,
+        None if cell.kind() == crate::types::KIND_EMPTY => String::new(),
+        None if cell.kind() == crate::types::KIND_BOOL => {
+            if cell.num() == 0.0 { "FALSE" } else { "TRUE" }.into()
+        }
+        None => cell.num().to_string(),
+    }
+}
+
+/// Writes `data` from A1 of `sheet`: `=` starts a formula, `'` starts text,
+/// a finite number is a number, "" leaves the cell blank and anything else
+/// is text.
+pub(crate) fn write_cells(store: &mut CellStore, sheet: usize, data: &[&[&str]]) {
+    for (row, cells) in data.iter().enumerate() {
+        for (col, &input) in cells.iter().enumerate() {
+            if input.starts_with('=') {
+                store.set_formula(sheet, row, col, input, 0);
+            } else if let Some(text) = input.strip_prefix('\'') {
+                store.set_string(sheet, row, col, text, 0);
+            } else if let Some(number) = input.parse::<f64>().ok().filter(|n| n.is_finite()) {
+                store.set_number(sheet, row, col, number, 0);
+            } else if !input.is_empty() {
+                store.set_string(sheet, row, col, input, 0);
+            }
+        }
+    }
+}
+
+/// Evaluates each `(formula, expected)` case in its own row of column `col`
+/// and reports every mismatch at once. `expected` is the text the cell
+/// shows; `~x` is a number within one unit in the last digit of `x`, for
+/// results that are published rounded, and `x±t` a number within `t` of `x`.
+pub(crate) fn assert_formulas<F: AsRef<str>>(
+    store: &mut CellStore,
+    sheet: usize,
+    col: usize,
+    cases: &[(F, &str)],
+) {
+    for (row, (formula, _)) in cases.iter().enumerate() {
+        store.set_formula(sheet, row, col, formula.as_ref(), 0);
+    }
+    store.commit_sources();
+    let mismatches: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .filter_map(|(row, (formula, expected))| {
+            let actual = shown(store, sheet, row, col);
+            (!shows(&actual, expected)).then(|| {
+                format!(
+                    "{}: expected {expected:?}, got {actual:?}",
+                    formula.as_ref()
+                )
+            })
+        })
+        .collect();
+    assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
+}
+
+fn shows(actual: &str, expected: &str) -> bool {
+    if let Some((center_text, tolerance_text)) = expected.split_once('±') {
+        let (Ok(center), Ok(tolerance)) =
+            (center_text.parse::<f64>(), tolerance_text.parse::<f64>())
+        else {
+            return false;
+        };
+        return actual
+            .parse::<f64>()
+            .is_ok_and(|number| (number - center).abs() <= tolerance);
+    }
+    let Some(published) = expected.strip_prefix('~') else {
+        return actual == expected;
+    };
+    let (mantissa, exponent) = published.split_once('E').unwrap_or((published, "0"));
+    let decimals = mantissa
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len());
+    let (Ok(power), Ok(expected)) = (exponent.parse::<i32>(), published.parse::<f64>()) else {
+        return false;
+    };
+    let last_digit = power - decimals as i32;
+    actual
+        .parse::<f64>()
+        .is_ok_and(|number| (number - expected).abs() <= 10f64.powi(last_digit))
+}
+
+/// One sheet with `data` from A1 and the cases in the column after it.
+pub(crate) fn assert_results_on<F: AsRef<str>>(data: &[&[&str]], cases: &[(F, &str)]) {
+    let width = data.iter().map(|row| row.len()).max().unwrap_or(0);
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(width + 1, data.len().max(cases.len()).max(1));
+    write_cells(&mut store, sheet, data);
+    assert_formulas(&mut store, sheet, width, cases);
+}
+
+/// Sets the table `id` named `name` over the cells `[first_row, first_col,
+/// last_row, last_col]` of `sheet`, with a header row, no totals row and one
+/// column for each `(id, name)` of `columns`.
+pub(crate) fn set_header_table(
+    store: &mut CellStore,
+    (id, name): (&str, &str),
+    sheet: usize,
+    [first_row, first_col, last_row, last_col]: [usize; 4],
+    columns: &[(&str, &str)],
+) -> bool {
+    let (column_ids, column_names) = columns
+        .iter()
+        .map(|&(column_id, column_name)| (column_id.to_owned(), column_name.to_owned()))
+        .unzip();
+    store.set_table(
+        id,
+        name,
+        sheet,
+        first_row,
+        first_col,
+        last_row,
+        last_col,
+        true,
+        false,
+        column_ids,
+        column_names,
+    )
+}
+
+/// Formula evaluations that `recalculate` runs.
+pub(crate) fn evaluations(recalculate: impl FnOnce()) -> usize {
+    crate::eval::FORMULA_EVALUATIONS.with(|count| count.set(0));
+    recalculate();
+    crate::eval::FORMULA_EVALUATIONS.with(std::cell::Cell::get)
+}
+
+/// The tree of the formula at (`row`, `col`), as an address that changes
+/// when the formula is parsed or bound again.
+pub(crate) fn tree_address(
+    store: &CellStore,
+    sheet: usize,
+    row: u32,
+    col: u32,
+) -> Option<*const crate::calc::Ast> {
+    let entry = store.sheets[sheet]
+        .formulas
+        .get((row, col), &store.formula_slots)?;
+    entry.ast.as_ref().map(std::ptr::from_ref)
+}
+
 pub(super) struct DecodedWindow {
     pub(super) kinds: Vec<u8>,
     pub(super) string_index: Vec<i32>,
     pub(super) style_index: Vec<u32>,
     pub(super) style_dict: Vec<u32>,
-    pub(super) cond_matches: Vec<u32>,
+    pub(super) cond_matches: Vec<u64>,
     pub(super) strings: Vec<String>,
 }
 
@@ -71,7 +237,7 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
         )
     };
     assert_eq!(word(0), 0x3157_4e53, "the packed window magic");
-    assert_eq!(word(1), 1, "the packed window version");
+    assert_eq!(word(1), 2, "the packed window version");
     assert_eq!(word(2), 40, "the packed window header length");
     assert_eq!(
         word(3) as usize,
@@ -82,16 +248,12 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let cols = word(5) as usize;
     let cells = word(6) as usize;
     let styles = word(7) as usize;
-    let cond_matches = word(8) as usize;
+    let cond_section = word(8) as usize;
     let strings = word(9) as usize;
     assert_eq!(
         rows.checked_mul(cols),
         Some(cells),
         "the cell count is rows times columns"
-    );
-    assert!(
-        cond_matches == 0 || cond_matches == cells,
-        "conditional matches are absent or one per cell"
     );
 
     let kinds_start = 40;
@@ -100,11 +262,11 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let string_index_start = string_ids_start + cells * 4;
     let style_index_start = string_index_start + cells * 4;
     let style_dict_start = style_index_start + cells * 4;
-    let cond_matches_start = style_dict_start + styles * 4;
+    let cond_start = style_dict_start + styles * 4;
     assert_eq!(
-        cond_matches_start + cond_matches * 4,
+        cond_start + cond_section * 4,
         packed.len(),
-        "the conditional matches end the buffer"
+        "the conditional section ends the buffer"
     );
 
     let decode_u32 = |start: usize, len: usize| {
@@ -132,7 +294,29 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
             .collect(),
         style_index: decode_u32(style_index_start, cells),
         style_dict: decode_u32(style_dict_start, styles),
-        cond_matches: decode_u32(cond_matches_start, cond_matches),
+        cond_matches: rule_masks(&decode_u32(cond_start, cond_section), cells),
         strings: decoded_strings,
     }
+}
+
+/// One mask per cell with bit `i` for rule `i`, from a packed conditional
+/// section: the count of rules that reach the window, those rules, then
+/// each cell's mask words over them. Empty when no rule reaches the window.
+fn rule_masks(section: &[u32], cells: usize) -> Vec<u64> {
+    let Some((&count, rest)) = section.split_first() else {
+        return Vec::new();
+    };
+    let (active, masks) = rest.split_at(count as usize);
+    let words = active.len().div_ceil(32);
+    assert_eq!(masks.len(), cells * words, "mask words for every cell");
+    masks
+        .chunks_exact(words)
+        .map(|cell| {
+            active
+                .iter()
+                .enumerate()
+                .filter(|(local, _)| cell[local / 32] & (1 << (local % 32)) != 0)
+                .fold(0, |mask, (_, &rule)| mask | (1u64 << rule))
+        })
+        .collect()
 }

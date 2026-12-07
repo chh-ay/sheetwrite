@@ -10,12 +10,11 @@ import {
   initSheetwrite,
   MemoryPersistenceAdapter,
   PersistenceError,
-  SyncCoordinator,
-  type SyncCoordinatorEvent,
   type VersionedOperation,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { IndexedDbPendingCommitStorage } from "../src/indexeddb.js";
+import { SyncCoordinator, type SyncCoordinatorEvent } from "../src/sync-entry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 const DOCUMENT = "shared";
@@ -40,14 +39,19 @@ afterAll(() => {
   }
 });
 
-let restoreStubs: () => void;
+let restore_stubs: () => void;
+/** Each test's coordinators, grids and hosts, released after it so no later file sees them. */
+const live: (() => void)[] = [];
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
+  restore_stubs = installCanvasTestStubs();
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
 });
 
-afterEach(() => restoreStubs());
+afterEach(() => {
+  for (const release of live.splice(0)) release();
+  restore_stubs();
+});
 
 function snapshot(): WorkbookSnapshot {
   return {
@@ -109,17 +113,22 @@ async function authority() {
   return { adapter, archive, journal };
 }
 
-function client(adapter: MemoryPersistenceAdapter, authorId: string, serverVersion = 0) {
+function client(adapter: MemoryPersistenceAdapter, author_id: string, server_version = 0) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const grid = createGridFromSnapshot(host, snapshot());
   const sync = new SyncCoordinator(grid, adapter, {
     documentId: DOCUMENT,
-    serverVersion,
-    authorId,
+    serverVersion: server_version,
+    authorId: author_id,
   });
   const events: SyncCoordinatorEvent[] = [];
   sync.on((event) => events.push(event));
+  live.push(() => {
+    sync.destroy();
+    grid.destroy();
+    host.remove();
+  });
 
   return { grid, sync, events };
 }
@@ -158,29 +167,34 @@ describe("authored history through sync", () => {
 
   it("keeps the durable author of a pending edit across a restart", async () => {
     const { adapter, journal } = await authority();
-    const pendingStorage = new IndexedDbPendingCommitStorage({ databaseName: "history-restart" });
+    const pending_storage = new IndexedDbPendingCommitStorage({ databaseName: "history-restart" });
 
     const host = document.createElement("div");
-    const offlineGrid = createGridFromSnapshot(host, snapshot());
-    const offline = new SyncCoordinator(offlineGrid, adapter, {
+    const offline_grid = createGridFromSnapshot(host, snapshot());
+    const offline = new SyncCoordinator(offline_grid, adapter, {
       documentId: DOCUMENT,
       serverVersion: 0,
       authorId: "alice",
-      pendingStorage,
+      pendingStorage: pending_storage,
       initialConnection: "offline",
     });
     await offline.ready();
 
-    offlineGrid.applyTransaction({ patches: [set(0, 5)] });
+    offline_grid.applyTransaction({ patches: [set(0, 5)] });
     await offline.ready();
     offline.destroy();
-    offlineGrid.destroy();
+    offline_grid.destroy();
 
-    const restarted = new SyncCoordinator(createGridFromSnapshot(host, snapshot()), adapter, {
+    const restarted_grid = createGridFromSnapshot(host, snapshot());
+    const restarted = new SyncCoordinator(restarted_grid, adapter, {
       documentId: DOCUMENT,
       serverVersion: 0,
       authorId: "bob",
-      pendingStorage,
+      pendingStorage: pending_storage,
+    });
+    live.push(() => {
+      restarted.destroy();
+      restarted_grid.destroy();
     });
     await restarted.ready();
     await restarted.flush();

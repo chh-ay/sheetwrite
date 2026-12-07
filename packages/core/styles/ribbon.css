@@ -1,20 +1,124 @@
 /* @sheetwrite/core/styles/ribbon.css: the ribbon, the toolbar, and their
-   menus, palettes and forms. Their command icons need icons.css. */
+   menus, palettes and forms. Their command icons need icons.css. Their
+   controls are the shared primitives (primitives.css): this part sets the
+   chrome's inputs and keeps only the ribbon's own layout.
+
+   Selectors here end in a class wherever the element has one. Browsers file
+   a rule under the last part of its selector; a rule that ends in a
+   multi-part :is() or in a bare pseudo-class lands in the list every
+   restyled element checks, the cell editor included. So lists are spelled
+   out instead of :is(), except an :is() before the last part whose entries
+   differ in specificity. */
 
 /* Development builds read this to warn once when this part is missing. */
-:is(.sheetwrite-ribbon, .sheetwrite-command-toolbar, .sheetwrite-ribbon-popup) {
+.sheetwrite-ribbon,
+.sheetwrite-command-toolbar,
+.sheetwrite-ribbon-popup {
   --sheetwrite-ribbon-ready: 1;
 }
 
-/* Toolbar (config.toolbar / createToolbar): the ribbon's commands and
-   controls on one row. Commands that do not fit move into the More commands
-   popup. The row height is mirrored in ribbon-metrics.ts for the grid's layout. */
+/* The chrome's dense py, a quarter of its text, and its heights before it
+   mounts, for the loading skeleton. */
+.sheetwrite,
+.sheetwrite-shell,
+.sheetwrite-ribbon,
+.sheetwrite-command-toolbar,
+.sheetwrite-chrome-placeholder {
+  --sheetwrite-chrome-py: calc(var(--sheetwrite-text-md) / 4);
+}
+
+.sheetwrite,
+.sheetwrite-shell {
+  --sheetwrite-chrome-control: max(
+    var(--sheetwrite-target, var(--sheetwrite-chip-min)),
+    calc(
+      2 * var(--sheetwrite-chrome-py) + var(--sheetwrite-text-md) * var(--sheetwrite-line-height)
+    )
+  );
+  --sheetwrite-chrome-row: calc(var(--sheetwrite-chrome-control) + 4 * var(--sheetwrite-chrome-py));
+  --sheetwrite-chrome-tab-row: calc(
+    var(--sheetwrite-chrome-control) + 2 * var(--sheetwrite-chrome-py)
+  );
+  --sheetwrite-chrome-ribbon: calc(
+    var(--sheetwrite-chrome-tab-row) + 2 * var(--sheetwrite-chrome-py) + 3 *
+      var(--sheetwrite-chrome-control) + var(--sheetwrite-text-xs) * var(--sheetwrite-line-height) +
+      var(--sheetwrite-hairline)
+  );
+  --sheetwrite-chrome-ribbon-compact: calc(
+    var(--sheetwrite-chrome-tab-row) + var(--sheetwrite-chrome-row) + var(--sheetwrite-hairline)
+  );
+}
+
+/* The ribbon and the toolbar: dense token scopes. Heights are sums of the
+   control height; .sheetwrite-chrome-placeholder takes them before mount. */
+.sheetwrite-ribbon,
+.sheetwrite-command-toolbar,
+.sheetwrite-chrome-placeholder {
+  --sheetwrite-py: var(--sheetwrite-chrome-py);
+  --sheetwrite-px: 0.375em;
+  /* The tab row: a tab and the space above it. */
+  --sheetwrite-ribbon-tab-row: calc(var(--sheetwrite-control-height) + var(--sheetwrite-space-4));
+  /* A group's caption, the line under its controls. */
+  --sheetwrite-ribbon-caption: calc(
+    var(--sheetwrite-text-xs) * var(--sheetwrite-line-height) + 2 * var(--sheetwrite-space-1)
+  );
+  /* The full panel: three rows of controls over the caption. */
+  --sheetwrite-ribbon-panel: calc(
+    var(--sheetwrite-space-2) + 3 * var(--sheetwrite-control-height) +
+      var(--sheetwrite-ribbon-caption)
+  );
+  /* One row of controls: the compact panel and the toolbar. */
+  --sheetwrite-ribbon-row: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-space-4));
+  box-sizing: border-box;
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
+  font: var(--sheetwrite-widget-font);
+  line-height: var(--sheetwrite-line-height);
+  user-select: none;
+}
+
+/* Heights include the bottom rule: the boxes are border-box. */
+.sheetwrite-ribbon,
+.sheetwrite-chrome-placeholder[data-chrome="ribbon"] {
+  min-height: calc(
+    var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-panel) + var(--sheetwrite-hairline)
+  );
+}
+
+.sheetwrite-ribbon[data-mode="compact"],
+.sheetwrite-chrome-placeholder[data-chrome="ribbon"][data-mode="compact"] {
+  min-height: calc(
+    var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-ribbon-row) + var(--sheetwrite-hairline)
+  );
+}
+
+.sheetwrite-ribbon[data-minimized="true"] {
+  min-height: calc(var(--sheetwrite-ribbon-tab-row) + var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chrome-placeholder[data-chrome="toolbar"] {
+  min-height: var(--sheetwrite-ribbon-row);
+}
+
+/* The toolbar and the ribbon's tab row sit on the header colours, so their
+   hover and pressed states mix over those. */
+.sheetwrite-command-toolbar,
+.sheetwrite-chrome-placeholder[data-chrome="toolbar"],
+.sheetwrite-ribbon-tabs {
+  --sheetwrite-surface: var(--sheetwrite-toolbar-bg);
+  --sheetwrite-ink: var(--sheetwrite-toolbar-fg);
+}
+
+/* Toolbar: the ribbon's commands and controls on one row. Commands that do
+   not fit move into the More commands popup. */
 .sheetwrite-command-toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 36px;
-  padding: 0 6px;
+  gap: var(--sheetwrite-space-1);
+  height: var(--sheetwrite-ribbon-row);
+  min-height: var(--sheetwrite-ribbon-row);
+  padding: 0 var(--sheetwrite-space-3);
   overflow: hidden;
 }
 
@@ -22,83 +126,39 @@
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 2px;
+  gap: var(--sheetwrite-space-1);
   min-width: 0;
   overflow: hidden;
+}
+
+/* Controls keep their size: what does not fit moves into the More popup. */
+.sheetwrite-command-toolbar-row > *,
+.sheetwrite-command-toolbar-overflow > *,
+.sheetwrite-ribbon-row > * {
+  flex: none;
 }
 
 .sheetwrite-command-toolbar [hidden] {
   display: none;
 }
 
-.sheetwrite-command-toolbar-separator {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  margin: 0 4px;
-  background: var(--sheetwrite-ribbon-line);
-}
-
 .sheetwrite-command-toolbar-overflow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
-  max-width: 360px;
+  gap: var(--sheetwrite-space-1);
+  max-width: calc(15 * var(--sheetwrite-control-height));
 }
 
-/* One row: large ribbon buttons render small, and labels are names only. */
-:is(.sheetwrite-command-toolbar, .sheetwrite-command-toolbar-overflow)
-  :is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split)[data-large] {
-  flex-direction: row;
-  height: 24px;
-  max-width: none;
-  padding: 0 4px;
-}
-
-:is(.sheetwrite-command-toolbar, .sheetwrite-command-toolbar-overflow)
-  .sheetwrite-ribbon-split[data-large]
-  > :is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split-arrow) {
-  height: 24px;
-}
-
-:is(.sheetwrite-command-toolbar, .sheetwrite-command-toolbar-overflow)
-  .sheetwrite-ribbon-button[data-large]
-  > .sheetwrite-ribbon-icon
-  > :is(svg, .sheetwrite-icon) {
-  --sheetwrite-icon-size: 16px;
-  width: 16px;
-  height: 16px;
-}
-
-/* Ribbon (config.ribbon / createRibbon). Groups set data-size to large,
-   medium, small or collapsed as the ribbon narrows (see ribbon-fit.ts). The
-   tab row and panel heights are mirrored in ribbon-metrics.ts for the grid's
-   layout. The toolbar shares the ribbon's palette and control rules. */
-:is(.sheetwrite-ribbon, .sheetwrite-command-toolbar) {
-  --sheetwrite-ribbon-hover: var(--sheetwrite-menu-hover, var(--sheetwrite-grid-line, #eeeeee));
-  --sheetwrite-ribbon-pressed: var(--sheetwrite-widget-selection, #2563eb22);
-  --sheetwrite-ribbon-line: var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-bottom: 1px solid var(--sheetwrite-ribbon-line);
-  background: var(--sheetwrite-toolbar-bg, var(--sheetwrite-header-bg, #f4ede1));
-  color: var(--sheetwrite-toolbar-fg, var(--sheetwrite-header-fg, #6b4a1f));
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-sizing: border-box;
-  user-select: none;
-}
-
-:is(.sheetwrite-ribbon, .sheetwrite-command-toolbar) :focus-visible {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
-  outline-offset: -2px;
-}
-
+/* The tab row holds the tablist and the layout buttons. */
 .sheetwrite-ribbon-tabs {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
-  height: 30px;
-  padding: 0 6px;
-  box-sizing: border-box;
+  gap: var(--sheetwrite-space-1);
+  height: var(--sheetwrite-ribbon-tab-row);
+  padding: 0 var(--sheetwrite-space-2);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
 }
 
 /* Tabs keep their width. Those that do not fit move into the More tabs menu
@@ -107,137 +167,87 @@
 .sheetwrite-ribbon-tablist {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--sheetwrite-space-1);
   min-width: 0;
   height: 100%;
   overflow: hidden;
 }
 
-.sheetwrite-ribbon-tab {
+/* The layout buttons keep their labels whole; the tablist gives way. */
+.sheetwrite-ribbon-tabs > .sheetwrite-button {
   flex: none;
+}
+
+/* A tab is a button whose bottom edge meets the panel. */
+.sheetwrite-ribbon-tab {
+  --sheetwrite-px: 0.625em;
+  flex: none;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
 }
 
 .sheetwrite-ribbon-tab[data-overflow] {
   display: none;
 }
 
-.sheetwrite-ribbon-tab,
-.sheetwrite-ribbon-more-tabs,
-.sheetwrite-ribbon-mode,
-.sheetwrite-ribbon-minimize {
-  height: 26px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 4px 4px 0 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+/* A contextual tab (Table Design) names itself in the accent colour, as
+   Excel marks the tabs that come with the selected object. */
+.sheetwrite-ribbon-tab[data-contextual] {
+  color: var(--sheetwrite-color-accent);
 }
 
-.sheetwrite-ribbon-tab:hover,
-.sheetwrite-ribbon-more-tabs:hover,
-.sheetwrite-ribbon-mode:hover,
-.sheetwrite-ribbon-minimize:hover {
-  background: var(--sheetwrite-ribbon-hover);
-}
-
+/* The selected tab takes the panel's colours and an accent rule along its
+   bottom edge, as if the panel continued up into it. */
 .sheetwrite-ribbon-tab[aria-selected="true"] {
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
+  --sheetwrite-surface: var(--sheetwrite-widget-bg);
+  --sheetwrite-ink: var(--sheetwrite-widget-fg);
+  background-color: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
   font-weight: 600;
-  box-shadow: inset 0 -2px var(--sheetwrite-widget-accent, #2563eb);
+  box-shadow: inset 0 calc(-1 * var(--sheetwrite-focus-width)) var(--sheetwrite-color-accent);
 }
 
 .sheetwrite-ribbon[data-minimized="true"] .sheetwrite-ribbon-tab[aria-selected="true"] {
-  background: transparent;
+  background-color: transparent;
   color: inherit;
 }
 
-.sheetwrite-ribbon-mode {
-  margin-left: auto;
-  padding: 0 6px;
-  white-space: nowrap;
-}
-
-.sheetwrite-ribbon-mode[aria-pressed="true"] {
-  background: var(--sheetwrite-ribbon-hover);
-}
-
-.sheetwrite-ribbon-more-tabs {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  padding: 0 8px;
-}
-
-.sheetwrite-ribbon-more-tabs[aria-expanded="true"] {
-  background: var(--sheetwrite-ribbon-hover);
-}
-
-.sheetwrite-ribbon-minimize {
-  margin-left: 0;
-  padding: 0 8px;
-}
-
-/* The compact ribbon's gear: it opens the Keyboard shortcuts panel. */
+.sheetwrite-ribbon-mode,
 .sheetwrite-ribbon-settings {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  margin-left: auto;
-  padding: 0 6px;
-  border: none;
-  border-radius: 4px 4px 0 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.sheetwrite-ribbon-settings[hidden] {
-  display: none;
-}
-
-.sheetwrite-ribbon-settings:hover {
-  background: var(--sheetwrite-ribbon-hover);
+  margin-inline-start: auto;
 }
 
 .sheetwrite-ribbon-settings:not([hidden]) + .sheetwrite-ribbon-mode {
-  margin-left: 0;
+  margin-inline-start: 0;
 }
 
-.sheetwrite-ribbon-minimize::before {
-  content: "";
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-top: 1.5px solid currentColor;
-  border-left: 1.5px solid currentColor;
-  transform: translateY(2px) rotate(45deg);
+/* The collapse chevron points up while the panel shows. Its aria-expanded
+   says whether the panel shows, not that a popup is open, so the button
+   keeps the ghost look. */
+.sheetwrite-ribbon-minimize[aria-expanded="true"]:not(:hover, :active) {
+  background-color: transparent;
 }
 
-.sheetwrite-ribbon-minimize[aria-expanded="false"]::before {
-  transform: translateY(-2px) rotate(225deg);
+.sheetwrite-ribbon-minimize[aria-expanded="true"] > .sheetwrite-chevron {
+  transform: rotate(180deg);
 }
 
 .sheetwrite-ribbon-panel {
   display: flex;
-  height: 92px;
-  padding: 4px 4px 0;
+  box-sizing: border-box;
+  height: var(--sheetwrite-ribbon-panel);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-2) 0;
   overflow-x: auto;
   overflow-y: hidden;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
-  box-sizing: border-box;
+  background-color: var(--sheetwrite-color-surface);
 }
 
 /* `hidden` hides panels, and the tabs, groups and commands the grid cannot
    run now, also inside a popup that borrows a group. It must beat every
    layout rule, compact ones included, which set display with higher
    specificity. */
-:is(.sheetwrite-ribbon, .sheetwrite-ribbon-popup) [hidden] {
+.sheetwrite-ribbon [hidden],
+.sheetwrite-ribbon-popup [hidden] {
   display: none !important;
 }
 
@@ -248,27 +258,22 @@
   display: grid;
   grid-template-rows: 1fr auto;
   flex: none;
-  padding: 0 6px;
+  padding: 0 var(--sheetwrite-space-3);
 }
 
 .sheetwrite-ribbon-group::after {
   content: "";
   position: absolute;
-  top: 4px;
-  right: 0;
-  bottom: 4px;
-  width: 1px;
-  background: var(--sheetwrite-ribbon-line);
+  inset-block: var(--sheetwrite-space-2);
+  inset-inline-end: 0;
+  width: var(--sheetwrite-hairline);
+  background-color: var(--sheetwrite-color-line);
 }
 
 .sheetwrite-ribbon-group-label {
-  padding: 2px 0;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
-  line-height: 14px;
+  padding: var(--sheetwrite-space-1) 0;
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-xs);
   text-align: center;
   white-space: nowrap;
 }
@@ -277,25 +282,39 @@
 .sheetwrite-ribbon-group-body[data-layout="flow"] {
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(3, 24px);
+  grid-template-rows: repeat(3, var(--sheetwrite-control-height));
   align-content: start;
-  gap: 0 2px;
+  gap: 0 var(--sheetwrite-space-1);
 }
 
 .sheetwrite-ribbon-group-body[data-layout="rows"] {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 6px;
+  gap: var(--sheetwrite-space-4);
+}
+
+/* Three rows (Table Style Options' checkboxes) stack like a flow group's
+   small controls, so the group keeps the ribbon's height and its label. */
+.sheetwrite-ribbon-group
+  > .sheetwrite-ribbon-group-body[data-layout="rows"]:has(> .sheetwrite-ribbon-row:nth-child(3)) {
+  justify-content: start;
+  gap: 0;
+}
+
+.sheetwrite-ribbon-group
+  > .sheetwrite-ribbon-group-body[data-layout="rows"]:has(> .sheetwrite-ribbon-row:nth-child(3))
+  > .sheetwrite-ribbon-row {
+  height: var(--sheetwrite-control-height);
 }
 
 .sheetwrite-ribbon-row {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sheetwrite-space-1);
 }
 
-/* Qualified by the group so it outranks the later `.sheetwrite-ribbon-button`. */
+/* Qualified by the group so it outranks the button primitive's display. */
 .sheetwrite-ribbon-group > .sheetwrite-ribbon-group-button,
 .sheetwrite-ribbon-group[data-size="collapsed"] > .sheetwrite-ribbon-group-body {
   display: none;
@@ -305,286 +324,396 @@
   display: inline-flex;
 }
 
+/* When even collapsed groups do not fit, the last ones fold into "More".
+   Important for the same reason as [hidden] above. */
+.sheetwrite-ribbon .sheetwrite-ribbon-group[data-overflow] {
+  display: none !important;
+}
+
+.sheetwrite-ribbon-more-groups {
+  flex: none;
+  align-self: stretch;
+}
+
+.sheetwrite-ribbon-more-popup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-4);
+}
+
+.sheetwrite-ribbon-more-section > .sheetwrite-ribbon-group-body[data-layout="rows"] {
+  align-items: flex-start;
+}
+
+/* A popup is never wider than the viewport (ribbon-popup.ts), so on a phone
+   a folded group's rows wrap rather than run past its edge. */
+.sheetwrite-ribbon-more-section .sheetwrite-ribbon-row {
+  flex-wrap: wrap;
+}
+
 /* A folded group shows only its button, which already names the group, as in
-   Excel's narrow ribbon. The button takes the caption's height and keeps the
-   two lines ribbon.ts breaks its name into. The compact ribbon's rules below
-   put it back on one line. */
+   Excel's narrow ribbon. The button takes the caption's height too. */
 .sheetwrite-ribbon-group[data-size="collapsed"] > .sheetwrite-ribbon-group-label {
   display: none;
 }
 
-.sheetwrite-ribbon-group[data-size="collapsed"] > .sheetwrite-ribbon-group-button[data-large] {
-  height: auto;
-  max-width: none;
+/* A ribbon button whose value is mixed across the selection. */
+.sheetwrite-ribbon-button[aria-pressed="mixed"] {
+  border-style: dashed;
+  border-color: var(--sheetwrite-color-edge);
+}
+
+/* Stacked buttons in a group share their icons' left edge: content starts at
+   the inline start, never centred in the column. */
+.sheetwrite-ribbon-button {
+  justify-content: flex-start;
+}
+
+/* A ribbon dropdown's chevron beside a label or icon is a small caret, as in
+   Excel: three quarters of the cap height, in muted ink, on the label's line
+   and padded like text (no edge pull). An icon-only chevron button (More
+   tabs, Collapse) keeps the primitive's square box; a split arrow has its own
+   width. Field chevrons keep the primitive's size. */
+.sheetwrite-ribbon
+  :is(.sheetwrite-button, .sheetwrite-icon-button)
+  > .sheetwrite-chevron:not(:only-child),
+.sheetwrite-command-toolbar
+  :is(.sheetwrite-button, .sheetwrite-icon-button)
+  > .sheetwrite-chevron:not(:only-child),
+.sheetwrite-ribbon-popup
+  :is(.sheetwrite-button, .sheetwrite-icon-button)
+  > .sheetwrite-chevron:not(:only-child),
+.sheetwrite-ribbon-split-arrow > .sheetwrite-chevron {
+  --sheetwrite-edge: 0;
+  --sheetwrite-chevron-cell: calc(0.75 * 1cap * 24 / 9);
+  width: 1cap;
+  height: 1lh;
+  color: var(--sheetwrite-color-muted);
+}
+
+/* Dense rows and the toolbar show icons only: the label stays the button's
+   text for screen readers, and the icon, now the last thing shown, takes the
+   inline-end edge too, so the button is a concentric square. */
+.sheetwrite-ribbon-row .sheetwrite-ribbon-button > .sheetwrite-label,
+.sheetwrite-command-toolbar .sheetwrite-ribbon-button > .sheetwrite-label,
+.sheetwrite-command-toolbar-overflow .sheetwrite-ribbon-button > .sheetwrite-label {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sheetwrite-ribbon-row .sheetwrite-ribbon-button > .sheetwrite-icon-slot:nth-last-child(2),
+.sheetwrite-command-toolbar .sheetwrite-ribbon-button > .sheetwrite-icon-slot:nth-last-child(2),
+.sheetwrite-command-toolbar-overflow
+  .sheetwrite-ribbon-button
+  > .sheetwrite-icon-slot:nth-last-child(2) {
+  margin-inline-end: var(--sheetwrite-edge);
+}
+
+/* Large: the icon at twice the line over a label of up to two lines, three
+   rows high, as in Excel. The label keeps the lines ribbon-controls.ts breaks
+   it into, and the button is as wide as its longer line, so a long word
+   widens the button instead of running into the next one. A group narrowed
+   to medium, a popup, the toolbar and the compact ribbon show a large button
+   as a small one instead, its label on one line. In a column the inline edges
+   do not apply. */
+.sheetwrite-ribbon-button[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  ) {
+  --sheetwrite-icon-size: calc(2 * var(--sheetwrite-text-md) * var(--sheetwrite-line-height));
+  flex-direction: column;
+  justify-content: flex-start;
+  grid-row: span 3;
+  gap: var(--sheetwrite-space-1);
+  height: calc(3 * var(--sheetwrite-control-height));
+  min-width: calc(var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-3));
+  /* py on every side, so the icon's inset from the top equals its inset from the sides. */
+  padding: var(--sheetwrite-space-2);
+  /* Two label lines and the icon fit three rows. */
+  line-height: 1.15;
+  text-align: center;
   white-space: pre;
 }
 
-.sheetwrite-ribbon-button,
-.sheetwrite-ribbon-split-arrow,
-.sheetwrite-ribbon-combo-arrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  min-width: 24px;
-  padding: 0 4px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
+@supports (width: round(1lh, 1px)) {
+  .sheetwrite-ribbon-button[data-large]:not(
+      :is(
+          .sheetwrite-ribbon-group[data-size="medium"],
+          .sheetwrite-ribbon-group-popup,
+          .sheetwrite-command-toolbar,
+          .sheetwrite-command-toolbar-overflow,
+          .sheetwrite-ribbon[data-mode="compact"]
+        )
+        *
+    ) {
+    /* Down, so twice a 16.25 px line gives the sheet's 32 px cell. */
+    --sheetwrite-icon-size: round(
+      down,
+      calc(2 * var(--sheetwrite-text-md) * var(--sheetwrite-line-height)),
+      var(--sheetwrite-hairline)
+    );
+  }
 }
 
-:is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split-arrow):hover:not(:disabled) {
-  background: var(--sheetwrite-ribbon-hover);
+.sheetwrite-ribbon-button[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > * {
+  --sheetwrite-edge: 0;
 }
 
-.sheetwrite-ribbon-button[aria-pressed="true"],
-.sheetwrite-ribbon-button[aria-expanded="true"],
-.sheetwrite-ribbon-split-arrow[aria-expanded="true"] {
-  border-color: var(--sheetwrite-ribbon-line);
-  background: var(--sheetwrite-ribbon-pressed);
+.sheetwrite-ribbon-button[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-label {
+  overflow: visible;
+  white-space: inherit;
 }
 
-.sheetwrite-ribbon-button[aria-pressed="mixed"] {
-  border-style: dashed;
-  border-color: var(--sheetwrite-ribbon-line);
-}
-
-:is(.sheetwrite-ribbon, .sheetwrite-command-toolbar) :disabled {
-  opacity: var(--sheetwrite-menu-disabled-opacity, 0.45);
-  cursor: default;
-}
-
-.sheetwrite-ribbon-icon > :is(svg, .sheetwrite-icon) {
+/* A large dropdown's chevron ends its label's second line, as in Excel
+   (ribbon-controls.ts gives a one-line label an empty second line for it).
+   So the label and the chevron share one inline line box: the button lays
+   its content out as text, under the icon, instead of as a column. */
+.sheetwrite-ribbon-button[data-large][aria-haspopup="menu"]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  ) {
   display: block;
-  width: 16px;
-  height: 16px;
-  pointer-events: none;
 }
 
-/* Labels show beside small buttons in flow groups, never in dense rows. */
-.sheetwrite-ribbon-row .sheetwrite-ribbon-label,
-.sheetwrite-ribbon-group[data-size="small"] .sheetwrite-ribbon-label,
-:is(.sheetwrite-command-toolbar, .sheetwrite-command-toolbar-overflow) .sheetwrite-ribbon-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.sheetwrite-ribbon-button[data-large][aria-haspopup="menu"]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-icon-slot {
+  display: grid;
+  margin: 0 auto var(--sheetwrite-space-1);
 }
 
-:is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split)[data-large] {
+.sheetwrite-ribbon-button[data-large][aria-haspopup="menu"]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-label {
+  display: inline;
+}
+
+.sheetwrite-ribbon-button[data-large][aria-haspopup="menu"]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-chevron {
+  /* Clear of the word before it, as the small button's gap keeps it. */
+  margin-inline-start: var(--sheetwrite-space-1);
+  vertical-align: top;
+}
+
+/* A folded group's button spans the group's full height. */
+.sheetwrite-ribbon:not([data-mode="compact"])
+  .sheetwrite-ribbon-group[data-size="collapsed"]
+  > .sheetwrite-ribbon-group-button {
+  height: auto;
+}
+
+/* A large split button, as in Excel: the face shows the icon, and the arrow
+   half under it shows the label over the caret, where a large button shows
+   its label, so it is at least the pointer's target tall (WCAG 2.5.8). Anywhere else the face keeps its label and the
+   arrow is the caret alone. The joint runs across. */
+.sheetwrite-ribbon-split-arrow > .sheetwrite-label {
+  display: none;
+}
+
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  ) {
+  flex-direction: column;
   grid-row: span 3;
+  height: calc(3 * var(--sheetwrite-control-height));
 }
 
-.sheetwrite-ribbon-button[data-large] {
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-button {
+  flex: none;
+  height: auto;
+  min-height: 0;
+  padding-block-end: 0;
+  border-radius: var(--sheetwrite-radius) var(--sheetwrite-radius) 0 0;
+}
+
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-button
+  > .sheetwrite-label {
+  display: none;
+}
+
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-split-arrow {
+  flex: 1 1 auto;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 2px;
-  height: 72px;
-  min-width: 44px;
-  max-width: 72px;
-  padding: 4px;
-  white-space: normal;
-  text-align: center;
+  width: auto;
+  height: auto;
+  min-height: var(--sheetwrite-target, var(--sheetwrite-chip-min));
+  margin: calc(-1 * var(--sheetwrite-hairline)) 0 0;
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  border-radius: 0 0 var(--sheetwrite-radius) var(--sheetwrite-radius);
   line-height: 1.15;
+  text-align: center;
 }
 
-.sheetwrite-ribbon-button[data-large] > .sheetwrite-ribbon-icon > :is(svg, .sheetwrite-icon) {
-  --sheetwrite-icon-size: 32px;
-  width: 32px;
-  height: 32px;
+.sheetwrite-ribbon-split[data-large]:not(
+    :is(
+        .sheetwrite-ribbon-group[data-size="medium"],
+        .sheetwrite-ribbon-group-popup,
+        .sheetwrite-command-toolbar,
+        .sheetwrite-command-toolbar-overflow,
+        .sheetwrite-ribbon[data-mode="compact"]
+      )
+      *
+  )
+  > .sheetwrite-ribbon-split-arrow
+  > .sheetwrite-label {
+  --sheetwrite-edge: 0;
+  display: block;
+  white-space: pre-line;
 }
 
-/* Medium: large buttons fall back to a small icon with the label beside it. */
-.sheetwrite-ribbon-group[data-size="medium"]
-  :is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split)[data-large],
-.sheetwrite-ribbon-group[data-size="small"]
-  :is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split)[data-large] {
-  grid-row: auto;
+/* A split arrow is half the control wide (the pill), and at least the
+   pointer's target: the dense one (WCAG 2.5.8), or a touch screen's. */
+.sheetwrite-split > .sheetwrite-ribbon-split-arrow {
+  min-width: max(var(--sheetwrite-pill), var(--sheetwrite-target, var(--sheetwrite-chip-min)));
 }
 
-.sheetwrite-ribbon-group:is([data-size="medium"], [data-size="small"])
-  .sheetwrite-ribbon-button[data-large] {
-  flex-direction: row;
-  gap: 4px;
-  height: 24px;
-  max-width: none;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.sheetwrite-ribbon-group:is([data-size="medium"], [data-size="small"])
-  .sheetwrite-ribbon-button[data-large]
-  > .sheetwrite-ribbon-icon
-  > :is(svg, .sheetwrite-icon) {
-  --sheetwrite-icon-size: 16px;
-  width: 16px;
-  height: 16px;
-}
-
-.sheetwrite-ribbon-caret {
-  flex: none;
-  width: 0;
-  height: 0;
-  border-top: 4px solid currentColor;
-  border-right: 3.5px solid transparent;
-  border-left: 3.5px solid transparent;
-}
-
-.sheetwrite-ribbon-split {
+/* The colour a colour button applies, as a bar under its icon. */
+.sheetwrite-ribbon-split .sheetwrite-icon-slot {
   position: relative;
-  display: inline-flex;
-  align-items: stretch;
-}
-
-.sheetwrite-ribbon-split > .sheetwrite-ribbon-button {
-  position: relative;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.sheetwrite-ribbon-split-arrow {
-  min-width: 14px;
-  padding: 0 2px;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.sheetwrite-ribbon-split[data-large] {
-  flex-direction: column;
-}
-
-.sheetwrite-ribbon-split[data-large] > .sheetwrite-ribbon-button {
-  height: 54px;
-  border-radius: 4px 4px 0 0;
-}
-
-.sheetwrite-ribbon-split[data-large] > .sheetwrite-ribbon-split-arrow {
-  justify-content: center;
-  height: 18px;
-  border-radius: 0 0 4px 4px;
-}
-
-/* Touch screens get targets of at least 24 by 24 px (WCAG 2.2 target size);
-   mouse layouts keep their density. A large split button gives its arrow 6 px
-   of the face's height, so the button stays 72 px tall. */
-@media (pointer: coarse) {
-  .sheetwrite-ribbon-minimize,
-  .sheetwrite-ribbon-split-arrow {
-    min-width: 24px;
-  }
-
-  .sheetwrite-ribbon-split[data-large] > .sheetwrite-ribbon-button {
-    height: 48px;
-  }
-
-  .sheetwrite-ribbon-split[data-large] > .sheetwrite-ribbon-split-arrow {
-    height: 24px;
-  }
-}
-
-.sheetwrite-ribbon-group:is([data-size="medium"], [data-size="small"])
-  .sheetwrite-ribbon-split[data-large] {
-  flex-direction: row;
-}
-
-.sheetwrite-ribbon-group:is([data-size="medium"], [data-size="small"])
-  .sheetwrite-ribbon-split[data-large]
-  > :is(.sheetwrite-ribbon-button, .sheetwrite-ribbon-split-arrow) {
-  height: 24px;
 }
 
 .sheetwrite-ribbon-color-bar {
   position: absolute;
-  right: 4px;
-  bottom: 2px;
-  left: 4px;
-  height: 3px;
+  inset-inline: 0;
+  inset-block-end: calc(-1 * var(--sheetwrite-space-1));
+  height: var(--sheetwrite-tone-width);
 }
 
+/* The font, size and number format boxes fit their longest common value
+   (the input's size, in characters); a longer one ends in an ellipsis, and
+   ribbon-controls.ts puts the whole value in the tooltip. */
 .sheetwrite-ribbon-combo {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  border: 1px solid var(--sheetwrite-ribbon-line);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  box-sizing: border-box;
+  flex: none;
 }
 
-.sheetwrite-ribbon-combo-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0 4px;
-  border: none;
-  background: transparent;
-  color: var(--sheetwrite-widget-fg, #111111);
-  font: inherit;
-  outline-offset: -2px;
+.sheetwrite-ribbon-combo > .sheetwrite-field-input {
+  text-overflow: ellipsis;
 }
 
-.sheetwrite-ribbon-combo-input[aria-invalid="true"] {
-  outline: 2px solid
-    var(--sheetwrite-widget-error, color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg)));
-}
-
-.sheetwrite-ribbon-combo-arrow {
-  min-width: 16px;
-  height: 100%;
-  padding: 0 4px;
-  border-radius: 0 3px 3px 0;
-}
-
-/* One stepper, [−] [percent] [+], sized like the font combos beside it. */
-.sheetwrite-ribbon-zoom {
-  display: inline-flex;
-  align-items: stretch;
-  align-self: center;
-  height: 24px;
-  grid-row: span 3;
-  overflow: hidden;
-  border: 1px solid var(--sheetwrite-ribbon-line);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  box-sizing: border-box;
-}
-
-.sheetwrite-ribbon-zoom > .sheetwrite-ribbon-zoom-step {
-  width: 26px;
+/* The box's list button is a square of the box's height at its end, so it is
+   at least the pointer's target (WCAG 2.5.8), not the 16 px chevron. */
+.sheetwrite-ribbon-combo > .sheetwrite-icon-slot {
+  --sheetwrite-edge: calc(-1 * var(--sheetwrite-space-3));
+  align-self: stretch;
+  width: var(--sheetwrite-control-height);
   height: auto;
-  padding: 0;
-  border-radius: 0;
-  justify-content: center;
-}
-
-.sheetwrite-ribbon-zoom-readout {
-  min-width: 48px;
-  padding: 0 6px;
-  border: 0;
-  border-inline: 1px solid var(--sheetwrite-ribbon-line);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+  margin-block: calc(-1 * var(--sheetwrite-hairline));
   cursor: pointer;
 }
 
-.sheetwrite-ribbon-zoom-readout:hover:not(:disabled) {
-  background: var(--sheetwrite-ribbon-hover);
+/* One stepper, [−] [percent] [+], in the zoom group's three rows. The
+   readout keeps the width of "100%" so the steps never move. */
+.sheetwrite-ribbon-zoom {
+  align-self: center;
+  grid-row: span 3;
+}
+
+.sheetwrite-ribbon-zoom-readout {
+  min-width: calc(2 * var(--sheetwrite-control-height));
+  font-variant-numeric: tabular-nums;
 }
 
 /* At 100% the reset has nothing to do, but it still shows the current zoom, so
-   it keeps the normal text color instead of the browser's disabled gray. */
+   it keeps the normal text color instead of the disabled look. */
 .sheetwrite-ribbon-zoom-readout:disabled {
-  color: inherit;
   cursor: default;
   opacity: 1;
 }
@@ -597,211 +726,327 @@
 }
 
 /* Popups live under the grid host so the widget variables reach them;
-   ribbon-popup.ts makes them position: fixed so overflow cannot clip them. */
+   ribbon-popup.ts makes them position: fixed so overflow cannot clip them,
+   and gives each the menu primitive's surface with dense rows. A popup
+   scrolls after fourteen rows. */
 .sheetwrite-ribbon-popup {
-  z-index: 1001;
-  max-height: min(60vh, 420px);
-  padding: 4px;
-  overflow: auto;
-  border: 1px solid var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee));
-  border-radius: 6px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: var(--sheetwrite-widget-fg, #111111);
-  font: var(--sheetwrite-widget-font, 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
-  box-shadow: var(--sheetwrite-menu-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
-  box-sizing: border-box;
+  z-index: var(--sheetwrite-z-float);
+  min-width: calc(var(--sheetwrite-width-sm) * 2 / 3);
+  max-height: min(60vh, calc(14 * var(--sheetwrite-control-height)));
+  font: var(--sheetwrite-widget-font);
   user-select: none;
 }
 
-.sheetwrite-ribbon-menu,
-.sheetwrite-ribbon-listbox {
-  display: flex;
-  flex-direction: column;
-  min-width: 160px;
+/* Text in a popup's fields stays selectable. */
+.sheetwrite-ribbon-popup .sheetwrite-input,
+.sheetwrite-ribbon-popup .sheetwrite-textarea {
+  user-select: text;
 }
 
-.sheetwrite-ribbon-menu-item,
-.sheetwrite-ribbon-option {
-  display: flex;
+/* A preset's picture in a menu row, in place of the row's icon, as Excel's
+   Data Bars, Color Scales and Icon Sets galleries show them
+   (conditional-format-menu.ts). grid.css draws the picture. */
+.sheetwrite-ribbon-thumbnail {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
+  min-width: var(--sheetwrite-icon-size);
+}
+
+/* Excel's KeyTips (key-tips.ts): a layer fixed at the viewport's origin, on
+   the popups' layer and mounted after them, holding one badge per letter. */
+.sheetwrite-key-tips {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: var(--sheetwrite-z-float);
+  pointer-events: none;
+}
+
+.sheetwrite-key-tip {
+  position: absolute;
+  translate: -50% -50%;
+  min-width: 2ex;
+  padding: 0 var(--sheetwrite-space-1);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-surface);
+  box-shadow: var(--sheetwrite-shadow-sm);
+  color: var(--sheetwrite-color-ink);
+  font: var(--sheetwrite-widget-font);
+  font-size: var(--sheetwrite-text-xs);
+  line-height: 1.4;
+  text-align: center;
   white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
 }
 
-.sheetwrite-ribbon-option {
-  padding: 4px 10px;
+.sheetwrite-key-tip[data-side="start"] {
+  translate: 0 -50%;
 }
 
-:is(.sheetwrite-ribbon-menu-item, .sheetwrite-ribbon-option):is(:hover, :focus) {
-  outline: none;
-  background: var(--sheetwrite-menu-hover, #eeeeee);
-}
-
-.sheetwrite-ribbon-option[aria-selected="true"] {
-  background: var(--sheetwrite-widget-selection, #2563eb22);
-}
-
-.sheetwrite-ribbon-menu-item > .sheetwrite-ribbon-icon > :is(svg, .sheetwrite-icon) {
-  width: 16px;
-  height: 16px;
-}
-
+/* A colour menu: a clear row, then headed grids of swatches, then the
+   native picker. */
 .sheetwrite-ribbon-palette {
   display: grid;
-  gap: 4px;
-  width: 212px;
-}
-
-.sheetwrite-ribbon-palette-heading {
-  padding: 4px 2px 0;
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-  font-size: 11px;
+  gap: var(--sheetwrite-inset);
 }
 
 .sheetwrite-ribbon-palette-grid {
   display: grid;
-  grid-template-columns: repeat(10, 18px);
-  gap: 3px;
-  padding: 0 2px;
-}
-
-.sheetwrite-ribbon-swatch {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid rgb(0 0 0 / 18%);
-  border-radius: 2px;
-  cursor: pointer;
-}
-
-.sheetwrite-ribbon-swatch:is(:hover, :focus) {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
-  outline-offset: 1px;
+  grid-template-columns: repeat(10, auto);
+  justify-content: start;
+  gap: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
 }
 
 .sheetwrite-ribbon-palette input[type="color"] {
-  width: 28px;
-  height: 20px;
-  margin-left: auto;
+  width: calc(2 * 1lh);
+  height: 1lh;
+  margin-inline-start: auto;
   padding: 0;
   border: none;
   background: transparent;
 }
 
-.sheetwrite-ribbon-form {
+/* Format as Table: headed grids of style thumbnails, seven to a row as in
+   Excel; the list scrolls inside the popup on a short window. */
+.sheetwrite-ribbon-gallery {
   display: grid;
-  gap: 12px;
-  width: 280px;
-  padding: 10px 12px 12px;
-  box-sizing: border-box;
+  gap: var(--sheetwrite-inset);
+  max-height: min(70vh, calc(24 * 1lh));
+  overflow-y: auto;
 }
 
-.sheetwrite-ribbon-form label {
+.sheetwrite-ribbon-gallery-grid {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(7, auto);
+  justify-content: start;
+  gap: var(--sheetwrite-inset);
+  padding-inline: var(--sheetwrite-inset);
+}
+
+.sheetwrite-ribbon-gallery-item {
+  display: block;
+  padding: var(--sheetwrite-hairline);
+  border: var(--sheetwrite-hairline) solid transparent;
+  border-radius: var(--sheetwrite-radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.sheetwrite-ribbon-gallery-item:hover,
+.sheetwrite-ribbon-gallery-item:focus-visible {
+  border-color: var(--sheetwrite-color-accent);
+  outline: none;
+}
+
+.sheetwrite-ribbon-gallery-item[aria-checked="true"] {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-selected);
+}
+
+/* A thumbnail: five rows of four cells drawn in the style. */
+.sheetwrite-table-thumbnail {
+  display: grid;
+  grid-template-columns: repeat(4, calc(0.6 * 1lh));
+  grid-auto-rows: calc(0.3 * 1lh);
+}
+
+/* The Slicer and Timeline Styles gallery: a header over two buttons. */
+.sheetwrite-slicer-thumbnail {
+  display: grid;
+  grid-template-rows: repeat(3, calc(0.3 * 1lh));
+  gap: calc(0.1 * 1lh);
+  width: calc(2.4 * 1lh);
+  --sheetwrite-slicer-on: color-mix(
+    in srgb,
+    var(--sheetwrite-slicer-accent) 40%,
+    var(--sheetwrite-color-surface)
+  );
+}
+
+.sheetwrite-slicer-thumbnail > :first-child {
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-slicer-accent);
+}
+
+.sheetwrite-slicer-thumbnail > :not(:first-child) {
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+}
+
+.sheetwrite-slicer-thumbnail[data-tone="dark"] > :not(:first-child) {
+  background: var(--sheetwrite-slicer-accent);
+}
+
+/* Chart Design's thumbnails (src/ribbon/chart-ribbon.ts): a chart drawn as
+   three columns, with a title bar, a legend block where the layout puts it,
+   a dot over each column for data labels, and a dark area for dark styles. */
+.sheetwrite-chart-thumbnail {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: calc(0.15 * 1lh);
+  box-sizing: border-box;
+  width: calc(2.4 * 1lh);
+  height: calc(1.8 * 1lh);
+  padding: calc(0.45 * 1lh) calc(0.3 * 1lh) calc(0.15 * 1lh);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+.sheetwrite-chart-thumbnail[data-dark] {
+  background-color: var(--sheetwrite-color-ink);
+}
+
+.sheetwrite-chart-thumbnail > span {
+  position: relative;
+  width: calc(0.3 * 1lh);
+  height: 40%;
+}
+
+.sheetwrite-chart-thumbnail > span:nth-child(2) {
+  height: 80%;
+}
+
+.sheetwrite-chart-thumbnail > span:nth-child(3) {
+  height: 60%;
+}
+
+.sheetwrite-chart-thumbnail[data-labels] > span::before {
+  position: absolute;
+  bottom: calc(100% + 2 * var(--sheetwrite-hairline));
+  left: 50%;
+  width: calc(3 * var(--sheetwrite-hairline));
+  height: calc(3 * var(--sheetwrite-hairline));
+  transform: translateX(-50%);
+  background-color: currentcolor;
+  content: "";
+}
+
+.sheetwrite-chart-thumbnail[data-title]::before,
+.sheetwrite-chart-thumbnail:not([data-legend="none"])::after {
+  position: absolute;
+  background-color: currentcolor;
+  content: "";
+  opacity: 0.6;
+}
+
+.sheetwrite-chart-thumbnail[data-title]::before {
+  top: calc(0.12 * 1lh);
+  left: 30%;
+  width: 40%;
+  height: calc(2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="bottom"]::after,
+.sheetwrite-chart-thumbnail[data-legend="top"]::after {
+  left: 35%;
+  width: 30%;
+  height: calc(2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="bottom"]::after {
+  bottom: calc(2 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="top"]::after {
+  top: calc(0.28 * 1lh);
+}
+
+.sheetwrite-chart-thumbnail[data-legend="right"]::after,
+.sheetwrite-chart-thumbnail[data-legend="left"]::after {
+  top: 40%;
+  width: calc(2 * var(--sheetwrite-hairline));
+  height: 30%;
+}
+
+.sheetwrite-chart-thumbnail[data-legend="right"]::after {
+  right: calc(3 * var(--sheetwrite-hairline));
+}
+
+.sheetwrite-chart-thumbnail[data-legend="left"]::after {
+  left: calc(3 * var(--sheetwrite-hairline));
+}
+
+/* Change Colors: the palette's first six series colors in a row. */
+.sheetwrite-chart-palette {
+  display: grid;
+  grid-template-columns: repeat(6, calc(0.35 * 1lh));
+  height: calc(0.7 * 1lh);
+}
+
+/* Table Style Options' checkboxes and Table Name's box sit in rows; each
+   checkbox keeps a gap to the next, as Excel's columns of options do. */
+.sheetwrite-ribbon-check,
+.sheetwrite-ribbon-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+  white-space: nowrap;
+}
+
+.sheetwrite-ribbon-check {
+  min-width: calc(var(--sheetwrite-width-sm) / 2);
+  margin-inline-end: var(--sheetwrite-space-2);
+}
+
+/* A one-field form (Link, Note) or a placement form (PivotTable). */
+.sheetwrite-ribbon-form {
+  display: grid;
+  gap: var(--sheetwrite-space-3);
+  width: var(--sheetwrite-width-sm);
+  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3) var(--sheetwrite-space-3);
+}
+
+.sheetwrite-ribbon-form label:not(.sheetwrite-choice) {
+  display: grid;
+  gap: var(--sheetwrite-space-1);
 }
 
 /* A field the current choice does not use reads as off, label included. */
-.sheetwrite-ribbon-form label:has(> .sheetwrite-ribbon-field:disabled) {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
-.sheetwrite-ribbon-field {
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 6px;
-  border: 1px solid var(--sheetwrite-widget-border, #d0d0d0);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-bg, #ffffff);
-  color: inherit;
-  font: inherit;
-  box-sizing: border-box;
-  user-select: text;
-}
-
-.sheetwrite-ribbon-field::placeholder {
-  color: var(
-    --sheetwrite-widget-muted,
-    color-mix(in srgb, var(--sheetwrite-widget-fg) 62%, var(--sheetwrite-widget-bg))
-  );
-}
-
-.sheetwrite-ribbon-field:focus {
-  border-color: var(--sheetwrite-widget-accent, #2563eb);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--sheetwrite-widget-selection, #2563eb33);
-}
-
-.sheetwrite-ribbon-field:disabled {
-  background: var(--sheetwrite-menu-hover, #f3f4f6);
-  cursor: not-allowed;
-}
-
-textarea.sheetwrite-ribbon-field {
-  min-height: 72px;
-  resize: vertical;
+.sheetwrite-ribbon-form label:has(> .sheetwrite-input:disabled) {
+  color: var(--sheetwrite-color-muted);
 }
 
 .sheetwrite-ribbon-form-error {
   margin: 0;
-  color: var(
-    --sheetwrite-widget-error,
-    color-mix(in srgb, #d92d20 80%, var(--sheetwrite-widget-fg))
-  );
+  color: var(--sheetwrite-color-danger-ink);
 }
 
-/* The form's one action: the accent border and weight mark it as the default
-   in any theme, with no fill colour that could lose contrast on dark ones. */
-.sheetwrite-ribbon-form-button {
+/* The form's one action, the default: primary, at the inline end. */
+.sheetwrite-ribbon-form > .sheetwrite-button {
   justify-self: end;
-  min-width: 72px;
-  height: 28px;
-  padding: 0 14px;
-  border: 1px solid var(--sheetwrite-widget-accent, #2563eb);
-  border-radius: 4px;
-  background: var(--sheetwrite-widget-selection, #2563eb22);
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sheetwrite-ribbon-form-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sheetwrite-widget-accent, #2563eb) 24%, transparent);
 }
 
 /* Disabled while the optional panel code loads after OK. */
-.sheetwrite-ribbon-form-button:disabled {
+.sheetwrite-ribbon-form > .sheetwrite-button:disabled {
   cursor: progress;
-  opacity: 0.6;
 }
 
-/* A collapsed group's controls, lent to the popup, render at full size. */
+/* A collapsed group's controls, lent to the popup, list one under another in
+   the command model's order, each with its label beside its icon. Dense rows
+   keep their rows. */
 .sheetwrite-ribbon-group-popup > .sheetwrite-ribbon-group-body {
-  min-height: 72px;
+  min-height: calc(3 * var(--sheetwrite-control-height));
+}
+
+.sheetwrite-ribbon-group-popup .sheetwrite-ribbon-group-body[data-layout="flow"] {
+  grid-auto-flow: row;
+  grid-template-rows: none;
+  grid-auto-rows: var(--sheetwrite-control-height);
+  grid-template-columns: max-content;
+  gap: var(--sheetwrite-space-1) 0;
+  min-height: 0;
+}
+
+.sheetwrite-ribbon-group-popup .sheetwrite-ribbon-button[data-large] {
+  justify-content: flex-start;
 }
 
 /* Compact changes only the panel layout. A borrowed group keeps its full
    layout in a popup, so no controls or their keyboard state are recreated. */
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-panel {
-  height: 36px;
-  padding-bottom: 4px;
+  height: var(--sheetwrite-ribbon-row);
+  padding-block: var(--sheetwrite-space-4);
 }
 
 .sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-group {
@@ -819,7 +1064,7 @@ textarea.sheetwrite-ribbon-field {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 2px;
+  gap: var(--sheetwrite-space-1);
 }
 
 .sheetwrite-ribbon[data-mode="compact"]
@@ -829,64 +1074,20 @@ textarea.sheetwrite-ribbon-field {
   display: contents;
 }
 
-.sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-group-button[data-large] {
-  flex-direction: row;
-  align-items: center;
-  height: 24px;
-  min-width: 24px;
-  max-width: none;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.sheetwrite-ribbon[data-mode="compact"]
-  .sheetwrite-ribbon-group-button[data-large]
-  > .sheetwrite-ribbon-icon
-  > :is(svg, .sheetwrite-icon) {
-  --sheetwrite-icon-size: 16px;
-  width: 16px;
-  height: 16px;
+.sheetwrite-ribbon[data-mode="compact"] .sheetwrite-ribbon-more-groups {
+  align-self: center;
 }
 
 /* The placement choice of Insert › PivotTable: radios in a borderless group. */
 .sheetwrite-ribbon-choices {
   display: grid;
-  gap: 6px;
   margin: 0;
   padding: 0;
   border: none;
 }
 
 .sheetwrite-ribbon-choices legend {
-  margin-bottom: 8px;
+  margin-bottom: var(--sheetwrite-space-1);
   padding: 0;
   font-weight: 600;
-}
-
-/* The row pads out by 4px and pulls back by the same, so the radios stay
-   aligned with the legend while the focus ring has room around the text. */
-.sheetwrite-ribbon-choices label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -4px;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-
-.sheetwrite-ribbon-choices input[type="radio"] {
-  margin: 0;
-  accent-color: var(--sheetwrite-widget-accent, #2563eb);
-}
-
-/* Focus rings the whole option row. A native radio ignores border-radius, so
-   a ring on the radio itself (ours or a host page's) draws a square. */
-.sheetwrite-ribbon-choices input[type="radio"]:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.sheetwrite-ribbon-choices label:has(> input:focus-visible) {
-  outline: 2px solid var(--sheetwrite-widget-accent, #2563eb);
-  outline-offset: 2px;
 }

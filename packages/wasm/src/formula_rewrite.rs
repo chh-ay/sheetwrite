@@ -10,10 +10,11 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
-    area, lex_token, rewrite_own_sheet_axis, translate_relative_refs, write_ast,
+    area, lex_token, parse_a1, rewrite_own_sheet_axis, translate_relative_refs, write_ast,
     write_ast_with_names, AreaEnd, Ast, Axis, AxisChange, Func, Tok, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
+use crate::store::names::NameTable;
 use crate::types::FormulaError;
 
 /// Move the relative references of a copied formula by the distance from
@@ -257,13 +258,16 @@ struct Lexeme<'a> {
 }
 
 /// One reference in the source text, as the parser reads it: a cell, range
-/// or 3-D reference, a table reference, or `#REF!`.
+/// or 3-D reference, a table reference, `#REF!`, or a qualified name
+/// (`Sheet2!Rate`, `Budget.xlsx!Total`).
 struct Reference {
-    /// The cell or range of a cell, range or 3-D reference, without its sheet
-    /// qualifier. A table reference and `#REF!` have none.
+    /// The cell, spill (`A1#`) or range of a cell, range or 3-D reference,
+    /// without its sheet qualifier. A table reference, `#REF!` and a name
+    /// have none.
     ast: Option<Ast>,
-    /// Whether a sheet name qualifies the reference.
     qualified: bool,
+    /// A qualified name, which only [`write_references`] pairs with a node.
+    name: bool,
     /// Byte offset of the reference, with its sheet or workbook qualifier.
     start: usize,
     /// Byte offset of the coordinates.
@@ -277,15 +281,24 @@ impl Reference {
         Self {
             ast: None,
             qualified: false,
+            name: false,
             start: lexemes[first].start,
             coordinates_start: lexemes[first].start,
             end: lexemes[last].end,
         }
     }
 
+    /// A qualified name from lexeme `first` to the name at lexeme `last`.
+    fn name(lexemes: &[Lexeme<'_>], first: usize, last: usize) -> Self {
+        Self {
+            name: true,
+            ..Self::whole(lexemes, first, last)
+        }
+    }
+
     /// Whether the text ends with the spill suffix `#`.
     const fn spills(&self) -> bool {
-        matches!(self.ast, Some(Ast::Func(Func::AnchorArray, _)))
+        matches!(self.ast, Some(Ast::Func(Func::AnchorArray, ..)))
     }
 }
 
@@ -337,16 +350,34 @@ fn rewrite_references(source: &str, mut rewrite: impl FnMut(&mut Ast, bool)) -> 
 /// written from the tree. Out of line: every reader of formula text calls it.
 #[inline(never)]
 pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>) -> String {
-    let spans = lex(source).map_or_else(Vec::new, |lexemes| references(&lexemes));
+    // A qualified name pairs with its node when the name table tells the
+    // bound ones apart, or when the tree holds none bound; else names stay
+    // as written and only references pair.
+    let pair_names = names.names.is_some() || !has_defined_name(ast);
+    let spans: Vec<Reference> = lex(source).map_or_else(Vec::new, |lexemes| {
+        references(&lexemes)
+            .into_iter()
+            .filter(|span| pair_names || !span.name)
+            .collect()
+    });
+    let table = names.names.filter(|_| pair_names);
     let mut out = String::with_capacity(source.len());
     let mut copied = 0;
     let mut count = 0;
-    for_each_reference(ast, &mut |node| {
+    for_each_reference(ast, pair_names, table, &mut |node| {
         let Some(span) = spans.get(count) else {
             count += 1;
             return;
         };
         count += 1;
+        // A bound name of another workbook stays as written; a
+        // sheet-qualified one writes its sheet's name now, and an unbound
+        // one (in a defined name's formula) writes its text, which a sheet
+        // rename may have changed.
+        if matches!(node, Ast::DefinedName(id, _) if !table.is_some_and(|names_table| names_table.is_sheet_qualified(*id)))
+        {
+            return;
+        }
         let kept = out.len();
         out.push_str(&source[copied..span.start]);
         let written = out.len();
@@ -373,13 +404,25 @@ pub(crate) fn write_references(source: &str, ast: &Ast, names: &WrittenNames<'_>
     out
 }
 
+/// Whether `ast` holds a defined name bound to the name table.
+fn has_defined_name(ast: &Ast) -> bool {
+    matches!(ast, Ast::DefinedName(..)) || ast.any_child(&mut has_defined_name)
+}
+
 /// Visit each reference of `ast` in source order: the nodes that
-/// [`references`] finds in the text.
+/// [`references`] finds in the text. With `names`, also each qualified
+/// name: an unbound one written with `!`, and a bound one that `table`
+/// writes with a qualifier.
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
-fn for_each_reference(ast: &Ast, visit: &mut dyn FnMut(&Ast)) {
+fn for_each_reference(
+    ast: &Ast,
+    names: bool,
+    table: Option<&NameTable>,
+    visit: &mut dyn FnMut(&Ast),
+) {
     match ast {
         Ast::Cell(..)
         | Ast::SheetCell(..)
@@ -391,9 +434,15 @@ fn for_each_reference(ast: &Ast, visit: &mut dyn FnMut(&Ast)) {
         | Ast::UnresolvedStructured(_)
         | Ast::Structured(_)
         | Ast::InvalidRef => visit(ast),
+        Ast::Name(name) if names && name.contains('!') => visit(ast),
+        Ast::DefinedName(id, _)
+            if names && table.is_some_and(|names_table| names_table.is_written_qualified(*id)) =>
+        {
+            visit(ast);
+        }
         _ => {
             ast.any_child(&mut |child| {
-                for_each_reference(child, visit);
+                for_each_reference(child, names, table, visit);
                 false
             });
         }
@@ -407,7 +456,7 @@ fn for_each_reference(ast: &Ast, visit: &mut dyn FnMut(&Ast)) {
 fn is_deleted(reference: &Ast) -> bool {
     match reference {
         Ast::InvalidRef => true,
-        Ast::Func(Func::AnchorArray, anchor) => matches!(anchor.as_ref(), [Ast::InvalidRef]),
+        Ast::Func(Func::AnchorArray, anchor, _) => matches!(anchor.as_ref(), [Ast::InvalidRef]),
         _ => false,
     }
 }
@@ -470,7 +519,20 @@ fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
             }
             // `[Budget.xlsx]!Total`: a defined name of another workbook.
             (Some(Tok::Structured(_)), Some(Tok::Bang)) => {
-                index += 2;
+                if matches!(tok(index + 2), Some(Tok::Ident(_, false))) {
+                    found.push(Reference::name(lexemes, index, index + 2));
+                    index += 3;
+                } else {
+                    index += 2;
+                }
+                continue;
+            }
+            // `[Budget.xlsx]Annual!Total`: a sheet-scoped name of another workbook.
+            (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
+                if tok(index + 2) == Some(&Tok::Bang) && names_name_at(lexemes, index + 3) =>
+            {
+                found.push(Reference::name(lexemes, index, index + 3));
+                index += 4;
                 continue;
             }
             (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
@@ -485,6 +547,12 @@ fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
             }
             (Some(Tok::Ident(..)), Some(Tok::LParen)) => {
                 index += 2;
+                continue;
+            }
+            // `Sheet2!Rate`: a name scoped to a sheet, or `Budget.xlsx!Total`.
+            (Some(Tok::Ident(..)), Some(Tok::Bang)) if names_name_at(lexemes, index + 2) => {
+                found.push(Reference::name(lexemes, index, index + 2));
+                index += 3;
                 continue;
             }
             (Some(Tok::Ident(..)), Some(Tok::Bang)) => (index + 2, true),
@@ -508,6 +576,7 @@ fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
                 found.push(Reference {
                     ast: Some(ast),
                     qualified,
+                    name: false,
                     start,
                     coordinates_start: lexemes[coordinates].start,
                     end: lexemes[next - 1].end,
@@ -545,7 +614,15 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
     };
     let cell = Ast::Cell(row, col, flags);
     if tok(index + 1) == Some(&Tok::Hash) {
-        return Some((Ast::Func(Func::AnchorArray, (vec![cell]).into()), index + 2));
+        return Some((Ast::call(Func::AnchorArray, (vec![cell]).into()), index + 2));
     }
     Some((cell, index + 1))
+}
+
+/// Whether lexeme `at` is a name after a `!`, as the parser reads it: no
+/// cell, and no column before `:`.
+fn names_name_at(lexemes: &[Lexeme<'_>], at: usize) -> bool {
+    let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
+    matches!(tok(at), Some(Tok::Ident(name, false)) if parse_a1(name).is_none())
+        && tok(at + 1) != Some(&Tok::Colon)
 }

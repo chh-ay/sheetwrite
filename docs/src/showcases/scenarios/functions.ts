@@ -1,17 +1,22 @@
 import {
+  type CellAddress,
   colToA1,
   type CellScalar,
   type DocumentOp,
+  type ExternalLink,
+  type ExternalLinkSheet,
   type Grid,
   type PivotDefinition,
   type Workbook,
 } from "@sheetwrite/core";
+import { externalLinksAddon, updateExternalLinks } from "@sheetwrite/core/external-links";
 
+import { fitColumnsToHost, flashCells, openAtTopLeft } from "../lib/grid-view.js";
 import type { LiveScenario } from "./live-scenario.js";
 import { createListeners, mountShowcaseShell, requireApplied } from "./showcase-shell.js";
 
-// The functions showcase: one sheet per function family that 0.7.0 adds to
-// the full engine. Each sheet holds inputs in column B and, beside them, the
+// The functions showcase: one sheet per function family that 0.7.0 added.
+// Each sheet holds inputs in column B and, beside them, the
 // function, its live result and its formula (read back with FORMULATEXT). A
 // reader edits an input and every formula that reads it recalculates.
 
@@ -166,8 +171,8 @@ export const FAMILIES = [
     id: "links",
     label: "Links",
     summary:
-      "References to other workbooks keep their text; they show #REF! until the link has values.",
-    inputs: [{ label: "Region", value: "EMEA" }],
+      "References to other workbooks read the values saved for their link; Update Values asks the host for new ones.",
+    inputs: [{ label: "Linked workbook", value: "Budget.xlsx" }],
     formulas: [
       { name: "Cell", src: "=[Budget.xlsx]Annual!C10" },
       { name: "Range", src: "=SUM([Budget.xlsx]Annual!C10:C25)" },
@@ -183,11 +188,9 @@ export const FUNCTION_NAMES: readonly string[] = FAMILIES.flatMap((family) =>
   family.formulas.map((formula) => formula.name),
 ).filter((name) => /^[A-Z][A-Z0-9.]+$/.test(name));
 
-/** Rows the fullest family sheet fills: the header, then its inputs or formulas. */
-export const FAMILY_ROWS_USED =
-  1 + Math.max(...FAMILIES.map((family) => Math.max(family.inputs.length, family.formulas.length)));
-
 const INPUT_COL = 1;
+/** The family's first input, B2: the cell a reader edits. */
+const first_input = (sheet: string): CellAddress => ({ sheet, row: 1, col: INPUT_COL });
 const NAME_COL = 3;
 const RESULT_COL = 4;
 const FORMULA_TEXT_COL = 5;
@@ -201,6 +204,47 @@ const PIVOT_REGIONS = [
   ["EMEA", 12300],
 ] as const;
 
+/**
+ * The two workbooks the Links sheet references, as the host's file store
+ * holds them. The page opens with these values saved in the links, and
+ * Update Values reads them again, so a changed C10 reaches the formulas.
+ */
+const LINKED_BOOKS = [
+  {
+    book: "Budget.xlsx",
+    sheet: "Annual",
+    // Annual!C10:C25, one value per row.
+    values: [
+      41200, 38600, 44100, 39800, 42500, 40300, 45900, 43700, 39100, 41800, 46200, 44400, 40700,
+      42900, 47300, 45100,
+    ],
+  },
+  { book: "Budget 2024.xlsx", sheet: "Annual Plan", values: [39500] },
+] as const;
+/** C10, the first linked cell: zero-based row 9, column 2. */
+const LINKED_FIRST_ROW = 9;
+const LINKED_COL = 2;
+
+/** One linked workbook's sheet, with `first` as its C10. */
+function linked_sheet(book: (typeof LINKED_BOOKS)[number], first: number): ExternalLinkSheet {
+  return {
+    name: book.sheet,
+    cells: book.values.map((value, index) => ({
+      row: LINKED_FIRST_ROW + index,
+      col: LINKED_COL,
+      value: index === 0 ? first : value,
+    })),
+  };
+}
+
+function external_links(): ExternalLink[] {
+  return LINKED_BOOKS.map((book) => ({
+    book: book.book,
+    target: book.book,
+    sheets: [linked_sheet(book, book.values[0])],
+  }));
+}
+
 const literal = (sheet: string, row: number, col: number, value: CellScalar): DocumentOp => ({
   op: "set",
   addr: { sheet, row, col },
@@ -212,7 +256,7 @@ const formula = (sheet: string, row: number, col: number, src: string): Document
   value: { kind: "formula", src },
 });
 
-function familyOperations(family: FunctionFamily): DocumentOp[] {
+function family_operations(family: FunctionFamily): DocumentOp[] {
   const sheet = family.id;
   const operations: DocumentOp[] = [
     ...["Input", "Value", "", "Function", "Result", "Formula"].map((header, col) =>
@@ -227,10 +271,10 @@ function familyOperations(family: FunctionFamily): DocumentOp[] {
   });
   family.formulas.forEach((entry, index) => {
     const row = index + 1;
-    const resultCell = `${colToA1(RESULT_COL)}${row + 1}`;
+    const result_cell = `${colToA1(RESULT_COL)}${row + 1}`;
     operations.push(
       literal(sheet, row, NAME_COL, entry.name),
-      formula(sheet, row, FORMULA_TEXT_COL, `=FORMULATEXT(${resultCell})`),
+      formula(sheet, row, FORMULA_TEXT_COL, `=FORMULATEXT(${result_cell})`),
       formula(sheet, row, RESULT_COL, entry.src),
     );
   });
@@ -247,7 +291,7 @@ function familyOperations(family: FunctionFamily): DocumentOp[] {
   return operations;
 }
 
-function lookupPivot(): PivotDefinition {
+function lookup_pivot(): PivotDefinition {
   return {
     id: "revenue-by-region",
     name: "Revenue by region",
@@ -261,13 +305,14 @@ function lookupPivot(): PivotDefinition {
     anchor: { row: 0, col: PIVOT_ANCHOR_COL },
     rows: [0],
     columns: [],
-    values: [{ field: 1, aggregation: "SUM", name: "Revenue" }],
+    values: [{ field: 1, aggregation: "SUM" }],
   };
 }
 
-function functionsWorkbook(): Workbook {
+/** One sheet per family, its columns fitted to `host_width`, with the Links sheet's saved values. */
+function functions_workbook(host_width: number): Workbook {
   const widths = [128, 152, 24, 136, 152, 296, 24, 96, 96, 24, 112, 112];
-  return {
+  const workbook: Workbook = {
     activeSheet: FAMILIES[0].id,
     sheets: FAMILIES.map((family) => ({
       id: family.id,
@@ -280,7 +325,10 @@ function functionsWorkbook(): Workbook {
         type: "text" as const,
       })),
     })),
+    externalLinks: external_links(),
   };
+  for (const sheet of workbook.sheets) fitColumnsToHost(sheet.columns, host_width, sheet.rowCount);
+  return workbook;
 }
 
 export interface FunctionResult {
@@ -292,53 +340,80 @@ export interface FunctionResult {
 export interface FunctionsSnapshot {
   readonly family: FamilyId;
   readonly results: readonly FunctionResult[];
+  /** C10 of Budget.xlsx as the host's file store holds it now. */
+  readonly linkedValue: number;
 }
 
 export interface FunctionsScenario extends LiveScenario<FunctionsSnapshot> {
   showFamily(id: FamilyId): void;
   /** Set the first input of the shown family, as typing into B2 would. */
   setFirstInput(value: CellScalar): void;
+  /**
+   * Change C10 of the linked Budget.xlsx in the host's file store, then
+   * update the links' values, as Excel's Update Values does.
+   */
+  updateLinkedValue(value: number): Promise<void>;
 }
 
-const display = (value: CellScalar): string =>
-  typeof value === "number"
-    ? Number.isInteger(value)
-      ? value.toLocaleString("en")
-      : value.toLocaleString("en", { maximumSignificantDigits: 10 })
-    : String(value ?? "");
+const display = (value: CellScalar): string => {
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  if (typeof value !== "number") return String(value ?? "");
+  return Number.isInteger(value)
+    ? value.toLocaleString("en")
+    : value.toLocaleString("en", { maximumSignificantDigits: 10 });
+};
 
-/** Mount one sheet per function family on the full engine. */
+/** Mount one sheet per function family. */
 export function createFunctionsScenario(host: HTMLElement): FunctionsScenario {
   const controller = new AbortController();
   const listeners = createListeners();
   let grid: Grid | null = null;
   let dispose = () => {};
+  let linked_value: number = LINKED_BOOKS[0].values[0];
+
+  // The host's file store: what each linked workbook holds now.
+  const resolve = async ({ book }: { readonly book: string }) => {
+    const index = LINKED_BOOKS.findIndex(
+      (candidate) => candidate.book.toLowerCase() === book.toLowerCase(),
+    );
+    const found = LINKED_BOOKS[index];
+    if (!found) return null;
+    return [linked_sheet(found, index === 0 ? linked_value : found.values[0])];
+  };
 
   const ready = (async () => {
     const shell = await mountShowcaseShell(
       host,
       // Letter headers without filler columns: the grid ends with each family's columns.
-      { workbook: functionsWorkbook(), presentation: "data-grid" },
+      // Data › Queries & Connections › Edit Links › Update Values uses the same resolver.
+      {
+        workbook: functions_workbook(host.clientWidth),
+        presentation: "data-grid",
+        addons: { externalLinks: { resolve } },
+      },
       controller.signal,
+      [externalLinksAddon()],
     );
     if (!shell) return;
     grid = shell.grid;
     requireApplied(
-      grid.applyRemoteOperations(FAMILIES.flatMap(familyOperations)),
+      grid.applyRemoteOperations(FAMILIES.flatMap(family_operations)),
       "The function sheets",
     );
-    requireApplied(grid.setPivot(lookupPivot(), "lookup"), "The lookup pivot");
-    const stopChanges = grid.on("change", () => listeners.notify());
+    requireApplied(grid.setPivot(lookup_pivot(), "lookup"), "The lookup pivot");
+    const stop_changes = grid.on("change", () => listeners.notify());
     // Following the active sheet, so a sheet tab picks the family too.
-    const stopSheets = grid.on("active-sheet", () => listeners.notify());
+    const stop_sheets = grid.on("active-sheet", () => listeners.notify());
+    // The first input is selected, so the name box and formula bar show what a reader edits.
+    openAtTopLeft(grid, first_input(grid.getActiveSheet()));
     dispose = () => {
-      stopChanges();
-      stopSheets();
+      stop_changes();
+      stop_sheets();
       shell.dispose();
     };
   })();
 
-  const requireGrid = (): Grid => {
+  const require_grid = (): Grid => {
     if (!grid) throw new Error("The function sheets are still loading");
     return grid;
   };
@@ -362,20 +437,50 @@ export function createFunctionsScenario(host: HTMLElement): FunctionsScenario {
               )
             : "",
         })),
+        linkedValue: linked_value,
       };
     },
     showFamily(id) {
-      requireGrid().setActiveSheet(id);
+      const current = require_grid();
+      current.setActiveSheet(id);
+      openAtTopLeft(current, first_input(id));
       listeners.notify();
     },
     setFirstInput(value) {
-      const current = requireGrid();
+      const current = require_grid();
+      const sheet = current.getActiveSheet();
       requireApplied(
-        current.applyTransaction({
-          patches: [literal(current.getActiveSheet(), 1, INPUT_COL, value)],
-        }),
+        current.applyTransaction({ patches: [literal(sheet, 1, INPUT_COL, value)] }),
         "The input",
       );
+      const family = FAMILIES.find((candidate) => candidate.id === sheet) ?? FAMILIES[0];
+      flashCells(current, [
+        { sheet, start: { row: 1, col: INPUT_COL }, end: { row: 1, col: INPUT_COL } },
+        {
+          sheet,
+          start: { row: 1, col: RESULT_COL },
+          end: { row: family.formulas.length, col: RESULT_COL },
+        },
+      ]);
+    },
+    async updateLinkedValue(value) {
+      const current = require_grid();
+      linked_value = value;
+      const [update] = await updateExternalLinks(current, resolve, [LINKED_BOOKS[0].book]);
+      if (update?.status !== "updated") {
+        throw new Error(
+          `Update Values left ${LINKED_BOOKS[0].book} ${update?.status ?? "unchanged"}`,
+        );
+      }
+      const links = FAMILIES.find((family) => family.id === "links");
+      flashCells(current, [
+        {
+          sheet: "links",
+          start: { row: 1, col: RESULT_COL },
+          end: { row: links?.formulas.length ?? 1, col: RESULT_COL },
+        },
+      ]);
+      listeners.notify();
     },
     dispose() {
       controller.abort();

@@ -27,14 +27,14 @@ const TICK_INDEX_TOLERANCE = 1e-9;
 
 /**
  * The smallest rounded step (1, 2, 2.5 or 5 × 10^n) that covers `span` in at
- * most `maxTicks` steps, and the decimal places that show its multiples exactly.
+ * most `max_ticks` steps, and the decimal places that show its multiples exactly.
  */
-function roundedStep(span: number, maxTicks: number): { step: number; decimals: number } {
-  const rawStep = span / Math.max(1, maxTicks);
-  let exponent = Math.floor(Math.log10(rawStep));
+function rounded_step(span: number, max_ticks: number): { step: number; decimals: number } {
+  const raw_step = span / Math.max(1, max_ticks);
+  let exponent = Math.floor(Math.log10(raw_step));
   // The last mantissa, 10, always covers the raw step, so the fallback never applies.
   let mantissa: number =
-    STEP_MANTISSAS.find((candidate) => candidate * 10 ** exponent >= rawStep) ?? 10;
+    STEP_MANTISSAS.find((candidate) => candidate * 10 ** exponent >= raw_step) ?? 10;
   if (mantissa === 10) {
     mantissa = 1;
     exponent += 1;
@@ -80,7 +80,7 @@ export function tickScale(
     }
   }
 
-  const { step, decimals } = roundedStep(high - low, maxTicks);
+  const { step, decimals } = rounded_step(high - low, maxTicks);
   const first = Math.floor(low / step + TICK_INDEX_TOLERANCE);
   const last = Math.ceil(high / step - TICK_INDEX_TOLERANCE);
   const ticks: number[] = [];
@@ -92,4 +92,38 @@ export function tickScale(
   }
 
   return { min: ticks[0] ?? low, max: ticks[ticks.length - 1] ?? high, step, ticks };
+}
+
+/** At most this many ticks: a tiny Major unit over a wide axis falls back to rounded steps. */
+const MAX_BOUNDED_TICKS = 1_000;
+/** Significant digits that hide float drift in ticks such as 0.1 × 3. */
+const TICK_PRECISION = 12;
+
+/**
+ * `scale` with Format Axis's Bounds and Major unit: `min` and `max` replace
+ * its ends and `majorUnit` its step, and ticks run from the minimum by the
+ * step, as in Excel. Bounds that do not leave a span keep `scale`.
+ */
+export function boundedTickScale(
+  scale: TickScale,
+  bounds: { readonly min?: number; readonly max?: number; readonly majorUnit?: number },
+  maxTicks: number,
+): TickScale {
+  if (bounds.min === undefined && bounds.max === undefined && bounds.majorUnit === undefined) {
+    return scale;
+  }
+  const min = bounds.min ?? scale.min;
+  const max = bounds.max ?? scale.max;
+  if (!(min < max)) return scale;
+  const fixed_ends = bounds.min !== undefined || bounds.max !== undefined;
+  let step = bounds.majorUnit ?? (fixed_ends ? rounded_step(max - min, maxTicks).step : scale.step);
+  if ((max - min) / step > MAX_BOUNDED_TICKS) step = rounded_step(max - min, maxTicks).step;
+
+  const ticks: number[] = [];
+  for (let index = 0; ; index += 1) {
+    const tick = Number((min + index * step).toPrecision(TICK_PRECISION)) + 0;
+    if (tick > max + step * TICK_INDEX_TOLERANCE) break;
+    ticks.push(tick);
+  }
+  return { min, max, step, ticks };
 }

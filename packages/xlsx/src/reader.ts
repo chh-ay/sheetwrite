@@ -1,10 +1,18 @@
-import type { SheetSnapshot, WorkbookSnapshot } from "@sheetwrite/core";
-import { withXlsxFormulaEngine } from "@sheetwrite/core";
+import type {
+  SheetSnapshot,
+  SnapshotCell,
+  WorkbookFont,
+  WorkbookSnapshot,
+  XlsxFormulaEngine,
+} from "@sheetwrite/core";
+import { mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
 import { hasExcelDataModel, readExcelDataModel } from "./data-model.js";
-import { convertFormulaSources, workbookFormulaSources } from "./formula.js";
+import { FALLBACK_DEFAULT_FONT } from "./format.js";
+import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
+import { readPivotSlicers } from "./pivot-slicers.js";
 import { readPivots } from "./pivot.js";
 import { capturePreserved } from "./preservation.js";
 import { buildWorkbookSheets } from "./reader-assembly.js";
@@ -22,15 +30,20 @@ import {
   workbookCalculation,
   extendSheet,
 } from "./reader-workbook.js";
-import { boundedErrorText, validateCodecSnapshot, type XlsxCodecContext } from "./resources.js";
+import {
+  boundedErrorText,
+  emitWarning,
+  validateReadSnapshot,
+  type XlsxCodecContext,
+} from "./resources.js";
 import { expandSharedFormulas, type SharedFormulaGroup } from "./shared-formula.js";
-import { xmlChild } from "./xml.js";
+import { xmlAttribute, xmlChild, xmlDescendants } from "./xml.js";
 
 /** Excel links customXml items from the workbook part; other writers may link them from the root. */
-function hasCustomXml(packageFile: OpcPackage): boolean {
+function has_custom_xml(package_file: OpcPackage): boolean {
   return [
-    ...packageFile.relationships(packageFile.officeDocumentPart()),
-    ...packageFile.relationships(""),
+    ...package_file.relationships(package_file.officeDocumentPart()),
+    ...package_file.relationships(""),
   ].some(
     (relationship) =>
       !relationship.external && relationshipTypeMatches(relationship.type, "customXml"),
@@ -38,106 +51,214 @@ function hasCustomXml(packageFile: OpcPackage): boolean {
 }
 
 /**
- * Expand shared formulas, then convert every formula source to editor
- * spelling, in one engine session. A workbook without formulas leaves the
- * engine unloaded.
+ * The workbook default font: the Normal style font, except in a file
+ * Sheetwrite wrote for a workbook without one. There font 0 is Calibri 11
+ * only because XLSX needs a font, so while it still is, the workbook keeps
+ * no default font and its cells keep the theme font.
  */
-async function importWorkbookFormulas(
-  snapshot: WorkbookSnapshot,
-  sharedFormulas: readonly SharedFormulaGroup[],
-  context: XlsxCodecContext,
-): Promise<void> {
-  if (sharedFormulas.length === 0 && workbookFormulaSources(snapshot).length === 0) return;
+function workbook_default_font(
+  normal_font: WorkbookFont | undefined,
+  metadata: WorkbookSnapshot | null,
+): WorkbookFont | undefined {
+  const written_without_one =
+    metadata !== null &&
+    metadata.workbook.defaultFont === undefined &&
+    normal_font?.fontFamily === FALLBACK_DEFAULT_FONT.fontFamily &&
+    normal_font.fontSize === FALLBACK_DEFAULT_FONT.fontSize;
+  return written_without_one ? undefined : normal_font;
+}
 
-  const converted = await withXlsxFormulaEngine((engine) => {
-    expandSharedFormulas(engine, sharedFormulas, context);
-    return convertFormulaSources(engine, workbookFormulaSources(snapshot), "import");
-  });
+/**
+ * Convert every formula source to editor spelling. A cell formula that the
+ * file does not mark as a dynamic array is a legacy one, which Excel reads
+ * with implicit intersection: it gains `@` where that applies, as Excel
+ * shows it. A defined name, and a conditional format's formulas, are read
+ * as written. Only spelling changes: a rule's relative references stay
+ * written for the top-left cell of its first area, as in the file.
+ */
+function import_formula_sources(
+  engine: XlsxFormulaEngine,
+  snapshot: WorkbookSnapshot,
+  dynamic_arrays: ReadonlySet<SnapshotCell>,
+): void {
+  const named_ranges = snapshot.workbook.namedRanges ?? [];
+  const plain_sources = new Set<string>();
+  const legacy_sources = new Set<string>();
   for (const sheet of snapshot.sheets) {
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
         if (cell.value.kind !== "formula") continue;
-        const source = converted.get(cell.value.src);
+        (dynamic_arrays.has(cell) ? plain_sources : legacy_sources).add(cell.value.src);
+      }
+    }
+    for (const rule of sheet.conditionalFormats ?? []) {
+      mapPredicateFormulas(rule.when, (formula) => {
+        plain_sources.add(formula);
+        return formula;
+      });
+    }
+  }
+  for (const named of named_ranges) {
+    if (named.formula !== undefined) plain_sources.add(named.formula);
+  }
+
+  const plain = convertFormulaSources(engine, [...plain_sources], "import");
+  const legacy = convertFormulaSources(engine, [...legacy_sources], "import-legacy");
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        const source = (dynamic_arrays.has(cell) ? plain : legacy).get(cell.value.src);
         if (source === undefined) throw new Error("Missing imported cell formula");
         cell.value.src = source;
       }
     }
+    for (const rule of sheet.conditionalFormats ?? []) {
+      rule.when = mapPredicateFormulas(rule.when, (formula) => ruleFormulaSpelling(plain, formula));
+    }
   }
-  for (const named of snapshot.workbook.namedRanges ?? []) {
+  for (const named of named_ranges) {
     if (named.formula === undefined) continue;
-    const source = converted.get(named.formula);
+    const source = plain.get(named.formula);
     if (source === undefined) throw new Error("Missing imported defined-name formula");
     named.formula = source;
   }
 }
 
-async function workbookDataModel(
+/**
+ * Expand shared formulas, convert every formula source to editor spelling,
+ * then drop each defined name a store would refuse, in one engine session.
+ * Each dropped name is a warning, so one name never fails the workbook. A
+ * workbook without formulas or names leaves the engine unloaded.
+ */
+async function import_workbook_formulas(
+  snapshot: WorkbookSnapshot,
+  shared_formulas: readonly SharedFormulaGroup[],
+  dynamic_arrays: ReadonlySet<SnapshotCell>,
+  context: XlsxCodecContext,
+): Promise<void> {
+  const named_ranges = snapshot.workbook.namedRanges ?? [];
+  if (
+    shared_formulas.length === 0 &&
+    named_ranges.length === 0 &&
+    workbookFormulaSources(snapshot).length === 0
+  ) {
+    return;
+  }
+
+  const refused = await withXlsxFormulaEngine((engine) => {
+    expandSharedFormulas(engine, shared_formulas, context);
+    import_formula_sources(engine, snapshot, dynamic_arrays);
+    return engine.refusedNames(snapshot);
+  });
+  if (refused.size === 0) return;
+
+  for (const [named, reason] of refused) {
+    const scope_sheet = snapshot.sheets.find((sheet) => sheet.id === named.scope);
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message: `Defined name ${named.name} was dropped because ${reason}`,
+      name: named.name,
+      ...(scope_sheet ? { sheet: scope_sheet.name } : {}),
+    });
+  }
+  const kept = named_ranges.filter((named) => !refused.has(named));
+  if (kept.length > 0) snapshot.workbook.namedRanges = kept;
+  else delete snapshot.workbook.namedRanges;
+}
+
+async function workbook_data_model(
   loaded: LoadedWorkbookPackage,
   metadata: WorkbookSnapshot | null,
   sheets: readonly SheetSnapshot[],
   context: XlsxCodecContext,
 ) {
-  const { packageFile, workbookRoot, workbookRelationships } = loaded;
+  const {
+    packageFile: package_file,
+    workbookRoot: workbook_root,
+    workbookRelationships: workbook_relationships,
+  } = loaded;
   // Sheetwrite's own metadata holds relationships by stable IDs; a file
   // without it may hold Excel's data model relationships.
-  let dataModel = metadata?.workbook.dataModel;
-  if (dataModel === undefined && hasExcelDataModel(workbookRoot)) {
-    const connectionsPart = workbookRelationships.find(
+  let data_model = metadata?.workbook.dataModel;
+  if (data_model === undefined && hasExcelDataModel(workbook_root)) {
+    const connections_part = workbook_relationships.find(
       (relationship) =>
         relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
     )?.target;
     // A relationship can name a part the package lacks; such a file has no connections to read.
     const readable =
-      connectionsPart !== undefined && packageFile.contentType(connectionsPart) !== undefined;
-    if (readable) await packageFile.load([connectionsPart]);
-    const connections = readable ? packageFile.readXml(connectionsPart) : undefined;
-    if (readable) packageFile.release([connectionsPart]);
-    dataModel = readExcelDataModel(workbookRoot, connections, sheets, context);
+      connections_part !== undefined && package_file.contentType(connections_part) !== undefined;
+    if (readable) await package_file.load([connections_part]);
+    const connections = readable ? package_file.readXml(connections_part) : undefined;
+    if (readable) package_file.release([connections_part]);
+    data_model = readExcelDataModel(workbook_root, connections, sheets, context);
   }
-  return dataModel;
+  return data_model;
 }
 
-async function loadWorkbookObjects(
+async function load_workbook_objects(
   loaded: LoadedWorkbookPackage,
   snapshot: WorkbookSnapshot,
-  sourceReferences: readonly WorkbookSheetReference[],
+  source_references: readonly WorkbookSheetReference[],
   metadata: WorkbookSnapshot | null,
   context: XlsxCodecContext,
-  readOptions: { readonly preserveOpaqueParts?: boolean },
+  read_options: { readonly preserveOpaqueParts?: boolean },
 ): Promise<void> {
-  const { packageFile, styles, externalLinks } = loaded;
-  const sheetParts = sourceReferences.map((reference) => reference.relationship.target);
-  const modelledPivotParts = await readPivots(
-    packageFile,
+  const { packageFile: package_file, styles, externalLinks: external_links } = loaded;
+  const sheet_parts = source_references.map((reference) => reference.relationship.target);
+  const read_pivots = await readPivots(
+    package_file,
     {
       snapshot,
-      sheetParts,
+      sheetParts: sheet_parts,
       metadata,
       extendSheet,
-      numberFormat: (numFmtId) => styles.numberFormat(numFmtId),
+      numberFormat: (num_fmt_id) => styles.numberFormat(num_fmt_id),
     },
     context,
   );
-  const chartParts = await readCharts(
-    packageFile,
-    { snapshot, sheetParts, metadata: metadata ?? undefined, extendSheet },
+  // Caches name a sheet by the `sheetId` of its workbook `<sheet>`, matched by relationship.
+  const sheet_ids = new Map(
+    [...xmlDescendants(loaded.workbookRoot, "sheet")].map((sheet) => [
+      xmlAttribute(sheet, "id"),
+      xmlAttribute(sheet, "sheetId") ?? "",
+    ]),
+  );
+  await readPivotSlicers(
+    package_file,
+    {
+      snapshot,
+      sheetParts: sheet_parts,
+      sheetIds: source_references.map(
+        (reference) => sheet_ids.get(reference.relationship.id) ?? "",
+      ),
+      workbookPart: package_file.officeDocumentPart(),
+      tables: read_pivots.tables,
+      metadata,
+    },
     context,
   );
-  if (readOptions.preserveOpaqueParts !== false)
+  const chart_parts = await readCharts(
+    package_file,
+    { snapshot, sheetParts: sheet_parts, metadata: metadata ?? undefined, extendSheet },
+    context,
+  );
+  if (read_options.preserveOpaqueParts !== false)
     await capturePreserved(
-      packageFile,
+      package_file,
       snapshot,
       context,
-      new Set([...modelledPivotParts, ...chartParts.modelled]),
-      chartParts.replacements,
-      externalLinks.parts,
+      new Set([...read_pivots.modelled, ...chart_parts.modelled]),
+      chart_parts.replacements,
+      external_links.parts,
     );
   // The Power Query module loads only for workbooks that can hold queries:
   // saved definitions in the hidden metadata, or a customXml item.
-  const sidecarQueries = metadata?.workbook.queries;
-  if (sidecarQueries?.length || hasCustomXml(packageFile)) {
-    const { readPowerQuery } = await import("./power-query.js");
-    await readPowerQuery(packageFile, snapshot, sidecarQueries, context);
+  const sidecar_queries = metadata?.workbook.queries;
+  if (sidecar_queries?.length || has_custom_xml(package_file)) {
+    const { readPowerQuery: read_power_query } = await import("./power-query.js");
+    await read_power_query(package_file, snapshot, sidecar_queries, context);
   }
 }
 
@@ -148,59 +269,63 @@ export async function readWorkbook(
   readOptions: { readonly preserveOpaqueParts?: boolean } = {},
 ): Promise<WorkbookSnapshot> {
   const loaded = await loadWorkbookPackage(data, context);
-  const { workbookRoot, externalLinks } = loaded;
-  const { references, sourceReferences, sourceSheets, metadata } = await readSourceSheets(
-    loaded,
-    context,
-  );
-
-  const { sheets, sheetIds, resolvedMetadata } = buildWorkbookSheets(
-    sourceSheets,
+  const { workbookRoot: workbook_root, externalLinks: external_links } = loaded;
+  const {
+    references,
+    sourceReferences: source_references,
+    sourceSheets: source_sheets,
     metadata,
-    loaded.styles,
-    context,
-  );
-  const activeSheet = workbookActiveSheet(workbookRoot, references, sourceReferences, sheets);
-  const nativeNamedRanges = parseNativeDefinedNames(
-    workbookRoot,
-    sheetIds,
-    sourceReferences,
-    context,
-  );
-  const namedRanges = xmlChild(workbookRoot, "definedNames")
-    ? nativeNamedRanges
-    : metadata?.workbook.namedRanges;
-  reconcileDefinedNames(namedRanges, sheets, context);
+  } = await readSourceSheets(loaded, context);
 
-  const calculation = workbookCalculation(workbookRoot);
-  const dataModel = await workbookDataModel(loaded, metadata, sheets, context);
+  const {
+    sheets,
+    sheetIds: sheet_ids,
+    resolvedMetadata: resolved_metadata,
+  } = buildWorkbookSheets(source_sheets, metadata, loaded.styles, context);
+  const active_sheet = workbookActiveSheet(workbook_root, references, source_references, sheets);
+  const native_named_ranges = parseNativeDefinedNames(
+    workbook_root,
+    sheet_ids,
+    source_references,
+    context,
+  );
+  const named_ranges = xmlChild(workbook_root, "definedNames")
+    ? native_named_ranges
+    : metadata?.workbook.namedRanges;
+  reconcileDefinedNames(named_ranges, sheets, context);
+
+  const calculation = workbookCalculation(workbook_root);
+  const default_font = workbook_default_font(loaded.styles.defaultFont, metadata);
+  const data_model = await workbook_data_model(loaded, metadata, sheets, context);
   const snapshot: WorkbookSnapshot = {
     schemaVersion: 1,
     ...(metadata?.documentId ? { documentId: metadata.documentId } : {}),
     ...(metadata?.version !== undefined ? { version: metadata.version } : {}),
     workbook: {
-      activeSheet,
-      ...(namedRanges?.length ? { namedRanges: structuredClone(namedRanges) } : {}),
+      activeSheet: active_sheet,
+      ...(named_ranges?.length ? { namedRanges: structuredClone(named_ranges) } : {}),
       ...(calculation ? { calculation } : {}),
+      ...(default_font ? { defaultFont: default_font } : {}),
       // A model with only measures is still a model.
-      ...(dataModel?.relationships.length || dataModel?.measures?.length
-        ? { dataModel: structuredClone(dataModel) }
+      ...(data_model?.relationships.length || data_model?.measures?.length
+        ? { dataModel: structuredClone(data_model) }
         : {}),
-      ...(externalLinks.links.length ? { externalLinks: externalLinks.links } : {}),
+      ...(external_links.links.length ? { externalLinks: external_links.links } : {}),
     },
     sheets,
   };
 
-  await importWorkbookFormulas(
+  await import_workbook_formulas(
     snapshot,
-    sourceSheets.flatMap((source) => source.sharedFormulas),
+    source_sheets.flatMap((source) => source.sharedFormulas),
+    new Set(source_sheets.flatMap((source) => source.dynamicArrays)),
     context,
   );
-  restoreSidecarFields(snapshot, resolvedMetadata);
+  restoreSidecarFields(snapshot, resolved_metadata);
 
-  await loadWorkbookObjects(loaded, snapshot, sourceReferences, metadata, context, readOptions);
+  await load_workbook_objects(loaded, snapshot, source_references, metadata, context, readOptions);
 
-  const checked = validateCodecSnapshot(snapshot, context);
+  const checked = validateReadSnapshot(snapshot, context);
   if (!checked.ok) {
     throw new TypeError(
       boundedErrorText(

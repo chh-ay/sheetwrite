@@ -2,11 +2,13 @@
 // No runtime values live here.
 
 import type {
+  CellErrorCode,
   CellHyperlink,
   CellScalar,
   CellStyle,
   CellValue,
   Column,
+  ColumnFilter,
   ConditionalFormatRule,
 } from "./cell.js";
 import type { ChartDefinition } from "./chart.js";
@@ -16,6 +18,7 @@ import type { DataModel, Measure, TableRelationship } from "./data-model.js";
 import type { ExternalLink } from "./external-link.js";
 import type { PivotDefinition } from "./pivot.js";
 import type { SavedQuery } from "./query.js";
+import type { SheetSlicer } from "./slicer.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableXmlElement } from "./table.js";
 
 /** Stable reason codes returned by worksheet-name validation. */
@@ -43,6 +46,26 @@ export type SheetNameValidationResult =
 
 /** Native worksheet visibility preserved across workbook snapshots and tab rendering. */
 export type SheetVisibility = "visible" | "hidden" | "veryHidden";
+
+/**
+ * Excel's Split of a sheet's window into panes, as Excel saves it: where each
+ * split bar sits, and the first cell the pane right of and below them shows.
+ */
+export interface SheetSplit {
+  /**
+   * Position of the vertical split bar (Excel's `xSplit`), in CSS pixels from
+   * the window's left edge, the row headers included, as Excel measures it;
+   * 0 for none.
+   */
+  x: number;
+  /**
+   * Position of the horizontal split bar (Excel's `ySplit`), in CSS pixels
+   * from the window's top edge, the column headers included; 0 for none.
+   */
+  y: number;
+  /** The first row and column of the pane right of and below the split bars. */
+  topLeftCell?: { row: number; col: number };
+}
 
 /** Workbook sheet schema used when creating a live grid. */
 export interface Sheet {
@@ -103,6 +126,30 @@ export interface Sheet {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body (0/undefined = none). */
   frozenCols?: number;
+  /**
+   * The cell that was active when the workbook was saved (Excel's
+   * `<selection activeCell>`), as a sheet row and column. The grid opens the
+   * sheet on it; without it, on the top-left cell. It is view state: moving
+   * the selection never changes it through an operation, and a grid writes
+   * its own active cell only when it saves (`exportSnapshot`, XLSX export).
+   */
+  activeCell?: { row: number; col: number };
+  /**
+   * Excel's Zoom for the sheet, from 0.1 (10 %) to 4 (400 %); absent is 1.
+   * It is view state, saved with the sheet as `activeCell` is.
+   */
+  zoom?: number;
+  /**
+   * Excel's Sheet Right-to-Left: column A sits at the right edge and the
+   * columns run leftward. It is view state, saved with the sheet.
+   */
+  rightToLeft?: boolean;
+  /**
+   * Excel's Split: the window divided into panes that scroll on their own.
+   * Frozen panes take its place when the sheet has both. It is view state,
+   * saved with the sheet.
+   */
+  split?: SheetSplit;
   /** Native workbook tables anchored to this stable worksheet identity. */
   tables?: WorkbookTable[];
   /** Charts anchored to this sheet; series sources use stable sheet IDs. */
@@ -110,6 +157,8 @@ export interface Sheet {
 
   /** Pivot tables anchored on this sheet; IDs are unique in the workbook. */
   pivots?: PivotDefinition[];
+  /** Slicers and timelines anchored on this sheet; IDs are unique in the workbook. */
+  slicers?: SheetSlicer[];
 }
 
 /** One key of a multi-column sort, applied in array order (first = primary). */
@@ -118,93 +167,6 @@ export interface SortKey {
   col: number;
   /** `true` sorts smallest first (A to Z for text); `false` the reverse. */
   ascending: boolean;
-}
-
-/**
- * One column's filter predicate. All active column filters AND together;
- * matching is against the cell's resolved value (text or number).
- */
-export type ColumnFilter =
-  | { kind: "values"; values: readonly CellScalar[] }
-  | { kind: "contains"; text: string; matchCase?: boolean }
-  | { kind: "compare"; op: "gt" | "gte" | "lt" | "lte" | "eq" | "neq"; value: number }
-  | { kind: "empty" }
-  | { kind: "nonEmpty" }
-  | CustomColumnFilter
-  | { kind: "dynamic"; type: DynamicDateFilter };
-
-/**
- * One of Excel's Date Filters that has no value: dates relative to today, as
- * the computer's clock gives it when the filter applies (`today`,
- * `thisMonth`, `lastQuarter`, `yearToDate` and the others), or the dates
- * in a quarter (`Q1` to `Q4`) or month (`M1` to `M12`) of any year, as
- * All Dates in the Period. Weeks start on Sunday. The names are those of
- * Excel's XLSX `dynamicFilter`.
- */
-export type DynamicDateFilter =
-  | "tomorrow"
-  | "today"
-  | "yesterday"
-  | "nextWeek"
-  | "thisWeek"
-  | "lastWeek"
-  | "nextMonth"
-  | "thisMonth"
-  | "lastMonth"
-  | "nextQuarter"
-  | "thisQuarter"
-  | "lastQuarter"
-  | "nextYear"
-  | "thisYear"
-  | "lastYear"
-  | "yearToDate"
-  | "Q1"
-  | "Q2"
-  | "Q3"
-  | "Q4"
-  | "M1"
-  | "M2"
-  | "M3"
-  | "M4"
-  | "M5"
-  | "M6"
-  | "M7"
-  | "M8"
-  | "M9"
-  | "M10"
-  | "M11"
-  | "M12";
-
-/**
- * Excel's custom AutoFilter: one or two conditions joined by AND or OR. A
- * condition matches as a COUNTIF criterion does: text compares without case,
- * and `*` and `?` in text are wildcards (`~` escapes them).
- */
-export interface CustomColumnFilter {
-  kind: "custom";
-  /** How the two conditions combine; ignored with one condition. */
-  join: "and" | "or";
-  conditions: readonly [FilterCondition] | readonly [FilterCondition, FilterCondition];
-}
-
-/** One condition of a {@link CustomColumnFilter}. */
-export interface FilterCondition {
-  /**
-   * The comparison. `beginsWith`, `endsWith`, `contains` and `notContains`
-   * take text; the others take a number (a date is its serial) or text.
-   */
-  op:
-    | "eq"
-    | "neq"
-    | "gt"
-    | "gte"
-    | "lt"
-    | "lte"
-    | "beginsWith"
-    | "endsWith"
-    | "contains"
-    | "notContains";
-  value: number | string;
 }
 
 /** Excel's AutoFilter on a sheet: filter buttons on the first row of `range`. */
@@ -216,7 +178,7 @@ export interface AutoFilter {
   range: Range;
 }
 
-/** A collapsible row group (data-row range, end-inclusive), Sheets-style. */
+/** A collapsible row group, as Excel's Data › Group makes (data-row range, end-inclusive). */
 export interface RowGroup {
   /** Zero-based first row of the group. */
   start: number;
@@ -239,6 +201,19 @@ export interface CalculationSettings {
   maxChange: number;
 }
 
+/**
+ * The workbook's default font: the font of Excel's Normal cell style. Cells
+ * without their own font family or size use it, on screen and in XLSX files.
+ * A workbook without one paints those cells in `Theme.font` and saves them
+ * as Calibri 11.
+ */
+export interface WorkbookFont {
+  /** Family name, such as `"Aptos Narrow"`; any name `CellStyle.fontFamily` accepts. */
+  fontFamily: string;
+  /** Size in CSS pixels, as `CellStyle.fontSize`: 11pt is `11 * 96 / 72`. */
+  fontSize: number;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -251,6 +226,8 @@ export interface Workbook {
   xlsxSource?: XlsxSourceSnapshot;
   /** Iterative calculation options; absent means the defaults. */
   calculation?: CalculationSettings;
+  /** Font of cells without their own family or size; absent means `Theme.font`. */
+  defaultFont?: WorkbookFont;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -291,8 +268,7 @@ interface NamedReferenceSnapshot {
  * A defined name that holds a formula, written with its leading `=`.
  * Relative references in it are relative to cell A1, as in an XLSX file: a
  * formula that uses the name at C5 reads them two columns right and four
- * rows down. A `LAMBDA` name is called like a function (`=MYFN(A1)`) in the
- * full engine; the default engine keeps it and returns `#NAME?` for the call.
+ * rows down. A `LAMBDA` name is called like a function (`=MYFN(A1)`).
  */
 interface NamedFormulaSnapshot {
   name: string;
@@ -302,7 +278,7 @@ interface NamedFormulaSnapshot {
   range?: never;
 }
 
-/** Reject-or-warn policy attached to a data-validation rule. */
+/** What happens to a value that fails a data-validation rule: `reject` refuses it, `warn` accepts it after a warning, and `allow` accepts it without an alert. */
 export type ValidationPolicy = "reject" | "warn" | "allow";
 
 /**
@@ -314,11 +290,11 @@ export type ValidationPolicy = "reject" | "warn" | "allow";
 export type ValidationErrorStyle = "stop" | "warning" | "information";
 
 /**
- * One bound of a validation comparison: a number, or a formula with its
- * leading `=`, such as `"=B1"` or `"=TODAY()"`, as Excel's Minimum and
- * Maximum boxes take. A formula's relative references are relative to the
- * top-left cell of the rule's range; each checked cell reads them shifted to
- * itself, as Excel does.
+ * One bound of a validation comparison. It is a number, or a formula with its
+ * leading `=`, such as `"=B1"` or `"=TODAY()"`, as Excel's Minimum and Maximum
+ * boxes take. A formula's relative references are relative to the top-left cell
+ * of the rule's range; each checked cell reads them shifted to itself, as Excel
+ * does.
  */
 export type DataValidationOperand = number | string;
 
@@ -346,8 +322,8 @@ export type DataValidationComparison =
 /**
  * Serializable condition enforced by a data-validation rule.
  *
- * `min` and `max` remain inclusive legacy bounds. Use `comparison` when the
- * operator itself is significant; comparison and legacy bounds are mutually exclusive.
+ * `min` and `max` are inclusive bounds. Use `comparison` when the operator
+ * itself is significant; a condition takes `comparison` or `min`/`max`, not both.
  * Formulas (`source`, `formula`, formula operands) are relative to the
  * top-left cell of the rule's range, as in Excel.
  */
@@ -407,7 +383,7 @@ export interface DataValidationRule {
    */
   inCellDropdown?: boolean;
   /**
-   * The error alert's message, shown when a value fails; without it, the grid
+   * The error alert's message, shown when a value fails. Without it, the grid
    * shows Excel's default text and `MutationIssue.message` is built from the
    * condition. At most 255 characters.
    */
@@ -446,6 +422,12 @@ export interface CellNote {
   addr: CellAddress;
   /** The note's plain text. */
   text: string;
+  /**
+   * Whether the note stays shown beside its cell (Excel's Show/Hide Note,
+   * saved in XLSX as the note's `<x:Visible/>`). Hidden by default: the note
+   * shows while the pointer rests on its cell.
+   */
+  visible?: boolean;
 }
 
 /** Atomic or partial handling for locally denied operations. */
@@ -462,7 +444,7 @@ export type CommitReason =
   | "edit-tab"
   | "edit-programmatic"
   | "paste"
-  /** No longer emitted: a cut changes nothing, and its paste commits as `"paste"`. */
+  /** Never emitted: a cut changes nothing, and its paste commits as `"paste"`. */
   | "cut"
   | "clear"
   | "fill"
@@ -592,7 +574,7 @@ export interface SnapshotCell {
   rowOffset: number;
   /** Column of the cell, counted from the block's first column. */
   colOffset: number;
-  /** The cell's content: a literal value, a formula, or a reference. */
+  /** The cell's content: a literal value, a typed error, a formula, or a reference. */
   value: CellValue;
   /** The cell's own style, over its column's default. */
   style?: CellStyle;
@@ -603,9 +585,9 @@ export interface SnapshotCell {
  * Formula/reference tuples are sparse exceptions keyed by row-major offset.
  */
 export interface PackedCellBlock {
-  /** Number of rows in the block. */
+  /** Rows in the block; `values` holds `rowCount * colCount` entries. */
   rowCount: number;
-  /** Number of columns in the block. */
+  /** Columns in the block: the length of one row in `values`. */
   colCount: number;
   /** One value per cell, row by row: cell (r, c) is at `r * colCount + c`. */
   values: CellScalar[];
@@ -613,6 +595,11 @@ export interface PackedCellBlock {
   formulas?: Array<[offset: number, source: string]>;
   /** Cells that refer to another cell, as row-major offset and the cell they show. */
   refs?: Array<[offset: number, target: CellAddress]>;
+  /**
+   * Cells that hold a typed error constant, such as `#N/A`, as row-major
+   * offset and the error. Its entry in `values` is the error's text.
+   */
+  errors?: Array<[offset: number, error: CellErrorCode]>;
   /** The distinct styles the block uses; `styleIds` points into it. */
   styleTable?: CellStyle[];
   /** One index into `styleTable` per cell, in the same order as `values`. */
@@ -625,9 +612,9 @@ export interface CellBlock {
   startRow: number;
   /** Zero-based sheet column of the block's first column. */
   startCol: number;
-  /** Number of rows the block spans. */
+  /** Rows the block spans, down from `startRow`. */
   rowCount: number;
-  /** Number of columns the block spans. */
+  /** Columns the block spans, right from `startCol`. */
   colCount: number;
   /** The block's stored cells, placed by offsets from its first row and column. */
   cells: SnapshotCell[];
@@ -649,7 +636,7 @@ export interface SheetSnapshot {
   visibility?: SheetVisibility;
   /** See `Sheet.tabColor`. */
   tabColor?: string;
-  /** Number of rows the sheet has. */
+  /** Rows in the sheet, empty rows after the last stored cell included. */
   rowCount: number;
   /** Keys are stable, unique document column identities as well as datasource keys. */
   columns: Column[];
@@ -657,6 +644,14 @@ export interface SheetSnapshot {
   frozenRows?: number;
   /** Leading columns pinned left of the scrolling body; absent or 0 means none. */
   frozenCols?: number;
+  /** See `Sheet.activeCell`. */
+  activeCell?: { row: number; col: number };
+  /** See `Sheet.zoom`. */
+  zoom?: number;
+  /** See `Sheet.rightToLeft`. */
+  rightToLeft?: boolean;
+  /** See `Sheet.split`. */
+  split?: SheetSplit;
   /** Height and hidden state of rows that differ from the default, as `[row, metadata]` pairs. */
   rowMeta?: Array<[row: number, meta: RowMetadata]>;
   /** Merged-cell regions; covered cells render and export from the top-left cell. */
@@ -687,13 +682,16 @@ export interface SheetSnapshot {
   charts?: ChartDefinition[];
   /** Pivot tables anchored on this sheet. */
   pivots?: PivotDefinition[];
+  /** Slicers and timelines anchored on this sheet. */
+  slicers?: SheetSlicer[];
   /** The sheet's non-empty cells, in rectangular blocks. */
   cells: CellBlock[];
 }
 
 /**
- * One retained OOXML part, kept as its original compressed ZIP payload so a
- * save copies it without inflating or recompressing. Runtime copies are frozen.
+ * One OOXML part kept from the imported file. It is kept as its original
+ * compressed ZIP payload so a save copies it without inflating or
+ * recompressing. Runtime copies are frozen.
  */
 export interface XlsxSourcePart {
   /** Path of the part inside the `.xlsx` file, such as `xl/media/image1.png`. */
@@ -722,6 +720,23 @@ export interface XlsxSourceDependency {
   readonly digest: string;
 }
 
+/**
+ * Workbook objects that a kept part names by the numbers Excel gave them. A
+ * save writes the numbers they have in the new file, and drops the part once
+ * one of them is gone.
+ */
+export interface XlsxSourceLinks {
+  /** `WorkbookTable.id` of the table the part belongs to or filters. */
+  readonly table?: string;
+  /**
+   * Column IDs of `table`, in the order the part names them: the columns a
+   * query table fills, or the column a table slicer lists.
+   */
+  readonly columns?: readonly string[];
+  /** Sheets in the order the part names them, such as those of the PivotTables a slicer filters. */
+  readonly sheets?: readonly SheetId[];
+}
+
 /** One relationship from the package, workbook, or a sheet to a retained part graph. */
 export interface XlsxSourceGraph {
   /** Which part holds the relationship: the package root, the workbook, or a sheet. */
@@ -735,9 +750,10 @@ export interface XlsxSourceGraph {
   /** Pivot cache id written into `<pivotCaches>`. */
   readonly cacheId?: string;
   /**
-   * 64-bit hex digest of `workbook.queries` at import, for graphs that hold
-   * saved query definitions (the DataMashup and its connections). Any query
-   * change makes the graph stale, so it is dropped.
+   * A digest of the workbook's queries at import. It is the 64-bit hex digest
+   * of `workbook.queries`, for graphs that hold saved query definitions (the
+   * DataMashup and its connections). Any query change makes the graph stale, so
+   * it is dropped.
    */
   readonly queries?: string;
   /**
@@ -752,6 +768,8 @@ export interface XlsxSourceGraph {
    * a member that the next XLSX save would drop.
    */
   readonly unsupportedQueries?: readonly XlsxUnsupportedQuery[];
+  /** Tables, columns and sheets that the kept parts name by Excel's numbers. */
+  readonly links?: XlsxSourceLinks;
   /** Every retained part reached from `target`, including `.rels` parts. */
   readonly parts: readonly string[];
   /** Sheets the graph reads; a change to any of them drops the graph on save. */
@@ -778,7 +796,7 @@ export interface XlsxSourceSnapshot {
 
 /** Schema-versioned serializable workbook document. */
 export interface WorkbookSnapshot {
-  /** Format version of the snapshot; always `1` today. */
+  /** Format version of the snapshot; always `1`. */
   schemaVersion: 1;
   /** ID of the document in your storage, kept through sync and persistence. */
   documentId?: string;
@@ -793,6 +811,8 @@ export interface WorkbookSnapshot {
     xlsxSource?: XlsxSourceSnapshot;
     /** Iterative calculation options; omitted when every field has its default. */
     calculation?: CalculationSettings;
+    /** Font of cells without their own family or size; omitted when the workbook has none. */
+    defaultFont?: WorkbookFont;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */
@@ -806,6 +826,11 @@ export interface WorkbookSnapshot {
 
 /** Exhaustive serializable operation union for workbook mutations. */
 export type DocumentOp =
+  /**
+   * Write a cell's value, reference or formula. `style` replaces the cell's
+   * style; left out, the cell keeps its style, as entering a value or formula
+   * does in Excel, and `{}` removes it.
+   */
   | { op: "set"; addr: CellAddress; value: CellValue; style?: CellStyle }
   | { op: "setRange"; range: Range; cells: SnapshotCell[] }
   | { op: "setBlock"; range: Range; block: PackedCellBlock }
@@ -879,7 +904,12 @@ export type DocumentOp =
   | { op: "removeHyperlink"; sheet: SheetId; id: string }
   | { op: "setProtectedRange"; sheet: SheetId; protectedRange: ProtectedRange }
   | { op: "removeProtectedRange"; sheet: SheetId; id: string }
-  | { op: "setNote"; addr: CellAddress; text: string | null }
+  /**
+   * Set, replace or (with `null` or empty text) remove a cell's note.
+   * `visible` shows or hides it beside its cell, as Excel's Show/Hide Note
+   * does; left out, the note keeps its visibility, and a new note is hidden.
+   */
+  | { op: "setNote"; addr: CellAddress; text: string | null; visible?: boolean }
   | { op: "setNamedRange"; namedRange: NamedRangeSnapshot }
   | { op: "removeNamedRange"; name: string; scope?: SheetId }
   | { op: "setCalculation"; calculation: CalculationSettings }
@@ -902,6 +932,10 @@ export type DocumentOp =
   /** Insert or replace the pivot with `pivot.id` on `sheet`. */
   | { op: "setPivot"; sheet: SheetId; pivot: PivotDefinition }
   | { op: "removePivot"; sheet: SheetId; id: string }
+
+  /** Insert or replace the slicer or timeline with `slicer.id` on `sheet`. */
+  | { op: "setSlicer"; sheet: SheetId; slicer: SheetSlicer }
+  | { op: "removeSlicer"; sheet: SheetId; id: string }
 
   /** Insert or replace the item with `item.id` on the dashboard `sheet`. */
   | { op: "setDashboardItem"; sheet: SheetId; item: DashboardItem }

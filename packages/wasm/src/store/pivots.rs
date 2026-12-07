@@ -12,7 +12,6 @@
 //! changed output cells and recomputes the formulas that read them.
 
 use std::collections::BTreeMap;
-use std::mem::size_of;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
@@ -26,9 +25,14 @@ use crate::eval::{calculated_slot, settled_cell_value};
 use crate::formula_slots::{FormulaStore, FormulaWork};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::pivot::{
-    source_fields, Aggregation, PivotCache, PivotDefinition, PivotFilter, PivotLayout, PivotSource,
-    PivotValue,
+    source_fields, Aggregation, CellArea, CellPath, Collapsed, DateFilter, ItemName, ItemOrder,
+    LabelFilter, LevelOptions, OutputOptions, PivotCache, PivotDefinition, PivotFilter,
+    PivotLayout, PivotSource, PivotValue, ValueFilter, ValueRule, ValueSort, CALC_FIELD_BASE,
+    GROUP_FIELD_BASE,
 };
+use crate::pivot_calc::CalculatedField;
+use crate::pivot_grouping::{DatePart, FieldGroup, GroupBounds, GroupRule, ItemGroup};
+use crate::pivot_show_as::{BaseItem, BaseLevel, ShowAs};
 use crate::sheet::SheetData;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
@@ -60,8 +64,8 @@ const TABLE_SOURCE_PADDING: usize = 4;
 const INVALID_SOURCE_PADDING: usize = 4;
 
 /// Numbers per pivot in a `pivotStatus` record; twin of
-/// `PIVOT_STATUS_STRIDE` in `packages/core/src/store/data-engine.ts`.
-pub(super) const STATUS_STRIDE: usize = 7;
+/// `PIVOT_STATUS_STRIDE` in `packages/core/src/store/pivot-status.ts`.
+pub(super) const STATUS_STRIDE: usize = 8;
 
 const FILTER_NULL: u32 = 0;
 const FILTER_NUMBER: u32 = 1;
@@ -73,8 +77,11 @@ const SORT_COLUMNS: u32 = 1;
 
 const FLAG_ROW_TOTALS: u32 = 1;
 const FLAG_COLUMN_TOTALS: u32 = 1 << 1;
-const FLAG_SUBTOTALS: u32 = 1 << 2;
-const FLAG_TABULAR: u32 = 1 << 3;
+
+/// Bits of the output options' flags.
+const OUTPUT_VALUES_ON_ROWS: u32 = 1;
+const OUTPUT_FIELD_HEADERS: u32 = 1 << 1;
+const OUTPUT_REPORT_FILTER_ROWS: u32 = 1 << 2;
 
 /// Numbers per item in the wire format, used to bound counts before
 /// allocating for them.
@@ -82,8 +89,37 @@ const VALUE_NUMBERS: usize = 3;
 const FILTER_NUMBERS: usize = 2;
 const FILTER_VALUE_NUMBERS: usize = 2;
 const SORT_NUMBERS: usize = 3;
+const LABEL_FILTER_NUMBERS: usize = 6;
+const VALUE_FILTER_NUMBERS: usize = 5;
+/// A grouping's fewest numbers: base field, kind, name, then its rule.
+const GROUP_NUMBERS: usize = 4;
+const CALCULATED_NUMBERS: usize = 2;
+const SHOW_AS_NUMBERS: usize = 5;
+const VALUE_SORT_NUMBERS: usize = 5;
+const DATE_FILTER_NUMBERS: usize = 3;
 
-/// The wire value of a value field without a custom name.
+/// Grouping kinds on the wire.
+const GROUP_DATES: u32 = 0;
+const GROUP_NUMBERS_KIND: u32 = 1;
+const GROUP_ITEMS: u32 = 2;
+
+/// Base item kinds of Show Values As on the wire.
+const BASE_ITEM_NONE: u32 = 0;
+const BASE_ITEM_VALUE: u32 = 1;
+const BASE_ITEM_PREVIOUS: u32 = 2;
+const BASE_ITEM_NEXT: u32 = 3;
+const FIELD_NAME_NUMBERS: usize = 2;
+const ITEM_NAME_NUMBERS: usize = 4;
+const COLLAPSED_NUMBERS: usize = 3;
+/// Numbers of a manual item order before its items: field and item count.
+const ITEM_ORDER_NUMBERS: usize = 2;
+/// `pivotQuery`'s questions: what a cell is, Show Details' rows, +/- buttons.
+const QUERY_CELL_PATH: u32 = 0;
+const QUERY_DETAIL_ROWS: u32 = 1;
+const QUERY_EXPAND_BUTTONS: u32 = 2;
+
+/// The wire value of a value field without a custom name, and of any other
+/// absent text.
 const NO_NAME: f64 = -1.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,6 +188,17 @@ impl Payload<'_> {
         (count.saturating_mul(numbers_per_item) <= self.numbers.len() - self.at).then_some(count)
     }
 
+    /// [`Self::count`] of a section after the value filters, 0 at the end of
+    /// the payload: the last pivot may stop after its value filters, as a
+    /// payload written before groups, calculated fields, Show Values As and
+    /// value sorts does (the benchmark fixtures encode one pivot by hand).
+    fn trailing_count(&mut self, numbers_per_item: usize) -> Option<usize> {
+        if self.at == self.numbers.len() {
+            return Some(0);
+        }
+        self.count(numbers_per_item)
+    }
+
     fn text(&mut self) -> Option<String> {
         let index = self.index()?;
         self.strings.get(index as usize).cloned()
@@ -168,7 +215,7 @@ impl Payload<'_> {
         let anchor = (self.index()?, self.index()?);
         let rows = self.fields()?;
         let columns = self.fields()?;
-        let values = self.value_fields()?;
+        let mut values = self.value_fields()?;
         if values.iter().any(|value| value.measure.is_some())
             && !matches!(source, SourceRef::Model { .. })
         {
@@ -177,24 +224,150 @@ impl Payload<'_> {
         let filters = self.filters()?;
         let (row_descending, column_descending) = self.sort(&rows, &columns)?;
         let flags = self.index()?;
+        let on_axis = |field: &usize| rows.contains(field) || columns.contains(field);
+        let mut label_filters = self.label_filters()?;
+        label_filters.retain(|filter| on_axis(&filter.field));
+        let mut value_filters = self.value_filters()?;
+        value_filters.retain(|filter| on_axis(&filter.field) && filter.slot < values.len());
+        let groups = self.groups()?;
+        let calculated = self.calculated_fields()?;
+        self.show_values_as(&mut values, &rows, &columns)?;
+        let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
+        let date_filters = self.date_filters()?;
+        let options = self.output_options(rows.len(), columns.len())?;
 
-        Some(SheetPivot {
+        let definition = PivotDefinition {
+            rows,
+            columns,
+            values,
+            filters,
+            date_filters,
+            label_filters,
+            value_filters,
+            row_descending,
+            column_descending,
+            row_totals: flags & FLAG_ROW_TOTALS != 0,
+            column_totals: flags & FLAG_COLUMN_TOTALS != 0,
+            options,
+            groups,
+            calculated,
+            value_sorts,
+        };
+        derived_fields_exist(&definition).then_some(SheetPivot {
             id,
             source,
             anchor,
-            definition: PivotDefinition {
-                rows,
-                columns,
-                values,
-                filters,
-                row_descending,
-                column_descending,
-                row_totals: flags & FLAG_ROW_TOTALS != 0,
-                column_totals: flags & FLAG_COLUMN_TOTALS != 0,
-                subtotals: flags & FLAG_SUBTOTALS != 0,
-                tabular: flags & FLAG_TABULAR != 0,
-            },
+            definition,
         })
+    }
+
+    /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
+    #[allow(
+        clippy::option_option,
+        reason = "the outer `None` is a malformed payload, the inner one an absent text, as `Payload` reads every slot"
+    )]
+    fn optional_text(&mut self) -> Option<Option<String>> {
+        let slot = self.number()?;
+        if slot == NO_NAME {
+            return Some(None);
+        }
+        Some(Some(self.strings.get(as_index(slot)? as usize)?.clone()))
+    }
+
+    /// The report layout and captions: `[flags, valuesPosition, valuesForm,
+    /// emptyText, errorText, rowCaption, columnCaption,
+    /// ...rowLevels, ...columnLevels, nFieldNames, ...(field, name),
+    /// nItemNames, ...(field, kind, payload, name), nCollapsed, ...(field,
+    /// all, nItems, ...(kind, payload)), nOrders, ...(field, nItems,
+    /// ...(kind, payload))]`, one level per row and column
+    /// field (see [`LevelOptions::from_bits`]).
+    /// A payload that ends before them, as core sends a last pivot with
+    /// Excel's defaults, takes compact form with subtotals at the top.
+    fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
+        if self.at == self.numbers.len() {
+            return Some(OutputOptions::uniform(rows, columns, false, true));
+        }
+        let flags = self.index()?;
+        let values_position = self.index()? as usize;
+        let values_form = LevelOptions::from_bits(self.index()?)?.form;
+        let (empty_text, error_text) = (self.optional_text()?, self.optional_text()?);
+        let (row_caption, column_caption) = (self.optional_text()?, self.optional_text()?);
+        let mut levels = |count: usize| -> Option<Vec<LevelOptions>> {
+            let mut list = Vec::with_capacity(count);
+            for _ in 0..count {
+                list.push(LevelOptions::from_bits(self.index()?)?);
+            }
+            Some(list)
+        };
+        let (row_levels, column_levels) = (levels(rows)?, levels(columns)?);
+        let mut field_names = Vec::new();
+        for _ in 0..self.count(FIELD_NAME_NUMBERS)? {
+            field_names.push((self.index()? as usize, self.text()?));
+        }
+        let item_names = self.item_names()?;
+        let collapsed = self.collapsed()?;
+        let item_orders = self.item_orders()?;
+
+        Some(OutputOptions {
+            row_levels,
+            column_levels,
+            values_on_rows: flags & OUTPUT_VALUES_ON_ROWS != 0,
+            values_position,
+            values_form,
+            field_headers: flags & OUTPUT_FIELD_HEADERS != 0,
+            report_filter_rows: flags & OUTPUT_REPORT_FILTER_ROWS != 0,
+            empty_text,
+            error_text,
+            row_caption,
+            column_caption,
+            field_names,
+            item_names,
+            collapsed,
+            item_orders,
+        })
+    }
+
+    /// The output options' custom item names: `nItemNames, ...(field, kind,
+    /// payload, name)`.
+    fn item_names(&mut self) -> Option<Vec<ItemName>> {
+        let mut names = Vec::new();
+        for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
+            let field = self.index()? as usize;
+            let item = self.filter_value()?;
+            let name = self.text()?;
+            names.push(ItemName { field, item, name });
+        }
+        Some(names)
+    }
+
+    /// The output options' collapsed items: `nCollapsed, ...(field, all,
+    /// nItems, ...(kind, payload))`.
+    fn collapsed(&mut self) -> Option<Vec<Collapsed>> {
+        let mut collapsed = Vec::new();
+        for _ in 0..self.count(COLLAPSED_NUMBERS)? {
+            let (field, all) = (self.index()? as usize, self.index()? != 0);
+            let mut items = Vec::new();
+            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
+                items.push(self.filter_value()?);
+            }
+            collapsed.push(Collapsed { field, all, items });
+        }
+        Some(collapsed)
+    }
+
+    /// The output options' manual item orders: `nOrders, ...(field,
+    /// nItems, ...(kind, payload))`.
+    fn item_orders(&mut self) -> Option<Vec<ItemOrder>> {
+        let mut orders = Vec::new();
+        for _ in 0..self.count(ITEM_ORDER_NUMBERS)? {
+            let field = self.index()? as usize;
+            let mut items = Vec::new();
+            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
+                items.push(self.filter_value()?);
+            }
+            orders.push(ItemOrder { field, items });
+        }
+        Some(orders)
     }
 
     fn source(&mut self) -> Option<SourceRef> {
@@ -257,6 +430,9 @@ impl Payload<'_> {
             let field = if measure.is_some() { 0 } else { field_slot };
             let aggregation = if measure.is_some() {
                 Aggregation::Count
+            } else if field >= CALC_FIELD_BASE {
+                // Excel sums a calculated field, whatever it is set to.
+                Aggregation::Sum
             } else {
                 Aggregation::from_code(aggregation_code)?
             };
@@ -272,6 +448,7 @@ impl Payload<'_> {
                 aggregation,
                 name,
                 measure,
+                show_as: None,
             });
         }
         Some(values)
@@ -282,13 +459,20 @@ impl Payload<'_> {
         let mut filters = Vec::with_capacity(count);
         for _ in 0..count {
             let field = self.index()? as usize;
-            let keep_count = self.count(FILTER_VALUE_NUMBERS)?;
-            let keep = (0..keep_count)
-                .map(|_| self.filter_value())
-                .collect::<Option<Vec<Value>>>()?;
+            let keep = self.filter_values()?;
             filters.push(PivotFilter::new(field, keep));
         }
         Some(filters)
+    }
+
+    /// A count, then that many kept values (see [`Self::filter_value`]).
+    fn filter_values(&mut self) -> Option<Vec<Value>> {
+        let count = self.count(FILTER_VALUE_NUMBERS)?;
+        let mut values = Vec::with_capacity(count);
+        for _ in 0..count {
+            values.push(self.filter_value()?);
+        }
+        Some(values)
     }
 
     /// One kept value: a kind, then its payload (unused for a blank).
@@ -305,6 +489,260 @@ impl Payload<'_> {
         }
     }
 
+    /// Label filters: a field, an operator, and two operands as kept values
+    /// (see [`LabelFilter::new`]).
+    fn label_filters(&mut self) -> Option<Vec<LabelFilter>> {
+        let count = self.count(LABEL_FILTER_NUMBERS)?;
+        (0..count)
+            .map(|_| {
+                let field = self.index()? as usize;
+                let op = self.index()?;
+                let operands = [self.filter_value()?, self.filter_value()?];
+                LabelFilter::new(field, op, operands)
+            })
+            .collect()
+    }
+
+    /// Date filters, after the sorts by value: a field and the serials of
+    /// its first and last day.
+    fn date_filters(&mut self) -> Option<Vec<DateFilter>> {
+        let count = self.trailing_count(DATE_FILTER_NUMBERS)?;
+        (0..count)
+            .map(|_| {
+                let field = self.index()? as usize;
+                let (start, end) = (self.number()?, self.number()?);
+                (start <= end).then_some(DateFilter { field, start, end })
+            })
+            .collect()
+    }
+
+    /// Value filters: a field, a value field slot, an operator and two
+    /// numbers (see [`ValueRule::from_code`]).
+    fn value_filters(&mut self) -> Option<Vec<ValueFilter>> {
+        let count = self.count(VALUE_FILTER_NUMBERS)?;
+        (0..count)
+            .map(|_| {
+                let field = self.index()? as usize;
+                let slot = self.index()? as usize;
+                let op = self.index()?;
+                let rule = ValueRule::from_code(op, self.number()?, self.number()?)?;
+                Some(ValueFilter { field, slot, rule })
+            })
+            .collect()
+    }
+
+    /// Grouped fields: a base field, a kind, a name (or `NO_NAME`), then the
+    /// rule (see [`Self::group_rule`]).
+    fn groups(&mut self) -> Option<Vec<FieldGroup>> {
+        let count = self.trailing_count(GROUP_NUMBERS)?;
+        let mut groups = Vec::with_capacity(count);
+        for _ in 0..count {
+            let base = self.index()? as usize;
+            let kind = self.index()?;
+            let name_slot = self.number()?;
+            let name = if name_slot == NO_NAME {
+                None
+            } else {
+                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
+            };
+            let rule = self.group_rule(kind)?;
+            groups.push(FieldGroup::new(base, name, rule));
+        }
+        Some(groups)
+    }
+
+    /// A grouping rule. Dates: a part, a number of days and the bounds;
+    /// numbers: the range width and the bounds; items: the item groups, each
+    /// a name and its kept values.
+    fn group_rule(&mut self, kind: u32) -> Option<GroupRule> {
+        Some(match kind {
+            GROUP_DATES => {
+                let part = DatePart::from_code(self.index()?)?;
+                let days = self.index()?.max(1);
+                GroupRule::Dates {
+                    part,
+                    days,
+                    bounds: self.bounds()?,
+                }
+            }
+            GROUP_NUMBERS_KIND => {
+                let by = self.number()?;
+                if by <= 0.0 {
+                    return None;
+                }
+                GroupRule::Numbers {
+                    by,
+                    bounds: self.bounds()?,
+                }
+            }
+            GROUP_ITEMS => {
+                let count = self.count(2)?;
+                let mut groups = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let name = self.text()?;
+                    let items = self.filter_values()?;
+                    groups.push(ItemGroup {
+                        name: name.into(),
+                        items,
+                    });
+                }
+                GroupRule::Items(groups)
+            }
+            _ => return None,
+        })
+    }
+
+    /// "Starting at" and "Ending at": each a flag (0 for auto) and a number.
+    fn bounds(&mut self) -> Option<GroupBounds> {
+        let mut bound = || {
+            let given = self.index()? != 0;
+            let number = self.number()?;
+            Some(given.then_some(number))
+        };
+        Some(GroupBounds {
+            start: bound()?,
+            end: bound()?,
+        })
+    }
+
+    /// Calculated fields: a name and a formula, both strings.
+    fn calculated_fields(&mut self) -> Option<Vec<CalculatedField>> {
+        let count = self.trailing_count(CALCULATED_NUMBERS)?;
+        let mut fields = Vec::with_capacity(count);
+        for _ in 0..count {
+            fields.push(CalculatedField {
+                name: self.text()?,
+                formula: self.text()?,
+            });
+        }
+        Some(fields)
+    }
+
+    /// Show Values As of each value field, in output order: a calculation
+    /// code, a base field (or `NO_NAME`), and a base item kind and value;
+    /// none at all when every value field shows its aggregates. A base
+    /// field on neither axis leaves the calculation without one, which shows
+    /// `#N/A` as in Excel.
+    fn show_values_as(
+        &mut self,
+        values: &mut [PivotValue],
+        rows: &[usize],
+        columns: &[usize],
+    ) -> Option<()> {
+        let count = self.trailing_count(SHOW_AS_NUMBERS)?;
+        if count == 0 {
+            return Some(());
+        }
+        if count != values.len() {
+            return None;
+        }
+        for value in values {
+            let code = self.index()?;
+            let base_slot = self.number()?;
+            let item_kind = self.index()?;
+            let item_value = self.filter_value()?;
+            let base = if base_slot == NO_NAME {
+                None
+            } else {
+                base_level(as_index(base_slot)? as usize, rows, columns)
+            };
+            let item = match item_kind {
+                BASE_ITEM_NONE | BASE_ITEM_PREVIOUS => BaseItem::Previous,
+                BASE_ITEM_VALUE => BaseItem::Item(item_value),
+                BASE_ITEM_NEXT => BaseItem::Next,
+                _ => return None,
+            };
+            let show = ShowAs::from_code(code, base, item)?;
+            value.show_as = (show != ShowAs::Normal).then(|| Box::new(show));
+        }
+        Some(())
+    }
+
+    /// Sorts by value: an axis, the sorted field, a value field slot, a
+    /// direction, and the other axis's items, outer first. A sort of a
+    /// field off its axis, or of a missing value field, is ignored.
+    fn value_sorts(
+        &mut self,
+        rows: &[usize],
+        columns: &[usize],
+        values: usize,
+    ) -> Option<Vec<ValueSort>> {
+        let count = self.trailing_count(VALUE_SORT_NUMBERS)?;
+        let mut sorts = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (axis, field, slot) = (self.index()?, self.index()? as usize, self.index()?);
+            let descending = self.index()? != 0;
+            let path = self.filter_values()?;
+            let (on_rows, fields) = match axis {
+                SORT_ROWS => (true, rows),
+                SORT_COLUMNS => (false, columns),
+                _ => return None,
+            };
+            let position = fields.iter().position(|&axis_field| axis_field == field);
+            if let Some(level) = position.filter(|_| (slot as usize) < values) {
+                sorts.push(ValueSort {
+                    on_rows,
+                    level,
+                    slot: slot as usize,
+                    path,
+                    descending,
+                });
+            }
+        }
+        Some(sorts)
+    }
+}
+
+/// The level of base field `field` on the row or column axis, 1 for the
+/// outer field; `None` when it is on neither.
+fn base_level(field: usize, rows: &[usize], columns: &[usize]) -> Option<BaseLevel> {
+    let level_in = |fields: &[usize]| {
+        fields
+            .iter()
+            .position(|&axis_field| axis_field == field)
+            .map(|index| index as u32 + 1)
+    };
+    level_in(rows)
+        .map(|level| BaseLevel {
+            on_rows: true,
+            level,
+        })
+        .or_else(|| {
+            level_in(columns).map(|level| BaseLevel {
+                on_rows: false,
+                level,
+            })
+        })
+}
+
+/// Whether every grouped and calculated field a definition names exists.
+fn derived_fields_exist(definition: &PivotDefinition) -> bool {
+    let grouped_ok = |field: usize| {
+        field < GROUP_FIELD_BASE || field - GROUP_FIELD_BASE < definition.groups.len()
+    };
+    let fields = definition
+        .rows
+        .iter()
+        .chain(&definition.columns)
+        .chain(definition.filters.iter().map(|filter| &filter.field))
+        .chain(definition.label_filters.iter().map(|filter| &filter.field))
+        .chain(definition.value_filters.iter().map(|filter| &filter.field));
+    let values_ok = definition
+        .values
+        .iter()
+        .all(|value| match value.calculated(CALC_FIELD_BASE) {
+            Some(calculated) => calculated < definition.calculated.len(),
+            None => grouped_ok(value.field),
+        });
+    values_ok
+        && fields.copied().all(grouped_ok)
+        && definition
+            .groups
+            .iter()
+            .all(|group| group.base() < GROUP_FIELD_BASE)
+}
+
+impl Payload<'_> {
     /// The descending flag of each row and column level. A sort on a field
     /// outside its axis is ignored; levels without one sort ascending.
     fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<(Vec<bool>, Vec<bool>)> {
@@ -495,13 +933,44 @@ struct Pending {
     headers: bool,
     /// Its output was cut, or a blocker of its attempt changed.
     readmit: bool,
+    /// The definition's row filters changed and its cache has the old ones.
+    refilter: bool,
     /// Changed source data rows, unsorted, possibly repeated.
     rows: Vec<u32>,
 }
 
 impl Pending {
     fn is_empty(&self) -> bool {
-        !self.rebuild && !self.headers && !self.readmit && self.rows.is_empty()
+        !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
+    }
+
+    /// Brings the `kept` cache, built for `definition` over the same source
+    /// bounds, up to date with this work on `source`. Returns `false` when it
+    /// has to be built again: value filters and automatic grouping bounds
+    /// depend on the whole source, a calculated field resolves its names
+    /// against the headers, and a cache may fail to take its new filters.
+    fn apply(
+        &mut self,
+        kept: Option<&mut PivotCache>,
+        definition: &PivotDefinition,
+        source: &impl PivotSource,
+    ) -> bool {
+        let Some(cache) = kept else {
+            return false;
+        };
+        if self.rebuild || definition.rebuilds_on_edit(self.headers) {
+            return false;
+        }
+        if self.headers {
+            cache.update_headers(source);
+        }
+        if self.refilter && !cache.refilter(definition, source) {
+            return false;
+        }
+        self.rows.sort_unstable();
+        self.rows.dedup();
+        cache.update_rows(&self.rows, source);
+        true
     }
 
     /// Marks the work done, keeping the row buffer's capacity for the next
@@ -510,6 +979,7 @@ impl Pending {
         self.rebuild = false;
         self.headers = false;
         self.readmit = false;
+        self.refilter = false;
         self.rows.clear();
     }
 }
@@ -535,6 +1005,21 @@ struct Pivot {
 }
 
 impl Pivot {
+    /// Whether `next` changes only the row filters of this pivot, so its
+    /// cache can take them with [`PivotCache::refilter`]. Value filters rank
+    /// every item, so a pivot with them is rebuilt, and so is a cache that
+    /// groups few rows, which builds faster than the refilter pass.
+    fn refilters_to(&self, next: &SheetPivot) -> bool {
+        self.saved.source == next.source
+            && self.saved.anchor == next.anchor
+            && next.definition.value_filters.is_empty()
+            && self
+                .cache
+                .as_ref()
+                .is_some_and(|cache| !cache.groups_few_rows())
+            && self.saved.definition.same_but_row_filters(&next.definition)
+    }
+
     fn new(saved: SheetPivot) -> Self {
         Self {
             saved,
@@ -679,9 +1164,11 @@ fn meets_upstream_source(footprints: &[Footprint], index: usize, range: SpillRan
 
 /// The names and types of a pivot's source fields, for the field list.
 #[wasm_bindgen]
+#[derive(Debug)]
 pub struct PivotFields {
     names: Vec<String>,
     types: Vec<u8>,
+    date_groups: Vec<u8>,
 }
 
 #[wasm_bindgen]
@@ -699,16 +1186,28 @@ impl PivotFields {
     pub fn take_types(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.types)
     }
+
+    /// Surrenders each field's automatic date groups, the parts Excel
+    /// groups a date field by when it goes to Rows or Columns: bit 4
+    /// months, 5 quarters, 6 years; 0 for a field that is not all numbers.
+    #[wasm_bindgen(js_name = takeDateGroups)]
+    pub fn take_date_groups(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.date_groups)
+    }
 }
 
 #[wasm_bindgen]
 impl CellStore {
     /// Replaces every pivot anchored on `sheet` with the packed definitions,
-    /// concatenated per pivot: `[id, sourceKind (0 range, 1 table,
-    /// 2 invalid), sourceSheet | tableId, r0, c0, r1, c1, anchorRow,
+    /// concatenated per pivot: `[id, sourceKind, ...source, anchorRow,
     /// anchorCol, nRows, ...rowFields, nCols, ...colFields, nValues,
     /// ...(field, aggregation, name | -1), nFilters, ...(field, nValues,
     /// ...(kind, payload)), nSort, ...(axis, field, descending), flags]`.
+    /// `source` takes five slots for kind 0 (range: `sourceSheet, r0, c0, r1,
+    /// c1`), 1 (table: `tableId` and four unused slots) and 2 (invalid: an
+    /// absent-string marker and four unused slots). Kind 3 (model) is
+    /// `tableId, nFields, ...(table, column)`. A value field with aggregation
+    /// 7 shows a measure: its field slot is the text slot of the measure id.
     /// Text slots index `strings`. A pivot whose definition did not change
     /// keeps its cache. Output appears at the next recalculation. Returns
     /// `false`, changing nothing, for a malformed payload or a dead sheet.
@@ -744,6 +1243,16 @@ impl CellStore {
                 .and_then(Option::take);
             match kept {
                 Some(pivot) if pivot.saved == definition => next.push(pivot),
+                // A slicer click: the cache takes the new filters and moves
+                // only the rows they add or drop.
+                Some(mut pivot) if pivot.refilters_to(&definition) => {
+                    pivot.saved = definition;
+                    pivot.pending.refilter = true;
+                    self.sheets[sheet]
+                        .formulas
+                        .mark_cell_dirty(pivot.saved.anchor);
+                    next.push(pivot);
+                }
                 kept => {
                     if let Some(old) = kept.filter(|old| old.saved.anchor != definition.anchor) {
                         self.remove_pivot_output(sheet, old.saved.anchor);
@@ -767,11 +1276,110 @@ impl CellStore {
 
     /// One record per pivot of `sheet`, in the order sent: `[error (0 ok,
     /// else error slot + 1), rowStart, colStart, rows, cols, headerRows,
-    /// labelCols]`. A pivot with an error covers only its anchor, which
+    /// labelCols, pageRows]`. `headerRows` counts every row above the first
+    /// data row, the `pageRows` report filter rows (and the blank row below
+    /// them) first. A pivot with an error covers only its anchor, which
     /// shows the error, or nothing (0 × 0) when a source value or formula
     /// holds the anchor: that cell belongs to the user.
     #[wasm_bindgen(js_name = pivotStatus)]
     pub fn pivot_status(&self, sheet: usize) -> Vec<u32> {
+        // Only the pivot family fills the registry, so an empty one answers
+        // without it.
+        if self.pivots.is_none() {
+            return Vec::new();
+        }
+        self.pivot_status_family(sheet)
+    }
+
+    /// One `[rowEnd, colEnd]` pair per pivot of `sheet`, in the order sent:
+    /// the exclusive end of the output range last attempted, installed or
+    /// blocked, or `[0, 0]` without one. Core grows a spreadsheet to it when
+    /// the output runs past the sheet's last row or column.
+    #[wasm_bindgen(js_name = pivotExtents)]
+    pub fn pivot_extents(&self, sheet: usize) -> Vec<u32> {
+        let Some(pivots) = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet))
+        else {
+            return Vec::new();
+        };
+        pivots
+            .iter()
+            .flat_map(|pivot| match pivot.attempt {
+                Some(range) => [range.row_end + 1, range.col_end + 1],
+                None => [0, 0],
+            })
+            .collect()
+    }
+
+    /// The fields of pivot `index` on `sheet`; empty while its source is
+    /// invalid.
+    #[wasm_bindgen(js_name = pivotFields)]
+    pub fn pivot_fields(&self, sheet: usize, index: usize) -> PivotFields {
+        if self.pivots.is_none() {
+            return PivotFields {
+                names: Vec::new(),
+                types: Vec::new(),
+                date_groups: Vec::new(),
+            };
+        }
+        self.pivot_fields_family(sheet, index)
+    }
+
+    /// The output cells of pivot `index` on `sheet`, in row-major order; empty
+    /// while the pivot has no layout. It serves the pivots that place no
+    /// output: those of a dashboard and the chart copies of a worksheet pivot.
+    #[wasm_bindgen(js_name = pivotOutput)]
+    pub fn pivot_output(&self, sheet: usize, index: usize) -> PivotOutput {
+        if self.pivots.is_none() {
+            return PivotOutput::default();
+        }
+        self.pivot_output_family(sheet, index)
+    }
+
+    /// The axis depth of each data row `start..end` of pivot `index` on
+    /// `sheet`, counted from the first row below the header rows: 0 for the
+    /// grand total, `n` for a group of the `n`th row field. A compact layout
+    /// shows every row field's labels in one column; the depth names the
+    /// field whose number format a label takes. Stops at the last data row;
+    /// empty while the pivot has no layout.
+    #[wasm_bindgen(js_name = pivotRowDepths)]
+    pub fn pivot_row_depths(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        if self.pivots.is_none() {
+            return Vec::new();
+        }
+        self.pivot_row_depths_family(sheet, index, start, end)
+    }
+
+    /// One of core's in-grid questions about pivot `index` on `sheet`, as a
+    /// `PivotOutput`'s cells, by `query`, with `at` its two numbers:
+    /// `QUERY_CELL_PATH` (what output cell `at` is; see `pivot_cell_path`),
+    /// `QUERY_DETAIL_ROWS` (the source rows behind value cell `at`; see
+    /// `pivot_detail_rows`) or `QUERY_EXPAND_BUTTONS` (the +/- buttons in
+    /// output rows `at[0]..at[1]`; see `pivot_expand_buttons`). One export
+    /// in the pivot family answers all three. No cells for another query,
+    /// for `at` without two numbers, or while the pivot has no layout.
+    #[wasm_bindgen(js_name = pivotQuery)]
+    pub fn pivot_query(&self, sheet: usize, index: usize, query: u32, at: &[u32]) -> PivotOutput {
+        let (Some(&first), Some(&second), Some(_)) = (at.first(), at.get(1), self.pivots.as_ref())
+        else {
+            return PivotOutput::default();
+        };
+        self.pivot_query_family(sheet, index, query, (first as usize, second as usize))
+    }
+}
+
+/// The pivot family's bodies of the queries above: entries of its module.
+impl CellStore {
+    #[inline(never)]
+    fn pivot_status_family(&self, sheet: usize) -> Vec<u32> {
         let Some(pivots) = self
             .pivots
             .as_deref()
@@ -792,7 +1400,7 @@ impl CellStore {
                                 .source_kind_at(data.cells.idx(row as usize, col as usize))
                                 != KIND_EMPTY);
                     let size = u32::from(!user_anchor);
-                    [error.slot() as u32 + 1, row, col, size, size, 0, 0]
+                    [error.slot() as u32 + 1, row, col, size, size, 0, 0, 0]
                 }
                 (None, Some(layout)) => [
                     0,
@@ -802,33 +1410,39 @@ impl CellStore {
                     layout.cols as u32,
                     layout.header_rows as u32,
                     layout.label_cols as u32,
+                    layout.page_rows as u32,
                 ],
-                (None, None) => [0, row, col, 0, 0, 0, 0],
+                (None, None) => [0, row, col, 0, 0, 0, 0, 0],
             };
             status.extend(record);
         }
         status
     }
 
-    /// The fields of pivot `index` on `sheet`; empty while its source is
-    /// invalid.
-    #[wasm_bindgen(js_name = pivotFields)]
-    pub fn pivot_fields(&self, sheet: usize, index: usize) -> PivotFields {
+    #[inline(never)]
+    fn pivot_fields_family(&self, sheet: usize, index: usize) -> PivotFields {
         let fields = self
             .pivots
             .as_deref()
             .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
             .and_then(|pivot| self.read_pivot_source(&pivot.saved.source).ok())
             .map(|source| source_fields(&source));
-        let (names, types) = fields.unwrap_or_default();
-        PivotFields { names, types }
+        fields.map_or_else(
+            || PivotFields {
+                names: Vec::new(),
+                types: Vec::new(),
+                date_groups: Vec::new(),
+            },
+            |found| PivotFields {
+                names: found.names,
+                types: found.types,
+                date_groups: found.date_groups,
+            },
+        )
     }
 
-    /// The output cells of pivot `index` on `sheet`, in row-major order; empty
-    /// while the pivot has no layout. It serves the pivots that place no
-    /// output: those of a dashboard and the chart copies of a worksheet pivot.
-    #[wasm_bindgen(js_name = pivotOutput)]
-    pub fn pivot_output(&self, sheet: usize, index: usize) -> PivotOutput {
+    #[inline(never)]
+    fn pivot_output_family(&self, sheet: usize, index: usize) -> PivotOutput {
         let mut output = PivotOutput::default();
         let Some(pivot) = self
             .pivots
@@ -845,6 +1459,7 @@ impl CellStore {
             layout.cols,
             layout.header_rows,
             layout.label_cols,
+            layout.page_rows,
         ]
         .map(|count| u32::try_from(count).unwrap_or(u32::MAX));
         let mut cells: Vec<Value> = (0..layout.rows * layout.cols)
@@ -864,6 +1479,126 @@ impl CellStore {
         }
         output
     }
+
+    #[inline(never)]
+    fn pivot_row_depths_family(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        let Some(pivot) = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))
+        else {
+            return Vec::new();
+        };
+        let (Some(layout), Some(cache)) = (pivot.layout.as_ref(), pivot.cache.as_ref()) else {
+            return Vec::new();
+        };
+        (start..end)
+            .map_while(|row| cache.row_depth(layout, row))
+            .collect()
+    }
+
+    #[inline(never)]
+    fn pivot_query_family(
+        &self,
+        sheet: usize,
+        index: usize,
+        query: u32,
+        (first, second): (usize, usize),
+    ) -> PivotOutput {
+        if query == QUERY_CELL_PATH {
+            return self.pivot_cell_path(sheet, index, first, second);
+        }
+        let words = if query == QUERY_DETAIL_ROWS {
+            self.pivot_detail_rows(sheet, index, first, second)
+        } else if query == QUERY_EXPAND_BUTTONS {
+            self.pivot_expand_buttons(sheet, index, first, second)
+        } else {
+            Vec::new()
+        };
+        let mut output = PivotOutput::default();
+        for word in words {
+            output.push(&Value::Number(f64::from(word)));
+        }
+        output
+    }
+
+    /// What output cell (`row`, `col`), counted from the anchor, of pivot
+    /// `index` on `sheet` is, as cells. First come the info words as
+    /// numbers: area, slot + 1, field axis (0 none, 1 rows, 2 columns),
+    /// field depth, page field + 1, row item count and column item count,
+    /// then each row item's field and each column item's field, outermost
+    /// first. The items' keys follow in the same order. Areas: 0 outside, 1
+    /// report filter, 2 row caption, 3 column caption, 4 value caption, 5
+    /// row label, 6 column label, 7 value, 8 blank.
+    pub(crate) fn pivot_cell_path(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> PivotOutput {
+        let mut output = PivotOutput::default();
+        if let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) {
+            output.push_cell_path(cache, &cache.cell_path(layout, row, col));
+        }
+        output
+    }
+
+    /// The source rows behind value cell (`row`, `col`) of pivot `index` on
+    /// `sheet`, ascending, counted from the source's first data row (a model
+    /// source's base table): Excel's Show Details. Empty for any other cell.
+    pub(crate) fn pivot_detail_rows(
+        &self,
+        sheet: usize,
+        index: usize,
+        row: usize,
+        col: usize,
+    ) -> Vec<u32> {
+        let Some((cache, layout)) = self.pivot_cache_layout(sheet, index) else {
+            return Vec::new();
+        };
+        let path = cache.cell_path(layout, row, col);
+        match (path.area, path.row_group, path.col_group) {
+            (CellArea::Value, Some(row_group), Some(col_group)) => {
+                cache.detail_rows((row_group, col_group))
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Excel's +/- buttons of pivot `index` on `sheet` in its output rows
+    /// `start..end`: `[row, col, collapsed, depth]` per button, counted from
+    /// the anchor, `depth` that of the item's field.
+    pub(crate) fn pivot_expand_buttons(
+        &self,
+        sheet: usize,
+        index: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<u32> {
+        self.pivot_cache_layout(sheet, index)
+            .map(|(cache, layout)| cache.expand_buttons(layout, start..end))
+            .unwrap_or_default()
+    }
+
+    /// The cache and layout of pivot `index` on `sheet`, while it has both.
+    fn pivot_cache_layout(
+        &self,
+        sheet: usize,
+        index: usize,
+    ) -> Option<(&PivotCache, &PivotLayout)> {
+        let pivot = self
+            .pivots
+            .as_deref()
+            .and_then(|registry| registry.sheets.get(&sheet)?.get(index))?;
+        Some((pivot.cache.as_ref()?, pivot.layout.as_ref()?))
+    }
 }
 
 /// The output cells of a pivot that places none in cells, in row-major order.
@@ -873,10 +1608,59 @@ pub struct PivotOutput {
     kinds: Vec<u8>,
     numbers: Vec<f64>,
     texts: Vec<String>,
-    layout: [u32; 4],
+    layout: [u32; 5],
+}
+
+/// A summary: the lists hold one entry per output cell.
+impl std::fmt::Debug for PivotOutput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PivotOutput")
+            .field("cells", &self.kinds.len())
+            .field("layout", &self.layout)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PivotOutput {
+    /// Pushes `path`'s info words, then its items' keys (see
+    /// `CellStore::pivot_cell_path`).
+    fn push_cell_path(&mut self, cache: &PivotCache, path: &CellPath) {
+        let index = |value: Option<usize>| value.map_or(0, |at| at + 1);
+        let (axis, depth) = match path.field {
+            Some((true, depth)) => (1, depth as usize),
+            Some((false, depth)) => (2, depth as usize),
+            None => (0, 0),
+        };
+        let row_items = path
+            .row_group
+            .map(|group| cache.group_items(true, group))
+            .unwrap_or_default();
+        let col_items = path
+            .col_group
+            .map(|group| cache.group_items(false, group))
+            .unwrap_or_default();
+        let info = [
+            path.area as usize,
+            index(path.slot),
+            axis,
+            depth,
+            index(path.page_field),
+            row_items.len(),
+            col_items.len(),
+        ];
+        let items = row_items.iter().chain(&col_items);
+        for word in info
+            .into_iter()
+            .chain(items.clone().map(|(field, _)| *field))
+        {
+            self.push(&Value::Number(word as f64));
+        }
+        for (_, key) in items {
+            self.push(key);
+        }
+    }
+
     fn push(&mut self, value: &Value) {
         let (kind, number) = match value {
             Value::Blank => (0, 0.0),
@@ -915,8 +1699,10 @@ impl PivotOutput {
         std::mem::take(&mut self.texts)
     }
 
-    /// `[rows, cols, headerRows, labelCols]` of the output; zeros without a layout.
+    /// `[rows, cols, headerRows, labelCols, pageRows]` of the output; zeros
+    /// without a layout.
     #[wasm_bindgen(js_name = layout)]
+    #[must_use]
     pub fn layout(&self) -> Vec<u32> {
         self.layout.to_vec()
     }
@@ -1030,7 +1816,20 @@ impl CellStore {
 
     /// Updates every pivot with pending changes and recomputes the formulas
     /// that read changed output, round by round, until nothing changes.
+    /// Pending changes wait, recorded, while the pivot family is not resident.
     pub(crate) fn settle_pivots(&mut self) {
+        if self.pivots.as_deref().is_none_or(PivotRegistry::is_idle)
+            || !crate::families::is_resident(crate::families::Module::Pivot)
+        {
+            return;
+        }
+        self.settle_pivots_family();
+    }
+
+    /// The pivot family's entry: [`Self::settle_pivots`] once the family is
+    /// resident. The `_family` suffix keeps wasm-opt from inlining it back.
+    #[inline(never)]
+    fn settle_pivots_family(&mut self) {
         for _ in 0..MAX_SETTLE_ROUNDS {
             let mut changed = self.update_pivots();
             if changed.is_empty() {
@@ -1319,29 +2118,21 @@ impl CellStore {
             *related = rects.into_boxed_slice();
         }
 
-        let pending = &mut pivot.pending;
-        match pivot.cache.as_mut() {
-            Some(cache) if !pending.rebuild && pivot.source == Some(rect) => {
-                if pending.headers {
-                    cache.update_headers(&source);
-                }
-
-                pending.rows.sort_unstable();
-                pending.rows.dedup();
-                cache.update_rows(&pending.rows, &source);
-            }
-            _ => {
-                // Free the old cache before building the new one, and leave
-                // `None` when the build fails.
-                pivot.cache = None;
-                pivot.source = Some(rect);
-                let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
-                cache.name_measures(|id| {
-                    self.measure_by_id(id)
-                        .map(|measure| measure.to.column.clone())
-                });
-                pivot.cache = Some(cache);
-            }
+        let updated = pivot.source == Some(rect)
+            && pivot
+                .pending
+                .apply(pivot.cache.as_mut(), &pivot.saved.definition, &source);
+        if !updated {
+            // Free the old cache before building the new one, and leave
+            // `None` when the build fails.
+            pivot.cache = None;
+            pivot.source = Some(rect);
+            let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
+            cache.name_measures(|id| {
+                self.measure_by_id(id)
+                    .map(|measure| measure.to.column.clone())
+            });
+            pivot.cache = Some(cache);
         }
         Ok(())
     }
@@ -1399,8 +2190,8 @@ impl CellStore {
         self.mark_pivot_cells_dirty(owner, changed)
     }
 
-    /// Shows `error` at the pivot's anchor and keeps `attempt` (or the anchor
-    /// cell) registered, so clearing a blocker or the anchor retries it.
+    /// Shows `error` at the pivot's anchor. See [`Self::show_output_error`]
+    /// for how `attempt` stays registered.
     fn show_pivot_error(
         &mut self,
         owner: usize,
@@ -1569,7 +2360,9 @@ impl CellStore {
     }
 }
 
-/// Records the source changes of one finished sheet in `pending`.
+/// Records in `pending` the changes to the source `rect`: the dirty seeds of
+/// its sheet when `capture_dirty` (the pass finished that sheet), and the
+/// formula results in `affected`.
 fn capture_source(
     data: &SheetData,
     rect: SourceRect,

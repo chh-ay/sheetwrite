@@ -60,7 +60,13 @@ const KEYS: Readonly<
     shape: "circle",
     tone: "accent",
   },
-  mac: { name: "Mac", detail: "Apple M5 Pro", icon: "laptop", shape: "diamond", tone: "violet" },
+  mac: {
+    name: "Mac",
+    detail: "Apple M5 Pro",
+    icon: "laptop",
+    shape: "diamond",
+    tone: "violet",
+  },
   range: {
     name: "Range",
     detail: "Lowest to highest across machines and engines",
@@ -70,7 +76,11 @@ const KEYS: Readonly<
   },
 };
 
-const KEY_NAMES: Readonly<Record<string, LaneKey>> = { Linux: "linux", Mac: "mac", Range: "range" };
+const KEY_NAMES: Readonly<Record<string, LaneKey>> = {
+  Linux: "linux",
+  Mac: "mac",
+  Range: "range",
+};
 
 const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?`;
 const RANGE = String.raw`(${NUMBER})(?:–(${NUMBER}))?`;
@@ -79,7 +89,12 @@ const FRACTION_OF_TIME = new RegExp(String.raw`^${RANGE} of the (?:time|work)$`,
 const TIMES_FASTER = new RegExp(String.raw`^(?:about )?${RANGE}× faster$`, "u");
 const INSTEAD_OF = new RegExp(String.raw`^${TIME} instead of ${TIME}$`, "u");
 const LESS_TIME = new RegExp(String.raw`^(${NUMBER})% less time$`, "u");
-const SECONDS: Readonly<Record<string, number>> = { ns: 1e-9, µs: 1e-6, ms: 1e-3, s: 1 };
+const SECONDS: Readonly<Record<string, number>> = {
+  ns: 1e-9,
+  µs: 1e-6,
+  ms: 1e-3,
+  s: 1,
+};
 
 const number = (text: string) => Number(text.replaceAll(",", ""));
 
@@ -102,9 +117,9 @@ export function resultRatios(text: string): LaneResult["ratios"] {
   if (faster !== null) return ends(faster[1], faster[2]);
   const instead = INSTEAD_OF.exec(text);
   if (instead !== null) {
-    const [, after = "", afterUnit = "", before = "", beforeUnit = ""] = instead;
+    const [, after = "", after_unit = "", before = "", before_unit = ""] = instead;
     return [
-      (number(before) * (SECONDS[beforeUnit] ?? 1)) / (number(after) * (SECONDS[afterUnit] ?? 1)),
+      (number(before) * (SECONDS[before_unit] ?? 1)) / (number(after) * (SECONDS[after_unit] ?? 1)),
     ];
   }
   const less = LESS_TIME.exec(text);
@@ -149,7 +164,7 @@ export function parseReleaseLanes(meta: string, body: string, id: string): Relea
 }
 
 /** Escaped text with `code` spans, as a workload label writes them. */
-function labelHtml(label: string): string {
+function label_html(label: string): string {
   return escapeHtml(label).replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
@@ -176,7 +191,7 @@ function row(entry: ReleaseLaneRow, axis: RatioAxis): string {
         `<span data-machine="${result.key}">${legendMark(KEYS[result.key].shape, KEYS[result.key].tone)}${KEYS[result.key].name} <b>${escapeHtml(result.text)}</b></span>`,
     )
     .join("");
-  return `<li class="machines__row"><span class="machines__label">${labelHtml(entry.label)}</span><span class="machines__lane">${lane}</span><span class="machines__values">${values}</span></li>`;
+  return `<li class="machines__row"><span class="machines__label">${label_html(entry.label)}</span><span class="machines__lane">${lane}</span><span class="machines__values">${values}</span></li>`;
 }
 
 /** The lanes as HTML: a legend of the machines used, the axis, then one row per workload. */
@@ -197,7 +212,7 @@ export function renderReleaseLanes(figure: ReleaseLanes, icon: PerfIconMarkup): 
     `<figure class="machines machines--words" aria-labelledby="${figure.id}-title" data-pagefind-ignore>`,
     `<p class="machines__title" id="${figure.id}-title">${escapeHtml(figure.title)}</p>`,
     `<ul class="machines__legend">${legend}</ul>`,
-    `<p class="machines__axis-title">Times faster than ${escapeHtml(figure.base)} on the same machine, log scale: 1× is as fast as ${escapeHtml(figure.base)}.</p>`,
+    `<p class="machines__axis-title">Speed against ${escapeHtml(figure.base)} on the same machine, log scale: right of 1× is faster, left of 1× is slower. "0.5 of the time" plots at 2× faster.</p>`,
     `<div class="machines__axis" aria-hidden="true"><span class="machines__ticks">${ratioTicks(axis)}</span></div>`,
     `<ul class="machines__rows">${figure.rows.map((entry) => row(entry, axis)).join("")}</ul>`,
     "</figure>",

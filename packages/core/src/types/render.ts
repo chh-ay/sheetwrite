@@ -4,7 +4,11 @@
 import type { CellScalar, CellStyle, Column } from "./cell.js";
 import type { VisibleWindowView } from "./store.js";
 
-/** Resolved canvas colors, typography, and geometry used for painting. */
+/**
+ * Resolved colors, typography and geometry for painting the canvas and colouring
+ * the built-in chrome. `accent` defaults to `#00744f` (`#3edc9b` in the dark
+ * theme); CSS can set it with `--sheetwrite-accent`.
+ */
 export interface Theme {
   /** Canvas font shorthand used for unstyled cells. */
   font: string;
@@ -14,10 +18,21 @@ export interface Theme {
   fg: string;
   /** CSS color used for cell grid lines. */
   gridLine: string;
+  /**
+   * CSS color of a cell border with no color of its own: Excel's Automatic,
+   * black on a light sheet and light on a dark one.
+   */
+  automaticBorder: string;
   /** CSS color painted behind column and row headers. */
   headerBg: string;
   /** CSS color used for column letters and row numbers. */
   headerFg: string;
+  /**
+   * CSS color for accents in the built-in chrome: primary buttons, checked
+   * boxes, pressed toggles, focus rings and the active ribbon tab. Header
+   * text keeps `headerFg`.
+   */
+  accent: string;
   /** CSS color painted over the selected region. */
   selection: string;
   /** CSS color used for the active selection outline. */
@@ -77,6 +92,12 @@ export interface RenderLayout {
   merges?: ReadonlyArray<{ r0: number; c0: number; r1: number; c1: number }>;
   /** Columns whose registered renderer owns cell content in the DOM overlay. */
   domRendererColumns?: Uint8Array;
+  /**
+   * The sheet shows right to left (`Sheet.rightToLeft`). The frame still
+   * paints left to right, for the grid to mirror on screen; text is drawn
+   * mirrored, so it reads as usual once the frame is.
+   */
+  rightToLeft?: boolean;
 }
 
 export interface Viewport {
@@ -107,6 +128,20 @@ export interface Viewport {
    * `Theme.selectionBorder`, as Excel shows a filtered list's numbers in blue.
    */
   filteredRows?: { start: number; end: number };
+  /**
+   * The header cells in view that hold a filter button: an AutoFilter's
+   * header row and a pivot's field captions, each as a view row and its
+   * first and last columns. Their text lays out in a box that ends before
+   * the filter button, as in Excel.
+   */
+  filterHeaders?: readonly FilterHeaderSpan[];
+}
+
+/** A run of header cells with filter buttons: one view row, from `start` to `end` columns. */
+export interface FilterHeaderSpan {
+  readonly row: number;
+  readonly start: number;
+  readonly end: number;
 }
 
 /** One frozen-pane paint: a window plus the clip rect and scroll offsets it paints with. */
@@ -125,6 +160,8 @@ export interface PanePaint {
   rowNumbers?: Uint32Array;
   /** The filtered list's rows, like `Viewport.filteredRows`. */
   filteredRows?: { start: number; end: number };
+  /** The filter button header cells, like `Viewport.filterHeaders`. */
+  filterHeaders?: readonly FilterHeaderSpan[];
 }
 
 export interface Renderer {

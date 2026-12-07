@@ -1,15 +1,18 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import {
-  FIRST_PAINT_BROTLI_GATE_BYTES,
-  FIRST_PAINT_DEFERRED_MODULE,
-  type FirstPaintTiming,
-  firstPaintGate,
-  validateFirstPaintEvidence,
-} from "./first-paint-evidence.js";
 import { validateBundlerEvidence, validateComparableAttribution } from "./size-bundler-evidence.js";
 import { classifyPackedPath, summarizePack } from "./size-install.js";
-import { BUNDLER_SOURCE_MAP_MODE, SIZE_PROTOCOL_VERSION } from "./size-report.js";
+import {
+  BUNDLER_SOURCE_MAP_MODE,
+  capturePublishedRelease,
+  ENGINE_FIRST_LOAD_FILES,
+  engineBudgetFailures,
+  measureEngineModules,
+  SIZE_PROTOCOL_VERSION,
+} from "./size-report.js";
 
 type Bundler = "next" | "vite" | "webpack";
 
@@ -90,11 +93,15 @@ const VITE_ROLES = [
   "chrome-async",
 ];
 
+/** One engine family module, which every bundler emits as a lazy asset. */
+const FAMILY_ASSET = asset("engine-families-async", "wasm", "dist/stats-any-hash.wasm");
+
 function comparable(bundler: "next" | "vite", overrides: Record<string, unknown> = {}) {
   const roles = bundler === "next" ? ["core-initial"] : VITE_ROLES;
   const assets = [
     ...roles.map((role) => asset(role)),
     asset("core-initial", "wasm", "dist/runtime.wasm"),
+    FAMILY_ASSET,
   ];
   return validateBundlerEvidence(evidence(assets, bundler, overrides));
 }
@@ -133,17 +140,33 @@ describe("manifest ownership", () => {
     ["a duplicate asset", [core, worker, ribbon, wasm, core], "duplicate asset"],
     [
       "a worker leaked into an initial entry",
-      [core, { ...worker, roles: ["core-initial", "worker-async"] }, ribbon, wasm],
+      [core, { ...worker, roles: ["core-initial", "worker-async"] }, ribbon, wasm, FAMILY_ASSET],
       "leaked into an initial entry",
     ],
     [
       "an unclassified asset",
-      [{ ...core, owner: "unclassified" }, worker, ribbon, wasm],
+      [{ ...core, owner: "unclassified" }, worker, ribbon, wasm, FAMILY_ASSET],
       "missing path, kind, owner, or roles",
     ],
     [
       "a lazy chunk leaked into an initial entry",
-      [core, worker, { ...ribbon, roles: ["chrome-async", "core-initial"] }, wasm],
+      [core, worker, { ...ribbon, roles: ["chrome-async", "core-initial"] }, wasm, FAMILY_ASSET],
+      "leaked into an initial entry",
+    ],
+    [
+      "a missing engine family module",
+      [core, worker, ribbon, wasm],
+      "missing required engine-families-async",
+    ],
+    [
+      "an engine family module in an initial entry",
+      [
+        core,
+        worker,
+        ribbon,
+        wasm,
+        { ...FAMILY_ASSET, roles: ["core-initial", "engine-families-async"] },
+      ],
       "leaked into an initial entry",
     ],
   ])("rejects %s", (_label, assets, message) => {
@@ -175,114 +198,116 @@ describe("manifest ownership", () => {
     }
   });
 });
-
-interface FirstPaintVariant {
-  initialJavaScript: { rawBytes: number; gzipBytes: number; brotliBytes: number };
-  timing: FirstPaintTiming;
-  checksum: string;
-}
-interface FirstPaintFixture {
-  provenance: ReturnType<typeof provenance>;
-  baseline: FirstPaintVariant;
-  candidate: FirstPaintVariant;
-  delta: { rawBytes: number; gzipBytes: number; brotliBytes: number; brotliPercent: number };
-}
-
-const steady = (ms: number): number[] => new Array(10).fill(ms);
-
-function timing(samplesMs: number[]): FirstPaintTiming {
-  const sorted = [...samplesMs].sort((left, right) => left - right);
-  const rank = (fraction: number) => sorted[Math.ceil(sorted.length * fraction) - 1] ?? Number.NaN;
-  return { samplesMs, medianMs: rank(0.5), p95Ms: rank(0.95) };
-}
-
-function firstPaintEvidence() {
-  const fixture = (bundler: "next" | "vite") => ({
-    bundler,
-    version: MINIFIERS[bundler].version,
-    provenance: provenance(bundler),
-    eagerImports: EAGER_IMPORTS,
-    baseline: {
-      initialJavaScript: { rawBytes: 200_000, gzipBytes: 70_000, brotliBytes: 60_000 },
-      timing: timing(steady(20)),
-      checksum: "a".repeat(64),
-    },
-    candidate: {
-      initialJavaScript: { rawBytes: 160_000, gzipBytes: 56_000, brotliBytes: 50_000 },
-      timing: timing(steady(19)),
-      checksum: "a".repeat(64),
-      deferredChunk: "assets/clipboard-controller.js",
-      interaction: {
-        module: FIRST_PAINT_DEFERRED_MODULE,
-        loaded: true,
-        successOutcome: "empty",
-        errorOutcome: "unsupported",
-        rejected: false,
-      },
-    },
-    delta: {
-      rawBytes: 40_000,
-      gzipBytes: 14_000,
-      brotliBytes: 10_000,
-      brotliPercent: (10_000 / 60_000) * 100,
-    },
-  });
-  return {
-    schemaVersion: SIZE_PROTOCOL_VERSION,
-    kind: "first-paint-counterfactual",
-    candidate: {
-      fixtureOnly: true,
-      shipping: false,
-      deferredModules: [FIRST_PAINT_DEFERRED_MODULE],
-    },
-    thresholds: {
-      brotliBytes: FIRST_PAINT_BROTLI_GATE_BYTES,
-      percent: 10,
-      timing: "median-and-p95-no-slower",
-    },
-    fixtures: [fixture("next"), fixture("vite")] as [FirstPaintFixture, FirstPaintFixture],
+describe("published release capture", () => {
+  const metadata = (url: string) => {
+    const version = "1.2.3";
+    return Response.json({
+      version,
+      dist: { fileCount: 3, tarball: `${url}.tgz`, unpackedSize: 30 },
+    });
   };
-}
 
-describe("first-paint counterfactual evidence", () => {
-  it("admits complete comparable evidence only when both size and timing gates pass", () => {
-    const evidence = firstPaintEvidence();
-    expect(validateFirstPaintEvidence(evidence).fixtures).toHaveLength(2);
-    expect(firstPaintGate(evidence)).toEqual({ admitted: true, reasons: [] });
+  it("waits for a newly published tarball", async () => {
+    let missing_tarballs = 2;
+    const waits: number[] = [];
+    const release = await capturePublishedRelease("1.2.3", {
+      fetch: async (url) => {
+        if (!url.endsWith(".tgz")) return metadata(url);
+        if (missing_tarballs > 0) {
+          missing_tarballs -= 1;
+          return new Response("", { status: 404 });
+        }
+        return new Response(new Uint8Array(5));
+      },
+      sleep: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      log: () => {},
+    });
+    expect(waits).toEqual([10_000, 20_000]);
+    expect(release.metrics["package.@sheetwrite/wasm.tarballBytes"]?.actual).toBe(5);
   });
 
-  it.each<[string, (fixture: FirstPaintFixture) => void]>([
-    ["checksum", (fixture) => (fixture.candidate.checksum = "b".repeat(64))],
-    ["provenance", (fixture) => (fixture.provenance.buildMode = "development")],
-    ["samples", (fixture) => (fixture.candidate.timing.samplesMs = [19])],
-    ["recorded delta", (fixture) => (fixture.delta.brotliBytes = 9_999)],
-  ])("rejects an incomparable %s", (_label, mutate) => {
-    const evidence = firstPaintEvidence();
-    mutate(evidence.fixtures[0]);
-    expect(() => validateFirstPaintEvidence(evidence)).toThrow();
+  it("fails when the version stays missing", async () => {
+    const waits: number[] = [];
+    const capture = capturePublishedRelease("1.2.3", {
+      fetch: async () => new Response("", { status: 404 }),
+      sleep: async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      log: () => {},
+    });
+    await expect(capture).rejects.toThrow("Published package not found");
+    expect(waits.reduce((total, wait) => total + wait, 0)).toBeLessThanOrEqual(600_000);
+    expect(waits.length).toBeGreaterThan(5);
   });
 
-  it.each([
-    ["bytes", { candidateBrotli: 60_000 - (FIRST_PAINT_BROTLI_GATE_BYTES - 1) }],
-    ["percent", { baselineBrotli: 100_000, candidateBrotli: 92_000 }],
-    ["median", { baselineMs: [...steady(20).slice(1), 40], candidateMs: steady(21) }],
-    ["p95", { candidateMs: [...steady(19).slice(1), 25] }],
-  ] as const)("blocks admission when only the %s gate fails", (_gate, change) => {
-    const evidence = firstPaintEvidence();
-    const vite = evidence.fixtures[1];
-    if ("baselineBrotli" in change)
-      vite.baseline.initialJavaScript.brotliBytes = change.baselineBrotli;
-    if ("candidateBrotli" in change)
-      vite.candidate.initialJavaScript.brotliBytes = change.candidateBrotli;
-    if ("baselineMs" in change) vite.baseline.timing = timing([...change.baselineMs]);
-    if ("candidateMs" in change) vite.candidate.timing = timing([...change.candidateMs]);
-    const baselineBytes = vite.baseline.initialJavaScript.brotliBytes;
-    const reduction = baselineBytes - vite.candidate.initialJavaScript.brotliBytes;
-    vite.delta.brotliBytes = reduction;
-    vite.delta.brotliPercent = (reduction / baselineBytes) * 100;
+  it("fails at once on other statuses", async () => {
+    const capture = capturePublishedRelease("1.2.3", {
+      fetch: async () => new Response("", { status: 500 }),
+      sleep: async () => {
+        throw new Error("should not wait");
+      },
+      log: () => {},
+    });
+    await expect(capture).rejects.toThrow("Published package not found");
+  });
+});
 
-    const decision = firstPaintGate(evidence);
-    expect(decision.admitted).toBe(false);
-    expect(decision.reasons).toHaveLength(1);
+describe("engine module budgets", () => {
+  const roots: string[] = [];
+  afterEach(async () => {
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  /** An unpacked engine package with the primary, the first-load glue and two families. */
+  async function engine_package(): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "sheetwrite-engine-budgets-"));
+    roots.push(root);
+    await mkdir(join(root, "pkg/families"), { recursive: true });
+    for (const path of [
+      ...ENGINE_FIRST_LOAD_FILES,
+      "pkg/families/lambda.wasm",
+      "pkg/families/text.wasm",
+    ]) {
+      await writeFile(join(root, path), path.repeat(40));
+    }
+    return root;
+  }
+
+  it("budgets the primary, each family and the first load, and fails the module over its budget", async () => {
+    const root = await engine_package();
+    const roomy = 1_000_000;
+    const engine = await measureEngineModules(root, {
+      firstLoadBrotliBytes: roomy,
+      modules: { primary: roomy, lambda: roomy, text: 1 },
+    });
+
+    expect(engine.modules.map((entry) => [entry.name, entry.path])).toEqual([
+      ["primary", "pkg/sheetwrite_wasm_bg.wasm"],
+      ["lambda", "pkg/families/lambda.wasm"],
+      ["text", "pkg/families/text.wasm"],
+    ]);
+    expect(engineBudgetFailures(engine)).toEqual([
+      expect.stringMatching(/^Engine text is \d+ Brotli bytes, over its budget of 1$/),
+    ]);
+    const exact = { ...engine.firstLoad, budgetBytes: engine.firstLoad.brotliBytes };
+    expect(engineBudgetFailures({ modules: [], firstLoad: exact })).toEqual([]);
+    expect(
+      engineBudgetFailures({
+        modules: [],
+        firstLoad: { ...exact, budgetBytes: exact.brotliBytes - 1 },
+      }),
+    ).toEqual([expect.stringContaining("Engine first load")]);
+  });
+
+  it("rejects a family without a budget and a budget without a family", async () => {
+    const root = await engine_package();
+    const measure = measureEngineModules(root, {
+      firstLoadBrotliBytes: 1,
+      modules: { primary: 1, lambda: 1, pivot: 1 },
+    });
+
+    await expect(measure).rejects.toThrow("no budget: text; no module: pivot");
   });
 });

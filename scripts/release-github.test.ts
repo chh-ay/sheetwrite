@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -9,14 +10,15 @@ import {
   type PackageReleaseIdentity,
   provenanceCommitFromAttestations,
 } from "./release-github.js";
+import { changelogUrl, GITHUB_RELEASE_BODY_LIMIT } from "./release-notes.js";
 import { PUBLISHABLE_PACKAGE_ORDER } from "./workspace-tooling.js";
 
 const sha = "a".repeat(40);
-const olderCommit = "b".repeat(40);
+const older_commit = "b".repeat(40);
 const version = "0.5.4";
 
-function result(exitCode: number, stdout = "", stderr = ""): CommandResult {
-  return { exitCode, stdout, stderr };
+function result(exit_code: number, stdout = "", stderr = ""): CommandResult {
+  return { exitCode: exit_code, stdout, stderr };
 }
 
 /** One line as `@changesets/changelog-github` writes it. */
@@ -28,8 +30,8 @@ const provenance = entry(173, "chh-ay", "Publish each package with npm provenanc
 const pivots = `${entry(170, "chh-ay", "Add pivot tables.")}
   
   Pivot tables update when their source cells change.`;
-const engineStart = entry(176, "alice", "Make the engine start faster.");
-const dependencyUpdate = `- Updated dependencies [[\`1700000\`](https://github.com/chh-ay/sheetwrite/commit/1700000)]:
+const engine_start = entry(176, "alice", "Make the engine start faster.");
+const dependency_update = `- Updated dependencies [[\`1700000\`](https://github.com/chh-ay/sheetwrite/commit/1700000)]:
   - @sheetwrite/core@0.5.4`;
 
 function changelog(name: string, groups: Readonly<Record<string, readonly string[]>>): string {
@@ -42,59 +44,51 @@ function changelog(name: string, groups: Readonly<Record<string, readonly string
 const changelogs: Readonly<Record<string, string>> = {
   "@sheetwrite/core": changelog("@sheetwrite/core", {
     "Minor Changes": [pivots],
-    "Patch Changes": [provenance, dependencyUpdate],
+    "Patch Changes": [provenance, dependency_update],
   }),
   "@sheetwrite/wasm": changelog("@sheetwrite/wasm", {
     "Patch Changes": [
       entry(171, "alice", "Fix a rounding error in `ROUND`."),
-      engineStart,
+      engine_start,
       provenance,
     ],
   }),
   // The same text from another changeset is another entry.
-  "@sheetwrite/formulas": changelog("@sheetwrite/formulas", {
+  "@sheetwrite/queries": changelog("@sheetwrite/queries", {
     "Patch Changes": [
       entry(175, "carol", "Fix a rounding error in `ROUND`."),
-      engineStart,
+      engine_start,
       provenance,
     ],
   }),
-  "@sheetwrite/queries": changelog("@sheetwrite/queries", {
-    "Patch Changes": [provenance, dependencyUpdate],
-  }),
   "@sheetwrite/xlsx": changelog("@sheetwrite/xlsx", {
-    "Minor Changes": [dependencyUpdate],
+    "Minor Changes": [dependency_update],
     "Patch Changes": [provenance],
-  }),
-  "@sheetwrite/charts": changelog("@sheetwrite/charts", {
-    "Patch Changes": [provenance, dependencyUpdate],
-  }),
-  "@sheetwrite/formula-assist": changelog("@sheetwrite/formula-assist", {
-    "Patch Changes": [provenance, dependencyUpdate],
   }),
   "@sheetwrite/react": changelog("@sheetwrite/react", {
     "Patch Changes": [
       pivots,
       entry(172, "bob", "Keep focus in the grid after paste."),
       provenance,
-      dependencyUpdate,
+      dependency_update,
     ],
   }),
-  "@sheetwrite/vue": changelog("@sheetwrite/vue", {
-    "Patch Changes": [provenance, dependencyUpdate],
-  }),
   "@sheetwrite/svelte": changelog("@sheetwrite/svelte", {
-    "Patch Changes": [dependencyUpdate, provenance],
+    "Patch Changes": [dependency_update, provenance],
   }),
 };
 
-async function changelogFor(name: string): Promise<string> {
-  const text = changelogs[name];
-  if (text === undefined) throw new Error(`No fixture CHANGELOG for ${name}`);
-  return text;
+/** Packages without their own fixture got only the shared provenance fix and a dependency update. */
+async function changelog_for(name: string): Promise<string> {
+  return changelogs[name] ?? changelog(name, { "Patch Changes": [provenance, dependency_update] });
 }
 
-const expectedNotes = `## All packages
+const all_names =
+  "`@sheetwrite/core`, `@sheetwrite/wasm`, `@sheetwrite/xlsx`, `@sheetwrite/queries`, `@sheetwrite/charts`, `@sheetwrite/formula-assist`, `@sheetwrite/react`, `@sheetwrite/vue` and `@sheetwrite/svelte`";
+
+const expected_notes = `All nine packages are released together at 0.5.4: ${all_names}. Update them together.
+
+## All packages
 
 ### Patch Changes
 
@@ -117,9 +111,9 @@ const expectedNotes = `## All packages
 - Fix a rounding error in \`ROUND\`. (#171 by @alice)
 - Make the engine start faster. (#176 by @alice)
 
-  _Also in \`@sheetwrite/formulas\`._
+  _Also in \`@sheetwrite/queries\`._
 
-## @sheetwrite/formulas
+## @sheetwrite/queries
 
 ### Patch Changes
 
@@ -150,7 +144,15 @@ class RepositoryState {
   readonly releases = new Map<string, GithubRelease>();
 
   readonly runner: CommandRunner = async (command) => {
-    this.commands.push([...command]);
+    // The notes file is removed once gh returns, so record the body gh read.
+    const notes_file_index = command.indexOf("--notes-file") + 1;
+    this.commands.push(
+      command.map((argument, index) =>
+        notes_file_index > 0 && index === notes_file_index
+          ? readFileSync(argument, "utf8")
+          : argument,
+      ),
+    );
     const [tool, action, ...rest] = command;
     if (tool === "git" && action === "rev-parse") {
       const tag = /^refs\/tags\/(.+)\^\{commit\}$/.exec(rest[1] ?? "")?.[1] ?? "";
@@ -189,16 +191,21 @@ class RepositoryState {
   }
 }
 
-const allPackages: readonly PackageReleaseIdentity[] = PUBLISHABLE_PACKAGE_ORDER.map((name) => ({
+const all_packages: readonly PackageReleaseIdentity[] = PUBLISHABLE_PACKAGE_ORDER.map((name) => ({
   name,
   version,
 }));
 
-function release(state: RepositoryState, attested = sha, published = allPackages) {
-  return ensureVersionRelease(allPackages, published, sha, {
+function release(
+  state: RepositoryState,
+  attested = sha,
+  published = all_packages,
+  read_changelog = changelog_for,
+) {
+  return ensureVersionRelease(all_packages, published, sha, {
     runner: state.runner,
     provenance: async () => attested,
-    readChangelog: changelogFor,
+    readChangelog: read_changelog,
   });
 }
 
@@ -207,7 +214,9 @@ describe("version GitHub release", () => {
     const payload = Buffer.from(
       JSON.stringify({
         predicate: {
-          buildDefinition: { resolvedDependencies: [{ digest: { gitCommit: sha } }] },
+          buildDefinition: {
+            resolvedDependencies: [{ digest: { gitCommit: sha } }],
+          },
         },
       }),
     ).toString("base64");
@@ -239,8 +248,8 @@ describe("version GitHub release", () => {
         sha,
         "--title",
         "Sheetwrite 0.5.4",
-        "--notes",
-        expectedNotes,
+        "--notes-file",
+        expected_notes,
         "--latest",
       ],
     ]);
@@ -254,9 +263,9 @@ describe("version GitHub release", () => {
 
   it("updates the existing release on a rerun instead of creating another", async () => {
     const state = new RepositoryState();
-    for (const identity of allPackages) state.tags.set(`${identity.name}@${version}`, sha);
+    for (const identity of all_packages) state.tags.set(`${identity.name}@${version}`, sha);
     state.tags.set("v0.5.4", sha);
-    state.tags.set("v0.5.3", olderCommit);
+    state.tags.set("v0.5.3", older_commit);
     state.releases.set("v0.5.4", { isDraft: false, isPrerelease: false });
 
     expect(await release(state, sha, [])).toBe("v0.5.4");
@@ -267,7 +276,7 @@ describe("version GitHub release", () => {
         (command) => command[1] === "push" || (command[1] === "tag" && command[2] !== "--list"),
       ),
     ).toEqual([]);
-    const notes = expectedNotes.replace("@sheetwrite/core@0.5.3...v0.5.4", "v0.5.3...v0.5.4");
+    const notes = expected_notes.replace("@sheetwrite/core@0.5.3...v0.5.4", "v0.5.3...v0.5.4");
     expect(state.releaseCommands("edit")).toEqual([
       [
         "gh",
@@ -276,11 +285,52 @@ describe("version GitHub release", () => {
         "v0.5.4",
         "--title",
         "Sheetwrite 0.5.4",
-        "--notes",
+        "--notes-file",
         notes,
         "--latest",
       ],
     ]);
+  });
+
+  it("names every released package when only core has changes", async () => {
+    const state = new RepositoryState();
+    const read_changelog = async (name: string) =>
+      name === "@sheetwrite/core"
+        ? changelog(name, { "Minor Changes": [pivots] })
+        : changelog(name, { "Patch Changes": [dependency_update] });
+
+    await release(state, sha, all_packages, read_changelog);
+
+    const [command] = state.releaseCommands("create");
+    const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
+    expect(notes).toStartWith(
+      `All nine packages are released together at 0.5.4: ${all_names}. Only \`@sheetwrite/core\` has user-facing changes; the others move with it so their versions stay in step. Update them together.\n\n## @sheetwrite/core\n\n`,
+    );
+  });
+
+  it("links each package CHANGELOG when the notes pass GitHub's body limit", async () => {
+    const state = new RepositoryState();
+    const long_entry = entry(180, "alice", "A long change.".padEnd(GITHUB_RELEASE_BODY_LIMIT, "."));
+    const read_changelog = async (name: string) =>
+      name === "@sheetwrite/core"
+        ? changelog(name, { "Minor Changes": [long_entry] })
+        : changelog_for(name);
+
+    await release(state, sha, all_packages, read_changelog);
+
+    const [command] = state.releaseCommands("create");
+    const notes = command?.[command.indexOf("--notes-file") + 1] ?? "";
+    expect(notes.length).toBeLessThanOrEqual(GITHUB_RELEASE_BODY_LIMIT);
+    expect(notes).toStartWith(
+      `All nine packages are released together at 0.5.4: ${all_names}. Update them together.\n\n## Package changelogs\n\n`,
+    );
+    expect(notes).not.toContain("A long change.");
+    for (const name of PUBLISHABLE_PACKAGE_ORDER) {
+      expect(notes).toContain(`- [\`${name}\`](${changelogUrl(name, version)})`);
+    }
+    expect(notes).toEndWith(
+      "**Changes since 0.5.3:** https://github.com/chh-ay/sheetwrite/compare/@sheetwrite/core@0.5.3...v0.5.4\n",
+    );
   });
 
   it.each([
@@ -288,10 +338,10 @@ describe("version GitHub release", () => {
     ["updating", "edit", true],
   ])(
     "does not move Latest when %s the release of an older version",
-    async (_label, verb, hasRelease) => {
+    async (_label, verb, has_release) => {
       const state = new RepositoryState();
-      state.tags.set("v0.10.0", olderCommit);
-      if (hasRelease) state.releases.set("v0.5.4", { isDraft: false, isPrerelease: false });
+      state.tags.set("v0.10.0", older_commit);
+      if (has_release) state.releases.set("v0.5.4", { isDraft: false, isPrerelease: false });
 
       await release(state);
 
@@ -317,31 +367,35 @@ describe("version GitHub release", () => {
     ["the version tag", "v0.5.4"],
   ])("fails closed when %s targets another commit", async (_label, tag) => {
     const state = new RepositoryState();
-    state.tags.set(tag, olderCommit);
+    state.tags.set(tag, older_commit);
 
-    await expect(release(state)).rejects.toThrow(`${tag} targets ${olderCommit}, expected ${sha}`);
+    await expect(release(state)).rejects.toThrow(`${tag} targets ${older_commit}, expected ${sha}`);
     expect(state.releaseCommands("create")).toEqual([]);
   });
 
   it("only verifies package tags when this commit published nothing", async () => {
     const state = new RepositoryState();
-    for (const identity of allPackages) state.tags.set(`${identity.name}@${version}`, olderCommit);
+    for (const identity of all_packages)
+      state.tags.set(`${identity.name}@${version}`, older_commit);
 
-    expect(await release(state, olderCommit, [])).toBeUndefined();
+    expect(await release(state, older_commit, [])).toBeUndefined();
     expect(
       state.commands.filter((command) => command[0] !== "git" || command[1] !== "rev-parse"),
     ).toEqual([]);
 
     // A package published from this commit must attest to it.
-    await expect(release(new RepositoryState(), olderCommit)).rejects.toThrow(
-      `@sheetwrite/wasm@0.5.4 provenance targets ${olderCommit}, expected ${sha}`,
+    await expect(release(new RepositoryState(), older_commit)).rejects.toThrow(
+      `@sheetwrite/wasm@0.5.4 provenance targets ${older_commit}, expected ${sha}`,
     );
   });
 
   it("keeps every publishable package in one changeset version group", async () => {
     const config = JSON.parse(
       await readFile(resolve(import.meta.dir, "../.changeset/config.json"), "utf8"),
-    ) as { readonly fixed: readonly (readonly string[])[]; readonly changelog: unknown };
+    ) as {
+      readonly fixed: readonly (readonly string[])[];
+      readonly changelog: unknown;
+    };
 
     // One GitHub release names one version, so the packages cannot drift apart.
     expect(config.fixed.map((group) => [...group].sort())).toEqual([
@@ -351,8 +405,10 @@ describe("version GitHub release", () => {
     expect(config.changelog).toEqual(["./changelog.js", { repo: "chh-ay/sheetwrite" }]);
     const { default: github } = await import("@changesets/changelog-github");
     // The wrapper is plain JavaScript without declarations, so it takes the wrapped type.
-    const wrapperPath = "../.changeset/changelog.js";
-    const { default: changelog } = (await import(wrapperPath)) as { default: typeof github };
+    const wrapper_path = "../.changeset/changelog.js";
+    const { default: changelog } = (await import(wrapper_path)) as {
+      default: typeof github;
+    };
     expect(changelog.getReleaseLine).toBe(github.getReleaseLine);
     expect(await changelog.getDependencyReleaseLine([], [], null)).toBe("");
   });

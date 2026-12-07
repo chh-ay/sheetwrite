@@ -4,20 +4,19 @@ import { readFileSync } from "node:fs";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
-import type { GridConfig, Theme } from "../src/types.js";
+import type { Theme } from "../src/types.js";
 import { coreStyles, elementAdded, makeColumnarData, makeWorkbook, mountHost } from "./fixtures.js";
 
-// A full, deliberately un-themey palette. Passing every Theme field avoids
-// Partial-merge ambiguity, and the distinctive hex values make the seeded
-// custom properties (and their var() resolution) unmistakable regardless of
-// stylesheet load order — opts.theme wins last over DEFAULT_THEME and CSS.
+// Distinctive colors, so a seeded custom property is unmistakable.
 const THEME: Theme = {
   font: "20px monospace",
   bg: "#010203",
   fg: "#040506",
   gridLine: "#070809",
+  automaticBorder: "#171819",
   headerBg: "#0a0b0c",
   headerFg: "#0d0e0f",
+  accent: "#0f1011",
   selection: "#10111299",
   selectionBorder: "#141516",
   rowHeight: 28,
@@ -28,27 +27,16 @@ const THEME: Theme = {
   highlight: "#1d1e1f",
 };
 
-const originalRaf = globalThis.requestAnimationFrame;
-let restoreStubs: () => void;
-
-// Grids/hosts and stylesheets created per test, torn down in afterEach so no
-// listeners, DOM, or CSS leak across tests (full-suite isolation).
+let restore_stubs: () => void;
 const mounted: Array<{ host: HTMLElement; grid: GridImpl }> = [];
-const injectedStyles: HTMLStyleElement[] = [];
+const injected_styles: HTMLStyleElement[] = [];
 
 beforeAll(async () => {
   await initSheetwrite();
 });
 
 beforeEach(() => {
-  restoreStubs = installCanvasTestStubs();
-
-  // Make scheduled renders run synchronously so a resize's repaint is observable
-  // without racing a real animation-frame timer.
-  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback): number => {
-    cb(0);
-    return 0;
-  }) as typeof globalThis.requestAnimationFrame;
+  restore_stubs = installCanvasTestStubs();
 });
 
 afterEach(() => {
@@ -56,48 +44,42 @@ afterEach(() => {
     grid.destroy();
     host.remove();
   }
-  for (const style of injectedStyles.splice(0)) style.remove();
-  restoreStubs();
-  globalThis.requestAnimationFrame = originalRaf;
+  for (const style of injected_styles.splice(0)) style.remove();
+  restore_stubs();
 });
 
-// `config: {}` is truthy with no flag disabled, so the grid mounts the default
-// toolbar; the context menu and find bar are on by default. A caller-supplied
-// store keeps this WASM-light. The toolbar loads lazily: awaiting its module
+// The grid mounts the default toolbar, which loads lazily: awaiting its module
 // runs the grid's mount callback first.
-async function makeGrid(
-  config: GridConfig = {},
-): Promise<{ host: HTMLDivElement; grid: GridImpl }> {
+async function make_grid(): Promise<{ host: HTMLDivElement; grid: GridImpl }> {
   const workbook = makeWorkbook();
   const store = new SheetwriteStore(workbook, makeColumnarData(50));
   const host = mountHost();
-  const grid = new GridImpl(host, { workbook, config, theme: THEME }, store);
+  const grid = new GridImpl(host, { workbook, config: {}, theme: THEME }, store);
   mounted.push({ host, grid });
   await import("../src/ribbon/command-toolbar.js");
   return { host, grid };
 }
 
-function injectStyle(css: string): HTMLStyleElement {
+function inject_style(css: string): void {
   const style = document.createElement("style");
   style.textContent = css;
   document.head.appendChild(style);
-  injectedStyles.push(style);
-  return style;
-}
-
-function mustFind<T extends Element = HTMLElement>(host: HTMLElement, selector: string): T {
-  const node = host.querySelector(selector);
-  if (!node) throw new Error(`expected ${selector} to be mounted`);
-  return node as unknown as T;
+  injected_styles.push(style);
 }
 
 describe("built-in widget styling", () => {
-  // Contract: every widget token the stylesheets read either is seeded or
-  // falls back to a value derived from seeded tokens, so no widget paints a
-  // light-theme colour under a dark theme. The menu shadow and the disabled
-  // row opacity are the same in every theme and fall back to plain values.
+  // No widget paints a light-theme colour under a dark theme. The menu shadow
+  // and the disabled row opacity are the same in every theme. A fallback may
+  // also read a token, which tokens.css derives from the seeded colours.
   it("derives every unseeded widget custom property from seeded ones", async () => {
-    const { host } = await makeGrid();
+    const { host } = await make_grid();
+    const tokens = new Set(
+      [
+        ...readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8").matchAll(
+          /(--sheetwrite-[a-z0-9-]+)\s*:/g,
+        ),
+      ].map((match) => match[1] ?? ""),
+    );
     const seeded = (name: string) => host.style.getPropertyValue(name) !== "";
     const constants: Readonly<Record<string, true>> = {
       "--sheetwrite-menu-shadow": true,
@@ -124,73 +106,55 @@ describe("built-in widget styling", () => {
     }
     const problems = reads.filter(({ name, fallback }) => {
       if (seeded(name)) return false;
-      const used = [...fallback.matchAll(/var\((--[a-z-]+)/g)].map((match) => match[1] ?? "");
-      if (constants[name]) return used.length > 0;
-      return used.length === 0 || !used.every(seeded);
+      const used = [...fallback.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1] ?? "");
+      if (constants[name]) return !used.every((read) => tokens.has(read));
+      return used.length === 0 || !used.every((read) => seeded(read) || tokens.has(read));
     });
 
     expect(reads.length).toBeGreaterThan(0);
     expect(problems).toEqual([]);
   });
 
-  // ── Computed-style parity + host override (the core restyling proof) ───────
-  // Contract: with the real stylesheet loaded the seeded tokens flow through
-  // var() to the exact themed colors, AND a host rule setting the token on the
-  // widget element wins over the ancestor-inherited value WITHOUT !important —
-  // which is the whole point of seeding on the root, not the widget.
   it("resolves seeded vars to themed colors and lets a host rule override without !important", async () => {
-    injectStyle(coreStyles());
-
-    const { host } = await makeGrid();
-
+    inject_style(coreStyles());
+    const { host } = await make_grid();
     // Ctrl+F on the host loads the find bar's chunk and shows the bar.
     host.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
-    const findEl = await elementAdded(host, ".sheetwrite-find", HTMLDivElement);
-    const toolbarEl = mustFind<HTMLElement>(host, ".sheetwrite-toolbar");
+    const find_el = await elementAdded(host, ".sheetwrite-find", HTMLDivElement);
+    const toolbar_el = host.querySelector(".sheetwrite-toolbar")!;
 
-    // Capability probe: does this happy-dom resolve var() in getComputedStyle?
-    // If a future version regresses, we degrade to the seeding/structure proof
-    // above rather than emit a false failure on an engine limitation.
-    const probe = document.createElement("div");
-    probe.className = "__probe";
-    probe.style.setProperty("--x", "#020202");
-    document.body.appendChild(probe);
-    injectStyle(".__probe { background: var(--x); }");
-    const varSupported = getComputedStyle(probe).background === "#020202";
-    probe.remove();
+    // The bar is a popover primitive, which paints background-color.
+    expect(getComputedStyle(find_el).backgroundColor).toBe(THEME.bg);
+    expect(getComputedStyle(toolbar_el).background).toBe(THEME.headerBg);
+    inject_style(".sheetwrite-find { --sheetwrite-widget-bg: #abcabc; }");
+    expect(getComputedStyle(find_el).backgroundColor).toBe("#abcabc");
+  });
 
-    if (varSupported) {
-      // Default parity: seeded tokens resolve through var() to the themed values.
-      expect(getComputedStyle(findEl).background).toBe(THEME.bg);
-      expect(getComputedStyle(toolbarEl).background).toBe(THEME.headerBg);
-
-      // Host override wins without !important: a rule matching the widget
-      // directly beats the value inherited from the ancestor host root.
-      injectStyle(".sheetwrite-find { --sheetwrite-widget-bg: #abcabc; }");
-      const overridden = getComputedStyle(findEl).background;
-      expect(overridden).toBe("#abcabc");
-    } else {
-      // Fallback: the seeding + structure contract still holds.
-      expect(host.style.getPropertyValue("--sheetwrite-widget-bg")).toBe(THEME.bg);
-      expect(getComputedStyle(findEl).display).toBe("flex");
-    }
+  // Text on the accent is whichever theme colour contrasts more with it, so
+  // a dark theme that keeps the light green accent still gets readable text.
+  it.each([
+    ["a dark theme", { bg: "#101828", fg: "#e6edf3", accent: "#00744f" }, "#e6edf3"],
+    ["a light theme", { bg: "#ffffff", fg: "#111111", accent: "#00744f" }, "#ffffff"],
+    ["a bright accent", { bg: "#0b0b0c", fg: "#e7e7e7", accent: "#3edc9b" }, "#0b0b0c"],
+  ])("seeds the text on the accent for %s", async (_, colors, expected) => {
+    const { host, grid } = await make_grid();
+    grid.setTheme(colors);
+    expect(host.style.getPropertyValue("--sheetwrite-widget-on-accent")).toBe(expected);
   });
 });
 
 describe("stylesheet parts", () => {
-  // Warning deduplication lasts for the whole module lifetime. Each mode needs
-  // a fresh process, independent of widgets mounted by earlier tests.
   it.each([
     ["development", "1"],
     ["production", "0"],
-  ])("checks missing styles in %s builds", async (mode, expectedWarnings) => {
+  ])("checks missing styles in %s builds", async (mode, expected_warnings) => {
     const probe = Bun.spawn(
       [
         process.execPath,
         "--preload",
         "./test-setup.ts",
         "./packages/core/test/style-parts-probe.ts",
-        expectedWarnings,
+        expected_warnings,
       ],
       {
         cwd: new URL("../../..", import.meta.url).pathname,
@@ -199,11 +163,15 @@ describe("stylesheet parts", () => {
         stderr: "pipe",
       },
     );
-    const [exitCode, stdout, stderr] = await Promise.all([
+    const [exit_code, stdout, stderr] = await Promise.all([
       probe.exited,
       new Response(probe.stdout).text(),
       new Response(probe.stderr).text(),
     ]);
-    expect({ exitCode, stdout, stderr }).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    expect({ exitCode: exit_code, stdout, stderr }).toEqual({
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+    });
   });
 });

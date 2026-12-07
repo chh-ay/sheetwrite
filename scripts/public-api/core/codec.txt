@@ -1,0 +1,278 @@
+variable CHART_PALETTES
+  readonly ChartColors[]
+
+interface ChartPaletteColor
+  export interface ChartPaletteColor {
+    readonly theme: string;
+    readonly mix: number;
+  }
+
+variable DEFAULT_MAX_CHANGE
+  0.001
+
+variable DEFAULT_MAX_ITERATIONS
+  100
+
+variable DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS
+  Readonly<WorkbookTableResourceLimits>
+
+variable DEFAULT_XLSX_RESOURCE_LIMITS
+  Readonly<XlsxResourceLimits>
+
+variable MAX_CONDITIONAL_FORMAT_AREAS
+  1024
+
+variable MAX_CONDITIONAL_FORMAT_FORMULA_LENGTH
+  8192
+
+variable MAX_CONDITIONAL_FORMAT_RULES
+  65536
+
+variable MAX_EXTERNAL_SHEET_AREA
+  5000000
+
+variable MAX_HYPERLINKS_PER_SHEET
+  4096
+
+variable MAX_HYPERLINK_DISPLAY_LENGTH
+  32767
+
+variable MAX_ITERATIONS
+  32767
+
+variable MAX_VALIDATION_FORMULA_LENGTH
+  255
+
+variable MAX_VALIDATION_RULES
+  1000
+
+variable PIVOT_CALCULATED_FIELD_BASE
+  32768
+
+variable PIVOT_GROUP_FIELD_BASE
+  16384
+
+class SheetwriteError
+  class SheetwriteError extends Error implements SheetwriteErrorEnvelope {
+    constructor(code: SheetwriteErrorCode, operation: SheetwriteErrorOperation, message: string | SheetwriteErrorMessage, options?: SheetwriteErrorOptions);
+    code: "aborted"
+      | "batch-limit"
+      | "blocked"
+      | "buffer-byte-limit"
+      | "buffer-count-limit"
+      | "buffer-operation-limit"
+      | "capacity"
+      | "comment-failed"
+      | "commit-rejected"
+      | "conflict"
+      | "datasource-request-failed"
+      | "delimited-text-invalid-limit"
+      | "delimited-text-resource-limit"
+      | "engine-failed"
+      | "export-failed"
+      | "future-distance-limit"
+      | "incomplete-data"
+      | "initialization-failed"
+      | "initialization-required"
+      | "integrity"
+      | "invalid-argument"
+      | "invalid-batch"
+      | "invalid-function"
+      | "invalid-history"
+      | "invalid-id"
+      | "invalid-limits"
+      | "invalid-operations"
+      | "invalid-scope"
+      | "invalid-shortcut"
+      | "invalid-snapshot"
+      | "invalid-version"
+      | "late-echo"
+      | "limit"
+      | "not-found"
+      | "operation-limit"
+      | "optional-backend-unavailable"
+      | "payload-limit"
+      | "pending-byte-limit"
+      | "pending-capacity"
+      | "pending-count-limit"
+      | "pending-operation-limit"
+      | "presence-failed"
+      | "quota"
+      | "remote-operations-rejected"
+      | "renderer-fallback"
+      | "resource-limit"
+      | "response-id-mismatch"
+      | "shortcut-conflict"
+      | "sync-failed"
+      | "sync-storage-failed"
+      | "transaction"
+      | "unavailable"
+      | "unsafe-hyperlink"
+      | "unsupported-schema"
+      | "xlsx-import-failed"
+      | "xlsx-invalid-options"
+      | "xlsx-resource-limit";
+    context?: Readonly<Record<string, SheetwriteErrorContextValue>> | undefined;
+    messageId?: string | undefined;
+    name: string;
+    operation: "chart-view"
+      | "comment"
+      | "create-grid"
+      | "datasource-request"
+      | "delimited-encode"
+      | "delimited-export"
+      | "delimited-import"
+      | "delimited-options"
+      | "delimited-parse"
+      | "engine"
+      | "external-link"
+      | "history"
+      | "host-function"
+      | "hyperlink-activate"
+      | "initialize"
+      | "keyboard-configure"
+      | "pending-storage"
+      | "persistence"
+      | "presence"
+      | "query"
+      | "render"
+      | "renderer-worker"
+      | "resource-diagnostics"
+      | "row-bridge"
+      | "snapshot-allocate"
+      | "snapshot-validate"
+      | "store"
+      | "synchronize"
+      | "transaction"
+      | "xlsx-export"
+      | "xlsx-import";
+    retryable?: boolean | undefined;
+    toJSON: () => SheetwriteErrorEnvelope
+  }
+
+class XlsxResourceError
+  class XlsxResourceError extends SheetwriteError {
+    constructor(resource: keyof XlsxResourceLimits, limit: number, actual: number, operation: "import" | "export");
+    actual: number;
+    code: "xlsx-resource-limit";
+    limit: number;
+    name: "XlsxResourceError";
+    resource: keyof XlsxResourceLimits
+  }
+
+function cellA1
+  (row: number, col: number): string
+
+function chartCssColor
+  (color: string): string
+
+function chartPaletteColor
+  (palette: ChartColors, index: number): ChartPaletteColor
+
+function chartPaletteCss
+  (palette: ChartColors | undefined, index: number): string
+
+function chartPaletteStyle
+  (palette: ChartColors): {
+    method: string;
+    colors: string[];
+  }
+
+function colToA1
+  (col: number): string
+
+function conditionalPredicateProblem
+  (value: Fields): string
+    | undefined
+
+function dateToSerial
+  (date: Date): number
+
+function errorMessage
+  (id: string, text: string): SheetwriteErrorMessage
+
+function formatNumber
+  (value: number | string, format?: string, locale?: string): string
+
+function iconSetSize
+  (name: unknown): number
+    | undefined
+
+function isCellFontFamily
+  (value: string): boolean
+
+function isCellIndent
+  (value: unknown): value is number
+
+function isCellPatternStyle
+  (value: unknown): value is CellPatternStyle
+
+function isDynamicDateFilter
+  (name: string): name is DynamicDateFilter
+
+function isSafeExternalHyperlink
+  (url: string): boolean
+
+function isSheetwriteError
+  (value: unknown): value is SheetwriteErrorEnvelope
+
+function isVisualPredicate
+  (when: ConditionalFormatPredicate): when is Extract<ConditionalFormatPredicate, {
+    kind: "colorScale"
+      | "dataBar"
+      | "iconSet";
+  }>
+
+function labelToCol
+  (label: string): number
+
+function mapPredicateFormulas
+  (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
+
+function pivotValueNumberFormat
+  (value: PivotValueField): string
+    | undefined
+
+function predicateFormula
+  (when: ConditionalFormatPredicate, row: number, col: number): string
+    | undefined
+
+function rangeA1
+  (a: CellRef, b: CellRef): string
+
+function ruleAreas
+  (rule: ConditionalFormatRule): Range[]
+
+function sanitizeGradientFill
+  (value: unknown): CellGradientFill
+    | null
+
+function serialToDate
+  (serial: number): Date
+
+function sheetNameKey
+  (name: string): string
+
+function validWorkbookTableXmlElement
+  (value: unknown, expectedName: string, budget?: {
+    nodes: number;
+    characters: number;
+  }): boolean
+
+function validateBuiltWorkbookSnapshot
+  (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
+
+function validateSheetName
+  (name: string, existingNames?: readonly string[]): SheetNameValidationResult
+
+function validateWorkbookSnapshot
+  (input: unknown, options?: SnapshotValidationOptions): DocumentValidationResult
+
+function validateWorkbookTableName
+  (input: string, existingNames?: readonly string[], maxLength?: number): WorkbookTableNameValidationResult
+
+function withXlsxFormulaEngine
+  <T>(use: (formulas: XlsxFormulaEngine) => T): Promise<T>
+
+function workbookTableNameKey
+  (name: string): string

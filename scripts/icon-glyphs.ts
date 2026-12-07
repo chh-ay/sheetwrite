@@ -59,6 +59,31 @@ const PIE = "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z";
 const PASTE_BOARD =
   "M8.5 4.5h-2A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21H11M17 10V6a1.5 1.5 0 0 0-1.5-1.5h-2";
 const PASTE_CLIP = "M9 3h4a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5H9a.5.5 0 0 1-.5-.5v-2A.5.5 0 0 1 9 3Z";
+/** Delete Note's narrower note, with its fold and two lines of text, beside a second mark. */
+const NARROW_NOTE_FOLD = "M10 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H15";
+const NARROW_NOTE: readonly GlyphPart[] = [
+  tint(`${NARROW_NOTE_FOLD}Z`),
+  "M4.5 4h9A1.5 1.5 0 0 1 15 5.5V15l-5 5H4.5A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4Z",
+  NARROW_NOTE_FOLD,
+  "M6 8.5h6M6 12h3.5",
+];
+
+/** A small note, 9 units square from (`x`, `y`), with its fold and a line of text. */
+function small_note(x: number, y: number): GlyphPart[] {
+  const fold = `M${x + 5.5} ${y + 9}v-2a1.5 1.5 0 0 1 1.5-1.5h2`;
+  return [
+    tint(`${fold}Z`),
+    `M${x + 1.5} ${y}h6a1.5 1.5 0 0 1 1.5 1.5v4l-3.5 3.5h-4a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5Z`,
+    fold,
+    `M${x + 2.5} ${y + 3.5}h4`,
+  ];
+}
+/** A PivotTable's output: the square of PivotTable's glyph, its header row and label column. */
+const PIVOT_GRID = "M4 4h16v16H4ZM4 9h16M9 4v16";
+/** The same output, small in the top-left corner, beside a gear or a cross. */
+const PIVOT_SMALL_GRID = "M3 3h10v10H3ZM3 6.5h10M6.5 3v10";
+/** The hole of the small gear at (17, 17). */
+const GEAR_HOLE = "M18.3 17a1.3 1.3 0 1 1-2.6 0 1.3 1.3 0 0 1 2.6 0Z";
 
 /** A rectangle with the sheet's 1.5-unit corner radius, as most frames use. */
 function frame(x: number, y: number, width: number, height: number): string {
@@ -73,12 +98,15 @@ function tab(x: number, width: number, bottom: number): string {
   return `M${x} 5v${bottom - 6.5}a1.5 1.5 0 0 0 1.5 1.5h${width - 3}a1.5 1.5 0 0 0 1.5-1.5V5`;
 }
 
-/** A gear centred in the cell: `teeth` flat teeth from the `root` radius out to `outer`. */
-function gear(teeth: number, outer: number, root: number): string {
+/**
+ * A gear: `teeth` flat teeth from the `root` radius out to `outer`, centred
+ * in the cell or at (`cx`, `cy`) beside another mark.
+ */
+function gear(teeth: number, outer: number, root: number, cx = 12, cy = 12): string {
   const step = 360 / teeth;
   const point = (radius: number, degrees: number): string => {
     const angle = (degrees * Math.PI) / 180;
-    return `${+(12 + radius * Math.sin(angle)).toFixed(1)} ${+(12 - radius * Math.cos(angle)).toFixed(1)}`;
+    return `${+(cx + radius * Math.sin(angle)).toFixed(1)} ${+(cy - radius * Math.cos(angle)).toFixed(1)}`;
   };
   const corners: string[] = [];
   for (let tooth = 0; tooth < teeth; tooth++) {
@@ -93,6 +121,24 @@ function gear(teeth: number, outer: number, root: number): string {
   }
   // Points after the first are implicit line-tos.
   return `M${corners.join(" ")}Z`;
+}
+
+/**
+ * Orientation's letter A, its feet 7 units apart from (`x`, `y`) times
+ * `scale`, turned `degrees` counterclockwise about that foot, as the text it
+ * turns would be.
+ */
+function turned_letter_a(x: number, y: number, degrees: number, scale = 1): string[] {
+  const radians = (degrees * Math.PI) / 180;
+  const point = (across: number, up: number): string => {
+    const turned_across = scale * (across * Math.cos(radians) - up * Math.sin(radians));
+    const turned_up = scale * (across * Math.sin(radians) + up * Math.cos(radians));
+    return `${+(x + turned_across).toFixed(2)} ${+(y - turned_up).toFixed(2)}`;
+  };
+  return [
+    `M${point(0, 0)} ${point(3.5, 9.5)} ${point(7, 0)}`,
+    `M${point(1.4, 3.8)} ${point(5.6, 3.8)}`,
+  ];
 }
 
 export const ICON_ROWS: readonly (readonly Glyph[])[] = [
@@ -210,6 +256,21 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["fontShrink", [LETTER_A, LETTER_A_BAR, "m15.5 5 3 3 3-3"]],
     ["clearFormat", ["M5 5h10", "M10 5v14", "m14 14 6 6", "m20 14-6 6"]],
     ["separator", ["M12 4v16"]],
+    // Orientation (Home › Alignment, whose row has no room for all five):
+    // the letter turned as the text will be, and an arrow the way it reads.
+    ["angleCounterclockwise", [...turned_letter_a(7, 20, 45), "M12 12 20 4", "M17 4h3v3"]],
+    ["angleClockwise", [...turned_letter_a(3, 9, -45), "m12 12 8 8", "M20 17v3h-3"]],
+    [
+      "verticalText",
+      [
+        ...turned_letter_a(3, 11, 0, 0.85),
+        ...turned_letter_a(3, 20.5, 0, 0.85),
+        "M16.5 4v16",
+        "m13.5 17 3 3 3-3",
+      ],
+    ],
+    ["rotateTextUp", [...turned_letter_a(12, 20, 90), "M17 20V4", "m14 7 3-3 3 3"]],
+    ["rotateTextDown", [...turned_letter_a(2.5, 4, -90), "M17 4v16", "m14 17 3 3 3-3"]],
   ],
   // Alignment and merging.
   [
@@ -230,6 +291,10 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       [CELL_EDGES, guide("M12 5v14"), "M10.5 12h-4m2-2-2 2 2 2", "M13.5 12h4m-2-2 2 2-2 2"],
     ],
     ["mergeAndCenter", [CELL_EDGES, "M8.5 9h7M7 12.5h10M9.5 16h5"]],
+    // Indent: the text lines step in from the left edge, and the arrow says
+    // which way the next step moves them.
+    ["decreaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M7.5 9.5 4.5 12l3 2.5"]],
+    ["increaseIndent", ["M4 6h16M11 10h9M11 14h9M4 18h16", "M4.5 9.5 7.5 12l-3 2.5"]],
   ],
   // Borders: dotted guides, solid applied edges.
   [
@@ -242,6 +307,12 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     ["borderLeft", [guide(BOX), guide(CROSS), "M4 4v16"]],
     ["borderRight", [guide(BOX), guide(CROSS), "M20 4v16"]],
     ["borderNone", [guide(BOX), guide(CROSS)]],
+    ["borderInside", [guide(BOX), CROSS]],
+    ["borderInsideHorizontal", [guide(BOX), guide("M12 4v16"), "M4 12h16"]],
+    ["borderInsideVertical", [guide(BOX), guide("M4 12h16"), "M12 4v16"]],
+    // Format Cells › Border's two diagonal buttons.
+    ["borderDiagonalUp", [guide(BOX), "M4 20 20 4"]],
+    ["borderDiagonalDown", [guide(BOX), "m4 4 16 16"]],
   ],
   // Number formats, links, notes and export.
   [
@@ -308,6 +379,33 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "exportXlsx",
       [DOCUMENT, DOCUMENT_FOLD, tint("M8 11h7v7H8Z"), "M8 11h7v7H8ZM11.5 11v7M8 14.5h7"],
+    ],
+    // Delete Note: a narrower note beside Delete's cross.
+    ["deleteNote", [...NARROW_NOTE, "m16.5 9.5 5 5m0-5-5 5"]],
+    // Review › Notes. Previous and Next Note: the narrower note beside an
+    // arrow back or on. Show/Hide Note: a cell with its note shown beside
+    // it; Show All Notes: notes all over.
+    ["previousNote", [...NARROW_NOTE, "M21.5 12h-5m2.5-2.5-2.5 2.5 2.5 2.5"]],
+    ["nextNote", [...NARROW_NOTE, "M16.5 12h5m-2.5-2.5 2.5 2.5-2.5 2.5"]],
+    ["showHideNote", [tint("M3 14h7v6H3Z"), "M3 14h7v6H3Z", "m10 14 2-2", ...small_note(12, 3)]],
+    ["showAllNotes", [...small_note(3, 3), ...small_note(12, 12)]],
+    // Open Hyperlink: Link's chain, smaller, with Edit Links' arrow out of it.
+    [
+      "openHyperlink",
+      [
+        "M7.9 16.1a2.8 2.8 0 0 0 3.96.24l2.1-2.1a2.8 2.8 0 0 0-3.96-3.96l-1.19 1.19",
+        "M10.7 13.3a2.8 2.8 0 0 0-3.96-.24l-2.1 2.1a2.8 2.8 0 0 0 3.96 3.96l1.19-1.19",
+        "M14.5 3.5h6v6M20.5 3.5l-5 5",
+      ],
+    ],
+    // Number Format…: a value cell holding ".00", the format it sets.
+    [
+      "pivotNumberFormat",
+      [
+        frame(3, 6, 18, 12),
+        bold("M8 15.5h.01"),
+        "M12.5 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5ZM17 9.5a1.5 2.5 0 1 1 0 5 1.5 2.5 0 1 1 0-5Z",
+      ],
     ],
   ],
   // Rows, columns and panes: the tint marks the cells the command touches.
@@ -418,6 +516,26 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m15.5 16 2.5 2.5 2.5-2.5",
       ],
     ],
+    // Insert and Delete for columns: Insert's and Delete's rows stood upright,
+    // so Insert Columns and Delete Columns differ from the row commands.
+    [
+      "insertColumns",
+      [
+        guide("M3 4v16M14 4v16"),
+        tint("M6.5 4h4v16h-4Z"),
+        "M6.5 4v16M10.5 4v16",
+        "M19 9.5v5M16.5 12h5",
+      ],
+    ],
+    [
+      "deleteColumns",
+      [
+        guide("M3 4v16M14 4v16"),
+        tint("M6.5 4h4v16h-4Z"),
+        "M6.5 4v16M10.5 4v16",
+        "m16.5 9.5 5 5m0-5-5 5",
+      ],
+    ],
   ],
   // Sorting and filtering.
   [
@@ -452,6 +570,22 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     // a chevron, and a funnel beside it once the column is filtered, as in Excel.
     ["filterArrow", ["m7.5 10 4.5 4.5 4.5-4.5"]],
     ["filterActive", ["M4.5 6.5H13l-3.15 4v5l-2.2 1.1v-6.1Z", "m15 11 2.25 2.25L19.5 11"]],
+    // Hide Selected Items: the funnel with a minus, the items it takes out.
+    ["pivotHideItems", [SMALL_FUNNEL, "M16.5 17h5"]],
+    // Expand and Collapse: Excel's +/- button, a box with a plus or a
+    // minus. The grid draws the same glyphs as a pivot item's button.
+    ["pivotExpand", [frame(4, 4, 16, 16), "M8 12h8M12 8v8"]],
+    ["pivotCollapse", [frame(4, 4, 16, 16), "M8 12h8"]],
+    // Expand and Collapse Entire Field: a button on each of the field's
+    // items, with the items' labels beside them.
+    [
+      "pivotExpandField",
+      [frame(3, 3, 8, 8), "M5 7h4M7 5v4", frame(3, 13, 8, 8), "M5 17h4M7 15v4", "M14 7h7M14 17h7"],
+    ],
+    [
+      "pivotCollapseField",
+      [frame(3, 3, 8, 8), "M5 7h4", frame(3, 13, 8, 8), "M5 17h4", "M14 7h7M14 17h7"],
+    ],
   ],
   // Charts, one glyph per chart kind, and pivot tables.
   [
@@ -503,6 +637,66 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m17.5 7 2 2 2-2",
       ],
     ],
+    // Table: Excel's styled table, a tinted header row over two body rows.
+    // Fewer lines than PivotTable beside it, so it stays open at 16 px.
+    [
+      "table",
+      [
+        tint("M4 9V5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5V9Z"),
+        frame(4, 4, 16, 16),
+        "M4 9h16M4 14.5h16M12 4v16",
+      ],
+    ],
+    // Format as Table: a small table under a paint roller, the style it lays on.
+    [
+      "formatAsTable",
+      [
+        tint("M3 14v-2.5A1.5 1.5 0 0 1 4.5 10h8a1.5 1.5 0 0 1 1.5 1.5V14Z"),
+        frame(3, 10, 11, 11),
+        "M3 14h11M3 17.5h11M8.5 10v11",
+        frame(12, 3, 9, 4),
+        "M21 5h.5V9H17v2",
+      ],
+    ],
+    // Resize Table: the table with an arrow out of its corner.
+    [
+      "resizeTable",
+      [
+        tint("M3 7.5V4.5A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5v3Z"),
+        frame(3, 3, 12, 12),
+        "M3 7.5h12M9 3v12",
+        "m15.5 15.5 5 5m0-4v4h-4",
+      ],
+    ],
+    // Show Details: the pivot's grid, and an arrow from it down to the
+    // source rows it lists on a new sheet.
+    [
+      "pivotShowDetails",
+      [
+        tint("M3 6.5V4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v2Z"),
+        frame(3, 3, 10, 9),
+        "M3 6.5h10M7 6.5V12",
+        "M8 12v6.5h3.5m-2-2 2 2-2 2",
+        "M14.5 14.5h6.5M14.5 18.5h6.5",
+      ],
+    ],
+    // Field Settings and Value Field Settings: a field list's chip over two
+    // sliders, the settings it opens.
+    [
+      "pivotFieldSettings",
+      [
+        tint(frame(3, 4, 18, 6)),
+        frame(3, 4, 18, 6),
+        "M6 7h7",
+        "M3 15.5h18M3 19.5h18",
+        bold("M8 15.5h.01M16 19.5h.01"),
+      ],
+    ],
+    // Remove "Field": the field's chip with Delete's cross.
+    [
+      "pivotRemoveField",
+      [tint(frame(3, 9, 11, 6)), frame(3, 9, 11, 6), "M6 12h5", "m16.5 9.5 5 5m0-5-5 5"],
+    ],
   ],
   // Formulas: functions, names and formula help.
   [
@@ -536,6 +730,84 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M5.5 3.5h13A1.5 1.5 0 0 1 20 5v10.5a1.5 1.5 0 0 1-1.5 1.5H11l-4 3.5V17H5.5A1.5 1.5 0 0 1 4 15.5V5a1.5 1.5 0 0 1 1.5-1.5Z",
         "M9.5 8.5a2.5 2.5 0 1 1 3.4 2.3c-.5.2-.9.7-.9 1.2v.5",
         bold("M12 14.6h.01"),
+      ],
+    ],
+    // Conditional Formatting (the tables and styles row is full): a table
+    // whose cells a rule tinted. Its submenus: a tinted cell with Greater
+    // Than's sign, a list with its top row tinted and an arrow up, bars
+    // from an axis, a column of cells in shades, icons beside rows, and the
+    // tinted table with Delete's cross.
+    [
+      "conditionalFormatting",
+      [tint("M4 4h8v5.3H4ZM12 14.6h8V20h-8Z"), frame(4, 4, 16, 16), "M4 9.3h16M4 14.6h16M12 4v16"],
+    ],
+    [
+      "highlightCellsRules",
+      [tint(frame(3, 6, 18, 12)), frame(3, 6, 18, 12), "m10 9.5 4 2.5-4 2.5"],
+    ],
+    [
+      "topBottomRules",
+      [
+        tint("M3 4h11v4H3Z"),
+        "M3 4h11v4H3ZM3 12h11M3 16h11M3 20h11",
+        "M18.5 20V5m-2.5 2.5 2.5-2.5 2.5 2.5",
+      ],
+    ],
+    [
+      "dataBars",
+      [
+        tint("M4 5h14v3.5H4ZM4 10.25h9v3.5H4ZM4 15.5h5v3.5H4Z"),
+        "M4 3v18",
+        "M4 5h14v3.5H4ZM4 10.25h9v3.5H4ZM4 15.5h5v3.5H4Z",
+      ],
+    ],
+    [
+      "colorScales",
+      [tint("M7 3h10v12H7Z"), tint("M7 3h10v6H7Z"), frame(7, 3, 10, 18), "M7 9h10M7 15h10"],
+    ],
+    [
+      "iconSets",
+      [
+        "M6 8V3.5m-2 2 2-2 2 2",
+        "M8 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
+        "M6 16v4.5m-2-2 2 2 2-2",
+        "M11 5.5h9M11 12h9M11 18.5h9",
+      ],
+    ],
+    [
+      "clearRules",
+      [tint(frame(3, 3, 13, 13)), frame(3, 3, 13, 13), "M3 9.5h13M9.5 3v13", "m15 15 6 6m0-6-6 6"],
+    ],
+    // New Rule: the tinted table with a plus; Manage Rules: rules listed
+    // beside the formats they draw.
+    [
+      "newRule",
+      [
+        tint(frame(3, 3, 13, 13)),
+        frame(3, 3, 13, 13),
+        "M3 9.5h13M9.5 3v13",
+        "M18 14v7M14.5 17.5h7",
+      ],
+    ],
+    [
+      "manageRules",
+      [
+        tint("M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z"),
+        "M3 4h4v4H3ZM3 10h4v4H3ZM3 16h4v4H3Z",
+        "M10 6h11M10 12h11M10 18h11",
+      ],
+    ],
+    // PivotTable Analyze, continued (every pivot row is full). Calculated
+    // Field: the pivot with an equals sign, a field made by a formula.
+    // Group Field: Group's bracket around rows under a tinted field caption.
+    ["pivotCalculatedField", [PIVOT_SMALL_GRID, "M15 16h6M15 19.5h6", "M8 17h4M10 15v4"]],
+    [
+      "pivotGroupField",
+      [
+        tint("M3 3h18v4H3Z"),
+        "M3 3h18v4H3Z",
+        "M11 10.5h10M11 14.5h10M11 18.5h10",
+        "M8.5 10.5H6v8h2.5M6 14.5H3.5",
       ],
     ],
   ],
@@ -617,6 +889,44 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m15 19.5 5-5",
       ],
     ],
+    // PivotTable Analyze › Refresh: Refresh All's arrow alone.
+    ["refreshPivot", ["M12 19a7 7 0 0 1-7-7 7 7 0 0 1 13.06-3.5", "M18 4.5v4h-4"]],
+    // Change Data Source: a data source and the swap that changes it.
+    [
+      "changeDataSource",
+      [
+        "M3 6c0-1.4 2.5-2.5 5.5-2.5S14 4.6 14 6s-2.5 2.5-5.5 2.5S3 7.4 3 6Z",
+        "M3 6v12c0 1.4 2.5 2.5 5.5 2.5S14 19.4 14 18V6M3 12c0 1.4 2.5 2.5 5.5 2.5S14 13.4 14 12",
+        "M16 9h5.5m-2-2 2 2-2 2M21.5 16H16m2-2-2 2 2 2",
+      ],
+    ],
+    // Design › Report Layout, continued: outline form gives each field its
+    // own column and each item its own row; Repeat All Item Labels fills the
+    // outer column, Do Not Repeat leaves its repeats dotted.
+    ["pivotOutlineForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M15.5 14.5h3"]],
+    [
+      "pivotRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3M5.5 11h3M5.5 14.5h3",
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    [
+      "pivotNoRepeatLabels",
+      [
+        "M4 4h16v16H4ZM10 4v16",
+        "M5.5 7.5h3",
+        guide("M5.5 11h3M5.5 14.5h3"),
+        "M11.5 7.5h6M11.5 11h6M11.5 14.5h6",
+      ],
+    ],
+    // Design › Blank Rows: Subtotals' two groups with a tinted blank line
+    // between them, or closed up with the removed line dotted below.
+    ["pivotBlankRows", [tint("M4 11h16v3H4Z"), "M4 4.5h16M8 8h12M4 17h16M8 20.5h12"]],
+    ["pivotNoBlankRows", ["M4 4.5h16M8 8h12M4 11.5h16M8 15h12", guide("M4 19h16")]],
+    // Analyze › Field Headers: the pivot with its header row tinted.
+    ["pivotFieldHeaders", [tint("M4 4h16v5H4Z"), PIVOT_GRID, "M6 6.5h6"]],
   ],
   // Dashboards and version history.
   [
@@ -653,6 +963,105 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
     [
       "saveVersion",
       ["M6.5 3h11A1.5 1.5 0 0 1 19 4.5V21l-7-4.5L5 21V4.5A1.5 1.5 0 0 1 6.5 3Z", "M12 7v6M9 10h6"],
+    ],
+    // Chart Design and the chart's own buttons, beside the dashboard's
+    // objects as the chart row is full: Add Chart Element, Quick Layout,
+    // Change Colors, Chart Styles, the Chart Elements button and Format
+    // Chart Area.
+    // Two columns on the axes, and the plus of Insert at the top right.
+    [
+      "chartAddElement",
+      [
+        AXES,
+        tint("M7 13h2.5v7H7ZM11.5 10H14v10h-2.5Z"),
+        "M7 20v-7h2.5v7M11.5 20V10H14v10",
+        "M18.5 3.5v5M16 6h5",
+      ],
+    ],
+    // The chart frame laid out: a title bar, columns and a legend block.
+    [
+      "chartQuickLayout",
+      [
+        frame(3.5, 3.5, 17, 17),
+        tint("M6 6h12v2.5H6Z"),
+        "M6 6h12v2.5H6Z",
+        "M7 18v-4M10 18v-6",
+        tint("M14 12h4v6h-4Z"),
+        "M14 12h4v6h-4Z",
+      ],
+    ],
+    // Three plain columns and a colour droplet: recolour the series.
+    [
+      "chartChangeColors",
+      [
+        AXES,
+        "M6.5 20v-5h2v5M10 20v-8h2v8M13.5 20v-6h2v6",
+        "M19 4s-2.5 2.9-2.5 4.6a2.5 2.5 0 0 0 5 0C21.5 6.9 19 4 19 4Z",
+      ],
+    ],
+    // Columns and the brush that restyles them.
+    [
+      "chartStyles",
+      [
+        AXES,
+        "M7 20v-5h2.5v5M11.5 20v-4H14v4",
+        "m15.5 9.5 5-5",
+        tint("M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z"),
+        "M13 12a1.8 1.8 0 0 1 0-2.5l1.25-1.25 2.5 2.5L15.5 12A1.8 1.8 0 0 1 13 12Z",
+      ],
+    ],
+    // Excel's Chart Elements button: a plus in a rounded frame.
+    ["chartElements", [frame(4, 4, 16, 16), "M12 8v8M8 12h8"]],
+    // The chart's frame with its columns and a selection handle at the
+    // corner: format the whole chart area.
+    [
+      "formatChartArea",
+      [frame(3.5, 3.5, 15, 15), "M7.5 15v-3M11 15V8M14.5 15v-5", "M16.5 16.5h4v4h-4Z"],
+    ],
+    // A timeline: a band under its header, its selected span tinted, with
+    // the selection handles at the ends of the span.
+    [
+      "timeline",
+      [
+        frame(2.5, 5, 19, 14),
+        "M2.5 9.5h19",
+        tint("M8 12.5h7v3.5H8Z"),
+        "M8 12.5h7v3.5H8Z",
+        bold("M5 14.25h.01M18.5 14.25h.01"),
+      ],
+    ],
+    // Multi-Select: a list with two items ticked and one left out.
+    [
+      "multiSelect",
+      [
+        "m3.5 6.5 1.5 1.5 3-3M11 6.5h9.5",
+        "m3.5 12 1.5 1.5 3-3M11 12h9.5",
+        frame(3.5, 16, 4.5, 4.5),
+        "M11 18.25h9.5",
+      ],
+    ],
+    // Report Connections: a slicer wired to the two PivotTables it filters.
+    [
+      "reportConnections",
+      [
+        frame(2.5, 4, 7.5, 16),
+        "M2.5 8h7.5",
+        "M10 12h2.5M12.5 7v10M12.5 7H14M12.5 17H14",
+        tint(frame(14, 4.5, 7, 5)),
+        frame(14, 4.5, 7, 5),
+        frame(14, 14.5, 7, 5),
+      ],
+    ],
+    // Slicer Settings: the slicer beside a slider, the sign of its options.
+    [
+      "slicerSettings",
+      [
+        frame(2.5, 3, 12, 18),
+        "M2.5 7h12",
+        frame(5, 10, 7, 3),
+        "M18.5 3.5v17",
+        bold("M17 9h3M17 15.5h3"),
+      ],
     ],
   ],
   // The File tab: import and options.
@@ -694,14 +1103,174 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "M4 14h16",
       ],
     ],
+    // Rename: a tab with its name, and Format Cells' pencil.
+    [
+      "renameSheet",
+      [
+        TAB_EDGE,
+        tab(3.5, 11, 15),
+        "M6.5 9.5h5",
+        "M18.5 12.5a1.77 1.77 0 0 1 2.5 2.5l-5.5 5.5-3.5 1 1-3.5Z",
+      ],
+    ],
+    // Hide and Unhide: the tab goes up into the sheet's edge, dotted, or comes
+    // back down out of it, as Hide Rows' and Unhide Rows' arrows close and open.
+    [
+      "hideSheet",
+      [
+        TAB_EDGE,
+        tint(`${tab(3.5, 9, 17)}Z`),
+        guide(tab(3.5, 9, 17)),
+        "M17 19V9m-2.5 2.5 2.5-2.5 2.5 2.5",
+      ],
+    ],
+    [
+      "unhideSheet",
+      [TAB_EDGE, tint(`${tab(3.5, 9, 17)}Z`), tab(3.5, 9, 17), "M17 9v10m-2.5-2.5 2.5 2.5 2.5-2.5"],
+    ],
+    // Delete: Insert's tab with Delete's cross.
+    [
+      "deleteSheet",
+      [TAB_EDGE, tint(`${tab(4, 9.5, 17)}Z`), tab(4, 9.5, 17), "m16 9.5 5 5m0-5-5 5"],
+    ],
   ],
   // Paste's options, continued (the clipboard row is full). Paste into
   // visible rows only: two shown rows on the board, the hidden row between
-  // them dotted.
+  // them dotted. Then PivotTable Analyze and Design, continued (the chart
+  // and pivot row is full): the pivot is PivotTable's square with its header
+  // row and label column. Grand Totals tints the totals it shows; Subtotals
+  // draws two groups, their items indented and each subtotal bold where it
+  // goes; Report Layout draws the label columns.
   [
     [
       "pasteVisibleRows",
       [PASTE_BOARD, PASTE_CLIP, "M14 13h7.5", guide("M14 16.5h7.5"), "M14 20h7.5"],
+    ],
+    // Options: the pivot beside Settings' gear.
+    ["pivotTableOptions", [PIVOT_SMALL_GRID, gear(6, 4.3, 3.1, 17, 17), GEAR_HOLE]],
+    // Clear All: the pivot dotted, with Delete's cross.
+    ["clearPivot", [guide(PIVOT_SMALL_GRID), "m16 16 5 5m0-5-5 5"]],
+    // Move PivotTable: the old place dotted, the pivot in its new place.
+    [
+      "movePivot",
+      [guide("M3 3h10v10H3Z"), tint("M11 11h10v3.5H11Z"), "M11 11h10v10H11ZM11 14.5h10"],
+    ],
+    // Field List: the pane beside the sheet, with its fields.
+    ["pivotFieldList", [frame(3, 3, 18, 18), "M13 3v18", "M15.5 7.5h3M15.5 11h3M15.5 14.5h3"]],
+    ["pivotSubtotalsOff", ["M4 5h16M8 9.5h12M4 14h16M8 18.5h12"]],
+    ["pivotSubtotalsTop", [bold("M4 5h16M4 14h16"), "M8 9.5h12M8 18.5h12"]],
+    ["pivotSubtotalsBottom", ["M8 5h12M8 14h12", bold("M4 9.5h16M4 18.5h16")]],
+    ["pivotGrandTotalsOff", [PIVOT_GRID, guide("M4 15.5h16M15.5 4v16")]],
+    [
+      "pivotGrandTotalsOn",
+      [tint("M4 15.5h16V20H4ZM15.5 4H20v11.5h-4.5Z"), PIVOT_GRID, "M4 15.5h16M15.5 4v16"],
+    ],
+    ["pivotGrandTotalsRows", [tint("M15.5 4H20v16h-4.5Z"), PIVOT_GRID, "M15.5 4v16"]],
+    ["pivotGrandTotalsColumns", [tint("M4 15.5h16V20H4Z"), PIVOT_GRID, "M4 15.5h16"]],
+    // Compact form: one label column, inner items indented; tabular: one column per field.
+    ["pivotCompactForm", ["M4 4h16v16H4ZM12 4v16", "M6 7.5h4M7.5 11h3M7.5 14.5h3"]],
+    ["pivotTabularForm", ["M4 4h16v16H4ZM9 4v16M14 4v16", "M5.5 7.5h2M10.5 11h2M10.5 14.5h2"]],
+    // PivotTable Styles: Format as Table's roller over a small pivot.
+    [
+      "pivotStyles",
+      [
+        tint("M3 10h11v3.5H3ZM3 13.5h3.5V21H3Z"),
+        "M3 10h11v11H3ZM3 13.5h11M6.5 10v11",
+        frame(12, 3, 9, 4),
+        "M21 5h.5V9H17v2",
+      ],
+    ],
+    // Recommended PivotTables: the pivot with a star, the pick made for you.
+    [
+      "recommendedPivots",
+      [PIVOT_SMALL_GRID, "M17 12.5l1.3 2.7 3 .4-2.2 2 .6 2.9-2.7-1.5-2.7 1.5.6-2.9-2.2-2 3-.4Z"],
+    ],
+  ],
+  // Find and Replace: the bar's buttons. Previous and Next are the arrows the
+  // matches step by; Find All lists them; Replace carries the top line of
+  // text down to the bottom one; Close is Delete's cross, drawn large.
+  [
+    ["findPrevious", ["M12 19.5v-15m-3 3 3-3 3 3"]],
+    ["findNext", ["M12 4.5v15m-3-3 3 3 3-3"]],
+    ["findAll", [bold("M5 7h.01M5 12h.01M5 17h.01"), "M9 7h10.5M9 12h10.5M9 17h10.5"]],
+    ["replace", ["M3 6h9.5", "M3 18h9.5", "M14.5 6h1.5a2.5 2.5 0 0 1 2.5 2.5V18m-3-3 3 3 3-3"]],
+    ["close", ["m6 6 12 12M18 6 6 18"]],
+  ],
+  // Cells and panes, continued (the rows and columns row is full). This is
+  // the sheet's last row: later glyphs take free cells in their family's row.
+  [
+    // AutoFit: the edges close in on the text they fit.
+    ["autoFitRowHeight", ["M4 5.5h16M4 18.5h16", "M8.5 16 12 8l3.5 8M9.6 13.5h4.8"]],
+    ["autoFitColumnWidth", ["M6 4v16M18 4v16", "M8.5 16 12 8l3.5 8M9.6 13.5h4.8"]],
+    // Freeze Panes' options: Freeze's sheet with only the top row or the
+    // first column frozen, and Unfreeze with its edges back to plain lines.
+    ["freezeTopRow", [guide("M3 3h18v18H3Z"), tint("M3 3h18v5.5H3Z"), bold("M3 8.5h18")]],
+    ["freezeFirstColumn", [guide("M3 3h18v18H3Z"), tint("M3 3h5.5v18H3Z"), bold("M8.5 3v18")]],
+    ["unfreezePanes", [guide("M3 3h18v18H3Z"), "M3 8.5h18M8.5 8.5V21"]],
+    // Clear Contents: an eraser over the text it removes, dotted; Clear All
+    // is the eraser alone.
+    [
+      "clearContents",
+      [
+        guide("M3 5h12M3 9h12M3 13h5"),
+        tint("M14 21l-3.5-3.5 1.75-1.75 3.5 3.5Z"),
+        "M14 21l-3.5-3.5 7-7 3.5 3.5Z",
+        "m12.25 15.75 3.5 3.5",
+      ],
+    ],
+    // Fill Down and Fill Right: the first cell, tinted, copied along its
+    // column or row, as Auto Fill Options draws the source cell.
+    [
+      "fillDown",
+      [
+        tint("M4 3.5h8V9H4Z"),
+        "M4 3.5h8V20H4ZM4 9h8M4 14.5h8",
+        "M17.5 4.5V19m-2.5-2.5 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    [
+      "fillRight",
+      [
+        tint("M3.5 4H9v8H3.5Z"),
+        "M3.5 4H20v8H3.5ZM9 4v8M14.5 4v8",
+        "M4.5 17.5H19m-2.5-2.5 2.5 2.5-2.5 2.5",
+      ],
+    ],
+    // Move "Field": the field's chip, as Remove draws it, with an arrow up and down.
+    [
+      "pivotMoveField",
+      [
+        tint(frame(3, 9, 11, 6)),
+        frame(3, 9, 11, 6),
+        "M6 12h5",
+        "M18.5 4.5v15m-2.5-12.5 2.5-2.5 2.5 2.5m-5 10 2.5 2.5 2.5-2.5",
+      ],
+    ],
+    // PivotTable Analyze › Select: the pivot with the part each option selects tinted.
+    ["selectPivotLabelsValues", [tint("M4 9h16v11H4Z"), PIVOT_GRID]],
+    ["selectPivotValues", [tint("M9 9h11v11H9Z"), PIVOT_GRID]],
+    ["selectPivotLabels", [tint("M9 4h11v5H9ZM4 9h5v11H4Z"), PIVOT_GRID]],
+    ["selectPivotEntire", [tint("M4 4h16v16H4Z"), PIVOT_GRID]],
+    // Sheet Right-to-Left: Freeze's dotted sheet with column A, tinted, at
+    // the right edge, and the columns running on to the left.
+    [
+      "sheetRightToLeft",
+      [
+        guide("M3 3h18v18H3Z"),
+        tint("M15.5 3H21v18h-5.5Z"),
+        "M15.5 3v18",
+        "M12.5 12h-7m2.5-2.5L5.5 12 8 14.5",
+      ],
+    ],
+    // View › Split: the window divided by its two split bars, tinted bands
+    // across the frame, where Freeze Panes draws heavy lines.
+    [
+      "split",
+      [
+        frame(3, 3, 18, 18),
+        tint("M3 10.5h18v3H3ZM10.5 3h3v18h-3Z"),
+        "M3 10.5h7.5m3 0H21M3 13.5h7.5m3 0H21M10.5 3v7.5m0 3V21M13.5 3v7.5m0 3V21",
+      ],
     ],
   ],
 ];

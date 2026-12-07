@@ -44,30 +44,35 @@
   --sheetwrite-menu-hover: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-2));
   --sheetwrite-find-shadow: var(--sw-shadow-lg);
   --sheetwrite-menu-shadow: var(--sw-shadow-lg);
-  --sheetwrite-assist-bg: var(--sw-surface-2);
-  --sheetwrite-assist-fg: var(--sw-fg);
-  --sheetwrite-assist-border: var(--sw-border-strong);
-  --sheetwrite-assist-selected: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-2));
-  --sheetwrite-tab-font: 600 12px / 1 var(--sw-font-body);
   --sheetwrite-tab-bg: var(--sw-surface-0);
   --sheetwrite-tab-fg: var(--sw-fg-muted);
   --sheetwrite-tab-border: var(--sw-border);
-  --sheetwrite-tab-hover-bg: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-2));
-  --sheetwrite-tab-active-bg: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-0));
   --sheetwrite-tab-active-fg: var(--sw-accent-strong);
 
   overflow: hidden;
   background: var(--sw-surface-1);
 }
 
-/* The database demo is its one Grid, at the stage height. */
+/* Menus, dropdowns and formula help take the raised surface through the
+   primitive inputs. */
+:is(.sw-dbx__grid, .sw-clb__grid)
+  :is(
+    .sheetwrite-context-menu,
+    .sheetwrite-autofilter,
+    .sheetwrite-ribbon-popup,
+    .sheetwrite-validation-list,
+    .sheetwrite-formula-help
+  ) {
+  --sheetwrite-surface: var(--sw-surface-2);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border-strong);
+}
+
+/* The database demo is its one Grid, at the shared stage height
+   (.sw-showcase__grid on the grid host). */
 .sw-dbx {
   display: grid;
   min-width: 0;
-}
-
-.sw-dbx__grid {
-  height: clamp(24rem, calc(100dvh - 18rem), 36rem);
 }
 
 /* ---------- window bar status ---------- */
@@ -131,7 +136,7 @@
   left: 0.05rem;
   width: 0.32rem;
   height: 0.32rem;
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: currentcolor;
   content: "";
   opacity: 0.75;
@@ -187,7 +192,7 @@
   gap: var(--sw-space-1-5);
   padding: var(--sw-space-3);
   border: 1px solid color-mix(in srgb, var(--sw-accent) 35%, var(--sw-border));
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: color-mix(in srgb, var(--sw-accent) 7%, var(--sw-surface-1));
   font-size: var(--sw-text-small);
   line-height: 1.5;
@@ -211,22 +216,7 @@
   color: var(--sw-danger);
 }
 
-.sw-clb__chaos-report {
-  margin: 0;
-  color: var(--sw-fg);
-  font-size: var(--sw-text-small);
-  line-height: 1.5;
-}
-
-.sw-clb__chaos-report:empty {
-  display: none;
-}
-
 /* ---------- side-panel controls ---------- */
-
-.sw-clb__chaos {
-  display: grid;
-}
 
 .sw-dbx__controls {
   display: grid;
@@ -244,24 +234,6 @@
   justify-self: start;
 }
 
-.sw-clb__steps {
-  display: grid;
-  gap: var(--sw-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sw-clb__steps .sw-button {
-  width: 100%;
-  justify-content: flex-start;
-}
-
-/* The next step of the offline drill is the one to press. */
-.sw-clb__steps li[data-current="true"] .sw-button {
-  border-color: var(--sw-accent);
-}
-
 /* An on/off switch: the real checkbox covers the control, so it keeps native
    focus, click and keyboard behaviour; the track and thumb take site colours. */
 .sw-proofs-switch {
@@ -272,7 +244,7 @@
   min-height: var(--sw-control-height);
   padding-inline: var(--sw-space-3);
   border: 1px solid var(--sw-border-strong);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
   color: var(--sw-fg);
   font-size: var(--sw-text-small);
@@ -287,7 +259,7 @@
 
 .sw-proofs-switch input {
   position: absolute;
-  inset: calc(-1 * var(--sw-border-width));
+  inset: calc(-1 * var(--sw-hairline));
   margin: 0;
   appearance: none;
   cursor: inherit;
@@ -298,7 +270,7 @@
   display: inline-block;
   width: calc(var(--sw-space-4) * 2 + var(--sw-space-1));
   height: calc(var(--sw-space-4) + var(--sw-space-1));
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-border-strong);
   transition: background var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
@@ -308,7 +280,7 @@
   width: calc(var(--sw-space-4) - var(--sw-space-1));
   height: calc(var(--sw-space-4) - var(--sw-space-1));
   margin: var(--sw-space-1);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: var(--sw-surface-0);
   transition: transform var(--sw-motion-fast) var(--sw-motion-decelerate);
 }
@@ -368,7 +340,7 @@
   padding: var(--sw-space-3);
   border: 1px solid var(--sw-border);
   border-top: 2px solid var(--sw-proofs-grid-accent, var(--sw-border-strong));
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
 
@@ -398,7 +370,7 @@
 
 .sw-clb__connection {
   padding: var(--sw-space-0-5) var(--sw-space-2);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   font: var(--sw-weight-semibold) var(--sw-text-caption) / var(--sw-leading-ui) var(--sw-font-body);
 }
 
@@ -416,10 +388,11 @@
   margin-left: auto;
 }
 
+/* Each client shows about fourteen forecast rows at desktop heights. */
 .sw-clb__grid {
-  height: clamp(18rem, calc(100dvh - 30rem), 24rem);
+  height: clamp(20rem, calc(100dvh - 22rem), 34rem);
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
 }
 
 .sw-clb__client-action {
@@ -488,7 +461,7 @@
 .sw-dbx__diagnostics,
 .sw-clb__advanced {
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-md);
+  border-radius: var(--sw-radius);
   background: var(--sw-surface-1);
 }
 
@@ -572,7 +545,7 @@
   height: 6rem;
   overflow: hidden;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
 }
 
 /* The proof Grid mounts only when the drill runs. */
@@ -584,7 +557,7 @@
   margin: 0;
   padding: var(--sw-space-2) var(--sw-space-3);
   border: 1px solid color-mix(in srgb, var(--sw-warning) 40%, var(--sw-border));
-  border-radius: var(--sw-radius-xs);
+  border-radius: var(--sw-radius-inner);
   background: color-mix(in srgb, var(--sw-warning) 9%, var(--sw-surface-1));
   font-size: var(--sw-text-caption);
   line-height: 1.5;
@@ -631,7 +604,7 @@
   height: 1.15rem;
   place-items: center;
   padding-inline: var(--sw-space-1);
-  border-radius: var(--sw-radius-pill);
+  border-radius: var(--sw-radius-round);
   background: color-mix(in srgb, var(--sw-warning) 22%, transparent);
   color: var(--sw-warning);
   font: var(--sw-weight-semibold) var(--sw-text-caption) var(--sw-font-mono);
@@ -687,7 +660,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-lg);
+  border-radius: var(--sw-radius-surface);
   background: var(--sw-surface-1);
 }
 

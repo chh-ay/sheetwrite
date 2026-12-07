@@ -28,7 +28,6 @@ pub(crate) enum CmpOp {
 pub(crate) struct RefFlags(pub(super) u8);
 
 impl RefFlags {
-    /// Both axes `$`-fixed.
     pub(crate) const ABSOLUTE: Self = Self::new(true, true);
 
     pub(crate) const fn new(row_abs: bool, col_abs: bool) -> Self {
@@ -87,7 +86,6 @@ pub(crate) struct RangeFlags {
 }
 
 impl RangeFlags {
-    /// Every axis of both ends `$`-fixed.
     pub(crate) const ABSOLUTE: Self = Self {
         start: RefFlags::ABSOLUTE,
         end: RefFlags::ABSOLUTE,
@@ -148,7 +146,6 @@ impl NameId {
             .map(Self)
     }
 
-    /// The table entry's index.
     pub(crate) const fn index(self) -> usize {
         (self.0.get() - 1) as usize
     }
@@ -207,9 +204,8 @@ pub(crate) struct DetachedCellRef {
     pub(crate) flags: RefFlags,
 }
 
-/// A sheet-qualified range whose sheet is not one of this workbook's: an
-/// external link, a missing sheet, or standalone syntax. It keeps the
-/// written sheet text so the formula writes back exactly.
+/// A sheet-qualified range whose sheet is not one of this workbook's; see
+/// [`DetachedCellRef`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DetachedRangeRef {
     pub(crate) sheet: UnresolvedSheetRef,
@@ -252,6 +248,9 @@ pub(crate) enum Ast {
     Num(f64),
     Str(Rc<str>),
     Bool(bool),
+    /// An error constant such as `#N/A`, written in a formula or a defined
+    /// name. `#REF!` parses as [`Ast::InvalidRef`] instead.
+    Error(FormulaError),
     Missing,
     /// A use of a LAMBDA parameter, numbered when the formula was entered
     /// (`eval::analysis::lambda::resolve_parameters`). `depth` counts the
@@ -302,13 +301,17 @@ pub(crate) enum Ast {
     /// otherwise grow every node of every formula.
     SheetSpan(Box<SheetSpanRef>),
     InvalidRef,
-    Func(Func, Box<[Self]>),
+    /// A call of a built-in function. Its [`NodeShape`] is decided once
+    /// from the arguments when the call is built ([`Ast::call`]).
+    Func(Func, Box<[Self]>, NodeShape),
     UnknownFunc(Box<UnknownCall>),
-    Bin(Op, Box<Self>, Box<Self>),
-    Cmp(CmpOp, Box<Self>, Box<Self>),
-    Neg(Box<Self>),
-    Pos(Box<Self>),
-    Percent(Box<Self>),
+    /// Operators carry a [`NodeShape`] like calls ([`Ast::bin`] and the
+    /// other operator builders).
+    Bin(Op, Box<Self>, Box<Self>, NodeShape),
+    Cmp(CmpOp, Box<Self>, Box<Self>, NodeShape),
+    Neg(Box<Self>, NodeShape),
+    Pos(Box<Self>, NodeShape),
+    Percent(Box<Self>, NodeShape),
     /// One use of a LET binding in an expanded tree. `slot` identifies the
     /// binding for the evaluation in progress, so its expression is evaluated
     /// at most once however many uses the expansion has; `expression` stays
@@ -338,6 +341,141 @@ const _: () = assert!(
     std::mem::size_of::<Ast>() == 24,
     "Ast changed size: measure, then update this number"
 );
+// The node shape lives in the padding of the call and operator variants.
+const _: () = assert!(
+    std::mem::size_of::<NodeShape>() == 1,
+    "NodeShape must fit in the padding of Ast::Func and the operators"
+);
+
+/// Whether a node evaluates to an array, as far as the tree alone decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// One value, wherever and whenever it is evaluated.
+    Scalar,
+    /// An array, wherever and whenever it is evaluated.
+    Array,
+    /// Decided by the shape check when it is asked. The node is a LAMBDA
+    /// parameter, a defined name, a structured reference, a detached range,
+    /// a 3-D reference, a LET name, a bare name that binding can still
+    /// change, or an unknown call such as a LAMBDA call. Or it is a call
+    /// whose result has no shape of its own (OFFSET, INDIRECT, `A1#`, a
+    /// function family with array hooks), or an operator or a call whose
+    /// shape follows such an operand.
+    Dynamic,
+}
+
+impl Shape {
+    /// The shape of a node that is an array when any of `parts` is.
+    pub(crate) fn any(parts: impl IntoIterator<Item = Self>) -> Self {
+        let mut shape = Self::Scalar;
+        for part in parts {
+            match part {
+                Self::Array => return Self::Array,
+                Self::Dynamic => shape = Self::Dynamic,
+                Self::Scalar => {}
+            }
+        }
+        shape
+    }
+}
+
+/// The [`Shape`] of a call or operator node, decided once when the node is
+/// built, so the shape check ([`crate::eval::ast_produces_array`]) answers
+/// a static node without walking it. Only the builders in this module make
+/// one ([`Ast::call`], [`Ast::bin`], [`Ast::cmp`], [`Ast::neg`],
+/// [`Ast::pos`], [`Ast::percent`]), so no builder can leave it out or set
+/// it by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NodeShape(Shape);
+
+impl NodeShape {
+    pub(crate) const fn get(self) -> Shape {
+        self.0
+    }
+}
+
+impl Ast {
+    pub(crate) fn call(func: Func, args: Box<[Self]>) -> Self {
+        let shape = NodeShape(crate::eval::call_shape(func, &args));
+        Self::Func(func, args, shape)
+    }
+
+    /// `left op right`, an array when either operand is.
+    pub(crate) fn bin(op: Op, left: Box<Self>, right: Box<Self>) -> Self {
+        let shape = NodeShape(Shape::any([left.shape(), right.shape()]));
+        Self::Bin(op, left, right, shape)
+    }
+
+    /// `left op right` for a comparison, an array when either operand is.
+    pub(crate) fn cmp(op: CmpOp, left: Box<Self>, right: Box<Self>) -> Self {
+        let shape = NodeShape(Shape::any([left.shape(), right.shape()]));
+        Self::Cmp(op, left, right, shape)
+    }
+
+    /// `-inner`, an array when `inner` is.
+    pub(crate) fn neg(inner: Box<Self>) -> Self {
+        let shape = NodeShape(inner.shape());
+        Self::Neg(inner, shape)
+    }
+
+    /// `+inner`, an array when `inner` is.
+    pub(crate) fn pos(inner: Box<Self>) -> Self {
+        let shape = NodeShape(inner.shape());
+        Self::Pos(inner, shape)
+    }
+
+    /// `inner%`, an array when `inner` is.
+    pub(crate) fn percent(inner: Box<Self>) -> Self {
+        let shape = NodeShape(inner.shape());
+        Self::Percent(inner, shape)
+    }
+
+    /// This node's [`Shape`]: the one a call or operator was built with,
+    /// and for any other node the one its kind gives.
+    pub(crate) fn shape(&self) -> Shape {
+        crate::eval::node_shape(self)
+    }
+
+    /// This call or operator node with its [`NodeShape`] decided again from
+    /// its children, after a rewrite changed them in place; any other node
+    /// is left as it is.
+    fn refresh_shape(&mut self) {
+        match self {
+            Self::Func(func, args, shape) => {
+                *shape = NodeShape(crate::eval::call_shape(*func, args))
+            }
+            Self::Bin(_, left, right, shape) | Self::Cmp(_, left, right, shape) => {
+                *shape = NodeShape(Shape::any([left.shape(), right.shape()]));
+            }
+            Self::Neg(inner, shape) | Self::Pos(inner, shape) | Self::Percent(inner, shape) => {
+                *shape = NodeShape(inner.shape());
+            }
+            Self::Num(_)
+            | Self::Str(_)
+            | Self::Bool(_)
+            | Self::Error(_)
+            | Self::Missing
+            | Self::Name(_)
+            | Self::DefinedName(..)
+            | Self::UnresolvedStructured(_)
+            | Self::Structured(_)
+            | Self::Cell(..)
+            | Self::SheetCell(_)
+            | Self::AbsCell(..)
+            | Self::Range(..)
+            | Self::SheetRange(_)
+            | Self::AbsRange(..)
+            | Self::SheetSpan(_)
+            | Self::InvalidRef
+            | Self::UnknownFunc(_)
+            | Self::LetSlot { .. }
+            | Self::LetName { .. }
+            | Self::Array(_) => {}
+            #[cfg(feature = "analysis")]
+            Self::Parameter { .. } | Self::Lambda(_) | Self::RegexPattern(_) => {}
+        }
+    }
+}
 
 impl Ast {
     /// Whether `test` holds for a direct child expression: a function
@@ -348,13 +486,15 @@ impl Ast {
     /// must say whether it has children.
     pub(crate) fn any_child(&self, test: &mut dyn FnMut(&Self) -> bool) -> bool {
         match self {
-            Self::Func(_, args) => args.iter().any(test),
+            Self::Func(_, args, _) => args.iter().any(test),
             Self::UnknownFunc(call) => {
                 let args = &call.args;
                 args.iter().any(test)
             }
-            Self::Bin(_, left, right) | Self::Cmp(_, left, right) => test(left) || test(right),
-            Self::Neg(inner) | Self::Pos(inner) | Self::Percent(inner) => test(inner),
+            Self::Bin(_, left, right, _) | Self::Cmp(_, left, right, _) => {
+                test(left) || test(right)
+            }
+            Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => test(inner),
             Self::LetSlot { expression, .. } => test(expression),
             #[cfg(feature = "analysis")]
             Self::Parameter { .. } => false,
@@ -366,6 +506,7 @@ impl Ast {
             Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Name(_)
             | Self::DefinedName(..)
@@ -385,11 +526,13 @@ impl Ast {
 
     /// Run `visit` on every direct child expression, as [`Ast::any_child`]
     /// finds them, and return whether any visit reported a change. Every
-    /// child is visited, so one rewrite does not stop the others. Every node
-    /// kind is listed, so a new kind must say whether it has children.
+    /// child is visited, so one rewrite does not stop the others. A call or
+    /// operator whose children changed decides its [`NodeShape`] again.
+    /// Every node kind is listed, so a new kind must say whether it has
+    /// children.
     pub(crate) fn fold_children_mut(&mut self, visit: &mut dyn FnMut(&mut Self) -> bool) -> bool {
-        match self {
-            Self::Func(_, args) => args
+        let changed = match self {
+            Self::Func(_, args, _) => args
                 .iter_mut()
                 .fold(false, |changed, arg| visit(arg) | changed),
             Self::UnknownFunc(call) => {
@@ -397,8 +540,10 @@ impl Ast {
                 args.iter_mut()
                     .fold(false, |changed, arg| visit(arg) | changed)
             }
-            Self::Bin(_, left, right) | Self::Cmp(_, left, right) => visit(left) | visit(right),
-            Self::Neg(inner) | Self::Pos(inner) | Self::Percent(inner) => visit(inner),
+            Self::Bin(_, left, right, _) | Self::Cmp(_, left, right, _) => {
+                visit(left) | visit(right)
+            }
+            Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => visit(inner),
             Self::LetSlot { expression, .. } => visit(expression),
             #[cfg(feature = "analysis")]
             Self::Parameter { .. } => false,
@@ -412,6 +557,7 @@ impl Ast {
             Self::Num(_)
             | Self::Str(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Name(_)
             | Self::DefinedName(..)
@@ -426,11 +572,15 @@ impl Ast {
             | Self::SheetSpan(_)
             | Self::InvalidRef
             | Self::Array(_) => false,
+        };
+        if changed {
+            self.refresh_shape();
         }
+        changed
     }
 
-    /// Heap payload owned below an inline AST root. The root itself is already
-    /// included in its formula hash-table bucket.
+    /// Heap payload owned below an inline AST root. The owner of the root
+    /// (a formula entry or a defined name) counts the root node itself.
     pub(crate) fn heap_memory_stats(&self, out: &mut MemoryOwnerStats) {
         match self {
             #[cfg(feature = "analysis")]
@@ -487,7 +637,7 @@ impl Ast {
                 }
                 out.add_vec::<u32>(span.sheets.len(), span.sheets.capacity());
             }
-            Self::Func(_, args) => add_ast_slice_memory(args, out),
+            Self::Func(_, args, _) => add_ast_slice_memory(args, out),
             Self::UnknownFunc(call) => {
                 let UnknownCall { name, args } = &**call;
 
@@ -496,11 +646,11 @@ impl Ast {
                 add_string_memory(name, out);
                 add_ast_slice_memory(args, out);
             }
-            Self::Bin(_, left, right) | Self::Cmp(_, left, right) => {
+            Self::Bin(_, left, right, _) | Self::Cmp(_, left, right, _) => {
                 add_boxed_ast_memory(left, out);
                 add_boxed_ast_memory(right, out);
             }
-            Self::Neg(inner) | Self::Pos(inner) | Self::Percent(inner) => {
+            Self::Neg(inner, _) | Self::Pos(inner, _) | Self::Percent(inner, _) => {
                 add_boxed_ast_memory(inner, out);
             }
             Self::LetSlot { expression, .. } => add_boxed_ast_memory(expression, out),
@@ -520,6 +670,7 @@ impl Ast {
             }
             Self::Num(_)
             | Self::Bool(_)
+            | Self::Error(_)
             | Self::Missing
             | Self::Cell(..)
             | Self::Range(..)

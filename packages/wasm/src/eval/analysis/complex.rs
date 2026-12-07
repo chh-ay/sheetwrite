@@ -5,9 +5,11 @@
 //! writes numbers as text. A result uses the suffix of its arguments, or `i`
 //! when no argument has one.
 
-use super::super::functions::{number_arg, require_arity, text_arg, FuncAccumulator};
+use super::super::functions::{require_arity, text_arg, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::super::number_format::general_text;
-use crate::types::{EvalResult, FormulaError, Value};
+use super::args::number_arg;
+use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
     COMPLEX,
@@ -38,8 +40,37 @@ family_functions! {
     IMTAN,
 }
 
-/// Excel accepts at most 255 arguments.
-const MAX_ARGUMENTS: usize = 255;
+/// The arguments of `function` that take one value: every argument, except
+/// those of IMPRODUCT and IMSUM, which take ranges and arrays.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::IMPRODUCT | Function::IMSUM => ValueArgs::NONE,
+        Function::COMPLEX
+        | Function::IMABS
+        | Function::IMAGINARY
+        | Function::IMARGUMENT
+        | Function::IMCONJUGATE
+        | Function::IMCOS
+        | Function::IMCOSH
+        | Function::IMCOT
+        | Function::IMCSC
+        | Function::IMCSCH
+        | Function::IMDIV
+        | Function::IMEXP
+        | Function::IMLN
+        | Function::IMLOG10
+        | Function::IMLOG2
+        | Function::IMPOWER
+        | Function::IMREAL
+        | Function::IMSEC
+        | Function::IMSECH
+        | Function::IMSIN
+        | Function::IMSINH
+        | Function::IMSQRT
+        | Function::IMSUB
+        | Function::IMTAN => ValueArgs::ALL,
+    }
+}
 
 const DEFAULT_SUFFIX: char = 'i';
 
@@ -62,9 +93,26 @@ impl Complex {
     }
 
     /// sqrt(re^2 + im^2). The engine already carries `sqrt`, while `hypot`
-    /// would add its own routine for parts above 1E154.
+    /// would add its own routine. A sum of squares that overflows (a part
+    /// above about 1E154) or leaves the normal doubles (parts below about
+    /// 1E-154) is computed again from the parts divided by the larger one.
     fn modulus(self) -> f64 {
-        (self.re * self.re + self.im * self.im).sqrt()
+        let squares = self.re * self.re + self.im * self.im;
+        if squares.is_finite() && (squares >= f64::MIN_POSITIVE || self.is_zero()) {
+            return squares.sqrt();
+        }
+        self.scaled_modulus()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scaled_modulus(self) -> f64 {
+        let scale = self.re.abs().max(self.im.abs());
+        if !scale.is_finite() {
+            return scale;
+        }
+        let (re, im) = (self.re / scale, self.im / scale);
+        scale * (re * re + im * im).sqrt()
     }
 
     fn argument(self) -> f64 {
@@ -259,7 +307,7 @@ fn complex(values: &FuncAccumulator) -> Result<Value, FormulaError> {
 /// `IMSUM` and `IMPRODUCT`: every argument, including cells of ranges.
 /// Blank cells in a range are skipped.
 fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
-    require_arity(values, 1, MAX_ARGUMENTS)?;
+    require_arity(values, 1, MAX_FUNCTION_ARGS)?;
     let mut suffix = Suffix(None);
     let mut result = if is_sum { Complex::ZERO } else { Complex::ONE };
 
@@ -368,7 +416,8 @@ fn parse_value(value: &Value) -> Result<(Complex, Option<char>), FormulaError> {
 }
 
 /// Reads `a`, `bi`, `a+bi` or `a-bi`, with `i` or `j`. A coefficient of 1
-/// may be left out: `i`, `-j`, `3+i`. Other text is `#NUM!`.
+/// may be left out: `i`, `-j`, `3+i`. Empty text is zero; other text is
+/// `#NUM!`.
 fn parse(text: &str) -> Result<(Complex, Option<char>), FormulaError> {
     if text.is_empty() {
         return Ok((Complex::ZERO, None));
@@ -458,272 +507,4 @@ fn format_complex(number: Complex, suffix: char) -> String {
     let sign = if number.im > 0.0 { "+" } else { "" };
 
     format!("{real}{sign}{coefficient}{suffix}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn call(function: Function, arguments: &[Value]) -> Value {
-        let mut values = FuncAccumulator::default();
-
-        for argument in arguments {
-            values.push_scalar(argument.clone()).unwrap();
-            values.finish_arg(1, 1).unwrap();
-        }
-
-        evaluate(function, &values)
-    }
-
-    fn text(value: &str) -> Value {
-        Value::text(value)
-    }
-
-    fn number(value: f64) -> Value {
-        Value::Number(value)
-    }
-
-    /// Results from the "Example" table of each Microsoft Support page,
-    /// `https://support.microsoft.com/en-us/excel/functions/<name>-function`.
-    #[test]
-    fn microsoft_published_exact_examples() {
-        for (function, arguments, expected) in [
-            (
-                Function::COMPLEX,
-                vec![number(3.0), number(4.0)],
-                text("3+4i"),
-            ),
-            (
-                Function::COMPLEX,
-                vec![number(3.0), number(4.0), text("j")],
-                text("3+4j"),
-            ),
-            (Function::COMPLEX, vec![number(0.0), number(1.0)], text("i")),
-            (Function::COMPLEX, vec![number(1.0), number(0.0)], text("1")),
-            (Function::IMABS, vec![text("5+12i")], number(13.0)),
-            (Function::IMAGINARY, vec![text("3+4i")], number(4.0)),
-            (Function::IMAGINARY, vec![text("0-j")], number(-1.0)),
-            (Function::IMAGINARY, vec![number(4.0)], number(0.0)),
-            (Function::IMCONJUGATE, vec![text("3+4i")], text("3-4i")),
-            (
-                Function::IMDIV,
-                vec![text("-238+240i"), text("10+24i")],
-                text("5+12i"),
-            ),
-            (
-                Function::IMPRODUCT,
-                vec![text("3+4i"), text("5-3i")],
-                text("27+11i"),
-            ),
-            (
-                Function::IMPRODUCT,
-                vec![text("1+2i"), number(30.0)],
-                text("30+60i"),
-            ),
-            (Function::IMREAL, vec![text("6-9i")], number(6.0)),
-            (
-                Function::IMSUB,
-                vec![text("13+4i"), text("5+3i")],
-                text("8+i"),
-            ),
-            (
-                Function::IMSUM,
-                vec![text("3+4i"), text("5-3i")],
-                text("8+i"),
-            ),
-        ] {
-            assert_eq!(
-                call(function, &arguments),
-                expected,
-                "{function}{arguments:?}"
-            );
-        }
-    }
-
-    /// Parses `a+bi` text for a numeric comparison.
-    fn parts(value: &Value) -> Complex {
-        let Value::Text(text) = value else {
-            panic!("expected complex text, got {value:?}");
-        };
-
-        parse(text).unwrap().0
-    }
-
-    /// Published examples with 15 significant digits. The last digit can
-    /// differ with the order of floating-point operations, so the parts are
-    /// compared to 14 significant digits.
-    #[test]
-    fn microsoft_published_rounded_examples() {
-        for (function, arguments, published) in [
-            (
-                Function::IMCOS,
-                vec![text("1+i")],
-                "0.833730025131149-0.988897705762865i",
-            ),
-            (
-                Function::IMCOSH,
-                vec![text("4+3i")],
-                "-27.0349456030742+3.85115333481178i",
-            ),
-            (
-                Function::IMCOT,
-                vec![text("4+3i")],
-                "0.0049011823943045-0.999266927805902i",
-            ),
-            (
-                Function::IMCSC,
-                vec![text("4+3i")],
-                "-0.0754898329158637+0.0648774713706355i",
-            ),
-            (
-                Function::IMEXP,
-                vec![text("1+i")],
-                "1.46869393991589+2.28735528717884i",
-            ),
-            (
-                Function::IMLN,
-                vec![text("3+4i")],
-                "1.6094379124341+0.927295218001612i",
-            ),
-            (
-                Function::IMLOG10,
-                vec![text("3+4i")],
-                "0.698970004336019+0.402719196273373i",
-            ),
-            (
-                Function::IMLOG2,
-                vec![text("3+4i")],
-                "2.32192809488736+1.33780421245098i",
-            ),
-            (
-                Function::IMPOWER,
-                vec![text("2+3i"), number(3.0)],
-                "-46+9.00000000000001i",
-            ),
-            (
-                Function::IMSEC,
-                vec![text("4+3i")],
-                "-0.0652940278579471-0.0752249603027732i",
-            ),
-            (
-                Function::IMSIN,
-                vec![text("4+3i")],
-                "-7.61923172032141-6.548120040911i",
-            ),
-            (
-                Function::IMSINH,
-                vec![text("4+3i")],
-                "-27.0168132580039+3.85373803791938i",
-            ),
-            (
-                Function::IMSQRT,
-                vec![text("1+i")],
-                "1.09868411346781+0.455089860562227i",
-            ),
-            (
-                Function::IMTAN,
-                vec![text("4+3i")],
-                "0.00490825806749606+1.00070953606723i",
-            ),
-        ] {
-            let actual = parts(&call(function, &arguments));
-            let expected = parse(published).unwrap().0;
-
-            for (actual, expected) in [(actual.re, expected.re), (actual.im, expected.im)] {
-                assert!(
-                    (actual - expected).abs() <= 1e-13 * expected.abs(),
-                    "{function}{arguments:?}: {actual} != {expected}"
-                );
-            }
-        }
-
-        // The published IMCSCH and IMSECH examples share one real part and one
-        // imaginary part: IMCSCH has the right imaginary part and IMSECH the
-        // right real part. The reciprocals of the published IMSINH and IMCOSH
-        // examples give the other parts.
-        for (function, published_part, reciprocal_of, is_real_published) in [
-            (
-                Function::IMCSCH,
-                -0.0051744731840194,
-                "-27.0168132580039+3.85373803791938i",
-                false,
-            ),
-            (
-                Function::IMSECH,
-                -0.0362534969158689,
-                "-27.0349456030742+3.85115333481178i",
-                true,
-            ),
-        ] {
-            let actual = parts(&call(function, &[text("4+3i")]));
-            let reciprocal = parse(reciprocal_of).unwrap().0.reciprocal().unwrap();
-            let (published, other, expected_other) = if is_real_published {
-                (actual.re, actual.im, reciprocal.im)
-            } else {
-                (actual.im, actual.re, reciprocal.re)
-            };
-
-            assert!((published - published_part).abs() <= 1e-15, "{function}");
-            assert!(
-                (other - expected_other).abs() <= 1e-13 * expected_other.abs(),
-                "{function}"
-            );
-        }
-
-        let Value::Number(angle) = call(Function::IMARGUMENT, &[text("3+4i")]) else {
-            panic!("IMARGUMENT returned an error");
-        };
-        assert!((angle - 0.92729522).abs() < 1e-8);
-    }
-
-    #[test]
-    fn text_forms_and_errors() {
-        for (input, re, im) in [
-            ("i", 0.0, 1.0),
-            ("-j", 0.0, -1.0),
-            ("3", 3.0, 0.0),
-            ("2.5e3-1.5E-2i", 2500.0, -0.015),
-            ("-4+i", -4.0, 1.0),
-            ("1e+2+3i", 100.0, 3.0),
-        ] {
-            assert_eq!(parse(input).unwrap().0, Complex::new(re, im), "{input}");
-        }
-
-        for input in ["3+4k", "3 + 4i", "i3", "--1", "1+2i+3i", "inf", "4I"] {
-            assert_eq!(parse(input), Err(FormulaError::Num), "{input}");
-        }
-
-        assert_eq!(
-            call(Function::IMSUM, &[text("1+i"), text("1+j")]),
-            Value::Error(FormulaError::Value)
-        );
-        assert_eq!(
-            call(Function::IMSUM, &[text("1+j"), number(2.0)]),
-            text("3+j")
-        );
-        assert_eq!(
-            call(Function::COMPLEX, &[number(1.0), number(1.0), text("k")]),
-            Value::Error(FormulaError::Value)
-        );
-        assert_eq!(
-            call(Function::IMABS, &[Value::Bool(true)]),
-            Value::Error(FormulaError::Value)
-        );
-        assert_eq!(
-            call(Function::IMDIV, &[text("1"), text("0")]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            call(Function::IMLN, &[text("0")]),
-            Value::Error(FormulaError::Num)
-        );
-        assert_eq!(
-            call(Function::IMARGUMENT, &[text("0")]),
-            Value::Error(FormulaError::DivZero)
-        );
-        assert_eq!(
-            call(Function::IMSUB, &[text("1+2i"), text("1+2i")]),
-            text("0")
-        );
-    }
 }

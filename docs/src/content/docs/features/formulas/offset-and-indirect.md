@@ -3,8 +3,10 @@ title: OFFSET and INDIRECT
 description: Choose reference targets at calculation time with OFFSET and INDIRECT.
 ---
 
+`OFFSET` and `INDIRECT` pick the cells a formula reads while it calculates, from numbers or text, instead of a fixed reference. This example sums the three cells one column right of A1:
+
 ```ts prelude="core" partial="requires an initialized grid with the inputs shown below" title="Sum a shifted reference"
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 2 },
       value: { kind: "formula", src: "=SUM(OFFSET(A1,0,1,3,1))" } },
@@ -12,7 +14,7 @@ grid.store.applyTransaction({
 });
 ```
 
-<div class="sw-grid-result" data-caption="Result: OFFSET selects B1:B3 and C1 sums them">
+<div class="sw-grid-result" data-caption="Result: OFFSET selects B1:B3 and C1 sums them.">
 
 | 1 | 10 | **60** |
 | --- | --- | --- |
@@ -50,7 +52,7 @@ const grid = createGrid(host, {
   data: { rowCount: 3, columns: { a: [1, 2, 3], b: [10, 20, 30], result: [null, null, null] } },
 });
 
-grid.store.applyTransaction({
+grid.applyTransaction({
   patches: [
     { op: "set", addr: { sheet: "sheet1", row: 0, col: 2 },
       value: { kind: "formula", src: "=SUM(OFFSET(A1,0,1,3,1))" } },
@@ -66,14 +68,14 @@ grid.store.applyTransaction({
 
 `INDIRECT(text, [a1])` resolves reference text at calculation time. The default `a1=TRUE` accepts A1 notation, such as `=INDIRECT("B"&A1)`. With `FALSE`, it accepts R1C1 notation: `=INDIRECT("R1C2",FALSE)` reads `B1`, and `=INDIRECT("R[-1]C",FALSE)` reads the cell one row above the formula. Sheet-qualified references, defined names and table references are supported. Invalid text, missing targets and external workbook references return `#REF!`; evaluation never opens another workbook.
 
-Both functions return references, so they can feed reference-taking functions such as `ROW`, `AREAS`, `SUM` and `FORMULATEXT`; multi-cell formula results spill. They recalculate after each edit, even when the target is chosen at runtime. Runtime dependency cycles return `#CYCLE!`. Existing range and spill limits apply, and reading beyond the loaded sheet returns `#REF!`.
+Both functions return references, so they can feed reference-taking functions such as `ROW`, `AREAS`, `SUM` and `FORMULATEXT`; multi-cell formula results spill. A dependency cycle that appears only while they calculate returns `#CYCLE!`, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Existing range and spill limits apply, and reading beyond the loaded sheet returns `#REF!`.
 
 Fill, copy and structural edits rewrite ordinary reference arguments to `OFFSET`. They do not rewrite text inside `INDIRECT`: `"A1"` remains `"A1"` after a row insertion.
 
 
 ## Runtime recalculation
 
-Runtime targets are not added to the static dependency graph. These functions use the volatile index and recalculate on every edit. A sheet recompute with volatile formulas recalculates volatile formulas across the workbook. An unchanged spill does not recalculate its readers.
+Runtime targets are not added to the static dependency graph, so these functions are volatile: they recalculate after each edit, even when the target is chosen at runtime. A sheet recompute with volatile formulas recalculates volatile formulas across the workbook. An unchanged spill does not recalculate its readers.
 
 A one-cell result is a plain scalar, not a one-cell spill, and uses no spill budget. Merged runtime reads do not create a false cycle.
 

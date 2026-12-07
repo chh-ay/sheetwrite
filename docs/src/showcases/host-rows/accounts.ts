@@ -30,14 +30,20 @@ export const SERVER_NORMALIZED_OPERATIONS: DocumentOp[] = [
   },
 ];
 
-// Widths sum to 880 px so every column is visible in the demo beside the side
-// panel at desktop widths; a clipped last column reads as a broken layout.
+// Declared widths are the columns' natural proportions; boot.ts scales them to
+// fill the grid host, so no empty letter columns show beside the accounts.
 export const ACCOUNT_COLUMNS = [
-  { key: "name" as const, title: "Account", width: 280 },
-  { key: "amount" as const, title: "ARR · USD", type: "number" as const, width: 130 },
-  { key: "region" as const, title: "Region", width: 110 },
-  { key: "owner" as const, title: "Owner", width: 170 },
-  { key: "stage" as const, title: "Stage", width: 190 },
+  { key: "name" as const, title: "Account", width: 240 },
+  {
+    key: "amount" as const,
+    title: "ARR",
+    type: "number" as const,
+    numberFormat: "$#,##0",
+    width: 120,
+  },
+  { key: "region" as const, title: "Region", width: 100 },
+  { key: "owner" as const, title: "Owner", width: 150 },
+  { key: "stage" as const, title: "Stage", width: 160 },
 ];
 export const OWNERS = ["Ada Chen", "Lin Patel", "Maya Reyes", "Noah Ellis"];
 export const REGIONS = ["North", "South", "West", "East"];

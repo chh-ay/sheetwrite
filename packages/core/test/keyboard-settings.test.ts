@@ -1,13 +1,15 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { expectSame } from "../../../test/expect-same.js";
 import { createGridController } from "../src/grid-controller.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { DEFAULT_BINDINGS, Keymap } from "../src/keymap.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { GridConfig, KeyboardOptions, Workbook } from "../src/types.js";
+import { elementAdded } from "./fixtures.js";
 
-// The Keyboard shortcuts panel (#802): the user rebinds the grid's built-in
+// The Keyboard shortcuts panel: the user rebinds the grid's built-in
 // commands. Each change applies at once and reaches the host as one
 // `key-bindings-change` event, which it stores and passes back through
 // `config.keyboard.bindings`.
@@ -25,9 +27,9 @@ let restore: () => void;
 const grids: GridImpl[] = [];
 const saved = new Map<string, PropertyDescriptor | undefined>();
 
-function setNavigator(platform: string, userAgent: string): void {
+function set_navigator(platform: string, user_agent: string): void {
   Object.defineProperty(navigator, "platform", { configurable: true, value: platform });
-  Object.defineProperty(navigator, "userAgent", { configurable: true, value: userAgent });
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: user_agent });
 }
 
 beforeAll(async () => {
@@ -39,7 +41,7 @@ beforeEach(() => {
   for (const property of ["platform", "userAgent"]) {
     saved.set(property, Object.getOwnPropertyDescriptor(navigator, property));
   }
-  setNavigator("Linux x86_64", CHROME_LINUX);
+  set_navigator("Linux x86_64", CHROME_LINUX);
 });
 afterEach(() => {
   for (const grid of grids.splice(0)) grid.destroy();
@@ -75,21 +77,13 @@ function setup(config: GridConfig = { keyboardSettings: true }) {
   return { grid, host, store, events };
 }
 
-/** Open the panel and wait for its lazy chunk; returns the dialog. */
-async function open(grid: GridImpl, host: HTMLElement): Promise<HTMLElement> {
+/** Open the panel and wait for its lazy chunk and the dialog shell; returns the dialog. */
+function open(grid: GridImpl, host: HTMLElement): Promise<HTMLElement> {
   grid.openKeyboardSettings();
-  await import(PANEL_MODULE);
-  await Promise.resolve();
-  return dialog(host);
+  return elementAdded(host, ".sheetwrite-keyboard-settings", HTMLElement);
 }
 
-function dialog(host: HTMLElement): HTMLElement {
-  const element = host.querySelector<HTMLElement>(".sheetwrite-keyboard-settings");
-  if (element === null) throw new Error("the Keyboard shortcuts panel is not open");
-  return element;
-}
-
-function byLabel<T extends HTMLElement = HTMLButtonElement>(root: HTMLElement, label: string): T {
+function by_label<T extends HTMLElement = HTMLButtonElement>(root: HTMLElement, label: string): T {
   const element = root.querySelector<T>(`[aria-label="${label}"]`);
   if (element === null) throw new Error(`no control labelled "${label}"`);
   return element;
@@ -113,7 +107,7 @@ function status(panel: HTMLElement): string {
   return panel.querySelector('[role="status"]')?.textContent ?? "";
 }
 
-function shownCommands(panel: HTMLElement): string[] {
+function shown_commands(panel: HTMLElement): string[] {
   return [...panel.querySelectorAll<HTMLElement>("tr[data-action]")]
     .filter((row) => !row.hidden)
     .map((row) => row.dataset.action ?? "");
@@ -121,7 +115,7 @@ function shownCommands(panel: HTMLElement): string[] {
 
 /** Change the first keys of `label` to the keys `init` presses. */
 function record(panel: HTMLElement, change: string, key: string, init: KeyboardEventInit) {
-  const field = byLabel(panel, change);
+  const field = by_label(panel, change);
   field.click();
   return press(field, key, init);
 }
@@ -138,7 +132,7 @@ describe("opening the panel", () => {
     expect(host.querySelector(".sheetwrite-keyboard-settings")).toBeNull();
   });
 
-  it("is a labelled dialog that lists every command with its keys and Excel's default", async () => {
+  it("is a labelled dialog that lists every command with its keys, and Excel's default only where they differ", async () => {
     const { grid, host } = setup();
     const panel = await open(grid, host);
 
@@ -147,52 +141,82 @@ describe("opening the panel", () => {
     const title = host.querySelector(`#${panel.getAttribute("aria-labelledby")}`);
     expect(title?.textContent).toBe("Keyboard shortcuts");
     // Every command with keys, so a new one cannot miss the panel.
-    expect(shownCommands(panel).toSorted()).toEqual(Object.keys(DEFAULT_BINDINGS).toSorted());
-    const pasteSpecial = panel.querySelector<HTMLElement>('tr[data-action="pasteSpecial"]')!;
-    expect(pasteSpecial.querySelector("th")?.textContent).toBe("Paste Special");
+    expect(shown_commands(panel).toSorted()).toEqual(Object.keys(DEFAULT_BINDINGS).toSorted());
+    const paste_special = panel.querySelector<HTMLElement>('tr[data-action="pasteSpecial"]')!;
+    expect(paste_special.querySelector("th")?.textContent).toBe("Paste Special");
     const bold = panel.querySelector<HTMLElement>('tr[data-action="bold"]')!;
     expect(bold.querySelector("th")?.textContent).toBe("Bold");
-    expect(bold.querySelector("[data-default]")?.textContent).toBe("Ctrl+B, Ctrl+2");
-    expect(byLabel(panel, "Change Ctrl+B for Bold").textContent).toBe("Ctrl+B");
+    // An unchanged row has Excel's keys, so it does not repeat them as its default.
+    expect(
+      [...bold.querySelectorAll(".sheetwrite-keys-change")].map((chip) => chip.textContent),
+    ).toEqual(["Ctrl+B", "Ctrl+2"]);
+    expect(bold.querySelector(".sheetwrite-keys-default")?.textContent).toBe("");
+    expect(by_label(panel, "Change Ctrl+B for Bold").textContent).toBe("Ctrl+B");
     // The search box has focus, so typing searches at once.
-    expect(document.activeElement).toBe(byLabel(panel, "Search commands or press keys"));
+    expectSame(document.activeElement, by_label(panel, "Search commands or press keys"));
+  });
+
+  it("closes from its header's close button and gives the focus back to the opener", async () => {
+    const { grid, host } = setup();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const panel = await open(grid, host);
+
+    by_label(panel, "Close Keyboard shortcuts").click();
+    expect(host.querySelector(".sheetwrite-keyboard-settings")).toBeNull();
+    expectSame(document.activeElement, opener);
   });
 });
 
 describe("Excel's defaults on each platform", () => {
-  // Firefox reserves none of the defaults, so any warning comes from a default
-  // the operating system keeps, such as Ctrl with the Windows or Super key.
   const FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0";
   const FIREFOX_WINDOWS =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0";
-  const ctrlCmdV = () => new KeyboardEvent("keydown", { key: "v", ctrlKey: true, metaKey: true });
+  const WEBKIT_LINUX =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
-  for (const [platform, agent] of [
-    ["Linux x86_64", FIREFOX_LINUX],
-    ["Win32", FIREFOX_WINDOWS],
-  ] as const) {
-    it(`gives ${platform} only keys the page receives`, async () => {
-      setNavigator(platform, agent);
+  const row = (panel: HTMLElement, action: string): HTMLElement => {
+    const found = panel.querySelector<HTMLElement>(`tr[data-action="${action}"]`);
+    if (found === null) throw new Error(`no ${action} row`);
+    return found;
+  };
+  const chips = (element: HTMLElement, selector = ""): string =>
+    [...element.querySelectorAll(`.sheetwrite-keys-chip${selector} .sheetwrite-keys-change`)]
+      .map((chip) => chip.textContent)
+      .join(", ");
+
+  // Pressed in each browser on Linux: Chromium and Firefox keep Ctrl+T and
+  // pass Ctrl+L to the page; WebKitGTK keeps both. Safari keeps ⌘T.
+  it.each([
+    ["Linux x86_64", CHROME_LINUX, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+T"],
+    ["Linux x86_64", FIREFOX_LINUX, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+T"],
+    ["Linux x86_64", WEBKIT_LINUX, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+L, Ctrl+T"],
+    ["Win32", FIREFOX_WINDOWS, "Ctrl+Alt+V", null, "Ctrl+L, Ctrl+T", "Ctrl+T"],
+    // Excel for Mac's Ctrl+Cmd+V opens Paste Special too, and Ctrl+T Create Table, on macOS only.
+    ["MacIntel", SAFARI_MAC, "⌘⌥V, ⌃⌘V", "pasteSpecial", "⌃T, ⌘T", "⌘T"],
+  ] as const)(
+    "gives %s (%s) the keys the page receives, and marks the ones it never does",
+    async (platform, agent, label, ctrl_cmd_v, table_keys, unavailable) => {
+      set_navigator(platform, agent);
       const { grid, host } = setup();
       const panel = await open(grid, host);
 
-      const pasteSpecial = panel.querySelector<HTMLElement>('tr[data-action="pasteSpecial"]')!;
-      expect(pasteSpecial.querySelector("[data-default]")?.textContent).toBe("Ctrl+Alt+V");
-      expect(panel.querySelector(".sheetwrite-keys-warning")).toBe(null);
-      expect(new Keymap().action(ctrlCmdV())).toBe(null);
-    });
-  }
+      const paste_special = row(panel, "pasteSpecial");
+      expect(chips(paste_special)).toBe(label);
+      expectSame(paste_special.querySelector(".sheetwrite-keys-warning"), null);
+      const event = new KeyboardEvent("keydown", { key: "v", ctrlKey: true, metaKey: true });
+      expect(new Keymap().action(event)).toBe(ctrl_cmd_v);
 
-  it("gives macOS Excel for Mac's Ctrl+Cmd+V for Paste Special too", async () => {
-    setNavigator("MacIntel", SAFARI_MAC);
-    const { grid, host } = setup();
-    const panel = await open(grid, host);
-
-    const pasteSpecial = panel.querySelector<HTMLElement>('tr[data-action="pasteSpecial"]')!;
-    expect(pasteSpecial.querySelector("[data-default]")?.textContent).toBe("⌘⌥V, ⌃⌘V");
-    expect(pasteSpecial.querySelector(".sheetwrite-keys-warning")).toBe(null);
-    expect(new Keymap().action(ctrlCmdV())).toBe("pasteSpecial");
-  });
+      // Create Table keeps Excel's keys; the ones the browser keeps are struck through and explained.
+      const table = row(panel, "createTable");
+      expect(chips(table)).toBe(table_keys);
+      expect(chips(table, "[data-unavailable]")).toBe(unavailable);
+      expect(table.querySelectorAll(".sheetwrite-keys-warning")).toHaveLength(
+        unavailable.split(", ").length,
+      );
+    },
+  );
 });
 
 describe("recording keys", () => {
@@ -200,7 +224,7 @@ describe("recording keys", () => {
     const { grid, host, events } = setup();
     const panel = await open(grid, host);
 
-    const field = byLabel(panel, "Change Ctrl+B for Bold");
+    const field = by_label(panel, "Change Ctrl+B for Bold");
     field.click();
     expect(status(panel)).toBe("Recording keys for Bold. Press the new keys, or Escape to cancel.");
     // A modifier alone only shows what is held so far.
@@ -215,11 +239,11 @@ describe("recording keys", () => {
     expect(event.defaultPrevented).toBe(true);
     expect(events).toEqual([{ bold: ["Mod+Shift+B", "Mod+2"] }]);
     expect(grid.getShortcutLabel("bold")).toBe("Ctrl+Shift+B");
-    expect(byLabel(panel, "Change Ctrl+Shift+B for Bold").textContent).toBe("Ctrl+Shift+B");
+    expect(by_label(panel, "Change Ctrl+Shift+B for Bold").textContent).toBe("Ctrl+Shift+B");
     expect(status(panel)).toContain("Bold now uses Ctrl+Shift+B, Ctrl+2.");
-    // Excel's default stays beside it.
+    // Excel's default shows beside the changed keys.
     expect(panel.querySelector('tr[data-action="bold"] [data-default]')?.textContent).toBe(
-      "Ctrl+B, Ctrl+2",
+      "Excel: Ctrl+B, Ctrl+2",
     );
   });
 
@@ -230,15 +254,15 @@ describe("recording keys", () => {
     opener.focus();
     const panel = await open(grid, host);
 
-    byLabel(panel, "Change Ctrl+I for Italic").click();
+    by_label(panel, "Change Ctrl+I for Italic").click();
     press(document.activeElement as HTMLElement, "Escape");
     expect(status(panel)).toBe("Stopped recording. Italic keeps Ctrl+I, Ctrl+3.");
     expect(host.querySelector(".sheetwrite-keyboard-settings")).not.toBeNull();
-    expect(document.activeElement).toBe(byLabel(panel, "Change Ctrl+I for Italic"));
+    expectSame(document.activeElement, by_label(panel, "Change Ctrl+I for Italic"));
 
     press(document.activeElement as HTMLElement, "Escape");
     expect(host.querySelector(".sheetwrite-keyboard-settings")).toBeNull();
-    expect(document.activeElement).toBe(opener);
+    expectSame(document.activeElement, opener);
     expect(events).toEqual([]);
   });
 
@@ -257,17 +281,18 @@ describe("recording keys", () => {
       "Chrome and Edge use Ctrl+T to open a new tab, so the page never receives it.",
     );
     expect(events).toEqual([]);
-    // Still recording: the next keys are taken.
-    press(document.activeElement as HTMLElement, "k", {
+    // Still recording: the next keys are taken, and kept from the browser.
+    const taken = press(document.activeElement as HTMLElement, "k", {
       ctrlKey: true,
       altKey: true,
       code: "KeyK",
     });
+    expect(taken.defaultPrevented).toBe(true);
     expect(events).toEqual([{ bold: ["Mod+Alt+K", "Mod+2"] }]);
   });
 
   it("refuses macOS's screenshot keys in Safari", async () => {
-    setNavigator("MacIntel", SAFARI_MAC);
+    set_navigator("MacIntel", SAFARI_MAC);
     const { grid, host, events } = setup();
     const panel = await open(grid, host);
 
@@ -284,36 +309,30 @@ describe("recording keys", () => {
 });
 
 describe("conflicts", () => {
-  it("names the other command and swaps the keys between the two as one change", async () => {
-    const { grid, host, events } = setup();
-    const panel = await open(grid, host);
-
-    record(panel, "Change Ctrl+B for Bold", "i", { ctrlKey: true, code: "KeyI" });
-    const prompt = panel.querySelector<HTMLElement>(".sheetwrite-keys-conflict")!;
-    expect(prompt.hidden).toBe(false);
-    expect(prompt.textContent).toContain("Ctrl+I is assigned to Italic.");
-    expect(document.activeElement).toBe(button(prompt, "Swap"));
-    expect(events).toEqual([]);
-
-    button(prompt, "Swap").click();
-    expect(events).toEqual([{ bold: ["Mod+I", "Mod+2"], italic: ["Mod+B", "Mod+3"] }]);
-    expect(grid.getShortcutLabel("italic")).toBe("Ctrl+B");
-    expect(prompt.hidden).toBe(true);
-  });
-
-  it("replaces the other command's keys, or cancels without a change", async () => {
+  it("names the other command, and cancels, swaps or replaces as one change", async () => {
     const { grid, host, events } = setup();
     const panel = await open(grid, host);
     const prompt = panel.querySelector<HTMLElement>(".sheetwrite-keys-conflict")!;
 
     record(panel, "Change Ctrl+B for Bold", "u", { ctrlKey: true, code: "KeyU" });
+    expect(prompt.textContent).toContain("Ctrl+U is assigned to Underline.");
+    expectSame(document.activeElement, button(prompt, "Swap"));
     button(prompt, "Cancel").click();
     expect(events).toEqual([]);
-    expect(grid.getShortcutLabel("bold")).toBe("Ctrl+B");
 
     record(panel, "Change Ctrl+B for Bold", "u", { ctrlKey: true, code: "KeyU" });
     button(prompt, "Replace").click();
-    expect(events).toEqual([{ bold: ["Mod+U", "Mod+2"], underline: ["Mod+4"] }]);
+    expect(events.at(-1)).toEqual({ bold: ["Mod+U", "Mod+2"], underline: ["Mod+4"] });
+    // Excel's default stays beside the new keys.
+    expect(panel.querySelector('tr[data-action="bold"] [data-default]')?.textContent).toBe(
+      "Excel: Ctrl+B, Ctrl+2",
+    );
+
+    record(panel, "Change Ctrl+U for Bold", "i", { ctrlKey: true, code: "KeyI" });
+    button(prompt, "Swap").click();
+    expect(prompt.hidden).toBe(true);
+    expect(events.at(-1)).toMatchObject({ bold: ["Mod+I", "Mod+2"], italic: ["Mod+U", "Mod+3"] });
+    expect(grid.getShortcutLabel("italic")).toBe("Ctrl+U");
   });
 
   it("shows a locked command read-only and never changes it through a conflict", async () => {
@@ -347,7 +366,7 @@ describe("undo, reset, import and export", () => {
     expect(events.at(-1)).toEqual({ copy: ["Mod+Shift+C"], paste: ["Mod+Shift+P"] });
     expect(grid.getShortcutLabel("bold")).toBe("Ctrl+B");
 
-    byLabel(panel, "Reset Copy").click();
+    by_label(panel, "Reset Copy").click();
     expect(events.at(-1)).toEqual({ paste: ["Mod+Shift+P"] });
     expect(grid.getShortcutLabel("copy")).toBe("Ctrl+C");
 
@@ -388,11 +407,12 @@ describe("undo, reset, import and export", () => {
   });
 
   it("exports the changed bindings as JSON that imports back", async () => {
-    const { exportBindings, importBindings } = await import("../src/keyboard-settings-model.js");
+    const { exportBindings: export_bindings, importBindings: import_bindings } =
+      await import("../src/keyboard-settings-model.js");
     const bindings: Bindings = { bold: ["Mod+J"], find: null };
-    const text = exportBindings(bindings);
+    const text = export_bindings(bindings);
     expect(JSON.parse(text)).toEqual({ sheetwrite: "keyboard-shortcuts", version: 1, bindings });
-    expect(importBindings(text, {}, new Set())).toEqual({ bindings });
+    expect(import_bindings(text, {}, new Set())).toEqual({ bindings });
   });
 });
 
@@ -403,28 +423,28 @@ describe("finding commands", () => {
       keyboard: { bindings: { copy: "Mod+Shift+C" } },
     });
     const panel = await open(grid, host);
-    const search = byLabel<HTMLInputElement>(panel, "Search commands or press keys");
+    const search = by_label<HTMLInputElement>(panel, "Search commands or press keys");
     const type = (text: string) => {
       search.value = text;
       search.dispatchEvent(new Event("input", { bubbles: true }));
     };
 
     type("fill");
-    expect(shownCommands(panel)).toEqual(["fillDown", "fillRight"]);
+    expect(shown_commands(panel)).toEqual(["fillDown", "fillRight"]);
     type("ctrl+shift+l");
-    expect(shownCommands(panel)).toEqual(["toggleFilter"]);
+    expect(shown_commands(panel)).toEqual(["toggleFilter"]);
 
     // Pressing keys in the box finds the command that owns them.
     const event = press(search, "L", { ctrlKey: true, shiftKey: true, code: "KeyL" });
     expect(event.defaultPrevented).toBe(true);
     expect(search.value).toBe("Ctrl+Shift+L");
-    expect(shownCommands(panel)).toEqual(["toggleFilter"]);
+    expect(shown_commands(panel)).toEqual(["toggleFilter"]);
     // Ctrl+A still selects the search text.
     expect(press(search, "a", { ctrlKey: true, code: "KeyA" }).defaultPrevented).toBe(false);
 
     type("");
-    byLabel<HTMLInputElement>(panel, "Show changed only").click();
-    expect(shownCommands(panel)).toEqual(["copy"]);
+    by_label<HTMLInputElement>(panel, "Show changed only").click();
+    expect(shown_commands(panel)).toEqual(["copy"]);
   });
 });
 
@@ -449,9 +469,7 @@ describe("where the panel opens", () => {
       expect(entry).not.toBeNull();
       expect(entry!.hidden).toBe(false);
       entry!.click();
-      await import(PANEL_MODULE);
-      await Promise.resolve();
-      expect(dialog(host)).not.toBeNull();
+      expect(await elementAdded(host, ".sheetwrite-keyboard-settings", HTMLElement)).not.toBeNull();
       host.remove();
     }
   });

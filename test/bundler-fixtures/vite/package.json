@@ -6,19 +6,19 @@
     "build": "npm ci --ignore-scripts --no-audit --no-fund && npm run bundle && node check.mjs"
   },
   "dependencies": {
-    "@sheetwrite/charts": "file:../.packed/sheetwrite-charts-0.6.1.tgz",
-    "@sheetwrite/core": "file:../.packed/sheetwrite-core-0.6.1.tgz",
-    "@sheetwrite/queries": "file:../.packed/sheetwrite-queries-0.6.1.tgz",
-    "@sheetwrite/react": "file:../.packed/sheetwrite-react-0.6.1.tgz",
-    "@sheetwrite/xlsx": "file:../.packed/sheetwrite-xlsx-0.6.1.tgz",
-    "@sheetwrite/svelte": "file:../.packed/sheetwrite-svelte-0.6.1.tgz",
-    "@sheetwrite/vue": "file:../.packed/sheetwrite-vue-0.6.1.tgz",
-    "@sheetwrite/wasm": "file:../.packed/sheetwrite-wasm-0.6.1.tgz",
-    "@sveltejs/vite-plugin-svelte": "6.2.4",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
-    "svelte": "5.56.4",
-    "vue": "3.5.39",
-    "vite": "7.2.2"
+    "@sheetwrite/charts": "file:../.packed/sheetwrite-charts.tgz",
+    "@sheetwrite/core": "file:../.packed/sheetwrite-core.tgz",
+    "@sheetwrite/queries": "file:../.packed/sheetwrite-queries.tgz",
+    "@sheetwrite/react": "file:../.packed/sheetwrite-react.tgz",
+    "@sheetwrite/xlsx": "file:../.packed/sheetwrite-xlsx.tgz",
+    "@sheetwrite/svelte": "file:../.packed/sheetwrite-svelte.tgz",
+    "@sheetwrite/vue": "file:../.packed/sheetwrite-vue.tgz",
+    "@sheetwrite/wasm": "file:../.packed/sheetwrite-wasm.tgz",
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "svelte": "5.60.2",
+    "vue": "3.5.47",
+    "vite": "8.4.1"
   }
 }

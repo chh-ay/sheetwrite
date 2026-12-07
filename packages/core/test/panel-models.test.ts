@@ -10,15 +10,17 @@ import {
 } from "../src/panels/chart-model.js";
 import {
   defaultAggregation,
+  pivotFieldCaption,
   pivotSourceFor,
   placeField,
   removeField,
   setSortOrder,
   shiftField,
-  sourceDataRange,
   type FieldFacts,
   withMeasureValue,
+  withModelField,
 } from "../src/panels/pivot-model.js";
+import { sourceDataRange } from "../src/pivot-source-cells.js";
 import type { CellScalar, PivotDefinition, Range, WorkbookTable } from "../src/types.js";
 
 const SHEETS = [
@@ -104,6 +106,7 @@ describe("values of a chart over a pivot", () => {
       cols: 4,
       headerRows: 1,
       labelCols: 3,
+      pageRows: 0,
       cells: [
         ...["Year", "Region", "Segment", "Sum of Amount"],
         ...[2024, "East", "Online", 1],
@@ -113,7 +116,7 @@ describe("values of a chart over a pivot", () => {
         ...[null, null, "Online", 5],
       ],
     };
-    const [series] = pivotChartView(chart, output, []).series;
+    const [series] = pivotChartView(chart, output, [], null).series;
 
     expect(series?.categories).toEqual(["Online", "Retail", "Retail", "Retail", "Online"]);
     // West under 2025 starts a new group because the year group starts there.
@@ -147,7 +150,7 @@ describe("measures in the field list and the Measures panel", () => {
     values: [{ field: 1, aggregation: "SUM" }],
   };
 
-  it("adds a measure as the last value, turning a table source into a model source", () => {
+  it("adds a measure or a related column, turning a table source into a model source", () => {
     const next = withMeasureValue(pivot, [orders], "total");
     expect(next?.source).toEqual({
       model: {
@@ -165,6 +168,45 @@ describe("measures in the field list and the Measures panel", () => {
       source: { range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 3, col: 1 } } },
     };
     expect(withMeasureValue(range, [orders], "total")).toBeNull();
+
+    const related = withModelField(pivot, [orders], { table: "customers", column: "id" });
+    expect(related?.field).toBe(2);
+    expect(related?.pivot.source).toEqual({
+      model: {
+        table: "orders",
+        fields: [
+          { table: "orders", column: "region" },
+          { table: "orders", column: "amount" },
+          { table: "customers", column: "id" },
+        ],
+      },
+    });
+  });
+});
+
+describe("pivot field captions", () => {
+  it("names grouped and calculated fields as Excel's field list does", () => {
+    const pivot: PivotDefinition = {
+      id: "p",
+      name: "P",
+      source: { range: range("s1", 0, 0, 9, 3) },
+      anchor: { row: 0, col: 6 },
+      rows: [],
+      columns: [],
+      values: [],
+      groups: [
+        { field: 0, dates: { by: "months" } },
+        { field: 2, numbers: { by: 10 } },
+        { field: 1, items: [{ name: "Coasts", items: ["East", "West"] }] },
+        { field: 0, name: "Year", dates: { by: "years" } },
+      ],
+      calculatedFields: [{ name: "Margin", formula: "=Revenue - Cost" }],
+    };
+    const header = (field: number) => ["Date", "Region", "Units", "Revenue"][field] ?? "";
+    const captions = [0, 16_384, 16_385, 16_386, 16_387, 32_768].map((field) =>
+      pivotFieldCaption(pivot, field, header),
+    );
+    expect(captions).toEqual(["Date", "Months (Date)", "Units", "Region2", "Year", "Margin"]);
   });
 });
 
@@ -240,7 +282,7 @@ describe("pivot field moves", () => {
     expect(removed.sort).toEqual([]);
   });
 
-  it("removes a measure value and leaves it in place for moves and shifts", () => {
+  it("removes a measure value and reorders it only inside Values", () => {
     const pivot: PivotDefinition = {
       ...base,
       values: [{ field: 1, aggregation: "SUM" }, { measure: "per-unit" }],
@@ -248,7 +290,11 @@ describe("pivot field moves", () => {
     const measure = { area: "values", index: 1 } as const;
 
     expect(removeField(pivot, measure).values).toEqual([{ field: 1, aggregation: "SUM" }]);
-    expect(shiftField(pivot, measure, -1, facts(undefined))).toBe(pivot);
+    expect(shiftField(pivot, measure, -1, facts(undefined)).values).toEqual([
+      { measure: "per-unit" },
+      { field: 1, aggregation: "SUM" },
+    ]);
+    expect(placeField(pivot, -1, "rows", facts(undefined), measure)).toBe(pivot);
   });
 
   it("uses the table that holds the selection as the source", () => {

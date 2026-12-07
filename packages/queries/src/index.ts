@@ -36,7 +36,8 @@ export type {
 } from "./types.js";
 
 /**
- * Importing this package loads no WASM; only this explicit call loads query execution.
+ * Loads the query engine. Importing this package loads no WASM; this call,
+ * `loadPowerQueryCodec` and the queries add-on load it.
  *
  * @example
  * ```ts
@@ -58,14 +59,14 @@ export type {
  * @returns The engine, once its WASM is loaded.
  */
 export async function loadQueryEngine(options: QueryEngineOptions = {}): Promise<QueryEngine> {
-  // The bridge also stays lazy: unused queries must not allocate text codecs.
-  const [wasm, { createEngine }] = await Promise.all([
+  // The bridge loads with the WASM, so a page that runs no query never loads it.
+  const [wasm, { createEngine: create_engine }] = await Promise.all([
     import("../pkg/sheetwrite_queries.js"),
     import("./bridge.js"),
   ]);
   await wasm.default(options.wasm === undefined ? undefined : { module_or_path: options.wasm });
 
-  return createEngine(wasm);
+  return create_engine(wasm);
 }
 
 /**
@@ -121,11 +122,11 @@ export function queriesAddon(
 export async function loadPowerQueryCodec(
   options: QueryEngineOptions = {},
 ): Promise<PowerQueryCodec> {
-  const [wasm, { createPowerQueryCodec }] = await Promise.all([
+  const [wasm, { createPowerQueryCodec: create_power_query_codec }] = await Promise.all([
     import("../pkg/sheetwrite_queries.js"),
     import("./power-query.js"),
   ]);
   await wasm.default(options.wasm === undefined ? undefined : { module_or_path: options.wasm });
 
-  return createPowerQueryCodec(wasm);
+  return create_power_query_codec(wasm);
 }

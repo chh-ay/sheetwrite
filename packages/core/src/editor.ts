@@ -1,20 +1,27 @@
+import { cellPadding } from "./canvas-paint.js";
+import { h } from "./dom.js";
 import {
   EDIT_SURFACE_ATTRIBUTE,
   type EditorFieldMetrics,
   editorLineCount as lineCount,
+  editorTextareaHeight,
   insertEditorLineBreak,
+  MAX_VISIBLE_EDITOR_LINES,
   readEditorFieldMetrics,
-  sizeEditorTextarea,
 } from "./editor-textarea.js";
 import { FormulaAssist } from "./formula-assist.js";
 import type { AssistDeps } from "./formula-help.js";
 import { toggleReferenceAnchors } from "./formula-references.js";
 import { type FormulaDiagnostic, formulaEntry } from "./formula-syntax.js";
-import type { CellFormat } from "./types/cell.js";
+import type { FormulaFunctionMetadata } from "./functions/types.js";
+import type { CellAlign, CellFormat } from "./types/cell.js";
 import type { CellMode } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
 
 export type { AssistDeps };
+
+/** Room the caret takes past a line's last glyph, in CSS pixels. */
+const CARET_WIDTH = 2;
 
 /**
  * Where the active cell goes after a commit. Enter (`down`, `up`) and Tab
@@ -72,6 +79,47 @@ export interface EditRect {
   h: number;
 }
 
+/**
+ * How the edited cell looks, which the editor keeps while it is open, as
+ * Excel's in-cell editor does: the text's alignment, its CSS font and
+ * colour, and its underline or strikethrough.
+ */
+export interface EditorLook {
+  readonly align: CellAlign;
+  readonly font: string;
+  readonly color: string;
+  readonly decoration: string;
+  /** Space between the text and the cell's left and right gridlines, as the cell paints it at the zoom. */
+  readonly pad: number;
+}
+
+/**
+ * The CSS `text-align` the editor shows each cell alignment with: Fill and
+ * Center Across Selection edit as the text they repeat or center does.
+ */
+const EDITOR_TEXT_ALIGN: Readonly<Record<CellAlign, string>> = {
+  left: "left",
+  center: "center",
+  right: "right",
+  fill: "left",
+  justify: "justify",
+  centerAcrossSelection: "center",
+  distributed: "center",
+};
+
+/**
+ * Put on the declarations of `look` that differ from what `.sheetwrite-editor`
+ * (grid.css) already gives the editor: the theme's font and colour, left
+ * alignment, no decoration and the cell padding at zoom 1.
+ */
+function write_look(style: CSSStyleDeclaration, look: EditorLook, theme: Theme): void {
+  if (look.font !== theme.font) style.font = look.font;
+  if (look.color !== theme.fg) style.color = look.color;
+  if (look.align !== "left") style.textAlign = EDITOR_TEXT_ALIGN[look.align];
+  if (look.decoration !== "none") style.textDecoration = look.decoration;
+  if (look.pad !== cellPadding(1)) style.setProperty("--sheetwrite-cell-pad", `${look.pad}px`);
+}
+
 export interface BeginEditOptions {
   row: number;
   col: number;
@@ -89,6 +137,8 @@ export interface BeginEditOptions {
   /** Accessible name derived from the semantic or positional column header. */
   label: string;
   theme: Theme;
+  /** The cell's look; without it the editor shows the theme's font, left-aligned. */
+  look?: EditorLook;
   /**
    * Focus the editor. False opens it as the cell's view of a draft that
    * another edit surface, such as a formula bar, is typing; it takes focus
@@ -111,11 +161,17 @@ export interface BeginEditOptions {
   /** The editor's cell mode changed: Enter, Edit, or Point after a picked reference. */
   onMode?: (mode: EditorMode) => void;
   /**
-   * Excel refuses to store a formula that does not parse: show `message`,
-   * which explains the problem, and resolve once the user has closed it.
-   * The edit stays open meanwhile.
+   * Excel refuses to store a formula that does not parse, calls a function
+   * with the wrong number of arguments, or gives a value where a reference
+   * must be: show `message`, which explains the problem, and resolve once
+   * the user has closed it. The edit stays open meanwhile.
    */
   onRefuse?: (message: string) => Promise<void>;
+  /**
+   * The functions formulas can call, by upper-case name, for the argument
+   * counts Enter checks; empty until the list has loaded.
+   */
+  functions?: () => ReadonlyMap<string, FormulaFunctionMetadata>;
 }
 
 /** What the textarea's last sizing depended on; equal inputs give the same height. */
@@ -130,12 +186,12 @@ interface EditorSizing {
 export type EditorMode = Exclude<CellMode, "ready">;
 
 /** Whether focus moving to `target` keeps the edit open in another surface. */
-function isEditSurface(target: EventTarget | null): boolean {
+function is_edit_surface(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(`[${EDIT_SURFACE_ATTRIBUTE}]`) !== null;
 }
 
 /** Whether `event` typed text, not deleted, pasted or composed it. */
-function typedText(event: Event): boolean {
+function typed_text(event: Event): boolean {
   return event instanceof InputEvent && !event.isComposing && event.inputType === "insertText";
 }
 
@@ -145,18 +201,21 @@ function typedText(event: Event): boolean {
  */
 export class EditController {
   private readonly host: HTMLElement;
+  /** Takes the focus when an edit that holds it closes; without one it leaves for the page. */
+  private readonly focus_home: HTMLElement | null;
   private textarea: HTMLTextAreaElement | null = null;
   private opts: BeginEditOptions | null = null;
   private composing = false;
-  private tearingDown = false;
-  private refStart = -1;
-  private refEnd = -1;
+  private tearing_down = false;
+  private ref_start = -1;
+  private ref_end = -1;
   private readonly assist: FormulaAssist | null;
-  private assistAttached = false;
-  // Read once per open and again only when the editor's line height changes,
-  // so sizing reads only the textarea's own box, never its computed style.
+  private assist_attached = false;
+  // The textarea's line height and insets: read on the first multi-line sizing
+  // of an open, and again only after the line height changes. One line needs
+  // none of them, so opening the editor reads no style and no layout.
   private metrics: EditorFieldMetrics | null = null;
-  private metricsLineHeight = "";
+  private metrics_line_height = "";
   private sizing: EditorSizing | null = null;
   /** Excel's Enter mode; see {@link BeginEditOptions.entering}. */
   private entering = false;
@@ -166,13 +225,16 @@ export class EditController {
    */
   private completion: string | null = null;
   /** The mode `onMode` last reported. */
-  private reportedMode: EditorMode | null = null;
+  private reported_mode: EditorMode | null = null;
   /** A refused formula's message is open: commits and blur wait for it. */
   private refusing = false;
+  /** Measures the edited line's width without laying the page out; see {@link reveal_line_end}. */
+  private measure_context: CanvasRenderingContext2D | null | undefined;
 
-  constructor(host: HTMLElement, assist?: AssistDeps) {
+  constructor(host: HTMLElement, assist?: AssistDeps, focusHome?: HTMLElement) {
     this.host = host;
     this.assist = assist ? new FormulaAssist(assist) : null;
+    this.focus_home = focusHome ?? null;
   }
 
   get isEditing(): boolean {
@@ -189,29 +251,30 @@ export class EditController {
    * else Enter or Edit.
    */
   get mode(): EditorMode {
-    if (this.refStart >= 0) return "point";
+    if (this.ref_start >= 0) return "point";
     return this.entering ? "enter" : "edit";
   }
 
-  private reportMode(): void {
+  private report_mode(): void {
     const mode = this.mode;
-    if (this.textarea === null || mode === this.reportedMode) return;
-    this.reportedMode = mode;
+    if (this.textarea === null || mode === this.reported_mode) return;
+    this.reported_mode = mode;
     this.opts?.onMode?.(mode);
   }
 
   begin(opts: BeginEditOptions): void {
     this.teardown();
 
-    const ta = document.createElement("textarea");
-    ta.className = "sheetwrite-editor";
-    ta.value = opts.initial;
-    ta.inputMode = opts.type === "number" || opts.type === "currency" ? "decimal" : "text";
-    ta.spellcheck = false;
-    ta.wrap = "off";
-    ta.setAttribute("aria-multiline", "true");
-    if (opts.type === "date") ta.placeholder = "yyyy-mm-dd";
-    ta.setAttribute("aria-label", opts.label);
+    const ta = h("textarea", {
+      className: "sheetwrite-editor",
+      value: opts.initial,
+      inputMode: opts.type === "number" || opts.type === "currency" ? "decimal" : "text",
+      spellcheck: false,
+      wrap: "off",
+      "aria-multiline": "true",
+      placeholder: opts.type === "date" ? "yyyy-mm-dd" : null,
+      "aria-label": opts.label,
+    });
     // Cosmetics live in styles.css (`.sheetwrite-editor`). The effective theme
     // (which may come from the `theme` option, not host CSS) is bridged as
     // inline CSS VARIABLES: the stylesheet rule resolves them, and host CSS can
@@ -220,6 +283,11 @@ export class EditController {
     ta.style.setProperty("--sheetwrite-font", opts.theme.font);
     ta.style.setProperty("--sheetwrite-fg", opts.theme.fg);
     ta.style.setProperty("--sheetwrite-bg", opts.theme.bg);
+    // The cell's own formatting is content, not theme: it goes on inline, as
+    // the canvas paints it, so the text does not jump when the edit starts or
+    // ends. Only what differs from the stylesheet goes on: inline declarations
+    // make the style recalculation that focusing the editor forces slower.
+    if (opts.look !== undefined) write_look(ta.style, opts.look, opts.theme);
 
     this.host.appendChild(ta);
     this.textarea = ta;
@@ -227,12 +295,12 @@ export class EditController {
     this.entering = opts.entering;
     this.position(opts.rect);
 
-    ta.addEventListener("compositionstart", this.onCompositionStart);
-    ta.addEventListener("compositionend", this.onCompositionEnd);
-    ta.addEventListener("keydown", this.onKeyDown);
-    ta.addEventListener("focus", this.onFocus);
-    ta.addEventListener("blur", this.onBlur);
-    ta.addEventListener("input", this.onInput);
+    ta.addEventListener("compositionstart", this.on_composition_start);
+    ta.addEventListener("compositionend", this.on_composition_end);
+    ta.addEventListener("keydown", this.on_key_down);
+    ta.addEventListener("focus", this.on_focus);
+    ta.addEventListener("blur", this.on_blur);
+    ta.addEventListener("input", this.on_input);
 
     if (opts.focus) ta.focus();
     if (opts.selectAll) {
@@ -240,11 +308,38 @@ export class EditController {
     } else {
       const end = ta.value.length;
       ta.setSelectionRange(end, end);
+      this.reveal_line_end(ta, opts);
     }
     // The key that opened the editor is the first typed character.
-    if (opts.focus && opts.entering) this.autoComplete(ta);
-    if (opts.focus) this.attachAssist();
-    this.reportMode();
+    if (opts.focus && opts.entering) this.auto_complete(ta);
+    if (opts.focus) this.attach_assist();
+    this.report_mode();
+  }
+
+  /**
+   * Scroll the editor so the caret at the end of a last line wider than the
+   * editor shows. Chromium scrolls to the caret when the selection is set;
+   * Firefox and WebKit do not. Focusing the editor laid it out, so a focused
+   * single line reads its own box at no cost. Otherwise the last line is
+   * measured on a canvas, so a line that fits reads no layout; only a wider
+   * one costs the layout that setting the scroll needs.
+   */
+  private reveal_line_end(ta: HTMLTextAreaElement, opts: BeginEditOptions): void {
+    const line_start = ta.value.lastIndexOf("\n") + 1;
+    const line = ta.value.slice(line_start);
+    if (line === "") return;
+    if (line_start === 0 && this.isFocused) {
+      if (ta.scrollWidth > ta.clientWidth) ta.scrollLeft = ta.scrollWidth;
+      return;
+    }
+    this.measure_context ??= document.createElement("canvas").getContext("2d");
+    const context = this.measure_context;
+    if (context === null) return;
+    context.font = opts.look?.font ?? opts.theme.font;
+    // The text box: the cell less the editor's padding and border on each side (grid.css).
+    const room = opts.rect.w - 2 * (opts.look?.pad ?? cellPadding(1));
+    const overflow = context.measureText(line).width + CARET_WIDTH - room;
+    if (overflow > 0) ta.scrollLeft = overflow;
   }
 
   /**
@@ -256,14 +351,14 @@ export class EditController {
     if (!ta || this.isFocused) return;
     if (ta.value !== value) {
       ta.value = value;
-      this.refStart = -1;
+      this.ref_start = -1;
       this.completion = null;
       // Mirrored text resizes only when it gains or loses a line, so typing
       // in the other surface lays this one out only at a line break.
       if (this.sizing?.lines !== lineCount(value)) this.resize();
     }
     ta.setSelectionRange(selectionStart, selectionEnd);
-    this.reportMode();
+    this.report_mode();
   }
 
   /** Follow the cell. A move that keeps the cell's size only writes the position. */
@@ -281,11 +376,11 @@ export class EditController {
       sizing.lines !== lineCount(ta.value)
     ) {
       ta.style.width = width;
-      const lineHeight = `${Math.max(1, rect.h - 4)}px`;
-      if (lineHeight !== this.metricsLineHeight) {
-        ta.style.lineHeight = lineHeight;
-        this.metrics = readEditorFieldMetrics(ta);
-        this.metricsLineHeight = lineHeight;
+      const line_height = `${Math.max(1, rect.h - 4)}px`;
+      if (line_height !== this.metrics_line_height) {
+        ta.style.lineHeight = line_height;
+        this.metrics = null;
+        this.metrics_line_height = line_height;
       }
       this.size(rect.h);
     }
@@ -305,101 +400,117 @@ export class EditController {
   setReference(ref: string): void {
     const ta = this.textarea;
     if (!ta) return;
-    const start = this.refStart >= 0 ? this.refStart : (ta.selectionStart ?? ta.value.length);
-    const end = this.refStart >= 0 ? this.refEnd : (ta.selectionEnd ?? start);
+    const start = this.ref_start >= 0 ? this.ref_start : (ta.selectionStart ?? ta.value.length);
+    const end = this.ref_start >= 0 ? this.ref_end : (ta.selectionEnd ?? start);
     ta.value = ta.value.slice(0, start) + ref + ta.value.slice(end);
-    this.refStart = start;
-    this.refEnd = start + ref.length;
-    ta.setSelectionRange(this.refEnd, this.refEnd);
-    if (!isEditSurface(document.activeElement)) ta.focus();
+    this.ref_start = start;
+    this.ref_end = start + ref.length;
+    ta.setSelectionRange(this.ref_end, this.ref_end);
+    if (!is_edit_surface(document.activeElement)) ta.focus();
     this.resize();
-    if (this.assistAttached) this.assist?.update();
+    if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
-    this.reportMode();
+    this.report_mode();
   }
 
   /** Finish a reference pick; the next pick inserts fresh at the caret. */
   endReference(): void {
-    this.refStart = -1;
-    this.refEnd = -1;
-    this.reportMode();
+    this.ref_start = -1;
+    this.ref_end = -1;
+    this.report_mode();
   }
 
   /** Whether the last change was a picked reference, which the next pick or arrow replaces. */
   get isPointing(): boolean {
-    return this.refStart >= 0;
+    return this.ref_start >= 0;
   }
 
   /** Whether an arrow key would point at a cell: in a formula, after an operator or a picked reference. */
-  private canPoint(): boolean {
+  private can_point(): boolean {
     const ta = this.textarea;
     if (!ta?.value.startsWith("=")) return false;
-    if (this.refStart >= 0) return true;
+    if (this.ref_start >= 0) return true;
     if (ta.selectionStart !== ta.selectionEnd) return false;
     return POINTABLE.test(ta.value.slice(0, ta.selectionStart));
   }
 
   /** F4: cycle the reference at the caret through A1, $A$1, A$1 and $A1. */
-  private toggleAnchors(): void {
+  private toggle_anchors(): void {
     const ta = this.textarea;
     if (!ta?.value.startsWith("=")) return;
     const toggled = toggleReferenceAnchors(ta.value, ta.selectionStart);
     if (toggled === null) return;
     ta.value = toggled.text;
     ta.setSelectionRange(toggled.caret, toggled.caret);
-    this.refStart = -1;
+    this.ref_start = -1;
     this.resize();
-    if (this.assistAttached) this.assist?.update();
+    if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
-    this.reportMode();
+    this.report_mode();
   }
 
-  private readonly onInput = (event: Event): void => {
+  private readonly on_input = (event: Event): void => {
     const ta = this.textarea;
     if (!ta) return;
-    this.refStart = -1;
+    this.ref_start = -1;
     this.completion = null;
     if (!this.composing) {
-      if (typedText(event)) this.autoComplete(ta);
+      if (typed_text(event)) this.auto_complete(ta);
       else this.opts?.complete?.complete(ta, false);
     }
     this.resize();
-    if (this.assistAttached) this.assist?.update();
+    if (this.assist_attached) this.assist?.update();
     this.opts?.onText(ta.value);
-    this.reportMode();
+    this.report_mode();
   };
 
   /** AutoComplete (`autocomplete.ts`): complete the text, with the added text selected. */
-  private autoComplete(ta: HTMLTextAreaElement): void {
+  private auto_complete(ta: HTMLTextAreaElement): void {
     this.completion = this.opts?.complete?.complete(ta, true) ?? null;
   }
 
   /** The user moved into the cell editor: formula help follows the caret here. */
-  private readonly onFocus = (): void => {
-    this.attachAssist();
+  private readonly on_focus = (): void => {
+    this.attach_assist();
   };
 
-  private attachAssist(): void {
-    if (!this.assist || !this.textarea || !this.opts || this.assistAttached) return;
+  private attach_assist(): void {
+    if (!this.assist || !this.textarea || !this.opts || this.assist_attached) return;
     this.assist.attach(this.textarea, this.opts.theme);
-    this.assistAttached = true;
+    this.assist_attached = true;
   }
 
-  private detachAssist(): void {
-    if (!this.assistAttached) return;
+  private detach_assist(): void {
+    if (!this.assist_attached) return;
     this.assist?.detach();
-    this.assistAttached = false;
+    this.assist_attached = false;
   }
 
   private resize(): void {
     if (this.textarea && this.opts) this.size(this.opts.rect.h);
   }
 
-  private size(minimumHeight: number): void {
+  /**
+   * Fit the explicit lines, up to eight. One line is the cell's height. The
+   * editor has no horizontal scrollbar (`overflow: hidden` in grid.css), so
+   * no line can hide under one and its box is never read back. Only text past
+   * eight lines scrolls vertically: a box that may show a scrollbar makes the
+   * layout of every open slower.
+   */
+  private size(minimum_height: number): void {
     const ta = this.textarea;
     if (!ta) return;
-    sizeEditorTextarea(ta, minimumHeight, this.metrics);
-    this.sizing = { width: ta.style.width, minimumHeight, lines: lineCount(ta.value) };
+    const lines = lineCount(ta.value);
+    if (lines > 1) this.metrics ??= readEditorFieldMetrics(ta);
+    const height =
+      lines > 1 && this.metrics !== null
+        ? editorTextareaHeight(lines, minimum_height, this.metrics)
+        : minimum_height;
+    ta.style.height = `${height}px`;
+    const scrolls = lines > MAX_VISIBLE_EDITOR_LINES;
+    const scrolled = (this.sizing?.lines ?? 0) > MAX_VISIBLE_EDITOR_LINES;
+    if (scrolls !== scrolled) ta.style.overflowY = scrolls ? "auto" : "";
+    this.sizing = { width: ta.style.width, minimumHeight: minimum_height, lines };
   }
 
   /**
@@ -418,7 +529,7 @@ export class EditController {
         : ta.value;
     const formula = value.trim();
     if (formula.length > 1 && formula.startsWith("=")) {
-      const entry = formulaEntry(formula);
+      const entry = formulaEntry(formula, opts.functions?.());
       if (typeof entry !== "string") {
         this.refuse(entry, value.length - value.trimStart().length);
         return false;
@@ -441,7 +552,7 @@ export class EditController {
     if (ta === null) return;
     const active = document.activeElement;
     const field =
-      isEditSurface(active) &&
+      is_edit_surface(active) &&
       (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)
         ? active
         : ta;
@@ -471,15 +582,15 @@ export class EditController {
   }
 
   destroy(): void {
-    this.teardown();
+    this.teardown(false);
   }
 
-  private readonly onCompositionStart = (): void => {
+  private readonly on_composition_start = (): void => {
     this.composing = true;
     this.completion = null;
   };
 
-  private readonly onCompositionEnd = (): void => {
+  private readonly on_composition_end = (): void => {
     this.composing = false;
     // Browsers differ on whether the composed text's input event comes before
     // or after compositionend; complete once both have passed.
@@ -497,13 +608,13 @@ export class EditController {
     const ta = this.textarea;
     if (ta === null || this.composing || this.completion !== null) return;
     const before = ta.value;
-    this.autoComplete(ta);
+    this.auto_complete(ta);
     if (ta.value === before) return;
     this.resize();
     this.opts?.onText(ta.value);
   }
 
-  private readonly onKeyDown = (e: KeyboardEvent): void => {
+  private readonly on_key_down = (e: KeyboardEvent): void => {
     // While the IME is composing, every keystroke belongs to the composition.
     if (this.composing || e.isComposing) {
       e.stopPropagation();
@@ -519,7 +630,7 @@ export class EditController {
       e.stopPropagation();
       return;
     }
-    if (this.assistAttached && this.assist?.handleKeyDown(e)) {
+    if (this.assist_attached && this.assist?.handleKeyDown(e)) {
       e.stopPropagation();
       return;
     }
@@ -541,14 +652,14 @@ export class EditController {
       // F2 switches between Enter mode (arrows leave the cell) and Edit mode (arrows move the caret).
       e.preventDefault();
       this.entering = !this.entering;
-      this.reportMode();
+      this.report_mode();
     } else if (e.key === "F4" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      this.toggleAnchors();
+      this.toggle_anchors();
     } else if (this.entering && !e.ctrlKey && !e.metaKey && !e.altKey) {
       // Enter mode: an arrow points at a cell in a formula, or commits and moves.
       const step = ARROW_STEPS[e.key];
-      if (step && this.canPoint()) {
+      if (step && this.can_point()) {
         e.preventDefault();
         this.opts?.onPoint?.(step[0], step[1], e.shiftKey);
       } else if (step && !e.shiftKey) {
@@ -560,41 +671,50 @@ export class EditController {
     e.stopPropagation();
   };
 
-  private readonly onBlur = (event: FocusEvent): void => {
-    if (!this.textarea || this.tearingDown || this.refusing) return;
+  private readonly on_blur = (event: FocusEvent): void => {
+    if (!this.textarea || this.tearing_down || this.refusing) return;
     // Moving into a formula bar keeps the edit open there, as in Excel.
-    if (isEditSurface(event.relatedTarget)) {
-      this.detachAssist();
+    if (is_edit_surface(event.relatedTarget)) {
+      this.detach_assist();
       return;
     }
     this.commit("none");
   };
 
-  private teardown(): void {
+  /**
+   * Close the open edit. With `return_focus`, focus the editor holds goes to
+   * the grid before the editor leaves the page: removing a focused element
+   * makes the browser update the page's style at once, and the grid takes
+   * the focus back after every commit and cancel anyway.
+   */
+  private teardown(return_focus = true): void {
     const ta = this.textarea;
     if (!ta) return;
-    this.tearingDown = true;
-    this.detachAssist();
+    this.tearing_down = true;
+    this.detach_assist();
     this.opts?.complete?.close();
-    ta.removeEventListener("compositionstart", this.onCompositionStart);
-    ta.removeEventListener("compositionend", this.onCompositionEnd);
-    ta.removeEventListener("keydown", this.onKeyDown);
-    ta.removeEventListener("focus", this.onFocus);
-    ta.removeEventListener("blur", this.onBlur);
-    ta.removeEventListener("input", this.onInput);
+    ta.removeEventListener("compositionstart", this.on_composition_start);
+    ta.removeEventListener("compositionend", this.on_composition_end);
+    ta.removeEventListener("keydown", this.on_key_down);
+    ta.removeEventListener("focus", this.on_focus);
+    ta.removeEventListener("blur", this.on_blur);
+    ta.removeEventListener("input", this.on_input);
+    if (return_focus && this.focus_home !== null && document.activeElement === ta) {
+      this.focus_home.focus({ preventScroll: true });
+    }
     ta.remove();
     this.textarea = null;
     this.opts = null;
     this.composing = false;
-    this.refStart = -1;
-    this.refEnd = -1;
+    this.ref_start = -1;
+    this.ref_end = -1;
     this.metrics = null;
-    this.metricsLineHeight = "";
+    this.metrics_line_height = "";
     this.sizing = null;
     this.entering = false;
     this.completion = null;
-    this.reportedMode = null;
+    this.reported_mode = null;
     this.refusing = false;
-    this.tearingDown = false;
+    this.tearing_down = false;
   }
 }

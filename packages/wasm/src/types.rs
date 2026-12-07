@@ -1,4 +1,5 @@
-//! Shared value model: cell tags, keys, formula errors/values, read-sets.
+//! Shared value model: cell kind tags, cell keys, formula errors and values,
+//! read sets, formula entries and the string pool.
 
 use crate::calc::{
     bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
@@ -13,33 +14,52 @@ use crate::eval::{
 };
 use crate::formula_rewrite::write_references;
 use crate::memory::MemoryOwnerStats;
-use crate::store::names::{shapes, FormulaTest, InPlace, NameFacts, NameScope};
+use crate::store::names::{shapes, InPlace, NameFacts, NameScope};
 use std::borrow::Cow;
 use std::rc::Rc;
 
 // TypeScript mirrors these values in packages/core/src/store/wire-tags.ts;
-// packages/core/test/wire-tags.test.ts enforces the pairing.
+// packages/core/test/wire-tags.test.ts checks that the two agree.
 pub(crate) const KIND_EMPTY: u8 = 0;
 pub(crate) const KIND_NUMBER: u8 = 1;
 pub(crate) const KIND_STRING: u8 = 2;
 pub(crate) const KIND_BOOL: u8 = 3;
-pub(crate) const KIND_FORMULA: u8 = 4;
+/// An error value: a typed error constant such as `#N/A` as a cell's source,
+/// or a formula's error result as a resolved value. The payload is the
+/// [`FormulaError::slot`].
+pub(crate) const KIND_ERROR: u8 = 4;
+pub(crate) const KIND_FORMULA: u8 = 8;
 
 /// The bits the literal kinds use: every literal kind is at most this value,
 /// and every other kind (a formula, or a calculated slot) sets a higher bit,
 /// so one OR over a run of kind bytes tells whether it holds only literals.
-pub(crate) const LITERAL_KIND_BITS: u8 = 0b11;
+pub(crate) const LITERAL_KIND_BITS: u8 = 0b111;
 const _: () = assert!(
-    KIND_EMPTY | KIND_NUMBER | KIND_STRING | KIND_BOOL == LITERAL_KIND_BITS
+    KIND_EMPTY | KIND_NUMBER | KIND_STRING | KIND_BOOL | KIND_ERROR == LITERAL_KIND_BITS
         && KIND_FORMULA & !LITERAL_KIND_BITS != 0,
     "literal kinds fit in LITERAL_KIND_BITS and the formula kind does not"
 );
 
+/// Whether `kind` is a source kind a cell can hold: a literal or a formula.
+/// Transfers check every kind they import with it.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const fn is_source_kind(kind: u8) -> bool {
+    kind <= KIND_ERROR || kind == KIND_FORMULA
+}
+
 pub(crate) const NO_STRING: u32 = u32::MAX;
 /// Bounds dependency/evaluation recursion; deeper formulas resolve to `#NUM!`.
 pub(crate) const FORMULA_RECURSION_LIMIT: usize = 256;
-/// Bounds one materialized formula range; larger ranges resolve to `#NUM!`.
-pub(crate) const RANGE_CELL_LIMIT: u64 = 1_000_000;
+/// Bounds the cells one formula copies from ranges into a list; past it the
+/// formula resolves to `#NUM!`. Excel has no such limit; this one bounds the
+/// memory of the copy (24 MB per million cells on WASM), four whole columns at
+/// Excel's 1,048,576-row limit. Reductions and criteria functions that read
+/// ranges in place (`SUM`, `COUNTIFS`, ...) don't copy, so it doesn't apply.
+pub(crate) const RANGE_CELL_LIMIT: u64 = 4 * crate::calc::SHEET_ROWS as u64;
+/// The most arguments one function call takes. Excel's specifications and
+/// limits give 255; Excel refuses a formula with more, and so does the
+/// parser.
+pub(crate) const MAX_FUNCTION_ARGS: usize = 255;
 
 pub(crate) type CellKey = (u32, u32);
 
@@ -103,7 +123,9 @@ impl FormulaError {
         }
     }
 
-    /// Dense slot index for per-window scratch tables.
+    /// Dense index of the error, from 0 to `COUNT - 1`. A calculated error
+    /// result stores it as its payload, and [`FormulaEntry`] stores it in its
+    /// flags.
     pub(crate) const fn slot(self) -> usize {
         match self {
             Self::Cycle => 0,
@@ -134,6 +156,15 @@ impl FormulaError {
             9 => Some(Self::Loading),
             10 => Some(Self::Null),
             _ => None,
+        }
+    }
+
+    /// The error a `KIND_ERROR` payload names. Every writer stores a valid
+    /// slot; a payload that names none reads as `#VALUE!`.
+    pub(crate) const fn of_payload(payload: u64) -> Self {
+        match Self::from_slot(payload) {
+            Some(error) => error,
+            None => Self::Value,
         }
     }
 }
@@ -296,10 +327,10 @@ impl ReadSet {
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
-            Ast::Func(Func::Areas, _) => {}
+            Ast::Func(Func::Areas, ..) => {}
             // SUMIF and AVERAGEIF read as many sum cells as the criteria
             // range has, whatever size the sum range is written with.
-            Ast::Func(Func::SumIf | Func::AverageIf, args) if args.len() == 3 => {
+            Ast::Func(Func::SumIf | Func::AverageIf, args, _) if args.len() == 3 => {
                 for arg in args {
                     collect(self, arg);
                 }
@@ -316,7 +347,7 @@ impl ReadSet {
             }
             // Static operands read only the shared cells; an empty
             // intersection is a constant #NULL! and reads nothing.
-            Ast::Func(Func::Intersect, operands) => match intersection_range(operands, names) {
+            Ast::Func(Func::Intersect, operands, _) => match intersection_range(operands, names) {
                 Ok(range) => self.push_range(range),
                 Err(FormulaError::Null) => {}
                 Err(_) => {
@@ -325,7 +356,7 @@ impl ReadSet {
                     }
                 }
             },
-            Ast::Func(_, args) => {
+            Ast::Func(_, args, _) => {
                 for arg in args {
                     collect(self, arg);
                 }
@@ -335,16 +366,19 @@ impl ReadSet {
                     collect(self, arg);
                 }
             }
-            Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => {
+            Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
                 collect(self, left);
                 collect(self, right);
             }
-            Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => collect(self, inner),
+            Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
+                collect(self, inner)
+            }
             Ast::SheetCell(..)
             | Ast::SheetRange(..)
             | Ast::InvalidRef
             | Ast::Str(_)
             | Ast::Bool(_)
+            | Ast::Error(_)
             | Ast::Missing
             | Ast::Name(_)
             | Ast::LetName { .. }
@@ -415,10 +449,10 @@ fn ast_is_plain(ast: &Ast) -> bool {
         | Ast::SheetCell(..)
         | Ast::AbsCell(..)
         | Ast::InvalidRef => true,
-        Ast::Bin(_, left, right) | Ast::Cmp(_, left, right) => {
+        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             ast_is_plain(left) && ast_is_plain(right)
         }
-        Ast::Neg(inner) | Ast::Pos(inner) | Ast::Percent(inner) => ast_is_plain(inner),
+        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => ast_is_plain(inner),
         _ => false,
     }
 }
@@ -426,7 +460,7 @@ fn ast_is_plain(ast: &Ast) -> bool {
 /// Whether `ast` calls a volatile function, in a formula that uses no
 /// defined name. It passes itself to `any_child` as a plain function: with
 /// no name scope to capture, the walk keeps no closure in memory. Inline,
-/// so the check of the top node costs no call in each rewrite of a formula.
+/// so the check of the top node costs no call in each parse of a formula.
 #[inline]
 fn ast_is_volatile(ast: &Ast) -> bool {
     calls_volatile(ast) || ast.any_child(&mut ast_is_volatile)
@@ -450,26 +484,19 @@ const fn calls_volatile(ast: &Ast) -> bool {
                 | Func::Sheet
                 | Func::Sheets
                 | Func::Info,
-            _,
+            ..
         )
     )
 }
 
 /// [`ast_is_volatile`] of a formula that may use a defined name: a name's
-/// formula counts, by its facts ([`NameFacts`]) or read through `names`.
+/// formula counts by its facts ([`NameFacts`]).
 pub(crate) fn ast_with_names_is_volatile(ast: &Ast, names: NameScope<'_>) -> bool {
-    any_with_names(
-        ast,
-        names,
-        calls_volatile,
-        NameFacts::VOLATILE,
-        ast_with_names_is_volatile,
-    )
+    any_with_names(ast, names, calls_volatile, NameFacts::VOLATILE)
 }
 
 /// Whether a node of `ast` satisfies `node`, or `fact` holds for the
-/// formula of a defined name it uses: by the name's facts, or, when they
-/// depend on the reading sheet, by `test` on its formula read through
+/// formula of a defined name it uses, by the name's facts for the sheet of
 /// `names`. One walk serves each check that looks through names; `node` is
 /// a function item, so each check gets its own copy with the node test
 /// inline.
@@ -478,18 +505,14 @@ fn any_with_names(
     names: NameScope<'_>,
     node: impl Fn(&Ast) -> bool + Copy,
     fact: NameFacts,
-    test: FormulaTest,
 ) -> bool {
     if node(ast) {
         return true;
     }
     if let Ast::DefinedName(id, _) = ast {
-        return names.facts(*id).map_or_else(
-            || names.formula_satisfies_family(*id, test),
-            |facts| facts.has(fact),
-        );
+        return names.facts(*id).has(fact);
     }
-    ast.any_child(&mut |child| any_with_names(child, names, node, fact, test))
+    ast.any_child(&mut |child| any_with_names(child, names, node, fact))
 }
 
 /// Whether the formula's own tree has a LET. A defined name's LET is in the
@@ -502,7 +525,7 @@ fn any_with_names(
 #[inline]
 fn ast_contains_let(ast: &Ast) -> bool {
     match ast {
-        Ast::Func(Func::Let, _) => true,
+        Ast::Func(Func::Let, ..) => true,
         _ => ast.any_child(&mut ast_contains_let),
     }
 }
@@ -521,20 +544,14 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,
-        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect, _)
+        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect, ..)
     )
 }
 
 /// [`ast_contains_spill_ref`] of a formula that may use a defined name: a
-/// name's formula counts, by its facts or read through `names`.
+/// name's formula counts by its facts.
 pub(crate) fn ast_with_names_contains_spill_ref(ast: &Ast, names: NameScope<'_>) -> bool {
-    any_with_names(
-        ast,
-        names,
-        calls_spill_ref,
-        NameFacts::SPILL_REFS,
-        ast_with_names_contains_spill_ref,
-    )
+    any_with_names(ast, names, calls_spill_ref, NameFacts::SPILL_REFS)
 }
 
 /// Whether the formula `ast` has a spill or runtime reference, through the
@@ -632,7 +649,6 @@ impl FormulaEntry {
     const TABLE_REFS: u16 = 1 << 10;
     /// The tree may use a defined name: a bare name or an unknown function.
     const NAME_REFS: u16 = 1 << 11;
-    /// The tree calls GETPIVOTDATA.
     #[cfg(feature = "analysis")]
     const CALLS_PIVOT_DATA: u16 = 1 << 12;
 
@@ -677,7 +693,7 @@ impl FormulaEntry {
     }
 
     /// Capture a history entry with current source text. Its stale bit is
-    /// cleared, so history can read/export it without retaining the registry.
+    /// cleared, so history can read and export its text without the names.
     pub(crate) fn captured(&self, names: &WrittenNames<'_>) -> Self {
         Self {
             ast: self.ast.clone(),
@@ -720,15 +736,17 @@ impl FormulaEntry {
         self.set_flag(Self::VOLATILE, volatile);
     }
 
-    /// Mark the formula as one reference (`=A1`, `=Sheet2!B3:C4`), as a
+    /// Mark the entry as a plain reference ([`Self::reference`]), as a
     /// transferred formula records it.
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) const fn set_reference(&mut self, reference: bool) {
         self.set_flag(Self::REFERENCE, reference);
     }
 
-    /// Runtime references share the existing spill-resolution path and flag.
-    /// This avoids a new entry field or checks on formulas without these calls.
+    /// Whether the tree has a spill reference (ANCHORARRAY) or a runtime
+    /// reference (OFFSET, INDIRECT). Both kinds share this flag and the
+    /// spill-resolution path, so the entry needs no extra field, and
+    /// formulas without these calls skip that path.
     pub(crate) const fn has_spill_refs(&self) -> bool {
         self.flags & Self::SPILL_REFS != 0
     }
@@ -817,7 +835,8 @@ impl FormulaEntry {
         #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
-            crate::eval::analysis::ast_calls_pivot_data(&ast, names),
+            (features.pivot_data || features.names)
+                && crate::eval::analysis::ast_calls_pivot_data(&ast, names),
         );
         entry.set_flag(Self::TABLE_REFS, features.table_refs);
         entry.set_flag(Self::NAME_REFS, features.names);
@@ -832,8 +851,10 @@ impl FormulaEntry {
         entry
     }
 
-    /// Same-build transfers own their read sets and cached metadata. Only the
-    /// AST is rebuilt; deriving its reads again would discard runtime reads.
+    /// An entry read from a same-build transfer, which carries its read set
+    /// and cached flags. Only the tree is prepared again (name shapes, LET
+    /// names) with the flags that come from the parse; the caller sets the
+    /// carried flags. Deriving the reads again would discard runtime reads.
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn transferred_source(
         mut ast: Option<Ast>,
@@ -868,10 +889,11 @@ impl FormulaEntry {
         #[cfg(feature = "analysis")]
         entry.set_flag(
             Self::CALLS_PIVOT_DATA,
-            entry
-                .ast
-                .as_ref()
-                .is_some_and(|tree| crate::eval::analysis::ast_calls_pivot_data(tree, names)),
+            (features.pivot_data || features.names)
+                && entry
+                    .ast
+                    .as_ref()
+                    .is_some_and(|tree| crate::eval::analysis::ast_calls_pivot_data(tree, names)),
         );
         entry
     }
@@ -967,8 +989,8 @@ impl FormulaEntry {
         true
     }
 
-    /// Bind only retained detached sheet references. Moves the tree and source
-    /// into its replacement, leaving the old read set for the graph edit.
+    /// Bind only retained detached sheet references. The text stays as typed;
+    /// [`Self::rebound`] builds the replacement.
     pub(crate) fn bind_sheets(
         &mut self,
         names: NameScope<'_>,
@@ -1026,6 +1048,8 @@ impl FormulaEntry {
             detached_sheets: true,
             table_refs: self.uses_tables(),
             names: self.uses_names(),
+            #[cfg(feature = "analysis")]
+            pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()
         };
         let mut replacement =
@@ -1058,12 +1082,26 @@ impl FormulaEntry {
         })
     }
 
+    /// Follow the rename of the sheet `handle` to `name`. A name qualified
+    /// by that sheet (`Sheet2!Rate`) keeps reading it and is written with
+    /// the new name.
     pub(crate) fn rename_sheet(&mut self, handle: u32, name: &str, names: NameScope<'_>) -> bool {
-        self.rewrite_ast(names, |ast| rename_sheet_refs(ast, handle, name))
+        let uses_names = self.uses_names();
+        self.rewrite_ast(names, |ast| {
+            rename_sheet_refs(ast, handle, name)
+                | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
+        })
     }
 
+    /// Make the references to the removed sheet `handle` `#REF!`, as Excel
+    /// does; a name qualified by it reads and is written as `#REF!` too.
+    /// Only a formula that may use a name is walked for qualified names.
     pub(crate) fn invalidate_sheet(&mut self, handle: u32, names: NameScope<'_>) -> bool {
-        self.rewrite_ast(names, |ast| invalidate_sheet_refs(ast, handle))
+        let uses_names = self.uses_names();
+        self.rewrite_ast(names, |ast| {
+            invalidate_sheet_refs(ast, handle)
+                | (uses_names && names.table().uses_qualifying_sheet(ast, handle))
+        })
     }
 
     /// Follow `block` (`from`, `count`, `to`) rows or, with `columns`,
@@ -1151,68 +1189,12 @@ impl FormulaEntry {
     }
 }
 
-// Include the no-error sentinel in the low nibble's capacity.
+// The largest stored error code is `COUNT` (see `FormulaEntry::flags`), so it
+// must fit in the mask.
 const _: () = assert!(
     FormulaError::COUNT <= FormulaEntry::ERROR_MASK as usize,
     "every formula error code fits in the error bits of FormulaEntry"
 );
-
-#[cfg(test)]
-mod formula_entry_tests {
-    use super::*;
-
-    #[test]
-    fn formula_entry_flags_preserve_independent_metadata() {
-        let store = crate::store::CellStore::new();
-        for reference in [false, true] {
-            let mut entry = if reference {
-                FormulaEntry::reference(AbsCellKey {
-                    sheet: 0,
-                    row: 1,
-                    col: 2,
-                })
-            } else {
-                FormulaEntry::parsed_source(
-                    Ast::Num(1.0),
-                    store.name_scope(0),
-                    "=1".to_owned(),
-                    ParseFeatures::default(),
-                )
-            };
-
-            for (volatile, spill_refs, produces_array) in [
-                (false, false, false),
-                (false, false, true),
-                (false, true, false),
-                (false, true, true),
-                (true, false, false),
-                (true, false, true),
-                (true, true, false),
-                (true, true, true),
-                (false, false, false),
-            ] {
-                entry.set_volatile(volatile);
-                entry.set_has_spill_refs(spill_refs);
-                entry.set_produces_array(produces_array);
-
-                for error in std::iter::once(None)
-                    .chain(
-                        (0..FormulaError::COUNT).map(|slot| FormulaError::from_slot(slot as u64)),
-                    )
-                    .chain(std::iter::once(None))
-                {
-                    entry.set_source_error(error);
-                    assert_eq!(entry.source_error(), error);
-                    assert_eq!(entry.volatile(), volatile);
-                    assert_eq!(entry.has_spill_refs(), spill_refs);
-                    assert_eq!(entry.produces_array(), produces_array);
-                    assert_eq!(entry.is_reference(), reference);
-                    assert_eq!(entry.is_formula(), !reference);
-                }
-            }
-        }
-    }
-}
 
 pub(crate) fn cell_key(row: usize, col: usize) -> Option<CellKey> {
     Some((u32::try_from(row).ok()?, u32::try_from(col).ok()?))
@@ -1314,6 +1296,19 @@ impl StringStorage {
         id
     }
 
+    /// The pool id of `text`, without adding it; `None` when the pool does
+    /// not hold it. The pool holds each text once, so two cells hold the same
+    /// text exactly when they hold the same id.
+    pub(crate) fn find(&self, text: &str) -> Option<u32> {
+        match self.lookup.get(&string_hash(text))? {
+            InternSlot::One(id) => (self.get(*id) == Some(text)).then_some(*id),
+            InternSlot::Many(ids) => ids.iter().copied().find(|&id| self.get(id) == Some(text)),
+        }
+    }
+
+    /// Interns `text`. It repeats the lookup of [`Self::find`] instead of
+    /// calling a shared helper: a shared helper made a 100,000-row sparse
+    /// page write 10% slower in WASM (36.7 to 40.4 ms).
     pub(crate) fn intern(&mut self, text: &str) -> u32 {
         let hash = string_hash(text);
 
@@ -1354,7 +1349,11 @@ impl StringStorage {
         self.bytes.len() + self.spans.len() * std::mem::size_of::<PoolSpan>()
     }
 
-    /// Build before remapping roots: reservation failure leaves the old epoch intact.
+    /// A new pool that holds only the strings `marks` marks, and the map from
+    /// each old id to its new id (`NO_STRING` for a dropped string). `None`
+    /// when a reservation fails, or, unless `force`, when a collection would
+    /// free too little. The caller remaps its roots only after this returns,
+    /// so a failed reservation leaves the old pool and epoch intact.
     pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<(Self, Vec<u32>)> {
         let live_count = marks.iter().filter(|&&marked| marked).count();
         let live_utf8 = self
@@ -1403,6 +1402,14 @@ impl StringStorage {
             .saturating_add(STRING_COLLECTION_FLOOR_BYTES);
     }
 
+    /// Drops the spare capacity that growth left in the pool, keeping every
+    /// id: what [`Self::collection`] releases when no string is dead.
+    pub(crate) fn release_slack(&mut self) {
+        self.bytes.shrink_to_fit();
+        self.spans.shrink_to_fit();
+        self.lookup.shrink_to_fit();
+    }
+
     pub(crate) fn index_memory_stats(&self) -> MemoryOwnerStats {
         let mut stats = MemoryOwnerStats::default();
         stats.add_hash_table::<u64, InternSlot>(self.lookup.len(), self.lookup.capacity());
@@ -1416,7 +1423,9 @@ impl StringStorage {
         stats
     }
 
-    /// Destructive bulk changes may leave no subsequent unique-string growth.
+    /// Lowers the collection threshold to its floor. A destructive bulk
+    /// change can leave many dead strings, and no later growth may come to
+    /// pass the old threshold.
     pub(crate) const fn request_collection(&mut self) {
         self.next_collection_bytes = STRING_COLLECTION_FLOOR_BYTES;
     }
