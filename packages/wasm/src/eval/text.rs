@@ -8,9 +8,6 @@ use super::preview_limits;
 use super::value::{format_basic_text, number_from_text, text_from_value};
 use super::wildcard::Wildcard;
 
-/// NUMBERVALUE's decimal separator and its group separator, if any.
-type Separators = (char, Option<char>);
-
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SEARCH_STEPS: usize = 4_000_000;
 
@@ -102,9 +99,7 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
         .filter(|length| *length <= MAX_TEXT_OUTPUT_BYTES)
         .ok_or(FormulaError::Num)?;
     preview_limits::text(text.len())?;
-    output
-        .try_reserve(length - output.len())
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    output.try_reserve(length - output.len())?;
     output.push_str(text);
     Ok(())
 }
@@ -116,18 +111,14 @@ fn checked_push_character(output: &mut String, character: char) -> Result<(), Fo
         .checked_add(additional)
         .filter(|length| *length <= MAX_TEXT_OUTPUT_BYTES)
         .ok_or(FormulaError::Num)?;
-    output
-        .try_reserve(additional)
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    output.try_reserve(additional)?;
     output.push(character);
     Ok(())
 }
 
 fn change_case(text: &str, uppercase: bool) -> Result<Value, FormulaError> {
     let mut output = String::new();
-    output
-        .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
     for character in text.chars() {
         if uppercase {
             for transformed in character.to_uppercase() {
@@ -144,9 +135,7 @@ fn change_case(text: &str, uppercase: bool) -> Result<Value, FormulaError> {
 
 fn clean_text(text: &str) -> Result<Value, FormulaError> {
     let mut output = String::new();
-    output
-        .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
     for character in text.chars() {
         if !matches!(character as u32, 0..=31) {
             checked_push_character(&mut output, character)?;
@@ -164,7 +153,7 @@ fn count_arg(
     if count < 0 {
         Err(FormulaError::Value)
     } else {
-        usize::try_from(count).map_err(|_out_of_range| FormulaError::Num)
+        usize::try_from(count).map_err(FormulaError::from)
     }
 }
 
@@ -499,9 +488,7 @@ fn collect_code_points(text: &str) -> Result<Vec<char>, FormulaError> {
     preview_limits::text(text.len())?;
     let count = text.chars().count();
     let mut characters = Vec::new();
-    characters
-        .try_reserve_exact(count)
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    characters.try_reserve_exact(count)?;
     characters.extend(text.chars());
     Ok(characters)
 }
@@ -615,9 +602,7 @@ fn proper(values: &FuncAccumulator) -> Value {
     unary_text(values, |text| {
         let mut begins_word = true;
         let mut output = String::new();
-        output
-            .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-            .map_err(|_out_of_memory| FormulaError::Num)?;
+        output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
         for character in text.chars() {
             if begins_word {
                 for transformed in character.to_uppercase() {
@@ -650,7 +635,7 @@ fn number_value(values: &FuncAccumulator) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let Some((decimal, group)) = number_separators(&decimal_text, &group_text) else {
+    let Some(Separators { decimal, group }) = number_separators(&decimal_text, &group_text) else {
         return Value::Error(FormulaError::Value);
     };
     // The NUMBERVALUE page: empty text is 0, and spaces are ignored.
@@ -661,6 +646,12 @@ fn number_value(values: &FuncAccumulator) -> Value {
         .map_or_else(Value::Error, Value::number)
 }
 
+/// The separators NUMBERVALUE reads a number with.
+struct Separators {
+    decimal: char,
+    group: Option<char>,
+}
+
 /// NUMBERVALUE's separators: one decimal character and at most one group
 /// character, different from each other.
 fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
@@ -669,8 +660,10 @@ fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
     let mut group_chars = group.chars();
     let group_separator = group_chars.next();
     let is_single = decimal_chars.next().is_none() && group_chars.next().is_none();
-    (is_single && Some(decimal_separator) != group_separator)
-        .then_some((decimal_separator, group_separator))
+    (is_single && Some(decimal_separator) != group_separator).then_some(Separators {
+        decimal: decimal_separator,
+        group: group_separator,
+    })
 }
 
 /// Whether spaces inside a number are skipped. NUMBERVALUE documents that it
@@ -701,9 +694,7 @@ pub(super) fn parse_number(
     }
 
     let mut normalized = String::new();
-    normalized
-        .try_reserve(source.len())
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    normalized.try_reserve(source.len())?;
     let mut decimal_seen = false;
     for character in source.chars() {
         if group == Some(character) {

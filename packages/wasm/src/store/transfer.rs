@@ -2,15 +2,12 @@
 
 use super::*;
 #[cfg(any(target_arch = "wasm32", test))]
-use crate::calc::{is_external_sheet, RefFlags, SheetRef};
+use crate::calc::{is_external_sheet, NamedRangeRef, RefFlags, SheetRef};
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::types::{CellRange, ReadSet};
-
-/// A named range with its scope and its name.
-type ScopedRange<'a> = (Option<u32>, &'a str, &'a NamedRangeRef);
 
 const STORE_TAG: u32 = 0x32524d53;
 
@@ -121,9 +118,10 @@ impl CellStore {
             if is_reference {
                 (reference_ast, ParseFeatures::default())
             } else {
+                #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
                 let (tree, features) = self
                     .resolve_formula_ast(&source, sheet, row, col)
-                    .map_err(|_unresolved| "invalid transferred formula".to_owned())?;
+                    .map_err(|_| "invalid transferred formula".to_owned())?;
                 (Some(tree), features)
             }
         } else {
@@ -348,7 +346,7 @@ impl CellStore {
 
         write_names(&mut out, &self.sheet_lookup);
         write_names(&mut out, &self.sheet_ids);
-        let ranges: Vec<ScopedRange<'_>> = self
+        let ranges: Vec<_> = self
             .bindings
             .names
             .definitions()

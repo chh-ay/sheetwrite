@@ -1,7 +1,7 @@
 {
   "wasm": {
     "clippy::cognitive_complexity": 22,
-    "clippy::too_many_arguments": 100,
+    "clippy::too_many_arguments": 56,
     "clippy::too_many_lines": 47
   },
   "history": {},

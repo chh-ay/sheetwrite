@@ -2,12 +2,6 @@
 
 use super::*;
 
-/// A test of one child node.
-type NodeTest<'t> = dyn FnMut(&Ast) -> bool + 't;
-
-/// A visit of one child node, which may change it.
-type NodeVisitMut<'v> = dyn FnMut(&mut Ast) -> bool + 'v;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
     Add,
@@ -483,6 +477,15 @@ impl Ast {
     }
 }
 
+/// A test of one node of a formula tree.
+pub(crate) type NodeTest<'t> = dyn FnMut(&Ast) -> bool + 't;
+
+/// A visit of one node that may rewrite it, and says whether it did.
+pub(crate) type NodeRewrite<'v> = dyn FnMut(&mut Ast) -> bool + 'v;
+
+/// A visit of one node of a formula tree.
+pub(crate) type NodeVisit<'v> = dyn FnMut(&Ast) + 'v;
+
 impl Ast {
     /// Whether `test` holds for a direct child expression: a function
     /// argument, an operand, or the expression a LET use stands for. A
@@ -536,7 +539,7 @@ impl Ast {
     /// operator whose children changed decides its [`NodeShape`] again.
     /// Every node kind is listed, so a new kind must say whether it has
     /// children.
-    pub(crate) fn fold_children_mut(&mut self, visit: &mut NodeVisitMut<'_>) -> bool {
+    pub(crate) fn fold_children_mut(&mut self, visit: &mut NodeRewrite<'_>) -> bool {
         let changed = match self {
             Self::Func(_, args, _) => args
                 .iter_mut()

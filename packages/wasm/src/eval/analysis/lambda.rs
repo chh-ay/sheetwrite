@@ -22,8 +22,9 @@ use super::super::functions::ReductionFold;
 use super::super::matrix::{
     argument_range, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
+use super::super::shape::{ArrayShape, Extent};
 use super::super::value::number_from_value;
-use super::super::{settled_cell_value, EvalPass};
+use super::super::{settled_cell_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::cells::payload_num;
 use crate::families::Module;
@@ -31,7 +32,7 @@ use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
 family_functions! {
@@ -70,8 +71,6 @@ const CALL_DEPTH_LIMIT: usize = 64;
 const CALL_WORK_LIMIT: usize = 2_000_000;
 /// The call record of no call: a LAMBDA created outside every call.
 const NO_CALL: u32 = u32::MAX;
-
-type Shape = (usize, usize, usize);
 
 /// What one parameter holds during a call.
 #[derive(Clone)]
@@ -629,8 +628,6 @@ fn row_value(store: &CellStore, slot: &Slot, row: u32) -> Value {
 
 /// Takes one value of an array argument; an error stops the reading.
 pub(in crate::eval) type ReadValue<'a> = dyn FnMut(Value) -> Result<(), FormulaError> + 'a;
-/// Rows and columns of an array.
-pub(in crate::eval) type ArrayShape = (usize, usize);
 
 /// Calls `read` with each value of an array, one-cell or row-list
 /// parameter in row-major order, without copying the array, and returns
@@ -640,7 +637,7 @@ pub(in crate::eval) fn read_parameter_values(
     frame: Option<&CallFrame>,
     argument: &Ast,
     read: &mut ReadValue<'_>,
-) -> Option<Result<ArrayShape, FormulaError>> {
+) -> Option<FormulaResult<Extent>> {
     let Ast::Parameter { depth, index, .. } = argument else {
         return None;
     };
@@ -749,7 +746,7 @@ pub(in crate::eval) fn parameter_matrix(
     index: u16,
 ) -> Option<EvalMatrix> {
     let slot = frame?.slot(depth, index)?;
-    let (rows, cols) = parameter_slot_shape(slot)?;
+    let Extent { rows, cols } = parameter_slot_shape(slot)?;
     let mut values = Vec::with_capacity(rows * cols);
     read_slot_values(store, slot, &mut |value| {
         values.push(value);
@@ -760,24 +757,30 @@ pub(in crate::eval) fn parameter_matrix(
 }
 
 /// The shape of an array, one-cell or row-list parameter.
-pub(crate) fn parameter_shape(
+pub(in crate::eval) fn parameter_shape(
     frame: Option<&CallFrame>,
     depth: u16,
     index: u16,
-) -> Option<(usize, usize)> {
+) -> Option<Extent> {
     parameter_slot_shape(frame?.slot(depth, index)?)
 }
 
-fn parameter_slot_shape(slot: &Slot) -> Option<(usize, usize)> {
+fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     match slot {
-        Slot::OneCell(_) => Some((1, 1)),
-        Slot::Rows { rows, .. } => Some((rows.len().max(1), 1)),
+        Slot::OneCell(_) => Some(Extent::CELL),
+        Slot::Rows { rows, .. } => Some(Extent {
+            rows: rows.len().max(1),
+            cols: 1,
+        }),
         Slot::Array { rows, cols, .. }
         | Slot::Shaped {
             rows,
             cols,
             is_array: true,
-        } => Some((*rows, *cols)),
+        } => Some(Extent {
+            rows: *rows,
+            cols: *cols,
+        }),
         Slot::Value(_) | Slot::Missing | Slot::Closure { .. } | Slot::Shaped { .. } => None,
     }
 }
@@ -855,25 +858,25 @@ fn call_produces_array<'a>(arguments: &'a [Ast], shapes: Shapes<'a>) -> bool {
     )
 }
 
-fn source_shape(context: &mut Context<'_, '_>, expression: &Ast) -> Result<Shape, FormulaError> {
+fn source_shape(context: &mut Context<'_, '_>, expression: &Ast) -> FormulaResult<ArrayShape> {
     if ast_produces_array(expression, context.shapes()) {
         context
             .store
             .matrix_shape(expression, context.sheet, context.pass)
     } else {
-        Ok((1, 1, 1))
+        Ok(ArrayShape::CELL)
     }
 }
 
 /// The shape of a LAMBDA call; `#LOADING!` while the lambda family is not
 /// resident.
-pub(crate) fn shape(
+pub(in crate::eval) fn shape(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<Shape, FormulaError> {
+) -> FormulaResult<ArrayShape> {
     if !crate::families::is_resident(Module::Lambda) {
         return Err(FormulaError::Loading);
     }
@@ -888,7 +891,7 @@ fn shape_family(
     arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<Shape, FormulaError> {
+) -> FormulaResult<ArrayShape> {
     pass.results.call_frame_mut().enter()?;
     let mut context = Context {
         store,
@@ -905,7 +908,7 @@ fn helper_shape(
     context: &mut Context<'_, '_>,
     invocation: Invocation,
     arguments: &[Ast],
-) -> Result<Shape, FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let (rows, cols) = match invocation {
         // The body's shape with each parameter's shape and no values. A
         // shape that needs a value, such as `SEQUENCE(x)`, comes from the
@@ -916,8 +919,7 @@ fn helper_shape(
                 return Ok(shape);
             }
             let matrix = context.call_matrix(arguments)?;
-            let cells = EvalMatrix::validate_shape(matrix.rows, matrix.cols, 1, 0)?;
-            return Ok((matrix.rows, matrix.cols, cells));
+            return ArrayShape::of(matrix.rows, matrix.cols);
         }
         Invocation::Helper(Function::MAKEARRAY) => {
             if arguments.len() != 3 {
@@ -944,21 +946,21 @@ fn helper_shape(
             if arguments.len() < 2 {
                 return Err(FormulaError::Value);
             }
-            let (rows, cols, _) = source_shape(context, &arguments[0])?;
+            let ArrayShape { rows, cols, .. } = source_shape(context, &arguments[0])?;
             (rows, cols)
         }
         Invocation::Helper(Function::SCAN) => {
             if arguments.len() != 3 {
                 return Err(FormulaError::Value);
             }
-            let (rows, cols, _) = source_shape(context, &arguments[1])?;
+            let ArrayShape { rows, cols, .. } = source_shape(context, &arguments[1])?;
             (rows, cols)
         }
         Invocation::Helper(helper @ (Function::BYROW | Function::BYCOL)) => {
             if arguments.len() != 2 {
                 return Err(FormulaError::Value);
             }
-            let (rows, cols, _) = source_shape(context, &arguments[0])?;
+            let ArrayShape { rows, cols, .. } = source_shape(context, &arguments[0])?;
             if helper == Function::BYROW {
                 (rows, 1)
             } else {
@@ -969,7 +971,11 @@ fn helper_shape(
             return Err(FormulaError::Value)
         }
     };
-    Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 2, 0)?))
+    Ok(ArrayShape {
+        rows,
+        cols,
+        cells: EvalMatrix::validate_shape(rows, cols, 2, 0)?,
+    })
 }
 
 /// The cell bound of a LAMBDA call; `#LOADING!` while the lambda family is
@@ -1009,9 +1015,9 @@ fn bound_family(
         };
         let shape = context.static_call_shape(arguments);
         context.pass.results.call_frame_mut().exit();
-        return Ok(shape?.map_or(UNKNOWN_SIZE_PRECHARGE, |(_, _, cells)| cells));
+        return Ok(shape?.map_or(UNKNOWN_SIZE_PRECHARGE, |known| known.cells));
     }
-    shape(store, invocation, arguments, sheet, pass).map(|(_, _, cells)| cells)
+    shape(store, invocation, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 /// The LAMBDA a call runs and the call record it was created in.
@@ -1260,22 +1266,17 @@ impl<'a, 'p> Context<'a, 'p> {
 
 /// Evaluates a LAMBDA call or helper; `#LOADING!` while the lambda family is
 /// not resident.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the residency guard forwards the evaluator's arguments unchanged"
-)]
 pub(crate) fn evaluate(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
     if !crate::families::is_resident(Module::Lambda) {
         return Value::Error(FormulaError::Loading);
     }
-    evaluate_family(store, invocation, arguments, sheet, pass, depth)
+    evaluate_family(store, invocation, arguments, at, pass)
 }
 
 /// [`evaluate`] once the family is resident; the suffix keeps it out of line.
@@ -1284,18 +1285,17 @@ fn evaluate_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
     if let Err(error) = pass.results.call_frame_mut().enter() {
         return Value::Error(error);
     }
     let mut context = Context {
         store,
-        sheet,
+        sheet: at.sheet,
         pass,
-        depth,
+        depth: at.depth,
     };
     let result = match invocation {
         Invocation::Helper(Function::LAMBDA) => match arguments.split_last() {
@@ -1324,22 +1324,17 @@ fn evaluate_family(
 
 /// Evaluates a LAMBDA call as an array; `#LOADING!` while the lambda family
 /// is not resident.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the residency guard forwards the evaluator's arguments unchanged"
-)]
 pub(in crate::eval) fn evaluate_matrix(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
     if !crate::families::is_resident(Module::Lambda) {
         return Err(FormulaError::Loading);
     }
-    evaluate_matrix_family(store, invocation, arguments, sheet, pass, depth)
+    evaluate_matrix_family(store, invocation, arguments, at, pass)
 }
 
 /// [`evaluate_matrix`] once the family is resident; the suffix keeps it out
@@ -1349,19 +1344,18 @@ fn evaluate_matrix_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
-    if depth > FORMULA_RECURSION_LIMIT {
+    if at.depth > FORMULA_RECURSION_LIMIT {
         return Err(FormulaError::Num);
     }
     pass.results.call_frame_mut().enter()?;
     let mut context = Context {
         store,
-        sheet,
+        sheet: at.sheet,
         pass,
-        depth,
+        depth: at.depth,
     };
     let result = evaluate_with_context(&mut context, invocation, arguments);
     context.pass.results.call_frame_mut().exit();
@@ -1501,7 +1495,7 @@ impl Context<'_, '_> {
     /// call or its arguments: `None` when the shape is not written in the
     /// formula. Shape hooks are not used, because some of them evaluate
     /// (`TEXTSPLIT`, `SEQUENCE(TICK())`), and the call would then run twice.
-    fn static_call_shape(&mut self, arguments: &[Ast]) -> Result<Option<Shape>, FormulaError> {
+    fn static_call_shape(&mut self, arguments: &[Ast]) -> FormulaResult<Option<ArrayShape>> {
         let (function, supplied) = arguments.split_first().ok_or(FormulaError::Value)?;
         let callee = self.callee(function)?;
         if callee.definition.parameters.len() != supplied.len() {
@@ -1517,7 +1511,7 @@ impl Context<'_, '_> {
             {
                 self.bind(argument)?
             } else if ast_produces_array(argument, self.shapes()) {
-                let Some((rows, cols)) = self.written_shape(argument, 0) else {
+                let Some(Extent { rows, cols }) = self.written_shape(argument, 0) else {
                     return Ok(None);
                 };
                 Slot::Shaped {
@@ -1541,27 +1535,25 @@ impl Context<'_, '_> {
         let inferred = self.written_shape(&callee.definition.body, 0);
         self.pass.results.call_frame_mut().pop();
         inferred
-            .map(|(rows, cols)| {
-                EvalMatrix::validate_shape(rows, cols, 1, 0).map(|cells| (rows, cols, cells))
-            })
+            .map(|extent| ArrayShape::of(extent.rows, extent.cols))
             .transpose()
     }
 
     /// The shape `expression` has from what is written and the parameters'
     /// shapes alone: references, array constants, parameters, operators over
     /// them, and scalars. `None` for anything whose shape needs a value.
-    fn written_shape(&self, expression: &Ast, depth: usize) -> Option<(usize, usize)> {
+    fn written_shape(&self, expression: &Ast, depth: usize) -> Option<Extent> {
         if depth >= FORMULA_RECURSION_LIMIT {
             return None;
         }
         if let Some(range) = range_from_ast(expression, self.names()) {
-            return Some((
-                (range.row_end - range.row_start) as usize + 1,
-                (range.col_end - range.col_start) as usize + 1,
-            ));
+            return Some(Extent {
+                rows: (range.row_end - range.row_start) as usize + 1,
+                cols: (range.col_end - range.col_start) as usize + 1,
+            });
         }
         if !ast_produces_array(expression, self.shapes()) {
-            return Some((1, 1));
+            return Some(Extent::CELL);
         }
         if let Ast::Parameter {
             depth: outer,
@@ -1577,7 +1569,7 @@ impl Context<'_, '_> {
                 .values
                 .len()
                 .checked_div(cols)
-                .map(|rows| (rows, cols));
+                .map(|rows| Extent { rows, cols });
         }
         if let Ast::LetSlot {
             expression: bound, ..
@@ -1595,12 +1587,16 @@ impl Context<'_, '_> {
             return self.written_shape(inner, depth + 1);
         }
         if let Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) = expression {
-            let (left_rows, left_cols) = self.written_shape(left, depth + 1)?;
-            let (right_rows, right_cols) = self.written_shape(right, depth + 1)?;
+            let left_extent = self.written_shape(left, depth + 1)?;
+            let right_extent = self.written_shape(right, depth + 1)?;
             // Sizes that do not broadcast are left to the evaluation.
             let broadcasts = |left: usize, right: usize| left == right || left == 1 || right == 1;
-            return (broadcasts(left_rows, right_rows) && broadcasts(left_cols, right_cols))
-                .then(|| (left_rows.max(right_rows), left_cols.max(right_cols)));
+            return (broadcasts(left_extent.rows, right_extent.rows)
+                && broadcasts(left_extent.cols, right_extent.cols))
+            .then(|| Extent {
+                rows: left_extent.rows.max(right_extent.rows),
+                cols: left_extent.cols.max(right_extent.cols),
+            });
         }
         None
     }

@@ -3,9 +3,6 @@
 use crate::calc::parse;
 use crate::formula_tokens::{check_formula_syntax, formula_tokens, TokenKind};
 
-/// An error as `(from, to, incomplete, message)`.
-type ErrorParts = (u32, u32, bool, String);
-
 /// One decoded token: kind, UTF-16 `from` and `to`, and whitespace before it.
 type Token = (TokenKind, u32, u32, bool);
 /// A source and the tokens it gives.
@@ -49,16 +46,21 @@ fn kinds(src: &str) -> Vec<TokenKind> {
     tokens(src).into_iter().map(|(kind, ..)| kind).collect()
 }
 
-/// The error as `(from, to, incomplete, message)`.
-fn error(src: &str) -> Option<ErrorParts> {
-    check_formula_syntax(src).map(|error| {
+/// Asserts that `src` has a syntax error over UTF-16 `from..to` with `message`.
+fn assert_error(src: &str, from: u32, to: u32, incomplete: bool, message: &str) {
+    let found = check_formula_syntax(src).map(|error| {
         (
             error.from(),
             error.to(),
             error.incomplete(),
             error.message(),
         )
-    })
+    });
+    assert_eq!(
+        found,
+        Some((from, to, incomplete, message.to_owned())),
+        "{src}"
+    );
 }
 
 /// Offsets count UTF-16 units (the emoji takes two, and four UTF-8 bytes);
@@ -161,19 +163,20 @@ fn reports_the_span_and_message_of_a_syntax_error() {
         ("=A1:", (4, 4, true, "Enter a cell, column or row after :.")),
     ];
     for (src, (from, to, incomplete, message)) in cases {
-        assert_eq!(
-            error(src),
-            Some((from, to, incomplete, message.to_owned())),
-            "{src}"
-        );
+        assert_error(src, from, to, incomplete, message);
     }
 
     // Excel refuses a call with more than 255 arguments when it is entered.
     let too_many = format!("=SUM({})", vec!["1"; 256].join(","));
     let last = too_many.len() as u32 - 2;
-    let message = "A function takes at most 255 arguments.".to_owned();
-    assert_eq!(error(&too_many), Some((last, last + 1, false, message)));
-    assert!(error(&format!("=SUM({})", vec!["1"; 255].join(","))).is_none());
+    assert_error(
+        &too_many,
+        last,
+        last + 1,
+        false,
+        "A function takes at most 255 arguments.",
+    );
+    assert!(check_formula_syntax(&format!("=SUM({})", vec!["1"; 255].join(","))).is_none());
 }
 
 #[test]
@@ -203,9 +206,10 @@ fn rejects_exactly_what_the_parser_rejects() {
     ];
 
     for src in sources {
-        assert_eq!(error(src).is_none(), parse(src).is_ok(), "{src}");
-        if let (Some(found), Err(message)) = (error(src), parse(src)) {
-            assert_eq!(found.3, message, "{src}");
+        let syntax_error = check_formula_syntax(src);
+        assert_eq!(syntax_error.is_none(), parse(src).is_ok(), "{src}");
+        if let (Some(found), Err(message)) = (syntax_error, parse(src)) {
+            assert_eq!(found.message(), message, "{src}");
         }
     }
 }

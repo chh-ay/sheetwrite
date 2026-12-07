@@ -9,12 +9,6 @@ use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
 
-/// A measure as `(id, name, formula)`.
-type Measure = (&'static str, &'static str, &'static str);
-
-/// A test of one order.
-type OrderTest<'t> = dyn Fn(&Order) -> bool + 't;
-
 const ORDERS: usize = 60;
 const MONTHS: f64 = 4.0;
 const KEPT_REGIONS: [&str; 2] = ["North", "South"];
@@ -29,7 +23,11 @@ const ROW_TOTALS: u32 = 1;
 const COLUMN_TOTALS: u32 = 1 << 1;
 
 /// Measures as `(id, name, formula)`, in pivot value order.
-const MEASURES: [Measure; 12] = [
+#[expect(
+    clippy::type_complexity,
+    reason = "a literal table of three texts per measure"
+)]
+const MEASURES: [(&str, &str, &str); 12] = [
     ("credit", "Credit", "=SUM(customers[credit])"),
     ("count", "Customers", "=COUNTA(customers[id])"),
     ("share", "Share", "=SUM(orders[amount])/[Credit]"),
@@ -268,6 +266,15 @@ impl Fixture {
             .map_or("", |customer| customer.region)
     }
 
+    /// The amounts of the orders `keep` keeps, in order.
+    fn amounts(&self, keep: impl Fn(&Order) -> bool) -> Vec<f64> {
+        self.orders
+            .iter()
+            .filter(|order| keep(order))
+            .map(|order| order.amount)
+            .collect()
+    }
+
     fn expected(&self, measure: usize, region: &Value, month: &Value) -> Value {
         let total = Value::text("Grand Total");
         let in_region = |candidate: &str| {
@@ -281,13 +288,6 @@ impl Fixture {
             .collect();
         let credit: f64 = visible.iter().map(|customer| customer.credit).sum();
         let in_month = |order: &Order| *month == total || Value::Number(order.month) == *month;
-        let amounts = |keep: &OrderTest<'_>| -> Vec<f64> {
-            self.orders
-                .iter()
-                .filter(|order| keep(order))
-                .map(|order| order.amount)
-                .collect()
-        };
         let in_cell = |order: &Order| {
             KEPT_MONTHS.contains(&order.month)
                 && in_month(order)
@@ -297,7 +297,7 @@ impl Fixture {
             CREDIT | LATE_CREDIT => Value::Number(credit),
             COUNT => Value::Number(visible.len() as f64),
             SHARE => {
-                let cell_amounts = amounts(&in_cell);
+                let cell_amounts = self.amounts(in_cell);
                 if cell_amounts.is_empty() {
                     Value::Blank
                 } else {
@@ -306,7 +306,7 @@ impl Fixture {
             }
             // The region comparison replaces the region label and filter.
             NORTH => {
-                let north = amounts(&|order| {
+                let north = self.amounts(|order| {
                     KEPT_MONTHS.contains(&order.month)
                         && in_month(order)
                         && self.region_of(&order.customer) == "North"
@@ -316,9 +316,9 @@ impl Fixture {
             // ALL removes the region label and filter, so every order of
             // the cell's months counts, also those without a customer.
             REGION_SHARE => {
-                let cell = amounts(&in_cell);
+                let cell = self.amounts(in_cell);
                 let months =
-                    amounts(&|order| KEPT_MONTHS.contains(&order.month) && in_month(order));
+                    self.amounts(|order| KEPT_MONTHS.contains(&order.month) && in_month(order));
                 if cell.is_empty() {
                     Value::Blank
                 } else {
@@ -327,7 +327,7 @@ impl Fixture {
             }
             // ALL removes the month label and filter.
             BIG => {
-                let big = amounts(&|order| {
+                let big = self.amounts(|order| {
                     order.amount > BIG_AMOUNT && in_region(self.region_of(&order.customer))
                 });
                 Value::Number(big.len() as f64)

@@ -5,7 +5,7 @@ use super::super::functions::{require_arity, FuncAccumulator};
 use super::args::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
 use super::whole_steps;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     AMORDEGRC,
@@ -28,8 +28,6 @@ const LIFE_TOLERANCE: f64 = 1e-4;
 const LAST_TWO_YEARS: f64 = 2.0;
 const FEBRUARY: i64 = 2;
 const LAST_SHARED_FEBRUARY_DAY: i64 = 28;
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let result = if function == Function::VDB {
@@ -56,7 +54,7 @@ const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
 /// VDB(cost, salvage, life, `start_period`, `end_period`, [factor],
 /// [`no_switch`]). A fraction of a period takes the same fraction of that
 /// period's depreciation.
-fn variable_declining_balance(values: &FuncAccumulator) -> NumberResult {
+fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 5, 7)?;
 
     let asset = Asset {
@@ -199,7 +197,7 @@ impl Asset {
 
 /// AMORDEGRC and AMORLINC(cost, `date_purchased`, `first_period`, salvage,
 /// period, rate, [basis]). The actual/360 basis is `#NUM!`.
-fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> NumberResult {
+fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
 
     let cost = number_arg(values, 0, None)?;

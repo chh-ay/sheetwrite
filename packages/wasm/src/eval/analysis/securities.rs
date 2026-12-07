@@ -12,11 +12,8 @@ pub(super) use day_count::{Basis, Date};
 
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::args::{bool_arg, number_arg};
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use day_count::{period_months, Coupons};
-
-/// A bond, and the yield or price argument that follows its dates.
-type BondArgument = (Bond, f64);
 
 family_functions! {
     ACCRINT,
@@ -71,8 +68,6 @@ const BRACKET_GROWTH: f64 = 1.6;
 const BRACKET_MAX_TRIES: usize = 60;
 const LOWEST_RATE: f64 = -1.0;
 
-type NumberResult = Result<f64, FormulaError>;
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     match calculate(function, values) {
         Ok(number) if number.is_finite() => Value::number(number),
@@ -81,7 +76,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     }
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::COUPDAYBS
         | Function::COUPDAYS
@@ -132,7 +127,7 @@ fn date_arg(values: &FuncAccumulator, index: usize) -> Result<Date, FormulaError
 /// Reads a truncated `frequency`: 1 (annual), 2 (semiannual) or 4
 /// (quarterly). Any other value is `#NUM!`.
 #[inline(never)]
-fn frequency_arg(values: &FuncAccumulator, index: usize) -> NumberResult {
+fn frequency_arg(values: &FuncAccumulator, index: usize) -> FormulaResult<f64> {
     let frequency = number_arg(values, index, None)?.trunc();
 
     ensure(frequency == 1.0 || frequency == 2.0 || frequency == 4.0)?;
@@ -147,7 +142,7 @@ fn basis_arg(values: &FuncAccumulator, index: usize) -> Result<Basis, FormulaErr
 
 /// COUPDAYBS, COUPDAYS, COUPDAYSNC, COUPNCD, COUPNUM and COUPPCD.
 #[inline(never)]
-fn coupon(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 4)?;
 
     let settlement = date_arg(values, 0)?;
@@ -177,7 +172,7 @@ fn coupon(function: Function, values: &FuncAccumulator) -> NumberResult {
 /// ACCRINT(issue, `first_interest`, settlement, rate, par, frequency,
 /// [basis], [`calc_method`]).
 #[inline(never)]
-fn accrued_interest(values: &FuncAccumulator) -> NumberResult {
+fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 8)?;
 
     let issue = date_arg(values, 0)?;
@@ -297,7 +292,7 @@ impl Schedule {
 
 /// ACCRINTM(issue, settlement, rate, par, [basis]).
 #[inline(never)]
-fn accrued_at_maturity(values: &FuncAccumulator) -> NumberResult {
+fn accrued_at_maturity(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 5)?;
 
     let issue = date_arg(values, 0)?;
@@ -328,10 +323,7 @@ struct Bond {
 }
 
 impl Bond {
-    fn read(
-        values: &FuncAccumulator,
-        frequency_index: usize,
-    ) -> Result<BondArgument, FormulaError> {
+    fn read(values: &FuncAccumulator, frequency_index: usize) -> FormulaResult<(Self, f64)> {
         let settlement = date_arg(values, 0)?;
         let maturity = date_arg(values, 1)?;
         let rate = number_arg(values, 2, None)?;
@@ -390,7 +382,7 @@ impl Bond {
 
 /// PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis]).
 #[inline(never)]
-fn price(values: &FuncAccumulator) -> NumberResult {
+fn price(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
 
     let (bond, annual_yield) = Bond::read(values, 5)?;
@@ -404,7 +396,7 @@ fn price(values: &FuncAccumulator) -> NumberResult {
 /// With one coupon left the yield has a closed form; otherwise Newton's
 /// method solves PRICE for the yield.
 #[inline(never)]
-fn bond_yield(values: &FuncAccumulator) -> NumberResult {
+fn bond_yield(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
 
     let (bond, price) = Bond::read(values, 5)?;
@@ -428,7 +420,7 @@ fn bond_yield(values: &FuncAccumulator) -> NumberResult {
 /// DURATION and MDURATION(settlement, maturity, coupon, yld, frequency,
 /// [basis]): the Macaulay duration, and the modified duration.
 #[inline(never)]
-fn duration(values: &FuncAccumulator, is_modified: bool) -> NumberResult {
+fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
     require_arity(values, 5, 6)?;
 
     let settlement = date_arg(values, 0)?;
@@ -470,7 +462,7 @@ fn duration(values: &FuncAccumulator, is_modified: bool) -> NumberResult {
 /// DISC, INTRATE, PRICEDISC, RECEIVED and YIELDDISC(settlement, maturity,
 /// first, second, [basis]): securities that pay no coupon.
 #[inline(never)]
-fn discounted(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn discounted(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 5)?;
 
     let settlement = date_arg(values, 0)?;
@@ -501,7 +493,7 @@ fn discounted(function: Function, values: &FuncAccumulator) -> NumberResult {
 /// PRICEMAT and YIELDMAT(settlement, maturity, issue, rate, yld or pr,
 /// [basis]): securities that pay all interest at maturity.
 #[inline(never)]
-fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> NumberResult {
+fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> FormulaResult<f64> {
     require_arity(values, 5, 6)?;
 
     let settlement = date_arg(values, 0)?;
@@ -540,7 +532,7 @@ fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> NumberResul
 /// TBILLEQ, TBILLPRICE and TBILLYIELD(settlement, maturity, discount or
 /// pr). Maturity must be at most one year after settlement.
 #[inline(never)]
-fn treasury_bill(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn treasury_bill(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
 
     let settlement = date_arg(values, 0)?;
@@ -567,7 +559,7 @@ fn treasury_bill(function: Function, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// TBILLEQ: the bond-equivalent yield of a Treasury bill.
-fn bond_equivalent(discount: f64, days: f64) -> NumberResult {
+fn bond_equivalent(discount: f64, days: f64) -> FormulaResult<f64> {
     if days <= BILL_HALF_YEAR_DAYS {
         return Ok(DAYS_PER_YEAR * discount / (BILL_YEAR_DAYS - discount * days));
     }
@@ -601,7 +593,7 @@ fn sign(number: f64) -> i8 {
 /// root with another sign than the guess is not taken, and a bracket
 /// search with bisection runs instead, so the root nearest a positive
 /// guess wins.
-fn solve(function: &dyn Fn(f64) -> f64, guess: f64) -> NumberResult {
+fn solve(function: &dyn Fn(f64) -> f64, guess: f64) -> FormulaResult<f64> {
     match newton(function, guess) {
         Some(root) if sign(root) == sign(guess) => Ok(root),
         _ => bisect(function, guess),
@@ -630,7 +622,7 @@ fn newton(function: &dyn Fn(f64) -> f64, guess: f64) -> Option<f64> {
     None
 }
 
-fn bisect(function: &dyn Fn(f64) -> f64, guess: f64) -> NumberResult {
+fn bisect(function: &dyn Fn(f64) -> f64, guess: f64) -> FormulaResult<f64> {
     ensure(guess > LOWEST_RATE)?;
 
     let floor = LOWEST_RATE + SOLVER_TOLERANCE;

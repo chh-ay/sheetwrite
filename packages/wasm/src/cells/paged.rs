@@ -32,8 +32,9 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, KIND_EMPTY};
 
-/// `(kind, payload, style, loaded, dirty)` of one source cell.
-type SourceRead = (u8, u64, u32, bool, bool);
+/// The transfer error of a dirty row offset past a page.
+#[cfg(any(target_arch = "wasm32", test))]
+const INVALID_DIRTY_ROW: &str = "invalid transferred dirty row";
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -211,6 +212,30 @@ impl Directory {
             leaf_ids: input.ints()?,
             free_leaves: input.ints()?,
         })
+    }
+}
+
+/// One source cell of paged storage: its scalar and style, whether its page
+/// holds it, and whether an edit does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SourceCell {
+    pub(super) kind: u8,
+    pub(super) payload: u64,
+    pub(super) style: u32,
+    pub(super) loaded: bool,
+    pub(super) dirty: bool,
+}
+
+impl SourceCell {
+    /// An empty cell, loaded when the sheet is local.
+    const fn empty(loaded: bool) -> Self {
+        Self {
+            kind: KIND_EMPTY,
+            payload: 0,
+            style: 0,
+            loaded,
+            dirty: false,
+        }
     }
 }
 
@@ -927,40 +952,46 @@ impl PagedStorage {
         self.dirty_slot(row, col).is_some()
     }
 
-    /// `(kind, payload, style, loaded, dirty)` of one source cell. Out of line
-    /// so the dense branches of the cell accessors stay small.
+    /// One source cell and its residency. Out of line so the dense branches
+    /// of the cell accessors stay small.
     #[inline(never)]
-    pub(super) fn read(&self, row: usize, col: usize) -> SourceRead {
+    pub(super) fn read(&self, row: usize, col: usize) -> SourceCell {
         if let Some(slot) = self.dirty_slot(row, col) {
             let cell = &self.slots[slot as usize];
-            return (cell.kind, cell.payload, cell.style, true, true);
+            return SourceCell {
+                kind: cell.kind,
+                payload: cell.payload,
+                style: cell.style,
+                loaded: true,
+                dirty: true,
+            };
         }
 
         let (page, offset) = self.split(row);
         let id = self.page_id(col, page);
         if id == NONE {
-            return (KIND_EMPTY, 0, 0, self.local, false);
+            return SourceCell::empty(self.local);
         }
 
         let clean = self.records[id as usize].clean;
         if clean == NONE {
-            return (KIND_EMPTY, 0, 0, self.local, false);
+            return SourceCell::empty(self.local);
         }
 
         self.touch(id);
         let clean_page = &self.clean[clean as usize];
 
         if !bit(&clean_page.loaded, offset) {
-            return (KIND_EMPTY, 0, 0, self.local, false);
+            return SourceCell::empty(self.local);
         }
 
-        (
-            clean_page.kind[offset],
-            clean_page.payload[offset],
-            clean_page.style[offset],
-            true,
-            false,
-        )
+        SourceCell {
+            kind: clean_page.kind[offset],
+            payload: clean_page.payload[offset],
+            style: clean_page.style[offset],
+            loaded: true,
+            dirty: false,
+        }
     }
 
     /// The clean page, dirty block and calculated block around (`row`, `col`).
@@ -2113,7 +2144,8 @@ impl PagedStorage {
                 last_access: Cell::new(input.u64()?),
                 state: PageState::from_transfer(state).ok_or("invalid transferred page state")?,
                 pins: u8::try_from(pins)
-                    .map_err(|_out_of_range| "invalid transferred page pins")?,
+                    .ok()
+                    .ok_or("invalid transferred page pins")?,
             });
         }
         paged.free_records = input.ints()?;
@@ -2164,9 +2196,7 @@ impl PagedStorage {
             block.offsets = input
                 .ints()?
                 .into_iter()
-                .map(|offset| {
-                    u16::try_from(offset).map_err(|_out_of_range| "invalid transferred dirty row")
-                })
+                .map(|offset| u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW))
                 .collect::<Result<_, _>>()?;
             block.slots = input.ints()?;
 
@@ -2200,8 +2230,7 @@ impl PagedStorage {
                 style,
                 block,
                 revision_index,
-                offset: u16::try_from(offset)
-                    .map_err(|_out_of_range| "invalid transferred dirty row")?,
+                offset: u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW)?,
                 kind: source_kind(kind).ok_or(INVALID_SOURCE_KIND)?,
             });
         }
@@ -2250,7 +2279,8 @@ impl PagedStorage {
 #[cfg(test)]
 mod tests {
     use super::{
-        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedStorage, DIRTY_BLOCK_ROWS, NONE,
+        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedStorage, SourceCell,
+        DIRTY_BLOCK_ROWS, NONE,
     };
     use crate::tests::support::xorshift as next_random;
     use crate::transfer::{Reader, Writer};
@@ -2258,6 +2288,23 @@ mod tests {
 
     const ROWS: usize = 4;
     const TRANSFER_TAG: u32 = 1;
+
+    /// The source cell that `read` reports, written on one line.
+    pub(super) const fn source(
+        kind: u8,
+        payload: u64,
+        style: u32,
+        loaded: bool,
+        dirty: bool,
+    ) -> SourceCell {
+        SourceCell {
+            kind,
+            payload,
+            style,
+            loaded,
+            dirty,
+        }
+    }
 
     fn budget_for(pages: usize) -> usize {
         PagedStorage::new(ROWS, 0, 0).unwrap().chunk_bytes() * pages
@@ -2316,22 +2363,22 @@ mod tests {
         for &row in &order {
             assert_eq!(
                 storage.read(row, 0),
-                (KIND_NUMBER, row as u64, 0, true, true)
+                source(KIND_NUMBER, row as u64, 0, true, true)
             );
         }
 
-        assert_eq!(storage.read(1, 0), (KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(storage.read(1, 0), source(KIND_EMPTY, 0, 0, false, false));
         assert!(storage.mark_clean(2, 0));
-        assert_eq!(storage.read(3, 0), (KIND_NUMBER, 3, 0, true, true));
+        assert_eq!(storage.read(3, 0), source(KIND_NUMBER, 3, 0, true, true));
         assert!(storage.mark_clean(71, 0));
-        assert_eq!(storage.read(70, 0), (KIND_NUMBER, 70, 0, true, true));
+        assert_eq!(storage.read(70, 0), source(KIND_NUMBER, 70, 0, true, true));
 
         storage.acknowledge_revision(1);
         for (index, &row) in order.iter().enumerate() {
             let dirty = revision_of(index) == 2 && row != 2 && row != 71;
             assert_eq!(
                 storage.read(row, 0),
-                (KIND_NUMBER, row as u64, 0, true, dirty)
+                source(KIND_NUMBER, row as u64, 0, true, dirty)
             );
         }
 
@@ -2355,7 +2402,7 @@ mod tests {
         load(&mut storage, 1, 0, 2);
 
         assert!(!is_resident(&storage, 0, 0));
-        assert_eq!(storage.read(1, 0), (KIND_NUMBER, 10, 0, true, true));
+        assert_eq!(storage.read(1, 0), source(KIND_NUMBER, 10, 0, true, true));
         assert_eq!(storage.calculated_at(2, 0), Some((KIND_NUMBER, 20)));
 
         storage.remove_calculated(2, 0);
@@ -2363,12 +2410,12 @@ mod tests {
         storage.acknowledge_revision(4);
         assert_eq!(
             storage.read(1, 0),
-            (KIND_NUMBER, 10, 0, true, true),
+            source(KIND_NUMBER, 10, 0, true, true),
             "revision 5 owns the cell"
         );
         storage.acknowledge_revision(5);
-        assert_eq!(storage.read(1, 0), (KIND_NUMBER, 10, 0, true, false));
-        assert_eq!(storage.read(0, 0), (KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(storage.read(1, 0), source(KIND_NUMBER, 10, 0, true, false));
+        assert_eq!(storage.read(0, 0), source(KIND_EMPTY, 0, 0, false, false));
         assert_eq!(storage.dirty_byte_len(), 0);
     }
 
@@ -2396,9 +2443,9 @@ mod tests {
         assert!(storage.write(4, 0, KIND_EMPTY, 2, 0, Some(1)));
         assert!(!storage.write(8, 0, KIND_EMPTY, 3, 0, Some(1)));
         assert_eq!(storage.dirty_cells(), 2);
-        assert_eq!(storage.read(8, 0), (KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(storage.read(8, 0), source(KIND_EMPTY, 0, 0, false, false));
         assert!(storage.write(0, 0, KIND_EMPTY, 4, 0, Some(2)));
-        assert_eq!(storage.read(0, 0), (KIND_EMPTY, 4, 0, true, true));
+        assert_eq!(storage.read(0, 0), source(KIND_EMPTY, 4, 0, true, true));
     }
 
     #[test]
@@ -2411,7 +2458,7 @@ mod tests {
 
         let mut restored = transferred(&storage);
 
-        assert_eq!(restored.read(5, 1), (KIND_NUMBER, 30, 7, true, true));
+        assert_eq!(restored.read(5, 1), source(KIND_NUMBER, 30, 7, true, true));
         assert_eq!(restored.calculated_at(3, 1), Some((KIND_NUMBER, 40)));
         assert_eq!(restored.dirty_coordinates(), vec![5.0, 1.0]);
         assert_eq!(restored.dirty_byte_len(), storage.dirty_byte_len());

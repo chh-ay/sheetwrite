@@ -25,6 +25,7 @@ mod layout;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
@@ -53,21 +54,6 @@ pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 pub(crate) use cell_path::{CellArea, CellPath};
 use layout::{page_words, report_filters};
 pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
-
-/// The positions of a parent's children: first and one past the last.
-type ChildSpan = (u32, u32);
-
-/// Error rows by source row.
-type ErrorRows = BTreeMap<u32, FormulaError>;
-
-/// Row counts by `(tag, key)`.
-type KeyCounts = BTreeMap<(u8, u64), u32>;
-
-/// A visit of one measure cell.
-type MeasureVisit<'v> = dyn FnMut(&MeasureCell<'_>) + 'v;
-
-/// A group, its parent, its depth and its label as the output shows it.
-type ShownGroup = (u32, u32, u32, Value);
 
 /// Row and column groups one pivot may hold; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
@@ -1198,19 +1184,20 @@ impl Axis {
         });
 
         // Children of one parent are adjacent after the sort.
-        let mut spans: FxHashMap<u32, ChildSpan> = FxHashMap::default();
+        let mut spans: FxHashMap<u32, Range<u32>> = FxHashMap::default();
         for (position, &group) in children.iter().enumerate() {
             let parent = self.groups[group as usize].parent;
             spans
                 .entry(parent)
-                .and_modify(|span| span.1 = position as u32 + 1)
-                .or_insert((position as u32, position as u32 + 1));
+                .and_modify(|span| span.end = position as u32 + 1)
+                .or_insert(position as u32..position as u32 + 1);
         }
 
         let mut order = Vec::with_capacity(children.len() + 1);
-        let mut stack: Vec<(u32, u32)> = vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.0))];
+        let mut stack: Vec<(u32, u32)> =
+            vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.start))];
         while let Some(&mut (group, ref mut cursor)) = stack.last_mut() {
-            let end = spans.get(&group).map_or(0, |span| span.1);
+            let end = spans.get(&group).map_or(0, |span| span.end);
             if *cursor < end {
                 let child = children[*cursor as usize];
                 *cursor += 1;
@@ -1218,7 +1205,7 @@ impl Axis {
                 if subtotals_first && (depth == self.width || include_subtotals) {
                     order.push(child);
                 }
-                stack.push((child, spans.get(&child).map_or(0, |span| span.0)));
+                stack.push((child, spans.get(&child).map_or(0, |span| span.start)));
                 continue;
             }
             stack.pop();
@@ -1572,13 +1559,21 @@ struct Partial {
         clippy::box_collection,
         reason = "Error-free partials retain one pointer, not an inline tree header"
     )]
-    errors: Option<Box<ErrorRows>>,
+    #[expect(
+        clippy::type_complexity,
+        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+    )]
+    errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
     #[allow(
         clippy::box_collection,
         reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
     )]
-    multiset: Option<Box<KeyCounts>>,
+    #[expect(
+        clippy::type_complexity,
+        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+    )]
+    multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
 
 /// Number bits that sort like the numbers: flip negatives, set the sign bit
@@ -2208,6 +2203,9 @@ pub(crate) struct MeasureCell<'a> {
     /// The row and column groups of the cell.
     pub(crate) groups: (u32, u32),
 }
+
+/// The callback that evaluates each measure cell of a pivot output.
+pub(crate) type MeasureVisit<'v> = dyn FnMut(&MeasureCell<'_>) + 'v;
 
 /// The base rows of a pivot grouped by their row-axis and column-axis
 /// ancestors at one pair of depths: the rows of each group pair the cache
@@ -3532,7 +3530,7 @@ impl PivotCache {
     /// output shows it, so a base item names a grouped field's item by text.
     fn show_as_axis(&self, on_rows: bool, order: &AxisOrder<'_>) -> ShowAsAxis {
         let axis = self.axis(on_rows);
-        let groups: Vec<ShownGroup> = axis
+        let groups: Vec<_> = axis
             .ordered(order, true, true, false)
             .into_iter()
             .filter(|&group| group != ROOT)
@@ -3671,7 +3669,8 @@ impl PivotCache {
             let found = if field >= self.source_width {
                 self.child_shown_as(on_rows, group, level, item)
             } else {
-                let part = key_part(item).map_err(|_error| FormulaError::Ref)?;
+                #[expect(clippy::map_err_ignore, reason = "an unkeyable item is #REF!")]
+                let part = key_part(item).map_err(|_| FormulaError::Ref)?;
                 axis.find(group, key_hash(group, &part), item)
             };
             group = found.ok_or(FormulaError::Ref)?;

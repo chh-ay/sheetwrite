@@ -8,7 +8,7 @@
 //! error cells as values for criteria ranges.
 
 use super::preview_limits::RangeRead;
-use super::{EvalPass, LiteralSources};
+use super::{EvalAt, EvalPass, LiteralSources};
 
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
@@ -18,6 +18,27 @@ thread_local! {
     /// Tests turn literal-column reads off to compare the kernels that use
     /// them with the cell-by-cell walk.
     pub(crate) static LITERAL_COLUMNS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A cell's result as the literal-column tests compare it: the number by its
+/// bits, so two NaNs or two signed zeros compare as the kernels wrote them.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CellResult {
+    pub(crate) kind: u8,
+    pub(crate) number_bits: u64,
+    pub(crate) text: Option<String>,
+}
+
+#[cfg(test)]
+impl From<crate::store::CellOut> for CellResult {
+    fn from(cell: crate::store::CellOut) -> Self {
+        Self {
+            kind: cell.kind(),
+            number_bits: cell.num().to_bits(),
+            text: cell.string(),
+        }
+    }
 }
 
 /// A one-pass cursor over a rectangle of cells in row-major order.
@@ -154,10 +175,12 @@ impl<'a> RangeReader<'a> {
     pub(crate) fn dense_value_at(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
         let index = self.view.data.cells.idx(row, col);
         if self.view.data.cells.source_kind_at(index) != KIND_EMPTY {
-            return self
-                .view
-                .store
-                .eval_at(self.view.sheet, row, col, pass, self.view.depth + 1);
+            return self.view.store.eval_at(
+                EvalAt::new(self.view.sheet, self.view.depth + 1),
+                row,
+                col,
+                pass,
+            );
         }
 
         let (kind, payload) = self
@@ -195,11 +218,10 @@ impl<'a> RangeReader<'a> {
         }
 
         Ok(self.view.store.eval_at(
-            self.view.sheet,
+            EvalAt::new(self.view.sheet, self.view.depth + 1),
             self.row,
             self.col,
             pass,
-            self.view.depth + 1,
         ))
     }
 }

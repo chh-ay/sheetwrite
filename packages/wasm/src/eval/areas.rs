@@ -12,13 +12,13 @@
 use crate::calc::{Ast, Func, NameId, SheetSpanRef};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT};
+use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
-use super::array::Extent;
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
-use super::{current_formula_origin, placed_range, EvalPass};
+use super::shape::Extent;
+use super::{current_formula_origin, placed_range, EvalAt, EvalPass};
 
 /// One range of a multi-area reference and the depth to read it at, or the
 /// error of a part that can't be read.
@@ -124,11 +124,10 @@ impl CellStore {
         match intersection_range(operands, self.name_scope(sheet)) {
             Ok(range) if range.row_start == range.row_end && range.col_start == range.col_end => {
                 self.eval_at(
-                    range.sheet as usize,
+                    EvalAt::new(range.sheet as usize, depth + 1),
                     range.row_start as usize,
                     range.col_start as usize,
                     pass,
-                    depth + 1,
                 )
             }
             Ok(_) => Value::Error(FormulaError::Value),
@@ -153,7 +152,7 @@ impl CellStore {
 
         let reference =
             if let Ast::Func(func @ (Func::Offset | Func::Indirect), call_args, _) = operand {
-                match self.runtime_range(*func, call_args, sheet, pass, depth + 1) {
+                match self.runtime_range(*func, call_args, EvalAt::new(sheet, depth + 1), pass) {
                     Ok(range) => Some(range),
                     Err(error) => return Value::Error(error),
                 }
@@ -165,11 +164,10 @@ impl CellStore {
         if let Some(range) = reference {
             return match intersected_cell(range, current_formula_origin()) {
                 Some((row, col)) => self.eval_at(
-                    range.sheet as usize,
+                    EvalAt::new(range.sheet as usize, depth + 1),
                     row as usize,
                     col as usize,
                     pass,
-                    depth + 1,
                 ),
                 None => Value::Error(FormulaError::Value),
             };
@@ -226,7 +224,7 @@ impl CellStore {
             }
             // Inside LET and LAMBDA these calls are still unresolved here.
             Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) => self
-                .runtime_range(*func, args, sheet, pass, depth + 1)
+                .runtime_range(*func, args, EvalAt::new(sheet, depth + 1), pass)
                 .map(|_| 1),
             Ast::InvalidRef => Err(FormulaError::Ref),
             other @ (Ast::Num(_)
@@ -266,45 +264,33 @@ impl CellStore {
         }
     }
 
-    /// Pushes every cell of a union or 3-D reference as one argument of an
-    /// aggregate function, area by area. Its shape is one column of all
-    /// those cells, since the areas need not line up.
+    /// Pushes every cell of `areas`, the ranges of a union or 3-D reference as
+    /// [`Self::area_ranges`] lists them, as one argument of an aggregate
+    /// function, area by area. Its shape is one column of all those cells,
+    /// since the areas need not line up.
     pub(super) fn eval_area_values(
         &self,
-        func: Func,
-        reference: &Ast,
-        sheet: usize,
+        areas: Vec<AreaRange>,
         pass: &mut EvalPass<'_>,
-        depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<Extent, FormulaError> {
+    ) -> FormulaResult<Extent> {
         let start = values.len();
-        self.push_area_values(func, reference, sheet, pass, depth, values)?;
+        for area in areas {
+            let (range, range_depth) = area?;
+            self.eval_range_values(range, pass, range_depth, values)?;
+        }
 
         let cells = values.len() - start;
         if cells == 0 {
             // Every sheet of the span is smaller than the range. One blank
             // keeps the argument, and the aggregates skip blank cells.
             values.push_range(Value::Blank)?;
-            return Ok((1, 1));
+            return Ok(Extent::CELL);
         }
-        Ok((cells, 1))
-    }
-
-    fn push_area_values(
-        &self,
-        func: Func,
-        reference: &Ast,
-        sheet: usize,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-        values: &mut FuncAccumulator,
-    ) -> Result<(), FormulaError> {
-        for area in self.area_ranges(func, reference, sheet, depth) {
-            let (range, range_depth) = area?;
-            self.eval_range_values(range, pass, range_depth, values)?;
-        }
-        Ok(())
+        Ok(Extent {
+            rows: cells,
+            cols: 1,
+        })
     }
 
     /// The ranges of a union or 3-D reference that `func` reads, in order,
@@ -433,10 +419,10 @@ impl CellStore {
         &self,
         reference: &'a Ast,
         area_num: Option<&Ast>,
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<IndexArea<'a>, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         let index = match area_num {
             None | Some(Ast::Missing) => 0,
             Some(area_ast) => positive_index(&self.eval_ast(area_ast, sheet, pass, depth + 1))?,

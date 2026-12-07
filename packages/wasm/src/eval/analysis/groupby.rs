@@ -2,26 +2,17 @@
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
-use super::super::array::{ArrayShape, Extent};
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
 use crate::calc::{parse, Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
-
-/// The key of one memoized aggregate.
-type SumKey = (usize, usize, usize);
-
-/// A group's parent and its own key at one level.
-type GroupKey = (usize, KeyPart);
-
-/// A row group and a column group that meet.
-type Intersection = (usize, usize);
 
 /// This module is not a family, so the function registry does not list it.
 pub(crate) mod grouping;
@@ -55,6 +46,30 @@ const AGGREGATORS: &[&str] = &[
 /// against [`SPILL_MAX_RECOMPUTE_CELLS`]; the groups, sorting, output and other
 /// aggregators do.
 const GROUPING_MAX_PLACEMENTS: usize = SPILL_MAX_BYTES / 4;
+
+/// The sum of one value column over a group's rows. The rows are known by
+/// the address and length of their list: group lists do not change or move
+/// during one evaluation, so one key always means the same rows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct SumKey {
+    rows_at: usize,
+    rows_len: usize,
+    column: usize,
+}
+
+/// A row group and a column group of PIVOTBY: the rows in both.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Intersection {
+    row_group: usize,
+    col_group: usize,
+}
+
+/// A group's parent and its own key at its level.
+#[derive(PartialEq, Eq, Hash)]
+struct GroupKey {
+    parent: usize,
+    key: KeyPart,
+}
 
 struct Context<'a, 'p> {
     store: &'a CellStore,
@@ -98,9 +113,11 @@ impl Context<'_, '_> {
         rows: &[usize],
         column: usize,
     ) -> Result<Value, FormulaError> {
-        // The key is the address and length of a group's rows. Group vectors do not change
-        // or move during this evaluation, so one key always means the same rows.
-        let key = (rows.as_ptr() as usize, rows.len(), column);
+        let key = SumKey {
+            rows_at: rows.as_ptr() as usize,
+            rows_len: rows.len(),
+            column,
+        };
         if let Some(sum) = self.sums.get(&key) {
             return Ok(sum.clone());
         }
@@ -185,7 +202,12 @@ impl Axis {
             for width in 1..=fields.cols {
                 let values = &fields.values[row * fields.cols..row * fields.cols + width];
                 let value = &values[width - 1];
-                let bucket = buckets.entry((parent, key_part(value)?)).or_default();
+                let bucket = buckets
+                    .entry(GroupKey {
+                        parent,
+                        key: key_part(value)?,
+                    })
+                    .or_default();
                 let found = bucket.iter().copied().find(|&group| {
                     compare_group_values(&groups[group].fields[width - 1], value) == Ordering::Equal
                 });
@@ -375,8 +397,9 @@ impl Aggregator {
             } else {
                 1
             };
+            #[expect(clippy::map_err_ignore, reason = "an unparsable label is #VALUE!")]
             let Ast::Func(function, ..) =
-                parse(&format!("={label}(0)")).map_err(|_parse_error| FormulaError::Value)?
+                parse(&format!("={label}(0)")).map_err(|_| FormulaError::Value)?
             else {
                 return Err(FormulaError::Value);
             };
@@ -474,8 +497,8 @@ pub(crate) const fn shape(
     _: &[Ast],
     _: usize,
     _: &mut EvalPass<'_>,
-) -> Result<ArrayShape, FormulaError> {
-    Ok((1, 1, 1))
+) -> FormulaResult<ArrayShape> {
+    Ok(ArrayShape::CELL)
 }
 
 pub(crate) fn bound(
@@ -490,28 +513,40 @@ pub(crate) fn bound(
     if arguments.len() < required {
         return Err(FormulaError::Value);
     }
-    let mut extent = |expression: &Ast| -> Result<Extent, FormulaError> {
+    let mut extent = |expression: &Ast| -> FormulaResult<Extent> {
         if !super::super::array::ast_produces_array(
             expression,
             pass.shapes(store.name_scope(sheet)),
         ) {
-            return Ok((1, 1));
+            return Ok(Extent::CELL);
         }
-        let (rows, cols, cells) = store.matrix_shape(expression, sheet, pass)?;
+        let shape = store.matrix_shape(expression, sheet, pass)?;
         let bound = store
             .dynamic_array_bound(expression, sheet, pass)
             .transpose()?
-            .unwrap_or(cells);
-        Ok(if bound > cells {
-            (bound, bound)
+            .unwrap_or(shape.cells);
+        Ok(if bound > shape.cells {
+            Extent {
+                rows: bound,
+                cols: bound,
+            }
         } else {
-            (rows, cols)
+            Extent {
+                rows: shape.rows,
+                cols: shape.cols,
+            }
         })
     };
-    let (source_rows, row_width) = extent(&arguments[0])?;
-    let (_, value_width) = extent(&arguments[required - 2])?;
+    let Extent {
+        rows: source_rows,
+        cols: row_width,
+    } = extent(&arguments[0])?;
+    let value_width = extent(&arguments[required - 2])?.cols;
     let (column_groups, header_rows) = if is_pivot {
-        let (source_rows, column_width) = extent(&arguments[1])?;
+        let Extent {
+            rows: source_rows,
+            cols: column_width,
+        } = extent(&arguments[1])?;
         (
             source_rows.saturating_mul(column_width).saturating_add(1),
             column_width.saturating_add(1),
@@ -533,10 +568,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     if function != Function::PERCENTOF || arguments.len() != 2 {
         return Value::Error(FormulaError::Value);
     }
@@ -619,10 +654,10 @@ pub(crate) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let is_pivot = function == Function::PIVOTBY;
     let required = if is_pivot { 4 } else { 3 };
     let maximum = if is_pivot { 11 } else { 8 };
@@ -818,7 +853,10 @@ pub(crate) fn evaluate_matrix(
             for &row_group in rows.memberships(row) {
                 for &col_group in columns.memberships(row) {
                     intersections
-                        .entry((row_group, col_group))
+                        .entry(Intersection {
+                            row_group,
+                            col_group,
+                        })
                         .or_default()
                         .push(row);
                 }
@@ -894,20 +932,32 @@ pub(crate) fn evaluate_matrix(
         if let Some(columns) = &column_axis {
             for (col_position, &col_group) in columns.order.iter().enumerate() {
                 let subset = intersections
-                    .get(&(row_group, col_group))
+                    .get(&Intersection {
+                        row_group,
+                        col_group,
+                    })
                     .map_or(&[][..], Vec::as_slice);
                 let denominator = match relative {
-                    0 => (rows.grand, col_group),
-                    1 => (row_group, columns.grand),
-                    2 => (rows.grand, columns.grand),
-                    3 => (
-                        row_group,
-                        columns.groups[col_group].parent.unwrap_or(columns.grand),
-                    ),
-                    4 => (
-                        rows.groups[row_group].parent.unwrap_or(rows.grand),
+                    0 => Intersection {
+                        row_group: rows.grand,
                         col_group,
-                    ),
+                    },
+                    1 => Intersection {
+                        row_group,
+                        col_group: columns.grand,
+                    },
+                    2 => Intersection {
+                        row_group: rows.grand,
+                        col_group: columns.grand,
+                    },
+                    3 => Intersection {
+                        row_group,
+                        col_group: columns.groups[col_group].parent.unwrap_or(columns.grand),
+                    },
+                    4 => Intersection {
+                        row_group: rows.groups[row_group].parent.unwrap_or(rows.grand),
+                        col_group,
+                    },
                     _ => unreachable!(),
                 };
                 let total_rows = intersections

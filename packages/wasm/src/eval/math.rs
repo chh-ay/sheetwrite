@@ -2,14 +2,11 @@
 
 use crate::calc::Func;
 use crate::row_visibility::SkippedRows;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
 use super::number_format::{self, round_decimal, Rounding};
 use super::value::aggregate_number;
-
-/// The two numbers of a two-argument function.
-type NumberPair = (f64, f64);
 
 pub(super) mod numerals;
 pub(super) mod trigonometry;
@@ -128,9 +125,7 @@ fn binary(
     values: &FuncAccumulator,
     operation: impl FnOnce(f64, f64) -> Result<f64, FormulaError>,
 ) -> Value {
-    binary_numbers(values)
-        .and_then(|(left, right)| operation(left, right))
-        .map_or_else(Value::Error, Value::number)
+    binary_numbers(values, operation).map_or_else(Value::Error, Value::number)
 }
 
 fn finite(value: f64) -> Result<f64, FormulaError> {
@@ -163,7 +158,7 @@ fn significance(
     operation: fn(f64) -> f64,
     zero_significance: Result<f64, FormulaError>,
 ) -> Value {
-    let result = binary_numbers(values).and_then(|(number, significance)| {
+    let result = binary_numbers(values, |number, significance| {
         if significance == 0.0 {
             return zero_significance;
         }
@@ -214,9 +209,13 @@ fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
     result.map_or_else(Value::Error, Value::number)
 }
 
-fn binary_numbers(values: &FuncAccumulator) -> Result<NumberPair, FormulaError> {
+/// `operation` on the two number arguments of a function that takes exactly two.
+fn binary_numbers<T>(
+    values: &FuncAccumulator,
+    operation: impl FnOnce(f64, f64) -> FormulaResult<T>,
+) -> FormulaResult<T> {
     require_arity(values, 2, 2)?;
-    Ok((number_arg(values, 0, None)?, number_arg(values, 1, None)?))
+    operation(number_arg(values, 0, None)?, number_arg(values, 1, None)?)
 }
 
 fn trunc(values: &FuncAccumulator) -> Value {

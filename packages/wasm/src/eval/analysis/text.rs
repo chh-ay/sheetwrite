@@ -6,16 +6,16 @@ use regex_lite::{Captures, Regex};
 
 use super::super::regex_patterns::build_regex;
 
-use super::super::array::ArrayShape;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
+use super::super::shape::ArrayShape;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     ARRAYTOTEXT,
@@ -522,9 +522,10 @@ fn append_replacement(
             append_text(output, "$")?;
             continue;
         }
+        #[expect(clippy::map_err_ignore, reason = "a bad capture number is #VALUE!")]
         let index = replacement[..reference_length]
             .parse::<usize>()
-            .map_err(|_not_a_number| FormulaError::Value)?;
+            .map_err(|_| FormulaError::Value)?;
         if let Some(capture) = captures.get(index) {
             append_text(output, capture.as_str())?;
         }
@@ -697,10 +698,10 @@ pub(super) fn evaluate_ast(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     scalar_result(
         &mut Context {
             store,
@@ -722,10 +723,10 @@ pub(super) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
@@ -755,7 +756,7 @@ pub(super) fn shape(
     args: &[Ast],
     sheet: usize,
     outer: &mut EvalPass<'_>,
-) -> Result<ArrayShape, FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let affected = FormulaWork::default();
     let mut results = FormulaResults::default();
     results.swap_scratch(outer.results);
@@ -764,11 +765,15 @@ pub(super) fn shape(
         affected: &affected,
         results: &mut results,
     };
-    let evaluated = evaluate_matrix(store, function, args, sheet, &mut pass, 0);
+    let evaluated = evaluate_matrix(store, function, args, EvalAt::new(sheet, 0), &mut pass);
 
     results.swap_scratch(outer.results);
     let matrix = evaluated?;
-    Ok((matrix.rows, matrix.cols, matrix.values.len()))
+    Ok(ArrayShape {
+        rows: matrix.rows,
+        cols: matrix.cols,
+        cells: matrix.values.len(),
+    })
 }
 
 pub(super) fn bound(
@@ -778,7 +783,7 @@ pub(super) fn bound(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    shape(store, function, args, sheet, pass).map(|shape| shape.2)
+    shape(store, function, args, sheet, pass).map(|shape| shape.cells)
 }
 
 #[cfg(test)]

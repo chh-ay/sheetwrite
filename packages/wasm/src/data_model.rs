@@ -15,9 +15,6 @@ use std::cmp::Ordering;
 
 use crate::types::Value;
 
-/// The index of the one-side keys, and the one-side row of each many-side row.
-type KeyedRows = (KeyIndex, Vec<u32>);
-
 /// A many-side row whose key matches no one-side row.
 pub(crate) const NO_MATCH: u32 = u32::MAX;
 /// A many-side row whose key is blank, which matches nothing.
@@ -119,6 +116,16 @@ pub(crate) struct KeyIndex {
     dense: Vec<u32>,
 }
 
+/// The row map of the many-side keys against a [`KeyIndex`], and in tests
+/// the index itself; elsewhere the index is freed once the map is built.
+#[derive(Debug)]
+pub(crate) struct KeyedRows {
+    #[cfg(test)]
+    pub(crate) index: KeyIndex,
+    /// The one-side row of each many-side key, as [`KeyIndex::build`] maps it.
+    pub(crate) many_rows: Vec<u32>,
+}
+
 impl KeyIndex {
     /// Builds the index of the one-side keys `one(0..one_rows)`, and the
     /// row map of the many-side keys `many(0..many_rows)` against it.
@@ -155,7 +162,11 @@ impl KeyIndex {
         };
         let map = index.map_rows(kind, many_rows, many)?;
         index.check_unique()?;
-        Ok((index, map))
+        Ok(KeyedRows {
+            #[cfg(test)]
+            index,
+            many_rows: map,
+        })
     }
 
     /// The one-side row of each many-side key `values(0..rows)`, in row
@@ -438,7 +449,7 @@ mod tests {
             many.len() as u32,
             |row| KeyCell::Value(many[row as usize].clone()),
         )
-        .map(|(index, _)| index)
+        .map(|keyed| keyed.index)
     }
 
     fn find(index: &KeyIndex, value: Value) -> u32 {
@@ -539,7 +550,7 @@ mod tests {
                 blank,
             )
             .unwrap()
-            .0
+            .index
         };
         assert_eq!(build(10).heap_bytes(), ROWS as usize * 12);
         assert_eq!(build(1).heap_bytes(), ROWS as usize * 16);
@@ -565,13 +576,17 @@ mod tests {
         const ROWS: u32 = 1_000;
         // 7919 is prime to ROWS, so this visits every key once in scrambled order.
         let key = |row: u32| Value::Number(f64::from(row * 7_919 % ROWS));
-        let (index, _) = KeyIndex::build(ROWS, |row| KeyCell::Value(key(row)), 0, blank).unwrap();
+        let index = KeyIndex::build(ROWS, |row| KeyCell::Value(key(row)), 0, blank)
+            .unwrap()
+            .index;
         for row in 0..ROWS {
             assert_eq!(find(&index, key(row)), row);
         }
 
         let words = |row: u32| text(&format!("k{}", row * 7_919 % ROWS));
-        let (index, _) = KeyIndex::build(ROWS, |row| KeyCell::Value(words(row)), 0, blank).unwrap();
+        let index = KeyIndex::build(ROWS, |row| KeyCell::Value(words(row)), 0, blank)
+            .unwrap()
+            .index;
         for row in 0..ROWS {
             assert_eq!(find(&index, words(row)), row);
         }

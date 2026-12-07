@@ -12,8 +12,8 @@ use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::store::names::{Bindings, NameScope};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// The token positions of an anchor reference.
-type AnchorTokens = (usize, usize, usize);
+/// The error of a batch with more sources than a `u32` index counts.
+const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
 // future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
@@ -227,7 +227,15 @@ fn reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
     Some(token.start)
 }
 
-fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorTokens> {
+/// The reference inside an `_xlfn.ANCHORARRAY(...)` call, as byte offsets.
+struct AnchorReference {
+    /// The reference text.
+    reference: std::ops::Range<usize>,
+    /// Where the call's closing `)` ends.
+    call_end: usize,
+}
+
+fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorReference> {
     if !matches!(tokens.get(function + 1)?.tok, Ok(Tok::LParen)) {
         return None;
     }
@@ -240,7 +248,10 @@ fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorTok
     let start = reference_start(tokens, cell)?;
     let end = tokens.get(cell)?;
     let close = tokens.get(cell + 1)?;
-    matches!(close.tok, Ok(Tok::RParen)).then_some((start, end.end, close.end))
+    matches!(close.tok, Ok(Tok::RParen)).then_some(AnchorReference {
+        reference: start..end.end,
+        call_end: close.end,
+    })
 }
 
 /// Append unchanged source text before a rewritten token, starting the output on the first change.
@@ -919,11 +930,11 @@ fn changed_names_from_xlsx(source: &str) -> Option<String> {
             continue;
         }
         if name.eq_ignore_ascii_case("_xlfn.ANCHORARRAY") {
-            if let Some((start, end, close)) = anchor_reference(&tokens, index) {
+            if let Some(anchor) = anchor_reference(&tokens, index) {
                 let output = changed_output(&mut result, source, previous, token.start);
-                output.push_str(&source[start..end]);
+                output.push_str(&source[anchor.reference]);
                 output.push('#');
-                previous = close;
+                previous = anchor.call_end;
                 continue;
             }
         }
@@ -1275,8 +1286,7 @@ fn changed_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX changed formula indices are shorter than the batch");
             };
-            *slot = u32::try_from(index)
-                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1389,8 +1399,7 @@ fn export_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX export formula buffers are shorter than the batch");
             };
-            *slot = u32::try_from(index)
-                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1411,10 +1420,7 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
         if is_dynamic_array(source, shapes) {
-            arrays.push(
-                u32::try_from(index)
-                    .map_err(|_overflow| "XLSX formula batch has too many sources")?,
-            );
+            arrays.push(u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?);
         }
     }
     if previous.0 != joined.len() {

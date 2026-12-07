@@ -45,6 +45,7 @@ mod range_view;
 mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
+mod shape;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -68,9 +69,9 @@ use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, StringStorage,
-    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
-    KIND_STRING, RANGE_CELL_LIMIT,
+    cell_key, string_from_pool_ref, AbsCellKey, CellKey, CellRange, EvalResult, FormulaError,
+    FormulaResult, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
+    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use areas::has_areas;
@@ -79,6 +80,8 @@ pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_arra
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
+#[cfg(feature = "analysis")]
+pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{build_dep_index, DepIndex};
 use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
@@ -97,21 +100,13 @@ pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_
 #[cfg(feature = "analysis")]
 pub(crate) use operators::comparison;
 pub(crate) use random::RandomSource;
-use reference::{finish_runtime_reads, start_runtime_reads, RewriteScope, RuntimeReads};
+use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
 use value::{bool_from_value, cached_formula_value, compare_values};
 pub(crate) use wildcard::Wildcard;
-
-/// A cell's row and column.
-type CellAt = (u32, u32);
-
-/// An expanded LET tree and the number of slots it holds.
-type LetExpansion = (Ast, u32);
-
-/// The match mode and the search mode of XMATCH and XLOOKUP.
-type LookupModes = (i32, i32);
 
 const LET_BINDING_LIMIT: usize = 126;
 const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
@@ -123,7 +118,7 @@ struct EvaluationPlace {
     /// The cell whose formula is being evaluated. Each evaluation sets it
     /// and its guard restores the enclosing value, so nested evaluations keep
     /// a stack on the native stack without a heap list.
-    origin: Cell<Option<CellAt>>,
+    origin: Cell<Option<CellKey>>,
     /// Rows and columns that relative references of the expression being
     /// evaluated move by. A conditional-format rule's one parsed expression
     /// is written for the rule range's top-left cell; at every other cell it
@@ -153,11 +148,11 @@ thread_local! {
 /// Sets the formula origin for one evaluation or binding and restores the
 /// enclosing origin when dropped.
 pub(crate) struct FormulaOriginGuard {
-    enclosing: Option<(u32, u32)>,
+    enclosing: Option<CellKey>,
 }
 
 impl FormulaOriginGuard {
-    pub(crate) fn push(origin: (u32, u32)) -> Self {
+    pub(crate) fn push(origin: CellKey) -> Self {
         let enclosing = EVALUATION_PLACE.with(|place| place.origin.replace(Some(origin)));
         Self { enclosing }
     }
@@ -171,14 +166,14 @@ impl Drop for FormulaOriginGuard {
 }
 
 /// The cell whose formula is being evaluated, or nothing outside a formula.
-pub(crate) fn current_formula_origin() -> Option<(u32, u32)> {
+pub(crate) fn current_formula_origin() -> Option<CellKey> {
     EVALUATION_PLACE.with(|place| place.origin.get())
 }
 
 /// Run `bind` as the formula at `origin`, for work on a formula outside
 /// evaluation that reads its defined names: a name whose formula is
 /// relative to the cell that uses it is placed for `origin`.
-pub(crate) fn with_formula_origin<R>(origin: (u32, u32), bind: impl FnOnce() -> R) -> R {
+pub(crate) fn with_formula_origin<R>(origin: CellKey, bind: impl FnOnce() -> R) -> R {
     let _origin = FormulaOriginGuard::push(origin);
     bind()
 }
@@ -271,6 +266,30 @@ pub(crate) struct EvalPass<'a> {
     pub(crate) affected: &'a FormulaWork,
     /// Results and active-call bits exist only for this pass.
     pub(crate) results: &'a mut FormulaResults,
+}
+
+/// Where an evaluation runs: the sheet of the formula and the call depth that
+/// [`FORMULA_RECURSION_LIMIT`] bounds. The function-call layer takes it with
+/// the [`EvalPass`] instead of the two loose values. It is two words, which
+/// Rust passes in two registers, so it costs nothing over separate arguments.
+#[derive(Clone, Copy)]
+pub(crate) struct EvalAt {
+    pub(crate) sheet: usize,
+    pub(crate) depth: usize,
+}
+
+impl EvalAt {
+    pub(crate) const fn new(sheet: usize, depth: usize) -> Self {
+        Self { sheet, depth }
+    }
+
+    /// The same sheet one call deeper, where a call's arguments evaluate.
+    pub(crate) const fn deeper(self) -> Self {
+        Self {
+            sheet: self.sheet,
+            depth: self.depth + 1,
+        }
+    }
 }
 
 impl EvalPass<'_> {
@@ -405,26 +424,32 @@ impl<'a> LiteralSources<'a> {
 /// enclose it inside the expansion.
 type LetBinding<'a> = (&'a str, &'a Ast, usize, u32, u16);
 
-/// Expands a LET call into an expression tree where every binding use carries
-/// the slot its value is kept in, and reports how many slots the tree holds.
-pub(super) fn expand_let_ast(args: &[Ast]) -> Result<LetExpansion, FormulaError> {
+/// A LET call expanded into one expression tree.
+pub(super) struct ExpandedLet {
+    /// The tree, where every binding use carries the slot its value is kept in.
+    pub(super) ast: Ast,
+    /// How many slots the tree holds.
+    pub(super) slots: u32,
+}
+
+/// Expands a LET call into one expression tree.
+pub(super) fn expand_let_ast(args: &[Ast]) -> FormulaResult<ExpandedLet> {
     let mut bindings = Vec::new();
-    bindings
-        .try_reserve(args.len() / 2)
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    bindings.try_reserve(args.len() / 2)?;
     let mut nodes = 0usize;
     let mut next_slot = 0u32;
-    let expanded = expand_let_args(args, &mut bindings, &mut nodes, &mut next_slot, 0)?;
-    Ok((expanded, next_slot))
+    let ast = expand_let_args(args, &mut bindings, &mut nodes, &mut next_slot, 0)?;
+    Ok(ExpandedLet {
+        ast,
+        slots: next_slot,
+    })
 }
 
 /// Expands every LET reachable from `ast`, for the analysis passes that read
 /// the expansion: dependency collection, volatility and array bounds.
 pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
     let mut bindings = Vec::new();
-    bindings
-        .try_reserve(4)
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    bindings.try_reserve(4)?;
     let mut nodes = 0usize;
     let mut next_slot = 0u32;
     expand_let_node(ast, &mut bindings, &mut nodes, &mut next_slot, 0)
@@ -681,12 +706,18 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
 #[cfg(not(feature = "analysis"))]
 const fn shift_parameters(_ast: &mut Ast, _by: u16) {}
 
-/// The match and search modes of XMATCH and XLOOKUP. A missing argument takes
-/// its default, and an argument error is returned unchanged.
+/// The match and search modes of XMATCH and XLOOKUP.
+struct LookupModes {
+    match_mode: i32,
+    search_mode: i32,
+}
+
+/// The modes of XMATCH and XLOOKUP. A missing argument takes its default,
+/// and an argument error is returned unchanged.
 fn lookup_modes(
     match_mode_arg: Option<Value>,
     search_mode_arg: Option<Value>,
-) -> Result<LookupModes, FormulaError> {
+) -> FormulaResult<LookupModes> {
     let match_mode = match match_mode_arg.as_ref().map(option_code).transpose()? {
         None => 0,
         Some(mode @ -1..=2) => mode,
@@ -697,7 +728,10 @@ fn lookup_modes(
         Some(mode @ (-2 | -1 | 1 | 2)) => mode,
         Some(_) => return Err(FormulaError::Value),
     };
-    Ok((match_mode, search_mode))
+    Ok(LookupModes {
+        match_mode,
+        search_mode,
+    })
 }
 
 fn address_text(
@@ -1778,12 +1812,12 @@ impl CellStore {
 
     pub(crate) fn eval_at(
         &self,
-        sheet: usize,
+        at: EvalAt,
         row: usize,
         col: usize,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if depth > FORMULA_RECURSION_LIMIT {
             return Value::Error(FormulaError::Num);
         }
@@ -1889,7 +1923,12 @@ impl CellStore {
         };
         if pass.results.is_settled(id) {
             let (row, col) = key.local();
-            return self.eval_at(key.sheet as usize, row as usize, col as usize, pass, depth);
+            return self.eval_at(
+                EvalAt::new(key.sheet as usize, depth),
+                row as usize,
+                col as usize,
+                pass,
+            );
         }
         if let Some(result) = pass.results.pulled(id) {
             if self.iteration.is_some() {
@@ -2007,21 +2046,19 @@ impl CellStore {
             Ast::Cell(row, col, flags) => {
                 let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
                 self.eval_at(
-                    sheet,
+                    EvalAt::new(sheet, depth + 1),
                     placed_row as usize,
                     placed_col as usize,
                     pass,
-                    depth + 1,
                 )
             }
             Ast::AbsCell(sheet_ref, row, col, flags) => {
                 let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
                 self.eval_at(
-                    sheet_ref.handle as usize,
+                    EvalAt::new(sheet_ref.handle as usize, depth + 1),
                     placed_row as usize,
                     placed_col as usize,
                     pass,
-                    depth + 1,
                 )
             }
             // A sheet reference that ingest did not resolve names another
@@ -2062,11 +2099,10 @@ impl CellStore {
                 Value::Error(FormulaError::Name)
             }
             Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
-                reference.sheet as usize,
+                EvalAt::new(reference.sheet as usize, depth + 1),
                 reference.row_start as usize,
                 reference.col as usize,
                 pass,
-                depth + 1,
             ),
             Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
@@ -2143,8 +2179,12 @@ impl CellStore {
             // the same `SUM` path; `None` there reads no argument.
             Ast::Func(Func::Sum, args, _) if depth < FORMULA_RECURSION_LIMIT => self
                 .eval_sum_family(args, sheet, pass, depth + 2)
-                .unwrap_or_else(|| self.eval_func_family(Func::Sum, args, sheet, pass, depth + 1)),
-            Ast::Func(func, args, _) => self.eval_func_family(*func, args, sheet, pass, depth + 1),
+                .unwrap_or_else(|| {
+                    self.eval_func_family(Func::Sum, args, EvalAt::new(sheet, depth + 1), pass)
+                }),
+            Ast::Func(func, args, _) => {
+                self.eval_func_family(*func, args, EvalAt::new(sheet, depth + 1), pass)
+            }
         }
     }
 
@@ -2189,12 +2229,11 @@ impl CellStore {
                 self,
                 analysis::lambda::Invocation::Call,
                 arguments,
-                sheet,
+                EvalAt::new(sheet, depth + 1),
                 pass,
-                depth + 1,
             );
         }
-        self.eval_custom_function(name, arguments, sheet, pass, depth + 1)
+        self.eval_custom_function(name, arguments, EvalAt::new(sheet, depth + 1), pass)
     }
 
     /// The value of a defined name for a formula on `sheet`. A formula read
@@ -2255,11 +2294,10 @@ impl CellStore {
     ) -> EvalResult {
         if range.row_start == range.row_end && range.col_start == range.col_end {
             self.eval_at(
-                range.sheet as usize,
+                EvalAt::new(range.sheet as usize, depth + 1),
                 range.row_start as usize,
                 range.col_start as usize,
                 pass,
-                depth + 1,
             )
         } else {
             Value::Error(FormulaError::Value)
@@ -2300,17 +2338,17 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if depth > FORMULA_RECURSION_LIMIT {
             return Value::Error(FormulaError::Num);
         }
 
         #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
-            if let Some(result) = self.eval_analysis_call_family(id, args, sheet, pass, depth) {
+            if let Some(result) = self.eval_analysis_call_family(id, args, at, pass) {
                 return result;
             }
         }
@@ -2320,16 +2358,16 @@ impl CellStore {
                 return self.eval_let_family(args, sheet, pass, depth);
             }
             return match expand_let_ast(args) {
-                Ok((expanded_ast, slots)) => {
+                Ok(ExpandedLet {
+                    ast: expanded_ast,
+                    slots,
+                }) => {
                     let enclosing = pass.results.let_frame_mut().open_expanded(slots);
-                    let expanded = self.resolve_let_runtime_refs(
-                        args,
-                        expanded_ast,
-                        sheet,
-                        pass,
-                        depth + 1,
-                        RewriteScope::Nested,
-                    );
+                    let rewrite = RewriteAt {
+                        at: EvalAt::new(sheet, depth + 1),
+                        scope: RewriteScope::Nested,
+                    };
+                    let expanded = self.resolve_let_runtime_refs(args, expanded_ast, rewrite, pass);
                     let value = self.eval_ast(&expanded, sheet, pass, depth + 1);
                     pass.results.let_frame_mut().close_expanded(enclosing);
                     value
@@ -2350,7 +2388,7 @@ impl CellStore {
             | Func::Column
             | Func::Rows
             | Func::Columns
-            | Func::Address => return self.eval_reference_family(func, args, sheet, pass, depth),
+            | Func::Address => return self.eval_reference_family(func, args, at, pass),
             _ => {}
         }
 
@@ -2410,9 +2448,7 @@ impl CellStore {
         }
 
         match func {
-            Func::Ifs | Func::Switch => {
-                return self.eval_conditional_family(func, args, sheet, pass, depth)
-            }
+            Func::Ifs | Func::Switch => return self.eval_conditional_family(func, args, at, pass),
             Func::IsBlank
             | Func::IsNumber
             | Func::IsText
@@ -2432,7 +2468,7 @@ impl CellStore {
             | Func::IsNonText
             | Func::IsRef
             | Func::Sheet
-            | Func::Sheets => return self.eval_information_family(func, args, sheet, pass, depth),
+            | Func::Sheets => return self.eval_information_family(func, args, at, pass),
             // Excel refuses an argument to a function that takes none when
             // the formula is entered, so the argument is never evaluated:
             // `=PI(1/0)` is #VALUE!, not #DIV/0!.
@@ -2440,7 +2476,7 @@ impl CellStore {
                 return Value::Error(FormulaError::Value)
             }
             Func::Today | Func::Now | Func::Rand | Func::RandBetween => {
-                return self.eval_volatile_family(func, args, sheet, pass, depth)
+                return self.eval_volatile_family(func, args, at, pass)
             }
             Func::CountIf
             | Func::CountIfs
@@ -2449,14 +2485,14 @@ impl CellStore {
             | Func::AverageIfs
             | Func::AverageIf
             | Func::MaxIfs
-            | Func::MinIfs => return self.eval_criteria_family(func, args, sheet, pass, depth + 1),
+            | Func::MinIfs => return self.eval_criteria_family(func, args, at.deeper(), pass),
             Func::Lookup => return self.eval_vector_lookup(args, sheet, pass, depth + 1),
             Func::Index
             | Func::Match
             | Func::VLookup
             | Func::HLookup
             | Func::XLookup
-            | Func::XMatch => return self.eval_lookup_family(func, args, sheet, pass, depth + 1),
+            | Func::XMatch => return self.eval_lookup_family(func, args, at.deeper(), pass),
             _ => {}
         }
 
@@ -2490,7 +2526,7 @@ impl CellStore {
             }
         }
 
-        if let Some(result) = self.streamed_reduction(func, args, sheet, pass, depth + 1) {
+        if let Some(result) = self.streamed_reduction(func, args, at.deeper(), pass) {
             return result;
         }
 
@@ -2538,8 +2574,9 @@ impl CellStore {
                         values.push_range(value)
                     },
                 ) {
-                    let finished = read
-                        .and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
+                    let finished = read.and_then(|extent| {
+                        values.finish_arg_with_missing(extent.rows, extent.cols, false)
+                    });
                     if let Err(error) = finished {
                         break 'collect Err(error);
                     }
@@ -2551,7 +2588,8 @@ impl CellStore {
                         Err(error) => break 'collect Err(error),
                     }
                 } else if has_areas(arg, self.name_scope(sheet)) {
-                    match self.eval_area_values(func, arg, sheet, pass, depth + 1, &mut values) {
+                    let areas = self.area_ranges(func, arg, sheet, depth + 1);
+                    match self.eval_area_values(areas, pass, &mut values) {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
@@ -2561,7 +2599,10 @@ impl CellStore {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
                             }
-                            let shape = (matrix.rows, matrix.cols);
+                            let shape = Extent {
+                                rows: matrix.rows,
+                                cols: matrix.cols,
+                            };
                             for value in &matrix.values {
                                 if let (Value::Error(error), false) = (value, counts_errors) {
                                     break 'collect Err(*error);
@@ -2588,7 +2629,7 @@ impl CellStore {
                             if let Err(error) = pushed {
                                 break 'collect Err(error);
                             }
-                            (1, 1)
+                            Extent::CELL
                         }
                     }
                 } else {
@@ -2606,11 +2647,13 @@ impl CellStore {
                     if let Err(error) = pushed {
                         break 'collect Err(error);
                     }
-                    (1, 1)
+                    Extent::CELL
                 };
-                if let Err(error) =
-                    values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
-                {
+                if let Err(error) = values.finish_arg_with_missing(
+                    shape.rows,
+                    shape.cols,
+                    matches!(arg, Ast::Missing),
+                ) {
                     break 'collect Err(error);
                 }
             }
@@ -2634,18 +2677,14 @@ impl CellStore {
     /// functions.
     #[cfg(feature = "analysis")]
     #[inline(never)]
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "forwards the arguments of `eval_func_family` unchanged"
-    )]
     fn eval_analysis_call_family(
         &self,
         id: u16,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Option<EvalResult> {
+        let EvalAt { sheet, depth } = at;
         if !analysis::resident(id) {
             return Some(Value::Error(FormulaError::Loading));
         }
@@ -2653,7 +2692,7 @@ impl CellStore {
         if let Some(hooks) = &family.array {
             if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
                 return Some(
-                    match (hooks.evaluate)(self, id, args, sheet, pass, depth).and_then(|matrix| {
+                    match (hooks.evaluate)(self, id, args, at, pass).and_then(|matrix| {
                         matrix.validate_bytes()?;
                         Ok(matrix)
                     }) {
@@ -2664,7 +2703,7 @@ impl CellStore {
             }
         }
         if let Some(evaluate) = family.evaluate_ast {
-            return Some(evaluate(self, id, args, sheet, pass, depth));
+            return Some(evaluate(self, id, args, at, pass));
         }
         match id {
             analysis::SUMSQ_ID => {
@@ -2675,9 +2714,8 @@ impl CellStore {
                     self,
                     analysis::math::Function::of(id),
                     args,
-                    sheet,
+                    at.deeper(),
                     pass,
-                    depth + 1,
                 )
             }
             _ => None,
@@ -2691,10 +2729,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if func == Func::Ifs {
             if args.len() < 2 || !args.len().is_multiple_of(2) {
                 return Value::Error(FormulaError::Value);
@@ -2751,9 +2789,8 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
         if matches!(func, Func::Today | Func::Now) {
             if !args.is_empty() {
@@ -2767,7 +2804,7 @@ impl CellStore {
         }
 
         if matches!(func, Func::Rand | Func::RandBetween) {
-            return self.eval_random_func(func == Func::RandBetween, args, sheet, pass, depth + 1);
+            return self.eval_random_func(func == Func::RandBetween, args, at.deeper(), pass);
         }
         Value::Error(FormulaError::Value)
     }
@@ -2780,10 +2817,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Option<EvalResult> {
+        let EvalAt { sheet, depth } = at;
         let mut fold = ReductionFold::new(func)?;
         #[cfg(feature = "analysis")]
         if let Some(folded) =
@@ -2810,7 +2847,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<array::Extent, FormulaError> {
+    ) -> FormulaResult<Extent> {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -2862,7 +2899,7 @@ impl CellStore {
                 } else if s.cells.kind_at(i) == KIND_EMPTY {
                     Value::Blank
                 } else {
-                    self.eval_at(sheet, row, col, pass, depth + 1)
+                    self.eval_at(EvalAt::new(sheet, depth + 1), row, col, pass)
                 };
                 if let (Value::Error(error), false) = (&value, values.counts_errors()) {
                     return Err(*error);
@@ -2871,6 +2908,9 @@ impl CellStore {
             }
         }
 
-        Ok((row_len, col_len))
+        Ok(Extent {
+            rows: row_len,
+            cols: col_len,
+        })
     }
 }

@@ -24,7 +24,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::calc::{parse_a1, sheet_name_key, write_col, Ast, Func, RangeFlags, RefFlags, SheetRef};
+use crate::calc::{
+    parse_a1, sheet_name_key, write_col, Ast, CellRef, Func, RangeFlags, RefFlags, SheetRef,
+};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
@@ -32,7 +34,9 @@ use crate::types::{CellRange, EvalResult, FormulaError, Value};
 use super::lookup::{option_code, positive_index};
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_COLS, SPILL_MAX_ROWS};
 use super::value::{bool_from_value, number_from_value, text_from_value};
-use super::{address_text, current_formula_origin, read_shifted, sheet_envelopes, EvalPass};
+use super::{
+    address_text, current_formula_origin, read_shifted, sheet_envelopes, EvalAt, EvalPass,
+};
 
 const OFFSET_MIN_ARGS: usize = 3;
 const OFFSET_MAX_ARGS: usize = 5;
@@ -49,6 +53,32 @@ pub(super) enum RewriteScope {
     /// Inside LET or LAMBDA, whose names are bound only during evaluation.
     /// Only `A1#` is rewritten here; evaluation resolves the calls.
     Deferred,
+}
+
+/// Where the reference rewrite stands: the evaluation it resolves calls for,
+/// and the scope of the node it is at.
+#[derive(Clone, Copy)]
+pub(super) struct RewriteAt {
+    pub(super) at: EvalAt,
+    pub(super) scope: RewriteScope,
+}
+
+impl RewriteAt {
+    /// A child node: one call deeper, in the child scope.
+    const fn child(self) -> Self {
+        Self {
+            at: self.at.deeper(),
+            scope: self.scope.child(),
+        }
+    }
+
+    /// A node one call deeper in `scope`.
+    const fn deeper_in(self, scope: RewriteScope) -> Self {
+        Self {
+            at: self.at.deeper(),
+            scope,
+        }
+    }
 }
 
 impl RewriteScope {
@@ -234,10 +264,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<CellRange, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         let range = match func {
             Func::Offset => self.offset_reference(args, sheet, pass, depth)?,
             Func::Indirect => self.indirect_reference(args, sheet, pass, depth)?,
@@ -262,17 +292,15 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Value {
-        match self.runtime_range(func, args, sheet, pass, depth) {
+        match self.runtime_range(func, args, at, pass) {
             Ok(range) if is_single_cell(range) => self.eval_at(
-                range.sheet as usize,
+                EvalAt::new(range.sheet as usize, at.depth + 1),
                 range.row_start as usize,
                 range.col_start as usize,
                 pass,
-                depth + 1,
             ),
             Ok(_) => Value::Error(FormulaError::Value),
             Err(error) => Value::Error(error),
@@ -283,12 +311,11 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        let range = self.runtime_range(func, args, sheet, pass, depth)?;
-        self.eval_matrix_arg(&range_ast(range), sheet, pass, depth + 1)
+        let range = self.runtime_range(func, args, at, pass)?;
+        self.eval_matrix_arg(&range_ast(range), at.sheet, pass, at.depth + 1)
     }
 
     /// A copy of a formula's tree in which every `A1#` is the range its anchor
@@ -305,14 +332,18 @@ impl CellStore {
         // the node its range resolves to, so the arguments are not copied.
         if let Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) = ast {
             if !args.iter().any(rewrite_replaces) {
-                let range = self.runtime_range(*func, args, sheet, pass, depth + 1);
+                let range = self.runtime_range(*func, args, EvalAt::new(sheet, depth + 1), pass);
                 return RewriteScope::Root
                     .resolved_node(range)
                     .unwrap_or_else(|| ast.clone());
             }
         }
         let mut resolved = ast.clone();
-        self.rewrite_references(&mut resolved, sheet, pass, depth, RewriteScope::Root);
+        let root = RewriteAt {
+            at: EvalAt::new(sheet, depth),
+            scope: RewriteScope::Root,
+        };
+        self.rewrite_references(&mut resolved, root, pass);
         resolved
     }
 
@@ -324,45 +355,38 @@ impl CellStore {
         &self,
         args: &[Ast],
         mut expanded: Ast,
-        sheet: usize,
+        rewrite: RewriteAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
-        scope: RewriteScope,
     ) -> Ast {
         if args
             .iter()
-            .any(|arg| ast_contains_runtime_ref(arg, self.name_scope(sheet)))
+            .any(|arg| ast_contains_runtime_ref(arg, self.name_scope(rewrite.at.sheet)))
         {
-            self.rewrite_references(&mut expanded, sheet, pass, depth, scope);
+            self.rewrite_references(&mut expanded, rewrite, pass);
         }
         expanded
     }
 
-    fn rewrite_references(
-        &self,
-        ast: &mut Ast,
-        sheet: usize,
-        pass: &mut EvalPass<'_>,
-        depth: usize,
-        scope: RewriteScope,
-    ) {
+    fn rewrite_references(&self, ast: &mut Ast, rewrite: RewriteAt, pass: &mut EvalPass<'_>) {
+        let RewriteAt {
+            at: EvalAt { sheet, depth },
+            scope,
+        } = rewrite;
         if depth > crate::types::FORMULA_RECURSION_LIMIT {
             return;
         }
-
-        let child = scope.child();
         match ast {
             Ast::Func(Func::AnchorArray, args, _) => *ast = self.spill_reference(args, sheet),
             Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) => {
                 for arg in args.iter_mut() {
-                    self.rewrite_references(arg, sheet, pass, depth + 1, child);
+                    self.rewrite_references(arg, rewrite.child(), pass);
                 }
                 if scope == RewriteScope::Deferred {
                     return;
                 }
 
                 if let Some(node) =
-                    scope.resolved_node(self.runtime_range(*func, args, sheet, pass, depth + 1))
+                    scope.resolved_node(self.runtime_range(*func, args, rewrite.at.deeper(), pass))
                 {
                     *ast = node;
                 }
@@ -383,7 +407,7 @@ impl CellStore {
             Ast::DefinedName(id, _) => {
                 let formula = self.name_scope(sheet).read(*id).placed_formula();
                 if let Some(mut expression) = formula {
-                    self.rewrite_references(&mut expression, sheet, pass, depth + 1, scope);
+                    self.rewrite_references(&mut expression, rewrite.deeper_in(scope), pass);
                     *ast = expression;
                 }
             }
@@ -413,7 +437,7 @@ impl CellStore {
             | Ast::LetName { .. }
             | Ast::Array(_) => {
                 ast.fold_children_mut(&mut |node| {
-                    self.rewrite_references(node, sheet, pass, depth + 1, child);
+                    self.rewrite_references(node, rewrite.child(), pass);
                     false
                 });
             }
@@ -432,7 +456,11 @@ impl CellStore {
         depth: usize,
     ) {
         for arg in args {
-            self.rewrite_references(arg, sheet, pass, depth + 1, RewriteScope::Deferred);
+            let deferred = RewriteAt {
+                at: EvalAt::new(sheet, depth),
+                scope: RewriteScope::Deferred,
+            };
+            self.rewrite_references(arg, deferred.child(), pass);
         }
     }
 
@@ -545,7 +573,12 @@ impl CellStore {
         };
         // A plain cell address, the usual INDIRECT text, is the cell the
         // formula parse below would find, without the parse.
-        if let Some((target_row, target_col, _)) = parse_a1(source) {
+        if let Some(CellRef {
+            row: target_row,
+            column: target_col,
+            ..
+        }) = parse_a1(source)
+        {
             let formula_sheet = self.name_scope(sheet).sheet;
             return Ok(CellRange::new(
                 formula_sheet,
@@ -648,18 +681,15 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
     {
+        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 offset is #REF!")]
+        let offset = relative.parse::<i64>().map_err(|_| FormulaError::Ref)?;
         i64::from(origin)
-            .checked_add(
-                relative
-                    .parse::<i64>()
-                    .map_err(|_not_a_number| FormulaError::Ref)?,
-            )
+            .checked_add(offset)
             .ok_or(FormulaError::Ref)?
     } else {
-        text.parse::<i64>()
-            .map_err(|_not_a_number| FormulaError::Ref)?
-            .checked_sub(1)
-            .ok_or(FormulaError::Ref)?
+        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 index is #REF!")]
+        let position = text.parse::<i64>().map_err(|_| FormulaError::Ref)?;
+        position.checked_sub(1).ok_or(FormulaError::Ref)?
     };
     if coordinate < 0 || coordinate >= limit as i64 {
         return Err(FormulaError::Ref);
@@ -680,12 +710,12 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if matches!(func, Func::Offset | Func::Indirect) {
-            return self.eval_runtime_reference(func, args, sheet, pass, depth);
+            return self.eval_runtime_reference(func, args, at, pass);
         }
 
         match func {
@@ -728,7 +758,7 @@ impl CellStore {
                 let range = match (range_from_ast(reference, self.name_scope(sheet)), reference) {
                     (Some(range), _) => range,
                     (None, Ast::Func(func @ (Func::Offset | Func::Indirect), args, _)) => {
-                        match self.runtime_range(*func, args, sheet, pass, depth + 1) {
+                        match self.runtime_range(*func, args, at.deeper(), pass) {
                             Ok(range) => range,
                             Err(error) => return Value::Error(error),
                         }

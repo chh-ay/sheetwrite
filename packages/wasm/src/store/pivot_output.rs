@@ -13,13 +13,10 @@ use crate::eval::calculated_slot;
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
 use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
-use crate::types::{CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+use crate::types::{CellKey, FormulaError, FormulaResult, StringStorage, Value, KIND_EMPTY};
 
 #[cfg(not(feature = "analysis"))]
 pub(crate) use saved::SavedPivots;
-
-/// The cells a placement changed, and whether it fit.
-type Placement = (Vec<CellKey>, Result<(), FormulaError>);
 
 /// Output cells one pivot may fill, computed or saved; more gives `#NUM!`
 /// for computed output and rejects a saved output.
@@ -100,17 +97,24 @@ pub(super) fn shift_anchor(index: u32, at: u32, delta: i64, extent_after: usize)
     }
 }
 
+/// What placing a pivot's output did.
+pub(super) struct OutputPlacement {
+    /// The cells whose value changed, and anchors the vacated cells may unblock.
+    pub(super) changed: Vec<CellKey>,
+    /// Whether the output was placed, or why not.
+    pub(super) placed: FormulaResult<()>,
+}
+
 impl CellStore {
     /// Clears the output of the pivot at `range.anchor`, then admits and
     /// installs `range` with `value_at(offset)` row-major, as a formula
-    /// spill does. Returns the cells whose value changed (and anchors the
-    /// vacated cells may unblock), and whether the output was placed.
+    /// spill does.
     pub(super) fn place_pivot_output<V: Borrow<Value>>(
         &mut self,
         owner: usize,
         range: SpillRange,
         value_at: impl Fn(usize) -> V,
-    ) -> Placement {
+    ) -> OutputPlacement {
         let anchor = range.anchor;
         let current_owner_cells = self.sheets.iter().try_fold(0usize, |total, data| {
             total.checked_add(data.spill.owner_count())
@@ -120,7 +124,10 @@ impl CellStore {
             .cells
             .contains_cell(anchor.0 as usize, anchor.1 as usize)
         {
-            return (Vec::new(), Err(FormulaError::Ref));
+            return OutputPlacement {
+                changed: Vec::new(),
+                placed: Err(FormulaError::Ref),
+            };
         }
 
         let mut vacated_spill = VacatedSpill::default();
@@ -139,11 +146,17 @@ impl CellStore {
         let anchor_index = data.cells.idx(anchor.0 as usize, anchor.1 as usize);
         if data.formulas.contains(anchor) || data.cells.source_kind_at(anchor_index) != KIND_EMPTY {
             vacated_cells(&mut changed);
-            return (changed, Err(FormulaError::Spill));
+            return OutputPlacement {
+                changed,
+                placed: Err(FormulaError::Spill),
+            };
         }
         if let Err(error) = data.spill.admit(range, &mut data.cells, &data.formulas) {
             vacated_cells(&mut changed);
-            return (changed, Err(error));
+            return OutputPlacement {
+                changed,
+                placed: Err(error),
+            };
         }
 
         let cells = range.cells();
@@ -156,7 +169,10 @@ impl CellStore {
         if !within_budget || !data.spill.reserve(range, &mut data.cells) {
             data.spill.compact(&mut data.cells);
             vacated_cells(&mut changed);
-            return (changed, Err(FormulaError::Num));
+            return OutputPlacement {
+                changed,
+                placed: Err(FormulaError::Num),
+            };
         }
 
         // The anchor is the range's first cell. Listing it just before the
@@ -173,7 +189,10 @@ impl CellStore {
             });
         changed.append(&mut written);
         changed.extend(vacated_spill.cleared_outside(Some(range)));
-        (changed, Ok(()))
+        OutputPlacement {
+            changed,
+            placed: Ok(()),
+        }
     }
 
     /// Shows `error` at `anchor` and keeps `attempt` (or the anchor cell)
@@ -260,7 +279,9 @@ mod saved {
     use wasm_bindgen::prelude::*;
 
     use super::super::utf16_slices;
-    use super::{attempt_cut, shift_anchor, CellStore, ShiftAxis, MAX_PIVOT_OUTPUT_CELLS};
+    use super::{
+        attempt_cut, shift_anchor, CellStore, OutputPlacement, ShiftAxis, MAX_PIVOT_OUTPUT_CELLS,
+    };
     use crate::spill::SpillRange;
     use crate::types::{CellKey, FormulaError, Value};
 
@@ -506,7 +527,8 @@ mod saved {
             };
 
             let cells = &pivot.cells;
-            let (changed, placed) = self.place_pivot_output(sheet, range, |offset| &cells[offset]);
+            let OutputPlacement { changed, placed } =
+                self.place_pivot_output(sheet, range, |offset| &cells[offset]);
             pivot.attempt = Some(range);
             let vacated = self.mark_pivot_cells_dirty(sheet, changed);
             match placed {

@@ -15,13 +15,7 @@ use regex_lite::{Regex, RegexBuilder};
 
 use crate::calc::{Ast, Func};
 use crate::memory::MemoryOwnerStats;
-use crate::types::FormulaError;
-
-/// A compiled pattern, or the error that rejected it.
-type Program = Result<Rc<Regex>, FormulaError>;
-
-/// A pattern text and the formulas' shared pattern for it.
-type IndexEntry = (Rc<str>, Weak<SharedPattern>);
+use crate::types::{FormulaError, FormulaResult};
 
 /// The largest compiled program a pattern may build: 2 MiB, below the
 /// `regex-lite` default of 10 MiB.
@@ -38,15 +32,18 @@ const PATTERN_ARGUMENT: usize = 1;
 pub(crate) struct SharedPattern {
     /// Shared with the store's index entry, so the text is stored once.
     text: Rc<str>,
-    /// `[case-sensitive, case-insensitive]`, each compiled on first use.
-    programs: [OnceCell<Program>; 2],
+    /// The case-sensitive program, compiled on first use.
+    case_sensitive: OnceCell<FormulaResult<Rc<Regex>>>,
+    /// The case-insensitive program, compiled on first use.
+    case_insensitive: OnceCell<FormulaResult<Rc<Regex>>>,
 }
 
 impl SharedPattern {
     const fn new(text: Rc<str>) -> Self {
         Self {
             text,
-            programs: [OnceCell::new(), OnceCell::new()],
+            case_sensitive: OnceCell::new(),
+            case_insensitive: OnceCell::new(),
         }
     }
 
@@ -57,7 +54,12 @@ impl SharedPattern {
 
     /// The program for this pattern in one case mode, compiled on first use.
     pub(crate) fn program(&self, insensitive: bool) -> Result<Rc<Regex>, FormulaError> {
-        self.programs[usize::from(insensitive)]
+        let program = if insensitive {
+            &self.case_insensitive
+        } else {
+            &self.case_sensitive
+        };
+        program
             .get_or_init(|| build_regex(&self.text, insensitive))
             .clone()
     }
@@ -75,6 +77,13 @@ impl std::fmt::Debug for SharedPattern {
     }
 }
 
+/// One pattern text in [`PatternIndex`] and the pattern formulas share for it,
+/// while any formula holds it.
+struct IndexEntry {
+    text: Rc<str>,
+    pattern: Weak<SharedPattern>,
+}
+
 /// The store's weak index from pattern text to the formulas' shared pattern,
 /// sorted by text. Formulas are installed far less often than they are
 /// evaluated, so a sorted list serves the lookups.
@@ -89,20 +98,23 @@ impl PatternIndex {
     fn shared(&mut self, text: &str) -> Rc<SharedPattern> {
         let found = self
             .entries
-            .binary_search_by(|(key, _)| key.as_ref().cmp(text));
+            .binary_search_by(|entry| entry.text.as_ref().cmp(text));
         let key = match found {
             Ok(position) => {
-                let (key, entry) = &self.entries[position];
-                if let Some(pattern) = entry.upgrade() {
+                let entry = &self.entries[position];
+                if let Some(pattern) = entry.pattern.upgrade() {
                     return pattern;
                 }
-                Rc::clone(key)
+                Rc::clone(&entry.text)
             }
             Err(_) => Rc::from(text),
         };
 
         let pattern = Rc::new(SharedPattern::new(Rc::clone(&key)));
-        let entry = (key, Rc::downgrade(&pattern));
+        let entry = IndexEntry {
+            text: key,
+            pattern: Rc::downgrade(&pattern),
+        };
         match found {
             Ok(position) => self.entries[position] = entry,
             Err(position) => {
@@ -121,7 +133,7 @@ impl PatternIndex {
         }
 
         self.entries
-            .retain(|(_, pattern)| pattern.strong_count() > 0);
+            .retain(|entry| entry.pattern.strong_count() > 0);
         self.sweep_at = self.entries.len() * 2;
     }
 
@@ -144,8 +156,8 @@ impl PatternIndex {
     pub(crate) fn add_memory_stats(&self, out: &mut MemoryOwnerStats) {
         let bytes = std::mem::size_of::<Self>();
         out.add_payload(bytes, bytes);
-        out.add_vec::<(Rc<str>, Weak<SharedPattern>)>(self.entries.len(), self.entries.capacity());
-        for (text, _) in &self.entries {
+        out.add_vec::<IndexEntry>(self.entries.len(), self.entries.capacity());
+        for IndexEntry { text, .. } in &self.entries {
             out.add_payload(text.len(), text.len());
         }
     }
@@ -192,6 +204,7 @@ fn needs_unicode_case(pattern: &str, insensitive: bool) -> bool {
 
 /// Compiles `pattern`, or fails with `#VALUE!` for a pattern `regex-lite`
 /// cannot run as Excel would.
+#[expect(clippy::map_err_ignore, reason = "rejected patterns are #VALUE!")]
 pub(super) fn build_regex(pattern: &str, insensitive: bool) -> Result<Rc<Regex>, FormulaError> {
     if needs_unicode_case(pattern, insensitive) {
         return Err(FormulaError::Value);
@@ -202,5 +215,5 @@ pub(super) fn build_regex(pattern: &str, insensitive: bool) -> Result<Rc<Regex>,
         .size_limit(MAX_REGEX_BYTES)
         .build()
         .map(Rc::new)
-        .map_err(|_rejected_pattern| FormulaError::Value)
+        .map_err(|_| FormulaError::Value)
 }

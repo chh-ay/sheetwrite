@@ -1,15 +1,13 @@
 //! RAND and RANDBETWEEN, and the generator behind them.
 
 use std::cell::Cell;
+use std::ops::RangeInclusive;
 
 use super::value::number_from_value;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
-
-/// The bottom and top of an integer interval.
-type Bounds = (f64, f64);
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 /// `SplitMix64` increment and output mixers (Steele, Lea and Flood, 2014).
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -96,13 +94,13 @@ impl RandomSource {
 
 /// RANDBETWEEN's integer bounds: Excel rounds `bottom` up and `top` down, and
 /// rejects an empty interval with `#NUM!`.
-fn integer_bounds(bottom: f64, top: f64) -> Result<Bounds, FormulaError> {
+fn integer_bounds(bottom: f64, top: f64) -> FormulaResult<RangeInclusive<f64>> {
     let (low, high) = (bottom.ceil(), top.floor());
     if low > high {
         return Err(FormulaError::Num);
     }
 
-    Ok((low, high))
+    Ok(low..=high)
 }
 
 /// An integer drawn uniformly from `bottom..=top`. An interval wider than
@@ -124,10 +122,10 @@ impl CellStore {
         &self,
         between: bool,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if !between {
             if !args.is_empty() {
                 return Value::Error(FormulaError::Value);
@@ -151,7 +149,9 @@ impl CellStore {
             };
         let bounds = bound(bottom, pass).and_then(|low| integer_bounds(low, bound(top, pass)?));
 
-        match bounds.and_then(|(low, high)| draw_between(self.random.next_unit(), low, high)) {
+        match bounds
+            .and_then(|range| draw_between(self.random.next_unit(), *range.start(), *range.end()))
+        {
             Ok(value) => Value::number(value),
             Err(error) => Value::Error(error),
         }

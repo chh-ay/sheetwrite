@@ -11,9 +11,6 @@ use crate::eval::settled_cell_value;
 use crate::tables::{Table, TableColumn};
 use crate::types::{string_from_pool_ref, KIND_STRING};
 
-/// The one-side row of each many-side row, and the many-side key column.
-type RowMap = (Vec<u32>, KeyColumn);
-
 /// Most relationships one workbook may hold; twin of `MAX_RELATIONSHIPS` in
 /// `packages/core/src/data-model.ts`.
 const MAX_RELATIONSHIPS: usize = 1_024;
@@ -71,6 +68,14 @@ pub(crate) struct KeyColumn {
     pub(crate) first_row: u32,
     pub(crate) rows: u32,
     pub(crate) col: u32,
+}
+
+/// The many-side rows of a relationship mapped to their one-side rows.
+pub(crate) struct RelationshipRows {
+    /// The one-side row of each many-side row, or a [`KeyIndex::build`] marker.
+    pub(crate) rows: Vec<u32>,
+    /// The many-side key column.
+    pub(crate) from: KeyColumn,
 }
 
 impl KeyColumn {
@@ -217,7 +222,7 @@ impl CellStore {
     /// `[code, firstRow, secondRow, unmatched]` for the keys of `relationship`.
     fn status_record(&self, relationship: &Relationship) -> [u32; 4] {
         match self.relationship_rows(relationship) {
-            Ok((map, _)) => {
+            Ok(RelationshipRows { rows: map, .. }) => {
                 // Error keys match no row, so they count as unmatched.
                 let unmatched = map
                     .iter()
@@ -282,23 +287,25 @@ impl CellStore {
     }
 
     /// Checks both key columns of `relationship` and maps each many-side
-    /// row to its one-side row (see [`KeyIndex::build`]). Returns the map
-    /// with the many-side key column. The sorted index is freed here; the
-    /// map lives only as long as its caller keeps it.
+    /// row to its one-side row (see [`KeyIndex::build`]). The sorted index is
+    /// freed here; the map lives only as long as its caller keeps it.
     pub(crate) fn relationship_rows(
         &self,
         relationship: &Relationship,
-    ) -> Result<RowMap, RelationshipError> {
+    ) -> Result<RelationshipRows, RelationshipError> {
         let one = self.key_column(&relationship.to)?;
         let many = self.key_column(&relationship.from)?;
-        let (_, map) = KeyIndex::build(
+        let keyed = KeyIndex::build(
             one.rows,
             |row| self.key_cell(one, row),
             many.rows,
             |row| self.key_cell(many, row),
         )
         .map_err(RelationshipError::Keys)?;
-        Ok((map, many))
+        Ok(RelationshipRows {
+            rows: keyed.many_rows,
+            from: many,
+        })
     }
 }
 

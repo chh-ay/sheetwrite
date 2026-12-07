@@ -28,15 +28,6 @@ use crate::formula_slots::FormulaResults;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
-/// The identity of one related evaluation.
-type Identity = (usize, usize, u64);
-
-/// A comparison a row must pass, with the column on the left.
-type Predicate = (ColumnRef, CmpOp, Value);
-
-/// The index of a column, by its name.
-type IndexOf<'f> = dyn Fn(&str) -> Option<usize> + 'f;
-
 /// A measure resolved once per pivot pass: its formula with each model
 /// column replaced by a local name, and the columns those names stand for.
 struct PreparedMeasure {
@@ -369,7 +360,7 @@ impl CellStore {
         // as every region of one quarter under ALL of the region, share one
         // evaluation; the values are freed with the update.
         let mut identities = vec![u64::MAX; related.len()];
-        let mut known: Vec<(Identity, Value)> = Vec::new();
+        let mut known: Vec<KnownValue> = Vec::new();
         // Rows grouped by ancestors, one entry per pair of kept depths met,
         // and for each kept slot the entry and run of the current cell.
         let mut ancestors: Vec<AncestorRows> = Vec::new();
@@ -400,12 +391,18 @@ impl CellStore {
             }
             let mut calculated = Vec::with_capacity(measure.calculations.len());
             for (index, calculation) in measure.calculations.iter().enumerate() {
-                let key = (calculation.slot != NO_SLOT && calculation.slot != MANY_SLOTS)
-                    .then(|| (cell.slot, index, identities[calculation.slot - 1]));
+                let key =
+                    (calculation.slot != NO_SLOT && calculation.slot != MANY_SLOTS).then(|| {
+                        CalculationKey {
+                            slot: cell.slot,
+                            calculation: index,
+                            rows: identities[calculation.slot - 1],
+                        }
+                    });
                 let found =
-                    key.map(|slot_key| known.binary_search_by_key(&slot_key, |entry| entry.0));
+                    key.map(|slot_key| known.binary_search_by_key(&slot_key, |entry| entry.key));
                 if let Some(Ok(position)) = found {
-                    calculated.push(known[position].1.clone());
+                    calculated.push(known[position].value.clone());
                     continue;
                 }
                 collect_rows(measure, index + 1, &related, &kept, &mut visible);
@@ -419,7 +416,13 @@ impl CellStore {
                 };
                 let value = self.measure_family(measure, index + 1, &rows_of, &[]);
                 if let (Some(slot_key), Some(Err(position))) = (key, found) {
-                    known.insert(position, (slot_key, value.clone()));
+                    known.insert(
+                        position,
+                        KnownValue {
+                            key: slot_key,
+                            value: value.clone(),
+                        },
+                    );
                 }
                 calculated.push(value);
             }
@@ -550,8 +553,8 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let mut expression =
-            parse(&measure.from.column).map_err(|_parse_error| FormulaError::Name)?;
+        #[expect(clippy::map_err_ignore, reason = "an unparsable column is #NAME?")]
+        let mut expression = parse(&measure.from.column).map_err(|_| FormulaError::Name)?;
         stack.push(&measure.id);
         let inlined = self.inline_references(&mut expression, stack);
         stack.pop();
@@ -658,9 +661,9 @@ impl CellStore {
         }
         let mut predicates = Vec::new();
         for predicate in &edit.predicates {
-            if reaches(&predicate.0) {
+            if reaches(&predicate.column) {
                 predicates.push(predicate);
-                columns.push(predicate.0.clone());
+                columns.push(predicate.column.clone());
             }
         }
         let source = ModelSource::build(self, table, &columns)?;
@@ -683,7 +686,7 @@ impl CellStore {
                     continue 'rows;
                 }
             }
-            for (index, (_, op, wanted)) in predicates.iter().enumerate() {
+            for (index, Predicate { op, wanted, .. }) in predicates.iter().enumerate() {
                 let value = source.value(row, checked + index);
                 if comparison(*op, &value, wanted) != Value::Bool(true) {
                     continue 'rows;
@@ -778,6 +781,30 @@ struct ContextEdit {
     removed: Vec<ColumnRef>,
     /// Comparisons each row must pass, with the column on the left.
     predicates: Vec<Predicate>,
+}
+
+/// A comparison each row must pass under `CALCULATE`.
+struct Predicate {
+    /// The compared column, on the left.
+    column: ColumnRef,
+    op: CmpOp,
+    /// The value on the right.
+    wanted: Value,
+}
+
+/// Which calculation of which cell slot over which row set a value is for.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct CalculationKey {
+    slot: usize,
+    calculation: usize,
+    /// The identity of the slot's rows in the current cell.
+    rows: u64,
+}
+
+/// A calculation value found in one measure update.
+struct KnownValue {
+    key: CalculationKey,
+    value: Value,
 }
 
 impl CellStore {
@@ -984,7 +1011,11 @@ impl CellStore {
             }
             let filtered = self.column_ref(column)?;
             edit.removed.push(filtered.clone());
-            edit.predicates.push((filtered, op, result));
+            edit.predicates.push(Predicate {
+                column: filtered,
+                op,
+                wanted: result,
+            });
         }
         Ok(edit)
     }
@@ -1010,7 +1041,7 @@ fn number_parameters(ast: &mut Ast, owner: usize, owners: &[usize], calculated: 
     rename(ast, &index_of);
 }
 
-fn rename(ast: &mut Ast, index_of: &IndexOf<'_>) {
+fn rename<F: Fn(&str) -> Option<usize>>(ast: &mut Ast, index_of: &F) {
     if let Ast::Name(name) = ast {
         if let Some(index) = index_of(name) {
             *ast = Ast::Parameter {

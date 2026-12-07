@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
+use crate::cells::RawCells;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
@@ -13,7 +14,7 @@ use super::range_criteria::{CriteriaFold, CriteriaRead};
 use super::range_reader::RangeReader;
 use super::value::{compare_text_case_insensitive, plain_number};
 use super::wildcard::Wildcard;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 #[derive(Debug)]
 pub(crate) struct Criterion {
@@ -431,16 +432,16 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Option<EvalResult> {
+        let EvalAt { sheet, depth } = at;
         match func {
             Func::CountIf => self.streamed_count_if(args, sheet, pass, depth),
             Func::CountIfs => self.streamed_count_ifs(args, sheet, pass, depth),
-            Func::SumIf | Func::AverageIf => self.streamed_sum_if(func, args, sheet, pass, depth),
+            Func::SumIf | Func::AverageIf => self.streamed_sum_if(func, args, at, pass),
             Func::SumIfs | Func::AverageIfs | Func::MaxIfs | Func::MinIfs => {
-                self.streamed_sum_ifs_or_extreme(func, args, sheet, pass, depth)
+                self.streamed_sum_ifs_or_extreme(func, args, at, pass)
             }
             _ => None,
         }
@@ -513,7 +514,10 @@ impl CellStore {
         let mut count = 0;
         for col in range.col_start as usize..=col_end {
             let column = cells.dense_column(col)?;
-            let (column_kinds, numbers) = column.raw_slices();
+            let RawCells {
+                kinds: column_kinds,
+                payloads: numbers,
+            } = column.raw_slices();
             let kinds = column_kinds.get(row_start..=row_end)?;
             // A literal's raw kind is its kind, and a number's payload is its
             // `f64` bits. Formulas and blanks have other raw kinds.
@@ -569,10 +573,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Option<EvalResult> {
+        let EvalAt { sheet, depth } = at;
         if !(2..=3).contains(&args.len()) {
             return None;
         }
@@ -617,10 +621,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Option<EvalResult> {
+        let EvalAt { sheet, depth } = at;
         if args.len() < 3 || args.len().is_multiple_of(2) {
             return None;
         }
@@ -677,11 +681,11 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
-        if let Some(result) = self.streamed_criteria(func, args, sheet, pass, depth) {
+        let EvalAt { sheet, depth } = at;
+        if let Some(result) = self.streamed_criteria(func, args, at, pass) {
             return result;
         }
         match func {

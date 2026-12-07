@@ -10,9 +10,6 @@
 use crate::calc::{first_parse_error, lex_token, Tok};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-/// An error's byte span, whether the formula is incomplete, and its message.
-type FirstError = (usize, usize, bool, String);
-
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;
 
@@ -267,8 +264,17 @@ impl FormulaSyntaxError {
     }
 }
 
-/// The first error and its byte span: a lexer error, or else a parser error.
-fn first_error(src: &str) -> Option<FirstError> {
+/// A syntax error over a byte span of the formula text; [`FormulaSyntaxError`]
+/// is the same error with UTF-16 offsets.
+struct ByteSyntaxError {
+    start: usize,
+    end: usize,
+    incomplete: bool,
+    message: String,
+}
+
+/// The first error: a lexer error, or else a parser error.
+fn first_error(src: &str) -> Option<ByteSyntaxError> {
     let tokens = lex_tolerant(src);
     let mut toks = Vec::with_capacity(tokens.len() + 1);
     let mut spans = Vec::with_capacity(tokens.len());
@@ -278,19 +284,33 @@ fn first_error(src: &str) -> Option<FirstError> {
             Ok(tok) => toks.push(tok),
             Err(message) => {
                 let opens_run = matches!(src.as_bytes()[token.start], b'"' | b'\'' | b'[');
-                let incomplete = opens_run && token.end == src.len();
-                return Some((token.start, token.end, incomplete, message));
+                return Some(ByteSyntaxError {
+                    start: token.start,
+                    end: token.end,
+                    incomplete: opens_run && token.end == src.len(),
+                    message,
+                });
             }
         }
-        spans.push((token.start, token.end));
+        spans.push(token.start..token.end);
     }
 
     toks.push(Tok::End);
     let (message, index) = first_parse_error(toks)?;
     Some(match spans.get(index) {
-        Some(&(start, end)) => (start, end, false, message),
+        Some(span) => ByteSyntaxError {
+            start: span.start,
+            end: span.end,
+            incomplete: false,
+            message,
+        },
         // The parser stopped at the end marker: the text ends too early.
-        None => (src.len(), src.len(), true, message),
+        None => ByteSyntaxError {
+            start: src.len(),
+            end: src.len(),
+            incomplete: true,
+            message,
+        },
     })
 }
 
@@ -304,7 +324,12 @@ fn first_error(src: &str) -> Option<FirstError> {
 pub fn check_formula_syntax(
     #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")] src: &str,
 ) -> Option<FormulaSyntaxError> {
-    let (start, end, incomplete, message) = first_error(src)?;
+    let ByteSyntaxError {
+        start,
+        end,
+        incomplete,
+        message,
+    } = first_error(src)?;
     let mut offsets = Utf16Offsets::new(src);
 
     Some(FormulaSyntaxError {

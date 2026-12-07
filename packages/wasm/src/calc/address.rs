@@ -2,12 +2,6 @@
 
 use super::*;
 
-/// A cell reference: its row, column and dollar flags.
-pub(crate) type CellRef = (u32, u32, RefFlags);
-
-/// An area: its first row and column, last row and column, and dollar flags.
-pub(crate) type AreaRef = (u32, u32, u32, u32, RangeFlags);
-
 /// Parse column letters (A, B, ..., Z, AA, ...) to a 0-based column index.
 pub(super) fn parse_col(letters: &str) -> Option<u32> {
     if letters.is_empty() {
@@ -65,7 +59,11 @@ pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
     let col = col_number - 1;
     let row = row_index(row_number)?;
 
-    (col < SHEET_COLS).then_some((row, col, RefFlags::new(row_abs, col_abs)))
+    (col < SHEET_COLS).then_some(CellRef {
+        row,
+        column: col,
+        flags: RefFlags::new(row_abs, col_abs),
+    })
 }
 
 /// The 0-based index of a 1-based row number inside the sheet.
@@ -113,8 +111,8 @@ impl AreaEnd {
     }
 
     pub(super) fn of_name(name: &str) -> Option<Self> {
-        if let Some((row, col, flags)) = parse_a1(name) {
-            return Some(Self::Cell(row, col, flags));
+        if let Some(CellRef { row, column, flags }) = parse_a1(name) {
+            return Some(Self::Cell(row, column, flags));
         }
 
         let absolute = name.starts_with('$');
@@ -219,5 +217,11 @@ pub(super) fn normalize_range(
         range_flags.end.set_col_abs(true);
     }
 
-    (row_start, col_start, row_end, col_end, range_flags)
+    AreaRef {
+        first_row: row_start,
+        first_column: col_start,
+        last_row: row_end,
+        last_column: col_end,
+        flags: range_flags,
+    }
 }

@@ -82,6 +82,8 @@ perf = { level = "deny", priority = -1 }
 complexity = { level = "deny", priority = -1 }
 style = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
+# Named types instead of nested generics and tuples (#1636).
+type_complexity = "deny"
 
 # Lints with warnings left warn while they are fixed (#1636);
 # scripts/rust-lint-baseline.json holds their counts.
