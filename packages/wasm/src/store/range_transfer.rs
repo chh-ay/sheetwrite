@@ -7,9 +7,6 @@ use crate::types::CellKey;
 
 const RANGE_TAG: u32 = 0x32484d53;
 
-/// The formula and reference entries a range write installs, by cell.
-pub(crate) type FormulaSources = FxHashMap<CellKey, FormulaEntry>;
-
 #[wasm_bindgen]
 impl RangeSnapshot {
     /// Transfer packed scalars and the local dictionary, never JS cell patches.
@@ -770,7 +767,7 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        sources: FormulaSources,
+        sources: FxHashMap<CellKey, FormulaEntry>,
         cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         if let Some(rect) = DirtyRect::new(
@@ -795,7 +792,7 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        mut sources: FormulaSources,
+        mut sources: FxHashMap<CellKey, FormulaEntry>,
         cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         // A literal-only block needs no per-cell source decision when the

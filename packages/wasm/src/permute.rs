@@ -16,9 +16,8 @@ use crate::cells::StyledCell;
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
-use crate::store::range_transfer::FormulaSources;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, AbsCellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
 /// Status of a permutation that moves part of a spill range, which Excel
 /// rejects with "You can't change part of an array."
@@ -357,7 +356,7 @@ impl CellStore {
         sheet: usize,
         top: (usize, usize),
         revision: Option<u64>,
-        sources: FormulaSources,
+        sources: FxHashMap<CellKey, FormulaEntry>,
         slots: &[StyledCell],
     ) -> bool {
         self.replace_range_sources(sheet, top, (slots.len(), 1), revision, sources, |row, _| {
@@ -375,7 +374,7 @@ impl CellStore {
         [(source_row, source_col), (target_row, target_col)]: [(usize, usize); 2],
         row_delta: i32,
         slots: &mut Vec<StyledCell>,
-        sources: &mut FormulaSources,
+        sources: &mut FxHashMap<CellKey, FormulaEntry>,
     ) {
         let data = &self.sheets[sheet];
         let index = data.cells.idx(source_row, source_col);
