@@ -243,9 +243,9 @@ impl Fixture {
             numbers.extend([FILTER_NUMBER, month]);
         }
         // No sort, the flags, no label or value filters, groups, calculated
-        // fields, Show Values As or value sorts, and the layout.
+        // fields, Show Values As, value sorts or date filters, and the layout.
         numbers.extend([0.0, f64::from(ROW_TOTALS | COLUMN_TOTALS)]);
-        numbers.extend([0.0; 6]);
+        numbers.extend([0.0; 7]);
         numbers.extend(output_options(1, 1, ROW_TOTALS | COLUMN_TOTALS));
 
         assert!(

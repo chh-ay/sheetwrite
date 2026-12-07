@@ -60,12 +60,13 @@ function field_items(
   return engine.distinctEntries(range.sheet, range.start.col + offset, PIVOT_ITEM_LIMIT, rows);
 }
 
-/** `pivot` without the item list, label filter or value filter of `field`, as Clear Filter From leaves it. */
+/** `pivot` without the item list, date, label or value filter of `field`, as Clear Filter From leaves it. */
 function cleared(pivot: PivotDefinition, field: number): PivotDefinition {
   return {
     ...pivot,
     filters: (pivot.filters ?? []).filter((filter) => filter.field !== field),
     labelFilters: (pivot.labelFilters ?? []).filter((filter) => filter.field !== field),
+    dateFilters: (pivot.dateFilters ?? []).filter((filter) => filter.field !== field),
     valueFilters: (pivot.valueFilters ?? []).filter((filter) => filter.field !== field),
   };
 }

@@ -22,6 +22,11 @@ const WARMUPS = 3;
 const SAMPLES = 15;
 const EDITS_PER_SAMPLE = 100;
 const TARGET_SPEEDUP = 100;
+/** The column field, which the slicer case filters; it has `AXIS_CARDINALITY` items. */
+const SLICER_FIELD = 3;
+/** Wire kind of a number in a keep-list. */
+const FILTER_NUMBER = 1;
+const CLICKS_PER_SAMPLE = 10;
 
 function retained_bytes(stats: Float64Array): number {
   const allocated = stats.at(-1);
@@ -90,9 +95,29 @@ try {
     -1,
     ...definition.slice(-TAIL),
   ]);
+  // A slicer on the column field: the definition with one keep-list in
+  // place of its empty filter count.
+  const slicer_definition = (kept: readonly number[]) =>
+    new Float64Array([
+      ...definition.slice(0, -TAIL),
+      1,
+      SLICER_FIELD,
+      kept.length,
+      ...kept.flatMap((item) => [FILTER_NUMBER, item]),
+      ...definition.slice(1 - TAIL),
+    ]);
+  const items = Array.from({ length: AXIS_CARDINALITY }, (_, item) => item);
+  // A click keeps one item; a Ctrl+click in a multi-select slicer that
+  // keeps all but one item brings that item back and leaves out the next.
+  const single_selections = items.map((item) => slicer_definition([item]));
+  const multi_selections = items.map((left_out) =>
+    slicer_definition(items.filter((item) => item !== left_out)),
+  );
   const builds: number[] = [];
   const edits: number[] = [];
   const key_edits: number[] = [];
+  const clicks: number[] = [];
+  const toggles: number[] = [];
   const max_builds: number[] = [];
   const max_edits: number[] = [];
   let edit_value = SOURCE_ROWS;
@@ -164,6 +189,29 @@ try {
       throw new Error(`Pivot failed after key edits: ${Array.from(key_status).join(",")}`);
     }
 
+    // Each slicer change moves the rows of two items: one tenth leaves its
+    // groups and another enters.
+    const time_selections = (selections: readonly Float64Array[]): number => {
+      const start = now();
+      for (let click = 0; click < CLICKS_PER_SAMPLE; click++) {
+        const slicer = selections[click % AXIS_CARDINALITY];
+        if (!slicer || !store.setPivots(output, slicer, ["benchmark"])) {
+          throw new Error("Rejected slicer pivot");
+        }
+        store.recompute(output);
+      }
+      const status = store.pivotStatus(output);
+      if (status[0] !== 0) {
+        throw new Error(`Pivot failed after slicer clicks: ${Array.from(status).join(",")}`);
+      }
+      return (now() - start) / CLICKS_PER_SAMPLE;
+    };
+    const click_ms = time_selections(single_selections);
+    // Untimed: the multi-select starts from all but the last item.
+    store.setPivots(output, multi_selections.at(-1) ?? definition, ["benchmark"]);
+    store.recompute(output);
+    const toggle_ms = time_selections(multi_selections);
+
     // Each phase times one pivot: the SUM/AVERAGE pivot also reads field 5,
     // so it is removed while the MAX pivot runs, and the MAX pivot is
     // removed before the next sample.
@@ -198,6 +246,8 @@ try {
       edits.push(edit_ms);
       key_edits.push(key_edit_ms);
       max_builds.push(max_build_ms);
+      clicks.push(click_ms);
+      toggles.push(toggle_ms);
       max_edits.push(max_edit_ms);
     }
   }
@@ -234,6 +284,8 @@ try {
     speedup,
     donorKeyEditMs: key_edit,
     donorKeyEditSpeedup: key_edit_speedup,
+    slicerClickMs: summarize(clicks),
+    slicerToggleMs: summarize(toggles),
     maxBuildMs: max_build,
     maxExtremeEditMs: max_edit,
     maxExtremeEditSpeedup: max_edit_speedup,

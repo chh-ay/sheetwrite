@@ -10,6 +10,7 @@ import type {
   PivotFieldGroup,
   PivotFieldSettings,
   PivotFilter,
+  PivotDateFilter,
   PivotLabelFilter,
   PivotLabelOp,
   PivotLayout,
@@ -213,16 +214,25 @@ function operand_of(text: string | undefined): string | number {
   return value.trim() !== "" && Number.isFinite(number) ? number : value;
 }
 
+/** Ext URI of the x15 `pivotFilter` that marks a date filter as whole days ([MS-XLSX] 2.6.140). */
+const PIVOT_FILTER_EXT = "{0605FD5F-26C8-4aeb-8148-2DB25E43C511}";
+
 /**
- * The Label Filters and Value Filters of a pivot table's `filters` (ECMA-376
- * 18.10.1.33): caption, value and Top 10 filters. A date filter or any
- * other type is a reason the pivot is not read.
+ * The Label Filters, Value Filters and Date Filters › Between of a pivot
+ * table's `filters` (ECMA-376 18.10.1.33): caption, value, Top 10 and
+ * `dateBetween` filters, the last as a timeline sets it. Any other type is a
+ * reason the pivot is not read.
  */
-function read_condition_filters(
-  table: XmlElement,
-): { labelFilters: PivotLabelFilter[]; valueFilters: PivotValueFilter[] } | string {
+function read_condition_filters(table: XmlElement):
+  | {
+      labelFilters: PivotLabelFilter[];
+      valueFilters: PivotValueFilter[];
+      dateFilters: PivotDateFilter[];
+    }
+  | string {
   const label_filters: PivotLabelFilter[] = [];
   const value_filters: PivotValueFilter[] = [];
+  const date_filters: PivotDateFilter[] = [];
   for (const filter of xmlChildren(xmlChild(table, "filters") ?? table, "filter")) {
     const field = Number(xmlAttribute(filter, "fld"));
     const type = xmlAttribute(filter, "type") ?? "";
@@ -247,6 +257,14 @@ function read_condition_filters(
     const value_op = key_of(VALUE_TYPES, type);
     const by = key_of(TOP_TYPES, type);
     const top10 = column ? xmlChild(column, "top10") : undefined;
+    if (type === "dateBetween") {
+      const [start, end] = numbers.map(Math.floor);
+      if (start === undefined || end === undefined || !(start <= end)) {
+        return "its date filter has no range";
+      }
+      date_filters.push({ field, start, end });
+      continue;
+    }
     if (value_op && numbers.every(Number.isFinite) && numbers.length > 0) {
       const [value = 0, to] = numbers;
       value_filters.push({
@@ -267,7 +285,7 @@ function read_condition_filters(
       return `it uses the ${type} filter`;
     }
   }
-  return { labelFilters: label_filters, valueFilters: value_filters };
+  return { labelFilters: label_filters, valueFilters: value_filters, dateFilters: date_filters };
 }
 
 /**
@@ -304,6 +322,12 @@ function condition_filters_xml(
       : `<customFilters>${custom(CUSTOM_OPERATORS[filter.op], pattern ? pattern(String(filter.value)) : filter.value)}</customFilters>`;
     const values = ` stringValue1="${text(filter.value)}"${between ? ` stringValue2="${text(to)}"` : ""}`;
     element(filter.field, CAPTION_TYPES[filter.op], values, inner);
+  }
+  // Excel's timeline writes whole days: `lessThanOrEqual` keeps the end day's times.
+  for (const filter of pivot.dateFilters ?? []) {
+    elements.push(
+      `<filter fld="${cache_of(filter.field)}" type="dateBetween" evalOrder="-1" id="${elements.length + 1}"><autoFilter ref="A1"><filterColumn colId="0"><customFilters and="1">${custom("greaterThanOrEqual", filter.start)}${custom("lessThanOrEqual", filter.end)}</customFilters></filterColumn></autoFilter><extLst><ext uri="${PIVOT_FILTER_EXT}" xmlns:x15="${X15_NS}"><x15:pivotFilter useWholeDay="1"/></ext></extLst></filter>`,
+    );
   }
   for (const filter of pivot.valueFilters ?? []) {
     const data_field = data_index(filter.valueField);
@@ -369,6 +393,7 @@ const PIVOT_FIELD_EXT = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
  */
 const FIRST_PIVOT_CACHE_ID = 2_000_000_000;
 const X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 /** The values pseudo-field in a `pivotArea` reference: -2 as an unsignedInt. */
 const VALUES_REFERENCE = "4294967294";
 
@@ -865,6 +890,7 @@ function pivot_from_xml(
   }
 
   const sort: PivotSort[] = [];
+  const manual_orders = new Map<number, CellScalar[]>();
   for (const [axis, axis_fields_of, other] of [
     ["rows", rows, columns],
     ["columns", columns, rows],
@@ -882,22 +908,21 @@ function pivot_from_xml(
       } else if (sort_type === "descending") {
         sort.push({ axis, field: model_field(field), descending: true });
       } else if (sort_type === undefined || sort_type === "manual") {
-        // A definition cannot keep a custom item order. Only accept Excel's
-        // manual order when it already agrees with the ascending default.
+        // Excel's manual order is the order of the field's items; one that
+        // agrees with the ascending default needs no item order.
         const items = xmlChildren(xmlChild(pivot_field, "items") ?? pivot_field, "item").filter(
           (item) => xmlAttribute(item, "t") === undefined,
         );
-        let previous: CellScalar | undefined;
+        const keys: CellScalar[] = [];
+        let ascending = true;
         for (const item of items) {
           const current = item_key(field, xmlAttribute(item, "x"));
-          if (
-            current === undefined ||
-            (previous !== undefined && compare_scalars(previous, current) > 0)
-          ) {
-            return "it uses a manual item order";
-          }
-          previous = current;
+          if (current === undefined) return "its item order names an item it does not have";
+          const previous = keys.at(-1);
+          if (previous !== undefined && compare_scalars(previous, current) > 0) ascending = false;
+          keys.push(current);
         }
+        if (!ascending) manual_orders.set(field, keys);
       }
     }
   }
@@ -960,6 +985,7 @@ function pivot_from_xml(
       setting(field).pageBreakAfter = true;
     }
   }
+  for (const [field, order] of manual_orders) setting(field).itemOrder = order;
   // Field Settings in axis order: rows, columns, then report filters.
   const field_settings = [...new Set([...axis_fields, ...pages])].flatMap(
     (field) => settings.get(field) ?? [],
@@ -1020,6 +1046,14 @@ function pivot_from_xml(
       ...(condition_filters.valueFilters.length > 0
         ? {
             valueFilters: condition_filters.valueFilters.map((filter) => ({
+              ...filter,
+              field: model_field(filter.field),
+            })),
+          }
+        : {}),
+      ...(condition_filters.dateFilters.length > 0
+        ? {
+            dateFilters: condition_filters.dateFilters.map((filter) => ({
               ...filter,
               field: model_field(filter.field),
             })),
@@ -1165,17 +1199,34 @@ export interface PivotReadInput {
   numberFormat(numFmtId: number): string | undefined;
 }
 
+/** An imported PivotTable part that became a pivot definition. */
+export interface ReadPivotTable {
+  /** The definition, with its final ID. */
+  readonly pivot: PivotDefinition;
+  /** Its pivot cache definition, whose cache fields slicers and timelines name. */
+  readonly cache: XmlElement;
+}
+
+/** What {@link readPivots} models. */
+export interface PivotReadResult {
+  /** The pivot parts the snapshot now models, which opaque preservation must skip. */
+  readonly modelled: ReadonlySet<string>;
+  /** Each modelled PivotTable part, by part name. */
+  readonly tables: ReadonlyMap<string, ReadPivotTable>;
+}
+
 /**
  * Map the native pivot tables of each sheet onto `sheet.pivots` and return the
- * pivot parts the snapshot now models, which opaque preservation must skip.
+ * pivot parts the snapshot now models and the pivot each table part became.
  * Sidecar metadata restores ids, and pivots the writer could not emit natively.
  */
 export async function readPivots(
   packageFile: OpcPackage,
   { snapshot, sheetParts, metadata, extendSheet, numberFormat }: PivotReadInput,
   context: XlsxCodecContext,
-): Promise<ReadonlySet<string>> {
+): Promise<PivotReadResult> {
   const modelled = new Set<string>();
+  const tables = new Map<string, ReadPivotTable>();
   const caches = new Map<string, XmlElement | undefined>();
   const cache_users = new Map<string, { tables: number; modelled: number }>();
   const used_ids = new Set<string>();
@@ -1257,11 +1308,15 @@ export async function readPivots(
           read.pivot.anchor.col + saved_output.cols - 1,
         );
       }
-      pivots.push({
+      const imported: PivotDefinition = {
         ...read.pivot,
         id: meta?.id ?? `xlsx-pivot-${order + 1}-${pivots.length + 1}`,
         ...(saved_output ? { savedOutput: saved_output } : {}),
-      });
+      };
+      pivots.push(imported);
+      const cache = cache_part === undefined ? undefined : caches.get(cache_part);
+      // The ID loop below renames `imported` in place, so the entry sees its final ID.
+      if (cache) tables.set(table_part, { pivot: imported, cache });
       // Kept output is blocked by the anchor cell, which is user data.
       if (!kept_output) output.push(...read.output);
     }
@@ -1302,7 +1357,7 @@ export async function readPivots(
   for (const [cache_part, users] of cache_users) {
     if (users.modelled === users.tables) modelled.add(cache_part);
   }
-  return modelled;
+  return { modelled, tables };
 }
 
 // ---------------------------------------------------------------------------
@@ -2025,6 +2080,12 @@ function pivot_table_xml(
   const settings_of = new Map(
     (pivot.fields ?? []).map((settings) => [cache_of(settings.field), settings] as const),
   );
+  // A field's sort replaces its manual order, as the engine reads them.
+  const sorted_fields = new Set((pivot.sort ?? []).map((entry) => cache_of(entry.field)));
+  const manual_of = (field: number): readonly CellScalar[] | undefined => {
+    const order = settings_of.get(field)?.itemOrder;
+    return order && order.length > 0 && !sorted_fields.has(field) ? order : undefined;
+  };
   const compact = (pivot.layout ?? "compact") === "compact";
   const form_of = (field: number): PivotLayout =>
     settings_of.get(field)?.layout ?? pivot.layout ?? "compact";
@@ -2140,7 +2201,10 @@ function pivot_table_xml(
       form === "tabular" ? ' compact="0" outline="0"' : form === "outline" ? ' compact="0"' : "",
       page_set.has(field) && filter ? ' multipleItemSelectionAllowed="1"' : "",
       ' showAll="0"',
-      on_axis ? ` sortType="${sort?.descending ? "descending" : "ascending"}"` : "",
+      // A manual item order is Excel's default sort type, manual, so it writes none.
+      on_axis && !manual_of(field)
+        ? ` sortType="${sort?.descending ? "descending" : "ascending"}"`
+        : "",
       on_axis && !subtotal_of(field) ? ' defaultSubtotal="0"' : "",
       on_axis && !top_of(field) ? ' subtotalTop="0"' : "",
       (settings?.blankRowAfter ?? (pivot.blankRows === true && rows.has(field)))
@@ -2166,7 +2230,8 @@ function pivot_table_xml(
     const with_default = subtotal_of(field) || page_set.has(field);
     const collapsed = pivot.collapsed?.find((entry) => cache_of(entry.field) === field);
     xml.append(`<pivotField${attributes}><items count="${items.length + Number(with_default)}">`);
-    for (const [index, item] of items.entries()) {
+    for (const index of item_order(items, manual_of(field))) {
+      const item = items[index] ?? null;
       const hidden = keep !== undefined && !keep.has(item);
       const name = pivot.itemNames?.find(
         (entry) => cache_of(entry.field) === field && samePivotItem(entry.item, item),
@@ -2267,6 +2332,13 @@ export interface PivotWrite {
   readonly nativeIds: ReadonlySet<string>;
   /** The x14 `pivotCacheId` of each native pivot's cache, by pivot ID, which slicer caches name. */
   readonly pivotCacheIds: ReadonlyMap<string, number>;
+  /**
+   * The items of a native pivot's source field in its cache's order, which
+   * a slicer cache's `x` indexes; undefined when the cache lists none.
+   */
+  cacheItems(pivotId: string, field: number): readonly CellScalar[] | undefined;
+  /** The cache field name of a native pivot's source field, which slicer caches name as `sourceName`. */
+  cacheFieldName(pivotId: string, field: number): string | undefined;
 }
 
 /** What a save adds to its pivots beyond their definitions. */
@@ -2278,6 +2350,25 @@ export interface PivotWriteInput {
    * fields of the slicers connected to it, whose items index the cache's.
    */
   readonly itemizedFields?: ReadonlyMap<string, ReadonlySet<number>>;
+}
+
+/**
+ * The indices of a field's cache `items` in its manual `order`: the listed
+ * items first, in that order, then the rest as the cache lists them.
+ */
+function item_order(
+  items: readonly CellScalar[],
+  order: readonly CellScalar[] | undefined,
+): number[] {
+  const all = items.map((_, index) => index);
+  if (order === undefined) return all;
+  const listed = new Set(
+    order.flatMap((entry) => {
+      const at = items.findIndex((item) => samePivotItem(item, entry));
+      return at < 0 ? [] : [at];
+    }),
+  );
+  return [...listed, ...all.filter((at) => !listed.has(at))];
 }
 
 /**
@@ -2357,6 +2448,7 @@ export function preparePivots(
   const parts: ZipPart[] = [];
   const native_ids = new Set<string>();
   const pivot_cache_ids = new Map<string, number>();
+  const layouts = new Map<string, CacheLayout>();
   for (const plan of plans) {
     checkAbort(context);
     const names = field_names(plan);
@@ -2378,6 +2470,7 @@ export function preparePivots(
       keep_in_metadata(plan.owner, plan.pivot, layout);
       continue;
     }
+    layouts.set(plan.pivot.id, layout);
 
     do table_number += 1;
     while (taken_parts.has(`xl/pivottables/pivottable${table_number}.xml`));
@@ -2452,5 +2545,13 @@ export function preparePivots(
     },
     nativeIds: native_ids,
     pivotCacheIds: pivot_cache_ids,
+    cacheFieldName: (pivot_id, field) => {
+      const layout = layouts.get(pivot_id);
+      return layout?.names[layout.cache_of(field)];
+    },
+    cacheItems: (pivot_id, field) => {
+      const layout = layouts.get(pivot_id);
+      return layout?.items_of(layout.cache_of(field));
+    },
   };
 }

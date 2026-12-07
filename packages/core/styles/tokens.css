@@ -270,12 +270,15 @@
   --sheetwrite-chart-8: #f472b6;
 }
 
-/* On a touch screen this one token outranks the fine and dense targets. */
+/* On a touch screen this one token outranks the fine and dense targets. A
+   dialog's buttons paint a box the slack smaller on each side, and reach
+   the rest of the target with a transparent hit area (primitives.css). */
 @media (pointer: coarse) {
   .sheetwrite,
   .sheetwrite-shell,
   .sheetwrite-scope {
     --sheetwrite-target: var(--sheetwrite-target-coarse, 44px);
+    --sheetwrite-touch-slack: 4px;
   }
 }
 

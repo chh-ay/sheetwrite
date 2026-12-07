@@ -307,16 +307,13 @@ describe("typing over a pivot", () => {
     expect(grid.getPivots("report")[0]?.values[0]?.name).toBe("Revenue");
   });
 
-  it("names an item from its label, unique in its field, and gives it its value back for empty text", () => {
+  it("names an item from its label, and gives it its value back for empty text", () => {
     const grid = mount();
     editPivotCell(grid, at(2, 0), "Eastern");
     expect(grid.getPivots("report")[0]?.itemNames).toEqual([
       { field: REGION, item: "East", name: "Eastern" },
     ]);
     expect(grid.getCellText(at(2, 0))).toBe("Eastern");
-    // West cannot take East's name.
-    editPivotCell(grid, at(4, 0), "eastern");
-    expect(grid.getCellText(at(4, 0))).toBe("West");
 
     editPivotCell(grid, at(2, 0), "");
     expect(grid.getPivots("report")[0]?.itemNames).toBeUndefined();
@@ -325,6 +322,69 @@ describe("typing over a pivot", () => {
     editPivotCell(grid, at(1, 0), "Regions");
     expect(grid.getPivots("report")[0]?.rowHeaderCaption).toBe("Regions");
     expect(grid.getCellText(at(1, 0))).toBe("Regions");
+  });
+});
+
+describe("moving an item by typing", () => {
+  it("moves the item whose name is typed over a label there, in one undo step, and keeps that order", () => {
+    const grid = mount();
+    const regions = () => [2, 3, 4].map((row) => grid.getCellText(at(row, 0)));
+    expect(regions()).toEqual(["East", "North", "West"]);
+
+    editPivotCell(grid, at(2, 0), "west");
+    expect(regions()).toEqual(["West", "East", "North"]);
+    expect(grid.getPivots("report")[0]?.fields).toEqual([
+      { field: REGION, itemOrder: ["West", "East", "North"] },
+    ]);
+    // Moving down: East takes North's place, and North moves up.
+    editPivotCell(grid, at(4, 0), "East");
+    expect(regions()).toEqual(["West", "North", "East"]);
+    grid.undo();
+    expect(regions()).toEqual(["West", "East", "North"]);
+  });
+});
+
+/** Waits for the grid's dialog titled `title` to open. */
+async function dialog_titled(title: string): Promise<HTMLDialogElement> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const dialog = [...document.querySelectorAll("dialog")].find((candidate) =>
+      candidate.textContent?.includes(title),
+    );
+    if (dialog?.open) return dialog;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`no ${title} dialog`);
+}
+
+describe("Show Detail", () => {
+  it("asks which field to show under an item of the innermost field, and shows it under that item only", async () => {
+    const grid = mount();
+    pivotCellDoubleClick(grid, at(2, 0));
+    const dialog = await dialog_titled("Show Detail");
+    expect(dialog.textContent).toContain(
+      "Choose the field containing the detail you want to show:",
+    );
+    const options = [...dialog.querySelectorAll<HTMLElement>("[role=option]")];
+    expect(options.map((option) => option.textContent)).toEqual(["Segment", "Amount"]);
+    options[0]?.click();
+    [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK")?.click();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const pivot = grid.getPivots("report")[0];
+    expect(pivot?.rows).toEqual([REGION, SEGMENT]);
+    expect(pivot?.collapsed).toEqual([{ field: REGION, items: ["East"], all: true }]);
+    expect([2, 3, 4, 5].map((row) => grid.getCellText(at(row, 0)))).toEqual([
+      "East",
+      "Online",
+      "Retail",
+      "North",
+    ]);
+  });
+
+  it("is Expand on an innermost item's menu", () => {
+    const grid = mount();
+    const expand = submenu(grid, 2, 0).find((item) => item.label === "Expand");
+    expect(expand?.disabled).toBe(false);
   });
 });
 

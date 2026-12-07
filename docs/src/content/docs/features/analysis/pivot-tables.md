@@ -428,6 +428,12 @@ Items** in the PivotTable menu filter the items you select, and **PivotTable
 Analyze › Clear › Clear Filters** removes every filter but keeps the fields
 in place.
 
+A change to the filters alone tests them once per source row. When few rows
+change, only those rows move; when moving them would cost more than grouping
+the rows left, the pivot is grouped again from that pass. A pivot whose
+filters keep fewer than a quarter of its source rows is grouped again from
+the start, which costs less than the pass.
+
 ## Report Layout
 
 The layout of the labels follows Excel's **Design › Report Layout**
@@ -469,7 +475,8 @@ in Excel); **Subtotals** **Automatic** or **None**; and on **Layout & Print**,
 outline form (with or without compact form, and subtotals at the top or the
 bottom of each group) or tabular form, **Repeat item labels**, **Insert blank
 line after each item label** and **Insert page break after each item**. A key
-that an entry sets wins over the pivot's.
+that an entry sets wins over the pivot's. An entry's `itemOrder` is the
+field's manual item order (see [Move an item](#right-click-double-click-and-type-in-a-pivot)).
 
 ```ts prelude="core" partial="requires a source with Region (0), Product (1) and Revenue (2)" title="Tabular form with repeated labels and a blank line after each region"
 grid.setPivot({
@@ -541,6 +548,53 @@ A computed pivot is always current: it updates as its source changes.
 file saved, it replaces that output with the computed one. **Data › Refresh
 All** also refreshes the pivots, after the workbook's queries.
 
+## Slicers and timelines
+
+A slicer shows the items of one field as buttons; a timeline shows the dates
+of a date field as a band of years, quarters, months or days. Each filters the
+PivotTables it connects to, Excel's Report Connections, which must share a
+data source ([Use slicers to filter data](https://support.microsoft.com/en-us/excel/get-started/use-slicers-to-filter-data)).
+They sit over the cells of a worksheet like charts, in `sheet.slicers`:
+
+```ts prelude="core" partial="requires a full-engine grid with the PivotTables sales and sales-by-month" title="A Region slicer over two PivotTables"
+grid.setSlicer({
+  kind: "slicer",
+  id: "region-slicer",
+  name: "Region",
+  anchor: { row: 1, col: 8, offsetX: 0, offsetY: 0, width: 180, height: 240 },
+  pivots: ["sales", "sales-by-month"],
+  field: 0,
+});
+grid.setSlicerSelection("region-slicer", ["East", "West"]);
+```
+
+A slicer keeps no selection of its own. Its selection is the keep-list of its
+field in `filters` of each PivotTable it filters, and a timeline's is the date
+range of its field in their `dateFilters`, as an Excel slicer cache follows the
+fields of its PivotTables. So a slicer shows a filter set from the
+PivotTable's dropdown, and `setSlicerSelection` sets the filter on every
+connected PivotTable in one undo step: the items to keep, the first and last
+day for a timeline, or `null` for Clear Filter. Removing a slicer leaves the
+filter on its PivotTables; a PivotTable that Report Connections disconnects
+loses it.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `"slicer"` or `"timeline"`. |
+| `id`, `name` | Unique in the workbook among slicers and timelines. `name` is Excel's slicer or timeline Name. |
+| `caption`, `showHeader` | Excel's Caption and Display header. Without a caption, the header shows the field name. |
+| `anchor` | Where it sits, as a chart's anchor. Row and column edits move it as they move a chart. |
+| `pivots` | The PivotTables it filters, by ID, on any sheet. IDs of removed PivotTables are ignored. |
+| `field` | The source field it lists. |
+| `columns`, `buttonHeight`, `buttonWidth` | A slicer's columns of buttons and their size in CSS pixels. |
+| `descending`, `itemsWithNoData` | A slicer's item order and how it shows items that no row has under the other filters: `"dim"` (the default), `"hide"` or `"show"`. |
+| `level`, `showSelectionLabel`, `showTimeLevel`, `showScrollbar` | A timeline's periods (`"years"`, `"quarters"`, `"months"`, the default, or `"days"`) and what it shows. |
+| `style` | Excel's style name, such as `SlicerStyleLight1` or `TimeSlicerStyleDark2`. |
+
+The operations are `{ op: "setSlicer", sheet, slicer }` and
+`{ op: "removeSlicer", sheet, id }`. They synchronize, undo and restore from
+version history like other document operations.
+
 ## Right-click, double-click and type in a pivot
 
 A pivot's output is read-only, so the grid gives its cells Excel's PivotTable
@@ -577,14 +631,24 @@ commands instead of the cell commands
   collapsed item shows one row (or column) with its totals. The choices are
   saved as the definition's `collapsed` entries. Set `showExpandButtons:
   false` (Excel's **+/- Buttons**, OOXML `showDrill`) to hide the buttons.
+- **Show Detail**: **Expand**, or a double-click, on an item of the innermost
+  field opens Excel's **Show Detail** dialog, which lists the fields on
+  neither axis. The chosen field becomes the axis's innermost field, shown
+  under that item only; the field's other items stay collapsed. A pivot
+  without values has no detail to show.
 - **Type** over a caption or a label to rename it in place, as Excel does
   ([Rename a field or item](https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart)):
   a value field's caption, such as **Sum of Revenue**, takes a custom name,
-  but not a source field's name; an item's label takes a name unique in its
-  field (`itemNames`), and empty text gives the item its value back; an
-  outline or tabular field caption renames the field; **Row Labels** and
+  but not a source field's name; an item's label takes a name (`itemNames`),
+  and empty text gives the item its value back; an outline or tabular field
+  caption renames the field; **Row Labels** and
   **Column Labels** take `rowHeaderCaption` and `columnHeaderCaption`.
   Values and totals cannot be changed.
+- **Move an item** by typing the name of another item of the same field over
+  a label, as Excel does: that item takes the label's place and the items
+  between shift by one. The field's order becomes manual, saved as its
+  `itemOrder` in `fields` (OOXML: the field's item order without a
+  `sortType`), until a sort replaces it.
 - While entering a formula, **point** at a pivot value to insert
   `GETPIVOTDATA(...)` for it, as Excel's **Generate GetPivotData** does. Set
   `generateGetPivotData: false` in the grid's config to insert the plain cell
@@ -669,6 +733,7 @@ grid.removePivot("sales-by-region");
 | `values` | Value fields: `{ field, aggregation, name?, numberFormat?, showValuesAs? }` (see [Summarize Values By](#summarize-values-by) and [Show Values As](#show-values-as)), or `{ measure }` on a model source. `numberFormat` is the Excel number-format code of the field's value cells, including subtotals and grand totals. `SUM` and `AVERAGE` round the exact sum one time; `PIVOTBY` rounds after each value, so the results can be different. |
 | `filters` | Keep-lists: a source row contributes only if its value is in the list. A filter on a field off both axes is a report filter. |
 | `labelFilters` | Label Filters: `{ field, op, value, to? }`, where `op` is `eq`, `neq`, `beginsWith`, `notBeginsWith`, `endsWith`, `notEndsWith`, `contains`, `notContains`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`. |
+| `dateFilters` | Excel's Date Filters › Between, as a timeline sets it, on any source field: `{ field, start, end }`, where `start` and `end` are the date serials of the first and last day kept. A row's time of day does not matter; text and blanks never pass. |
 | `valueFilters` | Value Filters: `{ field, valueField, op, value, to? }` with `op` `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between` or `notBetween`, or Top 10: `{ field, valueField, top: "top" \| "bottom", count, by: "items" \| "percent" \| "sum" }`. `valueField` is an index into `values`. |
 | `sort` | The label order of axis fields, and `byValue` sorts (see [Sort](#sort)). Fields without a key sort ascending. |
 | `groups` | Grouped fields (see [Group](#group)). |
@@ -755,15 +820,8 @@ The header dropdowns differ too:
 - **Date Filters** offers Equals, Before, After and Between, not Excel's
   periods such as This Month or Next Quarter.
 
-In-grid editing differs in two places:
-
-- Typing the name of another item of the same field over a label is
-  refused. Excel moves that item to the label's place instead.
-- **Expand** on an item of the innermost field is unavailable. Excel opens
-  **Show Detail** there to add an inner field.
-
 A pivot keeps no items that its source no longer holds, so Excel's **Show
-items with no data** and a manual item order are not available.
+items with no data** is not available.
 
 ## Snapshots and collaboration
 

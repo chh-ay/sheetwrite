@@ -696,6 +696,11 @@ function classify_patch(patch: DocumentOp, context: PatchContext): void {
       // A dashboard has no cells for a chart to read.
       return;
 
+    case "setSlicer":
+    case "removeSlicer":
+      // A slicer filters pivots through their setPivot; the slicer itself writes no cell.
+      return;
+
     default: {
       const unhandled: never = patch;
       return unhandled;

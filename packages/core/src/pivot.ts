@@ -23,6 +23,7 @@ import type { DocumentOp, Sheet } from "./types/document.js";
 import type {
   PivotAggregation,
   PivotCollapsed,
+  PivotDateFilter,
   PivotDefinition,
   PivotFieldSettings,
   PivotFilter,
@@ -465,6 +466,30 @@ function validate_condition_filters_shape(
       issue(issues, `${filter_path}.to`, "to must end a between filter, and only it");
     }
   });
+
+  const dated = new Set<unknown>();
+  bounded_array(pivot, "dateFilters", path, issues, false)?.forEach((entry, index) => {
+    const filter_path = `${path}.dateFilters[${index}]`;
+    if (!isPlainRecord(entry)) {
+      issue(issues, filter_path, "Date filter must be an object");
+      return;
+    }
+    const field = ownValue(entry, "field");
+    // A grouped field's items are captions, so only a source field holds dates.
+    if (!isPivotAxisField(field, 0) || dated.has(field)) {
+      issue(issues, `${filter_path}.field`, "field must be a source column without a date filter");
+    }
+    dated.add(field);
+    const start = ownValue(entry, "start");
+    const end = ownValue(entry, "end");
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      (start as number) > (end as number)
+    ) {
+      issue(issues, filter_path, "start and end must be whole date serials, start first");
+    }
+  });
 }
 
 /** A sort key must name a field that groups its axis. */
@@ -579,6 +604,7 @@ function validate_field_settings_shape(
   issues: PivotIssueSink,
 ): void {
   const fields = new Set<unknown>();
+  let ordered = 0;
   bounded_array(pivot, "fields", path, issues, false)?.forEach((entry, index) => {
     const entry_path = `${path}.fields[${index}]`;
     if (!isPlainRecord(entry)) {
@@ -609,6 +635,21 @@ function validate_field_settings_shape(
       if (flag !== undefined && typeof flag !== "boolean") {
         issue(issues, `${entry_path}.${key}`, `${key} must be a boolean`);
       }
+    }
+    const order = ownValue(entry, "itemOrder");
+    if (order === undefined) return;
+    if (!Array.isArray(order) || !order.every(isPivotScalar)) {
+      issue(issues, `${entry_path}.itemOrder`, "itemOrder must be an array of cell values");
+      return;
+    }
+    ordered += order.length;
+    if (ordered > MAX_PIVOT_FILTER_VALUES) {
+      issue(
+        issues,
+        `${entry_path}.itemOrder`,
+        `Item orders may hold at most ${MAX_PIVOT_FILTER_VALUES} values`,
+        "resource-limit",
+      );
     }
   });
 }
@@ -824,6 +865,7 @@ function highest_field(pivot: PivotDefinition): number {
     ...(pivot.filters ?? []).map((filter) => filter.field),
     ...(pivot.labelFilters ?? []).map((filter) => filter.field),
     ...(pivot.valueFilters ?? []).map((filter) => filter.field),
+    ...(pivot.dateFilters ?? []).map((filter) => filter.field),
     ...(pivot.fields ?? []).map((settings) => settings.field),
     ...(pivot.itemNames ?? []).map((name) => name.field),
     ...(pivot.collapsed ?? []).map((entry) => entry.field),
@@ -1015,6 +1057,7 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
     }));
   }
   if (pivot.labelFilters) clone.labelFilters = pivot.labelFilters.map((filter) => ({ ...filter }));
+  if (pivot.dateFilters) clone.dateFilters = pivot.dateFilters.map((filter) => ({ ...filter }));
   if (pivot.valueFilters) clone.valueFilters = pivot.valueFilters.map((filter) => ({ ...filter }));
   if (pivot.sort) clone.sort = pivot.sort.map(copySort);
   copyPivotCalculations(pivot, clone);
@@ -1028,7 +1071,11 @@ export function clonePivot(pivot: PivotDefinition): PivotDefinition {
     clone.style = style;
   }
   for (const key of SCALAR_KEYS) copy_key(clone, pivot, key);
-  if (pivot.fields) clone.fields = pivot.fields.map((settings) => ({ ...settings }));
+  if (pivot.fields) {
+    clone.fields = pivot.fields.map((settings) =>
+      settings.itemOrder ? { ...settings, itemOrder: [...settings.itemOrder] } : { ...settings },
+    );
+  }
   if (pivot.itemNames) clone.itemNames = pivot.itemNames.map((name) => ({ ...name }));
   if (pivot.collapsed) {
     clone.collapsed = pivot.collapsed.map((entry) => {
@@ -1261,6 +1308,7 @@ function remap_fields(
     pivot.values.some((value) => "field" in value && map_any(value.field) !== value.field) ||
     (pivot.filters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     (pivot.labelFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
+    (pivot.dateFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     (pivot.valueFilters?.some((filter) => map_any(filter.field) !== filter.field) ?? false) ||
     [...(pivot.fields ?? []), ...(pivot.itemNames ?? []), ...(pivot.collapsed ?? [])].some(
       (entry) => map_any(entry.field) !== entry.field,
@@ -1311,6 +1359,12 @@ function remap_fields(
   if (pivot.labelFilters) {
     next.labelFilters = pivot.labelFilters.flatMap((filter): PivotLabelFilter[] => {
       const field = map_any(filter.field);
+      return field === null ? [] : [{ ...filter, field }];
+    });
+  }
+  if (pivot.dateFilters) {
+    next.dateFilters = pivot.dateFilters.flatMap((filter): PivotDateFilter[] => {
+      const field = map_field(filter.field);
       return field === null ? [] : [{ ...filter, field }];
     });
   }
@@ -1768,7 +1822,7 @@ function level_bits(pivot: PivotDefinition, field: number): number {
  * Whether `pivot`'s report layout, as `push_output_options` encodes it, is
  * the one the engine assumes when a payload ends before it: compact form
  * with subtotals at the top, Σ Values innermost on the columns, field
- * headers and report filter rows, no captions, names or collapsed items.
+ * headers and report filter rows, no captions, names, collapsed items or item orders.
  */
 function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean): boolean {
   const encoded: number[] = [];
@@ -1789,6 +1843,7 @@ function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean):
     0,
     0,
     0,
+    0,
   ];
   return encoded.length === expected.length && encoded.every((value, at) => value === expected[at]);
 }
@@ -1796,8 +1851,8 @@ function is_default_layout(pivot: PivotDefinition, report_filter_rows: boolean):
 /**
  * The report layout and captions that follow a pivot's filters: flags, Σ
  * Values' position and form, four optional captions, each row and column
- * field's option bits, then custom field names, item names and collapsed
- * items. See `Payload::output_options` in `pivots.rs`. The compact indent
+ * field's option bits, then custom field names, item names, collapsed
+ * items and manual item orders. See `Payload::output_options` in `pivots.rs`. The compact indent
  * is core's: the grid indents the label cells.
  */
 function push_output_options(
@@ -1848,6 +1903,18 @@ function push_output_options(
   for (const entry of collapsed) {
     const items = entry.items ?? [];
     numbers.push(entry.field, entry.all ? 1 : 0, items.length);
+    for (const item of items) push_scalar(item);
+  }
+
+  // A field's sort replaces its manual order, as sorting does in Excel.
+  const sorted = new Set((pivot.sort ?? []).map((entry) => entry.field));
+  const orders = (pivot.fields ?? []).filter(
+    (settings) => (settings.itemOrder?.length ?? 0) > 0 && !sorted.has(settings.field),
+  );
+  numbers.push(orders.length);
+  for (const settings of orders) {
+    const items = settings.itemOrder ?? [];
+    numbers.push(settings.field, items.length);
     for (const item of items) push_scalar(item);
   }
 }

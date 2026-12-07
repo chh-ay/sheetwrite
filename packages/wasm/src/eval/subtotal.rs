@@ -114,8 +114,8 @@ impl CellStore {
     /// SUBTOTAL, with its references read in place: hidden rows are stepped
     /// over run by run, and only formula cells are checked for a nested
     /// SUBTOTAL. Every argument is read in order, as the function accumulator
-    /// reads it, so the same error wins. See `eval_func` for why families
-    /// live in out-of-line `*_family` handlers.
+    /// reads it, so the same error wins. See `eval_func_family` for why
+    /// families live in out-of-line `*_family` handlers.
     #[inline(never)]
     pub(super) fn eval_subtotal_family(
         &self,

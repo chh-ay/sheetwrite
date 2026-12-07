@@ -1586,6 +1586,16 @@ type DocumentOp
     id: string
   }
     | {
+    op: "setSlicer";
+    sheet: SheetId;
+    slicer: SheetSlicer
+  }
+    | {
+    op: "removeSlicer";
+    sheet: SheetId;
+    id: string
+  }
+    | {
     op: "setDashboardItem";
     sheet: SheetId;
     item: DashboardItem
@@ -1873,6 +1883,13 @@ interface Grid
     removeChart(id: string, sheet?: SheetId): ApplyTransactionResult;
     selectChart(id: string | null, sheet?: SheetId): void;
     getSelectedChart(): ChartRef | null;
+    getSlicers(sheet?: SheetId): readonly SheetSlicer[];
+    setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
+    removeSlicer(id: string): ApplyTransactionResult;
+    setSlicerSelection( id: string, selection: readonly CellScalar[] | {
+      start: number;
+      end: number
+    } | null, ): ApplyTransactionResult;
     openPanel(panel: GridPanel | null): void;
     setProtectionResolver(resolver: ProtectionResolver | undefined, mode?: MutationPolicyMode): void;
     setNote(addr: CellAddress, text: string | null): ApplyTransactionResult;
@@ -2795,6 +2812,13 @@ interface PivotCollapsed
     all?: true;
   }
 
+interface PivotDateFilter
+  export interface PivotDateFilter {
+    field: number;
+    start: number;
+    end: number;
+  }
+
 type PivotDateGroupBy
   export type PivotDateGroupBy =
     | "years"
@@ -2819,6 +2843,7 @@ interface PivotDefinition
     values: PivotValueField[];
     filters?: PivotFilter[];
     labelFilters?: PivotLabelFilter[];
+    dateFilters?: PivotDateFilter[];
     valueFilters?: PivotValueFilter[];
     sort?: PivotSort[];
     groups?: PivotFieldGroup[];
@@ -2889,6 +2914,7 @@ interface PivotFieldSettings
     repeatLabels?: boolean;
     blankRowAfter?: boolean;
     pageBreakAfter?: boolean;
+    itemOrder?: CellScalar[];
   }
 
 type PivotFieldType
@@ -3541,6 +3567,7 @@ interface RowBridgeMetadataDelta
       | "query"
       | "chart"
       | "pivot"
+      | "slicer"
       | "dashboard";
     readonly next: unknown;
     readonly operation: DocumentOp;
@@ -3975,6 +4002,7 @@ interface Sheet
     tables?: WorkbookTable[];
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
+    slicers?: SheetSlicer[];
   }
 
 type SheetId
@@ -4021,6 +4049,10 @@ type SheetNameValidationResult
     readonly key: string;
   };
 
+type SheetSlicer
+  export type SheetSlicer = Slicer
+    | Timeline;
+
 interface SheetSnapshot
   export interface SheetSnapshot {
     id: SheetId;
@@ -4058,6 +4090,7 @@ interface SheetSnapshot
     tables?: WorkbookTable[];
     charts?: ChartDefinition[];
     pivots?: PivotDefinition[];
+    slicers?: SheetSlicer[];
     cells: CellBlock[];
   }
 
@@ -4375,6 +4408,29 @@ interface SheetwriteXlsxParts
     readonly tableExport?: XlsxTableExportBackend;
   }
 
+interface Slicer
+  export interface Slicer {
+    kind: "slicer";
+    id: string;
+    name: string;
+    caption?: string;
+    showHeader?: boolean;
+    anchor: ChartAnchor;
+    pivots: string[];
+    field: number;
+    columns?: number;
+    buttonHeight?: number;
+    buttonWidth?: number;
+    style?: string;
+    descending?: boolean;
+    itemsWithNoData?: SlicerItemsWithNoData;
+  }
+
+type SlicerItemsWithNoData
+  export type SlicerItemsWithNoData = "dim"
+    | "hide"
+    | "show";
+
 interface SnapshotCell
   export interface SnapshotCell {
     rowOffset: number;
@@ -4532,6 +4588,29 @@ interface Theme
     searchActiveMatch: string;
     highlight: string;
   }
+
+interface Timeline
+  export interface Timeline {
+    kind: "timeline";
+    id: string;
+    name: string;
+    caption?: string;
+    showHeader?: boolean;
+    showSelectionLabel?: boolean;
+    showTimeLevel?: boolean;
+    showScrollbar?: boolean;
+    anchor: ChartAnchor;
+    pivots: string[];
+    field: number;
+    level?: TimelineLevel;
+    style?: string;
+  }
+
+type TimelineLevel
+  export type TimelineLevel = "years"
+    | "quarters"
+    | "months"
+    | "days";
 
 type ToolbarActionName
   export type ToolbarActionName =

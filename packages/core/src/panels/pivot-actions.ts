@@ -19,7 +19,13 @@ import { rejectionMessage } from "./panel-dom.js";
 import { type PivotCell, pivotCellAt } from "./pivot-cell.js";
 import { pivotFieldName } from "./pivot-dialog-model.js";
 import { PIVOT_CANNOT_CHANGE, pivotAlert, showPivotDetails } from "./pivot-drill.js";
-import { expandCollapseRows, isSamePivotItem, togglePivotItem } from "./pivot-expand.js";
+import {
+  expandCollapseRows,
+  isSamePivotItem,
+  showDetailFields,
+  togglePivotItem,
+  withShowDetail,
+} from "./pivot-expand.js";
 import {
   canUngroup,
   groupOf,
@@ -27,6 +33,7 @@ import {
   withGroupSelection,
   withoutGroup,
 } from "./pivot-group-model.js";
+import { movedPivotItem } from "./pivot-item-order.js";
 import {
   AGGREGATION_LABELS,
   type PivotPlacement,
@@ -471,6 +478,9 @@ export function pivotMenuItems(
           cell,
           (field) => pivotFieldName(pivot, names, field),
           (next) => commit(grid, cell, next),
+          showDetailFields(cell, names).length > 0
+            ? () => void show_detail(grid, cell, address)
+            : undefined,
         ),
       },
       {
@@ -611,12 +621,31 @@ export function pivotDoubleClick(
   if (cell.area === "rowLabel" || cell.area === "columnLabel") {
     const next = togglePivotItem(cell);
     if (next !== null) commit(grid, cell, next);
+    // An item of the innermost field asks which field to show under it.
+    else void show_detail(grid, cell, address);
     return;
   }
   const placement = placement_of(cell);
   const header =
     cell.area === "valueHeader" || cell.area === "rowHeader" || cell.area === "columnHeader";
   if (header && placement !== null) hooks.open(grid, cell.sheet, cell.pivot.id, placement);
+}
+
+/**
+ * Excel's Show Detail on an item of the innermost field of `cell`'s axis:
+ * its dialog asks for a field among those on neither axis, which becomes
+ * the axis's innermost field, shown under this item only. Nothing for a
+ * pivot without values or without a field to add.
+ */
+async function show_detail(grid: Grid, cell: PivotCell, address: CellAddress): Promise<void> {
+  const fields = showDetailFields(cell, source_names(grid, cell));
+  if (fields.length === 0) return;
+  const chosen = await pivotDialogsOf(grid)?.showDetail(fields);
+  if (chosen === null || chosen === undefined) return;
+  // The pivot may have changed while the dialog was open.
+  const now = pivotCellAt(grid, address);
+  const next = now === null ? null : withShowDetail(now, chosen);
+  if (now !== null && next !== null) commit(grid, now, next);
 }
 
 /**
@@ -661,8 +690,9 @@ function set_field_name(pivot: PivotDefinition, field: number, name: string): Pi
 /**
  * Typing over a pivot cell, as Excel renames in place: a value field's
  * caption takes the text as its custom name, unless a source field has that
- * name; an item's label as the item's name, unique in its field, and empty
- * text gives the item its value back; an outline or tabular field caption as
+ * name; an item's label as the item's name, and empty text gives the item
+ * its value back, but the name of another item of the field moves that item
+ * there (a manual order, see pivot-item-order.ts); an outline or tabular field caption as
  * the field's name; a compact "Row Labels" or "Column Labels" as that
  * caption. Values and totals cannot change.
  * https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart
@@ -670,7 +700,7 @@ function set_field_name(pivot: PivotDefinition, field: number, name: string): Pi
 export function editPivotCell(grid: Grid, address: CellAddress, text: string): void {
   const cell = pivotCellAt(grid, address);
   const name = text.trim();
-  const next = cell === null ? null : renamed(grid, cell, name);
+  const next = cell === null ? null : renamed(grid, cell, address, name);
   if (cell === null || next === null) {
     pivotAlert(grid, PIVOT_CANNOT_CHANGE);
     return;
@@ -683,7 +713,12 @@ export function editPivotCell(grid: Grid, address: CellAddress, text: string): v
 }
 
 /** The pivot after renaming what `cell` shows to `name`, an alert to show, or null when it cannot. */
-function renamed(grid: Grid, cell: PivotCell, name: string): PivotDefinition | string | null {
+function renamed(
+  grid: Grid,
+  cell: PivotCell,
+  address: CellAddress,
+  name: string,
+): PivotDefinition | string | null {
   const { pivot, field } = cell;
   const taken = (names: readonly string[]) =>
     names.some((other) => other.toLowerCase() === name.toLowerCase());
@@ -694,11 +729,12 @@ function renamed(grid: Grid, cell: PivotCell, name: string): PivotDefinition | s
   if ((cell.area === "rowLabel" || cell.area === "columnLabel") && field !== null) {
     const item = (field.axis === "rows" ? cell.rowItems : cell.columnItems).at(-1);
     if (item === undefined) return null;
-    const others = (pivot.itemNames ?? []).filter(
-      (entry) => entry.field === field.field && !isSamePivotItem(entry.item, item.value),
-    );
-    if (name !== "" && taken(others.map((entry) => entry.name))) return null;
-    return set_item_name(pivot, field.field, item.value, name);
+    // Another item's name moves that item here; other text names this one.
+    const moved =
+      name === ""
+        ? null
+        : movedPivotItem(grid, cell, address, name, field_values(grid, pivot, field.field));
+    return moved ?? set_item_name(pivot, field.field, item.value, name);
   }
   if (cell.area === "rowHeader" || cell.area === "columnHeader") {
     if (field !== null) {

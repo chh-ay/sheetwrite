@@ -6,6 +6,7 @@ import {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
   type PivotDefinition,
+  type SheetSlicer,
   type SheetSnapshot,
   SheetwriteStore,
   toXlsxWorkbook,
@@ -418,6 +419,30 @@ describe("XLSX pivot tables", () => {
     expect(warnings.filter((warning) => warning.part === TABLE_ONE)).toEqual([]);
   });
 
+  // Excel's manual order is the order of a field's items; typing an item's
+  // name over another's label makes one.
+  // https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart
+  it("imports Excel's manual item order and writes it back", async () => {
+    const find = '<item x="0"/><item h="1" x="1"/><item x="2"/>';
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const snapshot = await fromXlsxWorkbook(
+      await edited_sample(find, '<item x="2"/><item h="1" x="1"/><item x="0"/>', [TABLE_ONE]),
+      { onWarning: on_warning },
+    );
+    expect(warnings.filter((warning) => warning.part === TABLE_ONE)).toEqual([]);
+    const pivot = sheetNamed(snapshot, "Tabelle2").pivots?.[0];
+    const order = pivot?.fields?.find((settings) => settings.itemOrder)?.itemOrder ?? [];
+    expect(order).toHaveLength(3);
+    const ascending = [...order].sort((a, b) =>
+      typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)),
+    );
+    expect(order).toEqual(ascending.reverse());
+
+    const reopened = await fromXlsxWorkbook(await toXlsxWorkbook(snapshot));
+    const again = sheetNamed(reopened, "Tabelle2").pivots?.[0];
+    expect(again?.fields?.find((settings) => settings.itemOrder)?.itemOrder).toEqual(order);
+  });
+
   it.each([
     [
       "Show All Items",
@@ -428,11 +453,6 @@ describe("XLSX pivot tables", () => {
       "Show All Items by default",
       '<pivotField axis="axisRow" showAll="0">',
       '<pivotField axis="axisRow">',
-    ],
-    [
-      "a manual item order",
-      '<item x="0"/><item h="1" x="1"/><item x="2"/>',
-      '<item x="2"/><item h="1" x="1"/><item x="0"/>',
     ],
   ])(
     "keeps a pivot with %s as an opaque part, with its rendered cells and a warning",
@@ -842,5 +862,53 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
     });
     expect(warnings.filter((warning) => warning.message.includes("Pivot"))).toEqual([]);
     expect(sheetNamed(snapshot, "Tabelle2").pivots?.[0]).toMatchObject(expected);
+  });
+});
+
+describe("XLSX worksheet slicers and timelines", () => {
+  it("round-trips a slicer and a timeline as Excel parts, with the timeline's date filter", async () => {
+    const pivot = sales_pivot({
+      filters: [{ field: 1, values: ["East"] }],
+      dateFilters: [{ field: 0, start: 46023, end: 46081 }],
+    });
+    const slicers: SheetSlicer[] = [
+      {
+        kind: "slicer",
+        id: "region",
+        name: "Region",
+        anchor: { row: 8, col: 0, offsetX: 0, offsetY: 0, width: 144, height: 192 },
+        pivots: ["sales"],
+        field: 1,
+        columns: 2,
+        style: "SlicerStyleDark2",
+        descending: true,
+      },
+      {
+        kind: "timeline",
+        id: "date",
+        name: "Date",
+        caption: "Order date",
+        anchor: { row: 14, col: 0, offsetX: 0, offsetY: 0, width: 336, height: 144 },
+        pivots: ["sales"],
+        field: 0,
+        level: "quarters",
+        showScrollbar: false,
+      },
+    ];
+    const snapshot = dated([pivot]);
+    sheetNamed(snapshot, "Report").slicers = slicers;
+    const saved = await toXlsxWorkbook(snapshot);
+    expect(partText(saved, "xl/slicerCaches/slicerCache1.xml")).toContain(
+      '<items count="3"><i x="0" s="1"/><i x="1"/><i x="2"/></items>',
+    );
+    expect(partText(saved, "xl/timelineCaches/timelineCache2.xml")).toContain(
+      '<selection startDate="2026-01-01T00:00:00" endDate="2026-02-28T00:00:00"/>',
+    );
+    expect(partText(saved, "xl/workbook.xml")).toContain(
+      '<definedName name="Slicer_Region">#N/A</definedName>',
+    );
+    const report = sheetNamed(await fromXlsxWorkbook(saved), "Report");
+    expect(report.pivots).toEqual([pivot]);
+    expect(report.slicers).toEqual(slicers);
   });
 });
