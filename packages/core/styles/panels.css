@@ -28,7 +28,15 @@
   line-height: var(--sheetwrite-line-height);
 }
 
-.sheetwrite-panel :focus-visible {
+/* Fields recolour their own frame on focus (primitives.css); the bare input
+   inside a field shows it on the field. */
+.sheetwrite-panel
+  :focus-visible:not(
+    .sheetwrite-input,
+    .sheetwrite-textarea,
+    .sheetwrite-select,
+    .sheetwrite-field-input
+  ) {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
   outline-offset: var(--sheetwrite-focus-offset);
 }
