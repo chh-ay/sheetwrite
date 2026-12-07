@@ -80,7 +80,7 @@ async function check_lint_tables_match(): Promise<void> {
   if (differing.length > 0) {
     throw new Error(
       `The [lints] tables of ${differing.join(", ")} differ from ${CRATES.wasm}; ` +
-      "every Cargo.toml must end with the same, non-empty lint set.",
+        "every Cargo.toml must end with the same, non-empty lint set.",
     );
   }
 }
@@ -245,7 +245,7 @@ async function run_supply_checks(): Promise<void> {
     await runInherited(command, { cwd: root }).catch((error: unknown) => {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; ` +
-        "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
+          "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
       );
     });
   }
@@ -259,20 +259,32 @@ const FILE_LINES_CAP = 1_500;
 const TEST_FILE_LINES_CAP = 1_000;
 
 /**
- * The files that broke a shape rule when it was adopted. Each entry may only
- * shrink: `--update` lowers a ceiling or drops an entry once its file
- * complies, and never adds one.
+ * The files that broke a shape rule when it was adopted, each with a count
+ * that may only go down: `--update` lowers a ceiling or drops an entry once
+ * its file complies, and never adds one.
  */
 interface ShapeExceptions {
-  /** Files over their line cap, each with its current size as its ceiling. */
+  /** Files over their line cap: their size. */
   lines: Record<string, number>;
-  /** Files whose tests are still inline rather than in a sibling test file. */
-  inline_tests: string[];
-  /** `x.rs` files beside two or more `x_*.rs` files, not yet moved into `x/`. */
-  flat_modules: string[];
-  /** Files with a `pub use` that names more than one item. */
-  grouped_reexports: string[];
+  /** Files whose tests are still inline: their inline test modules. */
+  inline_tests: Record<string, number>;
+  /** `x.rs` files not yet moved into `x/`: their `x_*.rs` siblings. */
+  flat_modules: Record<string, number>;
+  /** Files with `pub use` lists: the statements that name more than one item. */
+  grouped_reexports: Record<string, number>;
 }
+
+type ShapeRule = keyof ShapeExceptions;
+
+/** What each rule asks of a file that breaks it. */
+const SHAPE_FIXES: Record<ShapeRule, string> = {
+  lines: "over its line cap; move code into its own module",
+  inline_tests: "tests belong in a sibling tests.rs or <module>_tests.rs",
+  flat_modules: "move x.rs and its x_*.rs files into x/",
+  grouped_reexports: "give each re-exported item its own `pub use` line",
+};
+
+const GROUPED_REEXPORT = /^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/gm;
 
 interface ShapeFile {
   path: string;
@@ -338,12 +350,12 @@ function measure_shape(files: readonly ShapeFile[]): {
 } {
   const needed: ShapeExceptions = {
     lines: {},
-    inline_tests: [],
-    flat_modules: [],
-    grouped_reexports: [],
+    inline_tests: {},
+    flat_modules: {},
+    grouped_reexports: {},
   };
   const over_target: string[] = [];
-  const paths = new Set(files.map(({ path }) => path));
+  const paths = files.map(({ path }) => path);
   for (const { path, text } of files) {
     const test_file = is_test_file(path);
     const { code_lines, inline_test_modules } = split_test_code(text);
@@ -351,18 +363,17 @@ function measure_shape(files: readonly ShapeFile[]): {
     const cap = test_file ? TEST_FILE_LINES_CAP : FILE_LINES_CAP;
     if (size > cap) needed.lines[path] = size;
     if (!test_file && size > FILE_LINES_TARGET) over_target.push(`${path} (${size})`);
-    if (!test_file && inline_test_modules > 0) needed.inline_tests.push(path);
-    if (/^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/ms.test(text)) {
-      needed.grouped_reexports.push(path);
-    }
+    if (!test_file && inline_test_modules > 0) needed.inline_tests[path] = inline_test_modules;
+    const grouped = text.match(GROUPED_REEXPORT)?.length ?? 0;
+    if (grouped > 0) needed.grouped_reexports[path] = grouped;
     const stem = path.replace(/\.rs$/, "");
-    const siblings = [...paths].filter(
+    const siblings = paths.filter(
       (other) =>
         other.startsWith(`${stem}_`) &&
         !other.slice(stem.length + 1).includes("/") &&
         !is_test_file(other),
-    );
-    if (siblings.length >= 2) needed.flat_modules.push(path);
+    ).length;
+    if (siblings >= 2) needed.flat_modules[path] = siblings;
   }
   return { needed, over_target };
 }
@@ -374,29 +385,17 @@ function compare_shape(
 ): { broken: string[]; stale: string[] } {
   const broken: string[] = [];
   const stale: string[] = [];
-  for (const [path, size] of Object.entries(needed.lines)) {
-    const ceiling = allowed.lines[path];
-    if (ceiling === undefined || size > ceiling) {
-      const cap = is_test_file(path) ? TEST_FILE_LINES_CAP : FILE_LINES_CAP;
-      broken.push(`${path}: ${size} lines, over ${ceiling ?? cap}; move code into its own module`);
-    } else if (size < ceiling) {
-      stale.push(`${path}: ceiling ${ceiling} -> ${size}`);
+  for (const rule of Object.keys(SHAPE_FIXES) as ShapeRule[]) {
+    for (const [path, count] of Object.entries(needed[rule])) {
+      const ceiling = allowed[rule][path];
+      if (ceiling === undefined || count > ceiling) {
+        broken.push(`${path}: ${rule} ${count}, allowed ${ceiling ?? 0}; ${SHAPE_FIXES[rule]}`);
+      } else if (count < ceiling) {
+        stale.push(`${path}: ${rule} ${ceiling} -> ${count}`);
+      }
     }
-  }
-  for (const path of Object.keys(allowed.lines)) {
-    if (needed.lines[path] === undefined) stale.push(`${path}: under its cap now`);
-  }
-  const lists = [
-    ["inline_tests", "tests belong in a sibling tests.rs or <module>_tests.rs"],
-    ["flat_modules", "move x.rs and its x_*.rs files into x/"],
-    ["grouped_reexports", "give each re-exported item its own `pub use` line"],
-  ] as const;
-  for (const [key, fix] of lists) {
-    for (const path of needed[key]) {
-      if (!allowed[key].includes(path)) broken.push(`${path}: ${fix}`);
-    }
-    for (const path of allowed[key]) {
-      if (!needed[key].includes(path)) stale.push(`${path}: complies with ${key} now`);
+    for (const path of Object.keys(allowed[rule])) {
+      if (needed[rule][path] === undefined) stale.push(`${path}: complies with ${rule} now`);
     }
   }
   return { broken, stale };
@@ -424,23 +423,11 @@ async function check_shape(update: boolean): Promise<void> {
   if (!update) {
     throw new Error(
       `${relative(root, shape_exceptions_path)} allows more than the code needs:\n  ${stale.join("\n  ")}\n` +
-      "Run `bun scripts/rust-lint.ts --update` to lower it.",
+        "Run `bun scripts/rust-lint.ts --update` to lower it.",
     );
   }
-  const lowered: ShapeExceptions = {
-    lines: Object.fromEntries(
-      Object.entries(allowed.lines).flatMap(([path, ceiling]) => {
-        const size = needed.lines[path];
-        return size === undefined ? [] : [[path, Math.min(size, ceiling)]];
-      }),
-    ),
-    inline_tests: allowed.inline_tests.filter((path) => needed.inline_tests.includes(path)),
-    flat_modules: allowed.flat_modules.filter((path) => needed.flat_modules.includes(path)),
-    grouped_reexports: allowed.grouped_reexports.filter((path) =>
-      needed.grouped_reexports.includes(path),
-    ),
-  };
-  await writeFile(shape_exceptions_path, `${JSON.stringify(lowered, null, 2)}\n`);
+  // `needed` never exceeds `allowed` here, so it is the lowered list.
+  await writeFile(shape_exceptions_path, `${JSON.stringify(needed, null, 2)}\n`);
   process.stdout.write(`Lowered ${relative(root, shape_exceptions_path)}\n`);
 }
 
@@ -481,9 +468,9 @@ async function main(): Promise<void> {
     );
     throw new Error(
       `Rust lint counts differ from ${relative(root, baseline_path)}:\n${lines.join("\n")}\n` +
-      (raised.length > 0
-        ? "Fix the new warnings shown above."
-        : "Run `bun scripts/rust-lint.ts --update` to record the lower counts."),
+        (raised.length > 0
+          ? "Fix the new warnings shown above."
+          : "Run `bun scripts/rust-lint.ts --update` to record the lower counts."),
     );
   }
 }
