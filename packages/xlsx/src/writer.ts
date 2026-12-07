@@ -301,8 +301,11 @@ function workbook_xml(
   pivot_caches: readonly string[],
   external_references: readonly string[],
   extensions: readonly string[],
-  /** Whole `<definedName>` elements of the slicer and timeline caches. */
-  slicer_names: readonly string[],
+  /**
+   * Whole `<definedName>` elements the written parts need: those of the
+   * slicer and timeline caches and each new query table's `ExternalData_<n>`.
+   */
+  part_names: readonly string[],
 ): Uint8Array {
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -344,10 +347,10 @@ function workbook_xml(
   if (
     snapshot.workbook.namedRanges?.length ||
     ordered.some((sheet) => sheet.autoFilter) ||
-    slicer_names.length > 0
+    part_names.length > 0
   ) {
     xml.append("<definedNames>");
-    for (const name of slicer_names) xml.append(name);
+    for (const name of part_names) xml.append(name);
     for (const named of snapshot.workbook.namedRanges ?? []) {
       const scope_index =
         named.scope === undefined
@@ -506,6 +509,8 @@ function* write_workbook_parts(
   const workbook_relationships = [];
   let next_table_id = 1;
   let dynamic_arrays = false;
+  /** The hidden `ExternalData_<n>` names of the new query tables, as `<definedName>` elements. */
+  const query_table_names: string[] = [];
   for (const [index, sheet] of ordered.entries()) {
     checkAbort(context);
     const number = index + 1;
@@ -558,6 +563,17 @@ function* write_workbook_parts(
       overrides.push({ part: `xl/drawings/vmlDrawing${number}.vml`, contentType: VML_CONTENT });
     }
     for (const table of result.tables) {
+      const query_name = table.queryTable?.name;
+      const kept_name = (snapshot.workbook.namedRanges ?? []).some(
+        (named) => named.name === query_name && named.scope === sheet.id,
+      );
+      if (table.queryTable && query_name !== undefined && !kept_name) {
+        const { start, end } = table.queryTable.range;
+        const source = `${quotedSheet(sheet.name)}!$${colToA1(start.col)}$${start.row + 1}:$${colToA1(end.col)}$${end.row + 1}`;
+        query_table_names.push(
+          `<definedName name="${query_name}" localSheetId="${index}" hidden="1">${escapeXml(encodeXstring(source))}</definedName>`,
+        );
+      }
       yield { name: table.part, data: table.xml };
       overrides.push({ part: table.part, contentType: TABLE_CONTENT });
       if (table.queryTable) {
@@ -665,7 +681,7 @@ function* write_workbook_parts(
       pivot_caches,
       external_references,
       [...(workbook_extra?.extensions ?? []), ...(slicers?.workbookExtensions(slicer_ids) ?? [])],
-      slicers?.definedNames ?? [],
+      [...(slicers?.definedNames ?? []), ...query_table_names],
     ),
   };
   yield {

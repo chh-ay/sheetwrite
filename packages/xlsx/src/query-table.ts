@@ -31,13 +31,22 @@ export type QueryTableBinding =
   | { readonly connectionId: number }
   | { readonly part: Uint8Array; readonly fieldIds: readonly number[] };
 
-/** The queryTable part of `table` and the `queryTableFieldId` of each of its columns. */
+/**
+ * The queryTable part of `table`, the `queryTableFieldId` of each of its
+ * columns, and for a new part its name, `ExternalData_<number>`. Excel finds a
+ * query table's cells through a hidden sheet-level defined name of that name;
+ * a kept part's name comes back from the imported file's defined names.
+ */
 export function queryTablePart(
   table: WorkbookTable,
   number: number,
   binding: QueryTableBinding,
-): { readonly xml: Uint8Array; readonly fieldIds: readonly number[] } {
-  if ("part" in binding) return { xml: binding.part, fieldIds: binding.fieldIds };
+): {
+  readonly xml: Uint8Array;
+  readonly fieldIds: readonly number[];
+  readonly name: string | undefined;
+} {
+  if ("part" in binding) return { xml: binding.part, fieldIds: binding.fieldIds, name: undefined };
   // Each table column maps to the query's result column of the same position.
   const fields = table.columns
     .map(
@@ -45,12 +54,14 @@ export function queryTablePart(
         `<queryTableField id="${index + 1}" name="${escapeXml(column.name)}" tableColumnId="${index + 1}"/>`,
     )
     .join("");
+  const name = `ExternalData_${number}`;
 
   return {
     xml: utf8.encode(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="${MAIN_NS}" name="${escapeXml(`ExternalData_${number}`)}" connectionId="${binding.connectionId}"><queryTableRefresh nextId="${table.columns.length + 1}"><queryTableFields count="${table.columns.length}">${fields}</queryTableFields></queryTableRefresh></queryTable>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="${MAIN_NS}" name="${name}" connectionId="${binding.connectionId}"><queryTableRefresh nextId="${table.columns.length + 1}"><queryTableFields count="${table.columns.length}">${fields}</queryTableFields></queryTableRefresh></queryTable>`,
     ),
     fieldIds: table.columns.map((_column, index) => index + 1),
+    name,
   };
 }
 

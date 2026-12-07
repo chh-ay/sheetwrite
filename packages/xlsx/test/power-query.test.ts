@@ -69,7 +69,14 @@ describe("Power Query packaging", () => {
     );
     const table_xml = partText(bytes, "xl/tables/table1.xml");
     expect(table_xml).toContain('tableType="queryTable"');
-    expect(table_xml).toContain('queryTableFieldId="1"');
+    // Excel repairs a query table whose columns lack `uniqueName` or whose
+    // range has no hidden `ExternalData_<n>` name, as Microsoft's
+    // connected-workbooks template writes them (Excel check query-refresh).
+    expect(table_xml).toContain('uniqueName="1" queryTableFieldId="1"');
+    expect(partText(bytes, "xl/queryTables/queryTable1.xml")).toContain('name="ExternalData_1"');
+    expect(partText(bytes, "xl/workbook.xml")).toContain(
+      '<definedName name="ExternalData_1" localSheetId="0" hidden="1">&apos;Data&apos;!$A$1:$A$2</definedName>',
+    );
     expect(partText(bytes, "xl/tables/_rels/table1.xml.rels")).toContain("queryTable1.xml");
     expect(partText(bytes, "xl/queryTables/queryTable1.xml")).toContain('connectionId="1"');
     expect(partText(bytes, "[Content_Types].xml")).toContain("/xl/connections.xml");
@@ -83,6 +90,8 @@ describe("Power Query packaging", () => {
     expect(imported.workbook.queries).toEqual([sales]);
     expect(unzipSync(second)["xl/connections.xml"]).toEqual(unzipSync(first)["xl/connections.xml"]);
     expect(partText(second, "xl/queryTables/queryTable1.xml")).toContain('connectionId="1"');
+    // The kept part's name comes back from the imported names, once.
+    expect(partText(second, "xl/workbook.xml").match(/name="ExternalData_1"/g)).toHaveLength(1);
   });
 
   it("restores definitions from hidden metadata when no M parts were written", async () => {

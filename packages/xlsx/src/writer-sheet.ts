@@ -58,11 +58,16 @@ export interface SheetWriteResult {
   readonly tables: {
     readonly part: string;
     readonly xml: Uint8Array;
-    /** The table's queryTable part and its relationships, when a saved query fills it. */
+    /**
+     * The table's queryTable part and its relationships, when a saved query
+     * fills it, with the name and range of a new part's hidden defined name.
+     */
     readonly queryTable?: {
       readonly part: string;
       readonly xml: Uint8Array;
       readonly rels: Uint8Array;
+      readonly name: string | undefined;
+      readonly range: Parameters<typeof areaA1>[0];
     };
   }[];
   /** Whether a cell was written as a dynamic array, which needs `xl/metadata.xml`. */
@@ -664,6 +669,8 @@ function append_sheet_relationships(
                 ],
                 context,
               ),
+              name: query_table.name,
+              range: table.range,
             },
           }
         : {}),
