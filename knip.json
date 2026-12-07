@@ -6,6 +6,7 @@
     "bench/src/render-gate.ts": ["exports", "types"],
     "bench/src/render-protocol.ts": ["exports", "types"],
     "bench/src/render-scenarios.ts": ["exports", "types"],
+    "packages/core/src/dialog.ts": ["nsExports", "nsTypes"],
     "scripts/conformance/*.ts": ["exports", "types"],
     "scripts/docs-performance.ts": ["exports"],
     "scripts/excel-checks/*.ts": ["exports", "types"]
