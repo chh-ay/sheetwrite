@@ -104,6 +104,21 @@ pub(crate) enum FormulaError {
     Null,
 }
 
+/// A count or size past what its integer type holds: Excel shows `#NUM!`, as
+/// for any result too large to compute.
+impl From<std::num::TryFromIntError> for FormulaError {
+    fn from(_too_large: std::num::TryFromIntError) -> Self {
+        Self::Num
+    }
+}
+
+/// A result whose memory cannot be reserved is too large to hold: `#NUM!`.
+impl From<std::collections::TryReserveError> for FormulaError {
+    fn from(_too_large: std::collections::TryReserveError) -> Self {
+        Self::Num
+    }
+}
+
 impl FormulaError {
     pub(crate) const COUNT: usize = 11;
 

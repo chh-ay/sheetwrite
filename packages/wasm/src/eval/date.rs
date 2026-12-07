@@ -618,9 +618,7 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
         return Ok(Vec::new());
     };
     let mut holidays = Vec::new();
-    holidays
-        .try_reserve(entries.len())
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    holidays.try_reserve(entries.len())?;
     for entry in entries {
         let number = match &entry.value {
             Value::Blank => continue,
