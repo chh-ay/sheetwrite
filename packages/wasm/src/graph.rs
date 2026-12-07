@@ -59,6 +59,17 @@ impl DirtyRect {
         })
     }
 
+    /// The rectangle of the `rows` by `cols` block whose top-left cell is
+    /// `(row, col)`; `None` for an empty block, as for [`Self::new`].
+    pub(crate) fn of_block(row: usize, col: usize, rows: usize, cols: usize) -> Option<Self> {
+        Self::new(
+            row,
+            col,
+            (row + rows).checked_sub(1)?,
+            (col + cols).checked_sub(1)?,
+        )
+    }
+
     const fn cell(cell: CellKey) -> Self {
         Self {
             row_start: cell.0,

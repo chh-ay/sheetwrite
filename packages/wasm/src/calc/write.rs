@@ -151,7 +151,11 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             out.push('!');
             write_a1(*row, *col, *flags, out);
         }
-        Ast::Range(r0, c0, r1, c1, flags) => write_area((*r0, *c0, *r1, *c1), flags, out),
+        Ast::Range(r0, c0, r1, c1, flags) => write_area(
+            CellParts::new(*r0, *c0, flags.start),
+            CellParts::new(*r1, *c1, flags.end),
+            out,
+        ),
         Ast::SheetRange(reference) => {
             let DetachedRangeRef {
                 sheet,
@@ -164,7 +168,11 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
 
             write_sheet_name(&sheet.name, sheet.quoted, out);
             out.push('!');
-            write_area((*r0, *c0, *r1, *c1), flags, out);
+            write_area(
+                CellParts::new(*r0, *c0, flags.start),
+                CellParts::new(*r1, *c1, flags.end),
+                out,
+            );
         }
         Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
             let Some(name) = names.sheets.get(sheet.handle as usize) else {
@@ -173,7 +181,11 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             };
             write_sheet_name(name, flags.start.quoted(), out);
             out.push('!');
-            write_area((*r0, *c0, *r1, *c1), flags, out);
+            write_area(
+                CellParts::new(*r0, *c0, flags.start),
+                CellParts::new(*r1, *c1, flags.end),
+                out,
+            );
         }
         Ast::SheetSpan(span) => {
             let (Some(first), Some(last)) = (
@@ -200,8 +212,8 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 write_a1(span.row_start, span.col_start, span.flags.start, out);
             } else {
                 write_area(
-                    (span.row_start, span.col_start, span.row_end, span.col_end),
-                    &span.flags,
+                    CellParts::new(span.row_start, span.col_start, span.flags.start),
+                    CellParts::new(span.row_end, span.col_end, span.flags.end),
                     out,
                 );
             }
@@ -400,26 +412,26 @@ pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
     }
 }
 
-/// Writes a range, in the short form when it covers whole rows (`2:3`) or
-/// whole columns (`B:C`). A range over every cell is written as rows, as
-/// Excel writes `1:1048576`.
-fn write_area((r0, c0, r1, c1): (u32, u32, u32, u32), flags: &RangeFlags, out: &mut String) {
-    if spans_all_cols(c0, c1) {
-        write_absolute_marker(flags.start.row_abs(), out);
-        out.push_str(&(u64::from(r0) + 1).to_string());
+/// Writes the range between corners `start` and `end`, in the short form
+/// when it covers whole rows (`2:3`) or whole columns (`B:C`). A range over
+/// every cell is written as rows, as Excel writes `1:1048576`.
+fn write_area(start: CellParts, end: CellParts, out: &mut String) {
+    if spans_all_cols(start.col, end.col) {
+        write_absolute_marker(start.flags.row_abs(), out);
+        out.push_str(&(u64::from(start.row) + 1).to_string());
         out.push(':');
-        write_absolute_marker(flags.end.row_abs(), out);
-        out.push_str(&(u64::from(r1) + 1).to_string());
-    } else if spans_all_rows(r0, r1) {
-        write_absolute_marker(flags.start.col_abs(), out);
-        write_col(c0, out);
+        write_absolute_marker(end.flags.row_abs(), out);
+        out.push_str(&(u64::from(end.row) + 1).to_string());
+    } else if spans_all_rows(start.row, end.row) {
+        write_absolute_marker(start.flags.col_abs(), out);
+        write_col(start.col, out);
         out.push(':');
-        write_absolute_marker(flags.end.col_abs(), out);
-        write_col(c1, out);
+        write_absolute_marker(end.flags.col_abs(), out);
+        write_col(end.col, out);
     } else {
-        write_a1(r0, c0, flags.start, out);
+        write_a1(start.row, start.col, start.flags, out);
         out.push(':');
-        write_a1(r1, c1, flags.end, out);
+        write_a1(end.row, end.col, end.flags, out);
     }
 }
 

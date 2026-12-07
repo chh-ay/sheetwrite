@@ -24,7 +24,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::calc::{parse_a1, sheet_name_key, write_col, Ast, Func, RangeFlags, RefFlags, SheetRef};
+use crate::calc::{
+    parse_a1, sheet_name_key, write_col, Ast, CellParts, Func, RangeFlags, RefFlags, SheetRef,
+};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FormulaError, Value};
@@ -545,7 +547,12 @@ impl CellStore {
         };
         // A plain cell address, the usual INDIRECT text, is the cell the
         // formula parse below would find, without the parse.
-        if let Some((target_row, target_col, _)) = parse_a1(source) {
+        if let Some(CellParts {
+            row: target_row,
+            col: target_col,
+            ..
+        }) = parse_a1(source)
+        {
             let formula_sheet = self.name_scope(sheet).sheet;
             return Ok(CellRange::new(
                 formula_sheet,

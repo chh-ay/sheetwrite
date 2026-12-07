@@ -683,17 +683,17 @@ impl CellStore {
             return false;
         }
 
-        let Some(sources) = self.restored_sources(snapshot, sheet, (r0, c0)) else {
+        let Some(sources) = self.restored_sources(snapshot, sheet, r0, c0) else {
             return false;
         };
 
         let revision = self.local_dirty_revision();
-        if let Some(dirty_revision) = revision {
-            if !self.sheets[sheet].cells.prepare_dirty_rect(
-                (r0, c0),
-                (snapshot.rows, snapshot.cols),
-                dirty_revision,
-            ) {
+        let snapshot_rect = DirtyRect::of_block(r0, c0, snapshot.rows, snapshot.cols);
+        if let (Some(dirty_revision), Some(rect)) = (revision, snapshot_rect) {
+            if !self.sheets[sheet]
+                .cells
+                .prepare_dirty_rect(rect, dirty_revision)
+            {
                 return false;
             }
         }
@@ -734,8 +734,9 @@ impl CellStore {
         &self,
         snapshot: &RangeSnapshot,
         sheet: usize,
-        (r0, c0): (usize, usize),
-    ) -> Option<FxHashMap<(u32, u32), FormulaEntry>> {
+        r0: usize,
+        c0: usize,
+    ) -> Option<FxHashMap<CellKey, FormulaEntry>> {
         let mut sources =
             FxHashMap::with_capacity_and_hasher(snapshot.formulas.len(), FxBuildHasher);
         for (row, col, entry) in &snapshot.formulas {
@@ -743,16 +744,7 @@ impl CellStore {
             let source = if entry.is_formula() {
                 self.parse_formula_entry(entry.captured_source(), sheet as u32, key.0, key.1)
             } else {
-                let target = entry.reference_target(sheet as u32)?;
-                let target_sheet = target.sheet as usize;
-                if self.sheet_alive.get(target_sheet) != Some(&true)
-                    || !self.sheets[target_sheet]
-                        .cells
-                        .contains_cell(target.row as usize, target.col as usize)
-                {
-                    return None;
-                }
-                FormulaEntry::reference(target)
+                self.reference_entry(entry.reference_target(sheet as u32)?)?
             };
             sources.insert(key, source);
         }
@@ -775,13 +767,8 @@ impl CellStore {
         sources: FxHashMap<(u32, u32), FormulaEntry>,
         cell: impl Fn(usize, usize) -> (u8, u64, u32),
     ) -> bool {
-        let start = at.start;
-        if let Some(rect) = DirtyRect::new(
-            start.0,
-            start.1,
-            start.0 + dimensions.0 - 1,
-            start.1 + dimensions.1 - 1,
-        ) {
+        if let Some(rect) = DirtyRect::of_block(at.start.0, at.start.1, dimensions.0, dimensions.1)
+        {
             prepare_rect_write(&mut self.sheets[at.sheet], rect);
         }
 

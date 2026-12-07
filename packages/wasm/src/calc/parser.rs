@@ -506,7 +506,7 @@ impl<'a> Parser<'a, '_> {
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
-        if let Some((row, col, flags)) = parse_a1(name.as_ref()) {
+        if let Some(CellParts { row, col, flags }) = parse_a1(name.as_ref()) {
             Ok(self.spill_suffix(Ast::Cell(row, col, flags)))
         } else {
             self.features.names = true;
@@ -623,7 +623,12 @@ impl<'a> Parser<'a, '_> {
                 })),
             });
         }
-        let AreaEnd::Cell(row, col, cell_flags) = start else {
+        let AreaEnd::Cell(CellParts {
+            row,
+            col,
+            flags: cell_flags,
+        }) = start
+        else {
             return Err(LONE_AXIS.into());
         };
         let flags = cell_flags.with_quoted(quoted);
@@ -652,8 +657,8 @@ impl<'a> Parser<'a, '_> {
             if matches!(self.peek(), Some(Tok::Colon)) {
                 let _ = self.next();
                 (false, self.area_after_colon(start)?)
-            } else if let AreaEnd::Cell(row, col, flags) = start {
-                (true, normalize_range((row, col, flags), (row, col, flags)))
+            } else if let AreaEnd::Cell(cell) = start {
+                (true, normalize_range(cell, cell))
             } else {
                 return Err(LONE_AXIS.into());
             };

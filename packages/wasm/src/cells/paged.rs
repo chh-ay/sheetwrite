@@ -23,6 +23,7 @@ mod rows;
 use super::transfer::{all_source_kinds, source_kind, INVALID_SOURCE_KIND};
 use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
+use crate::graph::DirtyRect;
 use crate::memory::{
     MemoryOwnerStats, StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
     PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
@@ -1154,21 +1155,19 @@ impl PagedStorage {
         self.revisions[list].slots.try_reserve(written).is_ok()
     }
 
-    pub(super) fn prepare_dirty_rect(
-        &mut self,
-        (r0, c0): (usize, usize),
-        (rows, cols): (usize, usize),
-        revision: u64,
-    ) -> bool {
+    pub(super) fn prepare_dirty_rect(&mut self, rect: DirtyRect, revision: u64) -> bool {
         if self.local {
             return true;
         }
 
-        let additional = (c0..c0 + cols)
-            .flat_map(|col| (r0..r0 + rows).map(move |row| (row, col)))
+        let rows = rect.row_start as usize..=rect.row_end as usize;
+        let cols = rect.col_start as usize..=rect.col_end as usize;
+        let cells = (rows.end() - rows.start() + 1).saturating_mul(cols.end() - cols.start() + 1);
+        let additional = cols
+            .flat_map(|col| rows.clone().map(move |row| (row, col)))
             .filter(|&(row, col)| !self.is_dirty(row, col))
             .count();
-        self.reserve_dirty(additional, rows.saturating_mul(cols), revision)
+        self.reserve_dirty(additional, cells, revision)
     }
 
     pub(super) fn prepare_dirty_cells(&mut self, cells: &[(usize, usize)], revision: u64) -> bool {

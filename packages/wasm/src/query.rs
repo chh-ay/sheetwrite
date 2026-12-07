@@ -456,7 +456,8 @@ impl FilterRule<'_> {
                 cache,
             } => literal_matches_text(
                 strings,
-                (raw, payload),
+                raw,
+                payload,
                 TextNeedle {
                     text: needle,
                     case_insensitive: *case_insensitive,
@@ -622,6 +623,26 @@ impl NumericAccumulator {
             self.max = self.max.max(value);
         }
     }
+
+    /// The aggregate `op` of the added values; 0 for the average, minimum
+    /// and maximum of none.
+    fn result(self, op: u8) -> f64 {
+        let Self {
+            sum,
+            count,
+            min,
+            max,
+        } = self;
+        match op {
+            AGGREGATE_SUM => sum,
+            AGGREGATE_AVERAGE if count > 0 => sum / f64::from(count),
+            AGGREGATE_MIN if count > 0 => min,
+            AGGREGATE_MAX if count > 0 => max,
+            AGGREGATE_AVERAGE | AGGREGATE_MIN | AGGREGATE_MAX => 0.0,
+            // COUNT is op 4; an unknown op also counts.
+            _ => f64::from(count),
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -705,39 +726,7 @@ impl CellStore {
             }
         }
 
-        let NumericAccumulator {
-            sum,
-            count,
-            min,
-            max,
-        } = acc;
-
-        match op {
-            AGGREGATE_SUM => sum,
-            AGGREGATE_AVERAGE => {
-                if count > 0 {
-                    sum / f64::from(count)
-                } else {
-                    0.0
-                }
-            }
-            AGGREGATE_MIN => {
-                if count > 0 {
-                    min
-                } else {
-                    0.0
-                }
-            }
-            AGGREGATE_MAX => {
-                if count > 0 {
-                    max
-                } else {
-                    0.0
-                }
-            }
-            // COUNT is op 4; an unknown op also counts.
-            _ => f64::from(count),
-        }
+        acc.result(op)
     }
 
     /// Data-row indices whose column text contains `needle` (case-insensitive).
@@ -773,7 +762,7 @@ impl CellStore {
                     return false;
                 };
                 // Only formula and calculated slots need the general cell match.
-                match literal_matches_text(&self.strings, (raw, payload), needle, &mut cache) {
+                match literal_matches_text(&self.strings, raw, payload, needle, &mut cache) {
                     Some(matched) => matched,
                     None => cell_matches_text(cell(base + row), needle, &mut cache),
                 }
@@ -2029,7 +2018,8 @@ impl TextNeedle<'_> {
 #[inline]
 fn literal_matches_text(
     strings: &StringStorage,
-    (raw, payload): (u8, u64),
+    raw: u8,
+    payload: u64,
     needle: TextNeedle<'_>,
     cache: &mut MatchCache,
 ) -> Option<bool> {

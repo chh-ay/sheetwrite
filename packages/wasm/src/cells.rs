@@ -1,6 +1,7 @@
 //! Physical source cells, calculated slots, paging and borrowed read runs.
 
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
+use crate::graph::DirtyRect;
 use crate::memory::{StoreMemoryStats, DENSE_KINDS, DENSE_PAYLOADS, DENSE_STYLES};
 use crate::types::{
     CellKey, FormulaError, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
@@ -611,18 +612,12 @@ impl CellStorage {
             .is_none_or(|paged| paged.can_dirty_rect(r0, c0, rows, cols))
     }
 
-    /// Reserves the dirty overlay for the `size` (rows, columns) rectangle at
-    /// `start` (row, column) under `revision`.
-    pub(crate) fn prepare_dirty_rect(
-        &mut self,
-        start: (usize, usize),
-        size: (usize, usize),
-        revision: u64,
-    ) -> bool {
+    /// Reserves the dirty overlay for every cell of `rect` under `revision`.
+    pub(crate) fn prepare_dirty_rect(&mut self, rect: DirtyRect, revision: u64) -> bool {
         self.changed();
         self.paged
             .as_mut()
-            .is_none_or(|paged| paged.prepare_dirty_rect(start, size, revision))
+            .is_none_or(|paged| paged.prepare_dirty_rect(rect, revision))
     }
 
     /// Reserves room for the writes a range edit makes under `revision`: one

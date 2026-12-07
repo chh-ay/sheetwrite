@@ -639,7 +639,7 @@ impl CellStore {
                 col,
                 |row, resolved| {
                     let dst = (row - clamped_row_start) * n_cols + col_index;
-                    cells.fill(source, (row, col), dst, resolved);
+                    cells.fill(source, WindowCell { row, col, dst }, resolved);
                 },
             );
         }
@@ -681,8 +681,12 @@ impl CellStore {
                 for (row_index, &row) in rows.iter().enumerate() {
                     let sheet_row = row as usize;
                     if sheet_row < s.cells.row_count() {
-                        let dst = row_index * n_cols + col_index;
-                        cells.fill(source, (sheet_row, col), dst, Some(column.cell(sheet_row)));
+                        let at = WindowCell {
+                            row: sheet_row,
+                            col,
+                            dst: row_index * n_cols + col_index,
+                        };
+                        cells.fill(source, at, Some(column.cell(sheet_row)));
                     }
                 }
                 continue;
@@ -691,7 +695,7 @@ impl CellStore {
             s.cells
                 .visit_paged_rows(rows, col, |row_index, row, resolved| {
                     let dst = row_index * n_cols + col_index;
-                    cells.fill(source, (row, col), dst, resolved);
+                    cells.fill(source, WindowCell { row, col, dst }, resolved);
                 });
         }
 
@@ -737,6 +741,15 @@ fn visit_column_cells(
 struct WindowSource<'a> {
     sheet: &'a SheetData,
     slots: &'a FormulaStore,
+}
+
+/// A sheet cell a window shows, with its slot `dst` in the window's
+/// row-major cells.
+#[derive(Clone, Copy)]
+struct WindowCell {
+    row: usize,
+    col: usize,
+    dst: usize,
 }
 
 /// Cells of one render window, row-major over `n_rows x n_cols`, written in
@@ -802,17 +815,12 @@ impl WindowCells {
         })
     }
 
-    /// Write the cell at `(row, col)` of `source` into cell `dst`. `None`
-    /// marks an unloaded cell; its payload must not be read before this check.
+    /// Write the cell `at` of `source` into its window slot. `None` marks an
+    /// unloaded cell; its payload must not be read before this check.
     #[inline(always)]
-    fn fill(
-        &mut self,
-        source: WindowSource<'_>,
-        (row, col): (usize, usize),
-        dst: usize,
-        resolved: Option<(u8, u64, u32)>,
-    ) {
+    fn fill(&mut self, source: WindowSource<'_>, at: WindowCell, resolved: Option<(u8, u64, u32)>) {
         let WindowSource { sheet, slots } = source;
+        let WindowCell { row, col, dst } = at;
         let Some((stored_kind, payload, style)) = resolved else {
             self.set_error(dst, FormulaError::Loading);
             return;

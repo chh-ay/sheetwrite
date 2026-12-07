@@ -526,7 +526,7 @@ impl Template {
             let value = match *site {
                 RefSite::Fixed => SiteValue::Fixed,
                 RefSite::Cell((start, end)) => {
-                    let Some((row, col, flags)) =
+                    let Some(CellParts { row, col, flags }) =
                         same_then_cell(text, (text_at, start), body, &mut body_at)
                     else {
                         return false;
@@ -535,19 +535,18 @@ impl Template {
                     SiteValue::Cell(row, col, flags)
                 }
                 RefSite::Range((first_start, first_end), (last_start, last_end)) => {
-                    let Some((row, col, flags)) =
+                    let Some(start_cell) =
                         same_then_cell(text, (text_at, first_start), body, &mut body_at)
                     else {
                         return false;
                     };
-                    let Some((end_row, end_col, end_flags)) =
+                    let Some(end_cell) =
                         same_then_cell(text, (first_end, last_start), body, &mut body_at)
                     else {
                         return false;
                     };
                     text_at = last_end;
-                    let (r0, c0, r1, c1, range_flags) =
-                        normalize_range((row, col, flags), (end_row, end_col, end_flags));
+                    let (r0, c0, r1, c1, range_flags) = normalize_range(start_cell, end_cell);
                     SiteValue::Range(r0, c0, r1, c1, range_flags)
                 }
             };
@@ -556,9 +555,6 @@ impl Template {
         text.get(text_at..) == body.as_bytes().get(body_at..)
     }
 }
-
-/// The row, column and `$` markers of a cell reference.
-type CellParts = (u32, u32, RefFlags);
 
 /// The cell reference in `body` at `*body_at` after the text between
 /// `gap.0` and `gap.1` of `text`, when `body` repeats that text there; it
