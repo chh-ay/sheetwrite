@@ -6,7 +6,8 @@
   --sheetwrite-dashboard-ready: 1;
 }
 
-/* Dashboard view (#231): items on a grid of 12 columns, over the cells. */
+/* Dashboard view (#231): items on a grid of 12 columns, over the cells. It
+   is a size container, so the items stack when the view is narrow. */
 .sheetwrite-dashboard {
   position: absolute;
   inset: 0;
@@ -17,6 +18,7 @@
   background: var(--sheetwrite-color-raised);
   color: var(--sheetwrite-color-ink);
   font: var(--sheetwrite-widget-font);
+  container: sheetwrite-dashboard / inline-size;
 }
 
 .sheetwrite-dashboard[hidden] {
@@ -28,6 +30,27 @@
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: var(--sheetwrite-space-2);
+}
+
+/* Each item (and the drag preview) sits on its box, which dashboard-view.ts
+   writes as these properties. */
+.sheetwrite-dashboard-grid > * {
+  grid-column: var(--sheetwrite-dashboard-column) / span var(--sheetwrite-dashboard-columns);
+  grid-row: var(--sheetwrite-dashboard-row) / span var(--sheetwrite-dashboard-rows);
+}
+
+/* Twelve columns on a phone leave a card too narrow for its value, so the
+   items stack at the view's width, each as tall as its box, in reading
+   order. A box is laid out in twelve columns, so it does not resize here. */
+@container sheetwrite-dashboard (max-width: 40rem) {
+  .sheetwrite-dashboard-grid > * {
+    grid-column: 1 / -1;
+    grid-row: auto / span var(--sheetwrite-dashboard-rows);
+  }
+
+  .sheetwrite-dashboard-resize {
+    display: none;
+  }
 }
 
 .sheetwrite-dashboard-item {

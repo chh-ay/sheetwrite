@@ -414,7 +414,8 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
       fitColumnsToHost(orders_sheet.columns, host.clientWidth, orders_sheet.rowCount ?? 0);
     }
     shell = createSpreadsheetShell(host, {
-      ribbon: true,
+      // As every other showcase: compact on a phone, full on a desktop.
+      ribbon: { mode: "auto" },
       grid: {
         workbook,
         data: ordersData(orders),

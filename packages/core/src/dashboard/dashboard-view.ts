@@ -406,7 +406,13 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
         ),
       );
     }
-    for (const view of views) container.appendChild(render_item(view));
+    // Items go into the document in reading order, top to bottom and then
+    // left to right, so a narrow view that stacks them (dashboard.css) and a
+    // screen reader both meet them in the order the wide grid shows them.
+    const reading_order = [...views].sort(
+      (a, b) => a.item.box.y - b.item.box.y || a.item.box.x - b.item.box.x,
+    );
+    for (const view of reading_order) container.appendChild(render_item(view));
     root.appendChild(container);
   };
 
@@ -461,10 +467,15 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
   };
 }
 
-/** Grid placement of a box: CSS grid lines are 1-based. */
+/**
+ * Grid placement of a box, as the 1-based lines dashboard.css places it on;
+ * a narrow view keeps only the height and stacks the items.
+ */
 function place_box(element: HTMLElement, box: DashboardBox): void {
-  element.style.gridColumn = `${box.x + 1} / span ${box.w}`;
-  element.style.gridRow = `${box.y + 1} / span ${box.h}`;
+  element.style.setProperty("--sheetwrite-dashboard-column", String(box.x + 1));
+  element.style.setProperty("--sheetwrite-dashboard-row", String(box.y + 1));
+  element.style.setProperty("--sheetwrite-dashboard-columns", String(box.w));
+  element.style.setProperty("--sheetwrite-dashboard-rows", String(box.h));
 }
 
 /** The caption of an item on the active sheet. */

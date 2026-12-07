@@ -174,12 +174,6 @@
   }
 }
 
-/* On a phone the dashboard keeps cards wide enough for their values and
-   scrolls sideways, instead of shrinking twelve columns to the screen. */
-.sw-feature-grid .sheetwrite-dashboard-grid {
-  min-width: 40rem;
-}
-
 /* Charts and slicer chips take the site accent, as the sheet tabs do. The
    :root raises this over the grid stylesheet's own per-theme defaults. */
 :root .sw-feature-grid .sheetwrite {

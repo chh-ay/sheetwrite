@@ -804,13 +804,16 @@ describe("stable formula sheet identity", () => {
     expect(store.getCell({ sheet: "summary", row: 0, col: 1 }).resolved).toBe(6);
 
     const remove_source = () =>
-      store.applyTransaction({ patches: [{ op: "removeSheet", sheet: "source" }] }).status;
-    expect(remove_source()).toBe("applied");
+      store.applyTransaction({ patches: [{ op: "removeSheet", sheet: "source" }] });
+    expect(remove_source().status).toBe("applied");
 
     expect(store.getFormula({ sheet: "summary", row: 0, col: 0 })).toBe("=#REF!+1");
     expect(store.getCell({ sheet: "summary", row: 0, col: 0 }).resolved).toBe("#REF!");
     expect(store.getCell({ sheet: "summary", row: 0, col: 1 }).resolved).toBe("#REF!");
-    expect(remove_source()).not.toBe("applied");
+    expect(remove_source()).toMatchObject({
+      status: "rejected",
+      issues: [{ kind: "sheet-lifecycle", code: "sheet-not-found", sheet: "source" }],
+    });
     store.dispose();
   });
 });
