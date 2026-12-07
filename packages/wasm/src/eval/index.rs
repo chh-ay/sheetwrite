@@ -78,13 +78,13 @@ impl CellStore {
         if !(MIN_ARGS..=MAX_ARGS).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
-        let area = self.index_area(
+        let indexed = self.index_area(
             &args[0],
             args.get(AREA_ARG),
             EvalAt::new(sheet, depth + 1),
             pass,
         );
-        let matrix = match area? {
+        let matrix = match indexed? {
             IndexArea::Range(range) => {
                 let view = RangeView::new(self, range, depth + 1)?;
                 if index_selects_whole_axis(args) {
