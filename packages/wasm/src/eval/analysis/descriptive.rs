@@ -242,9 +242,11 @@ fn standardized_sum(numbers: &[f64], mean: f64, deviation: f64, power: i32) -> f
 /// SKEW and SKEW.P: Microsoft's pages give `#DIV/0!` for fewer than three
 /// points or no spread, for both.
 fn skewness(numbers: &[f64], sample: bool) -> FormulaResult<f64> {
-    let Moments { count, mean, m2 } =
-        moments(numbers).map_err(|_no_numbers| FormulaError::DivZero)?;
-    if count < 3.0 || m2 <= 0.0 {
+    if numbers.len() < 3 {
+        return Err(FormulaError::DivZero);
+    }
+    let Moments { count, mean, m2 } = moments(numbers)?;
+    if m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
     if sample {
@@ -257,9 +259,11 @@ fn skewness(numbers: &[f64], sample: bool) -> FormulaResult<f64> {
 }
 
 fn kurtosis(numbers: &[f64]) -> FormulaResult<f64> {
-    let Moments { count, mean, m2 } =
-        moments(numbers).map_err(|_no_numbers| FormulaError::DivZero)?;
-    if count < 4.0 || m2 <= 0.0 {
+    if numbers.len() < 4 {
+        return Err(FormulaError::DivZero);
+    }
+    let Moments { count, mean, m2 } = moments(numbers)?;
+    if m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
     let deviation = (m2 / (count - 1.0)).sqrt();

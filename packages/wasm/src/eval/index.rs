@@ -74,8 +74,9 @@ impl IndexTarget<'_> {
 }
 
 /// A non-negative position argument; zero means the whole axis.
+#[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    usize::try_from(integer_arg(value)?).map_err(|_out_of_range| FormulaError::Value)
+    usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
 }
 
 impl CellStore {
