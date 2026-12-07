@@ -1785,10 +1785,7 @@ impl CellStore {
             row: formula_row,
             col: formula_col,
         };
-        #[expect(
-            clippy::map_err_ignore,
-            reason = "Excel reports a formula it cannot parse as #VALUE!, without the parser's message"
-        )]
+        #[expect(clippy::map_err_ignore, reason = "an unparsable formula is #VALUE!")]
         let (mut ast, features) = parse_bound_with_features(
             source,
             &|name| self.sheet_handle(name),

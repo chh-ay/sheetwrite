@@ -188,7 +188,7 @@ fn needs_unicode_case(pattern: &str, insensitive: bool) -> bool {
 /// cannot run as Excel would.
 #[expect(
     clippy::map_err_ignore,
-    reason = "Excel reports every rejected pattern as #VALUE!, without the regex crate's detail"
+    reason = "Excel reports every rejected pattern as #VALUE!"
 )]
 pub(super) fn build_regex(pattern: &str, insensitive: bool) -> Result<Rc<Regex>, FormulaError> {
     if needs_unicode_case(pattern, insensitive) {

@@ -117,10 +117,7 @@ impl CellStore {
             if is_reference {
                 (reference_ast, ParseFeatures::default())
             } else {
-                #[expect(
-                    clippy::map_err_ignore,
-                    reason = "the host is told the formula failed to load; its Excel error code is engine-internal"
-                )]
+                #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
                 let (tree, features) = self
                     .resolve_formula_ast(&source, sheet, row, col)
                     .map_err(|_| "invalid transferred formula".to_owned())?;

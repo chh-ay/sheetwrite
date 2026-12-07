@@ -523,7 +523,7 @@ fn append_replacement(
         }
         #[expect(
             clippy::map_err_ignore,
-            reason = "a capture reference too large for usize is #VALUE!, like any other bad one"
+            reason = "an oversized capture number is #VALUE!"
         )]
         let index = replacement[..reference_length]
             .parse::<usize>()
