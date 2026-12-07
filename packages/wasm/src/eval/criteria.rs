@@ -680,148 +680,157 @@ impl CellStore {
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
-        let EvalAt { sheet, depth } = at;
         if let Some(result) = self.streamed_criteria(func, args, at, pass) {
             return result;
         }
-        match func {
-            Func::CountIf => {
-                if args.len() != 2 {
-                    return Value::Error(FormulaError::Value);
-                }
-                let range = match self.eval_matrix_arg(&args[0], sheet, pass, depth + 1) {
-                    Ok(range) => range,
-                    Err(error) => return Value::Error(error),
-                };
-                let criterion = match self.eval_criterion(&args[1], sheet, pass, depth + 1) {
-                    Ok(criterion) => criterion,
-                    Err(error) => return Value::Error(error),
-                };
-                Value::number(
-                    range
-                        .values
-                        .iter()
-                        .filter(|value| criterion.matches(value))
-                        .count() as f64,
-                )
-            }
-            Func::CountIfs => {
-                if args.is_empty() || !args.len().is_multiple_of(2) {
-                    return Value::Error(FormulaError::Value);
-                }
-                let mut ranges = Vec::with_capacity(args.len() / 2);
-                let mut criteria = Vec::with_capacity(args.len() / 2);
-                for pair in args.as_chunks::<2>().0 {
-                    let range = match self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1) {
-                        Ok(range) => range,
-                        Err(error) => return Value::Error(error),
-                    };
-                    if ranges
-                        .first()
-                        .is_some_and(|first: &EvalMatrix| !first.same_shape(&range))
-                    {
-                        return Value::Error(FormulaError::Value);
-                    }
-                    let criterion = match self.eval_criterion(&pair[1], sheet, pass, depth + 1) {
-                        Ok(criterion) => criterion,
-                        Err(error) => return Value::Error(error),
-                    };
-                    ranges.push(range);
-                    criteria.push(criterion);
-                }
-                let count = (0..ranges[0].values.len())
-                    .filter(|&index| {
-                        ranges
-                            .iter()
-                            .zip(&criteria)
-                            .all(|(range, criterion)| criterion.matches(&range.values[index]))
-                    })
-                    .count();
-                Value::number(count as f64)
-            }
-            Func::SumIf | Func::AverageIf => {
-                if !(2..=3).contains(&args.len()) {
-                    return Value::Error(FormulaError::Value);
-                }
-                let criteria_range = match self.eval_matrix_arg(&args[0], sheet, pass, depth + 1) {
-                    Ok(range) => range,
-                    Err(error) => return Value::Error(error),
-                };
-                let criterion = match self.eval_criterion(&args[1], sheet, pass, depth + 1) {
-                    Ok(criterion) => criterion,
-                    Err(error) => return Value::Error(error),
-                };
-                let value_range = if let Some(ast) = args.get(2) {
-                    let matrix = match range_from_ast(ast, self.name_scope(sheet)) {
-                        Some(range) => {
-                            let (rows, cols) =
-                                match range_from_ast(&args[0], self.name_scope(sheet)) {
-                                    Some(criteria) => (
-                                        criteria.row_end - criteria.row_start + 1,
-                                        criteria.col_end - criteria.col_start + 1,
-                                    ),
-                                    None => {
-                                        (criteria_range.rows as u32, criteria_range.cols as u32)
-                                    }
-                                };
-                            let sum_range = sum_range_extent(range, rows, cols);
-                            self.eval_range_matrix(sum_range, pass, depth + 1)
-                        }
-                        None => self.eval_matrix_arg(ast, sheet, pass, depth + 1),
-                    };
-                    match matrix {
-                        Ok(range) => range,
-                        Err(error) => return Value::Error(error),
-                    }
-                } else {
-                    EvalMatrix::new(
-                        criteria_range.rows,
-                        criteria_range.cols,
-                        criteria_range.values.clone(),
-                    )
-                };
-                if !criteria_range.same_shape(&value_range) {
-                    return Value::Error(FormulaError::Value);
-                }
-                aggregate_if(
-                    &value_range,
-                    &[(&criteria_range, &criterion)],
-                    func == Func::AverageIf,
-                )
-            }
+        let result = match func {
+            Func::CountIf => self.count_if(args, at, pass),
+            Func::CountIfs => self.count_ifs(args, at, pass),
+            Func::SumIf | Func::AverageIf => self.sum_if(args, at, pass, func == Func::AverageIf),
             Func::SumIfs | Func::AverageIfs | Func::MaxIfs | Func::MinIfs => {
-                if args.len() < 3 || args.len().is_multiple_of(2) {
-                    return Value::Error(FormulaError::Value);
-                }
-                let value_range = match self.eval_matrix_arg(&args[0], sheet, pass, depth + 1) {
-                    Ok(range) => range,
-                    Err(error) => return Value::Error(error),
-                };
-                let mut ranges = Vec::with_capacity((args.len() - 1) / 2);
-                let mut criteria = Vec::with_capacity((args.len() - 1) / 2);
-                for pair in args[1..].as_chunks::<2>().0 {
-                    let range = match self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1) {
-                        Ok(range) => range,
-                        Err(error) => return Value::Error(error),
-                    };
-                    if !value_range.same_shape(&range) {
-                        return Value::Error(FormulaError::Value);
-                    }
-                    let criterion = match self.eval_criterion(&pair[1], sheet, pass, depth + 1) {
-                        Ok(criterion) => criterion,
-                        Err(error) => return Value::Error(error),
-                    };
-                    ranges.push(range);
-                    criteria.push(criterion);
-                }
-                let pairs: Vec<_> = ranges.iter().zip(&criteria).collect();
-                if matches!(func, Func::MaxIfs | Func::MinIfs) {
-                    extreme_if(&value_range, &pairs, func == Func::MaxIfs)
-                } else {
-                    aggregate_if(&value_range, &pairs, func == Func::AverageIfs)
-                }
+                self.aggregate_ifs(func, args, at, pass)
             }
-            _ => Value::Error(FormulaError::Value),
+            _ => Err(FormulaError::Value),
+        };
+        result.unwrap_or_else(Value::Error)
+    }
+
+    /// COUNTIF(range, criterion).
+    fn count_if(
+        &self,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if args.len() != 2 {
+            return Err(FormulaError::Value);
         }
+        let range = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
+        let criterion = self.eval_criterion(&args[1], sheet, pass, depth + 1)?;
+        Ok(Value::number(
+            range
+                .values
+                .iter()
+                .filter(|value| criterion.matches(value))
+                .count() as f64,
+        ))
+    }
+
+    /// COUNTIFS(range, criterion, ...): ranges of one shape, counted where
+    /// every criterion matches.
+    fn count_ifs(
+        &self,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if args.is_empty() || !args.len().is_multiple_of(2) {
+            return Err(FormulaError::Value);
+        }
+        let mut ranges = Vec::with_capacity(args.len() / 2);
+        let mut criteria = Vec::with_capacity(args.len() / 2);
+        for pair in args.as_chunks::<2>().0 {
+            let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
+            if ranges
+                .first()
+                .is_some_and(|first: &EvalMatrix| !first.same_shape(&range))
+            {
+                return Err(FormulaError::Value);
+            }
+            let criterion = self.eval_criterion(&pair[1], sheet, pass, depth + 1)?;
+            ranges.push(range);
+            criteria.push(criterion);
+        }
+        let count = (0..ranges[0].values.len())
+            .filter(|&index| {
+                ranges
+                    .iter()
+                    .zip(&criteria)
+                    .all(|(range, criterion)| criterion.matches(&range.values[index]))
+            })
+            .count();
+        Ok(Value::number(count as f64))
+    }
+
+    /// SUMIF or `AVERAGEIF(range, criterion, [sum_range])`. A sum range given
+    /// as a reference takes the criteria range's size from its top-left
+    /// cell, as Excel does.
+    fn sum_if(
+        &self,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+        is_average: bool,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if !(2..=3).contains(&args.len()) {
+            return Err(FormulaError::Value);
+        }
+        let criteria_range = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
+        let criterion = self.eval_criterion(&args[1], sheet, pass, depth + 1)?;
+        let value_range = match args.get(2) {
+            Some(ast) => match range_from_ast(ast, self.name_scope(sheet)) {
+                Some(range) => {
+                    let (rows, cols) = match range_from_ast(&args[0], self.name_scope(sheet)) {
+                        Some(criteria) => (
+                            criteria.row_end - criteria.row_start + 1,
+                            criteria.col_end - criteria.col_start + 1,
+                        ),
+                        None => (criteria_range.rows as u32, criteria_range.cols as u32),
+                    };
+                    let sum_range = sum_range_extent(range, rows, cols);
+                    self.eval_range_matrix(sum_range, pass, depth + 1)?
+                }
+                None => self.eval_matrix_arg(ast, sheet, pass, depth + 1)?,
+            },
+            None => EvalMatrix::new(
+                criteria_range.rows,
+                criteria_range.cols,
+                criteria_range.values.clone(),
+            ),
+        };
+        if !criteria_range.same_shape(&value_range) {
+            return Err(FormulaError::Value);
+        }
+        Ok(aggregate_if(
+            &value_range,
+            &[(&criteria_range, &criterion)],
+            is_average,
+        ))
+    }
+
+    /// SUMIFS, AVERAGEIFS, MAXIFS or MINIFS(values, range, criterion, ...):
+    /// every range the shape of the values.
+    fn aggregate_ifs(
+        &self,
+        func: Func,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if args.len() < 3 || args.len().is_multiple_of(2) {
+            return Err(FormulaError::Value);
+        }
+        let value_range = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
+        let mut ranges = Vec::with_capacity((args.len() - 1) / 2);
+        let mut criteria = Vec::with_capacity((args.len() - 1) / 2);
+        for pair in args[1..].as_chunks::<2>().0 {
+            let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
+            if !value_range.same_shape(&range) {
+                return Err(FormulaError::Value);
+            }
+            let criterion = self.eval_criterion(&pair[1], sheet, pass, depth + 1)?;
+            ranges.push(range);
+            criteria.push(criterion);
+        }
+        let pairs: Vec<_> = ranges.iter().zip(&criteria).collect();
+        Ok(if matches!(func, Func::MaxIfs | Func::MinIfs) {
+            extreme_if(&value_range, &pairs, func == Func::MaxIfs)
+        } else {
+            aggregate_if(&value_range, &pairs, func == Func::AverageIfs)
+        })
     }
 }
