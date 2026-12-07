@@ -149,6 +149,10 @@ export function cellXml(
     return `<c r="${reference}"${style_attribute} t="e"><v>${value.error}</v></c>`;
   if (value.value === null) return `<c r="${reference}"${style_attribute}/>`;
   if (typeof value.value === "string") {
+    const index = context.sharedStrings?.index(value.value);
+    if (index !== undefined) {
+      return `<c r="${reference}"${style_attribute} t="s"><v>${index}</v></c>`;
+    }
     return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(value.value))}</t></is></c>`;
   }
   if (typeof value.value === "boolean") {
