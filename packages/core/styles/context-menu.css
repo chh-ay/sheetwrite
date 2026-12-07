@@ -252,6 +252,11 @@
   margin-top: var(--sheetwrite-space-2);
 }
 
+/* A short button ("OK") is still the pointer's target wide. */
+.sheetwrite-autofilter-footer > .sheetwrite-button {
+  min-width: var(--sheetwrite-control-min);
+}
+
 .sheetwrite-autofilter-condition {
   display: flex;
   gap: var(--sheetwrite-space-2);

@@ -790,9 +790,12 @@
   flex: none;
 }
 
-/* Excel's colour boxes in the rule editor. */
+/* Excel's colour boxes in the rule editor, as tall as the lists beside
+   them, and so a whole target on a touch screen. */
 .sheetwrite-rule-color {
+  box-sizing: border-box;
   width: calc(2 * var(--sheetwrite-control-height));
+  min-height: var(--sheetwrite-control-height);
   padding: 0;
 }
 

@@ -560,6 +560,8 @@ PivotTable tabs:
 - **PivotTable Analyze** ("PivotTable" on a narrow ribbon): **PivotTable
   Name** and **Options**; **Field Settings** of the active field; **Group
   Selection**, **Ungroup** and **Group Field** (see [Group](#group));
+  **Insert Slicer**, **Insert Timeline** and **Filter Connections** (see
+  [Slicers and timelines](#slicers-and-timelines));
   **Refresh** and **Refresh All**, and **Change Data Source**; **Clear**
   (**Clear All**, **Clear Filters**), **Select** (**Labels and Values**,
   **Values**, **Labels**, **Entire PivotTable**) and **Move PivotTable**;
@@ -594,8 +596,12 @@ data source ([Use slicers to filter data](https://support.microsoft.com/en-us/ex
 They sit over the cells of a worksheet like charts, in `sheet.slicers`.
 
 In the grid, select a PivotTable cell and choose **Insert › Slicer** or
-**Insert › Timeline**. **Insert Slicers** lists the PivotTable's fields to
-check, one slicer each; **Insert Timelines** lists its date fields. Then:
+**Insert › Timeline**, or **Insert Slicer** or **Insert Timeline** on
+**PivotTable Analyze › Filter**. **Insert Slicers** lists the PivotTable's
+fields to check, one slicer each; **Insert Timelines** lists its date fields.
+**Filter Connections**, beside them, lists the slicers and timelines of the
+PivotTable's data source and checks the ones that filter it; check or uncheck
+one to connect or disconnect it. Then:
 
 - **Click** a slicer button to keep that item alone. **Ctrl+click**, or turn
   on **Multi-Select (Alt+S)** in the header, to add or remove one item.
@@ -610,7 +616,9 @@ check, one slicer each; **Insert Timelines** lists its date fields. Then:
   PivotTables it filters), **Slicer Settings** (name, caption, **Display
   header**, item order and items with no data), the styles, and a slicer's
   **Columns** and button **Height** and **Width**, or a timeline's
-  **Header**, **Selection Label**, **Scrollbar** and **Time Level**.
+  **Header**, **Selection Label**, **Scrollbar** and **Time Level**. While
+  the width is automatic, **Width** shows the width the buttons are drawn at,
+  as Excel's does; it stays automatic until you type one.
 - Slicer buttons are at least 44 px tall on touch screens.
 
 A host sets them with `setSlicer`:

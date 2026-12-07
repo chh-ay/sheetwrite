@@ -19,11 +19,14 @@ import { resolve } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import type {
+  CellHyperlink,
   CellStyle,
   ChartDefinition,
+  DataValidationRule,
   Grid,
   PivotDefinition,
   PowerQueryCodec,
+  RowMetadata,
   SavedQuery,
   SheetSnapshot,
   SnapshotCell,
@@ -38,6 +41,8 @@ import {
   chartSourceReader,
 } from "../../packages/core/src/panels/chart-model.js";
 import { EXCEL_CHECKS_DIRECTORY, type ExcelCheck, readExcelChecks } from "./catalog.js";
+import { CHECK_DATA, type CheckData } from "./check-data.js";
+import { EXPORTED_INPUTS, INPUTS_DIRECTORY } from "./inputs.js";
 
 type Core = typeof import("../../packages/core/dist/index.js");
 
@@ -213,6 +218,10 @@ class CheckSheet {
   result: ResultBlock | null = null;
   /** Rows hidden by hand when the file opens. */
   readonly hidden_rows: number[] = [];
+  /** Row heights in CSS pixels that differ from the default. */
+  readonly heights = new Map<number, number>();
+  readonly hyperlinks: CellHyperlink[] = [];
+  readonly validation: DataValidationRule[] = [];
 
   constructor(
     readonly id: string,
@@ -305,15 +314,17 @@ class CheckSheet {
       ...(this.tables.length > 0 ? { tables: this.tables } : {}),
       ...(this.pivots.length > 0 ? { pivots: this.pivots } : {}),
       ...(this.charts.length > 0 ? { charts: this.charts } : {}),
-      ...(this.hidden_rows.length > 0
-        ? {
-            rowMeta: this.hidden_rows.map((row): [number, { hidden: boolean }] => [
-              row,
-              { hidden: true },
-            ]),
-          }
-        : {}),
+      ...(this.hyperlinks.length > 0 ? { hyperlinks: this.hyperlinks } : {}),
+      ...(this.validation.length > 0 ? { validationRules: this.validation } : {}),
+      ...(this.hidden_rows.length > 0 || this.heights.size > 0 ? { rowMeta: this.row_meta() } : {}),
     };
+  }
+
+  private row_meta(): [number, RowMetadata][] {
+    const meta = new Map<number, RowMetadata>();
+    for (const [row, height] of this.heights) meta.set(row, { height });
+    for (const row of this.hidden_rows) meta.set(row, { ...meta.get(row), hidden: true });
+    return [...meta];
   }
 }
 
@@ -337,6 +348,8 @@ interface BuiltCheck {
   readonly steps?: SheetwriteSteps;
   /** Done by hand: the sheet holds the check's text and a cell for the answer. */
   readonly manual?: true;
+  /** A check done by hand that starts from data: the sheet holding it, placed after the check's. */
+  readonly data?: CheckSheet;
 }
 
 const content_rows = (refs: readonly [what: string, row: number, col: number][]) =>
@@ -1868,9 +1881,64 @@ export const MANUAL_NOTES_ROW = 5;
 const MANUAL_STEPS_ROW = 7;
 const FRONT_MATTER = /^---\n[\s\S]*?\n---\n/u;
 
+const MAX_SHEET_NAME = 31;
+/** The data sheet of check `slug`: right after the check's own sheet in the tab order, within Excel's 31 characters. */
+const data_sheet_name = (slug: string) => `${slug.slice(0, MAX_SHEET_NAME - 1)}~`;
+
+/** Zero-based row and column of an A1 cell reference. */
+function cell_at(reference: string): { row: number; col: number } {
+  const match = /^([A-Z]+)(\d+)$/u.exec(reference);
+  if (!match?.[1] || !match[2]) throw new Error(`not a cell reference: ${reference}`);
+  let col = 0;
+  for (const letter of match[1]) col = col * 26 + letter.charCodeAt(0) - 64;
+  return { row: Number(match[2]) - 1, col: col - 1 };
+}
+
+/** The sheet holding `data` at the cells the check's steps name. */
+function data_sheet(check: ExcelCheck, data: CheckData): CheckSheet {
+  const sheet = new CheckSheet(`d-${check.id}`, data_sheet_name(check.id));
+  for (const block of data.blocks) {
+    const { row, col } = cell_at(block.at);
+    block.rows.forEach((values, row_index) =>
+      values.forEach((value, col_index) => {
+        if (typeof value === "object") {
+          sheet.formula(row + row_index, col + col_index, value.formula, block.style);
+        } else {
+          sheet.put(row + row_index, col + col_index, value, block.style);
+        }
+      }),
+    );
+  }
+  data.validation?.forEach(({ range: reference, condition }, index) => {
+    const [first = "", last = first] = reference.split(":");
+    const start = cell_at(first);
+    const end = cell_at(last);
+    sheet.validation.push({
+      id: `rule-${index + 1}`,
+      range: range(sheet.id, start.row, start.col, end.row, end.col),
+      condition,
+      policy: "reject",
+    });
+  });
+  for (const [col, width] of data.widths ?? []) sheet.widths.set(col, width);
+  for (const [row, height] of data.heights ?? []) sheet.heights.set(row, height);
+  return sheet;
+}
+
+/** How to start from the data sheet, which replaces the check's "type the values" start. */
+function data_start(data: CheckData, name: string): string {
+  const start = data.newBook
+    ? `Start from sheet ${name}: right-click its tab › Move or Copy… › To book: (new book), check Create a copy, and do the steps in the new workbook. ${data.newBook}`
+    : `Start from sheet ${name} (click here), and do the steps on it.`;
+  const typed = "It already holds what the steps type at the start, at the cells they name.";
+  return [start, typed, data.note].filter(Boolean).join(" ");
+}
+
 /**
  * A check the workbook cannot set up or compare: its issue, input and result from the check's
- * front matter, its text, and cells for what Excel did.
+ * front matter, its text, and cells for what Excel did. A check that starts by typing values
+ * gets a data sheet with them instead; one that starts from a Sheetwrite export names the file
+ * this script wrote under `inputs/`.
  */
 function manual_check(check: ExcelCheck): BuiltCheck {
   const sheet = new CheckSheet(`m-${check.id}`, check.id);
@@ -1879,10 +1947,24 @@ function manual_check(check: ExcelCheck): BuiltCheck {
     .replace(FRONT_MATTER, "")
     .split("\n")
     .filter((line) => line.trim() !== "" && !line.startsWith("# "));
+  const data = CHECK_DATA[check.id];
+  const data_sheet_of_check = data && data_sheet(check, data);
+  const exported = EXPORTED_INPUTS[check.id];
 
   sheet.put(0, 0, check.title, BOLD);
   sheet.put(1, 0, `Issue: ${check.issue}`);
-  sheet.put(2, 0, `Open or start with: ${check.input}`);
+  if (data && data_sheet_of_check) {
+    sheet.put(2, 0, data_start(data, data_sheet_of_check.name));
+    sheet.hyperlinks.push({
+      id: "data-sheet",
+      range: range(sheet.id, 2, 0, 2, 0),
+      target: { kind: "internal", range: range(data_sheet_of_check.id, 0, 0, 0, 0) },
+    });
+  } else if (exported) {
+    sheet.put(2, 0, `Open ${INPUTS_DIRECTORY}/${exported.file}: ${exported.start}`);
+  } else {
+    sheet.put(2, 0, `Open or start with: ${check.input}`);
+  }
   sheet.put(3, 0, `Attach or record: ${check.result}`);
   sheet.put(MANUAL_ANSWER_ROW, 0, "Same as the check expects? Type yes, no or skipped:", BOLD);
   sheet.put(MANUAL_NOTES_ROW, 0, "Notes (what differed):", BOLD);
@@ -1894,6 +1976,7 @@ function manual_check(check: ExcelCheck): BuiltCheck {
     info: { sheet: check.id, check: check.title, issues: check.issue, seconds: MANUAL_SECONDS },
     sheet,
     manual: true,
+    ...(data_sheet_of_check ? { data: data_sheet_of_check } : {}),
   };
 }
 
@@ -1901,6 +1984,7 @@ function sheet_order({ checks }: Layout, start: CheckSheet): SheetSnapshot[] {
   const sheets: SheetSnapshot[] = [start.snapshot(0)];
   for (const check of checks) {
     if (check.sheet) sheets.push(check.sheet.snapshot(0));
+    if (check.data) sheets.push(check.data.snapshot(0));
     sheets.push(...(check.dashboards ?? []));
   }
   return sheets.map((sheet, order) => ({ ...sheet, order }));
@@ -1943,7 +2027,8 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
   };
 }
 
-function create_grid(
+/** A grid over `snapshot` in the DOM, as a user's page has one; `dispose` removes it. */
+export function createCheckGrid(
   sheetwrite: Sheetwrite,
   snapshot: WorkbookSnapshot,
 ): { grid: Grid; dispose(): void } {
@@ -1970,7 +2055,7 @@ async function sheetwrite_answers(
   built: Layout,
   start: CheckSheet,
 ): Promise<void> {
-  const scratch = create_grid(sheetwrite, workbook_snapshot(built, start));
+  const scratch = createCheckGrid(sheetwrite, workbook_snapshot(built, start));
   const read_answers = (checks: readonly BuiltCheck[]) => {
     for (const { sheet } of checks) {
       const block = sheet?.result;
@@ -2018,7 +2103,7 @@ export async function excelChecksWorkbook(
   const built = await layout(sheetwrite, options.afterSteps === true);
   const start = start_sheet(built.checks);
   await sheetwrite_answers(sheetwrite, built, start);
-  const final = create_grid(sheetwrite, workbook_snapshot(built, start));
+  const final = createCheckGrid(sheetwrite, workbook_snapshot(built, start));
   try {
     const warnings: string[] = [];
     const bytes = await sheetwrite.core.toXlsxWorkbook(final.grid, {

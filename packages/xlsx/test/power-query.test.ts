@@ -4,6 +4,7 @@ import type { PowerQueryCodec, SavedQuery } from "@sheetwrite/core";
 import { unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
+import { packageProblems } from "./raw-opc.js";
 import { book, collectWarnings, editParts, partText, range, sheet } from "./workbook-fixtures.js";
 
 // A codec with fixed M text: these tests cover packaging, not M translation.
@@ -67,12 +68,8 @@ describe("Power Query packaging", () => {
         message: expect.stringContaining("host-source"),
       }),
     );
-    const table_xml = partText(bytes, "xl/tables/table1.xml");
-    expect(table_xml).toContain('tableType="queryTable"');
-    expect(table_xml).toContain('queryTableFieldId="1"');
-    expect(partText(bytes, "xl/tables/_rels/table1.xml.rels")).toContain("queryTable1.xml");
-    expect(partText(bytes, "xl/queryTables/queryTable1.xml")).toContain('connectionId="1"');
-    expect(partText(bytes, "[Content_Types].xml")).toContain("/xl/connections.xml");
+    expect(partText(bytes, "xl/tables/table1.xml")).toContain('tableType="queryTable"');
+    expect(packageProblems(bytes)).toEqual([]);
   });
 
   it("binds a re-exported table to its kept connection without rewriting the kept parts", async () => {
@@ -83,6 +80,7 @@ describe("Power Query packaging", () => {
     expect(imported.workbook.queries).toEqual([sales]);
     expect(unzipSync(second)["xl/connections.xml"]).toEqual(unzipSync(first)["xl/connections.xml"]);
     expect(partText(second, "xl/queryTables/queryTable1.xml")).toContain('connectionId="1"');
+    expect(packageProblems(second)).toEqual([]);
   });
 
   it("restores definitions from hidden metadata when no M parts were written", async () => {
