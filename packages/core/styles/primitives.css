@@ -697,7 +697,10 @@
    inset by exactly one --sheetwrite-inset on all sides (the track's padding,
    no margins, stretched), and its radius is the track's inner radius less
    that inset, so the corners are concentric. The track hugs its segments;
-   data-width="full" spreads them as equal columns across the full width. */
+   data-width="full" spreads them as equal columns across the full width.
+   There a label longer than its column wraps between words, as a phone's
+   PivotTable Options does with "Layout & Format", and no column is narrower
+   than its longest word. */
 .sheetwrite-segmented {
   box-sizing: border-box;
   display: inline-grid;
@@ -713,7 +716,16 @@
 
 .sheetwrite-segmented[data-width="full"] {
   display: grid;
-  grid-auto-columns: 1fr;
+  grid-auto-columns: minmax(min-content, 1fr);
+}
+
+/* An equal column centres its label, so a narrower side padding changes
+   nothing until the label needs the room, and then it wraps once, not
+   word by word. */
+.sheetwrite-segmented[data-width="full"] > .sheetwrite-segment {
+  padding-inline: var(--sheetwrite-space-2);
+  text-align: center;
+  white-space: normal;
 }
 
 /* A segment sits inside its track's inset, but is still at least the

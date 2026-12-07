@@ -314,6 +314,7 @@
 }
 
 .sw-showcase__call {
+  position: relative;
   display: grid;
   gap: var(--sw-space-0-5);
   padding: var(--sw-space-2);
@@ -344,6 +345,14 @@
 
 a.sw-showcase__call-name:hover {
   text-decoration: underline;
+}
+
+/* The name's link reaches over its whole row, which tints as one, so a tap
+   anywhere on the call is a whole touch target (WCAG 2.5.8). */
+a.sw-showcase__call-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .sw-showcase__call-summary {

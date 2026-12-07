@@ -817,12 +817,15 @@ button.sheetwrite-panel-card {
     height: 100%;
   }
 
+  /* Visually hidden, as .sheetwrite-keys-hidden-label is: on one line, so
+     the text does not break a letter per line in the hairline box. */
   .sheetwrite-keys-table thead {
     position: absolute;
     width: var(--sheetwrite-hairline);
     height: var(--sheetwrite-hairline);
     overflow: hidden;
     clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .sheetwrite-keys-table tbody tr {

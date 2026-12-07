@@ -62,6 +62,8 @@ const EMPTY_PIN_COLUMNS = new Uint32Array(0);
 const STRING_CACHE_CAP = 65_536;
 const WINDOW_SCRATCH_MAX_REUSE = 65_536;
 const UTF8_DECODER = new TextDecoder();
+/** First size of the buffer a sheet's formula UTF-8 collects in; it doubles as it fills. */
+const INITIAL_SOURCE_BYTES = 4_096;
 const DEFAULT_HYPERLINK_STYLE: CellStyle = { color: "#0563C1", underline: true };
 /** The formula a rule is sent as while the formulas of its kind load: it holds nowhere. */
 const NEVER_HOLDS = "=FALSE";
@@ -70,6 +72,14 @@ const WINDOW_PACKED_MAGIC = 0x3157_4e53;
 /** Version 2 lists the rules that reach the window before the conditional masks. */
 const WINDOW_PACKED_VERSION = 2;
 const WINDOW_PACKED_HEADER_BYTES = 10 * Uint32Array.BYTES_PER_ELEMENT;
+
+/** `bytes`, or a copy at least `needed` bytes long, twice as long as `bytes` at least. */
+function with_capacity(bytes: Uint8Array, needed: number): Uint8Array {
+  if (needed <= bytes.length) return bytes;
+  const grown = new Uint8Array(Math.max(needed, bytes.length * 2));
+  grown.set(bytes);
+  return grown;
+}
 
 export interface DecodedPackedWindow {
   readonly nRows: number;
@@ -310,8 +320,15 @@ export class StoreWindowReader {
     const formula_sources: string[] = [];
     const reference_offsets: number[] = [];
     const reference_targets: number[] = [];
+    // Each distinct pool string crosses from WASM once; text cells repeat a few strings.
     const string_ids: number[] = [];
+    const string_slots = new Map<number, number>();
     const string_offsets: number[] = [];
+    const string_cells: number[] = [];
+    // Every formula's UTF-8 is decoded in one call, then cut by its UTF-16 length.
+    let source_bytes: Uint8Array = new Uint8Array(INITIAL_SOURCE_BYTES);
+    let source_used = 0;
+    const source_units: number[] = [];
     const errors = new Map<number, CellErrorCode>();
     let cursor = 0;
 
@@ -361,8 +378,14 @@ export class StoreWindowReader {
           throw new Error("Sheetwrite: invalid persisted string id");
         }
 
-        string_ids.push(string_id);
+        let slot = string_slots.get(string_id);
+        if (slot === undefined) {
+          slot = string_ids.length;
+          string_slots.set(string_id, slot);
+          string_ids.push(string_id);
+        }
         string_offsets.push(offset);
+        string_cells.push(slot);
       }
 
       if (source_kind === 1) {
@@ -371,21 +394,25 @@ export class StoreWindowReader {
           throw new Error("Sheetwrite: truncated persisted formula source");
         }
 
-        const bytes = new Uint8Array(source_length);
+        source_bytes = with_capacity(source_bytes, source_used + source_length);
+        let units = 0;
         for (let word_index = 0; word_index < word_count; word_index++) {
           const word = packed[cursor++]!;
           if (!Number.isSafeInteger(word) || word < 0 || word > 0xffff_ffff) {
             throw new Error("Sheetwrite: invalid persisted formula source");
           }
 
-          for (let byte = 0; byte < 4; byte++) {
-            const byte_index = word_index * 4 + byte;
-            if (byte_index < bytes.length) bytes[byte_index] = (word >>> (byte * 8)) & 0xff;
+          const word_bytes = Math.min(4, source_length - word_index * 4);
+          for (let byte = 0; byte < word_bytes; byte++) {
+            const value = (word >>> (byte * 8)) & 0xff;
+            source_bytes[source_used++] = value;
+            // A lead byte starts a character: four-byte ones take a surrogate pair.
+            if ((value & 0xc0) !== 0x80) units += value >= 0xf0 ? 2 : 1;
           }
         }
 
         formula_offsets.push(offset);
-        formula_sources.push(UTF8_DECODER.decode(bytes));
+        source_units.push(units);
       } else if (source_kind === 2) {
         if (source_length !== 3 || cursor + 3 > packed.length) {
           throw new Error("Sheetwrite: invalid persisted reference source");
@@ -412,15 +439,25 @@ export class StoreWindowReader {
       }
     }
 
+    const joined_sources = UTF8_DECODER.decode(source_bytes.subarray(0, source_used));
+    let source_start = 0;
+    for (const units of source_units) {
+      formula_sources.push(joined_sources.slice(source_start, source_start + units));
+      source_start += units;
+    }
+    if (source_start !== joined_sources.length) {
+      throw new Error("Sheetwrite: invalid persisted formula source");
+    }
+
     this.sync_string_pool_epoch(string_pool_epoch);
     if (string_ids.length > 0) {
       const texts = this.wasm.poolStrings(Uint32Array.from(string_ids));
-      if (texts.length !== string_offsets.length) {
+      if (texts.length !== string_ids.length) {
         throw new Error("Sheetwrite: invalid persisted string projection");
       }
 
-      for (let index = 0; index < texts.length; index++) {
-        values[string_offsets[index]!] = texts[index] ?? null;
+      for (let index = 0; index < string_offsets.length; index++) {
+        values[string_offsets[index]!] = texts[string_cells[index]!] ?? null;
       }
     }
 

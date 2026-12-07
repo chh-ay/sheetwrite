@@ -332,7 +332,7 @@ Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/c
 | `--sheetwrite-radius-policy` | `0.375` | Corner radius as a fraction of half a control's height: `0` square, `1` a pill |
 | `--sheetwrite-target-fine` | `32px` | Smallest control with a mouse |
 | `--sheetwrite-target-dense` | `24px` | Smallest dense control (toolbars, dense lists) and chip |
-| `--sheetwrite-target-coarse` | `44px` | Smallest target on a touch screen. A dialog's buttons paint a box 8 px smaller inside it |
+| `--sheetwrite-target-coarse` | `44px` | Smallest target on a touch screen, also for a name box or formula bar you mount outside the shell. A dialog's buttons, a phone's color swatches and a slicer's values paint a box 8 px smaller inside it |
 | `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
 | `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
 | `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid host, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |

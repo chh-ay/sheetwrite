@@ -20,6 +20,7 @@ import { StylesRegistry } from "../src/styles.js";
 import {
   block,
   book,
+  cellTexts,
   cellsOf,
   collectWarnings,
   editParts,
@@ -503,9 +504,11 @@ describe("XLSX pivot tables", () => {
     const fresh = { rows: 2, cols: 2, cells: ["Fresh", 1, 2, 3] };
     const refreshed = await toXlsxWorkbook(authored([{ ...pivot, savedOutput: fresh }]));
     const report_part = "xl/worksheets/sheet2.xml";
-    expect(partText(refreshed, report_part)).toContain("Fresh");
+    expect([...cellTexts(refreshed, report_part).values()]).toContain("Fresh");
+    // Excel writes the shared strings again; the Data sheet's strings keep their indices.
     const merged = editParts(blocked_bytes, {
       [report_part]: partText(refreshed, report_part),
+      "xl/sharedStrings.xml": partText(refreshed, "xl/sharedStrings.xml"),
       [TABLE_ONE]: partText(refreshed, TABLE_ONE),
     });
     const report = sheetNamed(await fromXlsxWorkbook(merged), "Report");

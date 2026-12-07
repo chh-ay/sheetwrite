@@ -41,9 +41,22 @@ function convert_formulas(engine, formulas, exporting, legacy) {
   const indices = new Uint32Array(formulas.length);
   const converted = engine.convertXlsxFormulas(joined, ends, exporting, legacy, indices);
 
+  return with_changes(formulas, converted, indices);
+}
+
+/**
+ * `formulas` with each changed formula a batch call returned at the input index the call
+ * wrote for it; every other formula keeps its string.
+ *
+ * @param {readonly string[]} formulas
+ * @param {readonly string[]} changed
+ * @param {Uint32Array} indices
+ * @returns {string[]}
+ */
+function with_changes(formulas, changed, indices) {
   const results = formulas.slice();
   let index_position = 0;
-  for (const source of converted) {
+  for (const source of changed) {
     const index = indices[index_position++];
     if (index === undefined || index >= results.length) {
       throw new Error("Sheetwrite: XLSX formula change has no input source");
@@ -87,4 +100,31 @@ export function arrayFormulaIndices(engine, formulas) {
   if (formulas.length === 0) return new Uint32Array();
   const { joined, ends } = joined_sources(formulas);
   return engine.xlsxArrayFormulas(joined, ends);
+}
+
+/**
+ * The formulas in XLSX spelling and the indices of those that Excel must read as dynamic
+ * arrays, from one `exportXlsxFormulas` call: what `formulasToXlsx` and `arrayFormulaIndices`
+ * return, with each formula read once.
+ *
+ * @param {Pick<typeof import("./pkg/sheetwrite_wasm.js"), "exportXlsxFormulas">} engine
+ * @param {readonly string[]} formulas
+ * @returns {{ formulas: string[], arrayIndices: Uint32Array }}
+ */
+export function formulasForXlsxExport(engine, formulas) {
+  if (formulas.length === 0) return { formulas: [], arrayIndices: new Uint32Array() };
+
+  const { joined, ends } = joined_sources(formulas);
+  const indices = new Uint32Array(formulas.length);
+  const dynamic = new Uint8Array(formulas.length);
+  const changed = engine.exportXlsxFormulas(joined, ends, indices, dynamic);
+
+  let array_count = 0;
+  for (const flag of dynamic) array_count += flag;
+  const array_indices = new Uint32Array(array_count);
+  let array_position = 0;
+  for (let index = 0; index < dynamic.length; index++) {
+    if (dynamic[index] === 1) array_indices[array_position++] = index;
+  }
+  return { formulas: with_changes(formulas, changed, indices), arrayIndices: array_indices };
 }
