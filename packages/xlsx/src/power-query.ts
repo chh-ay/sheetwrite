@@ -1,5 +1,4 @@
 import type {
-  PowerQueryCodec,
   SavedQuery,
   WorkbookSnapshot,
   WorkbookTable,
@@ -426,11 +425,11 @@ function metadata_entry(type: string, value: string): string {
 }
 
 /**
- * The entries Excel writes for a query loaded to a table: `FillObjectType` Table and
- * `FillTarget` bind the worksheet's query table to the query, and the column names, their
- * identities and the row count describe the result the table holds.
+ * The entries Excel writes for a query loaded to a table, as type and value: `FillObjectType`
+ * Table and `FillTarget` bind the worksheet's query table to the query, and the column names,
+ * their identities and the row count describe the result the table holds.
  */
-function table_fill_entries(member: string, fill: TableFill): string[] {
+function table_fill_values(member: string, fill: TableFill): [type: string, value: string][] {
   const identities = fill.columns.map(
     (column, index) => `Section1/${member}/AutoRemovedColumns1.{${column},${index}}`,
   );
@@ -445,21 +444,21 @@ function table_fill_entries(member: string, fill: TableFill): string[] {
     RelationshipInfo: [],
   };
   return [
-    metadata_entry("FillEnabled", "l1"),
-    metadata_entry("FillObjectType", "sTable"),
-    metadata_entry("FillToDataModelEnabled", "l0"),
-    metadata_entry("QueryID", `s${stable_guid(member)}`),
-    metadata_entry("BufferNextRefresh", "l1"),
-    metadata_entry("ResultType", "sTable"),
-    metadata_entry("NameUpdatedAfterFill", "l0"),
-    metadata_entry("FillTarget", `s${fill.table}`),
-    metadata_entry("FilledCompleteResultToWorksheet", "l1"),
-    metadata_entry("RelationshipInfoContainer", `s${JSON.stringify(relationships)}`),
-    metadata_entry("FillStatus", "sComplete"),
-    metadata_entry("FillColumnNames", `s${JSON.stringify(fill.columns)}`),
-    metadata_entry("FillErrorCount", "l0"),
-    metadata_entry("FillErrorCode", "sUnknown"),
-    metadata_entry("FillCount", `l${fill.rows}`),
+    ["FillEnabled", "l1"],
+    ["FillObjectType", "sTable"],
+    ["FillToDataModelEnabled", "l0"],
+    ["QueryID", `s${stable_guid(member)}`],
+    ["BufferNextRefresh", "l1"],
+    ["ResultType", "sTable"],
+    ["NameUpdatedAfterFill", "l0"],
+    ["FillTarget", `s${fill.table}`],
+    ["FilledCompleteResultToWorksheet", "l1"],
+    ["RelationshipInfoContainer", `s${JSON.stringify(relationships)}`],
+    ["FillStatus", "sComplete"],
+    ["FillColumnNames", `s${JSON.stringify(fill.columns)}`],
+    ["FillErrorCount", "l0"],
+    ["FillErrorCode", "sUnknown"],
+    ["FillCount", `l${fill.rows}`],
   ];
 }
 
@@ -467,7 +466,7 @@ function table_fill_entries(member: string, fill: TableFill): string[] {
 function metadata_xml(members: readonly MemberEntry[], digest: string): string {
   const items = members.map(({ member, fill }) => {
     const fill_entries = fill
-      ? table_fill_entries(member, fill)
+      ? table_fill_values(member, fill).map(([type, value]) => metadata_entry(type, value))
       : [
           metadata_entry("FillEnabled", "l0"),
           metadata_entry("FillObjectType", "sConnectionOnly"),
@@ -527,7 +526,24 @@ interface PowerQueryParts {
   readonly workbookRelationships: ReadonlyArray<{ type: string; target: string }>;
   readonly contentTypeOverrides: ReadonlyArray<{ part: string; contentType: string }>;
   readonly parts: readonly ZipPart[];
+  /** Retained parts written with these bytes instead of their own. */
+  readonly replaced: ReadonlyMap<string, Uint8Array>;
   readonly tables: ReadonlyMap<string, QueryTableBinding>;
+}
+
+/** The table each query fills, by its member name in the section. */
+function query_fills(
+  snapshot: WorkbookSnapshot,
+  queries: readonly SavedQuery[],
+  members: readonly string[],
+): Map<string, TableFill> {
+  const tables = new Map(workbook_tables(snapshot).map((entry) => [entry.table.id, entry.table]));
+  const fills = new Map<string, TableFill>();
+  queries.forEach((query, index) => {
+    const table = query.output ? tables.get(query.output.table) : undefined;
+    if (table) fills.set(members[index] ?? query.name, table_fill(table));
+  });
+  return fills;
 }
 
 /**
@@ -548,14 +564,22 @@ function prepare_power_query(
   );
   if (source?.graphs.some((graph) => graph.queries === digest)) {
     // Unchanged retained parts keep their M byte-for-byte; tables still bind to their connections.
-    return retained && codec && queries.length > 0
-      ? {
-          workbookRelationships: [],
-          contentTypeOverrides: [],
-          parts: [],
-          tables: retained_bindings(source, retained.target, queries, codec),
-        }
-      : undefined;
+    if (!retained || !codec || queries.length === 0) return undefined;
+    const members = codec.encode(queries).members;
+    // A query table is written in Excel's shape, so its query's metadata must say it fills the
+    // table; a file an older writer saved lacks those entries, and they are added.
+    const mashup = source.graphs.find(
+      (graph) => graph.queries === digest && graph !== retained,
+    )?.target;
+    const item = mashup === undefined ? undefined : retained_part_bytes(source, mashup);
+    const patched = item && filled_mashup_item(item, query_fills(snapshot, queries, members));
+    return {
+      workbookRelationships: [],
+      contentTypeOverrides: [],
+      parts: [],
+      replaced: new Map(mashup !== undefined && patched ? [[mashup, patched]] : []),
+      tables: retained_bindings(source, retained.target, queries, members),
+    };
   }
   if (queries.length === 0) return undefined;
 
@@ -581,13 +605,11 @@ function prepare_power_query(
     number += 1;
 
   const tables = new Map<string, QueryTableBinding>();
-  const output_tables = new Map(
-    workbook_tables(snapshot).map((entry) => [entry.table.id, entry.table]),
-  );
+  const fills = query_fills(snapshot, queries, exported.members);
   const members: MemberEntry[] = queries.map((query, index) => {
     const member = exported.members[index] ?? query.name;
-    const table = query.output ? output_tables.get(query.output.table) : undefined;
-    return table ? { member, fill: table_fill(table) } : { member };
+    const fill = fills.get(member);
+    return fill ? { member, fill } : { member };
   });
 
   const item_part = `customXml/item${number}.xml`;
@@ -637,7 +659,26 @@ function prepare_power_query(
     relationships.push({ type: CONNECTIONS_REL, target: "connections.xml" });
   }
 
-  return { workbookRelationships: relationships, contentTypeOverrides: overrides, parts, tables };
+  return {
+    workbookRelationships: relationships,
+    contentTypeOverrides: overrides,
+    parts,
+    replaced: new Map(),
+    tables,
+  };
+}
+
+/** The bytes of retained part `name`, inflated. */
+function retained_part_bytes(
+  source: NonNullable<WorkbookSnapshot["workbook"]["xlsxSource"]>,
+  name: string,
+): Uint8Array | undefined {
+  const part = source.parts.find((candidate) => candidate.name === name);
+  if (!part) return undefined;
+  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
+  return part.method === 0
+    ? compressed
+    : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
 }
 
 /** Connection ids in a retained connections part, by the query each one names. */
@@ -645,19 +686,12 @@ function retained_bindings(
   source: NonNullable<WorkbookSnapshot["workbook"]["xlsxSource"]>,
   target: string,
   queries: readonly SavedQuery[],
-  codec: PowerQueryCodec,
+  members: readonly string[],
 ): Map<string, QueryTableBinding> {
   const bindings = new Map<string, QueryTableBinding>();
-  const part = source.parts.find((candidate) => candidate.name === target);
-  if (!part) return bindings;
-
-  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
-  const bytes =
-    part.method === 0
-      ? compressed
-      : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
+  const bytes = retained_part_bytes(source, target);
+  if (!bytes) return bindings;
   const text = utf8_decoder.decode(bytes);
-  const members = codec.encode(queries).members;
 
   queries.forEach((query, index) => {
     const member = members[index];
@@ -676,6 +710,118 @@ function retained_bindings(
   });
 
   return bindings;
+}
+
+const METADATA_ITEM = /<Item>([\s\S]*?)<\/Item>/gu;
+const XML_ENTITIES: Readonly<Record<string, string>> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
+/** The query a metadata `ItemPath` such as `Section1/Sales` names; Excel writes it URL-encoded. */
+function item_members(path: string): string[] {
+  const text = path.replace(
+    /&(?:amp|lt|gt|quot|apos);/gu,
+    (entity) => XML_ENTITIES[entity] ?? entity,
+  );
+  const [section, member, ...rest] = text.split("/");
+  if (section !== "Section1" || member === undefined || rest.length > 0) return [];
+  try {
+    return [member, decodeURIComponent(member)];
+  } catch {
+    return [member];
+  }
+}
+
+/**
+ * `xml`, the metadata of a DataMashup, with the fill entries each query item lacks for the
+ * table it fills; undefined when no item lacks one. Only those entries are added: every other
+ * character stays as it was.
+ */
+function filled_metadata_xml(
+  xml: string,
+  fills: ReadonlyMap<string, TableFill>,
+): string | undefined {
+  let changed = false;
+  const result = xml.replace(METADATA_ITEM, (item, body: string) => {
+    if (/<ItemType>([^<]*)<\/ItemType>/u.exec(body)?.[1] !== "Formula") return item;
+    const path = /<ItemPath>([^<]*)<\/ItemPath>/u.exec(body)?.[1] ?? "";
+    const member = item_members(path).find((candidate) => fills.has(candidate));
+    const fill = member === undefined ? undefined : fills.get(member);
+    if (member === undefined || !fill) return item;
+    const present = new Set(
+      [...body.matchAll(/<Entry\b[^>]*\bType="([^"]*)"/gu)].map((match) => match[1]),
+    );
+    const missing = table_fill_values(member, fill)
+      .filter(([type]) => !present.has(type))
+      .map(([type, value]) => metadata_entry(type, value))
+      .join("");
+    if (missing === "") return item;
+    changed = true;
+    return item.includes("</StableEntries>")
+      ? item.replace("</StableEntries>", `${missing}</StableEntries>`)
+      : item.replace(/<StableEntries\s*\/>/u, `<StableEntries>${missing}</StableEntries>`);
+  });
+  return changed ? result : undefined;
+}
+
+function utf16le_bytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(2 * text.length);
+  const view = new DataView(bytes.buffer);
+  for (let index = 0; index < text.length; index++) {
+    view.setUint16(2 * index, text.charCodeAt(index), true);
+  }
+  return bytes;
+}
+
+/**
+ * A retained DataMashup item whose metadata gains the fill entries it lacks, in the item's
+ * own encoding; undefined when it lacks none or cannot be read. The package parts,
+ * permissions and permission bindings keep their bytes.
+ */
+function filled_mashup_item(
+  item: Uint8Array,
+  fills: ReadonlyMap<string, TableFill>,
+): Uint8Array | undefined {
+  if (fills.size === 0 || starts_with(item, UTF16_BE_BOM)) return undefined;
+  const utf16 = starts_with(item, UTF16_LE_BOM);
+  const text = utf16
+    ? new TextDecoder("utf-16le").decode(item.subarray(2))
+    : new TextDecoder("utf-8", { ignoreBOM: true }).decode(item);
+  const match = /(<DataMashup\b[^>]*>)([^<]*)(<\/DataMashup>)/u.exec(text);
+  if (!match?.[1] || match[2] === undefined || !match[3]) return undefined;
+
+  const binary = decode_base64(match[2].trim());
+  const [package_parts, permissions, metadata, bindings] = streams(binary);
+  if (!package_parts || !permissions || !metadata || !bindings) return undefined;
+  const xml_length = uint32(new DataView(metadata.buffer, metadata.byteOffset), UINT32_BYTES);
+  const xml_end = 2 * UINT32_BYTES + xml_length;
+  const xml = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+    metadata.subarray(2 * UINT32_BYTES, xml_end),
+  );
+  const filled = filled_metadata_xml(xml, fills);
+  if (filled === undefined) return undefined;
+
+  const patched = concat([
+    binary.subarray(0, UINT32_BYTES),
+    length_prefixed(package_parts),
+    length_prefixed(permissions),
+    length_prefixed(
+      concat([
+        metadata.subarray(0, UINT32_BYTES),
+        length_prefixed(utf8.encode(filled)),
+        metadata.subarray(xml_end),
+      ]),
+    ),
+    length_prefixed(bindings),
+  ]);
+  const patched_text = `${text.slice(0, match.index)}${match[1]}${encode_base64(patched)}${match[3]}${text.slice(match.index + match[0].length)}`;
+  return utf16
+    ? concat([Uint8Array.from(UTF16_LE_BOM), utf16le_bytes(patched_text)])
+    : utf8.encode(patched_text);
 }
 
 /**
@@ -707,7 +853,10 @@ export function withPowerQuery(
       ? { workbookXml: (ids: readonly string[]) => workbook_xml(ids.slice(0, own_count)) }
       : {}),
     *parts() {
-      yield* preserved?.parts?.() ?? [];
+      for (const part of preserved?.parts?.() ?? []) {
+        const replaced = query.replaced.get(part.name);
+        yield replaced ? { name: part.name, data: replaced } : part;
+      }
       yield* query.parts;
     },
     // A queryTable part kept from the file is written unchanged before a new one.
