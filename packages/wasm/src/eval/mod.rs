@@ -953,16 +953,6 @@ pub(crate) struct ConditionalPlace {
     pub(crate) shift: (u32, u32),
 }
 
-impl ConditionalPlace {
-    /// The first sheet's top-left cell, unshifted: measures, which have no
-    /// cell of their own.
-    pub(crate) const ORIGIN: Self = Self {
-        sheet: 0,
-        target: (0, 0),
-        shift: (0, 0),
-    };
-}
-
 impl CellStore {
     pub(crate) fn recompute_sheet(&mut self, sheet: usize) {
         self.recompute_seed_sheets(&[sheet]);

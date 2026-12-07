@@ -28,6 +28,14 @@ use crate::formula_slots::FormulaResults;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
+/// A measure has no cell of its own: it evaluates at the first sheet's
+/// top-left cell, unshifted.
+const MEASURE_PLACE: ConditionalPlace = ConditionalPlace {
+    sheet: 0,
+    target: (0, 0),
+    shift: (0, 0),
+};
+
 /// A measure resolved once per pivot pass: its formula with each model
 /// column replaced by a local name, and the columns those names stand for.
 struct PreparedMeasure {
@@ -787,7 +795,7 @@ impl CellStore {
         ) {
             Value::Error(FormulaError::Value)
         } else {
-            self.eval_conditional_ast(expression, ConditionalPlace::ORIGIN, &mut results)
+            self.eval_conditional_ast(expression, MEASURE_PLACE, &mut results)
         };
         unbind_slots(&mut results);
         value
@@ -1026,11 +1034,8 @@ impl CellStore {
             if !reads.columns.is_empty() {
                 return Err(FormulaError::Value);
             }
-            let result = self.eval_conditional_ast(
-                &checked,
-                ConditionalPlace::ORIGIN,
-                &mut FormulaResults::default(),
-            );
+            let result =
+                self.eval_conditional_ast(&checked, MEASURE_PLACE, &mut FormulaResults::default());
             if let Value::Error(error) = result {
                 return Err(error);
             }
