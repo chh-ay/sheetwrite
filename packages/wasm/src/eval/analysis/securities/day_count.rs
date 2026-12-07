@@ -138,15 +138,15 @@ impl Date {
         self.day
     }
 
-    pub(crate) fn is_last_day_of_month(self) -> bool {
+    pub(crate) const fn is_last_day_of_month(self) -> bool {
         self.day == days_in_month(self.year, self.month)
     }
 
-    pub(crate) fn is_leap_year(self) -> bool {
+    pub(crate) const fn is_leap_year(self) -> bool {
         is_leap_year(self.year)
     }
 
-    fn is_last_day_of_february(self) -> bool {
+    const fn is_last_day_of_february(self) -> bool {
         self.month == FEBRUARY && self.is_last_day_of_month()
     }
 
@@ -171,7 +171,7 @@ impl Date {
         Self { day, ..self }
     }
 
-    pub(crate) fn month_end(self) -> Self {
+    pub(crate) const fn month_end(self) -> Self {
         self.with_day(days_in_month(self.year, self.month))
     }
 }
@@ -226,13 +226,14 @@ pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
 /// 30th when the start date is one too, and an end date on the 31st when the
 /// start day is 30 or 31. `change_both` changes such end dates whatever the
 /// start date.
-pub(crate) fn days_360_us(start: Date, end: Date, change_both: bool) -> f64 {
+pub(crate) const fn days_360_us(start: Date, end: Date, change_both: bool) -> f64 {
     let mut start_day = start.day;
-    let mut end_day = end.day;
-
-    if end.is_last_day_of_february() && (start.is_last_day_of_february() || change_both) {
-        end_day = DAYS_PER_30_360_MONTH;
-    }
+    let mut end_day =
+        if end.is_last_day_of_february() && (start.is_last_day_of_february() || change_both) {
+            DAYS_PER_30_360_MONTH
+        } else {
+            end.day
+        };
 
     if end_day == 31 && (start_day >= DAYS_PER_30_360_MONTH || change_both) {
         end_day = DAYS_PER_30_360_MONTH;
@@ -294,7 +295,7 @@ fn actual_year_days(start: Date, end: Date) -> f64 {
     }
 }
 
-fn holds_leap_day(start: Date, end: Date) -> bool {
+const fn holds_leap_day(start: Date, end: Date) -> bool {
     if start.year == end.year {
         return start.is_leap_year();
     }
@@ -314,7 +315,7 @@ const fn is_leap_year(year: i64) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn days_in_month(year: i64, month: i64) -> i64 {
+const fn days_in_month(year: i64, month: i64) -> i64 {
     match month {
         FEBRUARY if is_leap_year(year) => 29,
         FEBRUARY => 28,

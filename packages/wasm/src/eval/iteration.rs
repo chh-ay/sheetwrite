@@ -25,7 +25,7 @@ use crate::types::{AbsCellKey, EvalResult, FormulaError, Value};
 
 use super::dependency::circular_components;
 use super::value::cached_formula_value;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 use crate::formula_slots::{FormulaBits, FormulaResults, FormulaWork};
 
 /// Excel accepts 1 to 32,767 iterations.
@@ -300,7 +300,8 @@ impl CellStore {
                 let (row, col) = key.local();
                 let current = {
                     let mut pass = EvalPass { affected, results };
-                    self.eval_at(key.sheet as usize, row as usize, col as usize, &mut pass, 0)
+                    let at = EvalAt::new(key.sheet as usize, 0);
+                    self.eval_at(at, row as usize, col as usize, &mut pass)
                 };
                 converged &= !limits.moved(&current, &next);
                 self.flush_pulled(results);

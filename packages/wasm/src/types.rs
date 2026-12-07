@@ -79,7 +79,7 @@ impl AbsCellKey {
         }
     }
 
-    pub(crate) fn from_local(sheet: usize, (row, col): CellKey) -> Self {
+    pub(crate) const fn from_local(sheet: usize, (row, col): CellKey) -> Self {
         Self::new(sheet, row, col)
     }
 
@@ -233,11 +233,14 @@ impl CellRange {
 
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
         cell.sheet == self.sheet
-            && cell.row >= self.row_start
-            && cell.row <= self.row_end
-            && cell.col >= self.col_start
-            && cell.col <= self.col_end
+            && within(cell.row, self.row_start, self.row_end)
+            && within(cell.col, self.col_start, self.col_end)
     }
+}
+
+/// Whether `value` lies in `start..=end`.
+const fn within(value: u32, start: u32, end: u32) -> bool {
+    start <= value && value <= end
 }
 
 /// Cell and range references captured from one formula AST.
@@ -732,7 +735,7 @@ impl FormulaEntry {
         self.flags & Self::VOLATILE != 0
     }
 
-    pub(crate) fn set_volatile(&mut self, volatile: bool) {
+    pub(crate) const fn set_volatile(&mut self, volatile: bool) {
         self.set_flag(Self::VOLATILE, volatile);
     }
 
@@ -751,7 +754,7 @@ impl FormulaEntry {
         self.flags & Self::SPILL_REFS != 0
     }
 
-    pub(crate) fn set_has_spill_refs(&mut self, has_spill_refs: bool) {
+    pub(crate) const fn set_has_spill_refs(&mut self, has_spill_refs: bool) {
         self.set_flag(Self::SPILL_REFS, has_spill_refs);
     }
 
@@ -759,7 +762,7 @@ impl FormulaEntry {
         self.flags & Self::PRODUCES_ARRAY != 0
     }
 
-    pub(crate) fn set_produces_array(&mut self, produces_array: bool) {
+    pub(crate) const fn set_produces_array(&mut self, produces_array: bool) {
         self.set_flag(Self::PRODUCES_ARRAY, produces_array);
     }
 
@@ -919,7 +922,7 @@ impl FormulaEntry {
         }
     }
 
-    pub(crate) fn is_formula(&self) -> bool {
+    pub(crate) const fn is_formula(&self) -> bool {
         !self.is_reference()
     }
 
@@ -1234,6 +1237,14 @@ use std::hash::{Hash, Hasher};
 
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
+/// Pool ids by the hash of their text.
+#[allow(
+    clippy::disallowed_types,
+    reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
+)]
+type InternLookup =
+    std::collections::HashMap<u64, InternSlot, std::hash::BuildHasherDefault<IdentityHasher>>;
+
 /// Dictionary-encoded string pool backed by one contiguous UTF-8 arena.
 ///
 /// `Vec<String>` costs a 12-byte header plus a separate heap allocation per
@@ -1244,12 +1255,7 @@ const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 pub(crate) struct StringStorage {
     bytes: Vec<u8>,
     spans: Vec<PoolSpan>,
-    #[allow(
-        clippy::disallowed_types,
-        reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
-    )]
-    lookup:
-        std::collections::HashMap<u64, InternSlot, std::hash::BuildHasherDefault<IdentityHasher>>,
+    lookup: InternLookup,
     pub(crate) epoch: u32,
     pub(crate) next_collection_bytes: usize,
 }
@@ -1265,7 +1271,7 @@ impl StringStorage {
         Self {
             bytes: Vec::new(),
             spans: Vec::new(),
-            lookup: Default::default(),
+            lookup: InternLookup::default(),
             epoch: 0,
             next_collection_bytes: STRING_COLLECTION_FLOOR_BYTES,
         }
@@ -1395,7 +1401,7 @@ impl StringStorage {
         Some((replacement, remap))
     }
 
-    pub(crate) fn postpone_collection(&mut self) {
+    pub(crate) const fn postpone_collection(&mut self) {
         self.next_collection_bytes = self
             .retained_bytes()
             .saturating_mul(2)

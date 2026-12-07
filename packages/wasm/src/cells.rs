@@ -25,7 +25,7 @@ const STR_TAG: u64 = STR_TAG_HI << 32;
 const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
 
 #[inline]
-pub(crate) fn encode_num(value: f64) -> u64 {
+pub(crate) const fn encode_num(value: f64) -> u64 {
     if value.is_nan() {
         CANON_NAN
     } else {
@@ -43,13 +43,13 @@ pub(crate) fn encode_str_id(id: u32) -> u64 {
 }
 
 #[inline]
-pub(crate) fn payload_is_str(bits: u64) -> bool {
+pub(crate) const fn payload_is_str(bits: u64) -> bool {
     (bits >> 32) == STR_TAG_HI
 }
 
 /// Numeric view of a payload; string-tagged payloads read as `0.0`.
 #[inline]
-pub(crate) fn payload_num(bits: u64) -> f64 {
+pub(crate) const fn payload_num(bits: u64) -> f64 {
     if payload_is_str(bits) {
         0.0
     } else {
@@ -59,7 +59,7 @@ pub(crate) fn payload_num(bits: u64) -> f64 {
 
 /// String-pool view of a payload; non-tagged payloads read as `NO_STRING`.
 #[inline]
-pub(crate) fn payload_str_id(bits: u64) -> u32 {
+pub(crate) const fn payload_str_id(bits: u64) -> u32 {
     if payload_is_str(bits) {
         bits as u32
     } else {
@@ -76,7 +76,7 @@ pub(crate) const DEFAULT_PAGE_CHUNK_ROWS: usize = 4096;
 // reads as zero.
 const CALCULATED: u8 = 0x80;
 #[inline]
-fn dense_source(kind: u8, payload: u64) -> (u8, u64) {
+const fn dense_source(kind: u8, payload: u64) -> (u8, u64) {
     if kind & CALCULATED != 0 {
         (kind & !CALCULATED, 0)
     } else {
@@ -300,7 +300,7 @@ impl CellStorage {
         })
     }
 
-    pub(crate) fn is_paged(&self) -> bool {
+    pub(crate) const fn is_paged(&self) -> bool {
         self.paged.is_some()
     }
 
@@ -362,7 +362,7 @@ impl CellStorage {
         Ok(())
     }
 
-    fn coordinates(&self, index: usize) -> (usize, usize) {
+    const fn coordinates(&self, index: usize) -> (usize, usize) {
         (index % self.row_count, index / self.row_count)
     }
 
@@ -517,7 +517,10 @@ impl CellStorage {
         }
 
         let source = self.kind[index] & !CALCULATED;
-        debug_assert!(source == KIND_EMPTY || source == KIND_FORMULA);
+        debug_assert!(
+            source == KIND_EMPTY || source == KIND_FORMULA,
+            "only an empty or formula cell takes a calculated value"
+        );
         self.dense_calculated_cells += usize::from(self.kind[index] & CALCULATED == 0);
         self.kind[index] = source | CALCULATED;
         self.payload[index] = encode_cell(kind, payload);
@@ -810,12 +813,12 @@ impl CellStorage {
     }
 
     #[inline]
-    pub(crate) fn contains_cell(&self, row: usize, col: usize) -> bool {
+    pub(crate) const fn contains_cell(&self, row: usize, col: usize) -> bool {
         row < self.row_count && col < self.n_cols
     }
 
     #[inline]
-    pub(crate) fn idx(&self, row: usize, col: usize) -> usize {
+    pub(crate) const fn idx(&self, row: usize, col: usize) -> usize {
         col * self.row_count + row
     }
 
@@ -1152,7 +1155,7 @@ impl<'a> DenseColumn<'a> {
 /// The source kind of a raw dense kind byte: drops the calculated bit that
 /// formula and empty sources carry, without loading the payload.
 #[inline]
-pub(crate) fn source_kind(raw: u8) -> u8 {
+pub(crate) const fn source_kind(raw: u8) -> u8 {
     raw & !CALCULATED
 }
 
@@ -1198,7 +1201,7 @@ impl CellRun<'_> {
     }
 
     #[inline]
-    pub(crate) fn contains(&self, index: usize) -> bool {
+    pub(crate) const fn contains(&self, index: usize) -> bool {
         index >= self.start && index < self.end
     }
 
@@ -1214,14 +1217,17 @@ impl CellRun<'_> {
 
     #[inline]
     pub(crate) fn is_loaded(&self, index: usize) -> bool {
-        debug_assert!(self.contains(index));
+        debug_assert!(self.contains(index), "index outside the run");
         self.clean_loaded(index) || self.dirty_cell(index).is_some()
     }
 
     /// A paged cell's source scalar and style, or `None` when unloaded.
     #[inline]
     fn paged_source(&self, index: usize) -> Option<(u8, u64, u32)> {
-        debug_assert!(!self.is_dense && self.contains(index));
+        debug_assert!(
+            !self.is_dense && self.contains(index),
+            "index outside the paged run"
+        );
         if let Some(cell) = self.dirty_cell(index) {
             return Some(cell);
         }
@@ -1286,7 +1292,7 @@ impl CellRun<'_> {
     /// Visits every cell of a paged run; `None` marks an unloaded cell. Dense
     /// render loops use [`CellStorage::dense_column`] instead.
     pub(crate) fn visit_paged(&self, mut visit: impl FnMut(usize, Option<(u8, u64, u32)>)) {
-        debug_assert!(!self.is_dense);
+        debug_assert!(!self.is_dense, "a dense run has no pages to visit");
         for index in self.start..self.end {
             visit(index, self.paged_cell(index));
         }
@@ -1294,7 +1300,7 @@ impl CellRun<'_> {
 
     #[inline]
     pub(crate) fn source(&self, index: usize) -> (u8, u64) {
-        debug_assert!(self.contains(index));
+        debug_assert!(self.contains(index), "index outside the run");
         if self.is_dense {
             return dense_source(self.kinds[index], self.payloads[index]);
         }
@@ -1308,7 +1314,7 @@ impl CellRun<'_> {
     /// resolve as empty and callers must report loading before reading them.
     #[inline]
     pub(crate) fn resolved(&self, index: usize) -> (u8, u64) {
-        debug_assert!(self.contains(index));
+        debug_assert!(self.contains(index), "index outside the run");
         if self.is_dense {
             return dense_resolved(self.kinds[index], self.payloads[index]);
         }
@@ -1320,12 +1326,12 @@ impl CellRun<'_> {
 
 impl CellStorage {
     #[inline]
-    pub(crate) fn n_cols(&self) -> usize {
+    pub(crate) const fn n_cols(&self) -> usize {
         self.n_cols
     }
 
     #[inline]
-    pub(crate) fn row_count(&self) -> usize {
+    pub(crate) const fn row_count(&self) -> usize {
         self.row_count
     }
 
@@ -1489,7 +1495,7 @@ impl CellStorage {
         col: usize,
         mut visit: impl FnMut(usize, usize, Option<(u8, u64, u32)>),
     ) {
-        debug_assert!(self.paged.is_some());
+        debug_assert!(self.paged.is_some(), "the column's storage is paged");
         let base = col * self.row_count;
         let mut cached: Option<CellRun<'_>> = None;
 
@@ -1542,7 +1548,10 @@ impl CellStorage {
     }
 
     fn page_run(&self, start: usize, end: usize, touch: bool) -> CellRun<'_> {
-        debug_assert!(start < end && end <= self.row_count * self.n_cols);
+        debug_assert!(
+            start < end && end <= self.row_count * self.n_cols,
+            "a run spans at least one cell inside the storage"
+        );
         let row = start % self.row_count;
         let col = start / self.row_count;
         let run_end = end.min(start + self.row_count - row);

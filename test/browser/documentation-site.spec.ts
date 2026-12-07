@@ -155,11 +155,22 @@ test("every page starts with a skip link, and a phone has a route back home and 
       .getByRole("link", { name: /Getting started/ })
       .first(),
   ).toBeVisible();
-  // Showcases is a tab of the documentation bar at every width.
-  await page
-    .getByRole("navigation", { name: "Documentation sections", exact: true })
-    .getByRole("link", { name: "Showcases", exact: true })
-    .click();
+  // Showcases is a tab of the documentation bar at every width. On a phone
+  // every tab fits the bar's row, none cut at its edge, and each keeps its
+  // full name.
+  const sections = page.getByRole("navigation", { name: "Documentation sections", exact: true });
+  const cut = await sections.evaluate((bar) => {
+    const edge = bar.getBoundingClientRect();
+    return [...bar.querySelectorAll("a")]
+      .filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        return box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
+      })
+      .map((tab) => tab.textContent);
+  });
+  expect(cut).toEqual([]);
+  await expect(sections.getByRole("link", { name: "API Reference", exact: true })).toBeVisible();
+  await sections.getByRole("link", { name: "Showcases", exact: true }).click();
   await expect(page).toHaveURL(siteUrl("/showcases/"));
 });
 

@@ -6,7 +6,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
-use super::super::EvalPass;
+use super::super::{EvalAt, EvalPass};
 use super::args::number_arg;
 use super::descriptive;
 use crate::calc::{Ast, Func};
@@ -335,10 +335,10 @@ pub(crate) fn evaluate_array(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     shape(store, function, args, sheet, pass)?;
     let mut evaluation = Evaluation {
         store,
@@ -370,25 +370,23 @@ pub(crate) fn evaluate_array(
     let has_intercept = evaluation.boolean(args, if is_prediction { 3 } else { 2 }, true)?;
     if !is_prediction {
         let has_statistics = evaluation.boolean(args, 3, false)?;
-        let fit = fit(
-            &y_matrix,
-            &x_matrix,
+        let options = FitOptions {
             is_vertical,
             has_intercept,
             is_exponential,
             has_statistics,
-        )?;
+        };
+        let fit = fit(&y_matrix, &x_matrix, options)?;
         let rows = if has_statistics { STATS_ROWS } else { 1 };
         return fit.statistics(rows, is_exponential);
     }
-    let fit = fit(
-        &y_matrix,
-        &x_matrix,
+    let options = FitOptions {
         is_vertical,
         has_intercept,
         is_exponential,
-        false,
-    )?;
+        has_statistics: false,
+    };
+    let fit = fit(&y_matrix, &x_matrix, options)?;
     let predictions = if let Some(ast) = optional_ast(args, 2) {
         evaluation.matrix(ast)?
     } else {
@@ -643,14 +641,28 @@ fn validate_fit_resources(observations: usize, predictors: usize) -> Result<(), 
     Ok(())
 }
 
-fn fit(
-    y_matrix: &EvalMatrix,
-    x_matrix: &EvalMatrix,
+/// How LINEST, LOGEST, TREND and GROWTH fit: which way the observations run,
+/// whether the line has an intercept or the response is exponential, and
+/// whether the statistics rows are wanted.
+#[derive(Clone, Copy)]
+struct FitOptions {
     is_vertical: bool,
     has_intercept: bool,
     is_exponential: bool,
     has_statistics: bool,
+}
+
+fn fit(
+    y_matrix: &EvalMatrix,
+    x_matrix: &EvalMatrix,
+    options: FitOptions,
 ) -> Result<Fit, FormulaError> {
+    let FitOptions {
+        is_vertical,
+        has_intercept,
+        is_exponential,
+        has_statistics,
+    } = options;
     let observation_count = y_matrix.values.len();
     let predictor_count =
         predictor_count(y_matrix.rows, y_matrix.cols, x_matrix.rows, x_matrix.cols)?;

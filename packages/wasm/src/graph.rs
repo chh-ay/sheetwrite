@@ -785,7 +785,7 @@ impl SheetFormulas {
     /// Whether the sheet has dirty seeds. A clean sheet skips the
     /// dirty-collection pass.
     #[inline]
-    pub(crate) fn has_dirty(&self) -> bool {
+    pub(crate) const fn has_dirty(&self) -> bool {
         match &self.dirty {
             DirtyState::Cells(cells) => !cells.is_empty(),
             DirtyState::Ranges(ranges) => !ranges.is_empty(),

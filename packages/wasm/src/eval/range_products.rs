@@ -53,7 +53,7 @@ impl CellStore {
             let range = written_range(arg, self.name_scope(sheet))?;
             let reader = RangeView::clipped(self, range, depth).ok()?;
             reader.charge_preview(RangeRead::Typed).ok()?;
-            if *shape.get_or_insert(reader.shape()) != reader.shape() {
+            if *shape.get_or_insert_with(|| reader.shape()) != reader.shape() {
                 return None;
             }
             ranges.push(reader.literal_columns()?);

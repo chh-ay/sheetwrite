@@ -18,7 +18,7 @@ use super::array::static_integer;
 use super::lookup::integer_arg;
 use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView, ValueRows};
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 const ROW_ARG: usize = 1;
 const COL_ARG: usize = 2;
@@ -78,7 +78,13 @@ impl CellStore {
         if !(MIN_ARGS..=MAX_ARGS).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
-        let matrix = match self.index_area(&args[0], args.get(AREA_ARG), sheet, pass, depth + 1)? {
+        let indexed = self.index_area(
+            &args[0],
+            args.get(AREA_ARG),
+            EvalAt::new(sheet, depth + 1),
+            pass,
+        );
+        let matrix = match indexed? {
             IndexArea::Range(range) => {
                 let view = RangeView::new(self, range, depth + 1)?;
                 if index_selects_whole_axis(args) {

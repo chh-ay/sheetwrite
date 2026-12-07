@@ -10,7 +10,7 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
-use super::super::EvalPass;
+use super::super::{EvalAt, EvalPass};
 use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
@@ -141,7 +141,7 @@ impl RangeContext<'_, '_> {
             _ => aggregate_number(
                 &self
                     .store
-                    .eval_at(sheet, row, col, self.pass, self.depth + 1),
+                    .eval_at(EvalAt::new(sheet, self.depth + 1), row, col, self.pass),
                 true,
             ),
         }
@@ -187,10 +187,10 @@ pub(in crate::eval) fn streamed_paired_squares(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Option<EvalResult> {
+    let EvalAt { sheet, depth } = at;
     let [left, right] = args else {
         return None;
     };

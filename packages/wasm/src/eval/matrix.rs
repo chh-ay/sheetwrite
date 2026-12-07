@@ -167,7 +167,7 @@ impl EvalMatrix {
             .flatten()
     }
 
-    pub(super) fn same_shape(&self, other: &Self) -> bool {
+    pub(super) const fn same_shape(&self, other: &Self) -> bool {
         self.rows == other.rows && self.cols == other.cols
     }
 }
@@ -486,19 +486,20 @@ mod tests {
     #[test]
     fn matrix_resource_stats_track_concurrent_peak_and_release() {
         reset_matrix_resource_stats();
-        let first = EvalMatrix::new(1, 2, vec![Value::Number(1.0), Value::Number(2.0)]);
-        let first_bytes = matrix_resource_stats()[0];
-        assert!(first_bytes > 0);
-        {
-            let second = EvalMatrix::new(1, 1, vec![Value::Blank]);
-            let [current, peak, allocations] = matrix_resource_stats();
-            assert_eq!(current, peak);
-            assert!(current > first_bytes);
-            assert_eq!(allocations, 2);
-            drop(second);
-        }
-        assert_eq!(matrix_resource_stats()[0], first_bytes);
-        drop(first);
+        let first_bytes = {
+            let _first = EvalMatrix::new(1, 2, vec![Value::Number(1.0), Value::Number(2.0)]);
+            let first_bytes = matrix_resource_stats()[0];
+            assert!(first_bytes > 0);
+            {
+                let _second = EvalMatrix::new(1, 1, vec![Value::Blank]);
+                let [current, peak, allocations] = matrix_resource_stats();
+                assert_eq!(current, peak);
+                assert!(current > first_bytes);
+                assert_eq!(allocations, 2);
+            }
+            assert_eq!(matrix_resource_stats()[0], first_bytes);
+            first_bytes
+        };
         let [current, peak, allocations] = matrix_resource_stats();
         assert_eq!(current, 0);
         assert!(peak > first_bytes);

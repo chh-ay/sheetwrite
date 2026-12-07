@@ -218,10 +218,11 @@ impl RowVisibility {
     }
 
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
-        let (manual, filtered) = self.0.as_deref().map_or((&[][..], &[][..]), |runs| {
-            ((&*runs.manual), (&*runs.filtered))
-        });
-        for runs in [manual, filtered] {
+        let run_lists = self
+            .0
+            .as_deref()
+            .map_or([&[][..], &[][..]], |runs| [&*runs.manual, &*runs.filtered]);
+        for runs in run_lists {
             out.usize(runs.len());
             for run in runs {
                 out.u32(run.start);

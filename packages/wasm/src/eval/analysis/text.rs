@@ -10,8 +10,8 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
@@ -696,10 +696,10 @@ pub(super) fn evaluate_ast(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     scalar_result(
         &mut Context {
             store,
@@ -721,10 +721,10 @@ pub(super) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
@@ -763,7 +763,7 @@ pub(super) fn shape(
         affected: &affected,
         results: &mut results,
     };
-    let evaluated = evaluate_matrix(store, function, args, sheet, &mut pass, 0);
+    let evaluated = evaluate_matrix(store, function, args, EvalAt::new(sheet, 0), &mut pass);
 
     results.swap_scratch(outer.results);
     let matrix = evaluated?;
