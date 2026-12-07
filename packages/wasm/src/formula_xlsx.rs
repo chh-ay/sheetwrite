@@ -1474,8 +1474,8 @@ pub fn export_xlsx_formulas(
 mod tests {
     use super::{
         array_formula_batch, changed_formula_batch, changed_formula_from_legacy_xlsx,
-        changed_formula_from_xlsx, changed_formula_to_xlsx, export_formula_batch,
-        is_dynamic_array, Conversion,
+        changed_formula_from_xlsx, changed_formula_to_xlsx, export_formula_batch, is_dynamic_array,
+        Conversion,
     };
     use crate::eval::Shapes;
     use crate::store::names::{Bindings, NameScope};
