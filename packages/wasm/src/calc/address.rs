@@ -26,22 +26,22 @@ pub(super) fn parse_col(letters: &str) -> Option<u32> {
 /// The parts of an A1 cell reference: its row and column, from 0, and its
 /// `$` markers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CellParts {
+pub(crate) struct CellRef {
     pub(crate) row: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
     pub(crate) flags: RefFlags,
 }
 
-impl CellParts {
-    pub(crate) const fn new(row: u32, col: u32, flags: RefFlags) -> Self {
-        Self { row, col, flags }
+impl CellRef {
+    pub(crate) const fn new(row: u32, column: u32, flags: RefFlags) -> Self {
+        Self { row, column, flags }
     }
 }
 
 /// Parse an A1 token like `B12` or `$B$12`, preserving absolute markers.
 /// Every name token of a formula passes through here, so it reads bytes and
 /// builds the column and row in the same pass that checks them.
-pub(crate) fn parse_a1(token: &str) -> Option<CellParts> {
+pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
     let bytes = token.as_bytes();
     let col_abs = bytes.first() == Some(&b'$');
     let unmarked = bytes.get(usize::from(col_abs)..)?;
@@ -73,9 +73,9 @@ pub(crate) fn parse_a1(token: &str) -> Option<CellParts> {
     }
     let col = col_number - 1;
     let row = row_index(row_number)?;
-    (col < SHEET_COLS).then_some(CellParts {
+    (col < SHEET_COLS).then_some(CellRef {
         row,
-        col,
+        column: col,
         flags: RefFlags::new(row_abs, col_abs),
     })
 }
@@ -91,7 +91,7 @@ fn row_index(row_number: u32) -> Option<u32> {
 /// whole row (`2`).
 #[derive(Clone, Copy)]
 pub(crate) enum AreaEnd {
-    Cell(CellParts),
+    Cell(CellRef),
     Column(u32, bool),
     Row(u32, bool),
 }
@@ -149,26 +149,26 @@ pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<(u32, u32, u32, u32, 
     Some(match (start, end) {
         (AreaEnd::Cell(first), AreaEnd::Cell(last)) => normalize_range(first, last),
         (AreaEnd::Column(col, col_abs), AreaEnd::Column(end_col, end_abs)) => normalize_range(
-            CellParts {
+            CellRef {
                 row: 0,
-                col,
+                column: col,
                 flags: whole_axis(col_abs, true),
             },
-            CellParts {
+            CellRef {
                 row: SHEET_ROWS - 1,
-                col: end_col,
+                column: end_col,
                 flags: whole_axis(end_abs, true),
             },
         ),
         (AreaEnd::Row(row, row_abs), AreaEnd::Row(end_row, end_abs)) => normalize_range(
-            CellParts {
+            CellRef {
                 row,
-                col: 0,
+                column: 0,
                 flags: whole_axis(true, row_abs),
             },
-            CellParts {
+            CellRef {
                 row: end_row,
-                col: SHEET_COLS - 1,
+                column: SHEET_COLS - 1,
                 flags: whole_axis(true, end_abs),
             },
         ),
@@ -189,14 +189,15 @@ pub(super) const fn spans_all_cols(col_start: u32, col_end: u32) -> bool {
 /// The range between two written corners, as top-left and bottom-right
 /// with their `$` markers swapped to match. A whole column's rows and a
 /// whole row's columns are absolute.
-pub(super) fn normalize_range(
-    start: CellParts,
-    end: CellParts,
-) -> (u32, u32, u32, u32, RangeFlags) {
-    let CellParts { row, col, flags } = start;
-    let CellParts {
+pub(super) fn normalize_range(start: CellRef, end: CellRef) -> (u32, u32, u32, u32, RangeFlags) {
+    let CellRef {
+        row,
+        column: col,
+        flags,
+    } = start;
+    let CellRef {
         row: end_row,
-        col: end_col,
+        column: end_col,
         flags: end_flags,
     } = end;
     let start_flags = RefFlags::new(

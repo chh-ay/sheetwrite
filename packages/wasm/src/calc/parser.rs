@@ -506,7 +506,12 @@ impl<'a> Parser<'a, '_> {
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
-        if let Some(CellParts { row, col, flags }) = parse_a1(name.as_ref()) {
+        if let Some(CellRef {
+            row,
+            column: col,
+            flags,
+        }) = parse_a1(name.as_ref())
+        {
             Ok(self.spill_suffix(Ast::Cell(row, col, flags)))
         } else {
             self.features.names = true;
@@ -623,9 +628,9 @@ impl<'a> Parser<'a, '_> {
                 })),
             });
         }
-        let AreaEnd::Cell(CellParts {
+        let AreaEnd::Cell(CellRef {
             row,
-            col,
+            column: col,
             flags: cell_flags,
         }) = start
         else {

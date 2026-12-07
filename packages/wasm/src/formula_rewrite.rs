@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
     area, lex_token, parse_a1, rewrite_own_sheet_axis, translate_relative_refs, write_ast,
-    write_ast_with_names, AreaEnd, Ast, Axis, AxisChange, CellParts, Func, Tok, WrittenNames,
+    write_ast_with_names, AreaEnd, Ast, Axis, AxisChange, CellRef, Func, Tok, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::store::names::NameTable;
@@ -621,7 +621,12 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
         return Some((Ast::Range(r0, c0, r1, c1, flags), end_index + 1));
     }
 
-    let AreaEnd::Cell(CellParts { row, col, flags }) = start else {
+    let AreaEnd::Cell(CellRef {
+        row,
+        column: col,
+        flags,
+    }) = start
+    else {
         return None;
     };
     let cell = Ast::Cell(row, col, flags);

@@ -526,8 +526,11 @@ impl Template {
             let value = match *site {
                 RefSite::Fixed => SiteValue::Fixed,
                 RefSite::Cell((start, end)) => {
-                    let Some(CellParts { row, col, flags }) =
-                        same_then_cell(text, (text_at, start), body, &mut body_at)
+                    let Some(CellRef {
+                        row,
+                        column: col,
+                        flags,
+                    }) = same_then_cell(text, (text_at, start), body, &mut body_at)
                     else {
                         return false;
                     };
@@ -567,7 +570,7 @@ fn same_then_cell(
     gap: (usize, usize),
     body: &str,
     body_at: &mut usize,
-) -> Option<CellParts> {
+) -> Option<CellRef> {
     let between = text.get(gap.0..gap.1)?;
     let start = body_at.checked_add(between.len())?;
     if body.as_bytes().get(*body_at..start)? != between {

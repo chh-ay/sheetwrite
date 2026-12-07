@@ -124,16 +124,16 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             }
         }
         Ast::Range(r0, c0, r1, c1, flags) => write_area(
-            CellParts::new(*r0, *c0, flags.start),
-            CellParts::new(*r1, *c1, flags.end),
+            CellRef::new(*r0, *c0, flags.start),
+            CellRef::new(*r1, *c1, flags.end),
             out,
         ),
         Ast::SheetRange(reference) => write_detached_range(reference, out),
         Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
             if write_bound_sheet(sheet.handle, flags.start.quoted(), names, out) {
                 write_area(
-                    CellParts::new(*r0, *c0, flags.start),
-                    CellParts::new(*r1, *c1, flags.end),
+                    CellRef::new(*r0, *c0, flags.start),
+                    CellRef::new(*r1, *c1, flags.end),
                     out,
                 );
             }
@@ -262,8 +262,8 @@ fn write_detached_range(reference: &DetachedRangeRef, out: &mut String) {
     write_sheet_name(&sheet.name, sheet.quoted, out);
     out.push('!');
     write_area(
-        CellParts::new(*r0, *c0, flags.start),
-        CellParts::new(*r1, *c1, flags.end),
+        CellRef::new(*r0, *c0, flags.start),
+        CellRef::new(*r1, *c1, flags.end),
         out,
     );
 }
@@ -296,8 +296,8 @@ fn write_sheet_span(span: &SheetSpanRef, names: &WrittenNames<'_>, out: &mut Str
         write_a1(span.row_start, span.col_start, span.flags.start, out);
     } else {
         write_area(
-            CellParts::new(span.row_start, span.col_start, span.flags.start),
-            CellParts::new(span.row_end, span.col_end, span.flags.end),
+            CellRef::new(span.row_start, span.col_start, span.flags.start),
+            CellRef::new(span.row_end, span.col_end, span.flags.end),
             out,
         );
     }
@@ -485,8 +485,8 @@ pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
 /// Writes the range between corners `start` and `end`, in the short form
 /// when it covers whole rows (`2:3`) or whole columns (`B:C`). A range over
 /// every cell is written as rows, as Excel writes `1:1048576`.
-fn write_area(start: CellParts, end: CellParts, out: &mut String) {
-    if spans_all_cols(start.col, end.col) {
+fn write_area(start: CellRef, end: CellRef, out: &mut String) {
+    if spans_all_cols(start.column, end.column) {
         write_absolute_marker(start.flags.row_abs(), out);
         out.push_str(&(u64::from(start.row) + 1).to_string());
         out.push(':');
@@ -494,14 +494,14 @@ fn write_area(start: CellParts, end: CellParts, out: &mut String) {
         out.push_str(&(u64::from(end.row) + 1).to_string());
     } else if spans_all_rows(start.row, end.row) {
         write_absolute_marker(start.flags.col_abs(), out);
-        write_col(start.col, out);
+        write_col(start.column, out);
         out.push(':');
         write_absolute_marker(end.flags.col_abs(), out);
-        write_col(end.col, out);
+        write_col(end.column, out);
     } else {
-        write_a1(start.row, start.col, start.flags, out);
+        write_a1(start.row, start.column, start.flags, out);
         out.push(':');
-        write_a1(end.row, end.col, end.flags, out);
+        write_a1(end.row, end.column, end.flags, out);
     }
 }
 
