@@ -27,9 +27,10 @@ const BOOT_TIMEOUT_MS = 30_000;
 const AUDIT_TIMEOUT_MS = 120_000;
 
 /**
- * The controls under `surface` whose box leaves their parent's. A scroll
- * container's child may extend past it, and an inline or `display: contents`
- * parent has no box of its own, so neither counts.
+ * The controls under `surface` whose box leaves their parent's, and the
+ * buttons and tabs whose label runs out of their own box over a neighbour.
+ * A scroll container's child may extend past it, and an inline or
+ * `display: contents` parent has no box of its own, so neither counts.
  */
 async function overflowing_controls(page: Page, surface: string): Promise<string[]> {
   return page.evaluate(
@@ -46,6 +47,16 @@ async function overflowing_controls(page: Page, surface: string): Promise<string
         const box = control.getBoundingClientRect();
         const parent = control.parentElement;
         if (parent === null || box.width === 0 || box.height === 0) continue;
+        if (control.matches("button, [role=tab]")) {
+          const label = document.createRange();
+          label.selectNodeContents(control);
+          const text = label.getBoundingClientRect();
+          if (text.width > 0 && (text.left < box.left - slack || text.right > box.right + slack)) {
+            found.push(
+              `${name(control)} label (${Math.round(text.left)}–${Math.round(text.right)}) leaves its box (${Math.round(box.left)}–${Math.round(box.right)})`,
+            );
+          }
+        }
         const style = getComputedStyle(parent);
         if (style.display === "inline" || style.display === "contents") continue;
         if (/auto|scroll/.test(`${style.overflowX} ${style.overflowY}`)) continue;
@@ -177,6 +188,13 @@ async function pivot_problems(page: Page): Promise<string[]> {
   for (const problem of await overflowing_controls(page, OPEN_PANEL)) {
     problems.push(`Field Settings…: ${problem}`);
   }
+  await page.keyboard.press("Escape");
+  await ribbon_command(page, {
+    tab: "PivotTable Analyze",
+    group: "PivotTable",
+    command: "Options",
+  });
+  await check_dialog(page, "PivotTable Options", problems);
   return problems;
 }
 
