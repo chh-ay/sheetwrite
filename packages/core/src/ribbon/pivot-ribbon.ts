@@ -40,6 +40,7 @@ import type {
   RibbonTabSpec,
 } from "./command-spec.js";
 import { refreshAll } from "./refresh-all.js";
+import { PIVOT_FILTER_CONTROLS } from "./slicer-ribbon.js";
 
 /** The worksheet pivot at the active cell and the sheet that holds it. */
 interface FocusPivot {
@@ -345,8 +346,7 @@ const field_headers: RibbonButtonSpec = {
 
 /**
  * Excel's contextual PivotTable Analyze tab, named "PivotTable" on a narrow
- * ribbon. Groups Excel shows that need features Sheetwrite does not have
- * yet (Filter: slicers and timelines) are left out rather than shown dead.
+ * ribbon, with Excel's groups in Excel's order.
  */
 export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
@@ -359,6 +359,7 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
     "pivotCalculations",
     "pivotActions",
     "pivotData",
+    "pivotFilter",
     "pivotGroup",
     "activeField",
     "pivotTable",
@@ -389,6 +390,13 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       icon: "groupRows",
       layout: "flow",
       controls: [group_selection, ungroup, group_field],
+    },
+    {
+      id: "pivotFilter",
+      label: "Filter",
+      icon: "slicer",
+      layout: "flow",
+      controls: [...PIVOT_FILTER_CONTROLS],
     },
     {
       id: "pivotData",

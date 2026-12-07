@@ -5,7 +5,30 @@ import { unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend as backend } from "../src/workbook.js";
 import { packageProblems } from "./raw-opc.js";
-import { book, collectWarnings, editParts, partText, range, sheet } from "./workbook-fixtures.js";
+import {
+  book,
+  collectWarnings,
+  editParts,
+  fixture,
+  partText,
+  range,
+  sheet,
+} from "./workbook-fixtures.js";
+
+/** The streams of a DataMashup item ([MS-QDEFF] 2.2): package parts, permissions, metadata, bindings. */
+function mashup_streams(item: string): Uint8Array[] {
+  const encoded = /<DataMashup[^>]*>([^<]*)<\/DataMashup>/u.exec(item)?.[1] ?? "";
+  const binary = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+  const view = new DataView(binary.buffer);
+  const streams: Uint8Array[] = [];
+  let offset = 4;
+  while (offset < binary.length) {
+    const length = view.getUint32(offset, true);
+    streams.push(binary.subarray(offset + 4, offset + 4 + length));
+    offset += 4 + length;
+  }
+  return streams;
+}
 
 // A codec with fixed M text: these tests cover packaging, not M translation.
 const SECTION = "section Section1;\n\nshared Sales = let\n    Source = 1\nin\n    Source;\n";
@@ -81,6 +104,26 @@ describe("Power Query packaging", () => {
     expect(unzipSync(second)["xl/connections.xml"]).toEqual(unzipSync(first)["xl/connections.xml"]);
     expect(partText(second, "xl/queryTables/queryTable1.xml")).toContain('connectionId="1"');
     expect(packageProblems(second)).toEqual([]);
+  });
+
+  it("adds the fill entries a 0.7 export's metadata lacks, keeping the rest of the kept query parts", async () => {
+    const saved = await fixture("power-query-sheetwrite-0.7.xlsx");
+    const imported = await backend.fromXlsxWorkbook(saved, { powerQuery: power_query });
+    const again = await backend.toXlsxWorkbook(imported, { powerQuery: power_query });
+
+    expect(packageProblems(again)).toEqual([]);
+    const [parts, permissions, metadata, bindings] = mashup_streams(
+      partText(saved, "customXml/item1.xml"),
+    );
+    const written = mashup_streams(partText(again, "customXml/item1.xml"));
+    expect([written[0], written[1], written[3]]).toEqual([parts, permissions, bindings]);
+    const added = new TextDecoder().decode(written[2]);
+    expect(added).toContain('<Entry Type="FillObjectType" Value="sTable"/>');
+    // Every entry of the old metadata stays as it was.
+    for (const entry of new TextDecoder().decode(metadata).match(/<Entry [^>]*\/>/gu) ?? []) {
+      expect(added).toContain(entry);
+    }
+    expect(unzipSync(again)["xl/connections.xml"]).toEqual(unzipSync(saved)["xl/connections.xml"]);
   });
 
   it("restores definitions from hidden metadata when no M parts were written", async () => {

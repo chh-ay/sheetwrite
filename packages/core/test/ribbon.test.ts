@@ -887,16 +887,12 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
   menu.open();
   press(menu.row("Highlight Cells Rules"));
   press(menu.row("Greater Than…"));
-  // The rule dialog loads, then the grid's dialog shell, before it opens.
-  await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
-  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
-  const dialog = host.querySelector("dialog");
-  if (dialog === null) throw new Error("the Greater Than dialog did not open");
-  expect(dialog.querySelector(".sheetwrite-dialog-title")?.textContent).toBe("Greater Than");
+  const dialog = await highlight_dialog(host, "Greater Than");
   const value = dialog.querySelector<HTMLInputElement>("input");
   if (value === null) throw new Error("no value box");
   const ok = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK");
-  // An empty box keeps the dialog open with Excel's message.
+  // A cleared box keeps the dialog open with Excel's message.
+  value.value = "";
   ok?.click();
   expect(dialog.isConnected).toBe(true);
   expect(dialog.querySelector(".sheetwrite-dialog-error")?.textContent).toBe("Enter a value.");
@@ -927,9 +923,7 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
     menu.open();
     press(menu.row("Highlight Cells Rules"));
     press(menu.row("Greater Than…"));
-    await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
-    for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
-    const dialog = top_dialog(host, "Greater Than");
+    const dialog = await highlight_dialog(host, "Greater Than");
     const value = dialog.querySelector<HTMLInputElement>("input");
     if (value === null) throw new Error("no value box");
     value.value = typed;
@@ -957,6 +951,36 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
   grid.undo();
   expect(menu.rules()).toEqual([]);
   expect(fill_at(2)).toBeUndefined();
+});
+
+it("opens Greater Than, Less Than, Between and Equal To on values from the selection, so the rule shows at once", async () => {
+  const harness = await setup();
+  const { host, press, select } = harness;
+  const menu = conditional_formatting(harness);
+  const opened = async (row: string, title: string): Promise<HTMLDialogElement> => {
+    menu.open();
+    press(menu.row("Highlight Cells Rules"));
+    press(menu.row(row));
+    return highlight_dialog(host, title);
+  };
+  const boxes = (dialog: HTMLDialogElement): string[] =>
+    [...dialog.querySelectorAll<HTMLInputElement>("input")].map((box) => box.value);
+  // A1:A3 holds 1, 2 and 3, with A1 active: Greater Than and Less Than open
+  // on the midpoint of the lowest and highest numbers, Between on the points
+  // a quarter and three quarters of the way, Equal To on the active cell.
+  select(0, 0, 2);
+  const expected: readonly (readonly [string, string, readonly string[]])[] = [
+    ["Greater Than…", "Greater Than", ["2"]],
+    ["Less Than…", "Less Than", ["2"]],
+    ["Between…", "Between", ["1.5", "2.5"]],
+    ["Equal To…", "Equal To", ["1"]],
+  ];
+  for (const [row, title, values] of expected) {
+    const dialog = await opened(row, title);
+    expect(boxes(dialog)).toEqual([...values]);
+    dialog_button(dialog, "Cancel").click();
+    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  }
 });
 
 it("drills a submenu in place of its menu, with Back, on a touch screen", async () => {
@@ -994,6 +1018,25 @@ async function rule_dialogs_loaded(): Promise<void> {
     import("../src/dialog-fields.js"),
   ]);
   for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+}
+
+/**
+ * A Highlight Cells Rules dialog, once it opens: it loads on first use, with
+ * the grid's dialog code, after it reads the selection's numbers.
+ */
+async function highlight_dialog(host: HTMLElement, title: string): Promise<HTMLDialogElement> {
+  await Promise.all([
+    import("../src/conditional-format-dialog.js"),
+    import("../src/dialog.js"),
+    import("../src/selection-summary.js"),
+  ]);
+  const open = () =>
+    [...host.querySelectorAll("dialog")].find(
+      (dialog) =>
+        dialog.open && dialog.querySelector(".sheetwrite-dialog-title")?.textContent === title,
+    );
+  for (let turn = 0; turn < 100 && open() === undefined; turn += 1) await Promise.resolve();
+  return top_dialog(host, title);
 }
 
 function top_dialog(host: HTMLElement, title: string): HTMLDialogElement {
