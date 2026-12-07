@@ -680,10 +680,7 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
             .checked_add(offset)
             .ok_or(FormulaError::Ref)?
     } else {
-        #[expect(
-            clippy::map_err_ignore,
-            reason = "a non-numeric R1C1 position is #REF!"
-        )]
+        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 index is #REF!")]
         let position = text.parse::<i64>().map_err(|_| FormulaError::Ref)?;
         position.checked_sub(1).ok_or(FormulaError::Ref)?
     };
