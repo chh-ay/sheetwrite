@@ -1186,6 +1186,35 @@ impl CellStore {
         Ok(ValueRows::matrix(EvalMatrix::new(rows, cols, values)))
     }
 
+    /// Fails SORT before it evaluates `source` when the sort would pass the
+    /// memory or comparison budget. FILTER and UNIQUE report their range's
+    /// shape here, an upper bound; the rows they return can be fewer.
+    fn check_sort_budget(
+        &self,
+        source: &Ast,
+        sheet: usize,
+        by_col: bool,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<(), FormulaError> {
+        let (array_rows, array_cols, _) = self.source_shape(source, sheet, pass)?;
+        let item_bound = if by_col { array_cols } else { array_rows };
+        // The sort order and each item's key.
+        let extra = item_bound
+            .checked_mul(size_of::<usize>() + size_of::<Option<&Value>>())
+            .ok_or(FormulaError::Num)?;
+        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
+        let comparisons = if item_bound < 2 {
+            0
+        } else {
+            let log = usize::BITS as usize - item_bound.leading_zeros() as usize;
+            item_bound.checked_mul(log).ok_or(FormulaError::Num)?
+        };
+        if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
+            return Err(FormulaError::Num);
+        }
+        Ok(())
+    }
+
     fn eval_sort(
         &self,
         args: &[Ast],
@@ -1202,24 +1231,7 @@ impl CellStore {
             EvalAt::new(sheet, depth + 1),
             pass,
         )?;
-        // FILTER and UNIQUE report their range's shape here, an upper bound
-        // for the budget checks; the rows they return can be fewer.
-        let (array_rows, array_cols, _) = self.source_shape(&args[0], sheet, pass)?;
-        let item_bound = if by_col { array_cols } else { array_rows };
-        // The sort order and each item's key.
-        let extra = item_bound
-            .checked_mul(size_of::<usize>() + size_of::<Option<&Value>>())
-            .ok_or(FormulaError::Num)?;
-        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
-        let comparisons = if item_bound < 2 {
-            0
-        } else {
-            let log = usize::BITS as usize - item_bound.leading_zeros() as usize;
-            item_bound.checked_mul(log).ok_or(FormulaError::Num)?
-        };
-        if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
-            return Err(FormulaError::Num);
-        }
+        self.check_sort_budget(&args[0], sheet, by_col, pass)?;
         let array = self.eval_rows_arg(&args[0], sheet, pass, depth + 1)?;
         array.validate_copies(2)?;
         let (array_rows, array_cols) = array.shape();
@@ -1241,12 +1253,10 @@ impl CellStore {
 
         let item_count = if by_col { array_cols } else { array_rows };
         let key = sort_index as usize - 1;
-        let mut indices: Vec<usize> = (0..item_count).collect();
         // Each item's key, looked up once instead of twice per comparison.
         let reader = array.reader();
-        let keys: Vec<Option<&Value>> = indices
-            .iter()
-            .map(|&item| {
+        let keys: Vec<Option<&Value>> = (0..item_count)
+            .map(|item| {
                 if by_col {
                     reader.value(key, item)
                 } else {
@@ -1254,27 +1264,7 @@ impl CellStore {
                 }
             })
             .collect();
-        let mut error = None;
-        indices.sort_by(|left, right| {
-            if error.is_some() {
-                return Ordering::Equal;
-            }
-            let compared = match (keys[*left], keys[*right]) {
-                (Some(left_key), Some(right_key)) => compare_values(left_key, right_key),
-                _ => Err(FormulaError::Ref),
-            };
-            match compared {
-                Ok(value) if order == -1 => value.reverse(),
-                Ok(value) => value,
-                Err(found) => {
-                    error = Some(found);
-                    Ordering::Equal
-                }
-            }
-        });
-        if let Some(first_error) = error {
-            return Err(first_error);
-        }
+        let indices = sorted_items(&keys, order == -1)?;
         if !by_col {
             return Ok(array.pick(indices.into_iter()));
         }
@@ -1693,6 +1683,35 @@ trait ArrayResult: Sized {
     fn rows(rows: ValueRows) -> Result<Self, FormulaError>;
     /// `values` of an array constant or a LAMBDA array argument, `cols` per row.
     fn shared(rows: usize, cols: usize, values: &Rc<[Value]>) -> Result<Self, FormulaError>;
+}
+
+/// The item positions of `keys` in sort order, ascending or `descending`;
+/// a stable sort, so equal keys keep their order. The first comparison error
+/// is returned, and a missing key is `#REF!`.
+fn sorted_items(keys: &[Option<&Value>], descending: bool) -> Result<Vec<usize>, FormulaError> {
+    let mut indices: Vec<usize> = (0..keys.len()).collect();
+    let mut error = None;
+    indices.sort_by(|left, right| {
+        if error.is_some() {
+            return Ordering::Equal;
+        }
+        let compared = match (keys[*left], keys[*right]) {
+            (Some(left_key), Some(right_key)) => compare_values(left_key, right_key),
+            _ => Err(FormulaError::Ref),
+        };
+        match compared {
+            Ok(value) if descending => value.reverse(),
+            Ok(value) => value,
+            Err(found) => {
+                error = Some(found);
+                Ordering::Equal
+            }
+        }
+    });
+    match error {
+        Some(first_error) => Err(first_error),
+        None => Ok(indices),
+    }
 }
 
 impl ArrayResult for EvalMatrix {

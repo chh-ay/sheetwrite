@@ -1392,96 +1392,115 @@ fn evaluate_with_context(
     match invocation {
         Invocation::Call => context.call_matrix(arguments),
         Invocation::Helper(Function::SCAN) => reduce(context, arguments, true),
-        Invocation::Helper(Function::MAKEARRAY) => {
-            if arguments.len() != 3 {
-                return Err(FormulaError::Value);
-            }
-            let rows = context.dimension(&arguments[0])?;
-            let cols = context.dimension(&arguments[1])?;
-            let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
-            let callee = context.callee(&arguments[2])?;
-            let mut values = Vec::with_capacity(cells);
-            let mut slots = Vec::with_capacity(2);
-            for row in 1..=rows {
-                for col in 1..=cols {
-                    slots.push(Slot::Value(Value::number(row as f64)));
-                    slots.push(Slot::Value(Value::number(col as f64)));
-                    values.push(context.invoke(&callee, &mut slots)?);
-                }
-            }
-            Ok(EvalMatrix::new(rows, cols, values))
-        }
-        Invocation::Helper(Function::MAP) => {
-            if arguments.len() < 2 {
-                return Err(FormulaError::Value);
-            }
-            let function = arguments.last().ok_or(FormulaError::Value)?;
-            let arrays = arguments[..arguments.len() - 1]
-                .iter()
-                .map(|argument| context.source(argument))
-                .collect::<Result<Vec<_>, _>>()?;
-            let first = arrays.first().ok_or(FormulaError::Value)?;
-            if arrays.iter().any(|array| !first.same_shape(array)) {
-                return Err(FormulaError::Value);
-            }
-            if first
-                .values
-                .len()
-                .checked_mul(arrays.len())
-                .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
-            {
-                return Err(FormulaError::Num);
-            }
-            EvalMatrix::validate_shape(first.rows, first.cols, arrays.len() + 1, 0)?;
-            let callee = context.callee(function)?;
-            let mut values = Vec::with_capacity(first.values.len());
-            let mut slots = Vec::with_capacity(arrays.len());
-            for index in 0..first.values.len() {
-                slots.extend(
-                    arrays
-                        .iter()
-                        .map(|array| Slot::element(array.values[index].clone())),
-                );
-                values.push(context.invoke(&callee, &mut slots)?);
-            }
-            Ok(EvalMatrix::new(first.rows, first.cols, values))
-        }
+        Invocation::Helper(Function::MAKEARRAY) => make_array(context, arguments),
+        Invocation::Helper(Function::MAP) => map(context, arguments),
         Invocation::Helper(helper @ (Function::BYROW | Function::BYCOL)) => {
-            if arguments.len() != 2 {
-                return Err(FormulaError::Value);
-            }
-            let array = context.source(&arguments[0])?;
-            let by_row = helper == Function::BYROW;
-            let count = if by_row { array.rows } else { array.cols };
-            let callee = context.callee(&arguments[1])?;
-            let mut values = Vec::with_capacity(count);
-            let mut slots = Vec::with_capacity(1);
-            for index in 0..count {
-                let line: Rc<[Value]> = if by_row {
-                    array.values[index * array.cols..(index + 1) * array.cols].into()
-                } else {
-                    (0..array.rows)
-                        .map(|row| array.values[row * array.cols + index].clone())
-                        .collect()
-                };
-                slots.push(Slot::Array {
-                    rows: if by_row { 1 } else { array.rows },
-                    cols: if by_row { array.cols } else { 1 },
-                    values: line,
-                    reference: None,
-                });
-                values.push(context.invoke(&callee, &mut slots)?);
-            }
-            Ok(EvalMatrix::new(
-                if by_row { count } else { 1 },
-                if by_row { 1 } else { count },
-                values,
-            ))
+            by_line(context, arguments, helper == Function::BYROW)
         }
         Invocation::Helper(Function::ISOMITTED | Function::LAMBDA | Function::REDUCE) => {
             Err(FormulaError::Value)
         }
     }
+}
+
+/// MAKEARRAY(rows, cols, lambda): the lambda at each 1-based row and column.
+fn make_array(
+    context: &mut Context<'_, '_>,
+    arguments: &[Ast],
+) -> Result<EvalMatrix, FormulaError> {
+    if arguments.len() != 3 {
+        return Err(FormulaError::Value);
+    }
+    let rows = context.dimension(&arguments[0])?;
+    let cols = context.dimension(&arguments[1])?;
+    let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
+    let callee = context.callee(&arguments[2])?;
+    let mut values = Vec::with_capacity(cells);
+    let mut slots = Vec::with_capacity(2);
+    for row in 1..=rows {
+        for col in 1..=cols {
+            slots.push(Slot::Value(Value::number(row as f64)));
+            slots.push(Slot::Value(Value::number(col as f64)));
+            values.push(context.invoke(&callee, &mut slots)?);
+        }
+    }
+    Ok(EvalMatrix::new(rows, cols, values))
+}
+
+/// MAP(array, ..., lambda): the lambda over the elements at each position of
+/// arrays of one shape.
+fn map(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
+    if arguments.len() < 2 {
+        return Err(FormulaError::Value);
+    }
+    let function = arguments.last().ok_or(FormulaError::Value)?;
+    let arrays = arguments[..arguments.len() - 1]
+        .iter()
+        .map(|argument| context.source(argument))
+        .collect::<Result<Vec<_>, _>>()?;
+    let first = arrays.first().ok_or(FormulaError::Value)?;
+    if arrays.iter().any(|array| !first.same_shape(array)) {
+        return Err(FormulaError::Value);
+    }
+    if first
+        .values
+        .len()
+        .checked_mul(arrays.len())
+        .is_none_or(|work| work > SPILL_MAX_RECOMPUTE_CELLS)
+    {
+        return Err(FormulaError::Num);
+    }
+    EvalMatrix::validate_shape(first.rows, first.cols, arrays.len() + 1, 0)?;
+    let callee = context.callee(function)?;
+    let mut values = Vec::with_capacity(first.values.len());
+    let mut slots = Vec::with_capacity(arrays.len());
+    for index in 0..first.values.len() {
+        slots.extend(
+            arrays
+                .iter()
+                .map(|array| Slot::element(array.values[index].clone())),
+        );
+        values.push(context.invoke(&callee, &mut slots)?);
+    }
+    Ok(EvalMatrix::new(first.rows, first.cols, values))
+}
+
+/// BYROW or BYCOL(array, lambda): the lambda over each row, or each column,
+/// as a one-row or one-column array.
+fn by_line(
+    context: &mut Context<'_, '_>,
+    arguments: &[Ast],
+    by_row: bool,
+) -> Result<EvalMatrix, FormulaError> {
+    if arguments.len() != 2 {
+        return Err(FormulaError::Value);
+    }
+    let array = context.source(&arguments[0])?;
+    let count = if by_row { array.rows } else { array.cols };
+    let callee = context.callee(&arguments[1])?;
+    let mut values = Vec::with_capacity(count);
+    let mut slots = Vec::with_capacity(1);
+    for index in 0..count {
+        let line: Rc<[Value]> = if by_row {
+            array.values[index * array.cols..(index + 1) * array.cols].into()
+        } else {
+            (0..array.rows)
+                .map(|row| array.values[row * array.cols + index].clone())
+                .collect()
+        };
+        slots.push(Slot::Array {
+            rows: if by_row { 1 } else { array.rows },
+            cols: if by_row { array.cols } else { 1 },
+            values: line,
+            reference: None,
+        });
+        values.push(context.invoke(&callee, &mut slots)?);
+    }
+    Ok(EvalMatrix::new(
+        if by_row { count } else { 1 },
+        if by_row { 1 } else { count },
+        values,
+    ))
 }
 
 impl Context<'_, '_> {
