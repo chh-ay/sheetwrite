@@ -1,8 +1,8 @@
 {
   "engine": {
-    "firstLoadBrotliBytes": 415884,
+    "firstLoadBrotliBytes": 416426,
     "modules": {
-      "primary": 403979,
+      "primary": 404496,
       "stats": 28057,
       "finance": 18484,
       "engineering": 17287,
