@@ -7,7 +7,8 @@
 // none of it.
 
 import { GridImpl } from "./grid.js";
-import { attachPivotUi } from "./panels/pivot-triggers.js";
+import { attachPivotUi, pivotUiFor } from "./panels/pivot-triggers.js";
+import { setPivotUi } from "./pivot-ui.js";
 import type { SheetwriteAddon } from "./types/addon.js";
 
 /**
@@ -19,6 +20,9 @@ import type { SheetwriteAddon } from "./types/addon.js";
 export function pivotsAddon(): SheetwriteAddon {
   return {
     name: "pivots",
+    setup() {
+      setPivotUi(pivotUiFor);
+    },
     grid({ grid }) {
       if (grid instanceof GridImpl) return attachPivotUi(grid);
     },

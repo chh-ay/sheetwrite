@@ -2,8 +2,9 @@
 // Pivots compute, display and round-trip in every grid; their UI (the field
 // list, the PivotTable menu, the field and +/- buttons, Show Details, typed
 // item names, GETPIVOTDATA pointing and the pivot dialogs) comes with the
-// add-on, which registers it per grid here. A grid without it carries none of
-// that code.
+// add-on. It installs page-wide, as add-ons do, so the grid's first frame
+// already paints the field buttons. A page without it carries none of that
+// code.
 
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
@@ -27,24 +28,29 @@ export interface PivotGridUi {
   menuLoad(cell: CellAddress): Promise<unknown> | null;
 }
 
+let ui_of: ((grid: Grid) => PivotGridUi) | null = null;
 const UIS = new WeakMap<Grid, PivotGridUi>();
 
-/** Give `grid` the pivot UI; returns the function that takes it back. */
-export function setPivotUi(grid: Grid, ui: PivotGridUi): () => void {
-  UIS.set(grid, ui);
-  return () => {
-    if (UIS.get(grid) === ui) UIS.delete(grid);
-  };
+/** Install the pivot UI for every grid; `make` builds one grid's on its first use. */
+export function setPivotUi(make: (grid: Grid) => PivotGridUi): void {
+  ui_of = make;
+}
+
+/** Whether the pivots add-on is installed: pivot commands and buttons show only then. */
+export function pivotsInstalled(): boolean {
+  return ui_of !== null;
 }
 
 /** `grid`'s pivot UI; undefined without the pivots add-on. */
 export function pivotUiOf(grid: Grid): PivotGridUi | undefined {
-  return UIS.get(grid);
-}
+  if (ui_of === null) return undefined;
 
-/** Whether `grid` has the pivots add-on: its pivot commands show only then. */
-export function pivotsInstalled(grid: Grid): boolean {
-  return UIS.has(grid);
+  let ui = UIS.get(grid);
+  if (ui === undefined) {
+    ui = ui_of(grid);
+    UIS.set(grid, ui);
+  }
+  return ui;
 }
 
 /** A worksheet pivot and the cells its output covers. */

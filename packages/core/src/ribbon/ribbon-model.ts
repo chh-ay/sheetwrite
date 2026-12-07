@@ -395,7 +395,7 @@ const pivot_table: RibbonPlacementSpec = {
 
 /** Insert › Tables › Recommended PivotTables: Excel's suggested layouts for the selection's data. */
 const recommended_pivots = recommendedPivotsButton(
-  (grid) => pivotsInstalled(grid) && pivotsAvailable(grid),
+  (grid) => pivotsInstalled() && pivotsAvailable(grid),
   false,
 );
 
@@ -460,7 +460,7 @@ const chart: RibbonMenuSpec = {
  * a worksheet pivot, a chart over that pivot; with the pivots add-on.
  */
 const pivot_chart = pivotChartMenu(
-  (grid) => pivotsInstalled(grid) && (active_sheet_is_dashboard(grid) || pivotSelected(grid)),
+  (grid) => pivotsInstalled() && (active_sheet_is_dashboard(grid) || pivotSelected(grid)),
 );
 
 function outline(group: boolean): (grid: Grid) => void {
@@ -933,7 +933,7 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
               keyTip: "SF",
             }),
             // A slicer is a dashboard item, so the command shows on a dashboard.
-            available: (grid) => pivotsInstalled(grid) && active_sheet_is_dashboard(grid),
+            available: (grid) => pivotsInstalled() && active_sheet_is_dashboard(grid),
           },
         ],
       },
@@ -1129,16 +1129,16 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
             // glyph, so the label is short and the tooltip keeps Excel's name.
             ...button("Data Model", "dataModel", open_data_model, "view", { large: true }),
             description: "Manage Data Model",
-            available: (grid) => pivotsInstalled(grid) && workbook_table_count(grid) > 0,
+            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
           },
           {
             ...button("Relationships", "relationships", open_data_model, "view", { large: true }),
-            available: (grid) => pivotsInstalled(grid) && workbook_table_count(grid) > 1,
+            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 1,
           },
           {
             ...button("Measures", "measure", open_measures, "view", { large: true }),
             description: "Manage Measures",
-            available: (grid) => pivotsInstalled(grid) && workbook_table_count(grid) > 0,
+            available: (grid) => pivotsInstalled() && workbook_table_count(grid) > 0,
           },
         ],
       },

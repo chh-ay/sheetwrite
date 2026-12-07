@@ -112,7 +112,7 @@ import {
 import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
-import { pivotUiOf, placedPivotAt } from "./pivot-ui.js";
+import { pivotsInstalled, pivotUiOf, placedPivotAt } from "./pivot-ui.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
   type PaintedCells,
@@ -1442,7 +1442,7 @@ export class GridImpl implements Grid {
         );
       },
       pivotExpandButtonAt: (row, col) => {
-        if (pivotUiOf(this) === undefined) return null;
+        if (!pivotsInstalled()) return null;
         const data_row = this.to_data_row(row);
         return (
           storeEngine(this.store)
@@ -4296,7 +4296,7 @@ export class GridImpl implements Grid {
    */
   private pivot_expand_buttons(content_top: number, height: number): PivotExpandButton[] {
     const engine = storeEngine(this.store);
-    if (engine === null || !this.sheet().pivots?.length || pivotUiOf(this) === undefined) return [];
+    if (engine === null || !this.sheet().pivots?.length || !pivotsInstalled()) return [];
     const count = this.geometry.rowCount;
     const frozen = this.geometry.frozenRowCount();
     const first = this.geometry.rowAtOffset(Math.max(0, content_top));
@@ -4315,7 +4315,7 @@ export class GridImpl implements Grid {
 
   /** Excel's field buttons in the headers of the active sheet's pivots; with the pivots add-on. */
   private pivot_field_buttons(): PivotFieldButton[] {
-    if (pivotUiOf(this) === undefined) return [];
+    if (!pivotsInstalled()) return [];
     return storeEngine(this.store)?.pivotFieldButtons(this.active_sheet) ?? [];
   }
 

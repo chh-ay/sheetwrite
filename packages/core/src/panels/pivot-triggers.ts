@@ -6,7 +6,7 @@
 
 import type { GridImpl } from "../grid.js";
 import { registerPivotDialogs } from "../pivot-dialog-host.js";
-import { type PivotGridUi, pivotAt, placedPivotAt, setPivotUi } from "../pivot-ui.js";
+import { type PivotGridUi, pivotAt, placedPivotAt } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { ContextMenuItem, Grid } from "../types/grid.js";
@@ -56,7 +56,7 @@ function field_list_on_request(): boolean {
 }
 
 /** The pivot UI of one grid, as pivot-ui.ts asks for it. */
-function pivot_ui(grid: Grid): PivotGridUi {
+export function pivotUiFor(grid: Grid): PivotGridUi {
   const in_output = (cell: CellAddress): boolean => placedPivotAt(grid, cell) !== null;
   return {
     doubleClick(cell) {
@@ -95,12 +95,10 @@ function pivot_ui(grid: Grid): PivotGridUi {
 }
 
 /**
- * Give `grid` the pivot UI, the field list that follows its selection and
- * the pivot dialogs. Returns the function that takes them back.
+ * Give `grid` the field list that follows its selection and the pivot
+ * dialogs. Returns the function that takes them back.
  */
 export function attachPivotUi(grid: GridImpl): () => void {
-  const remove_ui = setPivotUi(grid, pivot_ui(grid));
-
   // Output rectangles, cached until the next change: selection moves on every arrow key.
   const outputs = new Map<SheetId, OutputRect[]>();
   const pivot_hit = (): PivotHit | null => {
@@ -177,10 +175,7 @@ export function attachPivotUi(grid: GridImpl): () => void {
       }),
   });
 
-  // The field and +/- buttons paint with the next frame.
-  grid.refresh();
   return () => {
-    remove_ui();
     stop_change();
     stop_selection();
   };

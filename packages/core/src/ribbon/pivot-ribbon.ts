@@ -62,7 +62,7 @@ function focus_pivot(grid: Grid): FocusPivot | null {
 
 /** Whether the active cell is in a worksheet pivot of a grid with the pivots add-on. */
 export function pivotSelected(grid: Grid): boolean {
-  return pivotsInstalled(grid) && selectedPivot(grid) !== null;
+  return pivotsInstalled() && selectedPivot(grid) !== null;
 }
 
 /** Change the pivot at the active cell as one undo step. */
