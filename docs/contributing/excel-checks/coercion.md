@@ -2,8 +2,8 @@
 id: coercion
 alias: 25
 issue: "none"
-input: "sheet `coercion` of `excel-checks-0.7.0.xlsx`, then a new workbook"
-result: "`excel-checks-0.7.0-excel.xlsx`; record whether Excel refuses each formula of step 2"
+input: "sheet `coercion` of `excel-checks-0.8.0.xlsx`, then a new workbook"
+result: "`excel-checks-0.8.0-excel.xlsx`; record whether Excel refuses each formula of step 2"
 ---
 
 # Coercion the function pages don't state
@@ -24,7 +24,7 @@ Microsoft's pages for VALUE, TEXT, WEEKNUM, LARGE, PERCENTILE.INC, LOOKUP, MATCH
 | `=SUM(SEQUENCE(I9:I10,2))` | `2` | SEQUENCE runs once for each cell, and each element keeps only the top-left value of its own sequence, as Excel gives 1 for `=SEQUENCE(5,,{1})`. |
 | `=ROWS(HYPERLINK(I9:I10,"Docs"))` | `2` | HYPERLINK runs once for each cell. |
 
-1. Open sheet `coercion` of `excel-checks-0.7.0.xlsx`: Excel fills the "Excel shows" column when the file opens.
+1. Open sheet `coercion` of `excel-checks-0.8.0.xlsx`: Excel fills the "Excel shows" column when the file opens.
 2. In a new workbook, type each of `=PI(1)`, `=TRUE(1)`, `=NA(1)`, `=AND()`, `=COUNTIF(1/0,">1")` and `=ROW(1)` in a cell and press Enter. Sheetwrite's formula bar refuses each with "There's a problem with this formula", and a file that holds one shows `#VALUE!`; Excel is expected to refuse each one too, with "You've entered too many arguments for this function" (or too few, for `=AND()`) or "There's a problem with this formula".
 
 Record any row whose "Same?" is FALSE, and what Excel did in step 2.

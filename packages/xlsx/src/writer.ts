@@ -47,6 +47,7 @@ import {
 import { StylesRegistry } from "./styles.js";
 import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
 import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
+import { SHARED_STRINGS_CONTENT, SHARED_STRINGS_REL, SharedStringTable } from "./writer-strings.js";
 import { encodeXstring, escapeXml, XmlBuffer } from "./xml.js";
 import { writeZip, zipChunks, type ZipPart } from "./zip.js";
 
@@ -490,6 +491,8 @@ function* write_workbook_parts(
     hook?.externalBooks ?? [],
   );
   context.externalFormula = (formula) => links.fileFormula(formula);
+  const shared_strings = new SharedStringTable(context.limits.maxSharedStrings);
+  context.sharedStrings = shared_strings;
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
   if (ordered.some((sheet) => sheet.kind === "dashboard")) warnStaticDashboards(context);
   const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
@@ -659,6 +662,16 @@ function* write_workbook_parts(
       id: `rId${workbook_relationships.length + 1}`,
       type: SHEET_METADATA_REL,
       target: "metadata.xml",
+    });
+  }
+  // The worksheets are written, so the table is complete.
+  if (shared_strings.size > 0) {
+    yield { name: "xl/sharedStrings.xml", data: shared_strings.xml(context) };
+    overrides.push({ part: "xl/sharedStrings.xml", contentType: SHARED_STRINGS_CONTENT });
+    workbook_relationships.push({
+      id: `rId${workbook_relationships.length + 1}`,
+      type: SHARED_STRINGS_REL,
+      target: "sharedStrings.xml",
     });
   }
   yield { name: "xl/styles.xml", data: styles.toXml() };

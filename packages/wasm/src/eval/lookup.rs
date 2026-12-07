@@ -70,6 +70,16 @@ pub(super) enum Entry<'a> {
     Error(FormulaError),
 }
 
+/// A typed error cell's error, or `None` for an empty cell: the kinds a lookup
+/// list's hot `match` leaves to its default arm. Out of line so that `match`
+/// keeps three explicit kinds. A fourth (`KIND_ERROR`, #1529) gave the exact
+/// number scan a second jump table, and lookups ran 1–4% slower on
+/// JavaScriptCore.
+#[inline(never)]
+fn error_or_blank(kind: u8, payload: u64) -> Option<FormulaError> {
+    (kind == KIND_ERROR).then(|| FormulaError::of_payload(payload))
+}
+
 impl<'a> Entry<'a> {
     pub(super) fn of(value: &'a Value) -> Self {
         match value {
@@ -96,8 +106,7 @@ impl<'a> Entry<'a> {
             KIND_STRING => string_from_pool_ref(strings, crate::cells::payload_str_id(payload))
                 .map_or(Self::Error(FormulaError::Ref), Self::Text),
             KIND_BOOL => Self::Bool(payload_num(payload) != 0.0),
-            KIND_ERROR => Self::Error(FormulaError::of_payload(payload)),
-            _ => Self::Blank,
+            _ => error_or_blank(kind, payload).map_or(Self::Blank, Self::Error),
         }
     }
 
@@ -475,7 +484,8 @@ fn storage_number_scan(
     let equal = |position: usize| -> Result<bool, FormulaError> {
         let index = first + position * step;
         let payload = payloads[index];
-        match kinds[index] {
+        let kind = kinds[index];
+        match kind {
             KIND_NUMBER => {
                 let number = payload_num(payload);
                 if !number.is_finite() {
@@ -491,8 +501,7 @@ fn storage_number_scan(
                 }
             }
             KIND_BOOL => Ok(false),
-            KIND_ERROR => Err(FormulaError::of_payload(payload)),
-            _ => Ok(blank_matches),
+            _ => error_or_blank(kind, payload).map_or(Ok(blank_matches), Err),
         }
     };
 

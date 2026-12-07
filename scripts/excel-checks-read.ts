@@ -1,8 +1,8 @@
 /**
- * Reads the copy of excel-checks-0.7.0.xlsx that Excel saved and prints, for
+ * Reads the copy of the checks workbook that Excel saved and prints, for
  * each check, Sheetwrite's answer against Excel's.
  *
- *   bun run build && bun scripts/excel-checks-read.ts excel-checks-0.7.0-excel.xlsx
+ *   bun run build && bun scripts/excel-checks-read.ts excel-checks-0.8.0-excel.xlsx
  *
  * Results blocks are read cell by cell. The sort state, the data model, the
  * links, the query and the charts are compared with the parts Sheetwrite
@@ -25,6 +25,8 @@ import {
   EXCEL_OFFSET,
   excelChecksWorkbook,
   loadSheetwrite,
+  MANUAL_ANSWER_ROW,
+  MANUAL_NOTES_ROW,
   REPAIR_ROW,
   type ResultBlock,
   SHEETWRITE_OFFSET,
@@ -403,6 +405,13 @@ for (const check of written.checks) {
   const block = written.results.get(check.sheet);
   if (block) results_block(check.sheet, block);
   structure[check.sheet]?.(check.sheet);
+  if (!block && !structure[check.sheet]) {
+    // A check done by hand: its sheet holds the answer and notes in column B.
+    const cells = saved.cells(check.sheet);
+    print(`  Answer: ${cells.get(a1(MANUAL_ANSWER_ROW, 1))?.value || "(not answered)"}`);
+    const notes = cells.get(a1(MANUAL_NOTES_ROW, 1))?.value;
+    if (notes) print(`  Notes: ${notes}`);
+  }
   if (check.sheet === "chart-levels") {
     print(`  Sheet "chart-levels-board":`);
     charts("chart-levels-board");
