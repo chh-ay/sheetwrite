@@ -1,0 +1,395 @@
+---
+title: Sheetwrite 0.8.0
+description: "Sheetwrite 0.8.0: every function and pivot in one engine that loads its function families on demand, Excel's PivotTables and conditional formatting, chart formatting, table styles, alignment and KeyTips, touch and phone fixes, and what to change when you upgrade."
+---
+
+Sheetwrite 0.8.0 puts every function, `LAMBDA`, pivot table and data model in one engine, which
+loads each family of functions the first time a formula needs it. `@sheetwrite/formulas` is no
+longer published. PivotTables, conditional formatting, charts, tables and alignment gain Excel's
+commands and dialogs, and formulas, XLSX files and sheet views follow Excel in more places. Sync,
+chart drawing, dashboards and much of the grid's UI leave the first load. This release has
+breaking changes: read the [breaking changes](#breaking-changes) before you upgrade. All nine
+packages release as 0.8.0.
+
+## Highlights
+
+- **Every function by default.** One engine computes every function, pivot table and data model,
+  and loads its 13 function families on demand. Its first download is the size of the 0.7
+  default engine.
+- **PivotTables as in Excel.** Show Values As, grouping, calculated fields, report layouts, the
+  PivotTable Analyze and Design tabs, Excel's dialogs and menus, and XLSX files that keep all of
+  them.
+- **Conditional formatting as in Excel.** Every rule type, data bars, colour scales and icon
+  sets, the Home › Conditional Formatting menu, the Rules Manager and a live preview.
+- **Charts, tables and alignment.** Chart Elements, Chart Design and the Format pane; table
+  styles with their own AutoFilter; Excel's full alignment options; the ribbon's KeyTips.
+- **More of Excel's behaviour.** Typed error values, Excel's coercion and lookups, union names,
+  View › Split, zoom from 10 % to 400 % and right-to-left sheets.
+- **Less in the first load.** The context menu, sheet tabs, notes, sync, chart drawing and
+  dashboards load only when a page uses them, and a fresh import of core in Node starts about
+  40% faster.
+
+## One engine, loaded by family
+
+`@sheetwrite/wasm` is now one primary module and 13 families that load on first use: `stats`,
+`finance`, `engineering`, `math`, `array`, `lambda`, `text`, `dates`, `database`, `pivot`,
+`xlsx`, `memory` and `functions`. See
+[Engine families](/docs/start/engine-families/).
+
+- A formula that calls a function whose family has not loaded shows `#LOADING!` and calculates
+  once the family arrives. Node loads every family with the engine, so tests and server code see
+  no `#LOADING!`.
+- The first download stays at the size of the 0.7 default engine: 413,490 B Brotli against
+  its 415,807 B. On Fast 3G in Chromium, a family took 587–754 ms
+  from first use to the correct value.
+- `initSheetwrite({ engine: { preload } })` loads families with the engine (`"all"` or a list),
+  `loadEngineFamilies` loads them later, and an add-on names the families it needs in
+  `engineFamilies`.
+- Pivot tables and the data model wait for the `pivot` family, which starts loading as soon as a
+  workbook has a pivot or a data model.
+- Formula AutoComplete lists the functions that real workbooks call most first, so `=S` then Tab
+  gives `SUM(`.
+
+### Less in the first load
+
+- The context menu, the sheet tabs, the note popover, the list dropdown, the custom-editor host
+  and the chart layer load on first use. The grid preloads them once its first frame has painted
+  and the page is idle, or as soon as a pointer or focus reaches it. In the size report's Vite
+  page, core's initial JavaScript fell by 15,218 B Brotli.
+- Sheet tabs are in the grid's first frame: `initSheetwrite` loads their code alongside the
+  engine. The spreadsheet shell's tabs load the same way, which takes 6,910 B Brotli off the
+  shell's first load.
+- Sync, comments, presence and rebase move to `@sheetwrite/core/sync`, so a grid that does not
+  sync never loads them.
+- Chart drawing moves to `@sheetwrite/charts/svg` and stays out of a page's first chunks with
+  every bundler until a grid draws a chart.
+- Dashboards are an add-on, so a page without dashboards no longer carries the dashboard view's
+  loader. A chart's menu and the chart
+  panel's trigger move into the lazily loaded object layer.
+- The KeyTips code loads on the first press of Alt, and View › Split's bars load only
+  when a sheet shows a split.
+
+## Excel compatibility
+
+### Formulas
+
+- **Coercion.** Empty text is not a number: `=""+1` and `=SUM("",1)` return `#VALUE!`. AND, OR
+  and XOR skip text and empty cells in a reference and return `#VALUE!` when no logical value is
+  left, so `=AND()` is `#VALUE!`. TRANSPOSE, SORT, UNIQUE, FILTER and the other array functions
+  read one value as a 1×1 array, and COUNT skips error values while COUNTA counts them.
+- **Lookups.** The approximate search of MATCH, VLOOKUP, HLOOKUP and LOOKUP looks only at values
+  of the lookup value's type and answers the last of equal values, so
+  `=LOOKUP(2,1/(A1:A9="x"),B1:B9)` finds the last match. N and T read a range's top-left cell.
+  Enter refuses what Excel refuses, such as `=PI(1)` or `=ROW(1)`, with "There's a problem with
+  this formula".
+- **Typed error values.** Typing `#N/A` or another of Excel's seven error constants stores an
+  error value: `ISNA` is `TRUE`, `SUM` returns the error and the status bar counts it as one. A
+  leading apostrophe or the Text format keeps the entry as text. Copy, paste, fill and undo keep
+  the error, and XLSX error cells import and export as errors.
+- **Implicit intersection.** Formulas accept `@`, and XLSX import reads a formula that the file
+  does not mark as a dynamic array as Excel does: `=A1:A10` imports as `=@A1:A10`. A legacy array
+  formula (Ctrl+Shift+Enter) imports as a formula that spills.
+- **Names.** A defined name can refer to a union of areas, such as
+  `Sheet1!$A$1,Sheet1!$B$2:$B$3`, which SUM, COUNT, INDEX and AREAS read and XLSX files keep. A formula reads a name scoped to
+  another sheet through that sheet, as in `='5 Day Roll'!RollLiquids`. Names follow Excel's rule, so
+  `Sales2026` is a valid name and `XFD1` is not. Names that hold an error constant,
+  which Excel writes for each slicer and timeline, no longer stop a workbook from loading.
+- **Whole columns.** Sheets can be 1,048,576 rows tall, as Excel's are, and `=SUM(A:E)` on such
+  a sheet returns the sum instead of `#NUM!`.
+- **TEXT and MEDIAN.** `TEXT` reads any date or time format code, such as `"d mmm yyyy"` or
+  `"h:mm AM/PM"`, and MEDIAN of no numbers is `#NUM!`.
+- **Conformance probes.** The compatibility checks now probe all 495 functions, up from 210, with
+  expected values taken from the examples on Microsoft's function pages. Where those examples
+  disagreed with Sheetwrite, `CRITBINOM` and `SKEW.P` now return Microsoft's documented errors,
+  and `TRIMMEAN` and four related functions ignore text in a one-cell reference.
+
+### Formatting and XLSX files
+
+- **Formatting round trip.** Double, Single Accounting and Double Accounting underlines, diagonal
+  borders, Excel's 17 pattern styles and Fill Effects gradients import, draw and export, and
+  Format Cells offers them. XLSX files keep each sheet's zoom, right-to-left setting, split panes,
+  print area and print titles.
+- **Workbook default font.** Import keeps the font of Excel's Normal style, such as Aptos Narrow
+  11 or 等线 11, the grid draws cells in it, and column widths are converted with its digit width.
+- **Cached values.** An exported formula carries its current value, so Protected View, file
+  previews and readers that don't calculate show it.
+- **Kept parts.** Excel slicers, timelines and query tables survive a round trip, and a workbook whose frozen panes
+  reach past its data opens.
+- **A write keeps the cell's format.** A value or formula written over a formatted cell keeps its
+  format, dates align right under General, and a saved query loads dates in the short date.
+- **Automatic borders.** A border without its own colour draws light on the dark theme, as
+  Excel's Automatic does.
+
+### Sheet views
+
+- **Right-to-left sheets.** Page Layout › Sheet Right-to-Left puts column A at the right edge and
+  the row numbers on the right, and the selection, panes, notes, charts and arrow keys follow.
+  General alignment places Hebrew and Arabic text at the right.
+- **View › Split.** The window divides into up to four panes that scroll on their own. Drag a bar
+  to move it, and double-click it to remove it. Charts show in every pane.
+- **Zoom.** Each sheet keeps its own zoom, from 10 % to 400 %, saved with the workbook.
+- **Active cell.** A grid opens on each sheet's saved active cell, so commands that need a
+  selection work before the first click, and frozen cells stay in the accessibility tree.
+
+### Editing
+
+- **Formula bar.** The formula bar shows a date as `1/5/2025`, a date with a time as
+  `1/5/2025 9:30:00 AM` and a percentage as `15%`, as Excel's does.
+- **Status bar.** With an error value in the selection, the status bar shows only Count.
+- **Sort dialog.** Data › Custom Sort opens Excel's modal Sort dialog, with Add Level, Delete
+  Level and Copy Level.
+- **Notes.** The note editor opens beside its cell. A Review tab has New Note, Previous Note,
+  Next Note, Show/Hide Note and Show All Notes, and a shown note is saved with the workbook and in
+  XLSX files.
+- **Fill handle.** While the fill handle drags, the cells keep showing their own values.
+- **Dropdowns.** Every dropdown in the dialogs, panels and menus is one Sheetwrite dropdown
+  instead of the browser's `<select>`, with Excel's keys.
+- **Ribbon.** A large button's label no longer runs into the next one, and split buttons and
+  combo boxes meet the target size.
+- **Transactions.** A transaction applies all of its operations or none: when the engine refuses
+  one, the whole transaction is rejected and rolled back.
+- **Fixes.** Version history restores every workbook field; each side panel remembers its own
+  width; the sheet tab arrows answer
+  Shift+F10 on macOS; formula help
+  never reads a deleted sheet; a chart
+  drag is one undo step.
+- **Error ids.** Errors that Sheetwrite writes carry a stable `messageId`, listed in the
+  [errors reference](/docs/reference/errors/).
+
+## PivotTables
+
+See [Pivot tables](/docs/features/analysis/pivot-tables/).
+
+### Create and lay out
+
+- **Create PivotTable.** Insert › PivotTable takes the current region as its source, shows it in
+  an editable Table/Range box and puts a new sheet left of the active one. A sheet too small for
+  the output grows instead of showing `#SPILL!`. Recommended PivotTables offers up to
+  six layouts.
+- **PivotTable Fields.** Each field has a checkbox and a Search box filters them, as in Excel's
+  field list. All four areas show at once, and each entry's menu has Excel's Move commands.
+- **Style and labels.** Pivots draw in Excel's default style, PivotStyleLight16, in both themes, and labels show their field's number
+  format, so a date field lists dates.
+- **Report Layout.** Compact, outline and tabular form, subtotals at the top or the bottom,
+  Repeat All Item Labels, Blank Rows, Σ Values on the rows and report filter rows.
+- **Header and filters.** The header reads "Row Labels", "Column Labels" and "Grand Total", and
+  its buttons open Excel's dropdown with Label Filters, Value Filters and Top 10.
+- **Replace prompt.** A change whose output lands on cells with data asks "There's already data
+  in … Do you want to replace it?" instead of showing `#SPILL!`.
+
+### Calculations
+
+- **Show Values As, grouping, calculated fields and sort by value.** Every Show Values As
+  calculation with its base field and base item, dates grouped by years to seconds, number
+  ranges and Group Selection, calculated fields and sorts by a value field. The Grouping, Insert Calculated
+  Field and Sort dialogs set them.
+- **Summaries.** Product, StdDev, StdDevp, Var and Varp.
+
+### Commands and dialogs
+
+- **PivotTable Analyze and Design.** The two tabs show while the active cell is in a pivot, with
+  Value Field Settings, PivotTable Options, Change Data Source, Move PivotTable and the
+  PivotTable Styles gallery. Field
+  Settings, the Show Values As tab and Design's layout commands follow.
+- **Right-click, double-click and typing.** A right-click opens Excel's PivotTable menu, a
+  double-click on a value lists its source rows on a new sheet (Show Details), and pointing at a
+  value while entering a formula inserts a `GETPIVOTDATA` reference.
+- **Expand and collapse.** The +/- buttons, a double-click and the Expand/Collapse menu expand
+  and collapse items. Typing over a label renames it, or moves the item when you type another
+  item's name. Expand on an innermost item opens the Show Detail dialog.
+
+### Slicers, timelines and PivotCharts
+
+- **Slicers and timelines in the document.** `Sheet.slicers` holds worksheet slicers and
+  timelines connected to the pivots of one source. A slicer's selection is its field's filter on
+  those pivots, so a pivot's dropdown and the slicer always agree. `grid.getSlicers`,
+  `setSlicer`, `removeSlicer` and `setSlicerSelection` work with them. Date Filters › Between, which
+  timelines set, is `PivotDefinition.dateFilters`.
+- **PivotCharts.** Insert › Chart in a pivot adds a PivotChart, which never plots a subtotal or
+  grand total. Show Values As shares
+  show as percentages on PivotCharts, in dashboards and in XLSX files.
+
+### XLSX round trip
+
+XLSX files keep grouped fields, every Show Values As calculation, calculated fields and sorts by
+value as a native PivotTable, along
+with repeated labels, blank rows and Field Settings, a field's manual item order, the PivotTable style, label and value filters and the items that connected slicers
+name.
+
+## Conditional formatting
+
+See [Conditional formats](/docs/features/formatting/conditional-formats/).
+
+- **Rule types.** Cell Value with all eight operators, text, blanks, errors, A Date Occurring,
+  Top/Bottom, Above/Below Average and Duplicate/Unique rules. Colour scales, data bars and all 20
+  icon sets draw in the cell as Excel draws them. A sheet holds up to 65,536 rules, up from 32,
+  and XLSX files keep every rule type.
+- **Applies to.** A rule can cover several areas, as Excel's Applies to lists them, and its formulas convert between the
+  file's spelling and the editor's.
+- **The menu.** Home › Conditional Formatting has Highlight Cells Rules, Top/Bottom Rules, Data
+  Bars, Color Scales, Icon Sets and Clear Rules, on ribbon submenus.
+- **The Rules Manager.** New Rule… and More Rules… open Excel's New Formatting Rule dialog with
+  its six rule types. Manage Rules… opens the Conditional Formatting Rules Manager, which edits,
+  deletes, duplicates and reorders rules.
+- **Live preview.** While a rule dialog is open, the sheet shows the rule over its cells. Cancel
+  takes it away.
+
+## Charts
+
+A selected chart shows the Chart Elements button (+) and the Chart Design tab: Add Chart Element,
+Quick Layout (Layout 1 to 11), Change Colors and Chart Styles. Format Chart Area… opens the Format
+pane, whose Element list picks a part of the chart and shows its Fill, Border, Marker, Axis
+Options, Label Options and Number sections. Charts hold data labels, series fills, lines and
+markers, axis bounds and gridlines; the SVG renderer draws them in both themes, and XLSX files
+keep them. An exported chart now has major gridlines on
+its value axis, as Excel's new charts do. See
+[Format a chart by hand](/docs/features/analysis/charts/#format-a-chart-by-hand).
+
+## Tables
+
+- **Create Table.** Insert › Table, Ctrl+L and Ctrl+T open Excel's Create Table dialog over the
+  current region.
+- **Table styles.** Excel's Light, Medium and Dark styles draw in the grid, TableStyleMedium2 by
+  default. Home › Format as Table and the Table Design tab set them.
+- **AutoFilter per table.** Each table has its own filter buttons and filters beside the
+  worksheet AutoFilter, and XLSX files keep them.
+
+See [Table styles](/docs/features/formatting/table-styles/).
+
+## Alignment
+
+Format Cells › Alignment has Excel's layout: Fill, Justify, Center Across Selection and
+Distributed, Indent, Shrink to fit, and Orientation with a dial and Vertical Text. Home ›
+Alignment adds Decrease Indent, Increase Indent and the Orientation menu, and XLSX files keep each
+option. See
+[Fonts and alignment](/docs/features/formatting/fonts-and-alignment/).
+
+## KeyTips
+
+Press and release Alt (Option on a Mac) and each ribbon tab shows its letter. A tab's letter shows
+its commands' letters, so Alt, H, B opens Borders and Alt, H, A, C centers the selection. Escape
+steps back one level, and in a narrow window a collapsed group opens with its Z KeyTip. Page Layout is P, so Alt, P, S, R turns
+a sheet right-to-left. See
+[KeyTips](/docs/features/grid/toolbar-and-ribbon/#keytips).
+
+## Touch and phones
+
+- **Action bar.** A tap on the active cell opens Excel mobile's action bar: Cut, Copy, Paste,
+  Clear, Fill, Insert, Delete and New Note in one row, with More for the rest.
+- **Objects without a long press.** A selected chart shows an Edit chart button, and a tap on it
+  opens its menu.
+- **Fill handle.** The fill handle is a round grip twice the size, and dragging it fills instead
+  of panning the sheet.
+- **Phone layouts.** The AutoFilter dropdown fills a phone's screen; a note opens under or over its cell,
+  never on it; the PivotTable field list
+  opens from Show Field List, so the sheet stays in view; the selected ribbon tab shows its
+  whole name; the More tabs menu no
+  longer closes as it opens; and Format
+  Cells' colour palettes scroll with the dialog.
+- **Targets.** Dropdown rows are 44 px tall on a touch screen, and a large ribbon split button's
+  clickable half is at least the target size.
+
+See [Touch](/docs/features/grid/touch/).
+
+## Speed
+
+Each figure comes from the pull request that made the change, measured against the code before
+it.
+
+- **Node import.** Node and Bun load a bundled build of core, so a fresh
+  `import "@sheetwrite/core"` opens 35 files instead of 157: 142.5 ms instead of 246.4 ms in
+  Node, and 136.1 ms instead of 161.8 ms in Bun. Bundlers keep the per-module files, so no page
+  ships more; the second copy makes the core package's npm tarball 501 KB larger.
+- **Lazy core.** With the grid's UI loading on first use, every first right-click, list and chart
+  stayed within one frame of the code before, and the tabs are in the first frame
+  of every load.
+- **Scattered-edit memory.** An edit on a paged sheet far from every other edit no longer keeps
+  row lists: 100 edits 10,000 rows apart on a 1,000,000-row sheet hold 4,424 B, down from 8,224 B.
+- **Bordered scrolling.** A sideways scroll over cells with borders shifts the last frame instead
+  of repainting it. With Excel's All Borders on every cell, a sideways scroll step took 57–59 µs
+  instead of 134–136 µs; a vertical step from the middle of the sheet took about 4% longer.
+- **Pivots.** At 100,000 source rows, a slicer toggle that brings one item back takes 20.18 ms
+  instead of 39.66 ms, and an edit
+  under a value filter takes about 0.015 ms instead of about 50 ms.
+- **Formula paths.** `LET`, function calls and parsing no longer pay for `LAMBDA`, `REGEX` and
+  the analysis functions when a formula doesn't use them, and sparse and packed block writes are
+  as fast as in 0.7.4 again.
+
+## Add-ons
+
+- **Dashboards.** The dashboard view and Insert › Dashboard come with `dashboardsAddon()` from
+  `@sheetwrite/core/dashboards`. Without it, dashboard sheets are kept but show no items. The
+  ribbon, the toolbar and the KeyTips read one command registry, where an add-on places its own
+  groups.
+- **Charts.** Insert › Chart, PivotChart, the Chart Design tab, the chart panel and a chart's
+  editing commands show once `chartsAddon()` is installed. Without it, charts are kept and show
+  as frames with their titles.
+
+See [Dashboards](/docs/features/analysis/dashboards/#install-the-add-on).
+
+## Docs
+
+The pivot guide follows Excel's concepts. Every showcase downloads as an
+`.xlsx` file to check in Excel, and
+the showcases have steps for Edit Links, AutoFilter, validation and presence. The compatibility pages say what the
+checks prove: their expected values come from Sheetwrite's generator and Microsoft's pages, and
+results recorded in Excel are published with the checks they were run on.
+
+## Breaking changes
+
+The [0.8.0 upgrade guide](/docs/start/upgrade-to-0-8-0/) lists every change with its
+replacement. In short:
+
+- **`@sheetwrite/formulas` is removed.** Remove it and `engine: formulas`;
+  `initSheetwrite({ engine: { preload: "all" } })` keeps every function resident from the start.
+  The `SheetwriteEngine` type is gone.
+- **A function's first use can show `#LOADING!`** in a browser until its family loads. Load the
+  family first where code reads a result right after writing a formula.
+- **`getRuntimeResourceSnapshot` returns a promise**, and saved pivot output is no longer
+  displayed without calculating; `PivotResultView.status` has no `"saved"`.
+- **Sync moves to `@sheetwrite/core/sync`:** `SyncCoordinator`, `CommentCoordinator`,
+  `PresenceCoordinator`, `rebaseDocumentOperations` and their types.
+- **Chart drawing moves to `@sheetwrite/charts/svg`:** `renderChartSvg`, `createChartRenderer`,
+  `ChartSize` and `ChartSvgOptions`.
+- **Dashboards and chart commands need their add-ons:** `dashboardsAddon()` and `chartsAddon()`.
+- **`CellValue` has an `error` kind** for typed error values, and an older Sheetwrite refuses a
+  snapshot that holds one. Engine cell kinds change for direct `@sheetwrite/wasm` callers: an
+  error is kind 4, and a formula moves from 4 to 8.
+- **A `set` without a `style` keeps the cell's style.** Pass `style: {}` to remove it.
+- **A refused operation rejects its whole transaction**, and a lone refused operation returns
+  `rejected` instead of `noop`.
+- **`.sheetwrite-select` is the button of Sheetwrite's dropdown**, not a box around a native
+  `<select>`.
+- **Some formula results change to Excel's**, such as `=AND()`, `=""+1` and an approximate
+  `MATCH` over equal values, and XLSX import reads `=A1:A10` without dynamic-array metadata as
+  `=@A1:A10`.
+
+<Card title="Upgrade to 0.8.0" icon="arrow-right" href="/docs/start/upgrade-to-0-8-0/" cta="Open the guide">
+  Every removed and moved API with its replacement, the add-ons to install, and the behavior
+  changes you will notice.
+</Card>
+
+## Known differences
+
+No results from Excel have been recorded yet for Sheetwrite's Excel checks, so the behaviour they
+cover rests on Microsoft's documentation and Sheetwrite's reading of it. The checks that cover
+0.8.0's changes:
+
+- Formulas: coercion and lookups that Microsoft's pages leave open, implicit intersection, TEXT's
+  date codes, union names, and typing Excel's newer errors such as `#SPILL!`, which stay text.
+- PivotTables: the default style, grouping, Show Values As and sort by value, and how Excel reads
+  them back from XLSX.
+- Conditional formats where Microsoft's pages leave the result open, such as a Top 10% rule over
+  few numbers.
+- Chart formatting, and what each Quick Layout and Chart Style sets, which Microsoft does not
+  publish.
+- How underlines, diagonal borders, patterns and gradients look, text at 10 % zoom, column widths
+  of the workbook default font, and alignment options.
+- Right-to-left sheets, View › Split, KeyTips letters, a table's own AutoFilter, the Sort dialog,
+  the status bar with an error, and Excel slicers, timelines and query tables after a Sheetwrite
+  save.
+
+The compatibility formula checks have no results recorded from Excel either. Behaviour that
+differs on purpose is listed in [Compatibility limits](/docs/reference/compatibility-limits/),
+and pivot differences in
+[Differences from Excel](/docs/features/analysis/pivot-tables/#differences-from-excel).

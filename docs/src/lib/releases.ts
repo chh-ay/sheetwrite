@@ -49,6 +49,40 @@ type Release = PublishedRelease | UnreleasedRelease;
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.8.0",
+    unreleased: true,
+    summary:
+      "Every function and pivot in one engine that loads by family, Excel's PivotTables and conditional formatting, and chart formatting.",
+    highlights: [
+      "Every function, LAMBDA, pivot table and data model in one engine that loads its function families on first use",
+      "PivotTables as in Excel: Show Values As, grouping, calculated fields, report layouts, Excel's tabs and dialogs, kept in XLSX",
+      "Excel's conditional formatting: every rule type, data bars, colour scales, icon sets, the Rules Manager and a live preview",
+      "Chart formatting, table styles with their own AutoFilter, Excel's alignment options and the ribbon's KeyTips",
+      "Typed error values, Excel's coercion and lookups, View › Split, zoom from 10 % to 400 % and right-to-left sheets",
+      "Dashboards and chart commands as add-ons, and grid UI that loads on first use",
+    ],
+    figure: {
+      headline: ["One engine", ["Every function and pivot,", "loaded by family"]],
+      tiles: [
+        ["13 families", "Engine", ["Every function and pivot,", "each family on first use"]],
+        [
+          "Show Values As",
+          "PivotTables",
+          ["Grouping, calculated fields", "and layouts, kept in XLSX"],
+        ],
+        [
+          "Rules Manager",
+          "Conditional formatting",
+          ["Every rule type, data bars,", "scales and icon sets"],
+        ],
+        ["Format pane", "Charts", ["Chart Elements and", "Chart Design, as in Excel"]],
+        ["#N/A", "Excel's values", ["Typed errors, coercion", "and lookups as in Excel"]],
+        ["35 files", "Node import", ["Instead of 157 for", "a fresh import of core"]],
+      ],
+      after: "highlights",
+    },
+  },
+  {
     version: "0.7.4",
     date: "2026-12-01",
     summary:
