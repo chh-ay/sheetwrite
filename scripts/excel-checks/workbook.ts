@@ -159,6 +159,15 @@ export const shown = (expression: string) =>
 const content = (ref: string) =>
   `=IF(ISFORMULA(${ref}),FORMULATEXT(${ref}),IF(ISBLANK(${ref}),"(blank)",IF(ISERROR(${ref}),${error_text(ref)},${ref}&"")))`;
 
+/**
+ * What a cell with an external reference holds, without the folder Excel
+ * shows for a closed book (`'C:\Books\[Budget.xlsx]Annual'!C10` is
+ * `[Budget.xlsx]Annual!C10`): the folder is where the file was opened, which
+ * Sheetwrite cannot know.
+ */
+const link_content = (ref: string) =>
+  `=REGEXREPLACE(${content(ref).slice(1)},"'[^'\\[]*\\[([^\\]]+)\\]([^']*)'!","[$1]$2!")`;
+
 /** A date cell's day, or what another cell holds. */
 const date_content = (ref: string) =>
   `=IF(ISBLANK(${ref}),"(blank)",TEXT(${ref},${quoted(DATE_FORMAT)}))`;
@@ -1020,13 +1029,13 @@ function link_checks(): BuiltCheck[] {
       const ref = a1(INPUT_ROW + 1 + index, 1);
       return [
         { what: `${ref} value`, excel: shown(ref) },
-        { what: `${ref} formula`, excel: content(ref) },
+        { what: `${ref} formula`, excel: link_content(ref) },
       ];
     }),
   );
   saved.intro(
     "external-links (#226): external links from a Sheetwrite workbook",
-    "Budget.xlsx is not next to this file, so Excel shows the values Sheetwrite saved with the link. Edit Links is read by the script.",
+    "Budget.xlsx is not next to this file, so Excel shows the values Sheetwrite saved with the link. Edit Links is read by the script. The formulas are compared without the folder Excel shows for a closed book.",
     [],
   );
   const added = new CheckSheet("c11", "external-link-added");
@@ -1037,7 +1046,7 @@ function link_checks(): BuiltCheck[] {
   const ref = a1(INPUT_ROW + 1, 1);
   added.results(INPUT_ROW, 3, [
     { what: `${ref} value`, excel: shown(ref) },
-    { what: `${ref} formula`, excel: content(ref) },
+    { what: `${ref} formula`, excel: link_content(ref) },
   ]);
   added.intro(
     "external-link-added (#226): a link Sheetwrite added for a book a formula names",
