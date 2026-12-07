@@ -393,29 +393,98 @@ function encode_base64(bytes: Uint8Array): string {
   return btoa(pieces.join(""));
 }
 
-interface MemberEntry {
-  readonly member: string;
-  readonly tableName?: string;
+/** The table a query fills, as its metadata describes it. */
+interface TableFill {
+  readonly table: string;
+  readonly columns: readonly string[];
+  /** Data rows, without the header and totals rows. */
+  readonly rows: number;
 }
 
+interface MemberEntry {
+  readonly member: string;
+  readonly fill?: TableFill;
+}
+
+function table_fill(table: WorkbookTable): TableFill {
+  const span = table.range.end.row - table.range.start.row + 1;
+  return {
+    table: table.name,
+    columns: table.columns.map((column) => column.name),
+    rows: span - (table.headerRow ? 1 : 0) - (table.totalsRow ? 1 : 0),
+  };
+}
+
+/** A GUID made from `text`, so the same query gets the same `QueryID` in every export. */
+function stable_guid(text: string): string {
+  const hex = textDigest(text) + textDigest(`${text}\u0000QueryID`);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function metadata_entry(type: string, value: string): string {
+  return `<Entry Type="${escapeXml(type)}" Value="${escapeXml(value)}"/>`;
+}
+
+/**
+ * The entries Excel writes for a query loaded to a table: `FillObjectType` Table and
+ * `FillTarget` bind the worksheet's query table to the query, and the column names, their
+ * identities and the row count describe the result the table holds.
+ */
+function table_fill_entries(member: string, fill: TableFill): string[] {
+  const identities = fill.columns.map(
+    (column, index) => `Section1/${member}/AutoRemovedColumns1.{${column},${index}}`,
+  );
+  const relationships = {
+    columnCount: fill.columns.length,
+    keyColumnNames: [],
+    queryRelationships: [],
+    columnIdentities: identities,
+    ColumnCount: fill.columns.length,
+    KeyColumnNames: [],
+    ColumnIdentities: identities,
+    RelationshipInfo: [],
+  };
+  return [
+    metadata_entry("FillEnabled", "l1"),
+    metadata_entry("FillObjectType", "sTable"),
+    metadata_entry("FillToDataModelEnabled", "l0"),
+    metadata_entry("QueryID", `s${stable_guid(member)}`),
+    metadata_entry("BufferNextRefresh", "l1"),
+    metadata_entry("ResultType", "sTable"),
+    metadata_entry("NameUpdatedAfterFill", "l0"),
+    metadata_entry("FillTarget", `s${fill.table}`),
+    metadata_entry("FilledCompleteResultToWorksheet", "l1"),
+    metadata_entry("RelationshipInfoContainer", `s${JSON.stringify(relationships)}`),
+    metadata_entry("FillStatus", "sComplete"),
+    metadata_entry("FillColumnNames", `s${JSON.stringify(fill.columns)}`),
+    metadata_entry("FillErrorCount", "l0"),
+    metadata_entry("FillErrorCode", "sUnknown"),
+    metadata_entry("FillCount", `l${fill.rows}`),
+  ];
+}
+
+/** The metadata item of each query, in the order and shape Excel writes. */
 function metadata_xml(members: readonly MemberEntry[], digest: string): string {
-  const entry = (type: string, value: string): string =>
-    `<Entry Type="${escapeXml(type)}" Value="${escapeXml(value)}"/>`;
-  const items = members.map(({ member, tableName: table_name }) => {
+  const items = members.map(({ member, fill }) => {
+    const fill_entries = fill
+      ? table_fill_entries(member, fill)
+      : [
+          metadata_entry("FillEnabled", "l0"),
+          metadata_entry("FillObjectType", "sConnectionOnly"),
+          metadata_entry("FillToDataModelEnabled", "l0"),
+          metadata_entry("QueryID", `s${stable_guid(member)}`),
+          metadata_entry("ResultType", "sTable"),
+        ];
     const entries = [
-      entry("IsPrivate", "l0"),
-      entry("ResultType", "sTable"),
-      entry("FillEnabled", table_name ? "l1" : "l0"),
-      entry("FillToDataModelEnabled", "l0"),
-      entry("AddedToDataModel", "l0"),
-      ...(table_name
-        ? [entry("FillTarget", `s${table_name}`), entry("FillStatus", "sComplete")]
-        : []),
+      metadata_entry("IsPrivate", "l0"),
+      metadata_entry("LoadToReportDisabled", "l0"),
+      ...fill_entries,
+      metadata_entry("AddedToDataModel", "l0"),
     ];
     return `<Item><ItemLocation><ItemType>Formula</ItemType><ItemPath>${escapeXml(`Section1/${member}`)}</ItemPath></ItemLocation><StableEntries>${entries.join("")}</StableEntries></Item>`;
   });
 
-  return `<?xml version="1.0" encoding="utf-8"?><LocalPackageMetadataFile xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Items><Item><ItemLocation><ItemType>AllFormulas</ItemType><ItemPath/></ItemLocation><StableEntries>${entry(SECTION_DIGEST_ENTRY, `s${digest}`)}</StableEntries></Item>${items.join("")}</Items></LocalPackageMetadataFile>`;
+  return `<?xml version="1.0" encoding="utf-8"?><LocalPackageMetadataFile xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Items><Item><ItemLocation><ItemType>AllFormulas</ItemType><ItemPath/></ItemLocation><StableEntries>${metadata_entry(SECTION_DIGEST_ENTRY, `s${digest}`)}</StableEntries></Item>${items.join("")}</Items></LocalPackageMetadataFile>`;
 }
 
 /** The DataMashup binary stream for one section ([MS-QDEFF] 2.2 to 2.6). */
@@ -512,15 +581,13 @@ function prepare_power_query(
     number += 1;
 
   const tables = new Map<string, QueryTableBinding>();
-  const table_names = new Map(
-    workbook_tables(snapshot).map((entry) => [entry.table.id, entry.table.name]),
+  const output_tables = new Map(
+    workbook_tables(snapshot).map((entry) => [entry.table.id, entry.table]),
   );
   const members: MemberEntry[] = queries.map((query, index) => {
-    const table_name = query.output ? table_names.get(query.output.table) : undefined;
-    return {
-      member: exported.members[index] ?? query.name,
-      ...(table_name ? { tableName: table_name } : {}),
-    };
+    const member = exported.members[index] ?? query.name;
+    const table = query.output ? output_tables.get(query.output.table) : undefined;
+    return table ? { member, fill: table_fill(table) } : { member };
   });
 
   const item_part = `customXml/item${number}.xml`;
@@ -544,7 +611,7 @@ function prepare_power_query(
   const retained_connections = source?.graphs.some(
     (graph) => graph.queries === undefined && relationshipTypeMatches(graph.type, "connections"),
   );
-  const bound = members.filter((member) => member.tableName !== undefined);
+  const bound = members.filter((member) => member.fill !== undefined);
   if (retained_connections) {
     if (bound.length > 0) {
       queryWarning(
