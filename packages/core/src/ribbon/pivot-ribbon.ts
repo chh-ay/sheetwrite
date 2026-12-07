@@ -612,6 +612,9 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
     },
     theme,
   );
+  // None paints nothing of its own, so it shows the sheet's gridlines, as a
+  // pivot without a style does; drawn bare it would be an empty tile.
+  const gridlines = name === NO_PIVOT_STYLE ? `1px solid ${theme.gridLine}` : null;
   for (let row = 0; row < THUMBNAIL_ROWS; row++) {
     for (let col = 0; col < THUMBNAIL_COLS; col++) {
       const cell = document.createElement("span");
@@ -621,6 +624,12 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
         const line = cell_style?.border?.[side];
         if (line?.color !== undefined)
           cell.style.setProperty(`border-${side}`, `1px solid ${line.color}`);
+      }
+      if (gridlines !== null) {
+        cell.style.borderRight = gridlines;
+        cell.style.borderBottom = gridlines;
+        if (row === 0) cell.style.borderTop = gridlines;
+        if (col === 0) cell.style.borderLeft = gridlines;
       }
       picture.appendChild(cell);
     }

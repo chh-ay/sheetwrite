@@ -5398,6 +5398,9 @@ export class GridImpl implements Grid {
     }
     // Escape and the close button leave focus in a removed panel; give it back to the grid.
     if (!is_open && had_focus) this.host.focus();
+    // Toggles that show a panel (PivotTable Analyze › Field List) read the
+    // open panel, so the ribbon refreshes them as it does after a selection.
+    this.queue_command_state_change();
   }
 
   /**
