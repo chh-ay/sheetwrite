@@ -224,6 +224,10 @@ impl FormulaSyntaxError {
     /// The UTF-16 offset where the marked text starts.
     #[wasm_bindgen(getter, js_name = from)]
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn from(&self) -> u32 {
         self.from
     }
@@ -231,6 +235,10 @@ impl FormulaSyntaxError {
     /// The UTF-16 offset where the marked text ends.
     #[wasm_bindgen(getter, js_name = to)]
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn to(&self) -> u32 {
         self.to
     }
@@ -240,6 +248,10 @@ impl FormulaSyntaxError {
     /// usually completes it.
     #[wasm_bindgen(getter, js_name = incomplete)]
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn incomplete(&self) -> bool {
         self.incomplete
     }

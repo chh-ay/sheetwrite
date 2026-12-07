@@ -767,7 +767,7 @@ fn range_union(left: CellRange, right: CellRange) -> CellRange {
     )
 }
 
-fn ranges_intersect(left: CellRange, right: CellRange) -> bool {
+const fn ranges_intersect(left: CellRange, right: CellRange) -> bool {
     left.sheet == right.sheet
         && spans_overlap(left.row_start, left.row_end, right.row_start, right.row_end)
         && spans_overlap(left.col_start, left.col_end, right.col_start, right.col_end)

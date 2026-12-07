@@ -48,7 +48,7 @@ fn is_union_name(id: NameId, names: NameScope<'_>) -> bool {
 }
 
 /// The functions that Excel lets read a 3-D reference.
-fn accepts_sheet_span(func: Func) -> bool {
+const fn accepts_sheet_span(func: Func) -> bool {
     match func {
         Func::Sum
         | Func::Avg
@@ -77,7 +77,7 @@ fn accepts_sheet_span(func: Func) -> bool {
 /// The functions that read a union as one list of values. Functions that pair
 /// cells by position, such as SUMPRODUCT and CORREL, need one range, so a
 /// union there is `#VALUE!`, as in Excel.
-fn accepts_union(func: Func) -> bool {
+const fn accepts_union(func: Func) -> bool {
     match func {
         Func::Small
         | Func::Large

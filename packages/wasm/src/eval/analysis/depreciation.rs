@@ -269,7 +269,7 @@ impl FrenchAsset {
 
     /// The actual-day bases count 28 and 29 February of a leap year as 28
     /// February.
-    fn shared_february_day(&self, date: Date) -> Date {
+    const fn shared_february_day(&self, date: Date) -> Date {
         let is_actual = matches!(self.basis, Basis::ActualActual | Basis::Actual365);
 
         if is_actual

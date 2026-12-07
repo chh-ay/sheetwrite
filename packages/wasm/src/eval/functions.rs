@@ -879,6 +879,13 @@ pub(super) fn numeric_entries<'a>(
 /// Whether `func` reads a one-cell argument as a reference, as Excel does
 /// for a function whose argument takes a range: text and logical values in
 /// the cell follow the function's rule for ranges, not for typed values.
+#[cfg_attr(
+    not(feature = "analysis"),
+    allow(
+        clippy::missing_const_for_fn,
+        reason = "with the analysis feature it reads the family table, which a const fn cannot"
+    )
+)]
 pub(super) fn treats_cell_as_reference(func: Func) -> bool {
     match func {
         Func::Sum
