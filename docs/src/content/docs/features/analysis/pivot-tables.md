@@ -591,7 +591,29 @@ A slicer shows the items of one field as buttons; a timeline shows the dates
 of a date field as a band of years, quarters, months or days. Each filters the
 PivotTables it connects to, Excel's Report Connections, which must share a
 data source ([Use slicers to filter data](https://support.microsoft.com/en-us/excel/get-started/use-slicers-to-filter-data)).
-They sit over the cells of a worksheet like charts, in `sheet.slicers`:
+They sit over the cells of a worksheet like charts, in `sheet.slicers`.
+
+In the grid, select a PivotTable cell and choose **Insert › Slicer** or
+**Insert › Timeline**. **Insert Slicers** lists the PivotTable's fields to
+check, one slicer each; **Insert Timelines** lists its date fields. Then:
+
+- **Click** a slicer button to keep that item alone. **Ctrl+click**, or turn
+  on **Multi-Select (Alt+S)** in the header, to add or remove one item.
+  **Clear Filter (Alt+C)** shows every item again.
+- On a timeline, **click** a period or **drag** across several to keep that
+  span, pick **Years**, **Quarters**, **Months** or **Days** in **Time
+  Level**, and **Clear Filter** to keep every date.
+- Items that no row has under the other filters are dimmed, as in Excel, or
+  hidden or shown as they are by **Slicer Settings**.
+- While a slicer or timeline is selected, the ribbon shows its contextual
+  **Slicer** or **Timeline** tab: the caption, **Report Connections** (the
+  PivotTables it filters), **Slicer Settings** (name, caption, **Display
+  header**, item order and items with no data), the styles, and a slicer's
+  **Columns** and button **Height** and **Width**, or a timeline's
+  **Header**, **Selection Label**, **Scrollbar** and **Time Level**.
+- Slicer buttons are at least 44 px tall on touch screens.
+
+A host sets them with `setSlicer`:
 
 ```ts prelude="core" partial="requires a full-engine grid with the PivotTables sales and sales-by-month" title="A Region slicer over two PivotTables"
 grid.setSlicer({
@@ -631,6 +653,20 @@ loses it.
 The operations are `{ op: "setSlicer", sheet, slicer }` and
 `{ op: "removeSlicer", sheet, id }`. They synchronize, undo and restore from
 version history like other document operations.
+
+A slicer click changes only the PivotTables' filters, so each PivotTable
+refilters its kept groups instead of building again; see [Filter](#filter).
+A PivotChart of a filtered PivotTable redraws with it, and shows Excel's
+field buttons on the chart, which open the PivotTable's field dropdowns.
+
+XLSX files keep slicers and timelines as Excel's: a slicer or timeline over
+PivotTables that import as definitions comes in as a `sheet.slicers` entry,
+and export writes its cache, its view, its shape in the sheet's drawing and
+its workbook name, with the cache's selection taken from the PivotTables'
+filters. A slicer whose PivotTables are not written natively stays in
+Sheetwrite metadata, with a warning. Slicers over workbook tables, and over
+PivotTables that stay opaque, are kept parts; see
+[Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines).
 
 ## Right-click, double-click and type in a pivot
 

@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, and review the behavior that changes in 0.8.0.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, replace the deprecated tab style tokens, and review the behavior that changes in 0.8.0.
 added: "0.8.0"
 ---
 
@@ -26,6 +26,7 @@ full.
 | `import { renderChartSvg } from "@sheetwrite/charts"` | `import { renderChartSvg } from "@sheetwrite/charts/svg"` |
 | Dashboards showed in every grid | `initSheetwrite({ addons: [dashboardsAddon()] })` |
 | The pivot UI showed in every grid | `initSheetwrite({ addons: [pivotsAddon()] })` |
+| `--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-font`, `--sheetwrite-menu-hover`, `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
 
 ## Remove the formulas package
 
@@ -402,6 +403,28 @@ A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
 `"addon-listed-twice"`, that names the exact failure. The [errors
 reference](/docs/reference/errors/) lists every id. This is additive: `code`
 and the English `message` are unchanged.
+
+## The deprecated tab style tokens are removed
+
+The three sheet tab variables that 0.7.2 deprecated no longer do anything.
+The tab bar reads the general widget tokens, so set those on the bar to style
+its tabs alone:
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| `--sheetwrite-tab-font` | `--sheetwrite-widget-font` on `.sheetwrite-tabbar`; the size stays one step up the type scale (`--sheetwrite-text-lg`) |
+| `--sheetwrite-tab-hover-bg` | `--sheetwrite-menu-hover` on `.sheetwrite-tabbar` |
+| `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
+
+In the spreadsheet shell, the bar is `.sheetwrite-shell-bottom-row`.
+
+```css partial="host-scoped visual override" title="Style the sheet tabs in 0.8.0"
+.sheetwrite-tabbar {
+  --sheetwrite-widget-font: 500 14px "Inter", sans-serif;
+  --sheetwrite-menu-hover: #eef2ff;
+  --sheetwrite-widget-selection: #dbe4ff;
+}
+```
 
 ## Upgrade from earlier versions
 

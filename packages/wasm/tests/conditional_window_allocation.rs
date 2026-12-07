@@ -1,7 +1,7 @@
 //! Conditional-format formulas evaluate at each visible cell without copying
-//! their parsed formula, so a window read allocates the same number of times
-//! however many cells its rules cover. This test binary's allocator counts
-//! allocations.
+//! their parsed formula or allocating for their function calls, so a window
+//! read allocates the same number of times however many cells its rules
+//! cover. This test binary's allocator counts allocations.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,10 +10,15 @@ use sheetwrite_wasm::CellStore;
 
 const COLS: u32 = 100;
 const ROWS: u32 = 1_000;
-/// Relative, mixed and absolute cells and a range. Each call of `MOD` or
-/// `AND` allocates once of its own, so a rule with one would hide whether
-/// the formula itself is copied.
-const FORMULAS: [&str; 3] = ["=A1>$A$2", "=$A1+B$1>C2", "=SUM($A1:$C1)>12"];
+/// Relative, mixed and absolute cells, a range, and calls of `AND` and
+/// `MOD`, whose argument lists the window's evaluation reuses from cell to
+/// cell.
+const FORMULAS: [&str; 4] = [
+    "=A1>$A$2",
+    "=$A1+B$1>C2",
+    "=SUM($A1:$C1)>12",
+    "=AND(A1>B1,MOD(ROW(),2)=1)",
+];
 const FORMULA_KIND: u8 = 6;
 const GREATER_KIND: u8 = 0;
 
