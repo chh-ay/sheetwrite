@@ -7,6 +7,7 @@ import { SheetwriteStore } from "../src/store.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { StoreMutationPolicy } from "../src/store/mutation-policy.js";
 import { MAX_VALIDATION_RULES } from "../src/store/ranges.js";
+import { SheetRegistry } from "../src/store/sheet-registry.js";
 import { storeValidationReads } from "../src/store/validation-reads.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { DataValidationRule, DocumentOp, Range, Store } from "../src/types.js";
@@ -363,7 +364,7 @@ describe("the work a data validation check does", () => {
       },
       50,
     );
-    const policy = new StoreMutationPolicy(workbook, undefined, () => reads);
+    const policy = new StoreMutationPolicy(new SheetRegistry(workbook), undefined, () => reads);
     const fill = (count: number): DocumentOp[] =>
       Array.from({ length: count }, (_, row) => ({
         op: "set",

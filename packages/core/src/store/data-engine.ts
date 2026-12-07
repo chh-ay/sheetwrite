@@ -1147,7 +1147,7 @@ export class StoreDataEngine {
 
   private flush_spill_blockers(): void {
     for (const sheet_id of this.spill_blockers_dirty) {
-      const sheet = this.workbook.sheets.find((candidate) => candidate.id === sheet_id);
+      const sheet = this.sheets.find(sheet_id);
       if (sheet) this.sync_spill_blockers(sheet);
     }
     this.spill_blockers_dirty.clear();
@@ -1266,7 +1266,7 @@ export class StoreDataEngine {
   /** Runs inside the mutation, so the engine renders pivots at the commit barrier. */
   private flush_pivots(): void {
     for (const sheet_id of this.pivot_sheets_dirty) {
-      const sheet = this.workbook.sheets.find((candidate) => candidate.id === sheet_id);
+      const sheet = this.sheets.find(sheet_id);
       if (sheet) this.sync_pivots(sheet);
     }
     this.pivot_sheets_dirty.clear();
@@ -1719,7 +1719,7 @@ export class StoreDataEngine {
   }
 
   private is_cell_in_bounds(addr: CellAddress): boolean {
-    const meta = this.workbook.sheets.find((s) => s.id === addr.sheet);
+    const meta = this.sheets.find(addr.sheet);
     return (
       meta !== undefined &&
       Number.isInteger(addr.row) &&
@@ -1956,7 +1956,7 @@ export class StoreDataEngine {
 
   /** Excel's field buttons in the headers of the computed pivots on `sheet`. */
   pivotFieldButtons(sheet: SheetId): PivotFieldButton[] {
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const pivots = this.sheets.find(sheet)?.pivots;
     if (!pivots?.length) return [];
     const status = this.wasm.pivotStatus(this.sheets.handleOf(sheet));
     return pivotFieldButtons(
@@ -1968,7 +1968,7 @@ export class StoreDataEngine {
 
   /** Rendered output rectangles of the pivots on `sheet`; a dashboard's pivots place no cells. */
   pivotOutputs(sheet: SheetId): Array<{ id: string; range: Range }> {
-    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const owner = this.sheets.find(sheet);
     const pivots = owner?.pivots;
     if (!pivots?.length || isDashboard(owner)) return [];
 
@@ -1995,7 +1995,7 @@ export class StoreDataEngine {
    */
   pivotExtent(sheet: SheetId): { rows: number; cols: number } {
     const extent = { rows: 0, cols: 0 };
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const pivots = this.sheets.find(sheet)?.pivots;
     if (!pivots?.length) return extent;
     const ends = this.wasm.pivotExtents(this.sheets.handleOf(sheet));
     for (let offset = 0; offset + 1 < ends.length; offset += 2) {
@@ -2010,7 +2010,7 @@ export class StoreDataEngine {
    * its anchor shows #SPILL!. One status read, no output copy.
    */
   pivotBlocked(sheet: SheetId, id: string): boolean {
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const pivots = this.sheets.find(sheet)?.pivots;
     const index = pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
     if (index < 0) return false;
     const record = this.pivot_status_record(sheet, index);
@@ -2023,7 +2023,7 @@ export class StoreDataEngine {
    * Null without such a pivot, or before it tried.
    */
   pivotAttempt(sheet: SheetId, id: string): Range | null {
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots;
+    const pivots = this.sheets.find(sheet)?.pivots;
     const index = pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
     const pivot = pivots?.[index];
     if (pivot === undefined) return null;
@@ -2070,7 +2070,7 @@ export class StoreDataEngine {
    * Null when `sheet` holds no pivot with `id`.
    */
   getPivotResult(sheet: SheetId, id: string): PivotResultView | null {
-    const pivots = this.workbook.sheets.find((candidate) => candidate.id === sheet)?.pivots ?? [];
+    const pivots = this.sheets.find(sheet)?.pivots ?? [];
     const index = pivots.findIndex((pivot) => pivot.id === id);
     const pivot = pivots[index];
     if (!pivot) return null;
@@ -2094,7 +2094,7 @@ export class StoreDataEngine {
       };
     }
 
-    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const owner = this.sheets.find(sheet);
     // A dashboard has no cells: its view reads the output with `pivotOutputCells`.
     const cells = isDashboard(owner) ? [] : this.pivot_window_cells(sheet, record);
     return {
@@ -2137,10 +2137,7 @@ export class StoreDataEngine {
     sheet: SheetId,
     id: string,
   ): { index: number; record: PivotStatusRecord } | null {
-    const index =
-      this.workbook.sheets
-        .find((candidate) => candidate.id === sheet)
-        ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    const index = this.sheets.find(sheet)?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
     const record = index < 0 ? null : this.pivot_status_record(sheet, index);
     return record && record.error === 0 ? { index, record } : null;
   }
@@ -2239,7 +2236,7 @@ export class StoreDataEngine {
    * those rows cross. Empty until the engine's pivot family computes them.
    */
   pivotStyleLayouts(sheet: SheetId, rows: { start: number; end: number }): PivotStyleLayout[] {
-    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const owner = this.sheets.find(sheet);
     const pivots = owner?.pivots;
     // A dashboard's pivots draw no +/- buttons.
     const no_buttons = isDashboard(owner);
@@ -2332,7 +2329,7 @@ export class StoreDataEngine {
    * rows `rows`; none for pivots that hide them.
    */
   pivotExpandButtons(sheet: SheetId, rows: { start: number; end: number }): PivotExpandButton[] {
-    const owner = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+    const owner = this.sheets.find(sheet);
     const pivots = owner?.pivots;
     if (!pivots?.length || isDashboard(owner)) return [];
 
@@ -2379,7 +2376,7 @@ export class StoreDataEngine {
       );
     }
     const { sheet, start, end } = source.range;
-    if (!this.workbook.sheets.some((candidate) => candidate.id === sheet)) return [];
+    if (this.sheets.find(sheet) === undefined) return [];
     const names: string[] = [];
     for (let col = start.col; col <= end.col; col++) {
       const header = this.getCell({ sheet, row: start.row, col }).resolved;
@@ -2392,10 +2389,7 @@ export class StoreDataEngine {
 
   /** Source fields of one pivot; empty for an unknown pivot or until the engine's pivot family loads. */
   getPivotFields(sheet: SheetId, id: string): PivotSourceField[] {
-    const index =
-      this.workbook.sheets
-        .find((candidate) => candidate.id === sheet)
-        ?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
+    const index = this.sheets.find(sheet)?.pivots?.findIndex((pivot) => pivot.id === id) ?? -1;
     if (index < 0 || !isEngineFamilyLoaded("pivot")) return [];
 
     const list = this.wasm.pivotFields(this.sheets.handleOf(sheet), index);
@@ -3495,7 +3489,7 @@ export class StoreDataEngine {
       if (sheet_id === null) continue;
       let outputs = outputs_by_sheet.get(sheet_id);
       if (outputs === undefined) {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === sheet_id);
+        const sheet = this.sheets.find(sheet_id);
         outputs = sheet?.pivots?.length ? this.pivotOutputs(sheet_id) : null;
         outputs_by_sheet.set(sheet_id, outputs);
       }
@@ -3515,7 +3509,7 @@ export class StoreDataEngine {
     }
 
     for (const [sheet_id, released] of released_by_sheet) {
-      const sheet = this.workbook.sheets.find((candidate) => candidate.id === sheet_id);
+      const sheet = this.sheets.find(sheet_id);
       if (!sheet) continue;
       const kept = (sheet.pivots ?? []).filter((pivot) => !released.has(pivot.id));
       this.sync_pivots({ ...sheet, pivots: kept });
@@ -3629,7 +3623,7 @@ export class StoreDataEngine {
   private sheet_takes(patch: DocumentOp): boolean {
     if (dashboardTakes(patch.op)) return true;
     const target = patchSheetId(patch);
-    return !isDashboard(this.workbook.sheets.find((sheet) => sheet.id === target));
+    return target === null || !isDashboard(this.sheets.find(target));
   }
 
   private apply_patch(
@@ -4047,9 +4041,7 @@ export class StoreDataEngine {
 
         if (hyperlink.target.kind === "internal") {
           const target = hyperlink.target.range;
-          const target_sheet = this.workbook.sheets.find(
-            (candidate) => candidate.id === target.sheet,
-          );
+          const target_sheet = this.sheets.find(target.sheet);
           if (
             !target_sheet ||
             target.end.row >= target_sheet.rowCount ||
@@ -4105,7 +4097,7 @@ export class StoreDataEngine {
       }
 
       case "setSlicer": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         const slicer = sanitizeSlicer(patch.slicer);
         if (!sheet || !slicer || !slicerAdmitted(slicer, sheet, this.workbook.sheets)) return false;
         const slicers = upsertById(sheet.slicers ?? [], slicer, MAX_SLICERS_PER_SHEET);
@@ -4117,7 +4109,7 @@ export class StoreDataEngine {
       }
 
       case "removeSlicer": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         if (!sheet?.slicers?.some((slicer) => slicer.id === patch.id)) return false;
         sheet.slicers = sheet.slicers.filter((slicer) => slicer.id !== patch.id);
         this.pivot_sheets_dirty.add(sheet.id);
@@ -4239,7 +4231,7 @@ export class StoreDataEngine {
         return this.remove_sheet_snapshot(patch.sheet);
 
       case "renameSheet": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         if (!sheet) return false;
         const name = validateSheetName(
           patch.name,
@@ -4268,7 +4260,7 @@ export class StoreDataEngine {
       }
 
       case "setSheetVisibility": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         if (!sheet) return false;
         const previous = sheet.visibility ?? "visible";
         if (previous === patch.visibility) return false;
@@ -4300,9 +4292,7 @@ export class StoreDataEngine {
       }
 
       case "addTable": {
-        const sheet = this.workbook.sheets.find(
-          (candidate) => candidate.id === patch.table.range.sheet,
-        );
+        const sheet = this.sheets.find(patch.table.range.sheet);
         if (!sheet) return false;
         const table_count = this.workbook.sheets.reduce(
           (count, candidate) => count + (candidate.tables?.length ?? 0),
@@ -4328,7 +4318,7 @@ export class StoreDataEngine {
       }
 
       case "updateTable": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         const tables = sheet?.tables;
         const index = tables?.findIndex((table) => table.id === patch.tableId) ?? -1;
         const current = index >= 0 ? tables?.[index] : undefined;
@@ -4389,7 +4379,7 @@ export class StoreDataEngine {
       }
 
       case "removeTable": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         const tables = sheet?.tables;
         const index = tables?.findIndex((table) => table.id === patch.tableId) ?? -1;
         if (!sheet || !tables || index < 0 || !this.wasm.removeTable(patch.tableId)) return false;
@@ -4400,7 +4390,7 @@ export class StoreDataEngine {
       }
 
       case "setPivot": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         if (
           !sheet ||
           !dashboardPivotAllowed(sheet, patch.pivot) ||
@@ -4421,7 +4411,7 @@ export class StoreDataEngine {
       }
 
       case "removePivot": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         if (!sheet?.pivots?.some((pivot) => pivot.id === patch.id)) return false;
         sheet.pivots = sheet.pivots.filter((pivot) => pivot.id !== patch.id);
         // Free the output now, not at the barrier: a later write in the same
@@ -4532,9 +4522,9 @@ export class StoreDataEngine {
 
         if (
           (patch.namedRange.range !== undefined &&
-            !this.workbook.sheets.some((sheet) => sheet.id === patch.namedRange.range?.sheet)) ||
+            this.sheets.find(patch.namedRange.range.sheet) === undefined) ||
           (patch.namedRange.scope !== undefined &&
-            !this.workbook.sheets.some((sheet) => sheet.id === patch.namedRange.scope))
+            this.sheets.find(patch.namedRange.scope) === undefined)
         ) {
           return false;
         }
@@ -4611,7 +4601,7 @@ export class StoreDataEngine {
       }
 
       case "setDashboardItem": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         const issues: DocumentValidationError[] = [];
         if (!sheet) return false;
         validateDashboardItemAdmission(patch.item, sheet, issues);
@@ -4623,7 +4613,7 @@ export class StoreDataEngine {
       }
 
       case "removeDashboardItem": {
-        const sheet = this.workbook.sheets.find((candidate) => candidate.id === patch.sheet);
+        const sheet = this.sheets.find(patch.sheet);
         if (!sheet || !findDashboardItem(sheet, patch.id)) return false;
         sheet.dashboard = withoutDashboardItem(sheet.dashboard, patch.id);
         this.pivot_sheets_dirty.add(sheet.id);
@@ -4822,7 +4812,7 @@ export class StoreDataEngine {
       formula_edit,
     );
     for (const [owner_id, hyperlinks] of moved.hyperlinks) {
-      const owner = this.workbook.sheets.find((candidate) => candidate.id === owner_id);
+      const owner = this.sheets.find(owner_id);
       if (owner) owner.hyperlinks = rebase_hyperlinks(hyperlinks, sheet.id, axis, move_at);
     }
 
@@ -4926,8 +4916,8 @@ export class StoreDataEngine {
   ): boolean {
     const move = cellBlockMove(patch);
     const { from, to } = move;
-    const from_sheet = this.workbook.sheets.find((sheet) => sheet.id === from.sheet);
-    const to_sheet = this.workbook.sheets.find((sheet) => sheet.id === to.sheet);
+    const from_sheet = this.sheets.find(from.sheet);
+    const to_sheet = this.sheets.find(to.sheet);
     if (
       !from_sheet ||
       !to_sheet ||
@@ -5168,7 +5158,7 @@ export class StoreDataEngine {
    */
   private rebase_charts(edit: ChartAxisEdit): void {
     this.rewrite_charts((chart, owner_id) => rebaseChartAxis(chart, owner_id, edit));
-    const owner = this.workbook.sheets.find((sheet) => sheet.id === edit.sheet);
+    const owner = this.sheets.find(edit.sheet);
     if (owner?.slicers) owner.slicers = rebaseSlicers(owner.slicers, edit);
   }
 
