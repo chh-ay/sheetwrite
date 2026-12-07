@@ -653,6 +653,22 @@
       "column": 10,
       "row": 10
     },
+    "timeline": {
+      "column": 11,
+      "row": 10
+    },
+    "multiSelect": {
+      "column": 12,
+      "row": 10
+    },
+    "reportConnections": {
+      "column": 13,
+      "row": 10
+    },
+    "slicerSettings": {
+      "column": 14,
+      "row": 10
+    },
     "importXlsx": {
       "column": 0,
       "row": 11

@@ -79,6 +79,7 @@ import {
   registerConditionalPreview,
   registerDialogCode,
   registerDialogHost,
+  registerSelectedSlicer,
   registerTableCommands,
 } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
@@ -114,7 +115,11 @@ import {
   showFormatChart,
   showPivotFields,
 } from "./panels/panel-loader.js";
-import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
+import {
+  type PivotExpandButton,
+  type PivotFieldButton,
+  pivotFieldFiltered,
+} from "./pivot-buttons.js";
 import { registerPivotDialogs } from "./pivot-dialog-host.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
@@ -954,6 +959,8 @@ export class GridImpl implements Grid {
   private readonly dispose_store: () => void;
   /** The object layer, made once its code is here; it loads with the first chart. */
   private object_layer: ObjectLayer | null = null;
+  /** ID of the selected slicer or timeline on the active sheet. */
+  private selected_slicer: string | null = null;
   private readonly object_layer_options: ObjectLayerOptions;
   /** The chart `selectChart` picked while the object layer's code was loading. */
   private pending_chart: string | null = null;
@@ -1331,6 +1338,10 @@ export class GridImpl implements Grid {
         return (table) => table_region(table, this.theme);
       },
     });
+    registerSelectedSlicer(this, () => {
+      const slicers = this.sheet_by_id(this.active_sheet)?.slicers ?? [];
+      return slicers.find((slicer) => slicer.id === this.selected_slicer) ?? null;
+    });
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
@@ -1699,6 +1710,44 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
+      slicers: () => this.sheet_by_id(this.active_sheet)?.slicers ?? [],
+      setSlicer: (slicer) => this.setSlicer(slicer, this.active_sheet),
+      removeSlicer: (id) => this.removeSlicer(id),
+      selectSlicerItems: (slicer, selection) => this.setSlicerSelection(slicer.id, selection),
+      onSelectSlicer: (slicer) => {
+        this.selected_slicer = slicer?.id ?? null;
+        // The Slicer and Timeline tabs follow the selected object.
+        this.queue_command_state_change();
+      },
+      pivotChartFields: (chart) => {
+        const pivot = this.sheet_by_id(this.active_sheet)?.pivots?.find(
+          (candidate) => candidate.id === chart.pivot,
+        );
+        if (pivot === undefined) return [];
+        const names = storeEngine(this.store)?.pivotSourceFieldNames(pivot) ?? [];
+        const button = (axis: "rows" | "columns") => (field: number) => ({
+          axis,
+          field,
+          label: names[field] ?? `Column${field + 1}`,
+          filtered: pivotFieldFiltered(pivot, field),
+        });
+        return [...pivot.rows.map(button("rows")), ...pivot.columns.map(button("columns"))];
+      },
+      openPivotChartField: (chart, button, at) => {
+        if (chart.pivot === undefined) return;
+        const header: PivotFieldButton = {
+          pivot: chart.pivot,
+          row: -1,
+          col: -1,
+          axis: button.axis,
+          fields: [button.field],
+          filtered: button.filtered,
+        };
+        this.with_filter_menu(
+          () => import("./pivot-dropdown.js"),
+          (pivots, host) => pivots.openPivotDropdown(host, header, 0, at),
+        );
+      },
       focusGrid: () => this.host.focus({ preventScroll: true }),
       icons: () => this.config?.icons,
       onSelect: (chart) => {
@@ -2468,10 +2517,15 @@ export class GridImpl implements Grid {
     }
   }
 
-  /** Match the object layer to the active sheet's charts; its code loads with the first chart. */
+  /** Match the object layer to the active sheet's objects; its code loads with the first one. */
   private sync_objects(): void {
     if (this.object_layer) this.object_layer.sync();
-    else if (this.object_layer_options.charts().length > 0) this.load_lazy_ui(objectLayerModule);
+    else if (
+      this.object_layer_options.charts().length > 0 ||
+      this.object_layer_options.slicers().length > 0
+    ) {
+      this.load_lazy_ui(objectLayerModule);
+    }
   }
 
   /** Run `use` on the note popover now, or once its code arrives. */

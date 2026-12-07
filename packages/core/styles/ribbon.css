@@ -851,6 +851,32 @@
   grid-auto-rows: calc(0.3 * 1lh);
 }
 
+/* The Slicer and Timeline Styles gallery: a header over two buttons. */
+.sheetwrite-slicer-thumbnail {
+  display: grid;
+  grid-template-rows: repeat(3, calc(0.3 * 1lh));
+  gap: calc(0.1 * 1lh);
+  width: calc(2.4 * 1lh);
+  --sheetwrite-slicer-on: color-mix(
+    in srgb,
+    var(--sheetwrite-slicer-accent) 40%,
+    var(--sheetwrite-color-surface)
+  );
+}
+
+.sheetwrite-slicer-thumbnail > :first-child {
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-slicer-accent);
+}
+
+.sheetwrite-slicer-thumbnail > :not(:first-child) {
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+}
+
+.sheetwrite-slicer-thumbnail[data-tone="dark"] > :not(:first-child) {
+  background: var(--sheetwrite-slicer-accent);
+}
+
 /* Chart Design's thumbnails (src/ribbon/chart-ribbon.ts): a chart drawn as
    three columns, with a title bar, a legend block where the layout puts it,
    a dot over each column for data labels, and a dark area for dark styles. */
