@@ -58,6 +58,16 @@ pub(super) enum ListPart {
     FirstRow = 2,
 }
 
+/// What a lookup searches for and how: the key, the match mode (exact,
+/// next smaller, next larger, wildcard) and the search mode (direction, or a
+/// halving search over sorted values), as `XLOOKUP` and `XMATCH` take them.
+#[derive(Clone, Copy)]
+struct LookupQuery<'a> {
+    key: &'a Value,
+    match_mode: i32,
+    search_mode: i32,
+}
+
 /// Search states per range group: one for each part.
 const LIST_PARTS: usize = 3;
 
@@ -1130,9 +1140,11 @@ impl CellStore {
                 self.search_lookup_arg(
                     &lookup,
                     ListPart::Whole,
-                    &key,
-                    match_mode,
-                    search_mode,
+                    LookupQuery {
+                        key: &key,
+                        match_mode,
+                        search_mode,
+                    },
                     pass,
                 )
                 .map(|found| {
@@ -1161,9 +1173,11 @@ impl CellStore {
                 self.search_lookup_arg(
                     &lookup,
                     ListPart::Whole,
-                    &key,
-                    match_mode,
-                    search_mode,
+                    LookupQuery {
+                        key: &key,
+                        match_mode,
+                        search_mode,
+                    },
                     pass,
                 )
                 .map(|found| {
@@ -1196,7 +1210,12 @@ impl CellStore {
                 } else {
                     (0, 1)
                 };
-                self.search_lookup_arg(&table, part, &key, match_mode, search_mode, pass)
+                let query = LookupQuery {
+                    key: &key,
+                    match_mode,
+                    search_mode,
+                };
+                self.search_lookup_arg(&table, part, query, pass)
                     .map(|outcome| {
                         let Some(found) = outcome else {
                             return Value::Error(FormulaError::Na);
@@ -1230,9 +1249,11 @@ impl CellStore {
                 match self.search_lookup_arg(
                     &lookup,
                     ListPart::Whole,
-                    &key,
-                    match_mode,
-                    search_mode,
+                    LookupQuery {
+                        key: &key,
+                        match_mode,
+                        search_mode,
+                    },
                     pass,
                 ) {
                     Ok(Some(index)) => Ok(result
@@ -1253,11 +1274,14 @@ impl CellStore {
         &self,
         arg: &LookupArg,
         part: ListPart,
-        key: &Value,
-        match_mode: i32,
-        search_mode: i32,
+        query: LookupQuery<'_>,
         pass: &mut EvalPass<'_>,
     ) -> Result<Option<usize>, FormulaError> {
+        let LookupQuery {
+            key,
+            match_mode,
+            search_mode,
+        } = query;
         match arg {
             LookupArg::Storage { range, shared } => {
                 let cells = &self.sheets[range.sheet].cells;
@@ -1565,9 +1589,11 @@ impl CellStore {
                 .search_lookup_arg(
                     &list,
                     ListPart::Whole,
-                    &key,
-                    NEXT_SMALLER,
-                    HALVING_ASCENDING,
+                    LookupQuery {
+                        key: &key,
+                        match_mode: NEXT_SMALLER,
+                        search_mode: HALVING_ASCENDING,
+                    },
                     pass,
                 )?
                 .ok_or(FormulaError::Na)?;
@@ -1592,7 +1618,16 @@ impl CellStore {
         };
         let table = self.lookup_arg(&args[1], EvalAt::new(sheet, depth + 1), part, pass)?;
         let found = self
-            .search_lookup_arg(&table, part, &key, NEXT_SMALLER, HALVING_ASCENDING, pass)?
+            .search_lookup_arg(
+                &table,
+                part,
+                LookupQuery {
+                    key: &key,
+                    match_mode: NEXT_SMALLER,
+                    search_mode: HALVING_ASCENDING,
+                },
+                pass,
+            )?
             .ok_or(FormulaError::Na)?;
         let value = match part {
             ListPart::FirstRow => table.cell(self, rows - 1, found),

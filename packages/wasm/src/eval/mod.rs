@@ -57,6 +57,7 @@ mod wildcard;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::Cell;
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::calc::{write_col, Ast, Func, NameId, RangeFlags, RefFlags, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
@@ -886,36 +887,38 @@ impl ChangedOutputs {
             (bounds.sheet, bounds.row_start) <= (read.sheet, read.row_end)
         });
 
-        let mut latest = None;
         if first < end {
-            self.visit(1, (0, self.leaves), (first, end), read, &mut latest);
+            self.visit(1, 0..self.leaves, first..end, read)
+        } else {
+            None
         }
-        latest
     }
 
+    /// The latest change among the outputs at `outputs` that meet `read`,
+    /// within the subtree of `node`, which covers the leaves at `leaves`.
     fn visit(
         &self,
         node: usize,
-        (start, stop): (usize, usize),
-        (first, end): (usize, usize),
+        leaves: Range<usize>,
+        outputs: Range<usize>,
         read: CellRange,
-        latest: &mut Option<usize>,
-    ) {
-        if stop <= first || end <= start || self.last_rows[node] < read.row_start {
-            return;
+    ) -> Option<usize> {
+        if leaves.end <= outputs.start
+            || outputs.end <= leaves.start
+            || self.last_rows[node] < read.row_start
+        {
+            return None;
         }
 
-        if stop - start == 1 {
-            let (bounds, sequence) = self.outputs[start];
-            if ranges_intersect(read, bounds) {
-                *latest = (*latest).max(Some(sequence));
-            }
-            return;
+        if leaves.len() == 1 {
+            let (bounds, sequence) = self.outputs[leaves.start];
+            return ranges_intersect(read, bounds).then_some(sequence);
         }
 
-        let middle = start + (stop - start) / 2;
-        self.visit(2 * node, (start, middle), (first, end), read, latest);
-        self.visit(2 * node + 1, (middle, stop), (first, end), read, latest);
+        let middle = leaves.start + leaves.len() / 2;
+        let left = self.visit(2 * node, leaves.start..middle, outputs.clone(), read);
+        let right = self.visit(2 * node + 1, middle..leaves.end, outputs, read);
+        left.max(right)
     }
 }
 

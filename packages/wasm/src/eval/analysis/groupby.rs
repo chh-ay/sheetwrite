@@ -142,6 +142,24 @@ struct Axis {
     width: usize,
 }
 
+/// How one axis of GROUPBY or PIVOTBY is ordered: its sort-order codes (a
+/// 1-based field or value column, negative for descending), whether totals
+/// come before the groups they total, and whether groups sort within their
+/// parents.
+struct AxisOrder<'a> {
+    sort: &'a [i32],
+    totals_top: bool,
+    hierarchy: bool,
+}
+
+/// One aggregated cell: the source rows of its group, the rows of the group
+/// a percentage is taken of, and the value column.
+struct AggregateCell<'a> {
+    rows: &'a [usize],
+    total_rows: &'a [usize],
+    column: usize,
+}
+
 impl Axis {
     fn build(
         context: &mut Context<'_, '_>,
@@ -233,11 +251,14 @@ impl Axis {
     fn sort(
         &mut self,
         context: &mut Context<'_, '_>,
-        sort: &[i32],
-        totals_top: bool,
-        hierarchy: bool,
+        order: AxisOrder<'_>,
         aggregates: &[Vec<Value>],
     ) -> Result<(), FormulaError> {
+        let AxisOrder {
+            sort,
+            totals_top,
+            hierarchy,
+        } = order;
         let count = self.order.len();
         let comparisons = count
             .checked_mul(count.max(1).ilog2() as usize)
@@ -400,10 +421,13 @@ impl Aggregator {
         &self,
         context: &mut Context<'_, '_>,
         values: &EvalMatrix,
-        rows: &[usize],
-        total_rows: &[usize],
-        column: usize,
+        cell: AggregateCell<'_>,
     ) -> Result<Value, FormulaError> {
+        let AggregateCell {
+            rows,
+            total_rows,
+            column,
+        } = cell;
         if self.label == "SUM" {
             return context.sum_rows(values, rows, column);
         }
@@ -764,18 +788,22 @@ pub(crate) fn evaluate_matrix(
             aggregated.push(aggregator.aggregate(
                 &mut context,
                 &values,
-                &group.rows,
-                &included,
-                column,
+                AggregateCell {
+                    rows: &group.rows,
+                    total_rows: &included,
+                    column,
+                },
             )?);
         }
         row_aggregates.push(aggregated);
     }
     rows.sort(
         &mut context,
-        &row_sort,
-        row_total < 0,
-        relationship == 0,
+        AxisOrder {
+            sort: &row_sort,
+            totals_top: row_total < 0,
+            hierarchy: relationship == 0,
+        },
         &row_aggregates,
     )?;
     let mut intersections: FxHashMap<(usize, usize), Vec<usize>> = FxHashMap::default();
@@ -787,18 +815,22 @@ pub(crate) fn evaluate_matrix(
                 aggregated.push(aggregator.aggregate(
                     &mut context,
                     &values,
-                    &group.rows,
-                    &included,
-                    column,
+                    AggregateCell {
+                        rows: &group.rows,
+                        total_rows: &included,
+                        column,
+                    },
                 )?);
             }
             col_aggregates.push(aggregated);
         }
         columns.sort(
             &mut context,
-            &col_sort,
-            col_total < 0,
-            true,
+            AxisOrder {
+                sort: &col_sort,
+                totals_top: col_total < 0,
+                hierarchy: true,
+            },
             &col_aggregates,
         )?;
         for &row in &included {
@@ -901,8 +933,13 @@ pub(crate) fn evaluate_matrix(
                     .get(&denominator)
                     .map_or(&[][..], Vec::as_slice);
                 for column in 0..values.cols {
+                    let cell = AggregateCell {
+                        rows: subset,
+                        total_rows,
+                        column,
+                    };
                     output[offset + rows.width + col_position * values.cols + column] =
-                        aggregator.aggregate(&mut context, &values, subset, total_rows, column)?;
+                        aggregator.aggregate(&mut context, &values, cell)?;
                 }
             }
         } else {
