@@ -142,21 +142,20 @@ fn try_dense_buffers(n_cols: usize, row_count: usize) -> Result<DenseBuffers, St
             "dense sheet resource limit exceeded: {n_cols} columns by {row_count} rows exceeds {MAX_DENSE_CELLS} cells"
         )
     })?;
-    let mut kind = Vec::new();
-    kind.try_reserve_exact(len)
-        .map_err(|_out_of_memory| "dense sheet allocation failed for cell kinds".to_owned())?;
-    kind.resize(len, KIND_EMPTY);
-    let mut payload = Vec::new();
-    payload
-        .try_reserve_exact(len)
-        .map_err(|_out_of_memory| "dense sheet allocation failed for cell payloads".to_owned())?;
-    payload.resize(len, 0);
-    let mut style = Vec::new();
-    style
-        .try_reserve_exact(len)
-        .map_err(|_out_of_memory| "dense sheet allocation failed for cell styles".to_owned())?;
-    style.resize(len, 0);
+    let kind = dense_buffer(len, KIND_EMPTY, "kinds")?;
+    let payload = dense_buffer(len, 0, "payloads")?;
+    let style = dense_buffer(len, 0, "styles")?;
     Ok((kind, payload, style))
+}
+
+/// `len` copies of `fill`, or the message naming the cell buffer that could not be allocated.
+fn dense_buffer<T: Copy>(len: usize, fill: T, buffer: &str) -> Result<Vec<T>, String> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(len)
+        .map_err(|_too_large| format!("dense sheet allocation failed for cell {buffer}"))?;
+    values.resize(len, fill);
+    Ok(values)
 }
 
 /// A run of `len` rows copied from `from` in the old grid to `to` in the new.

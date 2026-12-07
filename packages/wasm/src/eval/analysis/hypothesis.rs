@@ -119,9 +119,7 @@ fn paired_numbers(
     right: &[FuncValue],
 ) -> Result<Vec<(f64, f64)>, FormulaError> {
     let mut pairs = Vec::new();
-    pairs
-        .try_reserve(left.len())
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    pairs.try_reserve(left.len())?;
 
     for (left, right) in left.iter().zip(right) {
         match (&left.value, &right.value) {

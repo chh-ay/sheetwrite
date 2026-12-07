@@ -31,9 +31,7 @@ impl Wildcard {
     /// characters on a nearly full WebAssembly memory.
     pub(crate) fn parse(pattern: &str) -> Result<Self, FormulaError> {
         let mut tokens = Vec::new();
-        tokens
-            .try_reserve_exact(pattern.chars().count())
-            .map_err(|_out_of_memory| FormulaError::Num)?;
+        tokens.try_reserve_exact(pattern.chars().count())?;
         let mut has_wildcards = false;
         let mut chars = pattern.chars().peekable();
         while let Some(character) = chars.next() {

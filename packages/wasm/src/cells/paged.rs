@@ -32,6 +32,10 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, KIND_EMPTY};
 
+/// The transfer error of a dirty row offset past a page.
+#[cfg(any(target_arch = "wasm32", test))]
+const INVALID_DIRTY_ROW: &str = "invalid transferred dirty row";
+
 pub(super) const BITS_PER_WORD: usize = 64;
 
 /// An absent page, block, slab entry or list link.
@@ -2110,7 +2114,8 @@ impl PagedStorage {
                 last_access: Cell::new(input.u64()?),
                 state: PageState::from_transfer(state).ok_or("invalid transferred page state")?,
                 pins: u8::try_from(pins)
-                    .map_err(|_out_of_range| "invalid transferred page pins")?,
+                    .ok()
+                    .ok_or("invalid transferred page pins")?,
             });
         }
         paged.free_records = input.ints()?;
@@ -2161,9 +2166,7 @@ impl PagedStorage {
             block.offsets = input
                 .ints()?
                 .into_iter()
-                .map(|offset| {
-                    u16::try_from(offset).map_err(|_out_of_range| "invalid transferred dirty row")
-                })
+                .map(|offset| u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW))
                 .collect::<Result<_, _>>()?;
             block.slots = input.ints()?;
 
@@ -2197,8 +2200,7 @@ impl PagedStorage {
                 style,
                 block,
                 revision_index,
-                offset: u16::try_from(offset)
-                    .map_err(|_out_of_range| "invalid transferred dirty row")?,
+                offset: u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW)?,
                 kind: source_kind(kind).ok_or(INVALID_SOURCE_KIND)?,
             });
         }

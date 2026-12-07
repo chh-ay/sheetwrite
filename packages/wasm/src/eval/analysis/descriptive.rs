@@ -342,8 +342,7 @@ fn percent_rank(
         position / (count - 1.0)
     };
     // Excel truncates, not rounds, to the requested significant digits.
-    let scale =
-        10f64.powi(i32::try_from(significance.min(15)).map_err(|_out_of_range| FormulaError::Num)?);
+    let scale = 10f64.powi(i32::try_from(significance.min(15))?);
     Ok((rank * scale + 1e-9).floor() / scale)
 }
 
