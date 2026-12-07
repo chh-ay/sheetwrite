@@ -233,11 +233,14 @@ impl CellRange {
 
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
         cell.sheet == self.sheet
-            && cell.row >= self.row_start
-            && cell.row <= self.row_end
-            && cell.col >= self.col_start
-            && cell.col <= self.col_end
+            && within(cell.row, self.row_start, self.row_end)
+            && within(cell.col, self.col_start, self.col_end)
     }
+}
+
+/// Whether `value` lies in `start..=end`.
+const fn within(value: u32, start: u32, end: u32) -> bool {
+    start <= value && value <= end
 }
 
 /// Cell and range references captured from one formula AST.
@@ -1234,6 +1237,14 @@ use std::hash::{Hash, Hasher};
 
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
+/// Pool ids by the hash of their text.
+#[allow(
+    clippy::disallowed_types,
+    reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
+)]
+type InternLookup =
+    std::collections::HashMap<u64, InternSlot, std::hash::BuildHasherDefault<IdentityHasher>>;
+
 /// Dictionary-encoded string pool backed by one contiguous UTF-8 arena.
 ///
 /// `Vec<String>` costs a 12-byte header plus a separate heap allocation per
@@ -1244,12 +1255,7 @@ const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 pub(crate) struct StringStorage {
     bytes: Vec<u8>,
     spans: Vec<PoolSpan>,
-    #[allow(
-        clippy::disallowed_types,
-        reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
-    )]
-    lookup:
-        std::collections::HashMap<u64, InternSlot, std::hash::BuildHasherDefault<IdentityHasher>>,
+    lookup: InternLookup,
     pub(crate) epoch: u32,
     pub(crate) next_collection_bytes: usize,
 }
@@ -1265,7 +1271,7 @@ impl StringStorage {
         Self {
             bytes: Vec::new(),
             spans: Vec::new(),
-            lookup: Default::default(),
+            lookup: InternLookup::default(),
             epoch: 0,
             next_collection_bytes: STRING_COLLECTION_FLOOR_BYTES,
         }

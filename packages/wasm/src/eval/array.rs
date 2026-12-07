@@ -947,9 +947,9 @@ impl CellStore {
             }
             // A resolved name has its binding's shape, as its expansion would.
             Ast::LetName { slot, .. } => {
+                let frame = pass.results.let_frame();
                 // SAFETY: a resolved name is evaluated only inside its LET,
                 // which has bound the slot and is still being evaluated.
-                let frame = pass.results.let_frame();
                 #[allow(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
                 let binding = frame.and_then(|active| unsafe { active.binding(*slot) });
                 if let Some(bound) = binding {
@@ -1565,7 +1565,6 @@ impl CellStore {
             0
         };
         let col_start = match requested_cols {
-            None => 0,
             Some(_) if drop => {
                 if cols > 0 {
                     col_magnitude
@@ -1574,7 +1573,7 @@ impl CellStore {
                 }
             }
             Some(_) if cols < 0 => source_cols - col_magnitude,
-            Some(_) => 0,
+            None | Some(_) => 0,
         };
         if output_cols == source_cols {
             return Ok(source.span(row_start, output_rows));

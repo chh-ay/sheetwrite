@@ -1195,7 +1195,7 @@ impl CellStore {
     /// names a missing sheet.
     #[wasm_bindgen(js_name = setNamedFormula)]
     pub fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
-        let Some(name_scope) = self.defined_name_scope(name, scope) else {
+        let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
         let Some(ast) = parse_name(source)
@@ -1966,7 +1966,7 @@ impl CellStore {
         row_end: usize,
         col_end: usize,
     ) -> bool {
-        let Some(name_scope) = self.defined_name_scope(name, scope) else {
+        let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
         if self.sheet_alive.get(sheet) != Some(&true)
@@ -2015,25 +2015,33 @@ impl CellStore {
     }
 }
 
+/// A new defined name the workbook cannot take: it is not formula-safe, a
+/// table has it, or its sheet is gone.
+struct UnusableName;
+
 impl CellStore {
     /// The scope of a new defined name `name`: `None` for the workbook (a
-    /// negative `scope`), else the live sheet handle. `None` overall when
-    /// the name is not formula-safe, a table has it, or the sheet is gone.
-    fn defined_name_scope(&self, name: &str, scope: i32) -> Option<Option<u32>> {
+    /// negative `scope`), else the live sheet handle.
+    fn defined_name_scope(&self, name: &str, scope: i32) -> Result<Option<u32>, UnusableName> {
         if name.is_empty()
             || !matches!(parse(name), Ok(Ast::Name(_)))
             || self.bindings.tables.named(name).is_some()
         {
-            return None;
+            return Err(UnusableName);
         }
         let Ok(sheet_scope) = u32::try_from(scope) else {
-            return Some(None);
+            return Ok(None);
         };
-        self.sheet_alive
+        if self
+            .sheet_alive
             .get(sheet_scope as usize)
             .copied()
             .unwrap_or_default()
-            .then_some(Some(sheet_scope))
+        {
+            Ok(Some(sheet_scope))
+        } else {
+            Err(UnusableName)
+        }
     }
 
     /// Follow a row (or, with `columns`, column) insertion or deletion of

@@ -228,11 +228,12 @@ pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
 /// start date.
 pub(crate) fn days_360_us(start: Date, end: Date, change_both: bool) -> f64 {
     let mut start_day = start.day;
-    let mut end_day = end.day;
-
-    if end.is_last_day_of_february() && (start.is_last_day_of_february() || change_both) {
-        end_day = DAYS_PER_30_360_MONTH;
-    }
+    let mut end_day =
+        if end.is_last_day_of_february() && (start.is_last_day_of_february() || change_both) {
+            DAYS_PER_30_360_MONTH
+        } else {
+            end.day
+        };
 
     if end_day == 31 && (start_day >= DAYS_PER_30_360_MONTH || change_both) {
         end_day = DAYS_PER_30_360_MONTH;

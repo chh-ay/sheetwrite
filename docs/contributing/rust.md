@@ -26,9 +26,12 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
   count per crate; the check fails when a count changes. A new warning fails
   CI like an error. A fix that removes warnings records the lower count with
-  `--update` in the same change.
+  `--update` in the same change. A pull request never raises a count in the
+  baseline: a change that adds a warning fixes it, or carries an item-level
+  `allow` with a measured reason.
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
-  `deny` in the three tables. `correctness` and `perf` are denied already.
+  `deny` in the three tables. The lint groups and every lint without warnings
+  are denied already.
 - **Builds have no warnings.** The baseline counts only Clippy lints, so no
   rustc warning is allowed; CI builds the packages and runs the Rust tests with
   `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull request.
@@ -236,7 +239,10 @@ may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
   slots of paged storage), like the one on `FormulaSlot`:
 
   ```rust
-  const _: () = assert!(std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>());
+  const _: () = assert!(
+      std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>(),
+      "FormulaSlot outgrew Option<FormulaEntry>: measure, then change this check"
+  );
   ```
 
   A pull request that changes one of these sizes says why and shows the gate.
