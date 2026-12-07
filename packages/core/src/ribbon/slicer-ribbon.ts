@@ -71,7 +71,7 @@ export const PIVOT_FILTER_CONTROLS: readonly RibbonButtonSpec[] = [
     kind: "button",
     id: "filterConnections",
     label: "Filter Connections",
-    icon: "reportConnections",
+    icon: "filterConnections",
     availability: "edit",
     large: true,
     run: async (grid) => (await loadPanels(grid)).openFilterConnections(grid),
