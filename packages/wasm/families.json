@@ -78,7 +78,7 @@
   },
   "xlsx": {
     "paths": ["formula_xlsx::"],
-    "entries": ["^convertXlsxFormulas", "^xlsxArrayFormulas"],
+    "entries": ["^convertXlsxFormulas", "^exportXlsxFormulas", "^xlsxArrayFormulas"],
     "bit": 10
   },
   "memory": {
