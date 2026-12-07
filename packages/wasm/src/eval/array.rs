@@ -24,9 +24,9 @@ use super::matrix::{
     UNKNOWN_SIZE_PRECHARGE,
 };
 use super::range_view::{RowReader, ValueRows};
-use super::reference::RewriteScope;
+use super::reference::{RewriteAt, RewriteScope};
 use super::value::{bool_from_value, compare_values, number_from_value};
-use super::{placed_cell, EvalPass};
+use super::{placed_cell, EvalAt, EvalPass};
 
 pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     match ast? {
@@ -630,7 +630,7 @@ impl CellStore {
                 return self.eval_array(&range, sheet, pass, depth);
             }
             Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) => {
-                self.eval_runtime_reference_matrix(*func, args, sheet, pass, depth + 1)
+                self.eval_runtime_reference_matrix(*func, args, EvalAt::new(sheet, depth + 1), pass)
             }
             Ast::InvalidRef => Err(FormulaError::Ref),
             // An array argument shares its values with the call frame, so a
@@ -658,9 +658,8 @@ impl CellStore {
                     self,
                     super::analysis::lambda::Invocation::Call,
                     args,
-                    sheet,
+                    EvalAt::new(sheet, depth + 1),
                     pass,
-                    depth + 1,
                 )
             }
             #[cfg(feature = "analysis")]
@@ -670,7 +669,9 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Func(Func::Analysis(id), args, _) => {
                 match super::analysis::array_hooks(*id, args, pass.shapes(self.name_scope(sheet))) {
-                    Some(hooks) => (hooks.evaluate)(self, *id, args, sheet, pass, depth + 1),
+                    Some(hooks) => {
+                        (hooks.evaluate)(self, *id, args, EvalAt::new(sheet, depth + 1), pass)
+                    }
                     None => self.eval_lifted_family(ast, sheet, pass, depth + 1)?,
                 }
             }
@@ -707,14 +708,11 @@ impl CellStore {
                     Err(error) => return Some(Err(error)),
                 };
                 let enclosing = pass.results.let_frame_mut().open_expanded(slots);
-                let expanded = self.resolve_let_runtime_refs(
-                    args,
-                    expanded_ast,
-                    sheet,
-                    pass,
-                    depth + 1,
-                    RewriteScope::Root,
-                );
+                let rewrite = RewriteAt {
+                    at: EvalAt::new(sheet, depth + 1),
+                    scope: RewriteScope::Root,
+                };
+                let expanded = self.resolve_let_runtime_refs(args, expanded_ast, rewrite, pass);
                 let array = self.eval_array(&expanded, sheet, pass, depth + 1);
                 pass.results.let_frame_mut().close_expanded(enclosing);
                 return array;
@@ -739,13 +737,13 @@ impl CellStore {
             }
             Ast::Func(Func::Take, args, _) => {
                 return Some(
-                    self.eval_take_drop(args, false, sheet, pass, depth + 1)
+                    self.eval_take_drop(args, false, EvalAt::new(sheet, depth + 1), pass)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(Func::Drop, args, _) => {
                 return Some(
-                    self.eval_take_drop(args, true, sheet, pass, depth + 1)
+                    self.eval_take_drop(args, true, EvalAt::new(sheet, depth + 1), pass)
                         .and_then(T::rows),
                 )
             }
@@ -760,13 +758,13 @@ impl CellStore {
             }
             Ast::Func(Func::ChooseCols, args, _) => {
                 return Some(
-                    self.eval_choose_axis(args, false, sheet, pass, depth + 1)
+                    self.eval_choose_axis(args, false, EvalAt::new(sheet, depth + 1), pass)
                         .and_then(T::rows),
                 )
             }
             Ast::Func(Func::ChooseRows, args, _) => {
                 return Some(
-                    self.eval_choose_axis(args, true, sheet, pass, depth + 1)
+                    self.eval_choose_axis(args, true, EvalAt::new(sheet, depth + 1), pass)
                         .and_then(T::rows),
                 )
             }
@@ -1098,19 +1096,18 @@ impl CellStore {
         self.eval_ast(ast, sheet, pass, depth + 1)
     }
 
+    /// The optional logical argument `arg`, `default` when it is missing.
     fn optional_bool_array_arg(
         &self,
-        args: &[Ast],
-        index: usize,
+        arg: Option<&Ast>,
         default: bool,
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<bool, FormulaError> {
-        let Some(ast) = optional_ast(args, index) else {
+        let Some(ast) = arg else {
             return Ok(default);
         };
-        bool_from_value(&self.scalar_array_arg(ast, sheet, pass, depth + 1))
+        bool_from_value(&self.scalar_array_arg(ast, at.sheet, pass, at.depth + 1))
     }
 
     fn eval_filter(
@@ -1199,7 +1196,12 @@ impl CellStore {
         if args.is_empty() || args.len() > 4 {
             return Err(FormulaError::Value);
         }
-        let by_col = self.optional_bool_array_arg(args, 3, false, sheet, pass, depth + 1)?;
+        let by_col = self.optional_bool_array_arg(
+            optional_ast(args, 3),
+            false,
+            EvalAt::new(sheet, depth + 1),
+            pass,
+        )?;
         // FILTER and UNIQUE report their range's shape here, an upper bound
         // for the budget checks; the rows they return can be fewer.
         let (array_rows, array_cols, _) = self.source_shape(&args[0], sheet, pass)?;
@@ -1302,7 +1304,9 @@ impl CellStore {
         if args.is_empty() || args.len() > 3 {
             return Err(FormulaError::Value);
         }
-        let by_col = self.optional_bool_array_arg(args, 1, false, sheet, pass, depth + 1)?;
+        let arguments_at = EvalAt::new(sheet, depth + 1);
+        let by_col =
+            self.optional_bool_array_arg(optional_ast(args, 1), false, arguments_at, pass)?;
         // As in SORT, the shape of a FILTER argument bounds the budget; the
         // items come from the evaluated array.
         let (array_rows, array_cols, _) = self.source_shape(&args[0], sheet, pass)?;
@@ -1314,7 +1318,8 @@ impl CellStore {
         EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
         let array = self.eval_rows_arg(&args[0], sheet, pass, depth + 1)?;
         array.validate_copies(2)?;
-        let exactly_once = self.optional_bool_array_arg(args, 2, false, sheet, pass, depth + 1)?;
+        let exactly_once =
+            self.optional_bool_array_arg(optional_ast(args, 2), false, arguments_at, pass)?;
         let (array_rows, array_cols) = array.shape();
         let item_count = if by_col { array_cols } else { array_rows };
         let reader = array.reader();
@@ -1520,10 +1525,10 @@ impl CellStore {
         &self,
         args: &[Ast],
         drop: bool,
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<ValueRows, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         if !(2..=3).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
@@ -1603,10 +1608,10 @@ impl CellStore {
         &self,
         args: &[Ast],
         rows_axis: bool,
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<ValueRows, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         if args.len() < 2 {
             return Err(FormulaError::Value);
         }
