@@ -3,10 +3,10 @@
 //! settle the spilling anchors first, round after round, and then evaluate the
 //! rest.
 //!
-//! The steps are functions for reading, not for the compiled engine: each is
-//! called from one place and marked `#[inline(always)]`, so the pass compiles
-//! to one function as before. Out of line, the split added about 750 Brotli
-//! bytes to the primary module, over its first-load budget.
+//! The steps are functions for reading. Each is `#[inline]`, and the compiler
+//! decides: measured on Linux, hints leave the primary module 32 Brotli bytes
+//! over the single function and the pivot family 11 bytes under it, where
+//! `#[inline(always)]` cost 81 and 89 bytes and no attribute about 750.
 
 use super::*;
 
@@ -36,6 +36,8 @@ struct SpillSettle {
     runtime_readers: FxHashMap<AbsCellKey, RuntimeReads>,
     /// The spill each anchor held before it runs again, reused by every anchor.
     vacated_spill: VacatedSpill,
+    /// What the current round changed.
+    round: RoundChanges,
 }
 
 /// What one settle round changed: the sheets whose cells changed and the
@@ -44,6 +46,14 @@ struct SpillSettle {
 struct RoundChanges {
     changed_sheets: FxHashSet<usize>,
     spill_changes: Vec<SpillChange>,
+}
+
+/// An anchor a settle round evaluates, and whether its formula reads a spill
+/// reference (`A1#`).
+#[derive(Clone, Copy)]
+struct PendingAnchor {
+    key: AbsCellKey,
+    has_spill_refs: bool,
 }
 
 impl CellStore {
@@ -139,7 +149,7 @@ impl CellStore {
 
     /// Selects the anchors whose spilled range holds a dirty cell of the
     /// `seeds` sheets: the cell invalidates that anchor.
-    #[inline(always)]
+    #[inline]
     fn select_spills_over_dirty_cells(&self, seeds: &[usize], affected: &mut FormulaWork) {
         for &sheet in seeds {
             let data = &self.sheets[sheet];
@@ -164,7 +174,7 @@ impl CellStore {
     /// Seeds the depth errors of `affected`: with iteration on, only the
     /// formulas the last seeding did not reach. Returns whether a cycle was
     /// found.
-    #[inline(always)]
+    #[inline]
     fn seed_depth_errors(
         &self,
         index: &DepIndex,
@@ -183,7 +193,7 @@ impl CellStore {
     /// anchors, then selects the formulas their changes affect and requeues
     /// the anchors that read a spill before it changed. Returns `false` when
     /// the dependency index went away, which ends the pass.
-    #[inline(always)]
+    #[inline]
     fn settle_dynamic_arrays(
         &mut self,
         affected: &mut FormulaWork,
@@ -196,10 +206,10 @@ impl CellStore {
                 return true;
             }
 
-            let mut round = RoundChanges::default();
-            for (key, has_spill_refs) in pending {
-                self.settle_array_anchor(key, has_spill_refs, affected, memo, settle, &mut round);
+            for anchor in pending {
+                self.settle_array_anchor(anchor, affected, memo, settle);
             }
+            let round = std::mem::take(&mut settle.round);
 
             let Some(index) = self.graph.index() else {
                 return false;
@@ -229,14 +239,14 @@ impl CellStore {
     /// The affected anchors not processed yet whose formula produces an array
     /// with a known bound, sorted in cell order, each with whether it reads a
     /// spill reference.
-    #[inline(always)]
+    #[inline]
     fn pending_array_anchors(
         &self,
         affected: &FormulaWork,
         memo: &mut FormulaResults,
         processed_arrays: &FxHashSet<AbsCellKey>,
-    ) -> Vec<(AbsCellKey, bool)> {
-        let mut pending: Vec<(AbsCellKey, bool)> = affected
+    ) -> Vec<PendingAnchor> {
+        let mut pending: Vec<PendingAnchor> = affected
             .keys(&self.formula_slots)
             .filter(|key| !processed_arrays.contains(key))
             .filter_map(|key| {
@@ -257,25 +267,33 @@ impl CellStore {
                 };
                 self.dynamic_array_bound(ast, key.sheet as usize, &mut pass)
                     .is_some()
-                    .then(|| (key, entry.has_spill_refs()))
+                    .then(|| PendingAnchor {
+                        key,
+                        has_spill_refs: entry.has_spill_refs(),
+                    })
             })
             .collect();
-        sort_by_key96(&mut pending, |(key, ..)| key96(key.sheet, key.row, key.col));
+        sort_by_key96(&mut pending, |anchor| {
+            key96(anchor.key.sheet, anchor.key.row, anchor.key.col)
+        });
         pending
     }
 
-    /// Evaluates the anchor `key`, installs its spill, and records in `round`
-    /// what changed and in `affected` the anchors that may spill now.
-    #[inline(always)]
+    /// Evaluates the `anchor`, installs its spill, and records in the
+    /// settle's round what changed and in `affected` the anchors that may
+    /// spill now.
+    #[inline]
     fn settle_array_anchor(
         &mut self,
-        key: AbsCellKey,
-        has_spill_refs: bool,
+        anchor: PendingAnchor,
         affected: &mut FormulaWork,
         memo: &mut FormulaResults,
         settle: &mut SpillSettle,
-        round: &mut RoundChanges,
     ) {
+        let PendingAnchor {
+            key,
+            has_spill_refs,
+        } = anchor;
         let Some(id) = self.formula_id(key) else {
             return;
         };
@@ -296,8 +314,7 @@ impl CellStore {
         let local = key.local();
         let output_sheet = key.sheet as usize;
         let data = &mut self.sheets[output_sheet];
-        let vacated_range = data
-            .spill
+        data.spill
             .vacate(local, &mut data.cells, &mut settle.vacated_spill);
 
         memo.unsettle(id);
@@ -321,21 +338,7 @@ impl CellStore {
             stored_ast
         };
 
-        // The bound is taken first, also for a cyclic anchor, as the pass
-        // always did.
-        let bound = self.dynamic_array_bound(ast, output_sheet, &mut pass);
-        let evaluated = if settle.cyclic.contains(&key) {
-            Err(FormulaError::Cycle)
-        } else {
-            self.evaluate_anchor(
-                ast,
-                key,
-                bound,
-                has_spill_refs,
-                &mut pass,
-                &mut settle.spill_work,
-            )
-        };
+        let evaluated = self.evaluate_anchor(ast, anchor, &mut pass, settle);
         pass.results.visiting.remove(id);
         if let Some(enclosing) = enclosing_reads {
             let reads = finish_runtime_reads(enclosing);
@@ -369,23 +372,31 @@ impl CellStore {
         // anchor runs, after its spill is installed.
         self.flush_pulled(memo);
 
-        self.record_anchor_changes(key, vacated_range, changed, affected, settle, round);
+        self.record_anchor_changes(key, changed, affected, settle);
     }
 
-    /// The matrix the anchor's formula `ast` evaluates to, given its `bound`,
-    /// charged to the pass's `spill_work` budget.
-    #[inline(always)]
+    /// The matrix the `anchor`'s formula `ast` evaluates to, charged to the
+    /// settle's `spill_work` budget, or `#CYCLE!` for a cyclic anchor. The
+    /// bound is taken first, also for a cyclic anchor, as the pass always did.
+    #[inline]
     fn evaluate_anchor(
         &self,
         ast: &Ast,
-        key: AbsCellKey,
-        bound: Option<Result<usize, FormulaError>>,
-        has_spill_refs: bool,
+        anchor: PendingAnchor,
         pass: &mut EvalPass<'_>,
-        spill_work: &mut usize,
+        settle: &mut SpillSettle,
     ) -> Result<EvalMatrix, FormulaError> {
+        let PendingAnchor {
+            key,
+            has_spill_refs,
+        } = anchor;
         let output_sheet = key.sheet as usize;
-        match bound {
+        let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
+        if settle.cyclic.contains(&key) {
+            return Err(FormulaError::Cycle);
+        }
+        let spill_work = &mut settle.spill_work;
+        match array_bound {
             Some(Ok(bound)) => {
                 let Some(total) = dynamic_recompute_within_limit(*spill_work, bound) else {
                     return Err(FormulaError::Num);
@@ -444,18 +455,17 @@ impl CellStore {
     /// Records what installing the anchor `key` changed: the anchors its
     /// vacated range may let spill, the cells it cleared, and the spill
     /// change readers of `A1#` and of the spilled cells see.
-    #[inline(always)]
+    #[inline]
     fn record_anchor_changes(
         &mut self,
         key: AbsCellKey,
-        vacated_range: Option<SpillRange>,
         changed: Vec<(u32, u32)>,
         affected: &mut FormulaWork,
         settle: &mut SpillSettle,
-        round: &mut RoundChanges,
     ) {
         let local = key.local();
         let output_sheet = key.sheet as usize;
+        let vacated_range = settle.vacated_spill.range();
         // Formulas that use `A1#` read only the anchor cell. The anchor counts
         // as changed when its spill range or spilled cells changed. A new
         // anchor value alone needs no notice: a reader evaluates the anchor
@@ -485,7 +495,7 @@ impl CellStore {
         // it did not write back were cleared.
         let cleared = settle.vacated_spill.cleared_outside(installed_range);
         if !cleared.is_empty() {
-            round.spill_changes.push(SpillChange {
+            settle.round.spill_changes.push(SpillChange {
                 sheet: output_sheet,
                 sequence: settle.sequence,
                 output_cells: cleared.len(),
@@ -493,14 +503,14 @@ impl CellStore {
             });
             self.record_recalculated_cells(output_sheet, &cleared);
             self.sheets[output_sheet].formulas.mark_cells_dirty(cleared);
-            round.changed_sheets.insert(output_sheet);
+            settle.round.changed_sheets.insert(output_sheet);
             settle.seeded_sheets.insert(output_sheet);
         }
 
         if installed_range != vacated_range || !changed.is_empty() {
             let mut cells = changed.clone();
             cells.push(local);
-            round.spill_changes.push(SpillChange {
+            settle.round.spill_changes.push(SpillChange {
                 sheet: output_sheet,
                 sequence: settle.sequence,
                 cells,
@@ -511,7 +521,7 @@ impl CellStore {
         if !changed.is_empty() {
             self.record_recalculated_cells(output_sheet, &changed);
             self.sheets[output_sheet].formulas.mark_cells_dirty(changed);
-            round.changed_sheets.insert(output_sheet);
+            settle.round.changed_sheets.insert(output_sheet);
             settle.seeded_sheets.insert(output_sheet);
         }
     }
@@ -519,7 +529,7 @@ impl CellStore {
 
 /// Requeues the processed anchors that read a spill output before it changed
 /// this round, and marks as cyclic a reader that keeps coming back.
-#[inline(always)]
+#[inline]
 fn requeue_stale_readers(
     index: &DepIndex,
     slots: &FormulaStore,
