@@ -72,11 +72,12 @@ async function select_region_slicer(page: Page, right: number): Promise<void> {
 
 /**
  * Picks a contextual ribbon tab once the ribbon shows it, from More tabs when
- * the tab row has no room for it.
+ * the tab row has no room for it. A tab moved into More tabs is not drawn,
+ * so the lookup includes hidden tabs.
  */
 async function ribbon_tab(page: Page, name: string): Promise<void> {
   const ribbon = page.getByRole("region", { name: "Ribbon" });
-  const tab = ribbon.getByRole("tab", { name, exact: true });
+  const tab = ribbon.getByRole("tab", { name, exact: true, includeHidden: true });
   await expect.poll(() => tab.evaluate((element: HTMLElement) => !element.hidden)).toBe(true);
   await nextFrames(page);
   if (await tab.isVisible()) await tab.click();

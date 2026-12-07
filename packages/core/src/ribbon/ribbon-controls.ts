@@ -1021,7 +1021,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
   };
   const step = (direction: 1 | -1): void => {
     if (spec.spin === undefined || input.disabled) return;
-    input.value = steppedField(input.value, spec.spin.step, direction);
+    input.value = stepped_field(input.value, spec.spin.step, direction);
     commit();
     revert();
   };
@@ -1089,7 +1089,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
  * `text` moved by one `step` up or down, to the step's places: a whole number
  * of steps, as Excel's spin buttons count. Text that is not a number stays.
  */
-export function steppedField(text: string, step: number, direction: 1 | -1): string {
+function stepped_field(text: string, step: number, direction: 1 | -1): string {
   const value = Number(text.trim());
   if (text.trim() === "" || !Number.isFinite(value)) return text;
   const places = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
