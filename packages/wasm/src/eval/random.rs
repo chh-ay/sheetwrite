@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use super::value::number_from_value;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
@@ -121,10 +121,10 @@ impl CellStore {
         &self,
         between: bool,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if !between {
             if !args.is_empty() {
                 return Value::Error(FormulaError::Value);

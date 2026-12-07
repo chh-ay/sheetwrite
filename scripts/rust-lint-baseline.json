@@ -4,7 +4,7 @@
     "clippy::expect_used": 26,
     "clippy::panic": 5,
     "clippy::shadow_reuse": 30,
-    "clippy::too_many_arguments": 100,
+    "clippy::too_many_arguments": 56,
     "clippy::too_many_lines": 47,
     "clippy::type_complexity": 113
   },
