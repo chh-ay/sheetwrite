@@ -295,17 +295,16 @@ function create_default_mutation_id(): string {
  */
 export class SyncCoordinator {
   private readonly queue = new PendingRecordQueue();
-  private readonly record_storage_revisions = new Map<string, bigint>();
-  private readonly record_bytes = new Map<string, number>();
+  /** What the coordinator keeps for each record in `queue`, by mutation ID. */
+  private readonly pending = new Map<string, PendingEntry>();
+  /** Entries of `pending` whose last save failed. */
+  private storage_error_count = 0;
   private readonly local_reservations: LocalPendingReservation[] = [];
   private readonly acknowledged = new Set<string>();
   private readonly acknowledgement_order: string[] = [];
   private readonly listeners = new Set<SyncListener>();
   private readonly abort_controller = new AbortController();
   private readonly active_sends = new Map<string, AbortController>();
-  private readonly persistence = new Map<string, Promise<void>>();
-  private readonly storage_errors = new Map<string, unknown>();
-  private readonly ambiguous_restores = new Set<string>();
   private readonly gap_buffer = new Map<number, BufferedVersionedOperation>();
   /** Received members of the atomic batch that starts at `serverVersion + 1`. */
   private batch_assembly?: BatchAssembly;
@@ -374,7 +373,7 @@ export class SyncCoordinator {
       : Promise.resolve();
     if (this.hydrating) {
       void this.ready_promise.then(() => {
-        if (!this.destroyed && this.connection === "online" && this.ambiguous_restores.size > 0) {
+        if (!this.destroyed && this.connection === "online" && this.has_ambiguous_restore()) {
           void this.flush().catch(() => {});
         }
       });
@@ -421,10 +420,11 @@ export class SyncCoordinator {
    */
   async ready(): Promise<void> {
     await this.ready_promise;
-    await Promise.all(this.persistence.values());
+    await Promise.all(Array.from(this.pending.values(), (entry) => entry.persistence));
     if (this.hydration_error !== undefined) throw this.hydration_error;
-    const storage_error = this.storage_errors.values().next();
-    if (!storage_error.done) throw storage_error.value;
+    for (const entry of this.pending.values()) {
+      if (entry.storageError !== undefined) throw entry.storageError;
+    }
   }
 
   /**
@@ -534,10 +534,10 @@ export class SyncCoordinator {
     const record = this.queue.head();
     if (!record) return null;
     if (record.status === "persisting") {
-      await this.persistence.get(record.clientMutationId);
+      await this.pending.get(record.clientMutationId)?.persistence;
       return this.sendNext();
     }
-    const storage_error = this.storage_errors.get(record.clientMutationId);
+    const storage_error = this.pending.get(record.clientMutationId)?.storageError;
     if (storage_error !== undefined) throw storage_error;
     return record.status === "pending" ? this.send(record.clientMutationId) : null;
   }
@@ -556,7 +556,7 @@ export class SyncCoordinator {
     const record = this.queue.get(clientMutationId);
     if (!record || !this.options.pendingStorage || record.status !== "storage-error") return false;
     await this.schedule_persistence(record);
-    return !this.storage_errors.has(clientMutationId);
+    return this.pending.get(clientMutationId)?.storageError === undefined;
   }
 
   /**
@@ -569,11 +569,11 @@ export class SyncCoordinator {
     if (this.queue.head()?.clientMutationId !== clientMutationId) return null;
     let record = this.queue.get(clientMutationId);
     if (record?.status === "persisting") {
-      await this.persistence.get(clientMutationId);
+      await this.pending.get(clientMutationId)?.persistence;
       record = this.queue.get(clientMutationId);
     }
 
-    const storage_error = this.storage_errors.get(clientMutationId);
+    const storage_error = this.pending.get(clientMutationId)?.storageError;
     if (storage_error !== undefined) throw storage_error;
     if (!record || record.status === "conflicted" || record.status === "sending") return null;
     this.queue.setStatus(record, "sending");
@@ -723,7 +723,7 @@ export class SyncCoordinator {
     }
 
     const operations =
-      response.status === "applied" && this.ambiguous_restores.has(id)
+      response.status === "applied" && this.pending.get(id)?.ambiguousRestore === true
         ? record.operations
         : undefined;
     if (operations && operations.length > 0) {
@@ -750,7 +750,7 @@ export class SyncCoordinator {
 
     this.grid.store.acknowledgeOperations?.(
       record.operations,
-      this.record_storage_revisions.get(record.clientMutationId),
+      this.pending.get(record.clientMutationId)?.storageRevision,
     );
 
     const storage = this.options.pendingStorage;
@@ -776,20 +776,17 @@ export class SyncCoordinator {
 
     if (!this.destroyed) this.version = Math.max(this.version, response.version);
     this.drop_stale_batch_assembly();
-    const encoded_bytes = this.record_bytes.get(id);
-    if (encoded_bytes === undefined) {
+    const entry = this.pending.get(id);
+    if (entry === undefined) {
       throw new Error(`Pending mutation ${id} is missing resource accounting`);
     }
 
     this.pending_commit_total -= 1;
     this.pending_operation_total -= record.operations.length;
-    this.pending_encoded_byte_total -= encoded_bytes;
-    this.record_bytes.delete(id);
-    this.record_storage_revisions.delete(id);
+    this.pending_encoded_byte_total -= entry.bytes;
     this.queue.remove(id);
-    this.ambiguous_restores.delete(id);
-    this.storage_errors.delete(id);
-    this.persistence.delete(id);
+    this.set_storage_error(entry, undefined);
+    this.pending.delete(id);
     if (this.destroyed) return;
     this.retain_acknowledgement(id);
     this.emit_state();
@@ -1080,8 +1077,6 @@ export class SyncCoordinator {
     this.active_sends.clear();
     this.clear_gap_buffer();
     this.queue.clear();
-    this.record_storage_revisions.clear();
-    this.record_bytes.clear();
     this.local_reservations.length = 0;
     this.pending_commit_total = 0;
     this.pending_operation_total = 0;
@@ -1263,17 +1258,17 @@ export class SyncCoordinator {
       };
 
       this.queue.add(record);
-      if (reservation.storageRevision !== undefined) {
-        this.record_storage_revisions.set(record.clientMutationId, reservation.storageRevision);
-      }
-
-      this.record_bytes.set(record.clientMutationId, encoded_bytes);
+      const entry: PendingEntry = {
+        bytes: encoded_bytes,
+        storageRevision: reservation.storageRevision,
+        ambiguousRestore: false,
+      };
+      this.pending.set(record.clientMutationId, entry);
 
       if (this.options.pendingStorage) {
         this.emit_state();
         this.emit_mutation("persisting", record);
-        const pending = this.schedule_persistence(record);
-        this.persistence.set(record.clientMutationId, pending);
+        entry.persistence = this.schedule_persistence(record);
       } else {
         this.emit_state();
         this.emit_mutation("pending", record);
@@ -1563,14 +1558,13 @@ export class SyncCoordinator {
     if (restore_failure) throw restore_failure;
     if (this.destroyed) return;
 
-    for (const [id, revision] of storage_revisions) this.record_storage_revisions.set(id, revision);
-
     for (const { record, bytes } of prepared) {
       this.queue.add(record);
-      this.record_bytes.set(record.clientMutationId, bytes);
-      if (ambiguous_ids.has(record.clientMutationId)) {
-        this.ambiguous_restores.add(record.clientMutationId);
-      }
+      this.pending.set(record.clientMutationId, {
+        bytes,
+        storageRevision: storage_revisions.get(record.clientMutationId),
+        ambiguousRestore: ambiguous_ids.has(record.clientMutationId),
+      });
     }
     this.pending_commit_total = prepared.length;
     this.pending_operation_total = restored_operations;
@@ -1621,7 +1615,8 @@ export class SyncCoordinator {
     const storage = this.options.pendingStorage;
     if (!storage || this.destroyed) return;
     this.queue.setStatus(record, "persisting");
-    this.storage_errors.delete(record.clientMutationId);
+    const entry = this.pending.get(record.clientMutationId);
+    if (entry) this.set_storage_error(entry, undefined);
     try {
       await storage.put(clone_pending_commit(record), this.abort_controller.signal);
       if (this.destroyed || !this.queue.has(record.clientMutationId)) return;
@@ -1635,7 +1630,7 @@ export class SyncCoordinator {
         clientMutationId: record.clientMutationId,
       });
       this.queue.setStatus(record, "storage-error");
-      this.storage_errors.set(record.clientMutationId, failure);
+      if (entry) this.set_storage_error(entry, failure);
       this.emit_state();
       this.emit({
         type: "storage-error",
@@ -2082,11 +2077,24 @@ export class SyncCoordinator {
   private activity(): SyncActivityState {
     if (this.destroyed) return "destroyed";
     if (this.hydrating) return "hydrating";
-    if (this.hydration_error !== undefined || this.storage_errors.size > 0) return "error";
+    if (this.hydration_error !== undefined || this.storage_error_count > 0) return "error";
     const busy = this.queue.firstBusyStatus();
     if (busy === "conflicted") return "conflict";
     if (busy !== undefined) return busy;
     return this.queue.count("pending") > 0 ? "pending" : "idle";
+  }
+
+  /** Record why `entry`'s last save failed, or clear it with `undefined`. */
+  private set_storage_error(entry: PendingEntry, error: unknown): void {
+    if ((entry.storageError === undefined) !== (error === undefined)) {
+      this.storage_error_count += error === undefined ? -1 : 1;
+    }
+    entry.storageError = error;
+  }
+
+  private has_ambiguous_restore(): boolean {
+    for (const entry of this.pending.values()) if (entry.ambiguousRestore) return true;
+    return false;
   }
 
   private pending_capacity(): SyncPendingCapacityState {
@@ -2123,6 +2131,20 @@ export class SyncCoordinator {
   private emit(event: SyncCoordinatorEvent): void {
     for (const listener of this.listeners) listener(event);
   }
+}
+
+/** What the coordinator keeps for one queued record beside the record itself. */
+interface PendingEntry {
+  /** Encoded size counted against the pending limits. */
+  readonly bytes: number;
+  /** Store revision of the record's operations, when the store reported one. */
+  readonly storageRevision?: bigint;
+  /** Restored from storage without knowing whether the server applied it. */
+  readonly ambiguousRestore: boolean;
+  /** The save to `pendingStorage` in progress or last run. */
+  persistence?: Promise<void>;
+  /** Why the last save failed; set through `set_storage_error`. */
+  storageError?: unknown;
 }
 
 interface LocalPendingReservation {
