@@ -991,7 +991,7 @@ export function formatCellsDialog(
       group("Background Color", fill.element, effects),
       h(
         "div",
-        null,
+        "sheetwrite-format-cells-fill-pattern",
         pattern_color.element,
         field("Pattern Style", pattern),
         field("Sample", fill_sample),
