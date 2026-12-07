@@ -418,16 +418,19 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   HLOOKUP: { "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2" },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
-  // and corpus inputs are literals.
+  // and corpus inputs are literals. Each takes only a reference, so the error
+  // reaches it through OFFSET: Excel refuses `ISFORMULA(1/0)` at entry.
   FORMULATEXT: {
     empty: "ISNA(FORMULATEXT(C1))",
     mixed: "ISNA(FORMULATEXT(C1))",
+    error: "ISERROR(FORMULATEXT(OFFSET(A1,1/0,0)))",
     boundary: "ISNA(FORMULATEXT(C1))",
     "range-array": "ISNA(FORMULATEXT(C1:C2))",
   },
   ISFORMULA: {
     empty: "ISFORMULA(C1)=FALSE",
     mixed: "ISFORMULA(C1)=FALSE",
+    error: "ISERROR(ISFORMULA(OFFSET(A1,1/0,0)))",
     boundary: "ISFORMULA(C1)=FALSE",
     "range-array": "ISFORMULA(C1:C2)=FALSE",
   },
@@ -601,7 +604,6 @@ const REFUSED_ARGUMENT_CATEGORY: Readonly<
 const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
   [
     "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS",
-    "ISFORMULA FORMULATEXT",
     "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP",
   ]
     .join(" ")
