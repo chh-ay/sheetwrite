@@ -1332,18 +1332,27 @@ async function expect_palette_in_dialog(dialog: Locator, tab: string): Promise<v
       body: box(element.closest(".sheetwrite-dialog-body")),
       dialog: box(frame),
       tabs: box(frame?.querySelector("[role=tablist]")),
+      // A phone's palette lies in the body's flow; a wider screen's floats.
+      floats: getComputedStyle(element).position !== "static",
     };
   });
-  const { palette: box, button, body, dialog: frame, tabs } = boxes;
+  const { palette: box, button, body, dialog: frame, tabs, floats } = boxes;
   expect(box.top).toBeGreaterThanOrEqual(button.bottom - 0.5);
   expect(box.left).toBeGreaterThanOrEqual(frame.left - 0.5);
   expect(box.right).toBeLessThanOrEqual(frame.right + 0.5);
-  expect(button.top).toBeGreaterThanOrEqual(body.top - 0.5);
-  // The body scrolls by whole pixels, so its end may stop under a pixel short.
-  if (box.bottom - button.top <= body.bottom - body.top) {
+  const shown = body.bottom - body.top;
+  // A floating palette keeps its box in view. A palette and its box that fit
+  // the body both show; when they do not, a phone's palette shows whole and
+  // lets its box scroll away, never past the palette's own top. The body
+  // scrolls by whole pixels, so its end may stop under a pixel short.
+  if (floats || box.bottom - button.top <= shown) {
+    expect(button.top).toBeGreaterThanOrEqual(body.top - 0.5);
+  }
+  if (box.bottom - button.top <= shown || (!floats && box.bottom - box.top <= shown)) {
+    expect(box.top).toBeGreaterThanOrEqual(body.top - 0.5);
     expect(box.bottom).toBeLessThanOrEqual(body.bottom + 1);
   } else {
-    expect(box.top - body.top).toBeLessThanOrEqual((body.bottom - body.top) / 4);
+    expect(box.top - body.top).toBeLessThanOrEqual(shown / 4);
   }
   const covers_tabs =
     Math.min(box.right, tabs.right) - Math.max(box.left, tabs.left) > 0.5 &&

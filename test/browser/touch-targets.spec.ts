@@ -768,10 +768,12 @@ test.describe("on a touch screen", () => {
         if (!row) throw new Error("A call link outside its row");
         row.scrollIntoView({ block: "center" });
         const box = row.getBoundingClientRect();
-        const reaches = [
+        // The row's top-left and bottom-right corners, a pixel in.
+        const corners: readonly (readonly [number, number])[] = [
           [box.left + 1, box.top + 1],
           [box.right - 1, box.bottom - 1],
-        ].every(([x, y]) => {
+        ];
+        const reaches = corners.every(([x, y]) => {
           const hit = document.elementFromPoint(x, y);
           return hit !== null && link.contains(hit);
         });
