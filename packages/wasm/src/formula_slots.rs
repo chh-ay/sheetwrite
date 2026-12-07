@@ -216,8 +216,10 @@ enum FormulaSlot {
 }
 
 // A vacant slot holds its link without adding bytes per live formula.
-const _: () =
-    assert!(std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>());
+const _: () = assert!(
+    std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>(),
+    "FormulaSlot outgrew Option<FormulaEntry>: measure, then change this check"
+);
 
 /// Own entries in small pages so growth never moves the whole formula table.
 #[derive(Default)]

@@ -149,8 +149,8 @@ impl<'c> CellTest<'c> {
     fn new(criterion: &'c Criterion) -> Self {
         // Any finite number answers like `matches_number` when there is no
         // comparison; zero is one.
-        let number = criterion.number_comparison().map_or(
-            NumberTest::Always(criterion.matches_number(0.0)),
+        let number = criterion.number_comparison().map_or_else(
+            || NumberTest::Always(criterion.matches_number(0.0)),
             |(op, operand)| NumberTest::Compare(op, operand),
         );
 
@@ -242,8 +242,8 @@ impl<'c> CellTest<'c> {
                 let number = payload_num(payload);
                 let matched = if kind == KIND_NUMBER && number.is_finite() {
                     (number < operand && below)
-                        | (number == operand && equal)
-                        | (number > operand && above)
+                        || (number == operand && equal)
+                        || (number > operand && above)
                 } else if kind == KIND_STRING {
                     let id = payload_str_id(payload);
                     let known = texts.iter().flatten().find(|&&(text, _)| text == id);

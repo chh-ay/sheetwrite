@@ -75,7 +75,8 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
         | Function::BINOM_DIST
         | Function::GAMMA_DIST
         | Function::WEIBULL_DIST
-        | Function::F_DIST => (4, 4),
+        | Function::F_DIST
+        | Function::LOGNORM_DIST => (4, 4),
         Function::NORM_INV
         | Function::T_DIST
         | Function::CHISQ_DIST
@@ -89,7 +90,6 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
         | Function::CONFIDENCE_NORM
         | Function::CONFIDENCE_T
         | Function::STANDARDIZE => (3, 3),
-        Function::LOGNORM_DIST => (4, 4),
         Function::NORM_S_DIST
         | Function::T_DIST_2T
         | Function::T_DIST_RT
@@ -780,6 +780,10 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> NumberR
 /// interval shrinks every time. A cumulative probability within rounding
 /// error of `criterion` meets it, so exact cases such as 1/16 for no
 /// successes in 4 fair trials stop there.
+#[allow(
+    clippy::while_float,
+    reason = "a bisection: every step moves `upper` down or `lower` to the next double, so it ends"
+)]
 pub(super) fn binomial_inverse(trials: f64, probability: f64, criterion: f64) -> NumberResult {
     let threshold = criterion - criterion * CUMULATIVE_TOLERANCE;
     let mut lower = 0.0;

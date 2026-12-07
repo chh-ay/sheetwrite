@@ -741,11 +741,7 @@ pub(crate) fn evaluate_matrix(
     } else {
         None
     };
-    let header_rows = column_axis
-        .as_ref()
-        .map_or(usize::from(show_headers), |axis| {
-            axis.width + usize::from(show_headers)
-        });
+    let header_rows = usize::from(show_headers) + column_axis.as_ref().map_or(0, |axis| axis.width);
     let value_columns = column_axis
         .as_ref()
         .map_or(Some(values.cols), |axis| {

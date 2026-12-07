@@ -6,6 +6,7 @@
 //! values for that one lookup. When several formulas read one range, its
 //! search state lives in pass state, indexed by range group.
 
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 
 use crate::cells::{payload_num, CellStorage};
@@ -258,13 +259,14 @@ enum UniformKind {
 
 /// What one pass knows about a search list that several formulas read: the
 /// sorted flags, the value domain and the exact-match index, each built on
-/// first use.
+/// first use. A built domain or index may be `None`: the list has no single
+/// domain, or no index fits it.
 #[derive(Default)]
 pub(crate) struct SearchState {
     ascending: Option<Result<bool, FormulaError>>,
     descending: Option<Result<bool, FormulaError>>,
-    kind: Option<Option<UniformKind>>,
-    exact: Option<Option<ExactIndex>>,
+    kind: OnceCell<Option<UniformKind>>,
+    exact: OnceCell<Option<ExactIndex>>,
 }
 
 impl SearchState {
@@ -282,8 +284,8 @@ impl SearchState {
         *slot.get_or_insert_with(|| monotonicity_walk(list, requires_ascending))
     }
 
-    fn uniform_kind<L: SearchList>(&mut self, list: &L) -> Option<UniformKind> {
-        *self.kind.get_or_insert_with(|| classify(list))
+    fn uniform_kind<L: SearchList>(&self, list: &L) -> Option<UniformKind> {
+        *self.kind.get_or_init(|| classify(list))
     }
 
     /// Whether the boundary search can answer for `key`: the list is one
@@ -295,10 +297,8 @@ impl SearchState {
         key_fits_domain(key, kind) && matches!(self.sorted_ok(list, 2), Ok(true))
     }
 
-    fn exact_index<L: SearchList>(&mut self, list: &L) -> Option<&ExactIndex> {
-        self.exact
-            .get_or_insert_with(|| ExactIndex::build(list))
-            .as_ref()
+    fn exact_index<L: SearchList>(&self, list: &L) -> Option<&ExactIndex> {
+        self.exact.get_or_init(|| ExactIndex::build(list)).as_ref()
     }
 }
 
@@ -422,9 +422,9 @@ fn exact_match<L: SearchList>(
             }
             return Ok(None);
         }
-        if let Some(found) = state
+        if let Some(Ok(found)) = state
             .exact_index(list)
-            .and_then(|index| index.find(key, search_reverse))
+            .map(|index| index.find(key, search_reverse))
         {
             return Ok(found);
         }
@@ -769,7 +769,7 @@ impl ExactIndex {
             let position = text_positions[slot as usize] as usize;
             entries[position].value = (text_ends.len() - 1) as u64;
         }
-        drop((order, text_positions, folded_ends));
+        _ = (order, text_positions, folded_ends);
 
         let mut order: Vec<u32> = (0..entries.len() as u32).collect();
         merge_sort(&mut order, &mut |left_index, right_index| {
@@ -804,9 +804,10 @@ impl ExactIndex {
         None
     }
 
-    /// The first (or last) position equal to `key`, or `None` for a key the
-    /// index does not classify (an error or NaN), which keeps the plain scan.
-    fn find(&self, key: Entry<'_>, search_reverse: bool) -> Option<Option<usize>> {
+    /// The first (or last) position equal to `key`, or [`Unclassified`] for a
+    /// key the index does not classify (an error or NaN), which keeps the
+    /// plain scan.
+    fn find(&self, key: Entry<'_>, search_reverse: bool) -> Result<Option<usize>, Unclassified> {
         let mut found: Option<usize> = None;
         let mut consider = |class: u8, value: u64| {
             let start = self
@@ -859,9 +860,9 @@ impl ExactIndex {
                     consider(CLASS_BLANK, 0);
                 }
             }
-            Entry::Number(_) | Entry::Error(_) => return None,
+            Entry::Number(_) | Entry::Error(_) => return Err(Unclassified),
         }
-        Some(found)
+        Ok(found)
     }
 
     fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
@@ -870,6 +871,9 @@ impl ExactIndex {
         stats.add_vec::<u32>(self.text_ends.len(), self.text_ends.capacity());
     }
 }
+
+/// A lookup key the exact-match index does not classify: an error or NaN.
+struct Unclassified;
 
 /// Appends `text` case-folded to `folded`, with the fast path for ASCII.
 /// Folded texts compare by bytes exactly as `compare_text_case_insensitive`
@@ -986,7 +990,7 @@ impl LookupStates {
         stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
         stats.add_vec::<(u32, LookupRangeState)>(self.states.len(), self.states.capacity());
         for (_, state) in &self.states {
-            if let Some(Some(index)) = &state.search.exact {
+            if let Some(Some(index)) = state.search.exact.get() {
                 index.add_memory_stats(stats);
             }
         }

@@ -429,7 +429,7 @@ fn tabular_path(labels: Vec<Value>, previous: &mut Vec<Value>) -> Vec<Value> {
         }
         let subtotal = match &label {
             Value::Text(text) => text.strip_suffix(" Total").map(Value::text),
-            _ => None,
+            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
         };
         if let Some(item) = subtotal {
             path.extend([item, Value::text("Total")]);
@@ -634,7 +634,7 @@ fn errors_inside_calculate_reach_iferror_and_iserror() {
             .iter()
             .filter_map(|&row| match fixture.data[row].amount {
                 Amount::Number(number) => Some(number),
-                _ => None,
+                Amount::Text | Amount::Blank | Amount::Bool(_) | Amount::Error => None,
             })
             .sum();
         let filled = context
@@ -643,9 +643,8 @@ fn errors_inside_calculate_reach_iferror_and_iserror() {
             .count();
         let expected = match (cell.slot, amount_error) {
             (0 | 5, true) => Value::Error(FormulaError::DivZero),
-            (0, false) => Value::Number(amount),
+            (0 | 1, false) => Value::Number(amount),
             (1, true) => Value::Number(-1.0),
-            (1, false) => Value::Number(amount),
             (2, error) => Value::Bool(error),
             (3, _) => Value::Number(-2.0),
             (5, false) => Value::Number(filled as f64),

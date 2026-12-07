@@ -793,10 +793,19 @@ fn range_union(left: CellRange, right: CellRange) -> CellRange {
 
 fn ranges_intersect(left: CellRange, right: CellRange) -> bool {
     left.sheet == right.sheet
-        && left.row_start <= right.row_end
-        && right.row_start <= left.row_end
-        && left.col_start <= right.col_end
-        && right.col_start <= left.col_end
+        && spans_overlap(left.row_start, left.row_end, right.row_start, right.row_end)
+        && spans_overlap(left.col_start, left.col_end, right.col_start, right.col_end)
+}
+
+/// Whether the inclusive spans `first_start..=first_end` and
+/// `second_start..=second_end` share a value.
+const fn spans_overlap(
+    first_start: u32,
+    first_end: u32,
+    second_start: u32,
+    second_end: u32,
+) -> bool {
+    first_start <= second_end && second_start <= first_end
 }
 
 /// One bounding range per sheet that covers every range of `ranges`.
@@ -1657,13 +1666,15 @@ impl CellStore {
     fn write_seeded(&mut self, results: &mut FormulaResults) {
         let mut seeded = std::mem::take(&mut results.seeded);
         let iterating = self.iteration.is_some();
-        for (id, error) in seeded.drain(..) {
+        for &(id, error) in &seeded {
             if iterating && error == FormulaError::Cycle {
                 results.pull(id, Value::Error(error));
             } else {
                 self.settle_result(id, Value::Error(error), results);
             }
         }
+        // Hand the emptied buffer back, so the next pass reuses its capacity.
+        seeded.clear();
         results.seeded = seeded;
     }
 
@@ -1812,7 +1823,10 @@ impl CellStore {
 
         // A literal value needs no formula or calculated-error lookup.
         if kind != KIND_FORMULA {
-            debug_assert!(cell_key(row, col).is_none_or(|key| { !s.formulas.contains(key) }));
+            debug_assert!(
+                cell_key(row, col).is_none_or(|key| { !s.formulas.contains(key) }),
+                "a cell stored as a literal has no formula"
+            );
             return literal_cell_value(&self.strings, kind, payload);
         }
 
@@ -2053,7 +2067,13 @@ impl CellStore {
             // With host functions the arm above takes every unknown call, so
             // the `UnknownFunc` pattern here is unreachable in that build. One
             // arm serves both builds, so the default engine compiles the same code.
-            #[cfg_attr(feature = "host-functions", allow(unreachable_patterns))]
+            #[cfg_attr(
+                feature = "host-functions",
+                allow(
+                    unreachable_patterns,
+                    reason = "the `UnknownFunc` arm above takes these calls"
+                )
+            )]
             Ast::Name(_) | Ast::UnresolvedStructured(_) | Ast::UnknownFunc(_) => {
                 Value::Error(FormulaError::Name)
             }
