@@ -138,6 +138,7 @@ exports functions that take plain values and build those buffers for you:
 | `formulasToXlsx(engine, formulas)` | `convertXlsxFormulas` | Formulas in editor spelling; returns them in XLSX spelling |
 | `formulasFromXlsx(engine, formulas)` | `convertXlsxFormulas` | Formulas in XLSX spelling; returns them in editor spelling |
 | `arrayFormulaIndices(engine, formulas)` | `xlsxArrayFormulas` | Formulas; returns the indices of those whose result is an array |
+| `formulasForXlsxExport(engine, formulas)` | `exportXlsxFormulas` | Formulas in editor spelling; returns them in XLSX spelling and the indices of those whose result is an array, reading each formula once |
 | `packTexts(texts)` | None | Strings; returns the UTF-8 buffer and byte offsets the block methods take |
 
 ```ts compile title="Write cells and spell their formulas for XLSX, without a grid"

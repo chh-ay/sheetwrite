@@ -6,6 +6,7 @@ import { expect, nextFrames, test } from "./fixtures.js";
 declare global {
   interface Window {
     __sheetwriteSpreadsheetGrid?: Grid;
+    __sheetwriteAnalysisGrid?: Grid;
   }
 }
 
@@ -36,65 +37,105 @@ function targets(page: Page, selector: string): Promise<Target[]> {
 /**
  * The shown elements that match `selector`, each with the area a finger
  * reaches rather than the box it paints: a control may paint a smaller box
- * and reach the rest of its target with a transparent `::before`, so the area
- * is the element's box joined with that pseudo-element's. A side of the area
+ * and reach the rest of its target with a transparent positioned `::before`
+ * or `::after` (a check, whose `::before` draws its mark), so the area is the
+ * element's box joined with those pseudo-elements'. A side of the area
  * counts only where the browser's hit test, a pixel in from that edge,
  * finds the element: a target that a neighbour covers or a scroller clips is
  * as small as what still reaches it. (The hit test snaps below a pixel, so it
  * checks reach and the boxes give the size.) Each element is scrolled to the
  * middle of its scroller while it is measured; every scroller then goes back
- * to where it was.
+ * to where it was. An object on the grid (a slicer, timeline or chart) moves
+ * with the grid's own scroll, not the page's, so `scroll: false` measures it
+ * where it is.
  */
-function hit_areas(page: Page, selector: string): Promise<Target[]> {
+function hit_areas(page: Page, selector: string, { scroll = true } = {}): Promise<Target[]> {
+  return page.evaluate(
+    ([query, scroll_to]) => {
+      const scrollers = [...document.querySelectorAll("*")].map(
+        (scroller) => [scroller, scroller.scrollTop, scroller.scrollLeft] as const,
+      );
+      const areas = [...document.querySelectorAll<HTMLElement>(query)].flatMap((element) => {
+        if (element.getBoundingClientRect().width === 0) return [];
+        if (scroll_to) element.scrollIntoView({ block: "center", inline: "center" });
+        const box = element.getBoundingClientRect();
+        let { left, top, right, bottom } = box;
+        for (const pseudo of ["::before", "::after"]) {
+          const part = getComputedStyle(element, pseudo);
+          if (part.content === "none" || part.position !== "absolute") continue;
+          // A positioned pseudo-element is placed against the padding box.
+          const style = getComputedStyle(element);
+          left = Math.min(
+            left,
+            box.left + parseFloat(style.borderLeftWidth) + parseFloat(part.left),
+          );
+          top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(part.top));
+          right = Math.max(
+            right,
+            box.right - parseFloat(style.borderRightWidth) - parseFloat(part.right),
+          );
+          bottom = Math.max(
+            bottom,
+            box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(part.bottom),
+          );
+        }
+        const reaches = (x: number, y: number) => {
+          const hit = document.elementFromPoint(x, y);
+          return hit !== null && element.contains(hit);
+        };
+        const middle_x = box.x + box.width / 2;
+        const middle_y = box.y + box.height / 2;
+        const across = reaches(left + 1, middle_y) && reaches(right - 1, middle_y);
+        const down = reaches(middle_x, top + 1) && reaches(middle_x, bottom - 1);
+        const name =
+          element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.className;
+        return [
+          {
+            name,
+            x: left,
+            y: top,
+            width: across ? right - left : 0,
+            height: down ? bottom - top : 0,
+          },
+        ];
+      });
+      for (const [scroller, top, left] of scrollers) scroller.scrollTo(left, top);
+      return areas;
+    },
+    [selector, scroll] as const,
+  );
+}
+
+/**
+ * The shown elements that match `selector`, each its box joined with its
+ * positioned `::before` and `::after`, where it is now. Unlike hit_areas,
+ * nothing scrolls, so the areas can be compared with one another for overlap.
+ */
+function reach_boxes(page: Page, selector: string): Promise<Target[]> {
   return page.evaluate((query) => {
-    const scrollers = [...document.querySelectorAll("*")].map(
-      (scroller) => [scroller, scroller.scrollTop, scroller.scrollLeft] as const,
-    );
-    const areas = [...document.querySelectorAll<HTMLElement>(query)].flatMap((element) => {
-      if (element.getBoundingClientRect().width === 0) return [];
-      element.scrollIntoView({ block: "center", inline: "center" });
+    return [...document.querySelectorAll<HTMLElement>(query)].flatMap((element) => {
       const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return [];
       let { left, top, right, bottom } = box;
-      const before = getComputedStyle(element, "::before");
-      if (before.content !== "none" && before.position === "absolute") {
-        // A positioned pseudo-element is placed against the padding box.
+      for (const pseudo of ["::before", "::after"]) {
+        const part = getComputedStyle(element, pseudo);
+        if (part.content === "none" || part.position !== "absolute") continue;
         const style = getComputedStyle(element);
-        left = Math.min(
-          left,
-          box.left + parseFloat(style.borderLeftWidth) + parseFloat(before.left),
-        );
-        top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(before.top));
+        left = Math.min(left, box.left + parseFloat(style.borderLeftWidth) + parseFloat(part.left));
+        top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(part.top));
         right = Math.max(
           right,
-          box.right - parseFloat(style.borderRightWidth) - parseFloat(before.right),
+          box.right - parseFloat(style.borderRightWidth) - parseFloat(part.right),
         );
         bottom = Math.max(
           bottom,
-          box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(before.bottom),
+          box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(part.bottom),
         );
       }
-      const reaches = (x: number, y: number) => {
-        const hit = document.elementFromPoint(x, y);
-        return hit !== null && element.contains(hit);
-      };
-      const middle_x = box.x + box.width / 2;
-      const middle_y = box.y + box.height / 2;
-      const across = reaches(left + 1, middle_y) && reaches(right - 1, middle_y);
-      const down = reaches(middle_x, top + 1) && reaches(middle_x, bottom - 1);
       const name =
         element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.className;
-      return [
-        {
-          name,
-          x: left,
-          y: top,
-          width: across ? right - left : 0,
-          height: down ? bottom - top : 0,
-        },
-      ];
+      return [{ name, x: left, y: top, width: right - left, height: bottom - top }];
     });
-    for (const [scroller, top, left] of scrollers) scroller.scrollTo(left, top);
-    return areas;
   }, selector);
 }
 
@@ -199,14 +240,17 @@ test("on a desktop the ribbon's split arrows and its font, size and number boxes
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("ribbon and sheet tab controls are at least 24 px and do not overlap", async ({ page }) => {
+  test("ribbon tab row targets reach 44 px, sheet tab controls 24 px, and none overlap", async ({
+    page,
+  }) => {
     await page.goto("/showcases/spreadsheet/");
     await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
 
-    const tab_row = await targets(page, ".sheetwrite-ribbon-tabs button");
+    // The tab row's controls paint less than a tab; a tap still reaches 44 px.
+    const tab_row = await hit_areas(page, ".sheetwrite-ribbon-tabs button");
     expect(tab_row.map((target) => target.name)).toContain("Collapse the ribbon");
-    expect(too_small(tab_row)).toEqual([]);
+    expect(too_small_for_touch(tab_row)).toEqual([]);
     expect(overlapping(tab_row)).toEqual([]);
 
     // At 390 px the Clipboard group folds into one button that opens it.
@@ -341,22 +385,26 @@ test.describe("on a touch screen", () => {
       await scan(tab);
       if (tab === "Font" || tab === "Border") {
         await panel.locator(".sheetwrite-color-button").click();
-        await expect(panel.locator(".sheetwrite-color-popover")).toBeVisible();
+        const popover = panel.locator(".sheetwrite-color-popover");
+        await expect(popover).toBeVisible();
+        // The palette lies in the dialog's flow, and opens whole in view:
+        // Standard Colors and More Colors… show with the swatches, without
+        // a swipe.
+        const hidden = await popover.evaluate((element) => {
+          const body = element.closest(".sheetwrite-dialog-body");
+          if (!body) throw new Error("The palette is outside the dialog body");
+          const view = body.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return Math.max(view.top - box.top, box.bottom - view.bottom, 0);
+        });
+        expect(hidden).toBeLessThan(1);
         await scan(`${tab} Color`);
-        // The palette lies in the dialog's flow and scrolls with it: a swipe
-        // over the swatches brings Standard Colors and More Colors… up.
-        const body = format_cells.locator(".sheetwrite-dialog-body");
-        const top = await body.evaluate((element) => element.scrollTop);
-        const swatches = await panel.locator(".sheetwrite-color-popover").boundingBox();
-        if (swatches === null) throw new Error(`The ${tab} Color palette has no box`);
-        await page.mouse.move(swatches.x + swatches.width / 2, Math.min(swatches.y + 200, 600));
-        await page.mouse.wheel(0, 200);
-        await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(top);
+        expect(overlapping(await reach_boxes(page, "[role=dialog] [role=radio]"))).toEqual([]);
         await page.keyboard.press("Escape");
-        await expect(panel.locator(".sheetwrite-color-popover")).toBeHidden();
+        await expect(popover).toBeHidden();
       }
       if (tab === "Fill") {
-        const swatches = await targets(page, "[role=dialog] [role=radio]");
+        const swatches = await reach_boxes(page, "[role=dialog] [role=radio]");
         expect(swatches).not.toEqual([]);
         expect(overlapping(swatches)).toEqual([]);
       }
@@ -398,8 +446,13 @@ test.describe("on a touch screen", () => {
       ]);
       grid.setSelection({ kind: "range", range: columns(1, 4) });
     });
-    const controls =
-      "[role=dialog] :is(button, select, input:not([type=checkbox]), [role=combobox])";
+    // A check or radio counts by the label around it; a lone one, such as
+    // Stop If True, by its own area.
+    const controls = [
+      "[role=dialog] :is(button, select, input:not([type=checkbox], [type=radio]), [role=combobox])",
+      "[role=dialog] :is(input[type=checkbox], input[type=radio]):not(label *)",
+      "[role=dialog] label:has(input[type=checkbox], input[type=radio])",
+    ].join(", ");
 
     await page
       .getByRole("region", { name: "Ribbon" })
@@ -421,6 +474,14 @@ test.describe("on a touch screen", () => {
     );
     expect(new Set(header_tops).size).toBe(1);
     expect(too_small_for_touch(await hit_areas(page, controls))).toEqual([]);
+    // New Rule's colour boxes, under a colour scale, are whole targets too.
+    await manager.getByRole("button", { name: "New Rule…" }).click();
+    const editor = page.getByRole("dialog", { name: "New Formatting Rule" });
+    await editor.getByRole("option", { name: "Format all cells based on their values" }).click();
+    await expect(editor.locator(".sheetwrite-rule-color").first()).toBeVisible();
+    expect(too_small_for_touch(await hit_areas(page, ".sheetwrite-rule-color"))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(manager).toBeHidden();
 
@@ -431,7 +492,9 @@ test.describe("on a touch screen", () => {
     expect(too_small_for_touch(await hit_areas(page, controls))).toEqual([]);
   });
 
-  test("the AutoFilter dropdown stays on the screen with OK in view", async ({ page }) => {
+  test("the AutoFilter dropdown stays on the screen with OK in view, and a filter dialog's buttons are 44 px targets", async ({
+    page,
+  }) => {
     await page.goto("/showcases/spreadsheet/");
     await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
     const grid = page.getByRole("group", { name: "Spreadsheet grid" });
@@ -453,6 +516,12 @@ test.describe("on a touch screen", () => {
       expect(shown.y).toBeGreaterThanOrEqual(0);
       expect(shown.y + shown.height).toBeLessThanOrEqual(height);
     }
+    // A filter dialog's short OK is still a whole target.
+    await dropdown.getByRole("button", { name: "Date Filters" }).click();
+    await page.getByRole("menuitem", { name: "Equals…" }).click();
+    const footer = ".sheetwrite-autofilter-footer > .sheetwrite-button";
+    await expect(page.locator(footer).filter({ visible: true }).first()).toBeVisible();
+    expect(too_small_for_touch(await hit_areas(page, footer))).toEqual([]);
   });
 
   test("a context submenu opens in the menu's place under a Back row, and Back, Left and Escape return", async ({
@@ -687,16 +756,116 @@ test.describe("on a touch screen", () => {
     );
   });
 
-  test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {
+  test("dashboard slicer buttons are 44 px targets that do not overlap", async ({ page }) => {
     await page.goto("/showcases/dashboards/");
     const slicers = page.locator(".sheetwrite-dashboard-slicer-value");
     await expect(slicers.first()).toBeVisible({ timeout: 30_000 });
-    const buttons = await targets(
-      page,
-      ".sheetwrite-dashboard-slicer-value, .sheetwrite-dashboard-slicer-clear",
-    );
+    const selector = ".sheetwrite-dashboard-slicer-value, .sheetwrite-dashboard-slicer-clear";
+    const buttons = await hit_areas(page, selector);
     expect(buttons.some((target) => target.name === "Clear")).toBe(true);
-    expect(too_small(buttons)).toEqual([]);
-    expect(overlapping(buttons)).toEqual([]);
+    expect(too_small_for_touch(buttons)).toEqual([]);
+    expect(overlapping(await reach_boxes(page, selector))).toEqual([]);
+  });
+
+  test("a name box and formula bar mounted outside the shell are 44 px targets", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/formatting/");
+    const row = page.locator(".sw-showcase__formula-row");
+    await expect(row.getByRole("textbox", { name: "Formula bar" })).toBeVisible({
+      timeout: 30_000,
+    });
+    const fields = await hit_areas(page, ".sw-showcase__formula-row :is(input, textarea)");
+    expect(fields).toHaveLength(2);
+    expect(too_small_for_touch(fields)).toEqual([]);
+  });
+
+  test("a showcase's folded ribbon groups and its call links are 44 px targets", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/analysis/");
+    const folded = page.locator(
+      ".sheetwrite-ribbon-group-button:not(.sheetwrite-ribbon-more-groups)",
+    );
+    await expect(folded.first()).toBeVisible({ timeout: 30_000 });
+    expect(too_small_for_touch(await hit_areas(page, ".sheetwrite-ribbon-group-button"))).toEqual(
+      [],
+    );
+    // A call's link reaches over its whole row, which is a touch target tall.
+    const calls = await page.locator("a.sw-showcase__call-name").evaluateAll((links) =>
+      links.map((link) => {
+        const row = link.closest("li");
+        if (!row) throw new Error("A call link outside its row");
+        row.scrollIntoView({ block: "center" });
+        const box = row.getBoundingClientRect();
+        // The row's top-left and bottom-right corners, a pixel in.
+        const corners: readonly (readonly [number, number])[] = [
+          [box.left + 1, box.top + 1],
+          [box.right - 1, box.bottom - 1],
+        ];
+        const reaches = corners.every(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return hit !== null && link.contains(hit);
+        });
+        return { name: link.textContent, reaches, height: box.height };
+      }),
+    );
+    expect(calls).not.toEqual([]);
+    expect(calls.filter((call) => !call.reaches || call.height < TOUCH_TARGET)).toEqual([]);
+  });
+
+  test("a timeline's Time Level and a chart's Chart Elements button are 44 px targets @portability", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/analysis/");
+    await expect(page.getByRole("button", { name: "Go to the order" })).toBeEnabled({
+      timeout: 30_000,
+    });
+    await page.getByRole("tab", { name: "Summary sheet", exact: true }).click();
+    // The name box scrolls the grid to a cell beside or under an object, so
+    // the object lies whole in the grid's view.
+    const name_box = page.getByRole("textbox", { name: "Cell reference" });
+    const show = async (
+      anchor: { row: number; col: number } | undefined,
+      right: number,
+      down: number,
+    ) => {
+      if (!anchor) throw new Error("The Summary sheet lacks the object");
+      await name_box.fill(
+        `${String.fromCharCode(65 + anchor.col + right)}${anchor.row + down + 1}`,
+      );
+      await name_box.press("Enter");
+      await nextFrames(page);
+    };
+    await show(
+      await page.evaluate(
+        () =>
+          window.__sheetwriteAnalysisGrid
+            ?.getSlicers("summary")
+            .find((slicer) => slicer.kind === "timeline")?.anchor,
+      ),
+      0,
+      8,
+    );
+    await expect(page.getByRole("combobox", { name: "Time Level" })).toBeVisible();
+    expect(
+      too_small_for_touch(
+        await hit_areas(page, "select.sheetwrite-timeline-level", { scroll: false }),
+      ),
+    ).toEqual([]);
+    // Then tap the chart: its Chart Elements button shows on the selected frame.
+    await show(
+      await page.evaluate(() => window.__sheetwriteAnalysisGrid?.getCharts("summary")[0]?.anchor),
+      4,
+      0,
+    );
+    const chart = page.locator(".sheetwrite-object:has(.sheetwrite-object-elements)");
+    const box = await chart.boundingBox();
+    if (box === null) throw new Error("The chart has no frame");
+    await page.touchscreen.tap(Math.max(box.x + 40, 80), box.y + 60);
+    await expect(chart.getByRole("button", { name: "Chart Elements" })).toBeVisible();
+    expect(
+      too_small_for_touch(await hit_areas(page, ".sheetwrite-object-elements", { scroll: false })),
+    ).toEqual([]);
   });
 });

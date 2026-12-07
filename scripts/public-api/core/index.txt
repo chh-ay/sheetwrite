@@ -4939,6 +4939,10 @@ interface XlsxFormulaEngine
   export interface XlsxFormulaEngine {
     convert(formulas: string[], direction: "import" | "import-legacy" | "export"): string[];
     arrayFormulas(formulas: string[]): Uint32Array;
+    exportFormulas(formulas: string[]): {
+      formulas: string[];
+      arrayIndices: Uint32Array
+    };
     lexes(formula: string): boolean;
     copy(formula: string, rowDelta: number, colDelta: number): string;
     refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;

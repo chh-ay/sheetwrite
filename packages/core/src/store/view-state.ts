@@ -89,7 +89,7 @@ export class StoreViewState {
     private wasm: CellStore,
     private readonly sheets: SheetRegistry,
   ) {
-    this.engine_hidden_rows = new EngineHiddenRows(wasm, sheets.workbook, sheets.handles);
+    this.engine_hidden_rows = new EngineHiddenRows(wasm, sheets);
   }
 
   replaceEngine(wasm: CellStore): void {
@@ -134,7 +134,7 @@ export class StoreViewState {
     if (!index?.valid) {
       const order = this.order_by_sheet.get(sheet);
       if (!order) {
-        const meta = this.sheets.workbook.sheets.find((candidate) => candidate.id === sheet);
+        const meta = this.sheets.find(sheet);
         return meta !== undefined && dataRow < meta.rowCount ? dataRow : null;
       }
 

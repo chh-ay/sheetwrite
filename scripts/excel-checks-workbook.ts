@@ -1,5 +1,5 @@
 /**
- * Writes excel-checks-0.7.0.xlsx: the open Excel checks in one workbook, one
+ * Writes excel-checks-0.8.0.xlsx: the open Excel checks in one workbook, one
  * sheet per check (see scripts/excel-checks/workbook.ts). Prints the export's
  * warnings.
  *

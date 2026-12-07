@@ -774,9 +774,12 @@
   flex: none;
 }
 
-/* Excel's colour boxes in the rule editor. */
+/* Excel's colour boxes in the rule editor, as tall as the lists beside
+   them, and so a whole target on a touch screen. */
 .sheetwrite-rule-color {
+  box-sizing: border-box;
   width: calc(2 * var(--sheetwrite-control-height));
+  min-height: var(--sheetwrite-control-height);
   padding: 0;
 }
 
@@ -1296,9 +1299,10 @@
   color: var(--sheetwrite-color-muted);
 }
 
-/* Fill: the palette, and the Sample beside it; on a phone, under it. The tab
-   is as tall as the tallest, and the Sample takes the height the palette
-   leaves, so no empty band sits above the buttons. */
+/* Fill: the palette, and beside it Pattern Color, Pattern Style and the
+   Sample; on a phone, under it. The tab is as tall as the tallest, and the
+   Sample takes the height its column leaves, so no empty band sits above the
+   buttons. */
 .sheetwrite-format-cells [role="tabpanel"]:has(> .sheetwrite-format-cells-fill) {
   align-content: stretch;
 }
@@ -1311,6 +1315,18 @@
 
 .sheetwrite-format-cells-fill > .sheetwrite-dialog-field {
   grid-template-rows: auto 1fr;
+}
+
+.sheetwrite-format-cells-fill-pattern {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-4);
+}
+
+.sheetwrite-format-cells-fill-pattern > .sheetwrite-dialog-field:last-child {
+  flex: 1 1 auto;
+  grid-template-rows: auto 1fr;
+  align-content: stretch;
 }
 
 @media (max-width: 37.5em) {
@@ -1348,15 +1364,36 @@
 
 /* On a phone's touch screen ten swatches across cannot each be a whole
    target, so the palette turns: each theme colour is a row, its shades
-   across it, and the standard colours fill rows as wide. */
+   across it, and the standard colours fill rows as wide. As a dialog's
+   buttons do (primitives.css), each swatch paints the target less the touch
+   slack on each side and reaches the rest with a transparent ::before; the
+   gap is twice the slack, so the targets tile without overlapping, and the
+   palette, Standard Colors and More Colors… fit a phone's dialog together. */
 @media (pointer: coarse) and (max-width: 37.5em) {
   .sheetwrite-color-palette-grid {
-    grid-template-columns: repeat(6, var(--sheetwrite-control-height));
+    grid-template-columns: repeat(
+      6,
+      calc(var(--sheetwrite-target) - 2 * var(--sheetwrite-touch-slack))
+    );
+    gap: calc(2 * var(--sheetwrite-touch-slack));
   }
 
   .sheetwrite-color-palette-grid[data-shades] {
-    grid-template-rows: repeat(10, var(--sheetwrite-control-height));
+    grid-template-rows: repeat(
+      10,
+      calc(var(--sheetwrite-target) - 2 * var(--sheetwrite-touch-slack))
+    );
     grid-auto-flow: column;
+  }
+
+  .sheetwrite-color-palette-grid > .sheetwrite-swatch {
+    position: relative;
+  }
+
+  .sheetwrite-color-palette-grid > .sheetwrite-swatch::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * (var(--sheetwrite-touch-slack) + var(--sheetwrite-hairline)));
   }
 }
 

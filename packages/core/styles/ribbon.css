@@ -173,8 +173,10 @@
   overflow: hidden;
 }
 
-/* The layout buttons keep their labels whole; the tablist gives way. */
+/* The layout buttons keep their labels whole; the tablist gives way. They
+   take a tab's side padding, so they read as part of the row of tab labels. */
 .sheetwrite-ribbon-tabs > .sheetwrite-button {
+  --sheetwrite-px: 0.625em;
   flex: none;
 }
 
@@ -230,6 +232,42 @@
 
 .sheetwrite-ribbon-minimize[aria-expanded="true"] > .sheetwrite-chevron {
   transform: rotate(180deg);
+}
+
+/* The tab row's own controls (More tabs, Shortcuts, Compact and the collapse
+   chevron) are small and ghost, as Excel's Ribbon Display Options and its
+   chevron: a tab's height at most, with a tab's side padding (about the
+   room the box leaves above and below the caps at that height). Compact,
+   pressed, takes the accent tint a pressed toolbar toggle shows, without
+   the two-hairline accent edge: in a row of tab labels the edge outweighs
+   the selected tab. The focus ring stays the primitives' own. */
+.sheetwrite-ribbon-tabs > .sheetwrite-button[aria-pressed="true"] {
+  border-color: transparent;
+  background-color: var(--sheetwrite-color-pressed);
+  box-shadow: none;
+}
+
+/* On a touch screen they paint the target less the slack above and below,
+   lifted by the slack so their labels stay level with the tabs', and a
+   transparent ::before spans the whole target. A chevron alone is a whole
+   target wide, so no target reaches past its box sideways into its
+   neighbour's. */
+@media (pointer: coarse) {
+  .sheetwrite-ribbon-tabs > .sheetwrite-button:not(.sheetwrite-ribbon-tab) {
+    --sheetwrite-control-min: calc(var(--sheetwrite-target) - 2 * var(--sheetwrite-touch-slack));
+    position: relative;
+    margin-block-end: var(--sheetwrite-touch-slack);
+  }
+
+  .sheetwrite-ribbon-tabs > .sheetwrite-button:has(> .sheetwrite-chevron:only-child) {
+    min-width: var(--sheetwrite-target);
+  }
+
+  .sheetwrite-ribbon-tabs > .sheetwrite-button:not(.sheetwrite-ribbon-tab)::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - var(--sheetwrite-target)) / 2) 0;
+  }
 }
 
 .sheetwrite-ribbon-panel {
@@ -435,7 +473,11 @@
   grid-row: span 3;
   gap: var(--sheetwrite-space-1);
   height: calc(3 * var(--sheetwrite-control-height));
-  min-width: calc(var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-3));
+  /* At least the pointer's target wide: a short label ("Undo") on a touch screen. */
+  min-width: max(
+    var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-3),
+    var(--sheetwrite-target, var(--sheetwrite-chip-min))
+  );
   /* py on every side, so the icon's inset from the top equals its inset from the sides. */
   padding: var(--sheetwrite-space-2);
   /* Two label lines and the icon fit three rows. */
@@ -975,12 +1017,13 @@
 }
 
 /* Table Style Options' checkboxes and Table Name's box sit in rows; each
-   checkbox keeps a gap to the next, as Excel's columns of options do. */
+   checkbox keeps a gap to the next, as Excel's columns of options do, and
+   its label the gap a dialog's checkbox keeps. */
 .sheetwrite-ribbon-check,
 .sheetwrite-ribbon-field {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-gap);
   white-space: nowrap;
 }
 

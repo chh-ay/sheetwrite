@@ -11,7 +11,6 @@ import type {
   ProtectedRange,
   ProtectionResolver,
   Sheet,
-  Workbook,
 } from "../types/document.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import {
@@ -27,6 +26,7 @@ import {
   rangeContains,
   rangesIntersect,
 } from "./ranges.js";
+import type { SheetRegistry } from "./sheet-registry.js";
 
 export interface MutationPolicyResult {
   readonly patches: DocumentOp[];
@@ -43,7 +43,7 @@ export type PivotOutputProvider = (sheet: SheetId) => ReadonlyArray<{ id: string
  */
 export class StoreMutationPolicy {
   constructor(
-    private readonly workbook: Workbook,
+    private readonly sheets: SheetRegistry,
     private readonly pivotOutputs: PivotOutputProvider = () => [],
     /** Formula results and list sources for rules that need them, built on first use. */
     private readonly reads?: () => ValidationReads,
@@ -115,9 +115,7 @@ export class StoreMutationPolicy {
     const rules_for = (sheet: SheetId): DataValidationRule[] => {
       let rules = rules_by_sheet.get(sheet);
       if (!rules) {
-        rules = [
-          ...(this.workbook.sheets.find((item) => item.id === sheet)?.validationRules ?? []),
-        ];
+        rules = [...(this.sheets.find(sheet)?.validationRules ?? [])];
         rules_by_sheet.set(sheet, rules);
       }
 
@@ -127,9 +125,7 @@ export class StoreMutationPolicy {
     const protections_for = (sheet: SheetId): ProtectedRange[] => {
       let ranges = protections_by_sheet.get(sheet);
       if (!ranges) {
-        ranges = [
-          ...(this.workbook.sheets.find((item) => item.id === sheet)?.protectedRanges ?? []),
-        ];
+        ranges = [...(this.sheets.find(sheet)?.protectedRanges ?? [])];
         protections_by_sheet.set(sheet, ranges);
       }
 
@@ -469,7 +465,7 @@ export class StoreMutationPolicy {
   }
 
   private sheet(id: SheetId): Sheet | undefined {
-    return this.workbook.sheets.find((candidate) => candidate.id === id);
+    return this.sheets.find(id);
   }
 
   private validation_issues(

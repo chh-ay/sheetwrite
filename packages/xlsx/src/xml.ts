@@ -45,6 +45,34 @@ export interface XmlChildStream {
   readonly shouldStream?: (root: XmlElement) => boolean;
   /** Receives each direct child instead of retaining it, in document order. */
   readonly child: (element: XmlElement, root: XmlElement) => void;
+  /**
+   * Reads the direct child whose start tag begins at `start` (its `<`) without building
+   * elements, and hands it on as `child` would, or returns undefined to leave it to the tree
+   * parser. It may accept only a child the tree parser accepts within `budget`, so the tree
+   * parser reports every error and limit.
+   */
+  readonly scan?: (
+    source: string,
+    start: number,
+    budget: XmlScanBudget,
+    root: XmlElement,
+  ) => XmlChildScan | undefined;
+}
+
+/** What a scanned child may use before the tree parser would fail a limit. */
+export interface XmlScanBudget {
+  /** Elements the child and its descendants may add before `maxXmlElements` fails. */
+  readonly elements: number;
+  /** The depth the child opens at; `maxXmlDepth` bounds it and its open descendants. */
+  readonly depth: number;
+}
+
+/** A child `XmlChildStream.scan` read. */
+export interface XmlChildScan {
+  /** Offset just past the child's end tag. */
+  readonly end: number;
+  /** The elements it held, itself included. */
+  readonly elements: number;
 }
 
 function xml_failure(part: string, message: string, cause?: unknown): never {
@@ -52,6 +80,20 @@ function xml_failure(part: string, message: string, cause?: unknown): never {
     boundedErrorText(`Sheetwrite: invalid XLSX XML in ${part}: ${message}`),
     cause === undefined ? undefined : { cause },
   );
+}
+
+/** The budget of a child that opens below `stack` while `resident` elements are held. */
+function scan_budget(
+  context: XlsxCodecContext,
+  resident: number,
+  stack: readonly MutableXmlElement[],
+): XmlScanBudget {
+  return { elements: context.limits.maxXmlElements - resident, depth: stack.length + 1 };
+}
+
+/** Whether `added` more elements pass a multiple of 4,096, where the parsers check for an abort. */
+function crosses_abort_check(count: number, added: number): boolean {
+  return Math.floor(count / 4_096) !== Math.floor((count + added) / 4_096);
 }
 
 function utf8_length(value: string): number {
@@ -90,17 +132,25 @@ function append_element_text(
 /** An `&` that does not start one of the five predefined entities. */
 const OTHER_ENTITY = /&(?!(?:amp|lt|gt|quot|apos);)/;
 
-function decode_xml_entities(value: string, part: string): string {
+/**
+ * `value` with the five predefined entities decoded, or undefined when it holds any other
+ * reference: a character reference, or one `decode_xml_entities` rejects.
+ */
+export function decodePredefinedEntities(value: string): string | undefined {
   if (!value.includes("&")) return value;
-  if (!OTHER_ENTITY.test(value)) {
-    // `&amp;` goes last, so the text it frees (`&amp;lt;` → `&lt;`) stays as written.
-    return value
-      .replaceAll("&lt;", "<")
-      .replaceAll("&gt;", ">")
-      .replaceAll("&quot;", '"')
-      .replaceAll("&apos;", "'")
-      .replaceAll("&amp;", "&");
-  }
+  if (OTHER_ENTITY.test(value)) return undefined;
+  // `&amp;` goes last, so the text it frees (`&amp;lt;` → `&lt;`) stays as written.
+  return value
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&amp;", "&");
+}
+
+function decode_xml_entities(value: string, part: string): string {
+  const predefined = decodePredefinedEntities(value);
+  if (predefined !== undefined) return predefined;
   let output = "";
   let cursor = 0;
   while (cursor < value.length) {
@@ -170,7 +220,7 @@ function is_xml_space(code: number): boolean {
  * End offset of the name starting at `start`, or `start` when there is none.
  * Same grammar as `XML_NAME`: `[A-Za-z_][A-Za-z0-9_.:-]*`.
  */
-function scan_xml_name(source: string, start: number): number {
+export function scanXmlName(source: string, start: number): number {
   const first = source.charCodeAt(start) | 0x20;
   const first_is_letter = first >= 0x61 && first <= 0x7a;
   if (!first_is_letter && source.charCodeAt(start) !== 0x5f) return start;
@@ -216,7 +266,7 @@ function parse_start_tag(
 ): { name: string; attributes: Record<string, string>; selfClosing: boolean } {
   let offset = 0;
   while (is_xml_space(source.charCodeAt(offset))) offset += 1;
-  const name_end = scan_xml_name(source, offset);
+  const name_end = scanXmlName(source, offset);
   if (name_end === offset) return xml_failure(part, "element name is invalid");
   const name = source.slice(offset, name_end);
   offset = name_end;
@@ -234,7 +284,7 @@ function parse_start_tag(
       break;
     }
     if (offset === source.length) break;
-    const attribute_end = scan_xml_name(source, offset);
+    const attribute_end = scanXmlName(source, offset);
     if (attribute_end === offset) return xml_failure(part, `attribute on ${name} is invalid`);
     const attribute_name = source.slice(offset, attribute_end);
     offset = attribute_end;
@@ -353,6 +403,17 @@ export function parseXml(
       continue;
     }
     if (xml.startsWith("<!", open)) return xml_failure(part, "unsupported declaration");
+    const scan_root = roots[0];
+    const scanned =
+      child_stream?.scan && scan_root && streamed_parent && stack.at(-1) === streamed_parent
+        ? child_stream.scan(xml, open, scan_budget(context, resident_elements, stack), scan_root)
+        : undefined;
+    if (scanned) {
+      if (crosses_abort_check(element_count, scanned.elements)) checkAbort(context);
+      element_count += scanned.elements;
+      cursor = scanned.end;
+      continue;
+    }
     const end = find_tag_end(xml, open + 1, part);
     const parsed = parse_start_tag(xml.slice(open + 1, end), part, context);
     element_count += 1;
@@ -444,7 +505,7 @@ export async function parseXmlChunks(
   chunks: AsyncIterable<Uint8Array>,
   part: string,
   context: XlsxCodecContext,
-  stream: Pick<XmlChildStream, "parent" | "parentIsRoot" | "child">,
+  stream: Pick<XmlChildStream, "parent" | "parentIsRoot" | "child" | "scan">,
 ): Promise<XmlElement> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const roots: MutableXmlElement[] = [];
@@ -550,6 +611,24 @@ export async function parseXmlChunks(
         xml_failure(part, "unsupported declaration");
       }
       const closing = second === CODE_SLASH;
+      const scan_root = roots[0];
+      // A later duplicate parent's children are validated but not delivered, so only the
+      // first parent's children may be scanned.
+      const scanned =
+        !closing &&
+        stream.scan &&
+        scan_root &&
+        streamed_parent &&
+        streamed_parent === first_parent &&
+        stack.at(-1) === streamed_parent
+          ? stream.scan(pending, cursor, scan_budget(context, resident_elements, stack), scan_root)
+          : undefined;
+      if (scanned) {
+        if (crosses_abort_check(element_count, scanned.elements)) checkAbort(context);
+        element_count += scanned.elements;
+        cursor = scanned.end;
+        continue;
+      }
       let end = cursor + (closing ? 2 : 1);
       let quote = 0;
       for (; end < pending.length; end++) {

@@ -141,11 +141,23 @@ export function canAddSheetSnapshot(
   return add_sheet_snapshot_issue(snapshot, existing) === null;
 }
 
+/** Whether {@link applySheetLifecycleOperation} checks `operation`; it returns null for any other. */
+export function isSheetLifecycleOperation(operation: DocumentOp): boolean {
+  return (
+    operation.op === "addSheet" ||
+    operation.op === "removeSheet" ||
+    operation.op === "renameSheet" ||
+    operation.op === "moveSheet" ||
+    operation.op === "setSheetVisibility"
+  );
+}
+
 /** Simulates and validates a serializable worksheet lifecycle operation. */
 export function applySheetLifecycleOperation(
   state: SheetLifecycleState,
   operation: DocumentOp,
 ): SheetLifecycleOperationResult | null {
+  if (!isSheetLifecycleOperation(operation)) return null;
   if (operation.op === "addSheet") {
     const issue = add_sheet_snapshot_issue(operation.sheet, state.sheets);
     if (issue) return { ok: false, code: issue };

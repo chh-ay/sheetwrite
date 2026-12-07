@@ -9,6 +9,7 @@ import {
   emitWarning,
   type XlsxCodecContext,
 } from "./resources.js";
+import type { SheetCell } from "./sheet-rows.js";
 import { type ParsedCellStyle } from "./styles.js";
 import {
   assertXmlRoot,
@@ -96,8 +97,7 @@ export function parseSharedStrings(
 }
 
 export function literalFromCell(
-  cell: XmlElement,
-  type: string | undefined,
+  cell: SheetCell,
   sharedStrings: readonly string[],
   style: ParsedCellStyle,
   context: XlsxCodecContext,
@@ -105,9 +105,11 @@ export function literalFromCell(
   address: string,
   date1904: boolean,
 ): CellValue | null {
-  const value_text = xmlChild(cell, "v")?.text ?? "";
+  const value_text = cell.value;
+  const type = cell.t;
   if (type === "inlineStr") {
-    const inline = xmlChild(cell, "is") ?? cell;
+    const inline = cell.inline;
+    if (inline === undefined) return { kind: "literal", value: "" };
     if (xmlChild(inline, "r")) {
       emitWarning(context, {
         code: "rich-text",

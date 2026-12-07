@@ -1076,9 +1076,22 @@ fn changed_singles_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
     let tokens = lex_tolerant(source);
     let view = TokenView::new(&tokens);
     let reading = LegacyReading::of(&view, source, shapes);
-    let legacy = reading.as_ref().is_some_and(|read| !read.is_dynamic());
+    changed_singles_in(source, &view, reading.as_ref())
+}
+
+/// [`changed_singles_to_xlsx`] for a formula already lexed into `view` and
+/// read into `reading`.
+fn changed_singles_in(
+    source: &str,
+    view: &TokenView<'_, '_>,
+    reading: Option<&LegacyReading>,
+) -> Option<String> {
+    if !source.contains('@') {
+        return None;
+    }
+    let legacy = reading.is_some_and(|read| !read.is_dynamic());
     let mut edits = Vec::new();
-    for (index, token) in tokens.iter().enumerate() {
+    for (index, token) in view.tokens.iter().enumerate() {
         if !matches!(token.tok, Ok(Tok::Op('@'))) {
             continue;
         }
@@ -1087,11 +1100,7 @@ fn changed_singles_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
         };
         let grouped = matches!(view.tok(index + 1), Some(Tok::LParen))
             && view.primary_end(index + 1) == Some(end);
-        if legacy
-            && reading
-                .as_ref()
-                .is_some_and(|read| read.restores(token.start))
-        {
+        if legacy && reading.is_some_and(|read| read.restores(token.start)) {
             add_edit(&mut edits, (token.start, token.end, ""));
         } else if grouped {
             add_edit(&mut edits, (token.start, token.end, "_xlfn.SINGLE"));
@@ -1116,8 +1125,12 @@ fn changed_formula_to_xlsx(source: &str, shapes: Shapes<'_>) -> Option<String> {
 /// The prefixes, spill references and function names of
 /// [`changed_formula_to_xlsx`].
 fn changed_names_to_xlsx(source: &str) -> Option<String> {
-    let tokens = lex_tolerant(source);
-    let bindings = bindings(&tokens);
+    changed_names_in(source, &lex_tolerant(source))
+}
+
+/// [`changed_names_to_xlsx`] for a formula already lexed into `tokens`.
+fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
+    let bindings = bindings(tokens);
     let mut result = None;
     let mut previous = 0;
     for (index, token) in tokens.iter().enumerate() {
@@ -1128,7 +1141,7 @@ fn changed_names_to_xlsx(source: &str) -> Option<String> {
             tokens.get(index + 1).map(|token| &token.tok),
             Some(Ok(Tok::Hash))
         ) {
-            if let Some(start) = reference_start(&tokens, index) {
+            if let Some(start) = reference_start(tokens, index) {
                 let output = changed_output(&mut result, source, previous, start);
                 output.push_str("_xlfn.ANCHORARRAY(");
                 output.push_str(&source[start..token.end]);
@@ -1140,7 +1153,7 @@ fn changed_names_to_xlsx(source: &str) -> Option<String> {
         let Some(name) = identifier(token) else {
             continue;
         };
-        if is_qualified(&tokens, index) {
+        if is_qualified(tokens, index) {
             continue;
         }
         let bare = strip_prefix(name);
@@ -1317,10 +1330,71 @@ pub fn convert_xlsx_formulas(
 fn is_dynamic_array(source: &str, shapes: Shapes<'_>) -> bool {
     let tokens = lex_tolerant(source);
     let view = TokenView::new(&tokens);
-    LegacyReading::of(&view, source, shapes).map_or_else(
+    let reading = LegacyReading::of(&view, source, shapes);
+    dynamic_by_reading(reading.as_ref(), source, shapes)
+}
+
+/// [`is_dynamic_array`] given the formula's legacy reading, `None` when the
+/// reading does not follow it.
+fn dynamic_by_reading(reading: Option<&LegacyReading>, source: &str, shapes: Shapes<'_>) -> bool {
+    reading.map_or_else(
         || parse(source).is_ok_and(|ast| ast_produces_array(&ast, shapes)),
-        |reading| reading.is_dynamic(),
+        LegacyReading::is_dynamic,
     )
+}
+
+/// [`changed_formula_to_xlsx`] and [`is_dynamic_array`] of one formula, from
+/// one lexing and one legacy reading: the XLSX spelling when it changes, and
+/// whether Excel must read the formula as a dynamic array.
+fn export_formula(source: &str, shapes: Shapes<'_>) -> (Option<String>, bool) {
+    let tokens = lex_tolerant(source);
+    let view = TokenView::new(&tokens);
+    let reading = LegacyReading::of(&view, source, shapes);
+    let dynamic = dynamic_by_reading(reading.as_ref(), source, shapes);
+    let changed = match changed_singles_in(source, &view, reading.as_ref()) {
+        // The `@` spellings changed the text, so its names are found in the new text.
+        Some(singles) => changed_names_to_xlsx(&singles).or(Some(singles)),
+        None => changed_names_in(source, &tokens),
+    };
+    (changed, dynamic)
+}
+
+/// The changed XLSX spellings of a joined editor-spelling batch, with their
+/// input indices at the front of `changed_indices`, as
+/// [`changed_formula_batch`] writes an export; and 1 in `dynamic_arrays` for
+/// each formula [`array_formula_batch`] lists, 0 for the others.
+fn export_formula_batch(
+    joined: &str,
+    ends: &[u32],
+    changed_indices: &mut [u32],
+    dynamic_arrays: &mut [u8],
+) -> Result<Vec<String>, &'static str> {
+    if changed_indices.len() < ends.len() || dynamic_arrays.len() < ends.len() {
+        return Err("XLSX export formula buffers are shorter than the batch");
+    }
+    // With no workbook, a name stands for nothing.
+    let bindings = Bindings::default();
+    let shapes = Shapes::top(NameScope::new(&bindings, 0));
+    let ascii = joined.is_ascii();
+    let mut previous = (0, 0);
+    let mut formulas = Vec::new();
+    for ((index, &end), dynamic_slot) in ends.iter().enumerate().zip(dynamic_arrays.iter_mut()) {
+        let source = batch_source(joined, &mut previous, end, ascii)?;
+        let (changed, dynamic) = export_formula(source, shapes);
+        *dynamic_slot = u8::from(dynamic);
+        if let Some(converted) = changed {
+            let Some(slot) = changed_indices.get_mut(formulas.len()) else {
+                return Err("XLSX export formula buffers are shorter than the batch");
+            };
+            *slot = u32::try_from(index)
+                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            formulas.push(converted);
+        }
+    }
+    if previous.0 != joined.len() {
+        return Err("XLSX formula ends do not cover the joined source");
+    }
+    Ok(formulas)
 }
 
 /// The input indices of the batch's sources that Excel must read as dynamic
@@ -1368,11 +1442,40 @@ pub fn xlsx_array_formulas(
     array_formula_batch(joined, ends).map_err(wasm_bindgen::JsError::new)
 }
 
+/// Write a joined batch of editor-spelling formulas for an XLSX file in one
+/// pass: what `convertXlsxFormulas` returns when exporting, and the formulas
+/// `xlsxArrayFormulas` lists, from one lexing of each formula. The batch is
+/// split as in `convertXlsxFormulas`.
+#[wasm_bindgen(
+    js_name = exportXlsxFormulas,
+    return_description = "The XLSX spelling of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
+)]
+pub fn export_xlsx_formulas(
+    #[wasm_bindgen(
+        param_description = "Every formula's text in editor spelling, one after another, without separators."
+    )]
+    joined: &str,
+    #[wasm_bindgen(param_description = "Where each formula ends in `joined`, as a UTF-16 offset.")]
+    ends: &[u32],
+    #[wasm_bindgen(
+        param_description = "Receives each changed formula's input index, from the start; needs a slot per formula."
+    )]
+    changed_indices: &mut [u32],
+    #[wasm_bindgen(
+        param_description = "Receives 1 for each formula that Excel must read as a dynamic array and 0 for the others; needs a slot per formula."
+    )]
+    dynamic_arrays: &mut [u8],
+) -> Result<Vec<String>, wasm_bindgen::JsError> {
+    export_formula_batch(joined, ends, changed_indices, dynamic_arrays)
+        .map_err(wasm_bindgen::JsError::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        changed_formula_batch, changed_formula_from_legacy_xlsx, changed_formula_from_xlsx,
-        changed_formula_to_xlsx, is_dynamic_array, Conversion,
+        array_formula_batch, changed_formula_batch, changed_formula_from_legacy_xlsx,
+        changed_formula_from_xlsx, changed_formula_to_xlsx, export_formula_batch, is_dynamic_array,
+        Conversion,
     };
     use crate::eval::Shapes;
     use crate::store::names::{Bindings, NameScope};
@@ -1557,6 +1660,57 @@ mod tests {
         assert_eq!(imported_indices[..imported.len()], [1]);
         assert_eq!(imported, vec!["=IFNA(1,2)"]);
     }
+    #[test]
+    fn one_pass_export_matches_the_conversion_and_the_array_check() {
+        let sources = [
+            "",
+            "=A1+B1",
+            "=\"😀\"",
+            "=IFNA(1,2)",
+            "='😀'!A1#",
+            "=LET(x,1,LAMBDA(y,x+y)(2))",
+            "=AVG(A1:A3)+pow(2,3)",
+            "=A1:A10",
+            "=@A1:A10",
+            "=SUM(@A1:A3*@B1:B3)",
+            "=A1:A10+@A1:A10",
+            "=@INDEX(A1:A10,B1)+SEQUENCE(3)",
+            "=SUM(A1:A3*B1:B3)",
+            "=IF(C2>500,\"high\",\"low\")",
+            "=SUMPRODUCT((A1:A3>0)*B1:B3)",
+            "=SUM(",
+        ];
+        let mut end = 0;
+        let ends: Vec<u32> = sources
+            .iter()
+            .map(|source| {
+                end += u32::try_from(source.encode_utf16().count()).unwrap();
+                end
+            })
+            .collect();
+        let joined = sources.concat();
+
+        let mut converted_indices = vec![u32::MAX; ends.len()];
+        let converted =
+            changed_formula_batch(&joined, &ends, Conversion::Export, &mut converted_indices)
+                .unwrap();
+        let arrays = array_formula_batch(&joined, &ends).unwrap();
+        let mut changed_indices = vec![u32::MAX; ends.len()];
+        let mut dynamic_arrays = vec![u8::MAX; ends.len()];
+        let changed =
+            export_formula_batch(&joined, &ends, &mut changed_indices, &mut dynamic_arrays)
+                .unwrap();
+
+        assert_eq!(changed, converted);
+        assert_eq!(changed_indices, converted_indices);
+        let flagged: Vec<u32> = (0..)
+            .zip(&dynamic_arrays)
+            .filter(|&(_, &dynamic)| dynamic == 1)
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(flagged, arrays);
+        assert!(dynamic_arrays.iter().all(|&dynamic| dynamic <= 1));
+    }
 
     #[test]
     fn joined_batches_reject_incomplete_or_split_ends() {
@@ -1573,7 +1727,13 @@ mod tests {
                 changed_formula_batch(source, &ends, Conversion::Export, &mut changed_indices)
                     .is_err()
             );
+            let mut dynamic_arrays = vec![0; ends.len()];
+            assert!(
+                export_formula_batch(source, &ends, &mut changed_indices, &mut dynamic_arrays)
+                    .is_err()
+            );
         }
         assert!(changed_formula_batch("=IFNA(1,2)", &[10], Conversion::Export, &mut []).is_err());
+        assert!(export_formula_batch("=IFNA(1,2)", &[10], &mut [0], &mut []).is_err());
     }
 }
