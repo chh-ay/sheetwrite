@@ -45,6 +45,7 @@ mod range_view;
 mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
+mod shape;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -68,16 +69,18 @@ use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, StringStorage,
+    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, FormulaResult,
+    StringStorage,
     Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
     KIND_STRING, RANGE_CELL_LIMIT,
 };
 
+use shape::Extent;
 use areas::has_areas;
 use array::dynamic_recompute_within_limit;
 pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_array_with, Shapes};
 pub(crate) use criteria::{sum_range_extent, Criterion};
-pub(crate) use date::excel_date_parts;
+pub(crate) use date::{excel_date_parts, YearMonthDay};
 use date::host_clock_serial;
 pub(crate) use dependency::{build_dep_index, DepIndex};
 use dependency::{
@@ -2526,7 +2529,7 @@ impl CellStore {
                     },
                 ) {
                     let finished = read
-                        .and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
+                        .and_then(|extent| values.finish_arg_with_missing(extent.rows, extent.cols, false));
                     if let Err(error) = finished {
                         break 'collect Err(error);
                     }
@@ -2548,7 +2551,10 @@ impl CellStore {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
                             }
-                            let shape = (matrix.rows, matrix.cols);
+                            let shape = Extent {
+                                rows: matrix.rows,
+                                cols: matrix.cols,
+                            };
                             for value in &matrix.values {
                                 if let (Value::Error(error), false) = (value, counts_errors) {
                                     break 'collect Err(*error);
@@ -2575,7 +2581,7 @@ impl CellStore {
                             if let Err(error) = pushed {
                                 break 'collect Err(error);
                             }
-                            (1, 1)
+                            Extent::CELL
                         }
                     }
                 } else {
@@ -2593,10 +2599,10 @@ impl CellStore {
                     if let Err(error) = pushed {
                         break 'collect Err(error);
                     }
-                    (1, 1)
+                    Extent::CELL
                 };
                 if let Err(error) =
-                    values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
+                    values.finish_arg_with_missing(shape.rows, shape.cols, matches!(arg, Ast::Missing))
                 {
                     break 'collect Err(error);
                 }
@@ -2797,7 +2803,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<(usize, usize), FormulaError> {
+    ) -> FormulaResult<Extent> {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -2858,6 +2864,9 @@ impl CellStore {
             }
         }
 
-        Ok((row_len, col_len))
+        Ok(Extent {
+            rows: row_len,
+            cols: col_len,
+        })
     }
 }

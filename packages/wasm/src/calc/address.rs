@@ -26,7 +26,7 @@ pub(super) fn parse_col(letters: &str) -> Option<u32> {
 /// Parse an A1 token like `B12` or `$B$12`, preserving absolute markers.
 /// Every name token of a formula passes through here, so it reads bytes and
 /// builds the column and row in the same pass that checks them.
-pub(crate) fn parse_a1(token: &str) -> Option<(u32, u32, RefFlags)> {
+pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
     let bytes = token.as_bytes();
     let col_abs = bytes.first() == Some(&b'$');
     let unmarked = bytes.get(usize::from(col_abs)..)?;
@@ -59,7 +59,11 @@ pub(crate) fn parse_a1(token: &str) -> Option<(u32, u32, RefFlags)> {
     let col = col_number - 1;
     let row = row_index(row_number)?;
 
-    (col < SHEET_COLS).then_some((row, col, RefFlags::new(row_abs, col_abs)))
+    (col < SHEET_COLS).then_some(CellRef {
+        row,
+        col,
+        flags: RefFlags::new(row_abs, col_abs),
+    })
 }
 
 /// The 0-based index of a 1-based row number inside the sheet.
@@ -107,7 +111,7 @@ impl AreaEnd {
     }
 
     pub(super) fn of_name(name: &str) -> Option<Self> {
-        if let Some((row, col, flags)) = parse_a1(name) {
+        if let Some(CellRef { row, col, flags }) = parse_a1(name) {
             return Some(Self::Cell(row, col, flags));
         }
 
@@ -126,7 +130,7 @@ impl AreaEnd {
 }
 
 /// The range between two ends of one kind; `A:1` and `A1:B` have none.
-pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<(u32, u32, u32, u32, RangeFlags)> {
+pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<AreaRef> {
     let whole_axis = |col_abs, row_abs| RefFlags::new(row_abs, col_abs);
     Some(match (start, end) {
         (AreaEnd::Cell(row, col, flags), AreaEnd::Cell(end_row, end_col, end_flags)) => {
@@ -169,7 +173,7 @@ pub(super) fn normalize_range(
     end_row: u32,
     end_col: u32,
     end_flags: RefFlags,
-) -> (u32, u32, u32, u32, RangeFlags) {
+) -> AreaRef {
     let start_flags = RefFlags::new(
         if row <= end_row {
             flags.row_abs()
@@ -213,5 +217,11 @@ pub(super) fn normalize_range(
         range_flags.end.set_col_abs(true);
     }
 
-    (row_start, col_start, row_end, col_end, range_flags)
+    AreaRef {
+        first_row: row_start,
+        first_col: col_start,
+        last_row: row_end,
+        last_col: col_end,
+        flags: range_flags,
+    }
 }

@@ -1,5 +1,6 @@
 //! A coordinate model checks rows independently of page layout and directories.
 
+use super::super::tests::source;
 use super::super::{PagedStorage, NONE};
 use crate::tests::support::xorshift as next;
 use crate::types::KIND_NUMBER;
@@ -22,7 +23,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
             match expected {
                 Some(cell) => assert_eq!(
                     actual,
-                    (
+                    source(
                         KIND_NUMBER,
                         cell.payload,
                         cell.style,
@@ -31,7 +32,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
                     ),
                     "row {row}, col {col}"
                 ),
-                None => assert!(!actual.3, "row {row}, col {col} should be unloaded"),
+                None => assert!(!actual.loaded, "row {row}, col {col} should be unloaded"),
             }
         }
         for (start, end) in [
@@ -48,7 +49,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
     let rows = columns.first().map_or(0, Vec::len);
     for row in 0..rows {
         assert!(
-            !storage.read(row, columns.len()).3,
+            !storage.read(row, columns.len()).loaded,
             "row {row} past the last column"
         );
     }
@@ -213,12 +214,12 @@ fn widely_separated_sparse_pages_move_without_loading_the_gap() {
     assert_eq!(storage.loaded_cells(), 3);
     assert!(storage.resident_chunks() <= 3);
     assert!(!storage.range_loaded(1, 0, 1_000_000, 0));
-    assert_eq!(storage.read(1_000_001, 0).1, 10);
+    assert_eq!(storage.read(1_000_001, 0).payload, 10);
     assert_eq!(
         storage.read(last + 1_000_000, 0),
-        (KIND_NUMBER, 20, 3, true, false)
+        source(KIND_NUMBER, 20, 3, true, false)
     );
     storage.move_rows(1_000_001, 1, last + 1_000_001);
-    assert_eq!(storage.read(last, 0), (KIND_NUMBER, 20, 3, true, false));
-    assert_eq!(storage.read(last - 1, 0), (KIND_NUMBER, 30, 4, true, true));
+    assert_eq!(storage.read(last, 0), source(KIND_NUMBER, 20, 3, true, false));
+    assert_eq!(storage.read(last - 1, 0), source(KIND_NUMBER, 30, 4, true, true));
 }

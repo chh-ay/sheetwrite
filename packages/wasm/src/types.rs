@@ -87,7 +87,11 @@ impl AbsCellKey {
         (self.row, self.col)
     }
 }
+
 pub(crate) type EvalResult = Value;
+
+/// A result that fails with a formula error.
+pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum FormulaError {

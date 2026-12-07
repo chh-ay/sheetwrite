@@ -12,7 +12,7 @@ use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
 use super::super::EvalPass;
 use super::args::number_arg;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     CEILING_MATH = "CEILING.MATH",
@@ -64,7 +64,7 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 const MAX_FACTORIAL_ARGUMENT: f64 = 170.0;
 const MAX_DOUBLE_FACTORIAL_ARGUMENT: f64 = 300.0;
 
-type NumberResult = Result<f64, FormulaError>;
+
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, Value::number)
@@ -263,7 +263,7 @@ pub(in crate::eval) fn streamed_paired_squares(
     Some(result.map_or_else(Value::Error, Value::number))
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::FACT | Function::FACTDOUBLE => {
             require_arity(values, 1, 1)?;
@@ -411,7 +411,7 @@ fn paired_term(function: Function, x: f64, y: f64) -> f64 {
     }
 }
 
-fn factorial(number: f64, double: bool) -> NumberResult {
+fn factorial(number: f64, double: bool) -> FormulaResult<f64> {
     let limit = if double {
         MAX_DOUBLE_FACTORIAL_ARGUMENT
     } else {
@@ -432,7 +432,7 @@ fn factorial(number: f64, double: bool) -> NumberResult {
 
 /// Every factor is at least 1, and after k steps the product is at least C(2k, k). So the
 /// loop ends, or overflows to #NUM!, within about 515 steps.
-fn combinations(total: f64, picked: f64) -> NumberResult {
+fn combinations(total: f64, picked: f64) -> FormulaResult<f64> {
     if picked > total {
         return Err(FormulaError::Num);
     }
@@ -447,7 +447,7 @@ fn combinations(total: f64, picked: f64) -> NumberResult {
     Ok(result.round())
 }
 
-fn permutations(total: f64, chosen: f64) -> NumberResult {
+fn permutations(total: f64, chosen: f64) -> FormulaResult<f64> {
     if total == 0.0 || chosen > total {
         return Err(FormulaError::Num);
     }

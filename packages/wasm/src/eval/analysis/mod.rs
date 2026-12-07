@@ -122,7 +122,7 @@ macro_rules! array_hooks {
                 args: &[Ast],
                 sheet: usize,
                 pass: &mut EvalPass<'_>,
-            ) -> Result<(usize, usize, usize), FormulaError> {
+            ) -> FormulaResult<ArrayShape> {
                 $family::shape(store, <$input>::of(id), args, sheet, pass)
             }
 
@@ -192,11 +192,12 @@ mod units;
 use crate::calc::Ast;
 use crate::families::Module;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::FuncAccumulator;
 use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
+use super::shape::ArrayShape;
 use super::EvalPass;
 
 /// The argument coercions families call for every value, inlined into each
@@ -228,13 +229,16 @@ pub(super) type ShapeEvaluator = fn(
     &[Ast],
     usize,
     &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError>;
+) -> FormulaResult<ArrayShape>;
 pub(super) type BoundEvaluator =
     fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
 
+/// Whether a call of a family's function with these arguments returns an array.
+pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;
+
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
 pub(super) struct ArrayHooks {
-    pub(super) produces_array: for<'a> fn(u16, &[Ast], super::array::Shapes<'a>) -> bool,
+    pub(super) produces_array: ArrayTest,
     pub(super) shape: ShapeEvaluator,
     pub(super) bound: BoundEvaluator,
     pub(super) evaluate: MatrixEvaluator,

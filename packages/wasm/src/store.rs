@@ -330,22 +330,21 @@ impl CellStore {
             return vec![0.0; 6];
         };
 
-        let Some((chunks, loaded, dirty, clean_bytes, dirty_bytes)) = data.cells.paged_stats()
-        else {
+        let Some(stats) = data.cells.paged_stats() else {
             return vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         };
 
         vec![
-            chunks as f64,
-            loaded as f64,
-            dirty as f64,
-            clean_bytes as f64,
+            stats.resident_chunks as f64,
+            stats.loaded_cells as f64,
+            stats.dirty_cells as f64,
+            stats.clean_bytes as f64,
             if data.cells.is_fully_loaded() {
                 1.0
             } else {
                 0.0
             },
-            dirty_bytes as f64,
+            stats.dirty_bytes as f64,
         ]
     }
 

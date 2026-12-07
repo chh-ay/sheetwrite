@@ -12,17 +12,13 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{move_refs, moved_index};
+use crate::cells::StyledCell;
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
+use crate::store::range_transfer::FormulaSources;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, AbsCellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-
-/// The storage of moved cells: kind, payload and style.
-type MovedSlots = Vec<(u8, u64, u32)>;
-
-/// The sources of moved formula and reference cells, keyed by target cell.
-type MovedSources = FxHashMap<(u32, u32), FormulaEntry>;
 
 /// Status of a permutation that moves part of a spill range, which Excel
 /// rejects with "You can't change part of an array."
@@ -331,7 +327,7 @@ impl CellStore {
         let rows = self.sheets[sheet].cells.row_count();
         let mut columns = Vec::with_capacity(order.len());
         for (target, &source) in order.iter().enumerate() {
-            let mut slots = Vec::with_capacity(rows);
+            let mut slots: Vec<StyledCell> = Vec::with_capacity(rows);
             let mut sources = FxHashMap::default();
             for row in 0..rows {
                 self.read_moved_cell(
@@ -361,8 +357,8 @@ impl CellStore {
         sheet: usize,
         top: (usize, usize),
         revision: Option<u64>,
-        sources: MovedSources,
-        slots: &[(u8, u64, u32)],
+        sources: FormulaSources,
+        slots: &[StyledCell],
     ) -> bool {
         self.replace_range_sources(sheet, top, (slots.len(), 1), revision, sources, |row, _| {
             slots[row]
@@ -378,24 +374,28 @@ impl CellStore {
         sheet: usize,
         [(source_row, source_col), (target_row, target_col)]: [(usize, usize); 2],
         row_delta: i32,
-        slots: &mut MovedSlots,
-        sources: &mut MovedSources,
+        slots: &mut Vec<StyledCell>,
+        sources: &mut FormulaSources,
     ) {
         let data = &self.sheets[sheet];
         let index = data.cells.idx(source_row, source_col);
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
         if kind != KIND_FORMULA {
-            slots.push((kind, data.cells.source_payload_at(index), style));
+            slots.push(StyledCell {
+                kind,
+                payload: data.cells.source_payload_at(index),
+                style,
+            });
             return;
         }
 
         let moved = self.moved_source(sheet, source_row, source_col, row_delta);
         let (Some(found), Some(key)) = (moved, cell_key(target_row, target_col)) else {
-            slots.push((KIND_EMPTY, 0, style));
+            slots.push(StyledCell::empty(style));
             return;
         };
-        slots.push((KIND_FORMULA, 0, style));
+        slots.push(StyledCell::formula(style));
         sources.insert(key, self.source_entry(sheet, key, found));
     }
 

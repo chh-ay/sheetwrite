@@ -1,9 +1,14 @@
 use super::*;
+use crate::cells::StyledCell;
+use crate::types::CellKey;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
 
 const RANGE_TAG: u32 = 0x32484d53;
+
+/// The formula and reference entries a range write installs, by cell.
+pub(crate) type FormulaSources = FxHashMap<CellKey, FormulaEntry>;
 
 #[wasm_bindgen]
 impl RangeSnapshot {
@@ -730,15 +735,15 @@ impl CellStore {
                 let offset = col * snapshot.rows + row;
                 let payload = snapshot.payload[offset];
                 let id = payload_str_id(payload);
-                (
-                    snapshot.kind[offset],
-                    if id == NO_STRING {
+                StyledCell {
+                    kind: snapshot.kind[offset],
+                    payload: if id == NO_STRING {
                         payload
                     } else {
                         encode_str_id(string_ids[id as usize])
                     },
-                    snapshot.style[offset],
-                )
+                    style: snapshot.style[offset],
+                }
             },
         )
     }
@@ -758,8 +763,8 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        sources: FxHashMap<(u32, u32), FormulaEntry>,
-        cell: impl Fn(usize, usize) -> (u8, u64, u32),
+        sources: FormulaSources,
+        cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         if let Some(rect) = DirtyRect::new(
             start.0,
@@ -783,8 +788,8 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        mut sources: FxHashMap<(u32, u32), FormulaEntry>,
-        cell: impl Fn(usize, usize) -> (u8, u64, u32),
+        mut sources: FormulaSources,
+        cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         // A literal-only block needs no per-cell source decision when the
         // storage takes it whole: write storage column by column, then retire
@@ -827,7 +832,11 @@ impl CellStore {
                 } else {
                     None
                 };
-                let (kind, payload, style) = cell(row_offset, col_offset);
+                let StyledCell {
+                    kind,
+                    payload,
+                    style,
+                } = cell(row_offset, col_offset);
                 if !self.replace_prepared_cell_source(CellSourceWrite {
                     sheet,
                     row,

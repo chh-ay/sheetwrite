@@ -15,13 +15,14 @@ use std::cmp::Ordering;
 
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES, UNKNOWN_SIZE_PRECHARGE};
 use super::operators::Operand;
 use super::value::{bool_from_value, compare_values};
+use super::shape::ArrayShape;
 use super::EvalPass;
 
 /// A function that returns one of its arguments.
@@ -193,9 +194,6 @@ struct LiftedCall<'a> {
     depth: usize,
 }
 
-/// Rows, columns and cells of an array.
-pub(super) type ArrayShape = (usize, usize, usize);
-
 impl CellStore {
     /// An IF, IFERROR, IFNA, IFS, SWITCH or CHOOSE `call` as an array, or
     /// `None` when it is a scalar expression. CHOOSE always answers, so
@@ -275,7 +273,7 @@ impl CellStore {
         call: &Ast,
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ArrayShape, FormulaError> {
+    ) -> FormulaResult<ArrayShape> {
         let Ast::Func(func, args, _) = call else {
             return Err(FormulaError::Value);
         };
@@ -285,21 +283,21 @@ impl CellStore {
         let lifted = kind.lifts(args, pass.shapes(self.name_scope(formula_sheet)));
 
         let implicit_false = matches!(kind, Branching::If) && args.len() == 2;
-        let mut first = implicit_false.then_some((1, 1, 1));
+        let mut first = implicit_false.then_some(ArrayShape::CELL);
         let mut same = true;
         let (mut rows, mut cols) = (1, 1);
         for (index, arg) in args.iter().enumerate() {
             if lifted || kind.returns_argument(index, args.len()) {
                 let shape = self.argument_shape(arg, formula_sheet, pass)?;
                 same &= *first.get_or_insert(shape) == shape;
-                rows = rows.max(shape.0);
-                cols = cols.max(shape.1);
+                rows = rows.max(shape.rows);
+                cols = cols.max(shape.cols);
             }
         }
         if !lifted && !same {
             return Err(FormulaError::Value);
         }
-        Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 1, 0)?))
+        ArrayShape::of(rows, cols)
     }
 
     /// The shape of one argument before evaluation; a value is one cell.
@@ -308,11 +306,11 @@ impl CellStore {
         arg: &Ast,
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ArrayShape, FormulaError> {
+    ) -> FormulaResult<ArrayShape> {
         if ast_produces_array(arg, pass.shapes(self.name_scope(formula_sheet))) {
             self.matrix_shape(arg, formula_sheet, pass)
         } else {
-            Ok((1, 1, 1))
+            Ok(ArrayShape::CELL)
         }
     }
 

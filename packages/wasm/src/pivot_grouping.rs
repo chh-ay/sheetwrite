@@ -20,7 +20,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
-use crate::eval::excel_date_parts;
+use crate::eval::{excel_date_parts, YearMonthDay};
 use crate::eval::number_format::significant;
 use crate::float_text::NumberText;
 use crate::pivot::{field_name, PivotSource};
@@ -105,10 +105,10 @@ pub(crate) fn automatic_date_parts(first: f64, last: f64) -> &'static [DatePart]
     let (Some(start), Some(end)) = (excel_date_parts(first), excel_date_parts(last)) else {
         return &[];
     };
-    let whole_year = start.1 == 1 && start.2 == 1 && end.1 == 12 && end.2 == 31;
-    if start.0 != end.0 || whole_year {
+    let whole_year = start.month == 1 && start.day == 1 && end.month == 12 && end.day == 31;
+    if start.year != end.year || whole_year {
         YEAR_LEVELS
-    } else if start.1 != end.1 {
+    } else if start.month != end.month {
         MONTH_LEVEL
     } else {
         &[]
@@ -431,7 +431,7 @@ fn month_name(month: i64) -> &'static str {
 /// The key of a calendar part: the year, quarter, month, or month and day
 /// of a serial. `None` for a serial that is not a date.
 fn calendar_key(serial: f64, part: DatePart) -> Option<i64> {
-    let (year, month, day) = excel_date_parts(serial)?;
+    let YearMonthDay { year, month, day } = excel_date_parts(serial)?;
     Some(match part {
         DatePart::Days => month * DAY_KEY_MONTH + day,
         DatePart::Months => month,
@@ -451,7 +451,7 @@ fn second_of_day(serial: f64) -> i64 {
 fn short_date(serial: f64) -> String {
     excel_date_parts(serial).map_or_else(
         || general(serial),
-        |(year, month, day)| format!("{month}/{day}/{year}"),
+        |YearMonthDay { year, month, day }| format!("{month}/{day}/{year}"),
     )
 }
 

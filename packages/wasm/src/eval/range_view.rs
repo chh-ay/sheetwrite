@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
@@ -113,7 +113,10 @@ impl<'a> RangeView<'a> {
 
         for col in self.col_start..self.col_start + self.cols {
             let column = self.data.cells.dense_column(col)?;
-            let (column_kinds, payloads) = column.raw_slices();
+            let RawCells {
+                kinds: column_kinds,
+                payloads,
+            } = column.raw_slices();
             let kinds = column_kinds.get(rows.clone())?;
 
             // One OR over the column decides it without a branch per cell; see
@@ -205,7 +208,7 @@ impl<'a> RangeView<'a> {
         pass: &mut EvalPass<'_>,
         sink: &mut impl NumberSink,
     ) -> Result<(), FormulaError> {
-        let (kinds, payloads) = literals.sources.raw();
+        let RawCells { kinds, payloads } = literals.sources.raw();
         for row in self.row_start..self.row_start + self.rows {
             for col in self.col_start..self.col_start + self.cols {
                 let index = self.data.cells.idx(row, col);
@@ -262,9 +265,14 @@ impl<'a> RangeView<'a> {
         other: &Self,
         mut visit: impl FnMut(Option<f64>, Option<f64>),
     ) -> Option<Result<(), FormulaError>> {
-        let (left_kinds, left_payloads) = LiteralSources::new(self.data, self.depth)?.sources.raw();
-        let (right_kinds, right_payloads) =
-            LiteralSources::new(other.data, other.depth)?.sources.raw();
+        let RawCells {
+            kinds: left_kinds,
+            payloads: left_payloads,
+        } = LiteralSources::new(self.data, self.depth)?.sources.raw();
+        let RawCells {
+            kinds: right_kinds,
+            payloads: right_payloads,
+        } = LiteralSources::new(other.data, other.depth)?.sources.raw();
         let strings = &self.store.strings;
 
         let mut right_cells = other.cells();
@@ -342,7 +350,7 @@ impl<'a> RangeView<'a> {
                 }
 
                 let index = self.data.cells.idx(row, col);
-                let literal = literals.and_then(|(kinds, payloads)| {
+                let literal = literals.and_then(|RawCells { kinds, payloads }| {
                     literal_number(&self.store.strings, kinds, payloads, index)
                         .map(|number| (number, kinds.get(index).copied()))
                 });

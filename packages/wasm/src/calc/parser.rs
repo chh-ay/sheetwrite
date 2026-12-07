@@ -314,7 +314,13 @@ impl<'a> Parser<'a, '_> {
         if matches!(self.peek(), Some(Tok::Colon)) {
             if let Some(start) = AreaEnd::of(&Tok::Num(number)) {
                 let _ = self.next();
-                let (r0, c0, r1, c1, range_flags) = self.area_after_colon(start)?;
+                let AreaRef {
+                    first_row: r0,
+                    first_col: c0,
+                    last_row: r1,
+                    last_col: c1,
+                    flags: range_flags,
+                } = self.area_after_colon(start)?;
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
@@ -502,11 +508,17 @@ impl<'a> Parser<'a, '_> {
         if matches!(self.peek(), Some(Tok::Colon)) {
             if let Some(start) = AreaEnd::of_name(name.as_ref()) {
                 let _ = self.next();
-                let (r0, c0, r1, c1, range_flags) = self.area_after_colon(start)?;
+                let AreaRef {
+                    first_row: r0,
+                    first_col: c0,
+                    last_row: r1,
+                    last_col: c1,
+                    flags: range_flags,
+                } = self.area_after_colon(start)?;
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
-        if let Some((row, col, flags)) = parse_a1(name.as_ref()) {
+        if let Some(CellRef { row, col, flags }) = parse_a1(name.as_ref()) {
             Ok(self.spill_suffix(Ast::Cell(row, col, flags)))
         } else {
             self.features.names = true;
@@ -602,11 +614,20 @@ impl<'a> Parser<'a, '_> {
         self.features.detached_sheets |= bound.is_none();
         if matches!(self.peek(), Some(Tok::Colon)) {
             let _ = self.next();
-            let (end_sheet, end) = self.sheet_range_end(&sheet_name)?;
+            let SheetAreaEnd {
+                sheet: end_sheet,
+                end,
+            } = self.sheet_range_end(&sheet_name)?;
             if sheet_name_key(&end_sheet) != sheet_name_key(&sheet_name) {
                 return Err("A range must stay on one sheet.".into());
             }
-            let (r0, c0, r1, c1, mut flags) = area(start, end).ok_or(MIXED_AREA)?;
+            let AreaRef {
+                first_row: r0,
+                first_col: c0,
+                last_row: r1,
+                last_col: c1,
+                mut flags,
+            } = area(start, end).ok_or(MIXED_AREA)?;
             flags.start = flags.start.with_quoted(quoted);
             return Ok(match bound {
                 Some(handle) => Ast::AbsRange(SheetRef { handle }, r0, c0, r1, c1, flags),
@@ -648,7 +669,16 @@ impl<'a> Parser<'a, '_> {
     fn sheet_span_at(&mut self, first: String, last: String, quoted: bool) -> Result<Ast, String> {
         self.features.sheet_refs = true;
         let start = self.area_end("!")?;
-        let (cell, (row_start, col_start, row_end, col_end, range_flags)) =
+        let (
+            cell,
+            AreaRef {
+                first_row: row_start,
+                first_col: col_start,
+                last_row: row_end,
+                last_col: col_end,
+                flags: range_flags,
+            },
+        ) =
             if matches!(self.peek(), Some(Tok::Colon)) {
                 let _ = self.next();
                 (false, self.area_after_colon(start)?)
@@ -717,13 +747,16 @@ impl<'a> Parser<'a, '_> {
 
     /// The end of `Sheet1!A1:B2` or of `Sheet1!A1:Sheet1!B2`, with the sheet
     /// the end names.
-    fn sheet_range_end(&mut self, sheet_name: &str) -> Result<(String, AreaEnd), String> {
+    fn sheet_range_end(&mut self, sheet_name: &str) -> Result<SheetAreaEnd, String> {
         let first = self.next();
         if let Some(Tok::Ident(end_sheet, _)) = &first {
             if matches!(self.peek(), Some(Tok::Bang)) {
                 let end_sheet_name = end_sheet.to_string();
                 let _ = self.next();
-                return Ok((end_sheet_name, self.area_end("!")?));
+                return Ok(SheetAreaEnd {
+                    sheet: end_sheet_name,
+                    end: self.area_end("!")?,
+                });
             }
         }
 
@@ -731,7 +764,10 @@ impl<'a> Parser<'a, '_> {
             .as_ref()
             .and_then(AreaEnd::of)
             .ok_or_else(|| missing_area_end(":"))?;
-        Ok((sheet_name.to_owned(), end))
+        Ok(SheetAreaEnd {
+            sheet: sheet_name.to_owned(),
+            end,
+        })
     }
 
     /// The cell, column or row in the next token.
@@ -746,10 +782,17 @@ impl<'a> Parser<'a, '_> {
     fn area_after_colon(
         &mut self,
         start: AreaEnd,
-    ) -> Result<(u32, u32, u32, u32, RangeFlags), String> {
+    ) -> Result<AreaRef, String> {
         let end = self.area_end(":")?;
         area(start, end).ok_or_else(|| MIXED_AREA.into())
     }
+}
+
+/// The end of a range on one sheet and the sheet that end names, as
+/// `Sheet1!A1:Sheet1!B2` repeats it.
+struct SheetAreaEnd {
+    sheet: String,
+    end: AreaEnd,
 }
 
 const MIXED_AREA: &str = "A range joins two cells, two columns or two rows.";

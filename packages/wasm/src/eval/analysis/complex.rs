@@ -9,7 +9,7 @@ use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::number_format::general_text;
 use super::args::number_arg;
-use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
     COMPLEX,
@@ -226,6 +226,22 @@ fn hyperbolic(x: f64) -> (f64, f64) {
 /// The imaginary unit suffix that the arguments of one call use.
 struct Suffix(Option<char>);
 
+/// A complex number and the suffix it was written with.
+struct SuffixedComplex {
+    number: Complex,
+    suffix: Suffix,
+}
+
+impl SuffixedComplex {
+    /// A number written without a suffix.
+    const fn plain(number: Complex) -> Self {
+        Self {
+            number,
+            suffix: Suffix(None),
+        }
+    }
+}
+
 impl Suffix {
     /// Records a suffix. Arguments with different suffixes are `#VALUE!`.
     const fn merge(&mut self, suffix: Option<char>) -> Result<(), FormulaError> {
@@ -255,14 +271,17 @@ fn calculate(function: Function, values: &FuncAccumulator) -> Result<Value, Form
         Function::IMSUB | Function::IMDIV => binary(function == Function::IMSUB, values),
         Function::IMPOWER => {
             require_arity(values, 2, 2)?;
-            let (base, suffix) = argument(values, 0)?;
+            let SuffixedComplex {
+                number: base,
+                suffix,
+            } = argument(values, 0)?;
             let exponent = number_arg(values, 1, None)?;
 
             complex_result(base.power(exponent)?, &suffix)
         }
         Function::IMABS | Function::IMAGINARY | Function::IMARGUMENT | Function::IMREAL => {
             require_arity(values, 1, 1)?;
-            let (number, _) = argument(values, 0)?;
+            let number = argument(values, 0)?.number;
 
             real_part(function, number)
         }
@@ -283,7 +302,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> Result<Value, Form
         | Function::IMSQRT
         | Function::IMTAN => {
             require_arity(values, 1, 1)?;
-            let (number, suffix) = argument(values, 0)?;
+            let SuffixedComplex { number, suffix } = argument(values, 0)?;
 
             complex_result(unary(function, number)?, &suffix)
         }
@@ -316,8 +335,11 @@ fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
             continue;
         }
 
-        let (number, entry_suffix) = parse_value(&entry.value)?;
-        suffix.merge(entry_suffix)?;
+        let SuffixedComplex {
+            number,
+            suffix: entry_suffix,
+        } = parse_value(&entry.value)?;
+        suffix.merge(entry_suffix.0)?;
         result = if is_sum {
             result.add(number)
         } else {
@@ -331,8 +353,14 @@ fn fold(is_sum: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
 /// `IMSUB(inumber1, inumber2)` and `IMDIV(inumber1, inumber2)`.
 fn binary(is_subtract: bool, values: &FuncAccumulator) -> Result<Value, FormulaError> {
     require_arity(values, 2, 2)?;
-    let (left, mut suffix) = argument(values, 0)?;
-    let (right, right_suffix) = argument(values, 1)?;
+    let SuffixedComplex {
+        number: left,
+        mut suffix,
+    } = argument(values, 0)?;
+    let SuffixedComplex {
+        number: right,
+        suffix: right_suffix,
+    } = argument(values, 1)?;
     suffix.merge(right_suffix.0)?;
 
     let result = if is_subtract {
@@ -398,18 +426,15 @@ fn scale(number: Complex, factor: f64) -> Complex {
 }
 
 /// The complex number argument at `index` and its suffix.
-fn argument(values: &FuncAccumulator, index: usize) -> Result<(Complex, Suffix), FormulaError> {
-    let value = values.arg_value(index).unwrap_or(&Value::Blank);
-    let (number, suffix) = parse_value(value)?;
-
-    Ok((number, Suffix(suffix)))
+fn argument(values: &FuncAccumulator, index: usize) -> FormulaResult<SuffixedComplex> {
+    parse_value(values.arg_value(index).unwrap_or(&Value::Blank))
 }
 
-fn parse_value(value: &Value) -> Result<(Complex, Option<char>), FormulaError> {
+fn parse_value(value: &Value) -> FormulaResult<SuffixedComplex> {
     match value {
-        Value::Number(number) => Ok((Complex::new(*number, 0.0), None)),
+        Value::Number(number) => Ok(SuffixedComplex::plain(Complex::new(*number, 0.0))),
         Value::Text(text) => parse(text),
-        Value::Blank => Ok((Complex::ZERO, None)),
+        Value::Blank => Ok(SuffixedComplex::plain(Complex::ZERO)),
         Value::Bool(_) => Err(FormulaError::Value),
         Value::Error(error) => Err(*error),
     }
@@ -418,13 +443,13 @@ fn parse_value(value: &Value) -> Result<(Complex, Option<char>), FormulaError> {
 /// Reads `a`, `bi`, `a+bi` or `a-bi`, with `i` or `j`. A coefficient of 1
 /// may be left out: `i`, `-j`, `3+i`. Empty text is zero; other text is
 /// `#NUM!`.
-fn parse(text: &str) -> Result<(Complex, Option<char>), FormulaError> {
+fn parse(text: &str) -> FormulaResult<SuffixedComplex> {
     if text.is_empty() {
-        return Ok((Complex::ZERO, None));
+        return Ok(SuffixedComplex::plain(Complex::ZERO));
     }
 
     let Some(body) = text.strip_suffix(['i', 'j']) else {
-        return Ok((Complex::new(parse_real(text)?, 0.0), None));
+        return Ok(SuffixedComplex::plain(Complex::new(parse_real(text)?, 0.0)));
     };
     let suffix = text.chars().next_back();
 
@@ -448,7 +473,10 @@ fn parse(text: &str) -> Result<(Complex, Option<char>), FormulaError> {
         None => (0.0, parse_coefficient(body)?),
     };
 
-    Ok((Complex::new(re, im), suffix))
+    Ok(SuffixedComplex {
+        number: Complex::new(re, im),
+        suffix: Suffix(suffix),
+    })
 }
 
 /// An imaginary coefficient; a bare sign or nothing means 1.

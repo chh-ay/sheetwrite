@@ -12,7 +12,7 @@ use super::distributions::{
     self, beta_probability, binomial_inverse, degrees_arg, ensure, normal_cdf, student_tail,
 };
 use crate::calc::Func;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     BETADIST,
@@ -96,7 +96,7 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 const ONE_TAIL: f64 = 1.0;
 const TWO_TAILS: f64 = 2.0;
 
-type NumberResult = Result<f64, FormulaError>;
+
 
 /// A name with the contract of a default-engine function evaluates with it,
 /// and one with the arguments, errors and result of a newer distribution
@@ -151,7 +151,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 }
 
 /// `BETADIST(x, alpha, beta, [A], [B])`: always the cumulative probability.
-fn beta_cumulative(values: &FuncAccumulator) -> NumberResult {
+fn beta_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 5)?;
     let x = number_arg(values, 0, None)?;
     let alpha = number_arg(values, 1, None)?;
@@ -168,7 +168,7 @@ fn beta_cumulative(values: &FuncAccumulator) -> NumberResult {
 /// `CRITBINOM(trials, probability_s, alpha)`. Microsoft's page returns
 /// `#NUM!` for alpha at or outside 0 and 1, and accepts `probability_s`
 /// from 0 to 1.
-fn critical_binomial(values: &FuncAccumulator) -> NumberResult {
+fn critical_binomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
     let trials = number_arg(values, 0, None)?.trunc();
     let probability = number_arg(values, 1, None)?;
@@ -181,7 +181,7 @@ fn critical_binomial(values: &FuncAccumulator) -> NumberResult {
 }
 
 /// `LOGNORMDIST(x, mean, standard_dev)`: always the cumulative probability.
-fn lognormal_cumulative(values: &FuncAccumulator) -> NumberResult {
+fn lognormal_cumulative(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
     let x = number_arg(values, 0, None)?;
     let mean = number_arg(values, 1, None)?;
@@ -194,7 +194,7 @@ fn lognormal_cumulative(values: &FuncAccumulator) -> NumberResult {
 
 /// `TDIST(x, deg_freedom, tails)`: the right tail, or both tails, of a
 /// non-negative `x`.
-fn student_tails(values: &FuncAccumulator) -> NumberResult {
+fn student_tails(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
     let x = number_arg(values, 0, None)?;
     let degrees = degrees_arg(values, 1)?;

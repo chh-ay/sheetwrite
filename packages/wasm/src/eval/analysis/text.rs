@@ -10,11 +10,12 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
+use super::super::shape::ArrayShape;
 use super::super::EvalPass;
 use super::super::Shapes;
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     ARRAYTOTEXT,
@@ -754,7 +755,7 @@ pub(super) fn shape(
     args: &[Ast],
     sheet: usize,
     outer: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let affected = FormulaWork::default();
     let mut results = FormulaResults::default();
     results.swap_scratch(outer.results);
@@ -767,7 +768,11 @@ pub(super) fn shape(
 
     results.swap_scratch(outer.results);
     let matrix = evaluated?;
-    Ok((matrix.rows, matrix.cols, matrix.values.len()))
+    Ok(ArrayShape {
+        rows: matrix.rows,
+        cols: matrix.cols,
+        cells: matrix.values.len(),
+    })
 }
 
 pub(super) fn bound(
@@ -777,7 +782,7 @@ pub(super) fn bound(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    shape(store, function, args, sheet, pass).map(|shape| shape.2)
+    shape(store, function, args, sheet, pass).map(|shape| shape.cells)
 }
 
 #[cfg(test)]

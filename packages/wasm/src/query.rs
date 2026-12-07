@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
 
 use crate::cells::{
-    dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun,
+    dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
 use crate::eval::{excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
@@ -430,7 +430,7 @@ impl FilterRule<'_> {
             }
             FilterRule::Months(months) => numeric_cell_value(data, index, slots)
                 .and_then(excel_date_parts)
-                .and_then(|(_, month, _)| i32::try_from(month).ok())
+                .and_then(|date| i32::try_from(date.month).ok())
                 .is_some_and(|month| months.contains(&f64::from(month))),
             FilterRule::Never => false,
         }
@@ -537,7 +537,7 @@ fn filter_column(
         return keep_rows(row_count, rows, |row| rule.keeps(cell(row)));
     };
 
-    let (kinds, payloads) = column.raw_slices();
+    let RawCells { kinds, payloads } = column.raw_slices();
     keep_rows(row_count, rows, |row| {
         let literal = match (kinds.get(row), payloads.get(row)) {
             (Some(&raw), Some(&payload)) => rule.keeps_literal(&store.strings, raw, payload),
@@ -665,7 +665,7 @@ impl CellStore {
         // dirty-overlay probe, a payload load and bounds checks for cells that
         // are not numbers, which makes the scan 2.6 to 6 times slower.
         if let Some(column) = s.cells.dense_column(col) {
-            let (kinds, payloads) = column.raw_slices();
+            let RawCells { kinds, payloads } = column.raw_slices();
             for (row, &raw) in kinds.iter().enumerate() {
                 // The kind byte decides first, so text, booleans and blanks
                 // never load their payload. A formula decodes its own slot and
@@ -762,7 +762,7 @@ impl CellStore {
 
         // Dense columns read their slices directly; see `aggregate`.
         if let Some(column) = s.cells.dense_column(col) {
-            let (kinds, payloads) = column.raw_slices();
+            let RawCells { kinds, payloads } = column.raw_slices();
             return keep_all_rows(kinds.len(), |row| {
                 let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
                     return false;
@@ -1676,7 +1676,10 @@ fn distinct_dense(
     reach: DistinctLimit,
 ) -> Option<DistinctColumn> {
     let column = data.cells.dense_column(col)?;
-    let (column_kinds, column_payloads) = column.raw_slices();
+    let RawCells {
+        kinds: column_kinds,
+        payloads: column_payloads,
+    } = column.raw_slices();
     let kinds = column_kinds.get(rows.clone())?;
     let payloads = column_payloads.get(rows.clone())?;
     let first = col * data.cells.row_count() + rows.start;

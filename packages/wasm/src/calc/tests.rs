@@ -75,7 +75,7 @@ fn text_literal_memory_counts_reference_counts() {
 #[test]
 fn heap_memory_stats_accounts_owning_ast_shapes() {
     let boxed = std::mem::size_of::<Ast>();
-    let cases: Vec<(&str, Ast, usize)> = vec![
+    let cases = vec![
         ("string", Ast::Str("abc".to_owned().into()), 3),
         ("name", Ast::Name("Total".to_owned().into()), 5),
         (
