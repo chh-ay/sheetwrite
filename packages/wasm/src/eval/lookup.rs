@@ -1011,7 +1011,7 @@ pub(crate) struct StorageRange {
 }
 
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
-use super::{bool_from_value, lookup_modes, EvalPass};
+use super::{bool_from_value, lookup_modes, EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
@@ -1083,11 +1083,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
-        self.eval_lookup(func, args, sheet, pass, depth)
+        self.eval_lookup(func, args, at, pass)
             .unwrap_or_else(Value::Error)
     }
 
@@ -1099,10 +1098,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         let scalar =
             |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
         match func {
@@ -1115,7 +1114,7 @@ impl CellStore {
                 if let Value::Error(error) = key {
                     return Err(error);
                 }
-                let lookup = self.lookup_arg(&args[1], sheet, ListPart::Whole, pass, depth + 1)?;
+                let lookup = self.lookup_arg(&args[1], at.deeper(), ListPart::Whole, pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Na);
@@ -1151,7 +1150,7 @@ impl CellStore {
                 if let Value::Error(error) = key {
                     return Err(error);
                 }
-                let lookup = self.lookup_arg(&args[1], sheet, ListPart::Whole, pass, depth + 1)?;
+                let lookup = self.lookup_arg(&args[1], at.deeper(), ListPart::Whole, pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Value);
@@ -1187,7 +1186,7 @@ impl CellStore {
                 } else {
                     ListPart::FirstRow
                 };
-                let table = self.lookup_arg(&args[1], sheet, part, pass, depth + 1)?;
+                let table = self.lookup_arg(&args[1], at.deeper(), part, pass)?;
                 let result_index = positive_index(&scalar(&args[2], pass))?;
                 let sorted = match optional_ast(args, 3) {
                     Some(arg) => bool_from_value(&scalar(arg, pass))?,
@@ -1219,8 +1218,8 @@ impl CellStore {
                 if let Value::Error(error) = key {
                     return Err(error);
                 }
-                let lookup = self.lookup_arg(&args[1], sheet, ListPart::Whole, pass, depth + 1)?;
-                let result = self.lookup_arg(&args[2], sheet, ListPart::Whole, pass, depth + 1)?;
+                let lookup = self.lookup_arg(&args[1], at.deeper(), ListPart::Whole, pass)?;
+                let result = self.lookup_arg(&args[2], at.deeper(), ListPart::Whole, pass)?;
                 let (lookup_rows, lookup_cols) = lookup.shape();
                 if lookup.len() != result.len() || (lookup_rows != 1 && lookup_cols != 1) {
                     return Err(FormulaError::Value);
@@ -1317,11 +1316,11 @@ impl CellStore {
     fn lookup_arg(
         &self,
         ast: &Ast,
-        sheet: usize,
+        at: EvalAt,
         part: ListPart,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<LookupArg, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         if let Some(range) = range_from_ast(ast, self.name_scope(sheet)) {
             let shared = self
                 .graph
@@ -1549,7 +1548,12 @@ impl CellStore {
             Value::Error(error) => return Err(error),
             key @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => key,
         };
-        let list = self.lookup_arg(&args[1], sheet, ListPart::Whole, pass, depth + 1)?;
+        let list = self.lookup_arg(
+            &args[1],
+            EvalAt::new(sheet, depth + 1),
+            ListPart::Whole,
+            pass,
+        )?;
         let (rows, cols) = list.shape();
         let is_vector = rows == 1 || cols == 1;
 
@@ -1573,7 +1577,12 @@ impl CellStore {
                 return list.value(self, found).ok_or(FormulaError::Na);
             }
 
-            let result = self.lookup_arg(&args[2], sheet, ListPart::Whole, pass, depth + 1)?;
+            let result = self.lookup_arg(
+                &args[2],
+                EvalAt::new(sheet, depth + 1),
+                ListPart::Whole,
+                pass,
+            )?;
             return result.value(self, found).ok_or(FormulaError::Na);
         }
 
@@ -1582,7 +1591,7 @@ impl CellStore {
         } else {
             ListPart::FirstColumn
         };
-        let table = self.lookup_arg(&args[1], sheet, part, pass, depth + 1)?;
+        let table = self.lookup_arg(&args[1], EvalAt::new(sheet, depth + 1), part, pass)?;
         let found = self
             .search_lookup_arg(&table, part, &key, NEXT_SMALLER, HALVING_ASCENDING, pass)?
             .ok_or(FormulaError::Na)?;

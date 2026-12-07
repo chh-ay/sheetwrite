@@ -7,7 +7,7 @@ use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
 use super::super::shape::{ArrayShape, Extent};
-use super::super::EvalPass;
+use super::super::{EvalAt, EvalPass};
 use super::args::number_arg;
 use super::descriptive;
 use crate::calc::{Ast, Func};
@@ -342,10 +342,10 @@ pub(crate) fn evaluate_array(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     shape(store, function, args, sheet, pass)?;
     let mut evaluation = Evaluation {
         store,

@@ -17,7 +17,7 @@ use crate::types::{
 
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::preview_limits::{self, RangeRead};
-use super::{string_from_pool_ref, EvalPass, LiteralSources};
+use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 
 /// The kinds a literal column may hold: every literal kind but a typed error.
 /// A column with an error takes the cell cursor, which returns the error, so
@@ -170,7 +170,7 @@ impl<'a> RangeView<'a> {
             Some(value) => value,
             None => self
                 .store
-                .eval_at(self.sheet, row, col, pass, self.depth + 1),
+                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, col, pass),
         }
     }
 
@@ -314,7 +314,7 @@ impl<'a> RangeView<'a> {
             None if self.data.cells.kind_at(index) == KIND_EMPTY => Value::Blank,
             None => self
                 .store
-                .eval_at(self.sheet, row, col, pass, self.depth + 1),
+                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, col, pass),
         };
         match value {
             Value::Number(number) => sink.number(number),
@@ -361,10 +361,12 @@ impl<'a> RangeView<'a> {
                     Some((Err(error), _)) => return Err(error),
                     None if skips_formula(row, col)
                         || self.data.cells.kind_at(index) == KIND_EMPTY => {}
-                    None => match self
-                        .store
-                        .eval_at(self.sheet, row, col, pass, self.depth + 1)
-                    {
+                    None => match self.store.eval_at(
+                        EvalAt::new(self.sheet, self.depth + 1),
+                        row,
+                        col,
+                        pass,
+                    ) {
                         Value::Number(number) => sink.number(number),
                         Value::Error(error) => sink.error(error)?,
                         Value::Text(_) | Value::Bool(_) => sink.other(),

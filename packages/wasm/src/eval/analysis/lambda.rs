@@ -24,7 +24,7 @@ use super::super::matrix::{
 };
 use super::super::value::number_from_value;
 use super::super::shape::{ArrayShape, Extent};
-use super::super::{settled_cell_value, EvalPass};
+use super::super::{settled_cell_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::cells::payload_num;
 use crate::families::Module;
@@ -1268,22 +1268,17 @@ impl<'a, 'p> Context<'a, 'p> {
 
 /// Evaluates a LAMBDA call or helper; `#LOADING!` while the lambda family is
 /// not resident.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the residency guard forwards the evaluator's arguments unchanged"
-)]
 pub(crate) fn evaluate(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
     if !crate::families::is_resident(Module::Lambda) {
         return Value::Error(FormulaError::Loading);
     }
-    evaluate_family(store, invocation, arguments, sheet, pass, depth)
+    evaluate_family(store, invocation, arguments, at, pass)
 }
 
 /// [`evaluate`] once the family is resident; the suffix keeps it out of line.
@@ -1292,18 +1287,17 @@ fn evaluate_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
     if let Err(error) = pass.results.call_frame_mut().enter() {
         return Value::Error(error);
     }
     let mut context = Context {
         store,
-        sheet,
+        sheet: at.sheet,
         pass,
-        depth,
+        depth: at.depth,
     };
     let result = match invocation {
         Invocation::Helper(Function::LAMBDA) => match arguments.split_last() {
@@ -1332,22 +1326,17 @@ fn evaluate_family(
 
 /// Evaluates a LAMBDA call as an array; `#LOADING!` while the lambda family
 /// is not resident.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the residency guard forwards the evaluator's arguments unchanged"
-)]
 pub(in crate::eval) fn evaluate_matrix(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
     if !crate::families::is_resident(Module::Lambda) {
         return Err(FormulaError::Loading);
     }
-    evaluate_matrix_family(store, invocation, arguments, sheet, pass, depth)
+    evaluate_matrix_family(store, invocation, arguments, at, pass)
 }
 
 /// [`evaluate_matrix`] once the family is resident; the suffix keeps it out
@@ -1357,19 +1346,18 @@ fn evaluate_matrix_family(
     store: &CellStore,
     invocation: Invocation,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
-    if depth > FORMULA_RECURSION_LIMIT {
+    if at.depth > FORMULA_RECURSION_LIMIT {
         return Err(FormulaError::Num);
     }
     pass.results.call_frame_mut().enter()?;
     let mut context = Context {
         store,
-        sheet,
+        sheet: at.sheet,
         pass,
-        depth,
+        depth: at.depth,
     };
     let result = evaluate_with_context(&mut context, invocation, arguments);
     context.pass.results.call_frame_mut().exit();

@@ -16,7 +16,7 @@ use super::super::matrix::{
 };
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::shape::{ArrayShape, Extent};
-use super::super::EvalPass;
+use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
@@ -507,10 +507,10 @@ pub(super) fn evaluate(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     check_arity(function, args)?;
     let mut evaluation = Evaluation {
         store,

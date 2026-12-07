@@ -11,8 +11,8 @@ use super::super::matrix::{
 };
 use super::super::shape::ArrayShape;
 use super::super::value::number_from_value;
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 
 family_functions! {
     MDETERM,
@@ -92,10 +92,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
@@ -172,10 +172,10 @@ pub(crate) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
