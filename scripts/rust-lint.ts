@@ -85,6 +85,22 @@ async function check_lint_tables_match(): Promise<void> {
   }
 }
 
+/**
+ * rustc lints that still have violations. CI builds and tests the crates with
+ * `RUSTFLAGS="-D warnings"`, so a rustc lint at "warn" in the `[lints]` tables
+ * would fail every build. The tables set these to "allow" instead, and the
+ * Clippy runs here turn them back to warnings so the baseline counts them
+ * like the Clippy lints. A lint leaves this list when it reaches zero and is
+ * set to "deny" in the tables.
+ */
+const COUNTED_RUSTC_LINTS = [
+  "single_use_lifetimes",
+  "trivial_casts",
+  "unused_qualifications",
+  "unused_results",
+  "variant_size_differences",
+] as const;
+
 async function run_clippy(crate: CrateName, args: readonly string[]): Promise<Finding[]> {
   const manifest = resolve(root, CRATES[crate], "Cargo.toml");
   const command = [
@@ -95,6 +111,8 @@ async function run_clippy(crate: CrateName, args: readonly string[]): Promise<Fi
     "--manifest-path",
     manifest,
     ...args,
+    "--",
+    ...COUNTED_RUSTC_LINTS.flatMap((lint) => ["--warn", lint]),
   ];
   const child = Bun.spawn(command, { cwd: root, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exit_code] = await Promise.all([

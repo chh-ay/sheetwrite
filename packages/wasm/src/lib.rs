@@ -27,7 +27,10 @@ macro_rules! assert_size {
     ($type:ty, $bytes:expr) => {
         const _: () = assert!(
             std::mem::size_of::<$type>() == $bytes,
-            concat!(stringify!($type), " changed size: measure, then update this number")
+            concat!(
+                stringify!($type),
+                " changed size: measure, then update this number"
+            )
         );
     };
     ($type:ty, wasm32: $wasm32:expr, native: $native:expr) => {

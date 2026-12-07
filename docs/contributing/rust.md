@@ -32,9 +32,12 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
   `deny` in the three tables. The lint groups and every lint without warnings
   are denied already.
-- **Builds have no warnings.** The baseline counts only Clippy lints, so no
-  rustc warning is allowed; CI builds the packages and runs the Rust tests with
-  `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull request.
+- **Builds have no warnings.** CI builds the packages and runs the Rust tests
+  with `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull
+  request. A rustc lint that still has violations is therefore "allow" in the
+  `[lints]` tables, and `scripts/rust-lint.ts` turns it back into a warning
+  for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
+  a Clippy lint until it reaches zero and is denied.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency

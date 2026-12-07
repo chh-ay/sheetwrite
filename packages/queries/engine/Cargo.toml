@@ -49,15 +49,17 @@ unused_extern_crates = "warn"
 unused_lifetimes = "deny"
 unused_must_use = "deny"
 
-# Warn while their counts in scripts/rust-lint-baseline.json reach zero (#1636).
-# A cast to the type a value already has, a path that spells out what is
-# imported, a lifetime named for one use, a discarded result, and an enum
-# whose largest variant sets the size of every value.
-single_use_lifetimes = "warn"
-trivial_casts = "warn"
-unused_qualifications = "warn"
-unused_results = "warn"
-variant_size_differences = "warn"
+# Counted while they reach zero (#1636): a cast to the type a value already
+# has, a path that spells out what is imported, a lifetime named for one use,
+# a discarded result, and an enum whose largest variant sets the size of
+# every value. CI builds with `-D warnings`, so these stay "allow" here and
+# `scripts/rust-lint.ts` warns on them (COUNTED_RUSTC_LINTS) to keep their
+# counts in scripts/rust-lint-baseline.json. Each is denied at zero.
+single_use_lifetimes = "allow"
+trivial_casts = "allow"
+unused_qualifications = "allow"
+unused_results = "allow"
+variant_size_differences = "allow"
 
 [lints.rustdoc]
 all = "warn"
