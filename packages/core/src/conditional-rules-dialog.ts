@@ -1063,7 +1063,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
     formula_frame(anchor_of(rule.range), context.active);
 
   const header = (): HTMLElement => {
-    const head = h("div", { className: "sheetwrite-rules-row", role: "row" });
+    const head = h("div", { className: "sheetwrite-rules-row sheetwrite-rules-head", role: "row" });
     for (const text of ["Rule (applied in order shown)", "Format", "Applies to", "Stop If True"]) {
       head.append(h("span", { role: "columnheader" }, text));
     }
@@ -1078,14 +1078,16 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         tabIndex: -1,
         "aria-selected": String(entry === selected),
       });
+      const name = describe_rule(entry.rule.when, frame_of(entry.rule));
+      // The name may end in an ellipsis; its title shows it whole.
       const description = h(
         "span",
-        { role: "gridcell" },
-        describe_rule(entry.rule.when, frame_of(entry.rule)),
+        { role: "gridcell", className: "sheetwrite-rules-name", title: name },
+        name,
       );
       const picture = h(
         "span",
-        { role: "gridcell" },
+        { role: "gridcell", className: "sheetwrite-rules-format" },
         rulePicture(entry.rule.when, entry.rule.style),
       );
       const applies = text_box(applies_to_text(entry.rule, context), "Applies to");
@@ -1103,7 +1105,16 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         error.textContent = "";
         applies.removeAttribute("aria-invalid");
       });
-      const applies_cell = h("span", { role: "gridcell" }, applies);
+      // On a phone the columns' headers give way to a caption beside each
+      // control; the controls keep their own accessible names.
+      const caption = (text: string) =>
+        h("span", { className: "sheetwrite-rules-caption", "aria-hidden": "true" }, text);
+      const applies_cell = h(
+        "span",
+        { role: "gridcell", className: "sheetwrite-rules-applies" },
+        caption("Applies to"),
+        applies,
+      );
       const stop = h("input", {
         type: "checkbox",
         className: "sheetwrite-check",
@@ -1120,7 +1131,11 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         entry.rule = stop.checked ? { ...rest, stopIfTrue: true } : rest;
         dirty = true;
       });
-      const stop_cell = h("span", { role: "gridcell" }, stop);
+      const stop_cell = h(
+        "span",
+        { role: "gridcell", className: "sheetwrite-rules-stop" },
+        h("label", "sheetwrite-choice", stop, caption("Stop If True")),
+      );
       line.append(description, picture, applies_cell, stop_cell);
       line.addEventListener("click", () => {
         selected = entry;

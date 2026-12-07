@@ -1090,10 +1090,6 @@ tr.sheetwrite-row > th {
 .sheetwrite-button:focus-visible,
 .sheetwrite-icon-button:focus-visible,
 .sheetwrite-icon-slot:focus-visible,
-.sheetwrite-input:focus-visible,
-.sheetwrite-textarea:focus-visible,
-.sheetwrite-select:focus-visible,
-.sheetwrite-field:focus-within,
 .sheetwrite-segment:focus-visible,
 .sheetwrite-check:focus-visible,
 .sheetwrite-radio:focus-visible,
@@ -1104,6 +1100,21 @@ tr.sheetwrite-row > th {
 .sheetwrite-ring[data-selected] {
   outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
   outline-offset: var(--sheetwrite-focus-offset);
+}
+
+/* A field already has a frame, so focus recolours that frame instead of
+   ringing it: its border turns to the focus colour and a hairline outline
+   against it, with no gap, makes one band of two hairlines. Against the
+   unfocused grey hairline that is a 2 px change of at least 3:1 (the focus
+   colour keeps 3:1 against the surface in both themes), as WCAG 2.4.11
+   asks, without the double frame a ring at an offset would draw. */
+.sheetwrite-input:focus-visible,
+.sheetwrite-textarea:focus-visible,
+.sheetwrite-select:focus-visible,
+.sheetwrite-field:focus-within {
+  border-color: var(--sheetwrite-focus-color);
+  outline: var(--sheetwrite-hairline) solid var(--sheetwrite-focus-color);
+  outline-offset: 0;
 }
 
 .sheetwrite-row:focus-visible {
