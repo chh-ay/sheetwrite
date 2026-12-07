@@ -117,9 +117,10 @@ impl CellStore {
             if is_reference {
                 (reference_ast, ParseFeatures::default())
             } else {
+                #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
                 let (tree, features) = self
                     .resolve_formula_ast(&source, sheet, row, col)
-                    .map_err(|_unresolved| "invalid transferred formula".to_owned())?;
+                    .map_err(|_| "invalid transferred formula".to_owned())?;
                 (Some(tree), features)
             }
         } else {

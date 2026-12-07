@@ -149,11 +149,12 @@ fn try_dense_buffers(n_cols: usize, row_count: usize) -> Result<DenseBuffers, St
 }
 
 /// `len` copies of `fill`, or the message naming the cell buffer that could not be allocated.
+#[expect(clippy::map_err_ignore, reason = "the buffer name is the useful part")]
 fn dense_buffer<T: Copy>(len: usize, fill: T, buffer: &str) -> Result<Vec<T>, String> {
     let mut values = Vec::new();
     values
         .try_reserve_exact(len)
-        .map_err(|_too_large| format!("dense sheet allocation failed for cell {buffer}"))?;
+        .map_err(|_| format!("dense sheet allocation failed for cell {buffer}"))?;
     values.resize(len, fill);
     Ok(values)
 }
