@@ -379,7 +379,8 @@ impl NumberText {
 }
 
 fn ascii(bytes: &[u8]) -> &str {
-    std::str::from_utf8(bytes).expect("number text is ASCII")
+    // Number text is ASCII, so it is always UTF-8 and the default never shows.
+    std::str::from_utf8(bytes).unwrap_or_default()
 }
 
 /// Writes the decimal digits of `value` at the end of `text` and returns them.

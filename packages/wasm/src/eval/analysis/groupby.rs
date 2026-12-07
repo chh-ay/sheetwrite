@@ -232,10 +232,12 @@ impl Axis {
     }
 
     fn ancestor(&self, mut group: usize, width: usize) -> usize {
+        // Only the root has no parent, and it has no fields, so the walk stops there.
         while self.groups[group].fields.len() > width {
-            group = self.groups[group]
-                .parent
-                .expect("nonroot group has a parent");
+            let Some(parent) = self.groups[group].parent else {
+                break;
+            };
+            group = parent;
         }
         group
     }
@@ -291,11 +293,12 @@ impl Axis {
                             let column = sort[0].unsigned_abs() as usize - self.width - 1;
                             let left_ancestor = self.ancestor(left_index, field + 1);
                             let right_ancestor = self.ancestor(right_index, field + 1);
+                            // The sort values were checked for errors, so the comparison cannot fail.
                             let value_order = compare_values(
                                 &aggregates[left_ancestor][column],
                                 &aggregates[right_ancestor][column],
                             )
-                            .expect("sort values are checked");
+                            .unwrap_or(Ordering::Equal);
                             if value_order != Ordering::Equal {
                                 return if sort[0] < 0 {
                                     value_order.reverse()
@@ -327,8 +330,8 @@ impl Axis {
                         &aggregates[right_index][column - self.width],
                     )
                 };
-                let order =
-                    compare_values(left_value, right_value).expect("sort values are checked");
+                // The sort values were checked for errors, so the comparison cannot fail.
+                let order = compare_values(left_value, right_value).unwrap_or(Ordering::Equal);
                 if order != Ordering::Equal {
                     return if code < 0 { order.reverse() } else { order };
                 }

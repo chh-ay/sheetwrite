@@ -1,8 +1,6 @@
 {
   "wasm": {
     "clippy::cognitive_complexity": 22,
-    "clippy::expect_used": 26,
-    "clippy::panic": 5,
     "clippy::too_many_arguments": 100,
     "clippy::too_many_lines": 47
   },

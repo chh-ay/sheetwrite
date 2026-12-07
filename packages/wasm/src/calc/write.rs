@@ -455,5 +455,5 @@ pub(crate) fn write_col(mut col: u32, out: &mut String) {
         }
         col = col / 26 - 1;
     }
-    out.push_str(std::str::from_utf8(&letters[index..]).expect("ASCII column letters"));
+    out.extend(letters[index..].iter().map(|&letter| char::from(letter)));
 }

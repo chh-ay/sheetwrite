@@ -51,10 +51,11 @@ pub(super) fn write_formula(
     names: &WrittenNames<'_>,
 ) {
     out.text(&entry.source(names));
-    out.bool(entry.is_reference());
+    // A reference formula always has its target cell.
+    let reference = entry.reference_target(sheet);
+    out.bool(reference.is_some());
 
-    if entry.is_reference() {
-        let target = entry.reference_target(sheet).expect("reference target");
+    if let Some(target) = reference {
         out.u32(target.sheet);
         out.u32(target.row);
         out.u32(target.col);

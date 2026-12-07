@@ -22,8 +22,9 @@ pub(crate) struct SheetData {
 }
 
 impl SheetData {
-    pub(crate) fn new(n_cols: usize, row_count: usize) -> Self {
-        Self::try_new(n_cols, row_count).expect("trusted dense sheet dimensions")
+    /// A sheet with no rows or columns, as a removed sheet's slot keeps.
+    pub(crate) fn empty() -> Self {
+        Self::with_cells(CellStorage::empty())
     }
 
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {

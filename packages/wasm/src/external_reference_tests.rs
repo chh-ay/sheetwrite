@@ -8,6 +8,7 @@ use crate::store::CellStore;
 
 const SHEET: u32 = 0;
 
+#[allow(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn copied(source: &str, rows: i64, cols: i64) -> String {
     let mut ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     translate_relative_refs(&mut ast, rows, cols);

@@ -5,6 +5,7 @@ use crate::calc::{parse, serialize, shift_cols, shift_rows, translate_relative_r
 
 const SHEET: u32 = 0;
 
+#[allow(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn round_trip(source: &str) -> String {
     let ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     let written = serialize(&ast);
@@ -12,12 +13,14 @@ fn round_trip(source: &str) -> String {
     written
 }
 
+#[allow(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn after_row_edit(source: &str, at: u32, delta: i64) -> String {
     let mut ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     shift_rows(&mut ast, at, delta, SHEET, SHEET);
     serialize(&ast)
 }
 
+#[allow(clippy::panic, reason = "a test helper: a failure fails the test")]
 fn after_col_edit(source: &str, at: u32, delta: i64) -> String {
     let mut ast = parse(source).unwrap_or_else(|error| panic!("{source}: {error}"));
     shift_cols(&mut ast, at, delta, SHEET, SHEET);

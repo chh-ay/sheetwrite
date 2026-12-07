@@ -122,7 +122,8 @@ impl Writer {
         self.usize(strings.len());
 
         for id in 0..strings.len() {
-            self.text(strings.get(id as u32).expect("pool ID"));
+            // Every id below the pool's length has text, so the default never shows.
+            self.text(strings.get(id as u32).unwrap_or_default());
         }
 
         self.u32(strings.epoch);

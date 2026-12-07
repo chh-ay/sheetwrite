@@ -500,15 +500,16 @@ fn modes(evaluation: &mut Evaluation<'_, '_>, args: &[Ast]) -> Result<EvalMatrix
     let positions = super::sorted_positions(numbers.len(), &mut |left, right| {
         numbers[left].total_cmp(&numbers[right])
     });
-    let mut runs = Vec::new(); // (first position, count)
+    let mut runs: Vec<(usize, usize)> = Vec::new(); // (first position, count)
     let mut highest = 0;
     for (index, &position) in positions.iter().enumerate() {
-        if index > 0 && numbers[positions[index - 1]] == numbers[position] {
-            let run: &mut (usize, usize) = runs.last_mut().expect("a run is open");
-            run.1 += 1;
-            highest = highest.max(run.1);
-        } else {
-            runs.push((position, 1));
+        let repeats = index > 0 && numbers[positions[index - 1]] == numbers[position];
+        match runs.last_mut() {
+            Some(run) if repeats => {
+                run.1 += 1;
+                highest = highest.max(run.1);
+            }
+            Some(_) | None => runs.push((position, 1)),
         }
     }
     if highest < 2 {

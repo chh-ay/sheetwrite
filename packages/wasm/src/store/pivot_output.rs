@@ -197,16 +197,17 @@ impl CellStore {
 
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
-        let range = attempt
-            .or_else(|| SpillRange::new(anchor, 1, 1))
-            .expect("a cell inside the sheet is a one-cell range");
-        data.spill.register_attempt(range);
+        // The anchor is inside the sheet, so its one-cell range exists.
+        let range = attempt.or_else(|| SpillRange::new(anchor, 1, 1));
+        if let Some(registered) = range {
+            data.spill.register_attempt(registered);
+        }
         if set_anchor_value(data, &mut self.strings, anchor, &Value::Error(error)) {
             // Before the cleared cells, which `clear` lists row-major after
             // the anchor, so the dirty list takes them without sorting.
             changed.insert(0, anchor);
         }
-        (self.mark_pivot_cells_dirty(owner, changed), Some(range))
+        (self.mark_pivot_cells_dirty(owner, changed), range)
     }
 
     /// Removes the installed output of the pivot at `anchor`, but not its

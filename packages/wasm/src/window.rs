@@ -791,6 +791,26 @@ impl WindowCells {
         })
     }
 
+    /// A window of no cells: the header alone, whose length cannot overflow.
+    fn empty() -> Self {
+        const START: usize = (WINDOW_PACKED_HEADER_BYTES + 7) & !7;
+        let mut packed = Vec::with_capacity(START + STYLE_DICT_RESERVE_BYTES);
+        packed.resize(START, 0);
+        Self {
+            n_rows: 0,
+            n_cols: 0,
+            cell_count: 0,
+            packed,
+            numbers_start: START,
+            string_ids_start: START,
+            string_index_start: START,
+            style_index_start: START,
+            strings: Vec::new(),
+            style_dict: vec![NO_STYLE_ID],
+            error_slots: [-1i32; FormulaError::COUNT],
+        }
+    }
+
     /// `None` marks an unloaded cell; its payload must not be read before this check.
     #[inline(always)]
     fn fill(
@@ -1571,8 +1591,7 @@ impl WindowView {
     }
 
     pub(crate) fn empty(epoch: u32) -> Self {
-        let cells = WindowCells::new(0, 0).expect("an empty window has no cells");
-        Self::new(epoch, cells, CondWindow::default())
+        Self::new(epoch, WindowCells::empty(), CondWindow::default())
     }
 }
 

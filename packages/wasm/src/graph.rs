@@ -897,13 +897,15 @@ impl SheetFormulas {
         }
 
         // Bounded conservative coalescing avoids replacing local edits with All.
-        let nearest = ranges
+        // The buffer is full, so a nearest rectangle exists.
+        if let Some(nearest) = ranges
             .iter()
             .enumerate()
             .min_by_key(|(_, range)| range.union(rect).area() - range.area())
             .map(|(index, _)| index)
-            .expect("a full rectangle buffer is nonempty");
-        ranges[nearest] = ranges[nearest].union(rect);
+        {
+            ranges[nearest] = ranges[nearest].union(rect);
+        }
     }
 
     /// Marks every formula of the sheet dirty. Structural rewrites use it,

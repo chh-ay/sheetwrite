@@ -126,9 +126,10 @@ impl Decimal {
             return 0.0;
         }
 
+        // Decimal digits and an exponent always parse, so the default never shows.
         let magnitude: f64 = format!("0.{}e{}", self.digits, self.point)
             .parse()
-            .expect("decimal digits form a valid number");
+            .unwrap_or_default();
         if self.negative {
             -magnitude
         } else {

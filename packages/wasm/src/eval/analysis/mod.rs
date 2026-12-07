@@ -510,6 +510,10 @@ const _: () = {
 
 // Finds the registry id of `input` at compile time, so the named ids below stay right when
 // families or names move. An unregistered name panics, which fails the build.
+#[allow(
+    clippy::panic,
+    reason = "only constants call it, so an unregistered name fails the build; the engine never runs it"
+)]
 const fn known_id(input: &str) -> u16 {
     let mut family = 0;
 
