@@ -113,9 +113,26 @@ test("every slicer value shows in a slicer 300 px wide", async ({ page }) => {
 test.describe("on a phone", () => {
   test.use(PHONE);
 
-  test("every slicer value shows", async ({ page }) => {
+  test("the cards stack in one column inside the screen, and every slicer value shows", async ({
+    page,
+  }) => {
     await page.goto("/showcases/dashboards/");
     await expect_every_chip_visible(page);
+
+    // No sideways scroll: each card spans the dashboard's width, in reading order.
+    const layout = await page.locator(".sheetwrite-dashboard").evaluate((view) => ({
+      overflow: view.scrollWidth - view.clientWidth,
+      view: view.getBoundingClientRect().toJSON(),
+      cards: [...view.querySelectorAll(".sheetwrite-dashboard-item")].map((card) =>
+        card.getBoundingClientRect().toJSON(),
+      ),
+    }));
+    expect(layout.overflow).toBeLessThanOrEqual(0);
+    const lefts = new Set(layout.cards.map((card) => Math.round(card.left)));
+    expect(lefts.size).toBe(1);
+    for (const card of layout.cards) expect(card.right).toBeLessThanOrEqual(layout.view.right);
+    const tops = layout.cards.map((card) => card.top);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
   });
 });
 
