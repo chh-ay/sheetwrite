@@ -2,7 +2,7 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
-use crate::cells::CellStorage;
+use crate::cells::{CellStorage, SourceCell};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -76,9 +76,7 @@ impl SheetData {
         &mut self,
         row: usize,
         col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
+        cell: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
         if let Some(revision) = dirty_revision {
@@ -87,19 +85,11 @@ impl SheetData {
             }
         }
         self.prepare_cell_write(row, col);
-        self.cells
-            .write_cell(row, col, kind, payload, style, dirty_revision)
+        self.cells.write_cell(row, col, cell, dirty_revision)
     }
 
-    pub(crate) fn hydrate_cell(
-        &mut self,
-        row: usize,
-        col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
-    ) -> bool {
-        if !self.cells.hydrate_cell(row, col, kind, payload, style) {
+    pub(crate) fn hydrate_cell(&mut self, row: usize, col: usize, cell: SourceCell) -> bool {
+        if !self.cells.hydrate_cell(row, col, cell) {
             return false;
         }
         self.prepare_cell_write(row, col);

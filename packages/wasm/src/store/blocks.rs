@@ -702,10 +702,11 @@ impl CellStore {
         }
 
         if let Some(revision) = dirty_revision {
-            if !self.sheets[sheet]
-                .cells
-                .prepare_dirty_rect(start_row, start_col, rows, cols, revision)
-            {
+            if !self.sheets[sheet].cells.prepare_dirty_rect(
+                (start_row, start_col),
+                (rows, cols),
+                revision,
+            ) {
                 return BLOCK_RESOURCE_LIMIT;
             }
         }

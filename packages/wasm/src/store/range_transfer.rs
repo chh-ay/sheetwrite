@@ -703,10 +703,8 @@ impl CellStore {
         let revision = self.local_dirty_revision();
         if let Some(dirty_revision) = revision {
             if !self.sheets[sheet].cells.prepare_dirty_rect(
-                r0,
-                c0,
-                snapshot.rows,
-                snapshot.cols,
+                (r0, c0),
+                (snapshot.rows, snapshot.cols),
                 dirty_revision,
             ) {
                 return false;

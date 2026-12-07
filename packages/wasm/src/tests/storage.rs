@@ -4,8 +4,9 @@
 use super::*;
 
 fn put_number(sheet: &mut SheetData, row: usize, col: usize, value: f64) {
+    let number = crate::cells::SourceCell::new(KIND_NUMBER, encode_num(value), 0);
     assert!(
-        sheet.write_cell(row, col, KIND_NUMBER, encode_num(value), 0, None),
+        sheet.write_cell(row, col, number, None),
         "the number is written"
     );
 }

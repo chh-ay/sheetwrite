@@ -12,7 +12,7 @@ use crate::calc::{
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
-    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite,
+    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, SourceCell,
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS,
 };
 use crate::eval::{IterationLimits, RandomSource};
@@ -768,8 +768,12 @@ impl CellStore {
 
                 let next_style = if style { 0 } else { s.cells.style_at(index) };
                 let written = if contents {
-                    s.cells
-                        .write_cell(row, col, kind, payload, next_style, dirty_revision)
+                    s.cells.write_cell(
+                        row,
+                        col,
+                        SourceCell::new(kind, payload, next_style),
+                        dirty_revision,
+                    )
                 } else {
                     s.cells.write_style(row, col, next_style, dirty_revision)
                 };
@@ -1568,13 +1572,13 @@ impl CellStore {
         }
 
         let written = if hydrating {
-            sheet_data.hydrate_cell(row, col, kind, payload, style)
+            sheet_data.hydrate_cell(row, col, SourceCell::new(kind, payload, style))
         } else if prepared_rect {
             sheet_data
                 .cells
-                .write_cell(row, col, kind, payload, style, revision)
+                .write_cell(row, col, SourceCell::new(kind, payload, style), revision)
         } else {
-            sheet_data.write_cell(row, col, kind, payload, style, revision)
+            sheet_data.write_cell(row, col, SourceCell::new(kind, payload, style), revision)
         };
         if !written {
             return false;
