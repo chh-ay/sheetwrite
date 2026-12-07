@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
+import { pivotPartProblems } from "./pivot-rules.js";
 import { tablePartProblems } from "./table-rules.js";
 
 export const FIXED_ZIP_TIME = new Date(1980, 0, 1);
@@ -24,7 +25,8 @@ function resolve_target(source: string, target: string): string {
 /**
  * Structural checks Excel applies before it offers to repair a file: every
  * part has a content type, every internal relationship target exists, every
- * `r:` reference resolves, and a macro workbook keeps its macro content type.
+ * `r:` reference resolves, a macro workbook keeps its macro content type, and
+ * table and PivotTable parts keep the rules Excel repairs.
  */
 export function packageProblems(bytes: Uint8Array): string[] {
   const files = unzipSync(bytes);
@@ -81,7 +83,7 @@ export function packageProblems(bytes: Uint8Array): string[] {
   ) {
     problems.push("workbook content type does not match its macro project");
   }
-  return [...problems, ...tablePartProblems(files)];
+  return [...problems, ...tablePartProblems(files), ...pivotPartProblems(files)];
 }
 
 interface RawSheet {
