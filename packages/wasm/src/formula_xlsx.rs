@@ -168,6 +168,7 @@ const FUTURE_FUNCTIONS: &[&str] = &[
     "TEXTSPLIT",
     "TOCOL",
     "TOROW",
+    "TRIMRANGE",
     "UNICHAR",
     "UNICODE",
     "UNIQUE",
@@ -1612,6 +1613,10 @@ mod tests {
                 "=LET(f,SUM,f(A1:A3))",
                 "=_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.f(A1:A3))",
             ),
+            (
+                "=INDEX(GROUPBY({\"a\";\"b\"},{1;2},SUM),1,2)=4",
+                "=INDEX(_xlfn.GROUPBY({\"a\";\"b\"},{1;2},_xleta.SUM),1,2)=4",
+            ),
             ("=SUM(LOG10,TRUE)+Rate", "=SUM(LOG10,TRUE)+Rate"),
         ];
         for (plain, xlsx) in cases {
@@ -1619,6 +1624,15 @@ mod tests {
             assert_eq!(formula_to_xlsx(xlsx), xlsx);
             assert_eq!(formula_from_xlsx(xlsx), plain);
         }
+    }
+
+    #[test]
+    fn trimrange_is_a_future_function() {
+        // Excel 365 stores TRIMRANGE as `_xlfn.TRIMRANGE`; without the prefix
+        // it reads a defined name and shows `#NAME?`.
+        let xlsx = "=ROWS(_xlfn.TRIMRANGE({1;2}))";
+        assert_eq!(formula_to_xlsx("=ROWS(TRIMRANGE({1;2}))"), xlsx);
+        assert_eq!(formula_from_xlsx(xlsx), "=ROWS(TRIMRANGE({1;2}))");
     }
 
     #[test]
