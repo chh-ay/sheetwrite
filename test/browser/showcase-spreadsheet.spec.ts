@@ -1686,7 +1686,13 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
   const ribbon = page.getByRole("region", { name: "Ribbon" });
   await ribbon.getByRole("tab", { name: "Chart Design" }).click();
   await ribbon.getByRole("button", { name: "Change Colors" }).click();
-  await page.getByRole("menuitemradio", { name: "Monochromatic Palette 1", exact: true }).click();
+  // The gallery opens in the shell, outside the grid, and still draws each palette's colours.
+  const palette = page.getByRole("menuitemradio", { name: "Monochromatic Palette 1", exact: true });
+  await expect(palette.locator(".sheetwrite-chart-palette > *").first()).not.toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await palette.click();
   await expect(chart.locator(".sheetwrite-chart-series").first()).toHaveAttribute(
     "fill",
     /color-mix/,

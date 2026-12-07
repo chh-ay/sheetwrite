@@ -49,12 +49,14 @@ export function chartCssColor(color: string): string {
  * The CSS color of series (or pie slice) `index` of `palette`: without one,
  * the theme's chart colors in turn. Accents read `--sheetwrite-chart-1` to
  * `-6` and the text color `--sheetwrite-fg`, so palettes follow the theme;
- * shades and tints mix in black or white.
+ * shades and tints mix in black or white. Outside a grid, as in the shell's
+ * Change Colors gallery, the text color is the widgets' ink.
  */
 export function chartPaletteCss(palette: ChartColors | undefined, index: number): string {
   if (palette === undefined) return `var(--sheetwrite-chart-${(index % CHART_COLOR_COUNT) + 1})`;
   const { theme, mix } = chartPaletteColor(palette, index);
-  const base = theme === "tx1" ? "var(--sheetwrite-fg)" : chartCssColor(theme);
+  const base =
+    theme === "tx1" ? "var(--sheetwrite-fg, var(--sheetwrite-color-ink))" : chartCssColor(theme);
   if (mix === 0) return base;
   const share = Math.round((1 - Math.abs(mix)) * 100);
   return `color-mix(in srgb, ${base} ${share}%, ${mix < 0 ? "black" : "white"})`;
