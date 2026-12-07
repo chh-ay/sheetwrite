@@ -3,7 +3,7 @@
 // is selected; all with the pivots add-on. Each change saves the selected
 // object as one undo step.
 
-import { selectedSlicerOf } from "../grid-dialogs.js";
+import { dialogHostOf, selectedSlicerOf } from "../grid-dialogs.js";
 import { loadPanels } from "../panels/panel-loader.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
 import { pivotsInstalled } from "../pivot-ui.js";
@@ -43,6 +43,41 @@ export const INSERT_TIMELINE: RibbonButtonSpec = {
   available: (grid) => pivotsInstalled() && selectedPivot(grid) !== null,
 };
 
+/**
+ * Excel's PivotTable Analyze › Filter, for the PivotTable at the active cell:
+ * Insert Slicer and Insert Timeline open the same lists as Insert › Filters,
+ * and Filter Connections the slicers and timelines that may filter it.
+ */
+export const PIVOT_FILTER_CONTROLS: readonly RibbonButtonSpec[] = [
+  {
+    kind: "button",
+    id: "pivotInsertSlicer",
+    label: "Insert Slicer",
+    icon: "slicer",
+    availability: "edit",
+    large: true,
+    run: insert("slicer"),
+  },
+  {
+    kind: "button",
+    id: "pivotInsertTimeline",
+    label: "Insert Timeline",
+    icon: "timeline",
+    availability: "edit",
+    large: true,
+    run: insert("timeline"),
+  },
+  {
+    kind: "button",
+    id: "filterConnections",
+    label: "Filter Connections",
+    icon: "filterConnections",
+    availability: "edit",
+    large: true,
+    run: async (grid) => (await loadPanels(grid)).openFilterConnections(grid),
+  },
+];
+
 /** Save the selected slicer or timeline with `change`; null when none is selected. */
 function save(
   grid: Grid,
@@ -68,7 +103,7 @@ function pixels_of(text: string): number | null {
 function length_field(
   id: string,
   label: string,
-  read: (slicer: SheetSlicer) => number | undefined,
+  read: (slicer: SheetSlicer, grid: Grid) => number | undefined,
   write: (slicer: SheetSlicer, pixels: number) => SheetSlicer,
 ): RibbonFieldSpec {
   return {
@@ -80,7 +115,7 @@ function length_field(
     spin: INCH_SPIN,
     read: (grid) => {
       const slicer = selectedSlicerOf(grid);
-      const value = slicer === null ? undefined : read(slicer);
+      const value = slicer === null ? undefined : read(slicer, grid);
       return value === undefined ? "" : inches(value);
     },
     apply: (grid, value) => {
@@ -197,15 +232,28 @@ const size_fields = (prefix: string): RibbonFieldSpec[] => [
 function slicer_field(
   id: string,
   label: string,
-  read: (slicer: Slicer) => number | undefined,
+  read: (slicer: Slicer, grid: Grid) => number | undefined,
   write: (slicer: Slicer, pixels: number) => Slicer,
 ): RibbonFieldSpec {
   return length_field(
     id,
     label,
-    (slicer) => (slicer.kind === "slicer" ? read(slicer) : undefined),
+    (slicer, grid) => (slicer.kind === "slicer" ? read(slicer, grid) : undefined),
     (slicer, pixels) => (slicer.kind === "slicer" ? write(slicer, pixels) : slicer),
   );
+}
+
+/**
+ * The width `slicer`'s buttons are drawn at while their width is automatic,
+ * which Excel's Buttons › Width shows; undefined before the slicer is drawn.
+ */
+function drawn_button_width(grid: Grid, slicer: Slicer): number | undefined {
+  const button = dialogHostOf(grid)?.host.querySelector(
+    `[data-slicer-id="${CSS.escape(slicer.id)}"] .sheetwrite-slicer-item`,
+  );
+  return button === null || button === undefined
+    ? undefined
+    : button.getBoundingClientRect().width / grid.getZoom();
 }
 
 /** Slicer › Buttons › Columns: how many columns of buttons the slicer shows. */
@@ -274,10 +322,11 @@ export const SLICER_TAB: RibbonTabSpec = {
           ),
         ],
         [
+          // Automatic until a width is typed; the box shows the buttons' width.
           slicer_field(
             "slicerButtonWidth",
             "Width",
-            (slicer) => slicer.buttonWidth,
+            (slicer, grid) => slicer.buttonWidth ?? drawn_button_width(grid, slicer),
             (slicer, width) => ({ ...slicer, buttonWidth: width }),
           ),
         ],

@@ -697,14 +697,30 @@
 }
 
 /* Excel's small conditional-format dialogs (conditional-format-dialog.ts):
-   the value, "with" and the format on one line, the format list widest so
-   Excel's longest format name shows whole. */
-.sheetwrite-rule-dialog-row {
-  align-items: center;
+   "[value] with [format]" on one line, the format list widest so Excel's
+   longest format name shows whole. The words between the controls ("and",
+   "with") are the sentence's own, at body size on the fields' baseline.
+   "with" and the format wrap as one, so a narrow dialog reads "[value]",
+   then "with [format]". */
+.sheetwrite-rule-dialog-row,
+.sheetwrite-rule-dialog-with {
+  align-items: baseline;
 }
 
-.sheetwrite-rule-dialog-row > .sheetwrite-rule-dialog-words {
+.sheetwrite-rule-dialog-words {
   flex: none;
+  font-size: var(--sheetwrite-text-md);
+}
+
+.sheetwrite-rule-dialog-with {
+  display: flex;
+  gap: var(--sheetwrite-gap);
+  min-width: 0;
+}
+
+.sheetwrite-rule-dialog-with > .sheetwrite-select {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .sheetwrite-rule-dialog-row > :last-child {
@@ -798,59 +814,158 @@
   align-items: end;
 }
 
-/* The Rules Manager's list: one row per rule, Excel's four columns, which
-   every row shares. */
+/* The Rules Manager's list: a list surface as the dialogs' other lists
+   (Format Cells' Category), one row per rule under a muted header, a hairline
+   between rules. On a desktop the rows share Excel's four columns. The
+   selected rule takes the selection tint and the row's radius (the
+   surface's less its inset); the hairlines beside it give way. */
 .sheetwrite-rules-table {
   display: grid;
   grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
   align-content: start;
   max-height: calc(8 * var(--sheetwrite-control-height));
+  padding: var(--sheetwrite-inset);
   overflow: auto;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-surface);
+  background-color: var(--sheetwrite-color-surface);
 }
 
 .sheetwrite-rules-row {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
   align-items: center;
-  padding: var(--sheetwrite-space-1);
+  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
 }
 
-.sheetwrite-rules-row .sheetwrite-input {
+.sheetwrite-rules-row:not(.sheetwrite-rules-head) + .sheetwrite-rules-row {
+  border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+.sheetwrite-rules-row[aria-selected="true"],
+.sheetwrite-rules-row[aria-selected="true"] + .sheetwrite-rules-row {
+  border-block-start-color: transparent;
+}
+
+/* The hairlines run straight across; only the selected row, whose hairlines
+   give way, is rounded. */
+.sheetwrite-rules-row[aria-selected="true"] {
+  border-radius: var(--sheetwrite-radius);
+  background-color: var(--sheetwrite-color-selected);
+}
+
+/* The header: smaller muted words over a divider. */
+.sheetwrite-rules-head {
+  border-block-end: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  color: var(--sheetwrite-color-muted);
+  font-size: var(--sheetwrite-text-sm);
+  font-weight: 500;
+}
+
+/* A long rule name ends in an ellipsis; its title holds it whole. */
+.sheetwrite-rules-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-rules-applies {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-gap);
+  min-width: 0;
+}
+
+.sheetwrite-rules-applies > .sheetwrite-input {
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
 }
 
-.sheetwrite-rules-row[aria-selected="true"] {
-  background: var(--sheetwrite-color-selected);
+/* Stop If True's check sits under its header. */
+.sheetwrite-rules-stop,
+.sheetwrite-rules-head > :nth-child(4) {
+  justify-self: center;
 }
 
-.sheetwrite-rules-row [role="columnheader"] {
-  color: var(--sheetwrite-color-muted);
+/* The captions stand in for the column headers on a phone only. */
+.sheetwrite-rules-caption {
+  display: none;
 }
 
-/* On a phone, each rule takes two lines: its name, format and Stop If True,
-   then Applies to across the row, so the whole reference shows. The header
-   keeps to one line: "Applies to" names the second line's field to a screen
-   reader only, as the field's own label does. */
+/* On a phone each rule is a two-line list item: its name, ellipsized, and
+   its format sample at the end; then "Applies to" and the reference, which
+   reads as text with a dotted underline until a tap edits it, and Stop If
+   True, a labelled check whose label is the whole target. Stop If True
+   shares the second line while the reference leaves room for it, else it
+   takes a third. The header keeps to one line: Rule and Format over the
+   name and the sample; the other two name the captioned controls to a screen
+   reader only. */
 @media (max-width: 37.5em) {
   .sheetwrite-rules-table {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    display: flex;
+    flex-direction: column;
   }
 
-  .sheetwrite-rules-row > :nth-child(3) {
-    grid-row: 2;
-    grid-column: 1 / -1;
+  .sheetwrite-rules-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--sheetwrite-space-3);
   }
 
-  .sheetwrite-rules-row > :nth-child(4) {
-    grid-row: 1;
-    grid-column: 3;
+  /* Breaks the line after the name and the sample. */
+  .sheetwrite-rules-row::after {
+    content: "";
+    flex-basis: 100%;
+    order: 2;
   }
 
-  .sheetwrite-rules-row > [role="columnheader"]:nth-child(3) {
+  .sheetwrite-rules-name,
+  .sheetwrite-rules-head > :nth-child(1) {
+    flex: 1 1 0;
+    order: 1;
+  }
+
+  .sheetwrite-rules-format,
+  .sheetwrite-rules-head > :nth-child(2) {
+    flex: none;
+    order: 1;
+  }
+
+  .sheetwrite-rules-applies {
+    flex: 1 1 auto;
+    order: 3;
+    max-width: 100%;
+  }
+
+  .sheetwrite-rules-applies > .sheetwrite-input {
+    field-sizing: content;
+    width: auto;
+    padding-inline: var(--sheetwrite-space-1);
+  }
+
+  .sheetwrite-rules-applies > .sheetwrite-input:not(:focus) {
+    text-decoration: underline dotted var(--sheetwrite-color-edge);
+    text-underline-offset: var(--sheetwrite-space-1);
+  }
+
+  .sheetwrite-rules-stop {
+    order: 3;
+    margin-inline-start: auto;
+  }
+
+  .sheetwrite-rules-caption {
+    display: inline;
+    flex: none;
+    color: var(--sheetwrite-color-muted);
+    font-size: var(--sheetwrite-text-sm);
+  }
+
+  .sheetwrite-rules-head > :nth-child(n + 3) {
     position: absolute;
     width: var(--sheetwrite-hairline);
     height: var(--sheetwrite-hairline);

@@ -114,6 +114,31 @@ test("filters the pivot from a slicer button, adds an item with Ctrl+click and c
   await expect.poll(kept).toBeUndefined();
 });
 
+test("Slicer › Buttons › Width shows the buttons' width while the width is automatic", async ({
+  page,
+}) => {
+  await region_slicer(page);
+  const region = page.locator(".sheetwrite-slicer").first();
+  await region.locator(".sheetwrite-slicer-caption").click();
+  const ribbon = page.getByRole("region", { name: "Ribbon" });
+  await ribbon.getByRole("tab", { name: "Slicer", exact: true }).click();
+  const width = ribbon.locator('[data-command="slicerButtonWidth"] input');
+  if (!(await width.isVisible())) await ribbon.getByRole("button", { name: "Buttons" }).click();
+  // Excel's box shows the width the buttons have, in inches (the unit shows
+  // after the box), though the slicer saves none until one is typed.
+  const drawn = await region
+    .locator(".sheetwrite-slicer-item")
+    .first()
+    .evaluate((button) => button.getBoundingClientRect().width);
+  await expect(width).toHaveValue((drawn / 96).toFixed(2));
+  const saved = await page.evaluate(
+    (sheet) =>
+      window.__sheetwriteAnalysisGrid?.getSlicers(sheet).find((slicer) => slicer.kind === "slicer"),
+    SUMMARY,
+  );
+  expect(saved !== undefined && "buttonWidth" in saved).toBe(false);
+});
+
 test.describe("in a narrow desktop window", () => {
   test.use({ viewport: { width: 680, height: 700 } });
 

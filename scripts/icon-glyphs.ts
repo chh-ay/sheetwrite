@@ -1063,6 +1063,20 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         bold("M17 9h3M17 15.5h3"),
       ],
     ],
+    // Filter Connections: a slicer, its chosen item tinted, hooked onto two
+    // chain links, the PivotTable's links to the slicers that filter it.
+    [
+      "filterConnections",
+      [
+        frame(2.5, 3, 10, 18),
+        "M2.5 7.5h10",
+        tint(frame(5, 10, 5, 3)),
+        frame(5, 10, 5, 3),
+        "M12.5 15.5h3",
+        "M15.5 5.5a2.5 2.5 0 0 1 5 0v5a2.5 2.5 0 0 1-5 0Z",
+        "M15.5 12.5a2.5 2.5 0 0 1 5 0v6a2.5 2.5 0 0 1-5 0Z",
+      ],
+    ],
   ],
   // The File tab: import and options.
   [

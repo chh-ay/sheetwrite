@@ -1,5 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
+import { tablePartProblems } from "./table-rules.js";
+
 export const FIXED_ZIP_TIME = new Date(1980, 0, 1);
 export const PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 export const TRANSITIONAL_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -79,7 +81,7 @@ export function packageProblems(bytes: Uint8Array): string[] {
   ) {
     problems.push("workbook content type does not match its macro project");
   }
-  return problems;
+  return [...problems, ...tablePartProblems(files)];
 }
 
 interface RawSheet {
