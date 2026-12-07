@@ -10,7 +10,7 @@ use crate::types::{FormulaError, Value};
 
 use super::super::matrix::range_from_ast;
 use super::super::value::text_from_value;
-use super::super::{EvalPass, EvalResult};
+use super::super::{EvalAt, EvalPass, EvalResult};
 
 family_functions! {
     GETPIVOTDATA,
@@ -39,11 +39,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
-    pivot_data(store, args, sheet, pass, depth).unwrap_or_else(Value::Error)
+    pivot_data(store, args, at.sheet, pass, at.depth).unwrap_or_else(Value::Error)
 }
 
 fn pivot_data(

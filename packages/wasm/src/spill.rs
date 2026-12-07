@@ -68,7 +68,7 @@ impl VacatedSpill {
         }
     }
 
-    fn offset(range: SpillRange, cell: CellKey) -> usize {
+    const fn offset(range: SpillRange, cell: CellKey) -> usize {
         (cell.0 - range.anchor.0) as usize * range.cols() + (cell.1 - range.anchor.1) as usize
     }
 
@@ -163,30 +163,30 @@ impl SpillRange {
         })
     }
 
-    pub(crate) fn contains(self, cell: CellKey) -> bool {
+    pub(crate) const fn contains(self, cell: CellKey) -> bool {
         cell.0 >= self.anchor.0
             && cell.0 <= self.row_end
             && cell.1 >= self.anchor.1
             && cell.1 <= self.col_end
     }
 
-    pub(crate) fn intersects(self, other: Self) -> bool {
+    pub(crate) const fn intersects(self, other: Self) -> bool {
         self.anchor.0 <= other.row_end
             && self.row_end >= other.anchor.0
             && self.anchor.1 <= other.col_end
             && self.col_end >= other.anchor.1
     }
 
-    pub(crate) fn is_anchor_only(self) -> bool {
+    pub(crate) const fn is_anchor_only(self) -> bool {
         self.row_end == self.anchor.0 && self.col_end == self.anchor.1
     }
 
-    fn cols(self) -> usize {
+    const fn cols(self) -> usize {
         (self.col_end - self.anchor.1) as usize + 1
     }
 
     /// Cells the range covers, its anchor included.
-    pub(crate) fn cells(self) -> usize {
+    pub(crate) const fn cells(self) -> usize {
         ((self.row_end - self.anchor.0) as usize + 1) * self.cols()
     }
 }

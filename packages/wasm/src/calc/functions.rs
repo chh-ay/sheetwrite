@@ -295,6 +295,13 @@ macro_rules! define_function_registry {
                 .map(|index| FUNCTION_ALIASES[index].1)
         }
 
+        #[cfg_attr(
+            not(feature = "analysis"),
+            allow(
+                clippy::missing_const_for_fn,
+                reason = "with the analysis feature it reads the family table, which a const fn cannot"
+            )
+        )]
         pub(super) fn func_name(func: Func) -> &'static str {
             match func {
                 $(Func::$variant => $canonical,)+

@@ -679,7 +679,7 @@ impl Ast {
     }
 }
 
-fn add_string_memory(value: &String, out: &mut MemoryOwnerStats) {
+const fn add_string_memory(value: &String, out: &mut MemoryOwnerStats) {
     out.add_payload(value.len(), value.capacity());
 }
 

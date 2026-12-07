@@ -1,6 +1,6 @@
 {
   "engine": {
-    "firstLoadBrotliBytes": 415860,
+    "firstLoadBrotliBytes": 415884,
     "modules": {
       "primary": 403979,
       "stats": 28057,
