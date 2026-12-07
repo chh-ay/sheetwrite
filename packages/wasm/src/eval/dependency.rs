@@ -486,119 +486,92 @@ impl DepIndex {
         }) {
             let first = run[0].0;
             let band = first.row / FORMULA_INDEX_PAGE_ROWS;
-            let column = self.exact_column(first.sheet, first.col);
-            let search = self.exact[column]
-                .bands
-                .binary_search_by_key(&band, |stored| stored.band);
-            match search {
-                Ok(position) if run.len() <= IN_PLACE_EDGES => {
-                    self.patch_band_in_place(column, position, run);
+            let column = match self
+                .exact
+                .binary_search_by_key(&(first.sheet, first.col), |column| {
+                    (column.sheet, column.col)
+                }) {
+                Ok(column) => column,
+                Err(column) => {
+                    self.exact.insert(
+                        column,
+                        ExactColumn {
+                            sheet: first.sheet,
+                            col: first.col,
+                            bands: Vec::new(),
+                        },
+                    );
+                    column
                 }
-                Ok(_) | Err(_) => self.rebuild_band(column, search, run, &mut edges),
+            };
+            let bands = &mut self.exact[column].bands;
+            let search = bands.binary_search_by_key(&band, |stored| stored.band);
+            if let (Ok(position), true) = (search, run.len() <= IN_PLACE_EDGES) {
+                let stored = &mut bands[position];
+                self.exact_sources -= stored.sources.len();
+
+                // The removals of a run sort before its additions.
+                for &(cell, reader, added) in run {
+                    if added {
+                        stored.add_edge(cell.row, reader);
+                    } else {
+                        stored.remove_edge(cell.row, reader);
+                    }
+                }
+                self.exact_sources += stored.sources.len();
+                if stored.readers.is_empty() {
+                    bands.remove(position);
+                }
+                if bands.is_empty() {
+                    self.exact.remove(column);
+                }
+                continue;
             }
-            if self.exact[column].bands.is_empty() {
+
+            // The run is sorted by row, then removals before additions, then
+            // reader: search in that order.
+            let removed = |row: u32, reader: FormulaId| {
+                run.binary_search_by(|&(cell, removed, added)| {
+                    (cell.row, added, removed).cmp(&(row, false, reader))
+                })
+                .is_ok()
+            };
+            edges.clear();
+            if let Ok(position) = search {
+                for (row, readers) in bands[position].edges() {
+                    edges.extend(
+                        readers
+                            .iter()
+                            .filter(|&&reader| !removed(row, reader))
+                            .map(|&reader| (row, reader)),
+                    );
+                }
+                self.exact_sources -= bands[position].sources.len();
+            }
+            edges.extend(
+                run.iter()
+                    .filter(|change| change.2)
+                    .map(|&(cell, reader, _)| (cell.row, reader)),
+            );
+            edges.sort_unstable();
+
+            match (search, edges.is_empty()) {
+                (Ok(position), true) => {
+                    bands.remove(position);
+                }
+                (Ok(position), false) => bands[position] = ExactBand::from_edges(band, &edges),
+                (Err(_), true) => {}
+                (Err(position), false) => {
+                    bands.insert(position, ExactBand::from_edges(band, &edges));
+                }
+            }
+            let (Ok(position) | Err(position)) = search;
+            if let Some(stored) = bands.get(position).filter(|stored| stored.band == band) {
+                self.exact_sources += stored.sources.len();
+            }
+            if bands.is_empty() {
                 self.exact.remove(column);
             }
-        }
-    }
-
-    /// The position of the exact column of `sheet` and `col`, inserted
-    /// empty when it is new.
-    fn exact_column(&mut self, sheet: u32, col: u32) -> usize {
-        match self
-            .exact
-            .binary_search_by_key(&(sheet, col), |column| (column.sheet, column.col))
-        {
-            Ok(column) => column,
-            Err(column) => {
-                self.exact.insert(
-                    column,
-                    ExactColumn {
-                        sheet,
-                        col,
-                        bands: Vec::new(),
-                    },
-                );
-                column
-            }
-        }
-    }
-
-    /// Applies a short `run` of changes to the stored band at `position` of
-    /// `column` edge by edge. The removals of a run sort before its additions.
-    fn patch_band_in_place(
-        &mut self,
-        column: usize,
-        position: usize,
-        run: &[(AbsCellKey, FormulaId, bool)],
-    ) {
-        let bands = &mut self.exact[column].bands;
-        let stored = &mut bands[position];
-        self.exact_sources -= stored.sources.len();
-        for &(cell, reader, added) in run {
-            if added {
-                stored.add_edge(cell.row, reader);
-            } else {
-                stored.remove_edge(cell.row, reader);
-            }
-        }
-        self.exact_sources += stored.sources.len();
-        if stored.readers.is_empty() {
-            bands.remove(position);
-        }
-    }
-
-    /// Rebuilds the band that `search` found or places in `column`: its kept
-    /// edges plus the run's additions, through the reusable `edges` buffer.
-    fn rebuild_band(
-        &mut self,
-        column: usize,
-        search: Result<usize, usize>,
-        run: &[(AbsCellKey, FormulaId, bool)],
-        edges: &mut Vec<(u32, FormulaId)>,
-    ) {
-        let band = run[0].0.row / FORMULA_INDEX_PAGE_ROWS;
-        let bands = &mut self.exact[column].bands;
-        // The run is sorted by row, then removals before additions, then
-        // reader: search in that order.
-        let removed = |row: u32, reader: FormulaId| {
-            run.binary_search_by(|&(cell, removed, added)| {
-                (cell.row, added, removed).cmp(&(row, false, reader))
-            })
-            .is_ok()
-        };
-        edges.clear();
-        if let Ok(position) = search {
-            for (row, readers) in bands[position].edges() {
-                edges.extend(
-                    readers
-                        .iter()
-                        .filter(|&&reader| !removed(row, reader))
-                        .map(|&reader| (row, reader)),
-                );
-            }
-            self.exact_sources -= bands[position].sources.len();
-        }
-        edges.extend(
-            run.iter()
-                .filter(|change| change.2)
-                .map(|&(cell, reader, _)| (cell.row, reader)),
-        );
-        edges.sort_unstable();
-
-        match (search, edges.is_empty()) {
-            (Ok(position), true) => {
-                bands.remove(position);
-            }
-            (Ok(position), false) => bands[position] = ExactBand::from_edges(band, edges),
-            (Err(_), true) => {}
-            (Err(position), false) => {
-                bands.insert(position, ExactBand::from_edges(band, edges));
-            }
-        }
-        let (Ok(position) | Err(position)) = search;
-        if let Some(stored) = bands.get(position).filter(|stored| stored.band == band) {
-            self.exact_sources += stored.sources.len();
         }
     }
 
