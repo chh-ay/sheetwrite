@@ -12,8 +12,7 @@ import {
   SHIFT_OFF_SHEET,
   selectedRegion,
 } from "./cell-commands.js";
-import { dialogCheckbox, dialogField, dialogTextBox } from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { h } from "./dom.js";
 import { formulaNameKey } from "./name-key.js";
 import { parseRangeText } from "./panels/range-text.js";
@@ -236,18 +235,19 @@ function range_dialog(
   range: Range,
   options: RangeDialog,
 ): Promise<{ range: Range; headers: boolean } | null> {
-  const reference = dialogTextBox(reference_text(range), MAX_REFERENCE) as HTMLInputElement;
+  const { code } = dialogs;
+  const reference = code.dialogTextBox(reference_text(range), MAX_REFERENCE) as HTMLInputElement;
   reference.spellcheck = false;
   const has_headers =
-    options.headers === null ? null : dialogCheckbox("My table has headers", options.headers);
+    options.headers === null ? null : code.dialogCheckbox("My table has headers", options.headers);
   const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
-  const body = h("div", "sheetwrite-dialog-section", dialogField(options.prompt, reference));
+  const body = h("div", "sheetwrite-dialog-section", code.dialogField(options.prompt, reference));
   if (has_headers !== null) body.append(has_headers.wrapper);
   body.append(status);
 
   const sheet = host.style.sheet();
   let accepted: Range | null = null;
-  const dialog = openDialog(dialogs, {
+  const dialog = code.openDialog(dialogs, {
     title: options.title,
     body,
     buttons: [
@@ -460,12 +460,11 @@ function total_row(
 
 /** Table Design › Header Row or Total Row for `table`, as one undoable step. */
 export function tableRowCommand(
-  host: TableCommandsHost,
+  cells: CellCommandsHost,
   table: WorkbookTable,
   part: "header" | "total",
   on: boolean,
 ): void {
-  const { cells } = host;
   if (cells.style.readOnly()) return;
   const operations = part === "header" ? header_row(cells, table, on) : total_row(cells, table, on);
   if (typeof operations === "string") {

@@ -14,6 +14,7 @@ import {
   dialogTextBox,
 } from "../dialog-fields.js";
 import { alertDialog, openDialog } from "../dialog.js";
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { parseGeneralNumber, shortDateFormat } from "../general-entry.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
@@ -92,9 +93,7 @@ function auto_bound(label: string, shown: string, auto: boolean) {
   box.input.addEventListener("change", () => {
     field.disabled = box.input.checked;
   });
-  const row = document.createElement("div");
-  row.className = "sheetwrite-dialog-row";
-  row.append(box.wrapper, field);
+  const row = h("div", "sheetwrite-dialog-row", box.wrapper, field);
   return { row, box: box.input, field };
 }
 
@@ -139,8 +138,7 @@ export async function openGrouping(
     return parsed === null ? null : parsed.value;
   };
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-section");
   const start = auto_bound(
     "Starting at:",
     show(rule?.start ?? bounds.min),
@@ -170,11 +168,11 @@ export async function openGrouping(
     };
     for (const check of checks) check.input.addEventListener("change", enable);
     enable();
-    const list = document.createElement("div");
-    list.className = "sheetwrite-dialog-choices";
-    list.setAttribute("role", "group");
-    list.setAttribute("aria-label", "By");
-    list.append(...checks.map((check) => check.wrapper));
+    const list = h(
+      "div",
+      { className: "sheetwrite-dialog-choices", role: "group", "aria-label": "By" },
+      ...checks.map((check) => check.wrapper),
+    );
     body.append(dialogGroup("By", [list, dialogField("Number of days:", days)]));
     read_by = () => {
       const parts = checks.filter((check) => check.input.checked).map((check) => check.part);
@@ -272,22 +270,15 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
       (field) => field.name.toLowerCase() === name.trim().toLowerCase(),
     );
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-section");
   const name = dialogTextBox(next_field_name(context, pivot), MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
-  const names = document.createElement("datalist");
-  names.id = `sheetwrite-calculated-fields-${sheet}-${id}`;
+  const names = h("datalist", { id: `sheetwrite-calculated-fields-${sheet}-${id}` });
   name.setAttribute("list", names.id);
   const formula = dialogTextBox(NEW_FORMULA, MAX_FORMULA) as HTMLInputElement;
   formula.spellcheck = false;
-  const add = document.createElement("button");
-  add.type = "button";
-  add.className = "sheetwrite-button";
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "sheetwrite-button";
-  remove.textContent = "Delete";
+  const add = h("button", { type: "button", className: "sheetwrite-button" });
+  const remove = h("button", { type: "button", className: "sheetwrite-button" }, "Delete");
 
   let field_value = context.headers[0] ?? "";
   const fields = dialogListbox(
@@ -300,10 +291,7 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
     },
   );
   fields.list.style.setProperty("--sheetwrite-rows", String(Math.min(8, context.headers.length)));
-  const insert = document.createElement("button");
-  insert.type = "button";
-  insert.className = "sheetwrite-button";
-  insert.textContent = "Insert Field";
+  const insert = h("button", { type: "button", className: "sheetwrite-button" }, "Insert Field");
   const insert_field = (): void => {
     if (field_value === "") return;
     const text = formulaFieldName(field_value);
@@ -322,11 +310,7 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
     add.textContent = match === undefined ? "Add" : "Modify";
     remove.disabled = match === undefined;
     names.replaceChildren(
-      ...(pivot.calculatedFields ?? []).map((field) => {
-        const option = document.createElement("option");
-        option.value = field.name;
-        return option;
-      }),
+      ...(pivot.calculatedFields ?? []).map((field) => h("option", { value: field.name })),
     );
   };
   name.addEventListener("input", () => {
@@ -336,12 +320,8 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
   });
   refresh();
 
-  const name_row = document.createElement("div");
-  name_row.className = "sheetwrite-dialog-row";
-  name_row.append(dialogField("Name:", name), add, remove);
-  const field_row = document.createElement("div");
-  field_row.className = "sheetwrite-dialog-row";
-  field_row.append(fields.element, insert);
+  const name_row = h("div", "sheetwrite-dialog-row", dialogField("Name:", name), add, remove);
+  const field_row = h("div", "sheetwrite-dialog-row", fields.element, insert);
   body.append(name_row, names, dialogField("Formula:", formula), field_row, status);
 
   /** Apply `next`, or show why the pivot refused it; returns whether it applied. */
@@ -449,8 +429,7 @@ export async function openFieldSort(
     list.classList.add("sheetwrite-pivot-suboption");
     options.inputs[at + 1]?.parentElement?.after(list);
   }
-  const summary = document.createElement("p");
-  summary.className = "sheetwrite-dialog-note";
+  const summary = h("p", "sheetwrite-dialog-note");
   const choice = (): FieldSort => {
     const order = options.value();
     if (order === "manual") return { order };
@@ -474,9 +453,12 @@ export async function openFieldSort(
   descending_by.addEventListener("change", refresh);
   refresh();
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
-  body.append(options.group, dialogGroup("Summary", [summary]));
+  const body = h(
+    "div",
+    "sheetwrite-dialog-section",
+    options.group,
+    dialogGroup("Summary", [summary]),
+  );
   const dialog = openDialog(context.host, {
     title: sort_title(caption),
     size: "medium",

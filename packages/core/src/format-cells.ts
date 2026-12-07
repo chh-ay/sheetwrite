@@ -13,14 +13,7 @@ import {
   MAX_TEXT_ROTATION,
 } from "./cell-style-fields.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
-import {
-  dialogCheckbox as checkbox,
-  dialogField as field,
-  type DialogListbox,
-  dialogListbox,
-  dialogTabs,
-} from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogCode, DialogHost, DialogListbox } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import { fillEffectsDialog, gradientCss } from "./fill-effects.js";
@@ -253,6 +246,7 @@ function dial_point(degrees: number, length: number): string {
  * change the button or the dial makes; the box fires its own input events.
  */
 function orientation_control(
+  code: DialogCode,
   start: CellTextRotation,
   changed: () => void,
 ): { readonly element: HTMLElement; value(): CellTextRotation } {
@@ -348,7 +342,7 @@ function orientation_control(
     "sheetwrite-format-cells-orientation",
     stacked,
     dial,
-    field("Degrees", degrees),
+    code.dialogField("Degrees", degrees),
   );
   return { element, value: () => (is_stacked() ? "vertical" : angle()) };
 }
@@ -461,10 +455,16 @@ export function formatCellsDialog(
   grid: DialogHost,
   input: FormatCellsInput,
 ): { readonly result: Promise<FormatCellsChange | null>; close(): void } {
+  const {
+    dialogCheckbox: checkbox,
+    dialogField: field,
+    dialogListbox: dialog_listbox,
+    dialogTabs: dialog_tabs,
+  } = grid.code;
   const id = `sheetwrite-format-cells-${++dialog_count}`;
   const { style } = input;
   const body = h("div", "sheetwrite-format-cells");
-  const tabs = dialogTabs(id, "Format Cells");
+  const tabs = dialog_tabs(id, "Format Cells");
   // The tabs are added in this order below.
   const start_tab = Math.max(0, FORMAT_CELLS_TABS.indexOf(input.tab ?? "number"));
 
@@ -479,7 +479,7 @@ export function formatCellsDialog(
     refresh_number();
     notify();
   };
-  const category = dialogListbox(
+  const category = dialog_listbox(
     `${id}-category`,
     "Category",
     CATEGORIES.map((name) => [name, name] as const),
@@ -506,7 +506,7 @@ export function formatCellsDialog(
     name: NumberCategory,
     types: readonly (readonly [string, string])[],
   ): DialogListbox =>
-    dialogListbox(
+    dialog_listbox(
       `${id}-${name.toLowerCase()}-type`,
       "Type",
       types,
@@ -631,7 +631,7 @@ export function formatCellsDialog(
   const indent = number_box(0, MAX_CELL_INDENT, start_indent);
   const wrap = checkbox("Wrap text", style.wrap === true);
   const shrink = checkbox("Shrink to fit", style.shrinkToFit === true);
-  const orientation = orientation_control(start_rotation, notify);
+  const orientation = orientation_control(grid.code, start_rotation, notify);
   const refresh_alignment = (): void => {
     // Excel offers an indent only to the alignments that start from an edge,
     // and Shrink to fit only to text that stays on one line.
@@ -668,7 +668,7 @@ export function formatCellsDialog(
   const font_panel = tabs.add("Font");
   const theme_font = fontShorthandParts(input.font);
   const start_family = style.fontFamily ?? "";
-  const family = dialogListbox(
+  const family = dialog_listbox(
     `${id}-font`,
     "Font",
     [
@@ -686,7 +686,7 @@ export function formatCellsDialog(
   const start_face = FONT_STYLES.find(
     ([, , bold, italic]) => bold === (style.bold === true) && italic === (style.italic === true),
   )![0];
-  const face = dialogListbox(
+  const face = dialog_listbox(
     `${id}-font-style`,
     "Font style",
     FONT_STYLES.map(([value, label]) => [value, label] as const),
@@ -695,7 +695,7 @@ export function formatCellsDialog(
   );
   const start_points = pixelsToPoints(style.fontSize ?? theme_font.px ?? pointsToPixels(11));
   const sizes = [...new Set([...FONT_SIZES_PT, start_points])].sort((a, b) => a - b);
-  const size = dialogListbox(
+  const size = dialog_listbox(
     `${id}-size`,
     "Size",
     sizes.map((points) => [String(points), String(points)] as const),
@@ -743,7 +743,7 @@ export function formatCellsDialog(
   const edits: { -readonly [Line in BorderLine]?: CellBorder | null } = {};
   const shown_line = (line: BorderLine): CellBorder | null =>
     line in edits ? (edits[line] ?? null) : (input.borders?.[line] ?? null);
-  const line_style = dialogListbox(
+  const line_style = dialog_listbox(
     `${id}-line-style`,
     "Style",
     LINE_STYLES.map(([value, label, line]) => {
@@ -1140,7 +1140,7 @@ export function formatCellsDialog(
     };
   };
 
-  const dialog = openDialog(grid, {
+  const dialog = grid.code.openDialog(grid, {
     title: "Format Cells",
     size: "large",
     body,

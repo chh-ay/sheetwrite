@@ -4,7 +4,7 @@
  * shell the first time a typed value fails a rule.
  */
 
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { h } from "./dom.js";
 import { isGeneralCode } from "./general-format.js";
 import { formatNumber } from "./number-format.js";
@@ -176,7 +176,7 @@ export function validationAlert(
     ),
     text,
   );
-  const dialog = openDialog(grid, {
+  const dialog = grid.code.openDialog(grid, {
     title: rule.errorTitle || DEFAULT_VALIDATION_TITLE,
     role: "alertdialog",
     body,

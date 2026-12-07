@@ -11,6 +11,7 @@ import {
   isExcelCellReference,
   isExcelName,
 } from "../defined-name.js";
+import { h } from "../dom.js";
 import { editDraftFor } from "../edit-draft.js";
 import {
   EDIT_SURFACE_ATTRIBUTE,
@@ -303,12 +304,13 @@ export function createNameBox(
   grid: Grid,
   options: NameBoxOptions = {},
 ): ShellPiece {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "sheetwrite-input sheetwrite-shell-namebox";
-  input.setAttribute("aria-label", options.label ?? "Cell reference");
-  input.autocomplete = "off";
-  input.spellcheck = false;
+  const input = h("input", {
+    type: "text",
+    className: "sheetwrite-input sheetwrite-shell-namebox",
+    "aria-label": options.label ?? "Cell reference",
+    autocomplete: "off",
+    spellcheck: false,
+  });
 
   let committed = "";
   let dirty = false;
@@ -639,15 +641,16 @@ export function createFormulaBar(
   grid: Grid,
   options: FormulaBarOptions = {},
 ): FormulaBarPiece {
-  const input = document.createElement("textarea");
-  input.rows = 1;
-  input.wrap = "off";
-  input.setAttribute("aria-multiline", "true");
-  input.setAttribute(EDIT_SURFACE_ATTRIBUTE, "");
-  input.className = "sheetwrite-textarea sheetwrite-shell-formula";
-  input.setAttribute("aria-label", options.label ?? "Formula bar");
-  input.autocomplete = "off";
-  input.spellcheck = false;
+  const input = h("textarea", {
+    rows: 1,
+    wrap: "off",
+    "aria-multiline": "true",
+    [EDIT_SURFACE_ATTRIBUTE]: "",
+    className: "sheetwrite-textarea sheetwrite-shell-formula",
+    "aria-label": options.label ?? "Formula bar",
+    autocomplete: "off",
+    spellcheck: false,
+  });
 
   const assist = new FormulaAssist({
     highlightCells: (ranges) => grid.highlightCells(ranges),

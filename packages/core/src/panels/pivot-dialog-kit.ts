@@ -4,6 +4,7 @@
 // dialogs' chunk (pivot-dialogs.ts and pivot-group-dialogs.ts).
 
 import { alertDialog, type DialogHost } from "../dialog.js";
+import { h } from "../dom.js";
 import { dialogHostOf } from "../grid-dialogs.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
@@ -43,32 +44,27 @@ export function measureNames(grid: Grid): (id: string) => string {
 
 /** An alert line under a dialog's fields, empty until a check fails. */
 export function statusLine(): HTMLParagraphElement {
-  const status = document.createElement("p");
-  status.className = "sheetwrite-dialog-error";
-  status.setAttribute("role", "alert");
-  return status;
+  return h("p", { className: "sheetwrite-dialog-error", role: "alert" });
 }
 
 /** A read-only line such as Excel's "Source Name: Revenue". */
 export function sourceLine(label: string, value: string): HTMLElement {
-  const line = document.createElement("p");
-  line.className = "sheetwrite-dialog-message";
-  const name = document.createElement("span");
-  name.className = "sheetwrite-dialog-label";
-  name.textContent = `${label}: `;
-  line.append(name, value);
-  return line;
+  return h(
+    "p",
+    "sheetwrite-dialog-message",
+    h("span", "sheetwrite-dialog-label", `${label}: `),
+    value,
+  );
 }
 
 /** A titled group of controls, as Excel's Format and Grand Totals. */
 export function dialogGroup(title: string, rows: readonly HTMLElement[]): HTMLFieldSetElement {
-  const set = document.createElement("fieldset");
-  set.className = "sheetwrite-dialog-group";
-  const legend = document.createElement("legend");
-  legend.className = "sheetwrite-dialog-heading";
-  legend.textContent = title;
-  set.append(legend, ...rows);
-  return set;
+  return h(
+    "fieldset",
+    "sheetwrite-dialog-group",
+    h("legend", "sheetwrite-dialog-heading", title),
+    ...rows,
+  );
 }
 
 const NOT_APPLIED = "The grid did not accept this change.";

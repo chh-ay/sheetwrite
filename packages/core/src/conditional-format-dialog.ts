@@ -9,7 +9,8 @@
 // dialog's own.
 
 import type { BorderEdits } from "./border-edits.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogSurface } from "./dialog.js";
+import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
 import type { CellBorders, CellStyle } from "./types/cell.js";
@@ -21,10 +22,10 @@ import type { CellBorders, CellStyle } from "./types/cell.js";
  * it closes, and gives the focus back to `focus`.
  */
 export function nestedDialogHost(
-  host: DialogHost,
+  host: DialogSurface,
   closers: Set<() => void>,
   focus: () => void,
-): DialogHost {
+): DialogSurface {
   return {
     host: host.host,
     theme: () => host.theme(),
@@ -41,18 +42,21 @@ export function nestedDialogHost(
  */
 export async function ruleFormatDialog(
   code: DialogCodeLoads,
-  host: DialogHost,
+  host: DialogSurface,
   style: CellStyle,
 ): Promise<CellStyle | null> {
   const theme = host.theme();
-  const format = await code.formatCells();
-  const change = await format.formatCellsDialog(host, {
-    style,
-    sample: 1234.5,
-    font: theme.font,
-    lineColor: theme.fg,
-    tab: "font",
-  }).result;
+  const [dialogs, format] = await Promise.all([code.dialogs(), code.formatCells()]);
+  const change = await format.formatCellsDialog(
+    { ...host, code: dialogs },
+    {
+      style,
+      sample: 1234.5,
+      font: theme.font,
+      lineColor: theme.fg,
+      tab: "font",
+    },
+  ).result;
   return change === null ? null : with_border_edits({ ...style, ...change.style }, change.borders);
 }
 
@@ -70,10 +74,7 @@ function with_border_edits(style: CellStyle, edits: BorderEdits | null): CellSty
 
 /** Words between a dialog's controls on one line, as Excel's "and" and "with". */
 function words(text: string): HTMLSpanElement {
-  const span = document.createElement("span");
-  span.className = "sheetwrite-dialog-label sheetwrite-rule-dialog-words";
-  span.textContent = text;
-  return span;
+  return h("span", "sheetwrite-dialog-label sheetwrite-rule-dialog-words", text);
 }
 
 /** One value box of a rule dialog. */
@@ -133,24 +134,20 @@ const MAX_VALUE_LENGTH = 8_192;
  */
 export async function ruleDialog(
   code: DialogCodeLoads,
-  host: DialogHost,
+  host: DialogSurface,
   spec: RuleDialogSpec,
   preview: (answer: RuleDialogResult | null) => void,
 ): Promise<RuleDialogResult | null> {
   const dialogs = await code.dialogs();
-  const body = document.createElement("div");
-  const prompt = document.createElement("p");
-  prompt.className = "sheetwrite-dialog-message";
-  prompt.textContent = spec.prompt;
-  body.append(prompt);
+  const body = h("div", null, h("p", "sheetwrite-dialog-message", spec.prompt));
 
-  const row = document.createElement("div");
-  row.className = "sheetwrite-dialog-row sheetwrite-rule-dialog-row";
+  const row = h("div", "sheetwrite-dialog-row sheetwrite-rule-dialog-row");
   const boxes = spec.values.map((field) => {
-    const box = document.createElement("input");
-    box.className = "sheetwrite-dialog-control sheetwrite-input";
-    box.maxLength = MAX_VALUE_LENGTH;
-    box.value = field.value;
+    const box = h("input", {
+      className: "sheetwrite-dialog-control sheetwrite-input",
+      maxLength: MAX_VALUE_LENGTH,
+      value: field.value,
+    });
     if (field.max !== undefined) {
       box.inputMode = "numeric";
       box.setAttribute("aria-valuemin", "1");
@@ -217,9 +214,7 @@ export async function ruleDialog(
     });
   });
   row.addEventListener("input", refresh);
-  const error = document.createElement("p");
-  error.className = "sheetwrite-dialog-error";
-  error.setAttribute("role", "alert");
+  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
   body.append(row, error);
 
   /** Excel's message for the first box it refuses, or null. */

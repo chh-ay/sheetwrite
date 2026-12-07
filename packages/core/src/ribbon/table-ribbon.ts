@@ -3,6 +3,7 @@
 // styles (`tableCommandsOf`); the rest changes the table at the active cell
 // through the public API.
 
+import { h } from "../dom.js";
 import { type GridTableCommands, tableCommandsOf } from "../grid-dialogs.js";
 import { selectionCell } from "../selection.js";
 import { EMPTY_TABLE_AUTO_FILTER } from "../store/autofilter.js";
@@ -49,12 +50,10 @@ const THUMBNAIL_COLS = 4;
  * the grid's theme, coloured once the grid's table styles have loaded.
  */
 function table_thumbnail(grid: Grid, name: string): HTMLElement {
-  const picture = document.createElement("span");
-  picture.className = "sheetwrite-table-thumbnail";
-  picture.setAttribute("aria-hidden", "true");
+  const picture = h("span", { className: "sheetwrite-table-thumbnail", "aria-hidden": "true" });
   const cells: HTMLElement[] = [];
   for (let index = 0; index < THUMBNAIL_ROWS * THUMBNAIL_COLS; index++) {
-    const cell = document.createElement("span");
+    const cell = h("span");
     cell.style.backgroundColor = grid.getTheme().bg;
     cells.push(picture.appendChild(cell));
   }

@@ -1,12 +1,19 @@
 /**
- * Modal dialogs over the grid: the merge warning, Excel's Insert and Delete
- * choices, and the shell Format Cells uses. The module loads on first use,
- * like the find bar, so a grid that never opens a dialog pays nothing for
- * it.
+ * The dialog shell: modal dialogs over the grid, the merge warning, Excel's
+ * Insert and Delete choices and alerts, and (re-exported) the controls every
+ * dialog shares. The module loads on first use, like the find bar, so a grid
+ * that never opens a dialog pays nothing for it.
+ *
+ * Only the grid imports it, dynamically (`import("./dialog.js")`), and hands
+ * it to each dialog module in its {@link DialogHost}. A dialog module imports
+ * only its types. Then every bundler keeps the shell in one chunk of its
+ * own, whatever its size: webpack copies a module that several chunks import
+ * into each of them while their shared part is under 20 KB.
  */
 
 import { dialogRadios } from "./dialog-fields.js";
 import { dialogHeader } from "./dialog-header.js";
+import { h } from "./dom.js";
 import { checkStylePart } from "./style-parts.js";
 import type { IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
@@ -57,8 +64,22 @@ interface Dialog {
   close(value?: string): void;
 }
 
+export {
+  dialogCheckbox,
+  dialogField,
+  type DialogListbox,
+  dialogListbox,
+  dialogRadios,
+  type DialogTabs,
+  dialogTabs,
+  dialogTextBox,
+} from "./dialog-fields.js";
+
+/** This module: what a dialog module takes from its {@link DialogHost}. */
+export type DialogCode = typeof import("./dialog.js");
+
 /** What a dialog needs from the grid that opens it. */
-export interface DialogHost {
+export interface DialogSurface {
   /** The grid root, which holds the dialog element. */
   readonly host: HTMLElement;
   /** The grid's theme, for the widget variables. */
@@ -69,6 +90,11 @@ export interface DialogHost {
   adopt(close: () => void): void;
   /** The host's icon overrides (`config.icons`), for the close button's glyph. */
   icons(): IconOverrides | undefined;
+}
+
+/** A surface with the dialog shell loaded: what the grid gives a dialog module. */
+export interface DialogHost extends DialogSurface {
+  readonly code: DialogCode;
 }
 
 const FOCUSABLE = "button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
@@ -86,18 +112,19 @@ let dialog_count = 0;
  * button. Keys never reach the grid while the dialog has focus. On close the
  * dialog is removed and the grid gets its focus back.
  */
-export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
+export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog {
   const { host } = grid;
   seedWidgetTheme(host, grid.theme());
   const id = `sheetwrite-dialog-${++dialog_count}`;
 
   // The dialog stays in the grid root, so it inherits the widget variables.
-  const element = document.createElement("dialog");
-  element.className = "sheetwrite-dialog sheetwrite-modal";
-  element.dataset.size = options.size ?? "small";
-  element.setAttribute("role", options.role ?? "dialog");
-  element.setAttribute("aria-modal", "true");
-  element.setAttribute("aria-labelledby", `${id}-title`);
+  const element = h("dialog", {
+    className: "sheetwrite-dialog sheetwrite-modal",
+    "data-size": options.size ?? "small",
+    role: options.role ?? "dialog",
+    "aria-modal": "true",
+    "aria-labelledby": `${id}-title`,
+  });
   // A press on the backdrop keeps focus in the dialog.
   element.addEventListener("pointerdown", (event) => {
     if (event.target === element) event.preventDefault();
@@ -105,15 +132,12 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
 
   const { header, close: close_button } = dialogHeader(options.title, `${id}-title`, grid.icons());
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-body";
+  const body = h("div", "sheetwrite-dialog-body");
   if (typeof options.body === "string") {
-    const message = document.createElement("p");
-    message.id = `${id}-message`;
-    message.className = "sheetwrite-dialog-message";
-    message.textContent = options.body;
-    body.append(message);
-    element.setAttribute("aria-describedby", message.id);
+    body.append(
+      h("p", { id: `${id}-message`, className: "sheetwrite-dialog-message" }, options.body),
+    );
+    element.setAttribute("aria-describedby", `${id}-message`);
   } else {
     body.append(options.body);
   }
@@ -143,14 +167,14 @@ export function openDialog(grid: DialogHost, options: DialogOptions): Dialog {
     if (gutter > 0) element.style.setProperty("--sheetwrite-dialog-gutter", `${gutter}px`);
   };
 
-  const row = document.createElement("div");
-  row.className = "sheetwrite-dialog-buttons";
+  const row = h("div", "sheetwrite-dialog-buttons");
   let default_button: HTMLButtonElement | null = null;
   for (const spec of options.buttons) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "sheetwrite-dialog-button sheetwrite-button";
-    button.textContent = spec.label;
+    const button = h(
+      "button",
+      { type: "button", className: "sheetwrite-dialog-button sheetwrite-button" },
+      spec.label,
+    );
     if (spec.default) {
       button.classList.add("sheetwrite-dialog-default");
       button.dataset.variant = "primary";
@@ -240,26 +264,17 @@ export interface ConfirmOptions {
  * Escape or close.
  */
 export function confirmDialog(
-  grid: DialogHost,
+  grid: DialogSurface,
   options: ConfirmOptions,
 ): { readonly result: Promise<boolean>; close(): void } {
   let body: string | HTMLElement = options.message;
   if (options.details?.length) {
-    const content = document.createElement("div");
-    content.id = `sheetwrite-dialog-details-${++dialog_count}`;
-    content.className = "sheetwrite-dialog-section";
-    const message = document.createElement("p");
-    message.className = "sheetwrite-dialog-message";
-    message.textContent = options.message;
-    const list = document.createElement("ul");
-    list.className = "sheetwrite-dialog-list";
-    for (const line of options.details) {
-      const item = document.createElement("li");
-      item.textContent = line;
-      list.append(item);
-    }
-    content.append(message, list);
-    body = content;
+    body = h(
+      "div",
+      { id: `sheetwrite-dialog-details-${++dialog_count}`, className: "sheetwrite-dialog-section" },
+      h("p", "sheetwrite-dialog-message", options.message),
+      h("ul", "sheetwrite-dialog-list", ...options.details.map((line) => h("li", null, line))),
+    );
   }
   const dialog = openDialog(grid, {
     title: options.title,
@@ -285,7 +300,7 @@ export interface AlertOptions {
  * Tell the user something they must read, as Excel's message boxes do: an
  * alert dialog with the message and OK. Resolves once it closes.
  */
-export async function alertDialog(grid: DialogHost, options: AlertOptions): Promise<void> {
+export async function alertDialog(grid: DialogSurface, options: AlertOptions): Promise<void> {
   await openDialog(grid, {
     title: options.title,
     role: "alertdialog",
@@ -316,7 +331,7 @@ interface ChoiceOptions {
  * `null` for Cancel, Escape or close.
  */
 function choice_dialog(
-  grid: DialogHost,
+  grid: DialogSurface,
   options: ChoiceOptions,
 ): { readonly result: Promise<string | null>; close(): void } {
   // The dialog's title names the group, as Excel's Insert and Delete show no other.
@@ -353,7 +368,7 @@ function choice_dialog(
  * null.
  */
 export function insertDeleteDialog(
-  grid: DialogHost,
+  grid: DialogSurface,
   insert: boolean,
   wide: boolean,
 ): { readonly result: Promise<string | null>; close(): void } {

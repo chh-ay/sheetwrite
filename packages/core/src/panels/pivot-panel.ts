@@ -7,6 +7,7 @@
 // with Excel's update options (pivot-update.ts); Defer Layout Update holds
 // the changes until Update.
 
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isEngineFamilyLoaded } from "../engine.js";
 import { patchSheetId } from "../operation-facts.js";
@@ -27,10 +28,12 @@ import type {
 } from "../types/pivot.js";
 import type { WorkbookTable } from "../types/table.js";
 import {
+  panelActions,
   panelButton,
   panelCheckbox,
   panelControl,
   panelField,
+  panelNote,
   panelSection,
   panelStatus,
   panelSubmit,
@@ -307,10 +310,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
           );
           commit({ ...pivot, values }, box_key, `${measure.name} removed`);
         });
-        const badge = document.createElement("span");
-        badge.className = "sheetwrite-panel-badge";
-        badge.textContent = MEASURE_BADGE;
-        item.append(badge, menu);
+        item.append(h("span", "sheetwrite-panel-badge", MEASURE_BADGE), menu);
         list.appendChild(item);
       }
       section.appendChild(list);
@@ -483,15 +483,12 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     field_section.appendChild(search);
     // The fields scroll on their own between the search and the areas, so
     // the four areas stay in view, as in Excel's pane.
-    const fields_pane = document.createElement("div");
-    fields_pane.className = "sheetwrite-pivot-fields-pane";
-    fields_pane.appendChild(list);
+    const fields_pane = h("div", "sheetwrite-pivot-fields-pane", list);
     append_related_tables(fields_pane, pivot);
     append_measures(fields_pane, pivot);
     target.append(field_section, fields_pane);
 
-    const areas = document.createElement("div");
-    areas.className = "sheetwrite-pivot-areas";
+    const areas = h("div", "sheetwrite-pivot-areas");
     const actions: AreaActions = {
       dragState: () => drag,
       startDrag: (state) => {
@@ -527,8 +524,6 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       areas.appendChild(area_section(area, label, pivot, header, actions));
     }
     // Excel's Defer Layout Update and Update, under the areas.
-    const defer = document.createElement("div");
-    defer.className = "sheetwrite-panel-actions";
     const { element: defer_label, box: defer_box } = panelCheckbox(
       "Defer Layout Update",
       deferring,
@@ -543,8 +538,7 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
     });
     const update_button = panelButton("Update", update, "defer-update");
     update_button.disabled = deferred === null;
-    defer.append(defer_label, update_button);
-    target.append(areas, defer, status);
+    target.append(areas, panelActions(defer_label, update_button), status);
     apply_search(target);
   };
 
@@ -624,10 +618,7 @@ function first_placement(pivot: PivotDefinition, field: number): PivotPlacement 
 
 /** A list of field rows; the search reads the names of its rows. */
 function field_list(label: string): HTMLUListElement {
-  const list = document.createElement("ul");
-  list.className = "sheetwrite-panel-fields";
-  list.setAttribute("aria-label", label);
-  return list;
+  return h("ul", { className: "sheetwrite-panel-fields", "aria-label": label });
 }
 
 /**
@@ -640,13 +631,10 @@ function field_row(
   focus_key: string,
   toggle: (checked: boolean) => void,
 ): HTMLLIElement {
-  const item = document.createElement("li");
-  item.className = "sheetwrite-panel-field-item";
   const { element, box } = panelCheckbox(name, checked, focus_key);
   element.classList.add("sheetwrite-panel-field-name");
   box.addEventListener("change", () => toggle(box.checked));
-  item.appendChild(element);
-  return item;
+  return h("li", "sheetwrite-panel-field-item", element);
 }
 
 /**
@@ -732,9 +720,7 @@ function same_fields(
 }
 
 function note(text: string, alert = false): HTMLElement {
-  const element = document.createElement("p");
-  element.className = "sheetwrite-panel-note";
-  element.textContent = text;
+  const element = panelNote(text);
   if (alert) element.setAttribute("role", "alert");
   return element;
 }
@@ -770,32 +756,32 @@ function area_section(
   header: (field: number) => string,
   actions: AreaActions,
 ): HTMLElement {
-  const section = document.createElement("section");
-  section.className = "sheetwrite-pivot-area";
-  const heading = document.createElement("h3");
-  heading.className = "sheetwrite-panel-heading sheetwrite-heading";
-  heading.textContent = label;
-  const list = document.createElement("ul");
-  list.className = "sheetwrite-panel-area";
-  list.dataset.area = area;
-  list.setAttribute("aria-label", label);
+  const section = h(
+    "section",
+    "sheetwrite-pivot-area",
+    h("h3", "sheetwrite-panel-heading sheetwrite-heading", label),
+  );
+  const list = h("ul", {
+    className: "sheetwrite-panel-area",
+    "data-area": area,
+    "aria-label": label,
+  });
 
   const entries = areaFields(pivot, area);
   if (entries.length === 0) {
-    const empty = document.createElement("li");
-    empty.className = "sheetwrite-panel-area-empty";
-    empty.textContent = globalThis.matchMedia?.("(pointer: coarse)").matches
-      ? EMPTY_AREA_TOUCH
-      : EMPTY_AREA;
-    list.appendChild(empty);
+    list.append(
+      h(
+        "li",
+        "sheetwrite-panel-area-empty",
+        globalThis.matchMedia?.("(pointer: coarse)").matches ? EMPTY_AREA_TOUCH : EMPTY_AREA,
+      ),
+    );
   }
 
   const last = entries.length - 1;
   entries.forEach((field, index) => {
     const placement: PivotPlacement = { area, index };
-    const item = document.createElement("li");
-    item.className = "sheetwrite-panel-area-item";
-    item.draggable = true;
+    const item = h("li", { className: "sheetwrite-panel-area-item", draggable: true });
     const value = area === "values" ? pivot.values[index] : undefined;
     const measure = value && "measure" in value ? actions.measureName(value.measure) : undefined;
     const caption =
@@ -805,12 +791,8 @@ function area_section(
         ? value_caption(value.aggregation, header(field))
         : header(field));
 
-    const name = document.createElement("span");
-    name.className = "sheetwrite-panel-field-name";
-    name.textContent = caption;
     // A narrow chip cuts its caption with an ellipsis; the tooltip has it whole.
-    name.title = caption;
-    item.appendChild(name);
+    item.append(h("span", { className: "sheetwrite-panel-field-name", title: caption }, caption));
 
     // Up, Down, Beginning and End keep the entry in its area, so it needs no
     // type or values; a measure value moves this way too.
@@ -900,7 +882,7 @@ function area_section(
     actions.move(state.field, area, state.from, at, header(state.field));
   });
 
-  section.append(heading, list);
+  section.append(list);
   return section;
 }
 
@@ -929,9 +911,10 @@ function settings_form(
 ): HTMLFormElement {
   const { area, index } = placement;
   const first_key = `${area}-${index}-settings`;
-  const form = document.createElement("form");
-  form.className = "sheetwrite-pivot-settings";
-  form.setAttribute("aria-label", `${caption} settings`);
+  const form = h("form", {
+    className: "sheetwrite-pivot-settings",
+    "aria-label": `${caption} settings`,
+  });
 
   let apply: () => PivotDefinition;
   if (area === "filters") {
@@ -945,10 +928,7 @@ function settings_form(
     apply = () => setSortOrder(pivot, area, field, select.value === "descending");
   }
 
-  const buttons = document.createElement("div");
-  buttons.className = "sheetwrite-panel-actions";
-  buttons.append(panelSubmit("OK"), panelButton("Cancel", actions.closeSettings));
-  form.appendChild(buttons);
+  form.append(panelActions(panelSubmit("OK"), panelButton("Cancel", actions.closeSettings)));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     actions.commit(apply(), `${area}-${index}-menu`);
@@ -974,10 +954,11 @@ function filter_settings(
 ): () => PivotDefinition {
   const kept = new Set(pivot.filters?.[index]?.values ?? []);
   const all = [...new Set([...actions.distinctValues(field), ...kept])].sort(compareScalars);
-  const group = document.createElement("div");
-  group.className = "sheetwrite-pivot-filter-values";
-  group.setAttribute("role", "group");
-  group.setAttribute("aria-label", `Values of ${field_name} to show`);
+  const group = h("div", {
+    className: "sheetwrite-pivot-filter-values",
+    role: "group",
+    "aria-label": `Values of ${field_name} to show`,
+  });
   const boxes = all.map((value, position) => {
     const { element, box } = panelCheckbox(
       scalarLabel(value),

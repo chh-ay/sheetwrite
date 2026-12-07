@@ -4,6 +4,7 @@
 // Label Options and Number, under Excel's names. Each change is ONE
 // `grid.setChart`, so one undo step.
 
+import { h } from "../dom.js";
 import { dropdown, type DropdownOption } from "../dropdown.js";
 import type {
   ChartAxis,
@@ -178,10 +179,7 @@ export function formatChartPanel(
       const build = (target: HTMLElement): void => {
         const chart = read();
         if (chart === null) {
-          const missing = document.createElement("p");
-          missing.className = "sheetwrite-panel-note";
-          missing.textContent = MISSING_CHART;
-          target.appendChild(missing);
+          target.append(h("p", "sheetwrite-panel-note", MISSING_CHART));
           return;
         }
         target.append(...element_sections(chart, element, commit, reopen));
@@ -276,13 +274,14 @@ function color_field(
 ): HTMLElement {
   const theme = value !== undefined && value.startsWith("accent");
   const choice = panelField(label, dropdown(COLOR_OPTIONS, theme ? value : CUSTOM), focus_key);
-  const custom = document.createElement("input");
-  custom.type = "color";
-  custom.className = "sheetwrite-panel-control";
-  custom.setAttribute("aria-label", `${label}: custom color`);
-  custom.dataset.focusKey = `${focus_key}-custom`;
-  custom.value = !theme && value !== undefined && value !== NONE ? value : "#4472c4";
-  custom.hidden = theme;
+  const custom = h("input", {
+    type: "color",
+    className: "sheetwrite-panel-control",
+    "aria-label": `${label}: custom color`,
+    "data-focus-key": `${focus_key}-custom`,
+    value: !theme && value !== undefined && value !== NONE ? value : "#4472c4",
+    hidden: theme,
+  });
   choice.control.addEventListener("change", () => {
     const picked = choice.control.value;
     custom.hidden = picked !== CUSTOM;

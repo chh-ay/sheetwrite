@@ -3,8 +3,7 @@
 // outside, or focus leaving it), and Excel's Move or Copy dialog. They load on
 // first use.
 
-import { dialogCheckbox, dialogListbox } from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { h } from "./dom.js";
 import { listStep } from "./list-step.js";
 import type { SheetTabs } from "./sheet-tabs.js";
@@ -112,7 +111,7 @@ export async function moveCopyDialog(
     }
   }
   choices.push([String(sheets.length), "(move to end)"]);
-  const before = dialogListbox(
+  const before = dialogs.code.dialogListbox(
     `sheetwrite-move-copy-${++dialog_count}`,
     "Before sheet:",
     choices,
@@ -120,10 +119,10 @@ export async function moveCopyDialog(
     // The choice is read on OK.
     () => {},
   );
-  const copy = dialogCheckbox("Create a copy", false);
+  const copy = dialogs.code.dialogCheckbox("Create a copy", false);
   const body = h("div", "sheetwrite-dialog-section", before.element, copy.wrapper);
 
-  const answer = await openDialog(dialogs, {
+  const answer = await dialogs.code.openDialog(dialogs, {
     title: "Move or Copy",
     body,
     buttons: [

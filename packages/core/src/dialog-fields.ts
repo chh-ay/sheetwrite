@@ -3,20 +3,21 @@
  * checkbox, a radio group, and the tabs of Format Cells and Data Validation.
  * They carry the shared control primitives (`primitives.css`) and the
  * dialog's layout classes, so every dialog lines up the same way. They load
- * with the dialogs and panels that use them; the dropdown is `dropdown.ts`.
+ * with the dialog shell, which re-exports them (`dialog.ts`); the dropdown is
+ * `dropdown.ts`.
  */
 
+import { h } from "./dom.js";
 import { listStep } from "./list-step.js";
 
 /** A label over its control. */
 export function dialogField(label: string, control: HTMLElement): HTMLLabelElement {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-field";
-  const text = document.createElement("span");
-  text.className = "sheetwrite-dialog-label";
-  text.textContent = label;
-  wrapper.append(text, control);
-  return wrapper;
+  return h(
+    "label",
+    "sheetwrite-dialog-field",
+    h("span", "sheetwrite-dialog-label", label),
+    control,
+  );
 }
 
 /** A one-line text box, or a multi-line one. */
@@ -25,11 +26,11 @@ export function dialogTextBox(
   maxLength: number,
   multiline = false,
 ): HTMLInputElement | HTMLTextAreaElement {
-  const element = document.createElement(multiline ? "textarea" : "input");
-  element.className = `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`;
-  element.maxLength = maxLength;
-  element.value = value;
-  return element;
+  return h(multiline ? "textarea" : "input", {
+    className: `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`,
+    maxLength,
+    value,
+  });
 }
 
 /** A checkbox whose whole row is its label. */
@@ -37,14 +38,8 @@ export function dialogCheckbox(
   label: string | Node,
   checked: boolean,
 ): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
-  const wrapper = document.createElement("label");
-  wrapper.className = "sheetwrite-dialog-choice sheetwrite-choice";
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.className = "sheetwrite-check";
-  input.checked = checked;
-  wrapper.append(input, label);
-  return { wrapper, input };
+  const input = h("input", { type: "checkbox", className: "sheetwrite-check", checked });
+  return { wrapper: h("label", "sheetwrite-dialog-choice sheetwrite-choice", input, label), input };
 }
 
 /**
@@ -57,25 +52,18 @@ export function dialogRadios(
   options: readonly (readonly [string, string | Node])[],
   value: string,
 ): { group: HTMLFieldSetElement; inputs: HTMLInputElement[]; value: () => string } {
-  const group = document.createElement("fieldset");
-  group.className = "sheetwrite-dialog-choices";
-  if (legend !== null) {
-    const title = document.createElement("legend");
-    title.className = "sheetwrite-dialog-heading sheetwrite-heading";
-    title.textContent = legend;
-    group.append(title);
-  }
+  const group = h("fieldset", "sheetwrite-dialog-choices");
+  if (legend !== null)
+    group.append(h("legend", "sheetwrite-dialog-heading sheetwrite-heading", legend));
   const inputs = options.map(([option_value, label]) => {
-    const wrapper = document.createElement("label");
-    wrapper.className = "sheetwrite-dialog-choice sheetwrite-choice";
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.className = "sheetwrite-radio";
-    input.name = name;
-    input.value = option_value;
-    input.checked = option_value === value;
-    wrapper.append(input, label);
-    group.append(wrapper);
+    const input = h("input", {
+      type: "radio",
+      className: "sheetwrite-radio",
+      name,
+      value: option_value,
+      checked: option_value === value,
+    });
+    group.append(h("label", "sheetwrite-dialog-choice sheetwrite-choice", input, label));
     return input;
   });
   return {
@@ -110,28 +98,30 @@ export function dialogListbox(
   value: string,
   onChange: (value: string) => void,
 ): DialogListbox {
-  const element = document.createElement("div");
-  element.className = "sheetwrite-dialog-field";
-  const title = document.createElement("span");
-  title.id = `${id}-label`;
-  title.className = "sheetwrite-dialog-label";
-  title.textContent = label;
-  const list = document.createElement("div");
-  list.className = "sheetwrite-dialog-listbox sheetwrite-menu";
-  list.setAttribute("role", "listbox");
-  list.setAttribute("aria-labelledby", title.id);
-  list.tabIndex = 0;
-  const rows = options.map(([option_value, text], index) => {
-    const row = document.createElement("div");
-    row.id = `${id}-option-${index}`;
-    row.className = "sheetwrite-row";
-    row.setAttribute("role", "option");
-    row.dataset.value = option_value;
-    row.append(text);
-    return row;
-  });
-  list.append(...rows);
-  element.append(title, list);
+  const title = h("span", { id: `${id}-label`, className: "sheetwrite-dialog-label" }, label);
+  const rows = options.map(([option_value, text], index) =>
+    h(
+      "div",
+      {
+        id: `${id}-option-${index}`,
+        className: "sheetwrite-row",
+        role: "option",
+        "data-value": option_value,
+      },
+      text,
+    ),
+  );
+  const list = h(
+    "div",
+    {
+      className: "sheetwrite-dialog-listbox sheetwrite-menu",
+      role: "listbox",
+      "aria-labelledby": title.id,
+      tabIndex: 0,
+    },
+    ...rows,
+  );
+  const element = h("div", "sheetwrite-dialog-field", title, list);
 
   let selected = Math.max(
     0,
@@ -202,12 +192,13 @@ export interface DialogTabs {
  * enters the shown panel. `id` prefixes the elements' IDs.
  */
 export function dialogTabs(id: string, label: string): DialogTabs {
-  const list = document.createElement("div");
-  list.className = "sheetwrite-dialog-tabs sheetwrite-segmented";
   // A dialog's tabs span its content: equal columns, edges on the fields' edges.
-  list.dataset.width = "full";
-  list.setAttribute("role", "tablist");
-  list.setAttribute("aria-label", label);
+  const list = h("div", {
+    className: "sheetwrite-dialog-tabs sheetwrite-segmented",
+    "data-width": "full",
+    role: "tablist",
+    "aria-label": label,
+  });
   const tabs: HTMLButtonElement[] = [];
   const panels: HTMLElement[] = [];
 
@@ -224,18 +215,23 @@ export function dialogTabs(id: string, label: string): DialogTabs {
 
   const add = (text: string): HTMLElement => {
     const index = tabs.length;
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.id = `${id}-tab-${index}`;
-    tab.className = "sheetwrite-dialog-tab sheetwrite-segment";
-    tab.setAttribute("role", "tab");
-    tab.textContent = text;
-    const panel = document.createElement("div");
-    panel.id = `${id}-panel-${index}`;
-    panel.className = "sheetwrite-dialog-section";
-    panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", tab.id);
-    tab.setAttribute("aria-controls", panel.id);
+    const tab = h(
+      "button",
+      {
+        type: "button",
+        id: `${id}-tab-${index}`,
+        className: "sheetwrite-dialog-tab sheetwrite-segment",
+        role: "tab",
+        "aria-controls": `${id}-panel-${index}`,
+      },
+      text,
+    );
+    const panel = h("div", {
+      id: `${id}-panel-${index}`,
+      className: "sheetwrite-dialog-section",
+      role: "tabpanel",
+      "aria-labelledby": tab.id,
+    });
     tab.addEventListener("click", () => show(index));
     tabs.push(tab);
     panels.push(panel);

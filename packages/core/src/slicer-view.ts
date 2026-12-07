@@ -11,6 +11,7 @@ import {
   timelineDatesOf,
 } from "./dashboard/dashboard-engine.js";
 import { dateToSerial, serialToDate } from "./date-serial.js";
+import { h } from "./dom.js";
 import { iconNode } from "./icons/resolve.js";
 import { formatNumber } from "./number-format.js";
 import { scalarLabel } from "./panels/pivot-model.js";
@@ -76,25 +77,23 @@ function tool(
   label: string,
   run: () => void,
 ): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "sheetwrite-slicer-tool";
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.appendChild(iconNode(icon, context.icons()));
+  const button = h(
+    "button",
+    { type: "button", className: "sheetwrite-slicer-tool", title: label, "aria-label": label },
+    iconNode(icon, context.icons()),
+  );
   button.addEventListener("click", run);
   return button;
 }
 
 /** The header of a slicer or timeline: its caption, then its tools. */
 function header(caption: string, tools: readonly HTMLElement[]): HTMLElement {
-  const bar = document.createElement("div");
-  bar.className = "sheetwrite-slicer-header";
-  const text = document.createElement("span");
-  text.className = "sheetwrite-slicer-caption";
-  text.textContent = caption;
-  bar.append(text, ...tools);
-  return bar;
+  return h(
+    "div",
+    "sheetwrite-slicer-header",
+    h("span", "sheetwrite-slicer-caption", caption),
+    ...tools,
+  );
 }
 
 /** The items a click on `value` keeps; undefined keeps every item. */
@@ -136,10 +135,11 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
     const clear = tool(context, "clearFilter", "Clear Filter (Alt+C)", () => choose(undefined));
     clear.disabled = kept === undefined;
 
-    const list = document.createElement("div");
-    list.className = "sheetwrite-slicer-items";
-    list.setAttribute("role", "listbox");
-    list.setAttribute("aria-multiselectable", "true");
+    const list = h("div", {
+      className: "sheetwrite-slicer-items",
+      role: "listbox",
+      "aria-multiselectable": "true",
+    });
     list.style.gridTemplateColumns = `repeat(${current.columns ?? 1}, minmax(0, ${
       current.buttonWidth === undefined ? "1fr" : `${current.buttonWidth}px`
     }))`;
@@ -148,17 +148,18 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
       `${current.buttonHeight ?? DEFAULT_BUTTON_HEIGHT}px`,
     );
     for (const item of items) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sheetwrite-slicer-item";
-      button.setAttribute("role", "option");
-      button.textContent = item_label(item.value, format);
-      button.setAttribute(
-        "aria-selected",
-        String(kept === undefined || kept.some((entry) => entry === item.value)),
-      );
       // Excel dims an item no row has under the other filters; it stays selectable.
-      if (!item.hasData) button.dataset.empty = "";
+      const button = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-slicer-item",
+          role: "option",
+          "aria-selected": String(kept === undefined || kept.some((entry) => entry === item.value)),
+          "data-empty": item.hasData ? null : "",
+        },
+        item_label(item.value, format),
+      );
       button.addEventListener("click", (event) =>
         choose(
           next_selection(items, kept, item.value, multi_select || event.ctrlKey || event.metaKey),
@@ -321,24 +322,16 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     const parts: HTMLElement[] = [];
     if (current.showHeader !== false) parts.push(header(caption_of(context, current), [clear]));
 
-    const bar = document.createElement("div");
-    bar.className = "sheetwrite-timeline-bar";
+    const bar = h("div", "sheetwrite-timeline-bar");
     if (current.showSelectionLabel !== false) {
-      const label = document.createElement("span");
-      label.className = "sheetwrite-timeline-label";
-      label.textContent = span_label(span, level);
-      bar.appendChild(label);
+      bar.append(h("span", "sheetwrite-timeline-label", span_label(span, level)));
     }
     if (current.showTimeLevel !== false) {
-      const picker = document.createElement("select");
-      picker.className = "sheetwrite-timeline-level";
-      picker.setAttribute("aria-label", "Time Level");
-      for (const { value, label } of LEVELS) {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = label;
-        picker.appendChild(option);
-      }
+      const picker = h(
+        "select",
+        { className: "sheetwrite-timeline-level", "aria-label": "Time Level" },
+        ...LEVELS.map(({ value, label }) => h("option", { value }, label)),
+      );
       picker.value = level;
       picker.disabled = context.readOnly();
       picker.addEventListener("change", () =>
@@ -348,11 +341,12 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     }
     parts.push(bar);
 
-    const band = document.createElement("div");
-    band.className = "sheetwrite-timeline-band";
-    band.dataset.scrollbar = String(current.showScrollbar !== false);
-    band.setAttribute("role", "listbox");
-    band.setAttribute("aria-label", caption_of(context, current));
+    const band = h("div", {
+      className: "sheetwrite-timeline-band",
+      "data-scrollbar": String(current.showScrollbar !== false),
+      role: "listbox",
+      "aria-label": caption_of(context, current),
+    });
     const periods = dates === null ? [] : timeline_periods(dates.first, dates.last, level);
     let anchor: TimelinePeriod | null = null;
     const pick = (period: TimelinePeriod, extend: boolean): void => {
@@ -361,16 +355,19 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
       choose({ start: Math.min(from.start, period.start), end: Math.max(from.end, period.end) });
     };
     for (const period of periods) {
-      const cell = document.createElement("button");
-      cell.type = "button";
-      cell.className = "sheetwrite-timeline-period";
-      cell.setAttribute("role", "option");
-      cell.setAttribute(
-        "aria-selected",
-        String(span !== undefined && period.start <= span.end && period.end >= span.start),
+      const cell = h(
+        "button",
+        {
+          type: "button",
+          className: "sheetwrite-timeline-period",
+          role: "option",
+          "aria-selected": String(
+            span !== undefined && period.start <= span.end && period.end >= span.start,
+          ),
+          "data-group": period.group,
+        },
+        period.label,
       );
-      if (period.group !== null) cell.dataset.group = period.group;
-      cell.textContent = period.label;
       // A drag across the band selects every period it passes, as Excel's
       // selection handles do; Shift with a click extends the span.
       cell.addEventListener("pointerdown", (event) => {

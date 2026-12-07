@@ -4,7 +4,7 @@
 // `setConfig` and reaches the host as one `key-bindings-change` event; the
 // host stores the bindings, which are a user preference, not workbook data.
 
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { h } from "./dom.js";
 import {
   assignKeys,
@@ -223,7 +223,7 @@ class KeyboardSettingsPanel {
     this.body.addEventListener("focusout", this.on_focusout);
     this.render();
 
-    const dialog = openDialog(
+    const dialog = host.dialogs.code.openDialog(
       { ...host.dialogs, returnFocus: () => this.return_focus() },
       {
         title: "Keyboard shortcuts",

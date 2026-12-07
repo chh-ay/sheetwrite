@@ -4,6 +4,7 @@
 // slicer's name, caption, sort and items with no data. Each submit is one
 // transaction, so one undo takes it back.
 
+import { h } from "../dom.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { reportConnectionOps, slicerPivots, workbookSlicers } from "../slicers.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -70,8 +71,7 @@ export function insertSlicerPanel(grid: Grid, kind: SheetSlicer["kind"]): GridPa
   return {
     title,
     render(body) {
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const focus = focus_pivot(grid);
       const status = panelStatus();
       const fields = focus
@@ -148,8 +148,7 @@ export function reportConnectionsPanel(grid: Grid, slicer: SheetSlicer): GridPan
   return {
     title: `Report Connections (${slicer.name})`,
     render(body) {
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const sheets = grid.store.getWorkbook().sheets;
       const source = JSON.stringify(slicerPivots(sheets, slicer)[0]?.pivot.source);
       const section = panelSection("PivotTables");
@@ -202,8 +201,7 @@ export function slicerSettingsPanel(grid: Grid, slicer: SheetSlicer): GridPanel 
   return {
     title: "Slicer Settings",
     render(body) {
-      const form = document.createElement("form");
-      form.className = "sheetwrite-panel-form";
+      const form = h("form", "sheetwrite-panel-form");
       const name = panelField("Name", panelTextInput(slicer.name), "slicerName");
       const caption = panelField("Caption", panelTextInput(slicer.caption ?? ""), "slicerCaption");
       const header = panelCheckbox("Display header", slicer.showHeader !== false);

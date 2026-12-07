@@ -14,7 +14,7 @@ import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
 import { isDashboard } from "./dashboard.js";
 import { dateToSerial } from "./date-serial.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogSurface } from "./dialog.js";
 import type { EditDraftSink } from "./edit-draft.js";
 import {
   type EditCompletion,
@@ -258,7 +258,7 @@ interface InteractionDependencies {
   cancelCut: () => boolean;
   readOnly: () => boolean;
   /** Where the grid's dialogs open, such as the message for a formula that does not parse. */
-  dialogs: DialogHost;
+  dialogs: DialogSurface;
 }
 
 /**
@@ -942,13 +942,13 @@ export class InteractionSessions {
       generation === this.generation && address.sheet === this.deps.activeSheet()
         ? this.deps.toViewRow(address.row)
         : null;
-    void import("./validation-alert.js").then(
-      async ({ validationAlert: validation_alert }) => {
+    void Promise.all([import("./validation-alert.js"), import("./dialog.js")]).then(
+      async ([{ validationAlert: validation_alert }, code]) => {
         let view_row = current();
         if (view_row === null || this.isEditing) return;
         this.beginEdit(view_row, address.col, text, false, false);
         const shown = this.generation;
-        const answer = await validation_alert(this.deps.dialogs, rule, format).result;
+        const answer = await validation_alert({ ...this.deps.dialogs, code }, rule, format).result;
         if (shown !== this.generation) return;
         this.cancel_editor();
         view_row = this.deps.toViewRow(address.row);

@@ -1,5 +1,4 @@
-import type { dialogCheckbox, dialogField, dialogListbox, dialogTextBox } from "./dialog-fields.js";
-import type { confirmDialog, DialogHost, openDialog } from "./dialog.js";
+import type { DialogCode, DialogHost, DialogSurface } from "./dialog.js";
 import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { ConditionalFormatRule } from "./types/cell.js";
@@ -7,8 +6,8 @@ import type { Grid } from "./types/grid.js";
 import type { SheetSlicer } from "./types/slicer.js";
 import type { WorkbookTable } from "./types/table.js";
 
-/** Each grid's dialog host, so chrome built outside the grid (the shell's name box) opens its dialogs. */
-const hosts = new WeakMap<Grid, DialogHost>();
+/** Each grid's dialog surface, so chrome built outside the grid (the shell's name box) opens its dialogs. */
+const hosts = new WeakMap<Grid, DialogSurface>();
 
 /** Each grid's alert, which loads the dialog code on first use. */
 const alerts = new WeakMap<Grid, (title: string, message: string) => void>();
@@ -34,15 +33,15 @@ const table_commands = new WeakMap<Grid, GridTableCommands>();
 
 export function registerDialogHost(
   grid: Grid,
-  host: DialogHost,
+  host: DialogSurface,
   alert: (title: string, message: string) => void,
 ): void {
   hosts.set(grid, host);
   alerts.set(grid, alert);
 }
 
-/** The host that opens `grid`'s dialogs; undefined for a grid that registered none. */
-export function dialogHostOf(grid: Grid): DialogHost | undefined {
+/** The surface `grid`'s dialogs open on; undefined for a grid that registered none. */
+export function dialogHostOf(grid: Grid): DialogSurface | undefined {
   return hosts.get(grid);
 }
 
@@ -55,34 +54,20 @@ export function gridAlert(grid: Grid, title: string, message: string): void {
   alerts.get(grid)?.(title, message);
 }
 
-/** What a lazy chunk's own dialogs use of the dialog code (`dialog.ts`). */
-export interface DialogCode {
-  readonly openDialog: typeof openDialog;
-  readonly confirmDialog: typeof confirmDialog;
-}
-
-/** What they use of the controls dialogs share (`dialog-fields.ts`). */
-export interface DialogFieldsCode {
-  readonly dialogCheckbox: typeof dialogCheckbox;
-  readonly dialogField: typeof dialogField;
-  readonly dialogListbox: typeof dialogListbox;
-  readonly dialogTextBox: typeof dialogTextBox;
-}
-
-/** What they use of Format Cells (`format-cells.ts`), for a rule's format. */
+/** What a lazy chunk's own dialogs use of Format Cells (`format-cells.ts`), for a rule's format. */
 interface FormatCellsCode {
   readonly formatCellsDialog: typeof formatCellsDialog;
 }
 
 /**
- * How a grid loads the dialog code, for a lazy chunk that builds dialogs of
- * its own (the conditional-format rule dialogs). The grid's loads keep the
- * code in the chunks the grid's own dialogs use, in every bundler; a load
- * from the lazy chunk would make bundlers copy it into every dialog's chunk.
+ * How a grid loads the dialog shell and Format Cells, for a lazy chunk that
+ * builds dialogs of its own (the conditional-format rule dialogs, the pivot
+ * dialogs). The grid's loads keep the code in the chunks the grid's own
+ * dialogs use, in every bundler; a load from the lazy chunk would make
+ * bundlers copy it into every dialog's chunk.
  */
 export interface DialogCodeLoads {
   readonly dialogs: () => Promise<DialogCode>;
-  readonly fields: () => Promise<DialogFieldsCode>;
   readonly formatCells: () => Promise<FormatCellsCode>;
 }
 
@@ -96,6 +81,17 @@ export function registerDialogCode(grid: Grid, loads: DialogCodeLoads): void {
 /** `grid`'s dialog code loads; undefined for a grid that registered none. */
 export function dialogCodeOf(grid: Grid): DialogCodeLoads | undefined {
   return dialog_code.get(grid);
+}
+
+/**
+ * `grid`'s dialog host with the shell loaded, for a lazy chunk's own
+ * dialogs; undefined for a grid that registered none.
+ */
+export async function loadDialogHost(grid: Grid): Promise<DialogHost | undefined> {
+  const surface = hosts.get(grid);
+  const loads = dialog_code.get(grid);
+  if (surface === undefined || loads === undefined) return undefined;
+  return { ...surface, code: await loads.dialogs() };
 }
 
 /**

@@ -14,8 +14,7 @@
 import { colToA1 } from "./a1.js";
 import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
 import { readRowValues } from "./data-window-reads.js";
-import { dialogCheckbox } from "./dialog-fields.js";
-import { type DialogHost, openDialog } from "./dialog.js";
+import type { DialogHost } from "./dialog.js";
 import { h } from "./dom.js";
 import { type DropdownOption, dropdown } from "./dropdown.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
@@ -89,9 +88,10 @@ export function sortDialogCommand(host: SortDialogHost): void {
     toolbar.append(button);
     return button;
   };
-  const headers = dialogCheckbox("My data has headers", looksLikeHeader(store, range));
+  const { code } = host.dialogs;
+  const headers = code.dialogCheckbox("My data has headers", looksLikeHeader(store, range));
 
-  const view_only = dialogCheckbox("Sort view only (cells keep their rows)", false);
+  const view_only = code.dialogCheckbox("Sort view only (cells keep their rows)", false);
   const options = h(
     "fieldset",
     { id: `${id}-options`, className: "sheetwrite-dialog-group", hidden: true },
@@ -254,7 +254,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   read_columns();
   draw();
 
-  openDialog(host.dialogs, {
+  code.openDialog(host.dialogs, {
     title: "Sort",
     size: "large",
     body,

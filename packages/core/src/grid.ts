@@ -38,7 +38,7 @@ import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost, DialogSurface } from "./dialog.js";
 import { DocumentController } from "./document-controller.js";
 import {
   admitTransactionResources,
@@ -181,7 +181,6 @@ import {
 } from "./store/view-patches.js";
 import { StyleActions, type StyleActionsDeps } from "./style-actions.js";
 import { checkStylePart } from "./style-parts.js";
-import type { TableCommandsHost } from "./table-commands.js";
 import {
   beginGridTransactionAdmission,
   hasGridTransactionAdmission,
@@ -789,7 +788,7 @@ export class GridImpl implements Grid {
   /** The open dialog; opening another or destroying the grid closes it. */
   private readonly dialogs = new ScopeSlot(this.lifetime);
   /** What the lazily loaded dialogs use; one is open at a time. */
-  private readonly dialog_host: DialogHost;
+  private readonly dialog_host: DialogSurface;
   /** Built on first use by `cell_commands()`, whose doc says what uses it. */
   private cell_commands_host: CellCommandsHost | null = null;
   /** Find, dialogs, panels and the dashboard builder whose code is loading on first use. */
@@ -1316,7 +1315,6 @@ export class GridImpl implements Grid {
     registerDialogHost(this, this.dialog_host, (title, message) => this.alert(title, message));
     registerDialogCode(this, {
       dialogs: () => import("./dialog.js"),
-      fields: () => import("./dialog-fields.js"),
       formatCells: () => import("./format-cells.js"),
     });
     registerConditionalPreview(this, (rule) => {
@@ -1326,12 +1324,15 @@ export class GridImpl implements Grid {
     });
     registerTableCommands(this, {
       resize: (table) =>
-        this.load_command(import("./table-commands.js"), ({ resizeTableCommand: resize }) => {
-          if (!this.lifetime.closed) void resize(this.table_commands_host(), table);
-        }),
+        this.load_command(
+          this.with_dialogs(import("./table-commands.js")),
+          ([{ resizeTableCommand: resize }, dialogs]) => {
+            if (!this.lifetime.closed) void resize({ dialogs, cells: this.cell_commands() }, table);
+          },
+        ),
       setRow: (table, part, on) =>
         this.load_command(import("./table-commands.js"), ({ tableRowCommand: set_row }) => {
-          if (!this.lifetime.closed) set_row(this.table_commands_host(), table, part, on);
+          if (!this.lifetime.closed) set_row(this.cell_commands(), table, part, on);
         }),
       regions: async () => {
         const { tableRegion: table_region } = await import("./table-styles.js");
@@ -3315,12 +3316,12 @@ export class GridImpl implements Grid {
     if (!this.config?.keyboardSettings || this.lifetime.closed) return;
     const opener = this.host.ownerDocument.activeElement;
     this.load_command(
-      import("./keyboard-settings.js"),
-      ({ openKeyboardSettings: open_keyboard_settings }) => {
+      this.with_dialogs(import("./keyboard-settings.js")),
+      ([{ openKeyboardSettings: open_keyboard_settings }, dialogs]) => {
         if (this.lifetime.closed) return;
         open_keyboard_settings({
           grid: this,
-          dialogs: this.dialog_host,
+          dialogs,
           opener,
           config: () => this.config,
           changed: (bindings) => {
@@ -4501,32 +4502,34 @@ export class GridImpl implements Grid {
   /** Data › Data Validation; the command and its dialog load the first time it opens. */
   private data_validation(): void {
     this.load_command(
-      import("./data-validation-command.js"),
-      ({ dataValidationCommand: data_validation_command }) => {
+      this.with_dialogs(import("./data-validation-command.js")),
+      ([{ dataValidationCommand: data_validation_command }, dialogs]) => {
         if (this.lifetime.closed) return;
-        void data_validation_command({ dialogs: this.dialog_host, style: this.style_deps });
+        void data_validation_command({ dialogs, style: this.style_deps });
       },
     );
   }
 
   /** Insert › Table and Format as Table; the command and its dialog load the first time it opens. */
   private create_table(style?: string): void {
-    this.load_command(import("./table-commands.js"), ({ createTableCommand: create_table }) => {
-      if (!this.lifetime.closed) void create_table(this.table_commands_host(), style);
-    });
-  }
-
-  /** What the commands of `table-commands.ts` use. */
-  private table_commands_host(): TableCommandsHost {
-    return { dialogs: this.dialog_host, cells: this.cell_commands() };
+    this.load_command(
+      this.with_dialogs(import("./table-commands.js")),
+      ([{ createTableCommand: create_table }, dialogs]) => {
+        if (!this.lifetime.closed)
+          void create_table({ dialogs, cells: this.cell_commands() }, style);
+      },
+    );
   }
 
   /** Data › Custom Sort; the command and its dialog load the first time it opens. */
   private custom_sort(): void {
-    this.load_command(import("./sort-dialog.js"), ({ sortDialogCommand: sort_dialog }) => {
-      if (this.lifetime.closed) return;
-      sort_dialog({ dialogs: this.dialog_host, cells: this.cell_commands() });
-    });
+    this.load_command(
+      this.with_dialogs(import("./sort-dialog.js")),
+      ([{ sortDialogCommand: sort_dialog }, dialogs]) => {
+        if (this.lifetime.closed) return;
+        sort_dialog({ dialogs, cells: this.cell_commands() });
+      },
+    );
   }
 
   /** What the commands of `cell-commands.ts` use; built on first use. */
@@ -4617,9 +4620,22 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Open a dialog from `load`, a module that loads on first use, as
-   * `load_command` runs UI. Resolves with the dialog's answer, or null when
-   * the grid is destroyed before it opens.
+   * `load`, a dialog module, with the dialog shell loaded beside it into the
+   * host the module opens its dialogs on. Both load at once; the shell comes
+   * only from here and `open_dialog`, so every bundler keeps it in one chunk
+   * (`dialog.ts`).
+   */
+  private with_dialogs<M>(load: Promise<M>): Promise<[M, DialogHost]> {
+    return Promise.all([load, import("./dialog.js")]).then(([module, code]) => [
+      module,
+      { ...this.dialog_host, code },
+    ]);
+  }
+
+  /**
+   * Open a dialog from `load`, a module that loads on first use with the
+   * dialog shell, as `load_command` runs UI. Resolves with the dialog's
+   * answer, or null when the grid is destroyed before it opens.
    */
   private open_dialog<M, T>(
     load: Promise<M>,
@@ -4627,8 +4643,8 @@ export class GridImpl implements Grid {
   ): Promise<T | null> {
     return new Promise((resolve, reject) => {
       this.load_command(
-        load,
-        (module) => resolve(this.lifetime.closed ? null : open(module, this.dialog_host)),
+        this.with_dialogs(load),
+        ([module, dialogs]) => resolve(this.lifetime.closed ? null : open(module, dialogs)),
         reject,
       );
     });
