@@ -199,14 +199,17 @@ test("on a desktop the ribbon's split arrows and its font, size and number boxes
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("ribbon and sheet tab controls are at least 24 px and do not overlap", async ({ page }) => {
+  test("ribbon tab row targets reach 44 px, sheet tab controls 24 px, and none overlap", async ({
+    page,
+  }) => {
     await page.goto("/showcases/spreadsheet/");
     await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
 
-    const tab_row = await targets(page, ".sheetwrite-ribbon-tabs button");
+    // The tab row's controls paint less than a tab; a tap still reaches 44 px.
+    const tab_row = await hit_areas(page, ".sheetwrite-ribbon-tabs button");
     expect(tab_row.map((target) => target.name)).toContain("Collapse the ribbon");
-    expect(too_small(tab_row)).toEqual([]);
+    expect(too_small_for_touch(tab_row)).toEqual([]);
     expect(overlapping(tab_row)).toEqual([]);
 
     // At 390 px the Clipboard group folds into one button that opens it.
