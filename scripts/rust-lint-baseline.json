@@ -7,7 +7,7 @@
     "clippy::disallowed_methods": 5,
     "clippy::expect_used": 26,
     "clippy::fn_params_excessive_bools": 1,
-    "clippy::if_then_some_else_none": 2,
+    "clippy::if_then_some_else_none": 1,
     "clippy::iter_with_drain": 1,
     "clippy::map_err_ignore": 58,
     "clippy::match_same_arms": 4,

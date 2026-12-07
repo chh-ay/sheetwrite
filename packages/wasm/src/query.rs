@@ -1816,6 +1816,39 @@ fn criterion_matches_cell(
     }
 }
 
+/// What a formula cell shows: its formula's error, or its calculated value.
+/// Text is the pool id of a calculated string.
+#[derive(Clone, Copy)]
+pub(crate) enum FormulaShows {
+    Error(FormulaError),
+    Blank,
+    Number(f64),
+    Text(u32),
+    Bool(bool),
+}
+
+/// Resolves the formula cell at `index`: its error first, then its calculated
+/// value by kind, so a blank result is never read as the number 0 (#1338).
+/// `None` when the cell has no key. Every query read of a formula cell goes
+/// through here; the dense column kernels decode their own runs.
+#[inline]
+pub(crate) fn resolve_formula_cell(
+    sheet: &SheetData,
+    index: usize,
+    slots: &FormulaStore,
+) -> Option<FormulaShows> {
+    let key = key_for_index(sheet, index)?;
+    if let Some(error) = formula_error_at(sheet, key, slots) {
+        return Some(FormulaShows::Error(error));
+    }
+    Some(match sheet.cells.formula_value_kind(index) {
+        FormulaValueKind::Number => FormulaShows::Number(sheet.cells.num_at(index)),
+        FormulaValueKind::Text => FormulaShows::Text(sheet.cells.str_id_at(index)),
+        FormulaValueKind::Bool => FormulaShows::Bool(sheet.cells.num_at(index) != 0.0),
+        FormulaValueKind::Blank => FormulaShows::Blank,
+    })
+}
+
 /// The error the cell at `index` shows: a typed error constant, a spilled
 /// error, or its formula's error result.
 fn cell_error(sheet: &SheetData, index: usize, slots: &FormulaStore) -> Option<FormulaError> {
@@ -1835,20 +1868,12 @@ fn resolved_kind(sheet: &SheetData, index: usize, slots: &FormulaStore) -> u8 {
         KIND_NUMBER => 1,
         KIND_STRING | KIND_ERROR => 2,
         KIND_BOOL => 3,
-        KIND_FORMULA => {
-            let Some(key) = key_for_index(sheet, index) else {
-                return 0;
-            };
-            if formula_error_at(sheet, key, slots).is_some() {
-                return 2;
-            }
-            match sheet.cells.formula_value_kind(index) {
-                FormulaValueKind::Number => 1,
-                FormulaValueKind::Text => 2,
-                FormulaValueKind::Bool => 3,
-                FormulaValueKind::Blank => 0,
-            }
-        }
+        KIND_FORMULA => match resolve_formula_cell(sheet, index, slots) {
+            Some(FormulaShows::Number(_)) => 1,
+            Some(FormulaShows::Error(_) | FormulaShows::Text(_)) => 2,
+            Some(FormulaShows::Bool(_)) => 3,
+            Some(FormulaShows::Blank) | None => 0,
+        },
         _ => 0,
     }
 }
@@ -1864,12 +1889,13 @@ const fn boolean_text(value: bool) -> &'static str {
 fn boolean_cell_value(sheet: &SheetData, index: usize, slots: &FormulaStore) -> Option<bool> {
     match sheet.cells.kind_at(index) {
         KIND_BOOL => Some(sheet.cells.num_at(index) != 0.0),
-        KIND_FORMULA => {
-            let key = key_for_index(sheet, index)?;
-            (formula_error_at(sheet, key, slots).is_none()
-                && sheet.cells.formula_value_kind(index) == FormulaValueKind::Bool)
-                .then(|| sheet.cells.num_at(index) != 0.0)
-        }
+        KIND_FORMULA => match resolve_formula_cell(sheet, index, slots)? {
+            FormulaShows::Bool(value) => Some(value),
+            FormulaShows::Error(_)
+            | FormulaShows::Blank
+            | FormulaShows::Number(_)
+            | FormulaShows::Text(_) => None,
+        },
         _ => None,
     }
 }
@@ -1880,14 +1906,16 @@ fn resolved_text<'a>(
     index: usize,
     slots: &FormulaStore,
 ) -> Option<&'a str> {
-    if let Some(value) = boolean_cell_value(sheet, index, slots) {
-        return Some(boolean_text(value));
-    }
     match sheet.cells.kind_at(index) {
-        KIND_STRING | KIND_FORMULA if sheet.cells.str_id_at(index) != NO_STRING => {
-            string_from_pool_ref(strings, sheet.cells.str_id_at(index))
-        }
-        KIND_FORMULA | KIND_ERROR => cell_error(sheet, index, slots).map(FormulaError::sentinel),
+        KIND_BOOL => Some(boolean_text(sheet.cells.num_at(index) != 0.0)),
+        KIND_STRING => string_from_pool_ref(strings, sheet.cells.str_id_at(index)),
+        KIND_ERROR => cell_error(sheet, index, slots).map(FormulaError::sentinel),
+        KIND_FORMULA => match resolve_formula_cell(sheet, index, slots)? {
+            FormulaShows::Bool(value) => Some(boolean_text(value)),
+            FormulaShows::Text(id) => string_from_pool_ref(strings, id),
+            FormulaShows::Error(error) => Some(error.sentinel()),
+            FormulaShows::Blank | FormulaShows::Number(_) => None,
+        },
         _ => None,
     }
 }
@@ -2001,16 +2029,13 @@ pub(crate) fn numeric_cell_value(
 ) -> Option<f64> {
     match sheet.cells.kind_at(index) {
         KIND_NUMBER => Some(sheet.cells.num_at(index)),
-        KIND_FORMULA => {
-            let key = key_for_index(sheet, index)?;
-            if formula_error_at(sheet, key, slots).is_none()
-                && sheet.cells.formula_value_kind(index) == FormulaValueKind::Number
-            {
-                Some(sheet.cells.num_at(index))
-            } else {
-                None
-            }
-        }
+        KIND_FORMULA => match resolve_formula_cell(sheet, index, slots)? {
+            FormulaShows::Number(number) => Some(number),
+            FormulaShows::Error(_)
+            | FormulaShows::Blank
+            | FormulaShows::Text(_)
+            | FormulaShows::Bool(_) => None,
+        },
         _ => None,
     }
 }
@@ -2286,23 +2311,16 @@ fn with_value_text<R>(
     visit: impl FnOnce(&str) -> R,
 ) -> Option<R> {
     let slots = &store.formula_slots;
-    if let Some(value) = boolean_cell_value(sheet, index, slots) {
-        return Some(visit(boolean_text(value)));
-    }
     match sheet.cells.kind_at(index) {
         KIND_NUMBER => Some(visit(NumberText::of(sheet.cells.num_at(index)).as_str())),
-        KIND_FORMULA => {
-            let key = key_for_index(sheet, index)?;
-            if let Some(error) = formula_error_at(sheet, key, slots) {
-                Some(visit(error.sentinel()))
-            } else if sheet.cells.str_id_at(index) != NO_STRING {
-                string_from_pool_ref(&store.strings, sheet.cells.str_id_at(index)).map(visit)
-            } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Blank {
-                None
-            } else {
-                Some(visit(NumberText::of(sheet.cells.num_at(index)).as_str()))
-            }
-        }
+        KIND_BOOL => Some(visit(boolean_text(sheet.cells.num_at(index) != 0.0))),
+        KIND_FORMULA => match resolve_formula_cell(sheet, index, slots)? {
+            FormulaShows::Error(error) => Some(visit(error.sentinel())),
+            FormulaShows::Text(id) => string_from_pool_ref(&store.strings, id).map(visit),
+            FormulaShows::Bool(value) => Some(visit(boolean_text(value))),
+            FormulaShows::Blank => None,
+            FormulaShows::Number(number) => Some(visit(NumberText::of(number).as_str())),
+        },
         KIND_STRING => {
             string_from_pool_ref(&store.strings, sheet.cells.str_id_at(index)).map(visit)
         }
@@ -2322,9 +2340,6 @@ pub(crate) fn cell_matches_text(
 ) -> bool {
     let strings = &store.strings;
     let slots = &store.formula_slots;
-    if let Some(value) = boolean_cell_value(sheet, index, slots) {
-        return matches_needle(boolean_text(value), needle, case_insensitive, whole_cell);
-    }
     match sheet.cells.kind_at(index) {
         KIND_NUMBER => number_matches_text(
             sheet.cells.num_at(index),
@@ -2332,31 +2347,27 @@ pub(crate) fn cell_matches_text(
             case_insensitive,
             whole_cell,
         ),
-        KIND_FORMULA => {
-            let Some(key) = key_for_index(sheet, index) else {
-                return false;
-            };
-            if let Some(error) = formula_error_at(sheet, key, slots) {
+        KIND_BOOL => matches_needle(
+            boolean_text(sheet.cells.num_at(index) != 0.0),
+            needle,
+            case_insensitive,
+            whole_cell,
+        ),
+        KIND_FORMULA => match resolve_formula_cell(sheet, index, slots) {
+            Some(FormulaShows::Error(error)) => {
                 matches_needle(error.sentinel(), needle, case_insensitive, whole_cell)
-            } else if sheet.cells.str_id_at(index) != NO_STRING {
-                cache.matches(
-                    strings,
-                    sheet.cells.str_id_at(index),
-                    needle,
-                    case_insensitive,
-                    whole_cell,
-                )
-            } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Blank {
-                false
-            } else {
-                number_matches_text(
-                    sheet.cells.num_at(index),
-                    needle,
-                    case_insensitive,
-                    whole_cell,
-                )
             }
-        }
+            Some(FormulaShows::Text(id)) => {
+                cache.matches(strings, id, needle, case_insensitive, whole_cell)
+            }
+            Some(FormulaShows::Bool(value)) => {
+                matches_needle(boolean_text(value), needle, case_insensitive, whole_cell)
+            }
+            Some(FormulaShows::Number(number)) => {
+                number_matches_text(number, needle, case_insensitive, whole_cell)
+            }
+            Some(FormulaShows::Blank) | None => false,
+        },
         KIND_STRING => cache.matches(
             strings,
             sheet.cells.str_id_at(index),
@@ -2580,22 +2591,15 @@ impl<'a> ComparableCell<'a> {
         match sheet.cells.kind_at(index) {
             KIND_NUMBER => ComparableCell::Number(OrderedNumber(sheet.cells.num_at(index))),
             KIND_BOOL => ComparableCell::Bool(sheet.cells.num_at(index) != 0.0),
-            KIND_FORMULA => {
-                let Some(key) = key_for_index(sheet, index) else {
-                    return ComparableCell::Empty;
-                };
-                if formula_error_at(sheet, key, slots).is_some() {
-                    ComparableCell::Error
-                } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Blank {
-                    ComparableCell::Empty
-                } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Bool {
-                    ComparableCell::Bool(sheet.cells.num_at(index) != 0.0)
-                } else if let Some(text) = Self::pool_text(strings, sheet.cells.str_id_at(index)) {
-                    text
-                } else {
+            KIND_FORMULA => match resolve_formula_cell(sheet, index, slots) {
+                Some(FormulaShows::Error(_)) => ComparableCell::Error,
+                Some(FormulaShows::Blank) | None => ComparableCell::Empty,
+                Some(FormulaShows::Bool(value)) => ComparableCell::Bool(value),
+                Some(FormulaShows::Text(id)) => Self::pool_text(strings, id).unwrap_or_else(|| {
                     ComparableCell::Number(OrderedNumber(sheet.cells.num_at(index)))
-                }
-            }
+                }),
+                Some(FormulaShows::Number(number)) => ComparableCell::Number(OrderedNumber(number)),
+            },
             KIND_STRING => Self::pool_text(strings, sheet.cells.str_id_at(index))
                 .unwrap_or(ComparableCell::Empty),
             KIND_ERROR => ComparableCell::Error,
