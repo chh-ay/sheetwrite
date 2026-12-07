@@ -280,7 +280,10 @@ export function colorButton(
    * Fit the open palette into the dialog body that scrolls it: no taller
    * than the body shows under the field, its end edge lined up with the
    * field's when it would pass the body's content, and the body scrolled
-   * until the palette's bottom shows, as far as the field stays in view.
+   * until the palette's bottom shows. A floating palette keeps its field in
+   * view; one in the body's flow (a phone's) may scroll its field away, as
+   * far as its own top, so Standard Colors and More Colors… show with the
+   * swatches.
    */
   const place = (): void => {
     const body = element.closest<HTMLElement>(".sheetwrite-dialog-body");
@@ -303,8 +306,8 @@ export function colorButton(
     // Whole pixels up, as the body scrolls by whole pixels.
     const hidden_below = Math.ceil(box.bottom - (area.top + body.clientTop + body.clientHeight));
     if (hidden_below > 0) {
-      const field_top = element.getBoundingClientRect().top - content_top;
-      body.scrollTop += Math.min(hidden_below, Math.floor(field_top));
+      const top = floating ? element.getBoundingClientRect().top : box.top;
+      body.scrollTop += Math.min(hidden_below, Math.floor(top - content_top));
     }
   };
   const open = (): void => {

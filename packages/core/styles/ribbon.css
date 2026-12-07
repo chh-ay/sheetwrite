@@ -435,7 +435,11 @@
   grid-row: span 3;
   gap: var(--sheetwrite-space-1);
   height: calc(3 * var(--sheetwrite-control-height));
-  min-width: calc(var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-3));
+  /* At least the pointer's target wide: a short label ("Undo") on a touch screen. */
+  min-width: max(
+    var(--sheetwrite-icon-size) + 2 * var(--sheetwrite-space-3),
+    var(--sheetwrite-target, var(--sheetwrite-chip-min))
+  );
   /* py on every side, so the icon's inset from the top equals its inset from the sides. */
   padding: var(--sheetwrite-space-2);
   /* Two label lines and the icon fit three rows. */

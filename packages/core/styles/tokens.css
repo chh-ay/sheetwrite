@@ -272,11 +272,33 @@
 
 /* On a touch screen this one token outranks the fine and dense targets. A
    dialog's buttons paint a box the slack smaller on each side, and reach
-   the rest of the target with a transparent hit area (primitives.css). */
+   the rest of the target with a transparent hit area (primitives.css). It is
+   set wherever the derived tokens are, so a primitive a host mounts outside
+   the grid and the shell (a name box or formula bar in its own row) is a
+   touch target too. */
 @media (pointer: coarse) {
   .sheetwrite,
   .sheetwrite-shell,
-  .sheetwrite-scope {
+  .sheetwrite-scope,
+  .sheetwrite-control,
+  .sheetwrite-button,
+  .sheetwrite-icon-button,
+  .sheetwrite-input,
+  .sheetwrite-textarea,
+  .sheetwrite-select,
+  .sheetwrite-field,
+  .sheetwrite-segmented,
+  .sheetwrite-segment,
+  .sheetwrite-chip,
+  .sheetwrite-kbd,
+  .sheetwrite-surface,
+  .sheetwrite-popover,
+  .sheetwrite-menu,
+  .sheetwrite-tooltip,
+  .sheetwrite-card,
+  .sheetwrite-toast,
+  .sheetwrite-modal,
+  .sheetwrite-row {
     --sheetwrite-target: var(--sheetwrite-target-coarse, 44px);
     --sheetwrite-touch-slack: 4px;
   }
