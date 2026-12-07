@@ -1097,7 +1097,7 @@ impl GroupMarks {
         Some(slot)
     }
 
-    fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
+    const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
         stats.add_vec::<u32>(self.slots.len(), self.slots.capacity());
         stats.add_vec::<u32>(self.members.len(), self.members.capacity());
     }

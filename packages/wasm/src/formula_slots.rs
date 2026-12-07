@@ -47,7 +47,7 @@ pub(crate) struct FormulaId(u32);
 impl FormulaId {
     /// Locate dense state without hashing a cell address.
     #[inline]
-    pub(crate) fn index(self) -> usize {
+    pub(crate) const fn index(self) -> usize {
         self.0 as usize
     }
 
@@ -134,7 +134,7 @@ impl FormulaBits {
     }
 
     /// Empty membership permits flag storage to be released.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.count == 0
     }
 
@@ -154,7 +154,7 @@ impl FormulaBits {
     }
 
     /// Count owned capacity separately from allocator-private overhead.
-    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+    pub(crate) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         stats.add_vec::<u64>(self.words.len(), self.words.capacity());
     }
 }
@@ -663,12 +663,12 @@ impl FormulaStore {
 
     /// Whether any formula calls a volatile function, including the runtime
     /// references `OFFSET` and `INDIRECT`.
-    pub(crate) fn has_volatile(&self) -> bool {
+    pub(crate) const fn has_volatile(&self) -> bool {
         !self.volatile.is_empty()
     }
 
     /// Whether any formula calls SUBTOTAL or AGGREGATE.
-    pub(crate) fn has_subtotals(&self) -> bool {
+    pub(crate) const fn has_subtotals(&self) -> bool {
         !self.subtotals.is_empty()
     }
 
@@ -767,12 +767,12 @@ impl FormulaWork {
     }
 
     /// Count selected formulas for result reservation and seeded-error passes.
-    pub(crate) fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.ids.len()
     }
 
     /// Empty selection lets unrelated edits skip evaluation.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.ids.is_empty()
     }
 
@@ -811,7 +811,7 @@ impl FormulaWork {
         }
     }
 
-    fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+    const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         self.bits.add_memory_stats(stats);
         stats.add_vec::<FormulaId>(self.ids.len(), self.ids.capacity());
     }
@@ -1024,7 +1024,7 @@ impl FormulaResults {
 
     /// Whether any result waits to be written.
     #[inline]
-    pub(crate) fn has_pulled(&self) -> bool {
+    pub(crate) const fn has_pulled(&self) -> bool {
         !self.pulled.is_empty()
     }
 
@@ -1071,7 +1071,7 @@ impl FormulaResults {
         self.range_sums.last = Some((range, sum));
     }
 
-    pub(crate) fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
+    pub(crate) const fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
         &mut self.lookups
     }
 
@@ -1135,7 +1135,7 @@ impl FormulaResults {
     /// above those in use and drop them before it returns, so the frame comes
     /// back as it was lent.
     #[cfg(feature = "analysis")]
-    pub(crate) fn swap_scratch(&mut self, other: &mut Self) {
+    pub(crate) const fn swap_scratch(&mut self, other: &mut Self) {
         std::mem::swap(&mut self.scratch, &mut other.scratch);
     }
 

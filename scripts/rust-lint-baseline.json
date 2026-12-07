@@ -3,10 +3,9 @@
     "clippy::cognitive_complexity": 22,
     "clippy::expect_used": 26,
     "clippy::map_err_ignore": 58,
-    "clippy::missing_const_for_fn": 95,
     "clippy::panic": 5,
     "clippy::shadow_reuse": 30,
-    "clippy::too_many_arguments": 96,
+    "clippy::too_many_arguments": 52,
     "clippy::too_many_lines": 47,
     "clippy::type_complexity": 113
   },

@@ -167,7 +167,7 @@ impl EvalMatrix {
             .flatten()
     }
 
-    pub(super) fn same_shape(&self, other: &Self) -> bool {
+    pub(super) const fn same_shape(&self, other: &Self) -> bool {
         self.rows == other.rows && self.cols == other.cols
     }
 }

@@ -167,7 +167,7 @@ struct PackedBlock<'a> {
 
 impl BlockInputOrder {
     #[inline]
-    fn index(self, row_offset: usize, col_offset: usize, rows: usize, cols: usize) -> usize {
+    const fn index(self, row_offset: usize, col_offset: usize, rows: usize, cols: usize) -> usize {
         match self {
             Self::RowMajor => row_offset * cols + col_offset,
             Self::ColumnMajor => col_offset * rows + row_offset,
@@ -175,7 +175,7 @@ impl BlockInputOrder {
     }
 
     #[inline]
-    fn coordinates(self, offset: usize, rows: usize, cols: usize) -> (usize, usize) {
+    const fn coordinates(self, offset: usize, rows: usize, cols: usize) -> (usize, usize) {
         match self {
             Self::RowMajor => (offset / cols, offset % cols),
             Self::ColumnMajor => (offset % rows, offset / rows),

@@ -15,7 +15,7 @@
 )]
 
 use super::matrix::EvalMatrix;
-use super::{ast_produces_array, range_from_ast, CellStore, EvalPass};
+use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
 use crate::calc::{parse, Ast};
 use crate::store::names::NameScope;
 use crate::types::{FormulaError, Value};
@@ -164,16 +164,16 @@ impl CellStore {
         &self,
         name: &str,
         arguments: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Value {
+        let EvalAt { sheet, depth } = at;
         let Some(function) = self
             .custom_functions
             .as_deref()
             .and_then(|functions| functions.get(&name.to_ascii_uppercase()))
         else {
-            return self.eval_named_lambda_call(name, arguments, sheet, pass, depth);
+            return self.eval_named_lambda_call(name, arguments, at, pass);
         };
 
         let mut evaluated = Vec::with_capacity(arguments.len());
@@ -210,10 +210,10 @@ impl CellStore {
         &self,
         name: &str,
         arguments: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Value {
+        let sheet = at.sheet;
         let Some(id) = self.bindings.names.formula_id(name, sheet as u32) else {
             return Value::Error(FormulaError::Name);
         };
@@ -222,7 +222,7 @@ impl CellStore {
         call.push(Ast::DefinedName(id, false));
         call.extend_from_slice(arguments);
         let invocation = super::analysis::lambda::Invocation::Call;
-        super::analysis::lambda::evaluate(self, invocation, &call, sheet, pass, depth)
+        super::analysis::lambda::evaluate(self, invocation, &call, at, pass)
     }
 
     #[cfg(not(feature = "analysis"))]
@@ -230,9 +230,8 @@ impl CellStore {
         &self,
         _name: &str,
         _arguments: &[Ast],
-        _sheet: usize,
+        _at: EvalAt,
         _pass: &mut EvalPass<'_>,
-        _depth: usize,
     ) -> Value {
         Value::Error(FormulaError::Name)
     }

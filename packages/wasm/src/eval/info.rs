@@ -5,7 +5,7 @@
 //! value.
 
 use super::matrix::{optional_ast, range_from_ast};
-use super::{address_text, current_formula_origin, EvalPass};
+use super::{address_text, current_formula_origin, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
 use crate::store::CellStore;
 use crate::types::{cell_key, AbsCellKey, EvalResult, FormulaError, Value};
@@ -26,13 +26,13 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         let result = match func {
             Func::FormulaText | Func::IsFormula => match args {
-                [reference] => self.formula_at_reference(func, reference, sheet, pass, depth),
+                [reference] => self.formula_at_reference(func, reference, at, pass),
                 _ => Err(FormulaError::Value),
             },
             Func::Hyperlink => self.hyperlink_value(args, sheet, pass, depth),
@@ -115,10 +115,10 @@ impl CellStore {
         &self,
         func: Func,
         reference: &Ast,
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         let cell = self.reference_cell(reference, sheet, pass, depth)?;
         let data = &self.sheets[cell.sheet as usize];
         if !data.cells.is_loaded(cell.row as usize, cell.col as usize) {
@@ -203,11 +203,10 @@ impl CellStore {
 
         let contents = |pass: &mut EvalPass<'_>| {
             self.eval_at(
-                cell.sheet as usize,
+                EvalAt::new(cell.sheet as usize, depth + 1),
                 cell.row as usize,
                 cell.col as usize,
                 pass,
-                depth + 1,
             )
         };
 
@@ -394,10 +393,10 @@ impl CellStore {
         &self,
         func: Func,
         args: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if matches!(
             func,
             Func::IsBlank
@@ -451,7 +450,7 @@ impl CellStore {
                 _ => unreachable!(),
             };
         }
-        self.eval_info_func(func, args, sheet, pass, depth + 1)
+        self.eval_info_func(func, args, at.deeper(), pass)
     }
 
     /// The value of the top-left cell of `arg` when it is a range reference.
@@ -464,11 +463,10 @@ impl CellStore {
     ) -> Option<Value> {
         let range = range_from_ast(arg, self.name_scope(sheet))?;
         Some(self.eval_at(
-            range.sheet as usize,
+            EvalAt::new(range.sheet as usize, depth + 1),
             range.row_start as usize,
             range.col_start as usize,
             pass,
-            depth + 1,
         ))
     }
 }

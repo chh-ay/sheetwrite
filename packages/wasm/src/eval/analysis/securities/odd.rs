@@ -63,7 +63,7 @@ impl FirstPeriodBond {
         self.basis.days(start, end).max(0.0)
     }
 
-    fn months(&self) -> i64 {
+    const fn months(&self) -> i64 {
         period_months(self.frequency)
     }
 
