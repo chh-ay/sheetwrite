@@ -4,6 +4,7 @@ import { initSheetwrite, SheetwriteStore, type WorkbookSnapshot } from "@sheetwr
 import { strFromU8, unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend } from "../src/workbook.js";
+import { cellTexts } from "./workbook-fixtures.js";
 
 beforeAll(async () => {
   await initSheetwrite();
@@ -55,8 +56,8 @@ async function worksheet_xml(snapshot: WorkbookSnapshot, part = "xl/worksheets/s
 }
 
 /** The text cells of a worksheet in the order the file stores them. */
-function inline_texts(xml: string): string[] {
-  return [...xml.matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((match) => match[1] ?? "");
+function stored_texts(bytes: Uint8Array): string[] {
+  return [...cellTexts(bytes, "xl/worksheets/sheet1.xml").values()];
 }
 
 describe("sort and XLSX round trips", () => {
@@ -67,8 +68,8 @@ describe("sort and XLSX round trips", () => {
       [{ col: 0, ascending: true }],
       { hasHeader: true },
     );
-    const { xml } = await worksheet_xml(store.exportSnapshot());
-    expect(inline_texts(xml)).toEqual(["Name", "Qty", "apple", "fig", "pear"]);
+    const { bytes, xml } = await worksheet_xml(store.exportSnapshot());
+    expect(stored_texts(bytes)).toEqual(["Name", "Qty", "apple", "fig", "pear"]);
     expect(xml).not.toContain("<sortState");
     store.dispose();
   });
@@ -80,7 +81,7 @@ describe("sort and XLSX round trips", () => {
     const { bytes, xml } = await worksheet_xml(store.exportSnapshot());
     const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes);
 
-    expect(inline_texts(xml)).toEqual(["Name", "Qty", "pear", "apple", "fig"]);
+    expect(stored_texts(bytes)).toEqual(["Name", "Qty", "pear", "apple", "fig"]);
     expect(xml).toContain('<sortState ref="A1:B4"><sortCondition ref="A1:A4"/></sortState>');
     expect(imported.sheets[0]?.sortKeys).toEqual([{ col: 0, ascending: true }]);
     expect(imported.sheets[0]?.sortState).toBeUndefined();
@@ -137,11 +138,11 @@ describe("sort and XLSX round trips", () => {
     const { bytes } = await worksheet_xml(source);
 
     const imported = await sheetwriteWorkbookBackend.fromXlsxWorkbook(bytes);
-    const { xml } = await worksheet_xml(imported);
+    const { bytes: written, xml } = await worksheet_xml(imported);
 
     expect(imported.sheets[0]?.sortKeys).toBeUndefined();
     expect(imported.sheets[0]?.sortState).toEqual(first_sheet.sortState);
-    expect(inline_texts(xml)).toEqual(["Name", "Qty", "pear", "apple", "fig"]);
+    expect(stored_texts(written)).toEqual(["Name", "Qty", "pear", "apple", "fig"]);
     expect(xml).toContain(
       '<sortState ref="A2:B4"><sortCondition ref="B2:B4"></sortCondition></sortState>',
     );

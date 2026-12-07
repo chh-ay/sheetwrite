@@ -514,6 +514,13 @@ a.sw-card:hover {
   --sheetwrite-tab-active-fg: var(--sw-accent-strong);
 }
 
+/* The status beside the tabs is secondary text. Core mutes the row's ink,
+   which is already the muted tab colour here, so muted twice it read 2.98:1
+   on the light surface; it takes the muted colour itself instead. */
+.sheetwrite-shell .sheetwrite-shell-status {
+  color: var(--sw-fg-muted);
+}
+
 /* ── Code tokens: role classes for code rendered outside Expressive Code ── */
 .sw-code-comment {
   color: var(--sw-code-comment);

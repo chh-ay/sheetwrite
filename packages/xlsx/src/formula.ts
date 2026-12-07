@@ -86,10 +86,10 @@ export interface ExportFormulas {
 
 /**
  * Convert the workbook's distinct formula sources to OOXML spelling and find
- * those whose result is an array, in one engine session. Plain sources keep
- * their spelling, and only a range can make one an array, so a plain source
- * without `:` skips the engine; a workbook with no other formula leaves the
- * engine unloaded.
+ * those whose result is an array, in one engine call that reads each source
+ * once. Plain sources keep their spelling, and only a range can make one an
+ * array, so a plain source without `:` skips the engine; a workbook with no
+ * other formula leaves the engine unloaded.
  */
 export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promise<ExportFormulas> {
   const sources = workbookFormulaSources(snapshot);
@@ -97,16 +97,22 @@ export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promis
     (source) => source.includes(":") || !PLAIN_XLSX_FORMULA.test(source),
   );
   const array_formulas = new Set<string>();
-  const converted =
-    pending.length === 0
-      ? new Map<string, string>()
-      : await withXlsxFormulaEngine((engine) => {
-          for (const index of engine.arrayFormulas(pending)) {
-            const source = pending[index];
-            if (source !== undefined) array_formulas.add(source);
-          }
-          return convertFormulaSources(engine, pending, "export");
-        });
+  const converted = new Map<string, string>();
+  if (pending.length > 0) {
+    const exported = await withXlsxFormulaEngine((engine) => engine.exportFormulas(pending));
+    for (const index of exported.arrayIndices) {
+      const source = pending[index];
+      if (source !== undefined) array_formulas.add(source);
+    }
+    for (let index = 0; index < pending.length; index += 1) {
+      const source = pending[index];
+      const result = exported.formulas[index];
+      if (source === undefined || result === undefined) {
+        throw new Error("Missing converted workbook formula");
+      }
+      converted.set(source, result);
+    }
+  }
   if (pending.length === sources.length)
     return { formulas: converted, arrayFormulas: array_formulas };
 

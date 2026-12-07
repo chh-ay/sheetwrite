@@ -2115,6 +2115,10 @@ export class GridImpl implements Grid {
       this.refresh_source_presence();
       return true;
     }
+    // A change without operations is a recalculation: volatile functions, or
+    // an engine family arriving (pivots and the data model wait for theirs).
+    // Any computed cell may hold a new value, so the window is read again.
+    if (patches.length === 0) return true;
 
     let affects_window = false;
     const engine = storeEngine(this.store);

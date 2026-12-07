@@ -979,12 +979,13 @@
 }
 
 /* Table Style Options' checkboxes and Table Name's box sit in rows; each
-   checkbox keeps a gap to the next, as Excel's columns of options do. */
+   checkbox keeps a gap to the next, as Excel's columns of options do, and
+   its label the gap a dialog's checkbox keeps. */
 .sheetwrite-ribbon-check,
 .sheetwrite-ribbon-field {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-gap);
   white-space: nowrap;
 }
 
