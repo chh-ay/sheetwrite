@@ -66,7 +66,7 @@ Keep these out:
 Before you commit, check the staged diff:
 
 ```sh
-git diff --cached | rg -n '/Users/|/home/|/private/var/|/tmp/|\.ts\.net|\.local\b'
+git diff --cached | rg -n '/(Users|home)/|/private/var/|/tmp/|\.ts\.net|\.local\b'
 ```
 
-Fix every match that is not a generic example. Keep this file to generic patterns: never list a real user name or host name here.
+Fix every match that is not a generic example. CI's `scripts/check-local-paths.ts` catches home-folder paths and the benchmark host names in tracked files, but not the rest of this list. Keep this file to generic patterns: never list a real user name or host name here.
