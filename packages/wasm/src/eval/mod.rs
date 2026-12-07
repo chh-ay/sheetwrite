@@ -104,6 +104,15 @@ pub(crate) use subtotal::ast_calls_subtotal;
 use value::{bool_from_value, cached_formula_value, compare_values};
 pub(crate) use wildcard::Wildcard;
 
+/// A cell's row and column.
+type CellAt = (u32, u32);
+
+/// An expanded LET tree and the number of slots it holds.
+type LetExpansion = (Ast, u32);
+
+/// The match mode and the search mode of XMATCH and XLOOKUP.
+type LookupModes = (i32, i32);
+
 const LET_BINDING_LIMIT: usize = 126;
 const LET_EXPANDED_NODE_LIMIT: usize = 16_384;
 
@@ -114,7 +123,7 @@ struct EvaluationPlace {
     /// The cell whose formula is being evaluated. Each evaluation sets it
     /// and its guard restores the enclosing value, so nested evaluations keep
     /// a stack on the native stack without a heap list.
-    origin: Cell<Option<(u32, u32)>>,
+    origin: Cell<Option<CellAt>>,
     /// Rows and columns that relative references of the expression being
     /// evaluated move by. A conditional-format rule's one parsed expression
     /// is written for the rule range's top-left cell; at every other cell it
@@ -398,7 +407,7 @@ type LetBinding<'a> = (&'a str, &'a Ast, usize, u32, u16);
 
 /// Expands a LET call into an expression tree where every binding use carries
 /// the slot its value is kept in, and reports how many slots the tree holds.
-pub(super) fn expand_let_ast(args: &[Ast]) -> Result<(Ast, u32), FormulaError> {
+pub(super) fn expand_let_ast(args: &[Ast]) -> Result<LetExpansion, FormulaError> {
     let mut bindings = Vec::new();
     bindings
         .try_reserve(args.len() / 2)
@@ -677,7 +686,7 @@ const fn shift_parameters(_ast: &mut Ast, _by: u16) {}
 fn lookup_modes(
     match_mode_arg: Option<Value>,
     search_mode_arg: Option<Value>,
-) -> Result<(i32, i32), FormulaError> {
+) -> Result<LookupModes, FormulaError> {
     let match_mode = match match_mode_arg.as_ref().map(option_code).transpose()? {
         None => 0,
         Some(mode @ -1..=2) => mode,
@@ -2801,7 +2810,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<(usize, usize), FormulaError> {
+    ) -> Result<array::Extent, FormulaError> {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }

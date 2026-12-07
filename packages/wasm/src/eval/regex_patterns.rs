@@ -17,6 +17,12 @@ use crate::calc::{Ast, Func};
 use crate::memory::MemoryOwnerStats;
 use crate::types::FormulaError;
 
+/// A compiled pattern, or the error that rejected it.
+type Program = Result<Rc<Regex>, FormulaError>;
+
+/// A pattern text and the formulas' shared pattern for it.
+type IndexEntry = (Rc<str>, Weak<SharedPattern>);
+
 /// The largest compiled program a pattern may build: 2 MiB, below the
 /// `regex-lite` default of 10 MiB.
 const MAX_REGEX_BYTES: usize = 2 * 1024 * 1024;
@@ -33,7 +39,7 @@ pub(crate) struct SharedPattern {
     /// Shared with the store's index entry, so the text is stored once.
     text: Rc<str>,
     /// `[case-sensitive, case-insensitive]`, each compiled on first use.
-    programs: [OnceCell<Result<Rc<Regex>, FormulaError>>; 2],
+    programs: [OnceCell<Program>; 2],
 }
 
 impl SharedPattern {
@@ -74,7 +80,7 @@ impl std::fmt::Debug for SharedPattern {
 /// evaluated, so a sorted list serves the lookups.
 #[derive(Default)]
 pub(crate) struct PatternIndex {
-    entries: Vec<(Rc<str>, Weak<SharedPattern>)>,
+    entries: Vec<IndexEntry>,
     sweep_at: usize,
 }
 

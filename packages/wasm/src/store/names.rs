@@ -49,6 +49,9 @@ use crate::types::{
     AbsCellKey, CellRange, FormulaEntry, FormulaError, Value, FORMULA_RECURSION_LIMIT,
 };
 
+/// A visit of one node of a formula tree.
+type AstVisit<'v> = dyn FnMut(&Ast) + 'v;
+
 #[cfg(test)]
 thread_local! {
     /// Reads of a defined name on this thread ([`NameScope::read`]). Tests
@@ -1785,7 +1788,7 @@ fn name_use(
     }
 }
 
-fn walk(ast: &Ast, visit: &mut dyn FnMut(&Ast)) {
+fn walk(ast: &Ast, visit: &mut AstVisit<'_>) {
     visit(ast);
     ast.any_child(&mut |child| {
         walk(child, visit);

@@ -942,7 +942,7 @@ pub(crate) struct LookupStates {
 /// search state of its list.
 #[derive(Default)]
 pub(crate) struct LookupRangeState {
-    pub(super) source: Option<Result<Option<StorageRange>, FormulaError>>,
+    pub(super) source: Option<SourceRead>,
     pub(super) search: SearchState,
 }
 
@@ -1014,6 +1014,9 @@ use super::{bool_from_value, lookup_modes, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
+
+/// The storage a lookup reads, once resolved: none for a computed array, or the error that stopped it.
+type SourceRead = Result<Option<StorageRange>, FormulaError>;
 
 /// A lookup argument: a range read in place, or the values of anything else.
 enum LookupArg {

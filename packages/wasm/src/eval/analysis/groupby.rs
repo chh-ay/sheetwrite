@@ -2,6 +2,7 @@
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
+use super::super::array::{ArrayShape, Extent};
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::EvalPass;
@@ -12,6 +13,15 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
+
+/// The key of one memoized aggregate.
+type SumKey = (usize, usize, usize);
+
+/// A group's parent and its own key at one level.
+type GroupKey = (usize, KeyPart);
+
+/// A row group and a column group that meet.
+type Intersection = (usize, usize);
 
 /// This module is not a family, so the function registry does not list it.
 pub(crate) mod grouping;
@@ -56,7 +66,7 @@ struct Context<'a, 'p> {
     /// arguments and passing over the source rows are not charged: the matrix
     /// byte limit and [`GROUPING_MAX_PLACEMENTS`] bound them.
     work: usize,
-    sums: FxHashMap<(usize, usize, usize), Value>,
+    sums: FxHashMap<SumKey, Value>,
 }
 
 impl Context<'_, '_> {
@@ -159,7 +169,7 @@ impl Axis {
         }];
         // A group is found by its parent and its own key at each level, so a
         // row costs one lookup per level whatever the width of the key.
-        let mut buckets: FxHashMap<(usize, KeyPart), Vec<usize>> = FxHashMap::default();
+        let mut buckets: FxHashMap<GroupKey, Vec<usize>> = FxHashMap::default();
         // Every included row belongs to the root and one group per prefix.
         let membership_width = fields.cols + 1;
         let mut memberships = vec![
@@ -461,7 +471,7 @@ pub(crate) const fn shape(
     _: &[Ast],
     _: usize,
     _: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> Result<ArrayShape, FormulaError> {
     Ok((1, 1, 1))
 }
 
@@ -477,7 +487,7 @@ pub(crate) fn bound(
     if arguments.len() < required {
         return Err(FormulaError::Value);
     }
-    let mut extent = |expression: &Ast| -> Result<(usize, usize), FormulaError> {
+    let mut extent = |expression: &Ast| -> Result<Extent, FormulaError> {
         if !super::super::array::ast_produces_array(
             expression,
             pass.shapes(store.name_scope(sheet)),
@@ -778,7 +788,7 @@ pub(crate) fn evaluate_matrix(
         relationship == 0,
         &row_aggregates,
     )?;
-    let mut intersections: FxHashMap<(usize, usize), Vec<usize>> = FxHashMap::default();
+    let mut intersections: FxHashMap<Intersection, Vec<usize>> = FxHashMap::default();
     if let Some(columns) = &mut column_axis {
         let mut col_aggregates = Vec::with_capacity(columns.groups.len());
         for group in &columns.groups {

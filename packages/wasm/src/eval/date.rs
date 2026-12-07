@@ -9,6 +9,12 @@ use super::functions::{
 };
 use super::value::{number_from_text, number_from_value};
 
+/// A date's year, month and day.
+type YearMonthDay = (i64, i64, i64);
+
+/// The serial of a date, if any, and a time as a fraction of a day.
+type DateAndTime = (Option<f64>, f64);
+
 const UNIX_EPOCH_SERIAL: i64 = 25_569;
 const SECONDS_PER_DAY: i64 = 86_400;
 const MIN_SUPPORTED_SERIAL: i64 = -693_960;
@@ -89,7 +95,7 @@ pub(super) fn date_serial(mut year: i64, month: i64, day: i64) -> Result<f64, Fo
     Ok(serial as f64)
 }
 
-pub(super) fn date_parts(serial: f64) -> Option<(i64, i64, i64)> {
+pub(super) fn date_parts(serial: f64) -> Option<YearMonthDay> {
     if !serial.is_finite() {
         return None;
     }
@@ -112,7 +118,7 @@ pub(super) fn date_parts(serial: f64) -> Option<(i64, i64, i64)> {
 /// The year, month and day that YEAR, MONTH, DAY and date formats give a
 /// serial. Excel's calendar starts at serial 0, shown as 1900-01-00, and a
 /// negative serial is not a date.
-pub(crate) fn excel_date_parts(serial: f64) -> Option<(i64, i64, i64)> {
+pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
     if serial.is_nan() || serial < 0.0 {
         return None;
     }
@@ -161,7 +167,7 @@ pub(super) fn parse_date(date: &str) -> Option<f64> {
 
 /// A time (`13:30`, `1:30:15 PM`), alone or after a date and a space or `T`:
 /// the date's serial, if any, and the time as a fraction of a day.
-pub(super) fn parse_time_with_date(text: &str) -> Option<(Option<f64>, f64)> {
+pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
     let mut raw = text.trim();
     let mut meridiem = None;
     if raw.len() >= 2 {

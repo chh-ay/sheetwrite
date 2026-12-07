@@ -25,6 +25,9 @@ use crate::types::{
     KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
 };
 
+/// The buffer one sort pass reads and the one it writes.
+type SortBuffers<'b> = (&'b [NumericSortPair], &'b mut [NumericSortPair]);
+
 #[derive(Hash, Eq, PartialEq)]
 enum DistinctKey<'a> {
     Blank,
@@ -2503,7 +2506,7 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
         }
 
         // Ping-pong between the two buffers instead of copying back per pass.
-        let (src, dst): (&[NumericSortPair], &mut [NumericSortPair]) = if src_is_pairs {
+        let (src, dst): SortBuffers<'_> = if src_is_pairs {
             (&*pairs, &mut scratch)
         } else {
             (&scratch, pairs)

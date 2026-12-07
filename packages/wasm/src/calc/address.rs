@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A cell reference: its row, column and dollar flags.
+pub(crate) type CellRef = (u32, u32, RefFlags);
+
+/// An area: its first row and column, last row and column, and dollar flags.
+pub(crate) type AreaRef = (u32, u32, u32, u32, RangeFlags);
+
 /// Parse column letters (A, B, ..., Z, AA, ...) to a 0-based column index.
 pub(super) fn parse_col(letters: &str) -> Option<u32> {
     if letters.is_empty() {
@@ -26,7 +32,7 @@ pub(super) fn parse_col(letters: &str) -> Option<u32> {
 /// Parse an A1 token like `B12` or `$B$12`, preserving absolute markers.
 /// Every name token of a formula passes through here, so it reads bytes and
 /// builds the column and row in the same pass that checks them.
-pub(crate) fn parse_a1(token: &str) -> Option<(u32, u32, RefFlags)> {
+pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
     let bytes = token.as_bytes();
     let col_abs = bytes.first() == Some(&b'$');
     let unmarked = bytes.get(usize::from(col_abs)..)?;
@@ -126,7 +132,7 @@ impl AreaEnd {
 }
 
 /// The range between two ends of one kind; `A:1` and `A1:B` have none.
-pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<(u32, u32, u32, u32, RangeFlags)> {
+pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<AreaRef> {
     let whole_axis = |col_abs, row_abs| RefFlags::new(row_abs, col_abs);
     Some(match (start, end) {
         (AreaEnd::Cell(row, col, flags), AreaEnd::Cell(end_row, end_col, end_flags)) => {
@@ -169,7 +175,7 @@ pub(super) fn normalize_range(
     end_row: u32,
     end_col: u32,
     end_flags: RefFlags,
-) -> (u32, u32, u32, u32, RangeFlags) {
+) -> AreaRef {
     let start_flags = RefFlags::new(
         if row <= end_row {
             flags.row_abs()

@@ -16,6 +16,9 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{AbsCellKey, CellKey, FormulaEntry};
 
+/// The entry a cell held before, and the id the new entry got.
+type Replaced = (Option<FormulaEntry>, Option<FormulaId>);
+
 /// A dirty list inflated by one giant paste is dropped instead of cleared, so
 /// later single-cell transactions do not keep its memory.
 const RETAINED_DIRTY_CAPACITY: usize = 4096;
@@ -566,7 +569,7 @@ impl SheetFormulas {
         entry: Option<FormulaEntry>,
         sheet: usize,
         slots: &mut FormulaStore,
-    ) -> (Option<FormulaEntry>, Option<FormulaId>) {
+    ) -> Replaced {
         match (self.id(key), entry) {
             (Some(id), Some(new_entry)) => {
                 self.volatile_count -= usize::from(slots.is_volatile(id));

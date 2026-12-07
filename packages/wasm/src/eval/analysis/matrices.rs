@@ -6,12 +6,16 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::super::array::ast_produces_array;
+use super::super::array::ArrayShape;
 use super::super::matrix::{
     EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
 use super::super::value::number_from_value;
 use super::super::EvalPass;
 use super::super::Shapes;
+
+/// A matrix of numbers: rows, columns and its numbers row by row.
+type NumberMatrix = (usize, usize, Vec<f64>);
 
 family_functions! {
     MDETERM,
@@ -44,7 +48,7 @@ impl Context<'_, '_> {
 
     /// Reads a matrix whose cells must all be numbers. A single value is a
     /// 1×1 matrix, as Excel reads `MDETERM(5)`.
-    fn numbers(&mut self, ast: &Ast) -> Result<(usize, usize, Vec<f64>), FormulaError> {
+    fn numbers(&mut self, ast: &Ast) -> Result<NumberMatrix, FormulaError> {
         if !ast_produces_array(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             let value = self
                 .store
@@ -106,7 +110,7 @@ pub(crate) fn shape(
     args: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> Result<ArrayShape, FormulaError> {
     let (rows, cols) = match (function, args) {
         (Function::MUNIT, [dimension_ast]) => {
             let dimension = literal_dimension(dimension_ast).ok_or(FormulaError::Value)??;

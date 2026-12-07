@@ -11,6 +11,12 @@ use super::super::number_format::general_text;
 use super::args::number_arg;
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
 
+/// A complex number argument and its suffix.
+type SuffixedComplex = (Complex, Suffix);
+
+/// A parsed complex number and the suffix letter it was written with, if any.
+type ParsedComplex = (Complex, Option<char>);
+
 family_functions! {
     COMPLEX,
     IMABS,
@@ -398,14 +404,14 @@ fn scale(number: Complex, factor: f64) -> Complex {
 }
 
 /// The complex number argument at `index` and its suffix.
-fn argument(values: &FuncAccumulator, index: usize) -> Result<(Complex, Suffix), FormulaError> {
+fn argument(values: &FuncAccumulator, index: usize) -> Result<SuffixedComplex, FormulaError> {
     let value = values.arg_value(index).unwrap_or(&Value::Blank);
     let (number, suffix) = parse_value(value)?;
 
     Ok((number, Suffix(suffix)))
 }
 
-fn parse_value(value: &Value) -> Result<(Complex, Option<char>), FormulaError> {
+fn parse_value(value: &Value) -> Result<ParsedComplex, FormulaError> {
     match value {
         Value::Number(number) => Ok((Complex::new(*number, 0.0), None)),
         Value::Text(text) => parse(text),
@@ -418,7 +424,7 @@ fn parse_value(value: &Value) -> Result<(Complex, Option<char>), FormulaError> {
 /// Reads `a`, `bi`, `a+bi` or `a-bi`, with `i` or `j`. A coefficient of 1
 /// may be left out: `i`, `-j`, `3+i`. Empty text is zero; other text is
 /// `#NUM!`.
-fn parse(text: &str) -> Result<(Complex, Option<char>), FormulaError> {
+fn parse(text: &str) -> Result<ParsedComplex, FormulaError> {
     if text.is_empty() {
         return Ok((Complex::ZERO, None));
     }

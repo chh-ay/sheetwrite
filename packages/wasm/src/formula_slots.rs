@@ -6,6 +6,9 @@ use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection}
 use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::types::{AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError};
 
+/// A shared range sum, or the error that stopped it.
+type SumResult = Result<f64, FormulaError>;
+
 const NO_FREE_SLOT: u32 = u32::MAX;
 const BITS_PER_WORD: usize = u64::BITS as usize;
 /// Pass order entries kept between passes: 16 KB, enough for the formulas
@@ -913,10 +916,10 @@ struct PassRegex {
 #[derive(Default)]
 struct RangeSums {
     slots: Vec<u32>,
-    sums: Vec<(u32, Result<f64, FormulaError>)>,
+    sums: Vec<(u32, SumResult)>,
     /// The range of the last shared sum read or stored. Readers of one range
     /// usually evaluate in a row, so they skip the group lookup.
-    last: Option<(CellRange, Result<f64, FormulaError>)>,
+    last: Option<(CellRange, SumResult)>,
 }
 
 impl RangeSums {

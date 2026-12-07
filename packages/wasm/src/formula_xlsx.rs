@@ -12,6 +12,9 @@ use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::store::names::{Bindings, NameScope};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// The token positions of an anchor reference.
+type AnchorTokens = (usize, usize, usize);
+
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
 // future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
 // and LET bindings and LAMBDA parameters use `_xlpm.` (parameter-name).
@@ -224,7 +227,7 @@ fn reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
     Some(token.start)
 }
 
-fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<(usize, usize, usize)> {
+fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorTokens> {
     if !matches!(tokens.get(function + 1)?.tok, Ok(Tok::LParen)) {
         return None;
     }

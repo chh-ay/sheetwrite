@@ -10,6 +10,9 @@
 use crate::calc::{first_parse_error, lex_token, Tok};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// An error's byte span, whether the formula is incomplete, and its message.
+type FirstError = (usize, usize, bool, String);
+
 /// The `u32` fields per token; [`formula_tokens`] lists them.
 const TOKEN_FIELDS: usize = 4;
 
@@ -265,7 +268,7 @@ impl FormulaSyntaxError {
 }
 
 /// The first error and its byte span: a lexer error, or else a parser error.
-fn first_error(src: &str) -> Option<(usize, usize, bool, String)> {
+fn first_error(src: &str) -> Option<FirstError> {
     let tokens = lex_tolerant(src);
     let mut toks = Vec::with_capacity(tokens.len() + 1);
     let mut spans = Vec::with_capacity(tokens.len());

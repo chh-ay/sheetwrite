@@ -1,6 +1,9 @@
 #[cfg(test)]
 use super::*;
 
+/// A formula, its tree, and the heap bytes the tree owns.
+type HeapCase<'s> = (&'s str, Ast, usize);
+
 #[test]
 fn operator_precedence_is_excel_compatible_and_errors_stay_explicit() {
     assert_eq!(serialize(&parse("=-1^2").unwrap()), "=(-(1)^2)");
@@ -75,7 +78,7 @@ fn text_literal_memory_counts_reference_counts() {
 #[test]
 fn heap_memory_stats_accounts_owning_ast_shapes() {
     let boxed = std::mem::size_of::<Ast>();
-    let cases: Vec<(&str, Ast, usize)> = vec![
+    let cases: Vec<HeapCase<'_>> = vec![
         ("string", Ast::Str("abc".to_owned().into()), 3),
         ("name", Ast::Name("Total".to_owned().into()), 5),
         (

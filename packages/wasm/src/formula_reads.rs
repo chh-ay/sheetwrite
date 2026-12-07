@@ -15,6 +15,12 @@ use crate::sheet::SheetData;
 use crate::store::CellStore;
 use crate::types::{cell_key, CellKey, CellRange};
 
+/// A half-open interval of rows.
+type RowSpan = (u32, u32);
+
+/// A column and the merged row intervals it reads.
+type ColumnSpans = (u32, Vec<RowSpan>);
+
 #[wasm_bindgen]
 impl CellStore {
     /// Same-sheet calculation prerequisites for `start_row..end_row` × `cols`,
@@ -66,7 +72,7 @@ struct ReadWalk<'a> {
     visited: FxHashSet<CellKey>,
     pending: Vec<CellKey>,
     /// Half-open row intervals per column, unsorted until `into_rectangles`.
-    rows_by_col: BTreeMap<u32, Vec<(u32, u32)>>,
+    rows_by_col: BTreeMap<u32, Vec<RowSpan>>,
 }
 
 impl<'a> ReadWalk<'a> {
@@ -172,7 +178,7 @@ impl<'a> ReadWalk<'a> {
 
     /// Merges each column's rows, then joins adjacent columns with equal rows.
     fn into_rectangles(self) -> Vec<u32> {
-        let mut merged: Vec<(u32, Vec<(u32, u32)>)> = Vec::with_capacity(self.rows_by_col.len());
+        let mut merged: Vec<ColumnSpans> = Vec::with_capacity(self.rows_by_col.len());
 
         for (col, mut rows) in self.rows_by_col {
             rows.sort_unstable();

@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A test of one child node.
+type NodeTest<'t> = dyn FnMut(&Ast) -> bool + 't;
+
+/// A visit of one child node, which may change it.
+type NodeVisitMut<'v> = dyn FnMut(&mut Ast) -> bool + 'v;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
     Add,
@@ -484,7 +490,7 @@ impl Ast {
     /// tree; a walker that follows names reads it there
     /// (`NameScope::read`). Every node kind is listed, so a new kind
     /// must say whether it has children.
-    pub(crate) fn any_child(&self, test: &mut dyn FnMut(&Self) -> bool) -> bool {
+    pub(crate) fn any_child(&self, test: &mut NodeTest<'_>) -> bool {
         match self {
             Self::Func(_, args, _) => args.iter().any(test),
             Self::UnknownFunc(call) => {
@@ -530,7 +536,7 @@ impl Ast {
     /// operator whose children changed decides its [`NodeShape`] again.
     /// Every node kind is listed, so a new kind must say whether it has
     /// children.
-    pub(crate) fn fold_children_mut(&mut self, visit: &mut dyn FnMut(&mut Self) -> bool) -> bool {
+    pub(crate) fn fold_children_mut(&mut self, visit: &mut NodeVisitMut<'_>) -> bool {
         let changed = match self {
             Self::Func(_, args, _) => args
                 .iter_mut()

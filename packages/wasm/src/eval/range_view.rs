@@ -18,6 +18,7 @@ use crate::types::{
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::preview_limits::{self, RangeRead};
 use super::{string_from_pool_ref, EvalPass, LiteralSources};
+use crate::cells::KindsAndPayloads;
 
 /// The kinds a literal column may hold: every literal kind but a typed error.
 /// A column with an error takes the cell cursor, which returns the error, so
@@ -39,7 +40,7 @@ pub(super) struct RangeView<'a> {
 /// Dense literal cells, as one row slice of kinds and payloads per column.
 pub(super) struct LiteralColumns<'a> {
     pub(super) rows: usize,
-    pub(super) columns: Vec<(&'a [u8], &'a [u64])>,
+    pub(super) columns: Vec<KindsAndPayloads<'a>>,
 }
 
 impl<'a> RangeView<'a> {

@@ -9,6 +9,12 @@ use super::*;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
 
+/// A measure as `(id, name, formula)`.
+type Measure = (&'static str, &'static str, &'static str);
+
+/// A test of one order.
+type OrderTest<'t> = dyn Fn(&Order) -> bool + 't;
+
 const ORDERS: usize = 60;
 const MONTHS: f64 = 4.0;
 const KEPT_REGIONS: [&str; 2] = ["North", "South"];
@@ -23,7 +29,7 @@ const ROW_TOTALS: u32 = 1;
 const COLUMN_TOTALS: u32 = 1 << 1;
 
 /// Measures as `(id, name, formula)`, in pivot value order.
-const MEASURES: [(&str, &str, &str); 12] = [
+const MEASURES: [Measure; 12] = [
     ("credit", "Credit", "=SUM(customers[credit])"),
     ("count", "Customers", "=COUNTA(customers[id])"),
     ("share", "Share", "=SUM(orders[amount])/[Credit]"),
@@ -275,7 +281,7 @@ impl Fixture {
             .collect();
         let credit: f64 = visible.iter().map(|customer| customer.credit).sum();
         let in_month = |order: &Order| *month == total || Value::Number(order.month) == *month;
-        let amounts = |keep: &dyn Fn(&Order) -> bool| -> Vec<f64> {
+        let amounts = |keep: &OrderTest<'_>| -> Vec<f64> {
             self.orders
                 .iter()
                 .filter(|order| keep(order))

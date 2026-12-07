@@ -3,6 +3,12 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
 
+/// A formula and the row and column it is placed at.
+type PlacedFormula = (u32, u32, FormulaEntry);
+
+/// Formulas by row and column.
+type FormulasAt = FxHashMap<(u32, u32), FormulaEntry>;
+
 const RANGE_TAG: u32 = 0x32484d53;
 
 #[wasm_bindgen]
@@ -212,7 +218,7 @@ pub struct RangeSnapshot {
     pub(super) kind: Vec<u8>,
     pub(super) payload: Vec<u64>,
     style: Vec<u32>,
-    formulas: Vec<(u32, u32, FormulaEntry)>,
+    formulas: Vec<PlacedFormula>,
     pub(super) strings: StringStorage,
 }
 
@@ -758,7 +764,7 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        sources: FxHashMap<(u32, u32), FormulaEntry>,
+        sources: FormulasAt,
         cell: impl Fn(usize, usize) -> (u8, u64, u32),
     ) -> bool {
         if let Some(rect) = DirtyRect::new(
@@ -783,7 +789,7 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        mut sources: FxHashMap<(u32, u32), FormulaEntry>,
+        mut sources: FormulasAt,
         cell: impl Fn(usize, usize) -> (u8, u64, u32),
     ) -> bool {
         // A literal-only block needs no per-cell source decision when the

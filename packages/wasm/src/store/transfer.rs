@@ -9,6 +9,9 @@ use crate::transfer::{Reader, TransferInput, TransferResult};
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::types::{CellRange, ReadSet};
 
+/// A named range with its scope and its name.
+type ScopedRange<'a> = (Option<u32>, &'a str, &'a NamedRangeRef);
+
 const STORE_TAG: u32 = 0x32524d53;
 
 fn write_names(out: &mut Writer, names: &FxHashMap<String, usize>) {
@@ -344,7 +347,7 @@ impl CellStore {
 
         write_names(&mut out, &self.sheet_lookup);
         write_names(&mut out, &self.sheet_ids);
-        let ranges: Vec<(Option<u32>, &str, &NamedRangeRef)> = self
+        let ranges: Vec<ScopedRange<'_>> = self
             .bindings
             .names
             .definitions()

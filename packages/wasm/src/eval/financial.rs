@@ -6,6 +6,9 @@ use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
 use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::value::aggregate_number;
 
+/// The growth factor and the annuity factor of a rate over a number of periods.
+type PeriodicTerms = (f64, f64);
+
 const ROOT_BRACKET_STEPS: usize = 14;
 const ROOT_SOLVE_STEPS: usize = 100;
 const ROOT_VALUE_REL_TOLERANCE: f64 = 1e-12;
@@ -165,7 +168,7 @@ fn payment_timing(values: &FuncAccumulator, index: usize) -> Result<bool, Formul
     Ok(number_arg(values, index, Some(0.0))? != 0.0)
 }
 
-fn periodic_terms(rate: f64, periods: f64) -> Result<(f64, f64), FormulaError> {
+fn periodic_terms(rate: f64, periods: f64) -> Result<PeriodicTerms, FormulaError> {
     if rate == 0.0 {
         return Ok((1.0, periods));
     }

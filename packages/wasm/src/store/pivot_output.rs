@@ -18,6 +18,9 @@ use crate::types::{CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
 #[cfg(not(feature = "analysis"))]
 pub(crate) use saved::SavedPivots;
 
+/// The cells a placement changed, and whether it fit.
+type Placement = (Vec<CellKey>, Result<(), FormulaError>);
+
 /// Output cells one pivot may fill, computed or saved; more gives `#NUM!`
 /// for computed output and rejects a saved output.
 pub(crate) const MAX_PIVOT_OUTPUT_CELLS: usize = 1_000_000;
@@ -107,7 +110,7 @@ impl CellStore {
         owner: usize,
         range: SpillRange,
         value_at: impl Fn(usize) -> V,
-    ) -> (Vec<CellKey>, Result<(), FormulaError>) {
+    ) -> Placement {
         let anchor = range.anchor;
         let current_owner_cells = self.sheets.iter().try_fold(0usize, |total, data| {
             total.checked_add(data.spill.owner_count())
