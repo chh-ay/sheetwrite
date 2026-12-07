@@ -1,6 +1,6 @@
 // Shared parts of the UI sweep (README.md here): browser contexts for each
 // combination, the in-page layout checks and the capture record.
-import { mkdirSync, appendFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,11 +17,11 @@ const require_from_checkout = createRequire(join(CHECKOUT, "package.json"));
 const playwright = require_from_checkout("@playwright/test");
 
 /** A finger's target on a coarse pointer, as `--sheetwrite-target-coarse` defaults it. */
-export const TOUCH_TARGET_PX = 44;
+const TOUCH_TARGET_PX = 44;
 /** Contrast below this is unreadable for any text size (WCAG large-text AA). */
-export const MIN_CONTRAST = 3;
+const MIN_CONTRAST = 3;
 /** Contrast below this fails WCAG AA for body text. */
-export const BODY_CONTRAST = 4.5;
+const BODY_CONTRAST = 4.5;
 
 export const WIDTHS = {
   390: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
@@ -79,7 +79,7 @@ export function watch_errors(page) {
  * The in-page layout checks. Runs inside the page, so it must stay
  * self-contained. `scope` limits the element checks to an overlay's subtree.
  */
-export function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch_target }) {
+function layout_checks({ touch, theme, scope, min_contrast, body_contrast, touch_target }) {
   const findings = [];
   const root = scope ? document.querySelector(scope) : document.body;
   if (!root) return [{ check: "scope-missing", element: scope, detail: "" }];
@@ -424,11 +424,6 @@ export function image_path(phase, surface, state, theme, width, engine, extensio
   const file = join(OUT, phase, surface, `${state}-${theme}-${width}-${engine}.${extension}`);
   mkdirSync(dirname(file), { recursive: true });
   return file;
-}
-
-export function write_json(file, value) {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(value, null, 2));
 }
 
 /** Two animation frames, so the last change has laid out and painted. */
