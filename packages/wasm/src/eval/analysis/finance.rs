@@ -385,11 +385,7 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult 
     let mut rate = number_arg(
         arguments,
         if is_internal { 2 } else { 0 },
-        if is_internal {
-            Some(XIRR_DEFAULT_GUESS)
-        } else {
-            None
-        },
+        is_internal.then_some(XIRR_DEFAULT_GUESS),
     )?;
     if rate <= -1.0 {
         return Err(FormulaError::Num);

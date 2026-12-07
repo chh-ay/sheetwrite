@@ -1050,7 +1050,7 @@ impl Pivot {
                         .map(|field| field.table.capacity() + field.column.capacity())
                         .sum::<usize>()
             }
-            _ => 0,
+            SourceRef::Range { .. } | SourceRef::Invalid => 0,
         };
         saved.id.capacity()
             + table
@@ -1253,8 +1253,9 @@ impl CellStore {
                         .mark_cell_dirty(pivot.saved.anchor);
                     next.push(pivot);
                 }
-                kept => {
-                    if let Some(old) = kept.filter(|old| old.saved.anchor != definition.anchor) {
+                replaced => {
+                    if let Some(old) = replaced.filter(|old| old.saved.anchor != definition.anchor)
+                    {
                         self.remove_pivot_output(sheet, old.saved.anchor);
                     }
                     let data = &mut self.sheets[sheet];
@@ -1716,7 +1717,7 @@ impl CellStore {
         let (rect, names) = self.resolve_pivot_source(source)?;
         let model = match source {
             SourceRef::Model { table, fields } => Some(ModelSource::build(self, table, fields)?),
-            _ => None,
+            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(StoreSource {
             sheet: &self.sheets[rect.sheet],
@@ -2039,7 +2040,7 @@ impl CellStore {
             SourceRef::Model { table, fields } => {
                 self.pivot_measure_cells(cache, &layout, table, fields)
             }
-            _ => Vec::new(),
+            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
         };
         let (changed, placed) =
             self.place_pivot_output(owner, range, |offset| cache.cell(&layout, offset));

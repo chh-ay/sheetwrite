@@ -8,6 +8,7 @@ use super::distributions::{
     beta_probability, binomial_inverse, ensure, hypergeometric_mass, log_gamma,
     negative_binomial_mass,
 };
+use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -135,11 +136,8 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
     }
 
     let mut total = 0.0;
-    let mut successes = lowest;
-
-    while successes <= sample_successes {
-        total += mass(successes);
-        successes += 1.0;
+    for step in 0..whole_steps(lowest, sample_successes) {
+        total += mass(lowest + step as f64);
     }
 
     Ok(total.min(1.0))

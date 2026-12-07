@@ -688,6 +688,10 @@ impl CellStore {
         // Check every text slice before reserving dirty capacity or interning,
         // so a rejected block adds no strings to the append-only pool.
         let text_count = text_offsets.len() - 1;
+        #[allow(
+            clippy::naive_bytecount,
+            reason = "one count per block; the engine takes no `bytecount` dependency for it"
+        )]
         let string_cells = kinds.iter().filter(|&&kind| kind == KIND_STRING).count();
         if string_cells != text_count
             || text_offsets

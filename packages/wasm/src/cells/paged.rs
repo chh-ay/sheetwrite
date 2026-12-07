@@ -1325,7 +1325,10 @@ impl PagedStorage {
         style: u32,
         revision: u64,
     ) -> bool {
-        debug_assert_ne!(revision, FREE_SLOT);
+        debug_assert_ne!(
+            revision, FREE_SLOT,
+            "a written cell needs a revision, not the free mark"
+        );
 
         if let Some(slot) = self.dirty_slot(row, col) {
             let cell = self.slots[slot as usize];
