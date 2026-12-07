@@ -56,6 +56,7 @@ import type {
 } from "./document.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./pivot.js";
 import type { CellRenderer, Theme } from "./render.js";
+import type { SheetSlicer } from "./slicer.js";
 import type { Store } from "./store.js";
 import type {
   ApplyTransactionResult,
@@ -1885,6 +1886,28 @@ export interface Grid {
   selectChart(id: string | null, sheet?: SheetId): void;
   /** The selected chart object on the active sheet, or `null` when none is selected. */
   getSelectedChart(): ChartRef | null;
+  /** Clones of the slicers and timelines on `sheet` (default: the active sheet). */
+  getSlicers(sheet?: SheetId): readonly SheetSlicer[];
+  /**
+   * Insert or replace the slicer or timeline with `slicer.id` as one undo
+   * entry. `sheet` defaults to the active sheet. Its PivotTables must share
+   * a source, and its ID and name must be unique in the workbook.
+   */
+  setSlicer(slicer: SheetSlicer, sheet?: SheetId): ApplyTransactionResult;
+  /**
+   * Remove a slicer or timeline as one undo entry. Its PivotTables keep the
+   * filter it set, as in Excel.
+   */
+  removeSlicer(id: string): ApplyTransactionResult;
+  /**
+   * Select items of slicer `id` on every PivotTable it filters, or days of
+   * a timeline, as one undo entry: the items to keep for a slicer, the first
+   * and last day serials for a timeline, or `null` for Clear Filter.
+   */
+  setSlicerSelection(
+    id: string,
+    selection: readonly CellScalar[] | { start: number; end: number } | null,
+  ): ApplyTransactionResult;
   /**
    * Show `panel` on the grid's right edge and shrink the cells to make room;
    * `null` closes the open panel. One panel shows at a time: opening a panel
