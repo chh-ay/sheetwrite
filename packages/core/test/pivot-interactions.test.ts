@@ -6,6 +6,7 @@ import {
   type Grid,
   initSheetwrite,
   type PivotDefinition,
+  type SnapshotGridOptions,
   type WorkbookSnapshot,
 } from "../src/index.js";
 import {
@@ -72,7 +73,7 @@ const literal = (row: number, col: number, value: string | number) => ({
   value: { kind: "literal" as const, value },
 });
 
-function mount(pivot: PivotDefinition = sales_pivot()): Grid {
+function mount(pivot: PivotDefinition = sales_pivot(), options: SnapshotGridOptions = {}): Grid {
   const columns = (count: number) =>
     Array.from({ length: count }, (_, index) => ({
       key: `c${index}`,
@@ -134,7 +135,7 @@ function mount(pivot: PivotDefinition = sales_pivot()): Grid {
   Object.defineProperty(host, "clientWidth", { value: 900, configurable: true });
   Object.defineProperty(host, "clientHeight", { value: 400, configurable: true });
   document.body.appendChild(host);
-  const grid = createGridFromSnapshot(host, snapshot);
+  const grid = createGridFromSnapshot(host, snapshot, options);
   grids.push(grid);
   return grid;
 }
@@ -241,6 +242,32 @@ describe("the PivotTable menu", () => {
     } finally {
       globalThis.matchMedia = real;
     }
+  });
+});
+
+describe("the PivotTable Analyze tab", () => {
+  it("shows Field List pressed only while the field list is open", async () => {
+    const grid = mount(sales_pivot(), { config: { ribbon: true } });
+    // The grid imports the ribbon lazily; awaiting the same module runs its mount first.
+    await import("../src/ribbon/ribbon.js");
+    await loadPanels(grid);
+    const field_list = () =>
+      document.querySelector<HTMLElement>('.sheetwrite-ribbon [aria-label="Field List"]');
+    const panel = () => document.querySelector<HTMLElement>(".sheetwrite-panel-host");
+
+    grid.setSelection({ kind: "cell", addr: at(2, 1) });
+    // The ribbon refreshes its toggles in the microtask after a change.
+    await Promise.resolve();
+    [...document.querySelectorAll<HTMLElement>('.sheetwrite-ribbon [role="tab"]')]
+      .find((tab) => tab.textContent === "PivotTable Analyze")
+      ?.click();
+    expect(panel()?.hidden).toBe(false);
+    expect(field_list()?.getAttribute("aria-pressed")).toBe("true");
+
+    field_list()?.click();
+    await Promise.resolve();
+    expect(panel()?.hidden).toBe(true);
+    expect(field_list()?.getAttribute("aria-pressed")).toBe("false");
   });
 });
 
