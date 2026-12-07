@@ -3,7 +3,7 @@
 // outside, or focus leaving it), and Excel's Move or Copy dialog. They load on
 // first use.
 
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { listStep } from "./list-step.js";
 import type { SheetTabs } from "./sheet-tabs.js";

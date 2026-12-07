@@ -1,4 +1,5 @@
-import type { DialogCode, DialogHost, DialogSurface } from "./dialog.js";
+import type { DialogCode, DialogHost } from "./dialog-host.js";
+import type { DialogSurface } from "./dialog.js";
 import type { formatCellsDialog } from "./format-cells.js";
 import type { StyledRegion } from "./region-styles.js";
 import type { ConditionalFormatRule } from "./types/cell.js";

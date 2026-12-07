@@ -5,7 +5,7 @@
  */
 
 import { dataValidationDialog } from "./data-validation-dialog.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type { StyleActionsDeps } from "./style-actions.js";
 import type { Range, SheetId } from "./types/coordinates.js";

@@ -4,7 +4,7 @@
 // `setConfig` and reaches the host as one `key-bindings-change` event; the
 // host stores the bindings, which are a user preference, not workbook data.
 
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import {
   assignKeys,

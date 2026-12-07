@@ -38,7 +38,8 @@ import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
 import { EXCEL_COLUMNS, EXCEL_ROWS } from "./defined-name.js";
-import type { DialogHost, DialogSurface } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
+import type { DialogSurface } from "./dialog.js";
 import { DocumentController } from "./document-controller.js";
 import {
   admitTransactionResources,

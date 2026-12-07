@@ -13,7 +13,8 @@ import {
   MAX_TEXT_ROTATION,
 } from "./cell-style-fields.js";
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
-import type { DialogCode, DialogHost, DialogListbox } from "./dialog.js";
+import type { DialogCode, DialogHost } from "./dialog-host.js";
+import type { DialogListbox } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import { fillEffectsDialog, gradientCss } from "./fill-effects.js";

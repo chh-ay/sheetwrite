@@ -1,11 +1,12 @@
 // What every pivot dialog shares: the pivot it edits and the grid's dialog
-// host, its OK and Cancel buttons, its alert line and titled groups, and the
-// one commit that applies its change as an undo step. Part of the pivot
-// dialogs' chunk (pivot-dialogs.ts and pivot-group-dialogs.ts).
+// host with the dialog shell, its OK and Cancel buttons, its alert line and
+// titled groups, and the one commit that applies its change as an undo
+// step. Part of the pivot dialogs' chunk (pivot-dialogs.ts and
+// pivot-group-dialogs.ts).
 
-import { alertDialog, type DialogHost } from "../dialog.js";
+import type { DialogHost } from "../dialog-host.js";
 import { h } from "../dom.js";
-import { dialogHostOf } from "../grid-dialogs.js";
+import { loadDialogHost } from "../grid-dialogs.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
@@ -27,9 +28,16 @@ export interface PivotContext {
   readonly headers: readonly string[];
 }
 
-/** Pivot `id` on `sheet` and its source field names; null without it or a dialog host. */
-export function pivotContextOf(grid: Grid, sheet: SheetId, id: string): PivotContext | null {
-  const host = dialogHostOf(grid);
+/**
+ * Pivot `id` on `sheet`, its source field names and the grid's dialog host
+ * with the shell loaded; null without the pivot or a dialog host.
+ */
+export async function loadPivotContext(
+  grid: Grid,
+  sheet: SheetId,
+  id: string,
+): Promise<PivotContext | null> {
+  const host = await loadDialogHost(grid);
   const pivot = grid.getPivots(sheet).find((candidate) => candidate.id === id);
   if (host === undefined || pivot === undefined) return null;
   const headers = grid.getPivotFields(sheet, id).map((field) => field.header);
@@ -87,6 +95,6 @@ export async function commitPivot(
   title: string,
 ): Promise<boolean> {
   const message = refusalOf(updatePivot(context.grid, context.sheet, next));
-  if (message !== null) await alertDialog(context.host, { title, message });
+  if (message !== null) await context.host.code.alertDialog(context.host, { title, message });
   return message === null;
 }

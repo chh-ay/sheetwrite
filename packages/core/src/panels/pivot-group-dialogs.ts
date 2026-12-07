@@ -6,14 +6,7 @@
 // https://support.microsoft.com/en-us/office/calculate-values-in-a-pivottable-11f41417-da80-435c-a5c6-b0185e59da77
 // https://support.microsoft.com/en-us/office/sort-data-in-a-pivottable-or-pivotchart-e41f7107-b92d-44ef-861f-24430830450a
 
-import {
-  dialogCheckbox,
-  dialogField,
-  dialogListbox,
-  dialogRadios,
-  dialogTextBox,
-} from "../dialog-fields.js";
-import { alertDialog, openDialog } from "../dialog.js";
+import type { DialogCode } from "../dialog-host.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { parseGeneralNumber, shortDateFormat } from "../general-entry.js";
@@ -30,7 +23,7 @@ import {
   measureNames,
   OK_CANCEL,
   type PivotContext,
-  pivotContextOf,
+  loadPivotContext,
   refusalOf,
   statusLine,
 } from "./pivot-dialog-kit.js";
@@ -85,9 +78,9 @@ function number_bounds(items: readonly CellScalar[]): { min: number; max: number
 }
 
 /** A checked "Auto" box beside a value box, as the Grouping dialog's Starting at and Ending at. */
-function auto_bound(label: string, shown: string, auto: boolean) {
-  const box = dialogCheckbox(label, auto);
-  const field = dialogTextBox(shown, MAX_NUMBER_TEXT) as HTMLInputElement;
+function auto_bound(ui: DialogCode, label: string, shown: string, auto: boolean) {
+  const box = ui.dialogCheckbox(label, auto);
+  const field = ui.dialogTextBox(shown, MAX_NUMBER_TEXT) as HTMLInputElement;
   field.setAttribute("aria-label", label.replace(/:$/, ""));
   field.disabled = auto;
   box.input.addEventListener("change", () => {
@@ -110,13 +103,14 @@ export async function openGrouping(
   id: string,
   field: number,
 ): Promise<void> {
-  const context = pivotContextOf(grid, sheet, id);
+  const context = await loadPivotContext(grid, sheet, id);
   if (context === null) return;
   const { pivot, headers } = context;
+  const ui = context.host.code;
   const source = sourceFieldOf(pivot, field);
   const bounds = number_bounds(pivotFieldItems(grid, pivot, source));
   if (bounds === null) {
-    await alertDialog(context.host, { title: GROUPING, message: CANNOT_GROUP });
+    await ui.alertDialog(context.host, { title: GROUPING, message: CANNOT_GROUP });
     return;
   }
   const dates = shows_dates(grid, pivot, field);
@@ -140,11 +134,12 @@ export async function openGrouping(
 
   const body = h("div", "sheetwrite-dialog-section");
   const start = auto_bound(
+    ui,
     "Starting at:",
     show(rule?.start ?? bounds.min),
     rule?.start === undefined,
   );
-  const end = auto_bound("Ending at:", show(rule?.end ?? bounds.max), rule?.end === undefined);
+  const end = auto_bound(ui, "Ending at:", show(rule?.end ?? bounds.max), rule?.end === undefined);
   body.append(dialogGroup("Auto", [start.row, end.row]));
 
   const status = statusLine();
@@ -157,9 +152,9 @@ export async function openGrouping(
     )[0];
     const checks = DATE_PARTS.map(([part, label]) => ({
       part,
-      ...dialogCheckbox(label, chosen.has(part)),
+      ...ui.dialogCheckbox(label, chosen.has(part)),
     }));
-    const days = dialogTextBox(String(days_value ?? 1), 4) as HTMLInputElement;
+    const days = ui.dialogTextBox(String(days_value ?? 1), 4) as HTMLInputElement;
     days.inputMode = "numeric";
     const days_only = (): boolean =>
       checks.every((check) => check.input.checked === (check.part === "days"));
@@ -173,7 +168,7 @@ export async function openGrouping(
       { className: "sheetwrite-dialog-choices", role: "group", "aria-label": "By" },
       ...checks.map((check) => check.wrapper),
     );
-    body.append(dialogGroup("By", [list, dialogField("Number of days:", days)]));
+    body.append(dialogGroup("By", [list, ui.dialogField("Number of days:", days)]));
     read_by = () => {
       const parts = checks.filter((check) => check.input.checked).map((check) => check.part);
       if (parts.length === 0) return "You must select at least one grouping type.";
@@ -185,9 +180,9 @@ export async function openGrouping(
   } else {
     const by_value =
       rule !== undefined && "by" in rule && typeof rule.by === "number" ? rule.by : 10;
-    const by = dialogTextBox(String(by_value), MAX_NUMBER_TEXT) as HTMLInputElement;
+    const by = ui.dialogTextBox(String(by_value), MAX_NUMBER_TEXT) as HTMLInputElement;
     by.inputMode = "decimal";
-    body.append(dialogField("By:", by));
+    body.append(ui.dialogField("By:", by));
     read_by = () => {
       const value = read(by.value);
       return value === null || value <= 0 ? BAD_BY : { by: value };
@@ -196,7 +191,7 @@ export async function openGrouping(
   body.append(status);
 
   let next: PivotDefinition | null = null;
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: GROUPING,
     size: "small",
     body,
@@ -260,8 +255,9 @@ function next_field_name(context: PivotContext, pivot: PivotDefinition): string 
  * adds or modifies, then closes.
  */
 export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string): Promise<void> {
-  const context = pivotContextOf(grid, sheet, id);
+  const context = await loadPivotContext(grid, sheet, id);
   if (context === null) return;
+  const ui = context.host.code;
   let pivot = context.pivot;
   const current = (): PivotDefinition =>
     grid.getPivots(sheet).find((candidate) => candidate.id === id) ?? pivot;
@@ -271,17 +267,20 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
     );
 
   const body = h("div", "sheetwrite-dialog-section");
-  const name = dialogTextBox(next_field_name(context, pivot), MAX_PIVOT_NAME) as HTMLInputElement;
+  const name = ui.dialogTextBox(
+    next_field_name(context, pivot),
+    MAX_PIVOT_NAME,
+  ) as HTMLInputElement;
   name.spellcheck = false;
   const names = h("datalist", { id: `sheetwrite-calculated-fields-${sheet}-${id}` });
   name.setAttribute("list", names.id);
-  const formula = dialogTextBox(NEW_FORMULA, MAX_FORMULA) as HTMLInputElement;
+  const formula = ui.dialogTextBox(NEW_FORMULA, MAX_FORMULA) as HTMLInputElement;
   formula.spellcheck = false;
   const add = h("button", { type: "button", className: "sheetwrite-button" });
   const remove = h("button", { type: "button", className: "sheetwrite-button" }, "Delete");
 
   let field_value = context.headers[0] ?? "";
-  const fields = dialogListbox(
+  const fields = ui.dialogListbox(
     `sheetwrite-calculated-field-list-${sheet}-${id}`,
     "Fields:",
     context.headers.map((header) => [header, header] as const),
@@ -320,9 +319,9 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
   });
   refresh();
 
-  const name_row = h("div", "sheetwrite-dialog-row", dialogField("Name:", name), add, remove);
+  const name_row = h("div", "sheetwrite-dialog-row", ui.dialogField("Name:", name), add, remove);
   const field_row = h("div", "sheetwrite-dialog-row", fields.element, insert);
-  body.append(name_row, names, dialogField("Formula:", formula), field_row, status);
+  body.append(name_row, names, ui.dialogField("Formula:", formula), field_row, status);
 
   /** Apply `next`, or show why the pivot refused it; returns whether it applied. */
   const apply = (next: PivotDefinition): boolean => {
@@ -362,7 +361,7 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
     refresh();
   });
 
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: CALCULATED_FIELD,
     size: "medium",
     body,
@@ -396,9 +395,10 @@ export async function openFieldSort(
   field: number,
   column?: readonly CellScalar[],
 ): Promise<void> {
-  const context = pivotContextOf(grid, sheet, id);
+  const context = await loadPivotContext(grid, sheet, id);
   if (context === null) return;
   const { pivot, headers } = context;
+  const ui = context.host.code;
   const caption = pivotFieldName(pivot, headers, field);
   const measures = measureNames(grid);
   const by_entries = [
@@ -409,7 +409,7 @@ export async function openFieldSort(
   ];
   const now = fieldSortOf(pivot, axis, field);
   const key = `sheetwrite-field-sort-${sheet}-${id}-${field}`;
-  const options = dialogRadios(
+  const options = ui.dialogRadios(
     key,
     "Sort options",
     [
@@ -459,7 +459,7 @@ export async function openFieldSort(
     options.group,
     dialogGroup("Summary", [summary]),
   );
-  const dialog = openDialog(context.host, {
+  const dialog = ui.openDialog(context.host, {
     title: sort_title(caption),
     size: "medium",
     body,

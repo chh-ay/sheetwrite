@@ -4,9 +4,9 @@
  * dialog shares. The module loads on first use, like the find bar, so a grid
  * that never opens a dialog pays nothing for it.
  *
- * Only the grid imports it, dynamically (`import("./dialog.js")`), and hands
- * it to each dialog module in its {@link DialogHost}. A dialog module imports
- * only its types. Then every bundler keeps the shell in one chunk of its
+ * Only the grid imports it, dynamically, and hands it to each dialog module
+ * in its `DialogHost` (dialog-host.ts). A dialog module imports only types.
+ * Then every bundler keeps the shell in one chunk of its
  * own, whatever its size: webpack copies a module that several chunks import
  * into each of them while their shared part is under 20 KB.
  */
@@ -75,9 +75,6 @@ export {
   dialogTextBox,
 } from "./dialog-fields.js";
 
-/** This module: what a dialog module takes from its {@link DialogHost}. */
-export type DialogCode = typeof import("./dialog.js");
-
 /** What a dialog needs from the grid that opens it. */
 export interface DialogSurface {
   /** The grid root, which holds the dialog element. */
@@ -90,11 +87,6 @@ export interface DialogSurface {
   adopt(close: () => void): void;
   /** The host's icon overrides (`config.icons`), for the close button's glyph. */
   icons(): IconOverrides | undefined;
-}
-
-/** A surface with the dialog shell loaded: what the grid gives a dialog module. */
-export interface DialogHost extends DialogSurface {
-  readonly code: DialogCode;
 }
 
 const FOCUSABLE = "button, input, select, textarea, [tabindex]:not([tabindex='-1'])";

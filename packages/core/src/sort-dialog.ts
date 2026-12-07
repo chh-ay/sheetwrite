@@ -14,7 +14,7 @@
 import { colToA1 } from "./a1.js";
 import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
 import { readRowValues } from "./data-window-reads.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { type DropdownOption, dropdown } from "./dropdown.js";
 import { numberFormatDateKind } from "./number-format-kind.js";

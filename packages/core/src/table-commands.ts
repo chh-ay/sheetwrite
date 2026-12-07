@@ -12,7 +12,7 @@ import {
   SHIFT_OFF_SHEET,
   selectedRegion,
 } from "./cell-commands.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { formulaNameKey } from "./name-key.js";
 import { parseRangeText } from "./panels/range-text.js";

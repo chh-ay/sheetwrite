@@ -4,6 +4,7 @@
 // in the panel chunk (panel-controller.ts), which loads on first use; the
 // dialogs are a chunk of their own (pivot-dialogs.ts).
 
+import { dialogCodeOf } from "../grid-dialogs.js";
 import type { GridImpl } from "../grid.js";
 import { pivotFieldFiltered } from "../pivot-buttons.js";
 import { registerPivotDialogs } from "../pivot-dialog-host.js";
@@ -145,8 +146,12 @@ export function attachPivotUi(grid: GridImpl): () => void {
     }
   });
 
-  // The dialogs are a chunk of their own, fetched the first time one opens.
-  const dialogs = () => import("./pivot-dialogs.js");
+  // The dialogs are a chunk of their own, fetched the first time one opens,
+  // with the grid's dialog shell beside it, so neither waits for the other.
+  const dialogs = () =>
+    Promise.all([import("./pivot-dialogs.js"), dialogCodeOf(grid)?.dialogs()]).then(
+      ([module]) => module,
+    );
   registerPivotDialogs(grid, {
     valueFieldSettings: (sheet, id, index) =>
       grid.loadCommand(dialogs(), ({ openValueFieldSettings: open }) => {

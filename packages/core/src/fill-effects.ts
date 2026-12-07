@@ -4,7 +4,7 @@
  */
 
 import { colorButton } from "./color-palette.js";
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import type { CellGradientFill } from "./types/cell.js";
 

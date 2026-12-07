@@ -4,7 +4,7 @@
  * shell the first time a typed value fails a rule.
  */
 
-import type { DialogHost } from "./dialog.js";
+import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
 import { isGeneralCode } from "./general-format.js";
 import { formatNumber } from "./number-format.js";

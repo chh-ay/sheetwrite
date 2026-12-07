@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { registerDialogHost } from "../src/grid-dialogs.js";
+import { registerDialogCode, registerDialogHost } from "../src/grid-dialogs.js";
 import { DEFAULT_THEME } from "../src/grid.js";
 import {
   openCalculatedField,
@@ -13,6 +13,7 @@ import {
 import type { Grid } from "../src/types/grid.js";
 import type { PivotDefinition } from "../src/types/pivot.js";
 import type { ApplyTransactionResult } from "../src/types/transaction.js";
+import { elementAdded } from "./fixtures.js";
 
 const pivot = (id: string, name: string): PivotDefinition => ({
   id,
@@ -69,14 +70,13 @@ function grid_with_pivots() {
     },
     () => {},
   );
+  registerDialogCode(grid, {
+    dialogs: () => import("../src/dialog.js"),
+    formatCells: () => import("../src/format-cells.js"),
+  });
   return { grid, host, commits };
 }
 
-const dialog_of = (host: HTMLElement): HTMLDialogElement => {
-  const dialog = host.querySelector<HTMLDialogElement>("dialog");
-  if (dialog === null) throw new Error("no dialog opened");
-  return dialog;
-};
 const button = (dialog: HTMLElement, label: string): HTMLButtonElement => {
   const found = [...dialog.querySelectorAll("button")].find((b) => b.textContent === label);
   if (found === undefined) throw new Error(`no ${label} button`);
@@ -91,13 +91,9 @@ const text_box = (dialog: HTMLElement, label: string): HTMLInputElement => {
   return input;
 };
 const checkbox = (dialog: HTMLElement, label: string): HTMLInputElement => text_box(dialog, label);
-/** The dialog once it opens: the Grouping dialog first reads the field's items. */
-const opened = async (host: HTMLElement): Promise<HTMLDialogElement> => {
-  for (let tick = 0; tick < 5 && host.querySelector("dialog") === null; tick++) {
-    await Promise.resolve();
-  }
-  return dialog_of(host);
-};
+/** The dialog once it opens, after the dialog shell loads. */
+const opened = (host: HTMLElement): Promise<HTMLDialogElement> =>
+  elementAdded(host, "dialog", HTMLDialogElement);
 const status = (dialog: HTMLElement): string =>
   dialog.querySelector(".sheetwrite-dialog-error")?.textContent ?? "";
 
@@ -109,7 +105,7 @@ describe("PivotTable Options", () => {
   it("refuses the name of another pivot on the sheet, then commits the name and options in one change", async () => {
     const { grid, host, commits } = grid_with_pivots();
     const done = openPivotOptions(grid, "report", "p1");
-    const dialog = dialog_of(host);
+    const dialog = await opened(host);
     const name = text_box(dialog, "PivotTable Name");
 
     name.value = "costs";
@@ -141,7 +137,7 @@ describe("Value Field Settings", () => {
   it("refuses a source field's name as the custom name, and Cancel changes nothing", async () => {
     const { grid, host, commits } = grid_with_pivots();
     const done = openValueFieldSettings(grid, "report", "p1", 0);
-    const dialog = dialog_of(host);
+    const dialog = await opened(host);
     const name = text_box(dialog, "Custom Name");
     expect(name.value).toBe("Sum of Revenue");
 
@@ -157,7 +153,7 @@ describe("Value Field Settings", () => {
   it("renames the value field with Summarize Values By, and commits the function", async () => {
     const { grid, host, commits } = grid_with_pivots();
     const done = openValueFieldSettings(grid, "report", "p1", 0);
-    const dialog = dialog_of(host);
+    const dialog = await opened(host);
     const average = dialog.querySelector<HTMLElement>('[role="option"][data-value="AVERAGE"]');
     if (average === null) throw new Error("no Average option");
     average.click();
@@ -171,7 +167,7 @@ describe("Value Field Settings", () => {
   it("shows values as % Of a base item, read from the source only once a calculation needs one", async () => {
     const { grid, host, commits } = grid_with_pivots();
     const done = openValueFieldSettings(grid, "report", "p1", 0);
-    const dialog = dialog_of(host);
+    const dialog = await opened(host);
     const control = (label: string): HTMLButtonElement => {
       const field = [...dialog.querySelectorAll("label")].find((candidate) =>
         candidate.textContent?.startsWith(label),
@@ -205,7 +201,7 @@ describe("Field Settings", () => {
   it("refuses another source field's name, then commits the field's name, form and labels", async () => {
     const { grid, host, commits } = grid_with_pivots();
     const done = openFieldSettings(grid, "report", "p1", 0);
-    const dialog = dialog_of(host);
+    const dialog = await opened(host);
     const name = text_box(dialog, "Custom Name");
     expect(name.value).toBe("Region");
 
