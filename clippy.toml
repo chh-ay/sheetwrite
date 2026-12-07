@@ -14,6 +14,25 @@ cognitive-complexity-threshold = 15
 type-complexity-threshold = 100
 too-many-arguments-threshold = 5
 too-many-lines-threshold = 75
+# Four levels of blocks inside a function are enough; deeper code moves into
+# a named helper.
+excessive-nesting-threshold = 4
+# One flag argument at most: a second one becomes an enum that names the choice.
+max-fn-params-bools = 1
+
+# Names. One-letter names are for counters in sort and matrix code only, and
+# these abbreviations are spelled out (`index`, `buffer`, `value`, ...).
+min-ident-chars-threshold = 1
+allowed-idents-below-min-chars = ["i", "j", "k"]
+disallowed-names = [
+  "acc", "arg", "args", "arr", "bar", "buf", "cfg", "cnt", "ctx", "cur",
+  "curr", "dest", "dst", "elem", "err", "foo", "hi", "idx", "iter", "len",
+  "lo", "msg", "num", "opt", "pos", "prev", "ptr", "res", "ret", "src",
+  "str", "temp", "tmp", "val", "vec",
+]
+
+# Commented-out code is deleted, not kept beside the code that replaced it.
+lint-commented-code = true
 
 # Tests may unwrap, expect, panic and use dbg!.
 allow-dbg-in-tests = true
@@ -56,5 +75,5 @@ disallowed-types = [
 
 disallowed-methods = [
   { path = "std::env::var", reason = "the engine reads no environment; pass settings in from the host" },
-  { path = "std::mem::drop", reason = "use `_ = value` to discard a value, or a block to end a borrow early" },
+  { path = "std::mem::drop", reason = "bind a discarded value to a name that says why (`let _replaced = value`), or end a borrow early with a block" },
 ]

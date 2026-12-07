@@ -12,11 +12,16 @@ import { runInherited } from "./script-io.js";
  * counts from rising and makes each fix lower the baseline in the same change.
  *
  *   bun scripts/rust-lint.ts            check against the baseline
- *   bun scripts/rust-lint.ts --update   write the current counts as the baseline
+ *   bun scripts/rust-lint.ts --update   write the current counts as the baseline,
+ *                                       and lower the shape exceptions
  *   bun scripts/rust-lint.ts --report   print the counts as a Markdown table
+ *
+ * It also checks the shape of the crates' files (check_shape below), against
+ * scripts/rust-shape-exceptions.json.
  */
 const root = resolve(import.meta.dir, "..");
 const baseline_path = resolve(root, "scripts/rust-lint-baseline.json");
+const shape_exceptions_path = resolve(root, "scripts/rust-shape-exceptions.json");
 
 const CRATES = {
   wasm: "packages/wasm",
@@ -75,7 +80,7 @@ async function check_lint_tables_match(): Promise<void> {
   if (differing.length > 0) {
     throw new Error(
       `The [lints] tables of ${differing.join(", ")} differ from ${CRATES.wasm}; ` +
-        "every Cargo.toml must end with the same, non-empty lint set.",
+      "every Cargo.toml must end with the same, non-empty lint set.",
     );
   }
 }
@@ -222,15 +227,209 @@ async function run_supply_checks(): Promise<void> {
     await runInherited(command, { cwd: root }).catch((error: unknown) => {
       throw new Error(
         `${error instanceof Error ? error.message : String(error)}; ` +
-          "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
+        "install the reviewed tools with `bun scripts/install-tools.ts rust-checks`.",
       );
     });
   }
 }
 
+/** A source file's size target, without its `#[cfg(test)]` code; over it, review asks for a split. */
+const FILE_LINES_TARGET = 800;
+/** A source file's hard cap, without its `#[cfg(test)]` code. */
+const FILE_LINES_CAP = 1_500;
+/** A test file's hard cap. */
+const TEST_FILE_LINES_CAP = 1_000;
+
+/**
+ * The files that broke a shape rule when it was adopted. Each entry may only
+ * shrink: `--update` lowers a ceiling or drops an entry once its file
+ * complies, and never adds one.
+ */
+interface ShapeExceptions {
+  /** Files over their line cap, each with its current size as its ceiling. */
+  lines: Record<string, number>;
+  /** Files whose tests are still inline rather than in a sibling test file. */
+  inline_tests: string[];
+  /** `x.rs` files beside two or more `x_*.rs` files, not yet moved into `x/`. */
+  flat_modules: string[];
+  /** Files with a `pub use` that names more than one item. */
+  grouped_reexports: string[];
+}
+
+interface ShapeFile {
+  path: string;
+  text: string;
+}
+
+/** A test file: `tests.rs`, `<module>_tests.rs`, or anything in a `tests/` folder. */
+function is_test_file(path: string): boolean {
+  return /(^|\/)(tests|\w+_tests)\.rs$/.test(path) || path.includes("/tests/");
+}
+
+const TEST_ATTRIBUTE = /^\s*#\[cfg\((all\()?test\b/;
+
+/** The lines of `text` outside `#[cfg(test)]` items, and how many inline test modules it has. */
+function split_test_code(text: string): { code_lines: number; inline_test_modules: number } {
+  const lines = text.split("\n");
+  let code_lines = 0;
+  let inline_test_modules = 0;
+  let line_index = 0;
+  while (line_index < lines.length) {
+    if (!TEST_ATTRIBUTE.test(lines[line_index] ?? "")) {
+      code_lines += 1;
+      line_index += 1;
+      continue;
+    }
+    // Skip the attribute, any further attributes, then the item: one line
+    // ending in `;`, or a block up to its closing brace.
+    let depth = 0;
+    let opened = false;
+    while (line_index < lines.length) {
+      const line = lines[line_index] ?? "";
+      line_index += 1;
+      if (/^\s*mod\s+\w+\s*\{/.test(line) && depth === 0) inline_test_modules += 1;
+      for (const character of line) {
+        if (character === "{") {
+          depth += 1;
+          opened = true;
+        } else if (character === "}") {
+          depth -= 1;
+        }
+      }
+      if (opened ? depth <= 0 : line.trimEnd().endsWith(";")) break;
+    }
+  }
+  return { code_lines, inline_test_modules };
+}
+
+async function read_crate_files(): Promise<ShapeFile[]> {
+  const files: ShapeFile[] = [];
+  for (const dir of Object.values(CRATES)) {
+    for await (const name of new Bun.Glob("src/**/*.rs").scan({ cwd: resolve(root, dir) })) {
+      const path = `${dir}/${name}`;
+      files.push({ path, text: await readFile(resolve(root, path), "utf8") });
+    }
+  }
+  return files.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/** The current shape of the crates, in the form of the exceptions it needs. */
+function measure_shape(files: readonly ShapeFile[]): {
+  needed: ShapeExceptions;
+  over_target: string[];
+} {
+  const needed: ShapeExceptions = {
+    lines: {},
+    inline_tests: [],
+    flat_modules: [],
+    grouped_reexports: [],
+  };
+  const over_target: string[] = [];
+  const paths = new Set(files.map(({ path }) => path));
+  for (const { path, text } of files) {
+    const test_file = is_test_file(path);
+    const { code_lines, inline_test_modules } = split_test_code(text);
+    const size = test_file ? text.split("\n").length : code_lines;
+    const cap = test_file ? TEST_FILE_LINES_CAP : FILE_LINES_CAP;
+    if (size > cap) needed.lines[path] = size;
+    if (!test_file && size > FILE_LINES_TARGET) over_target.push(`${path} (${size})`);
+    if (!test_file && inline_test_modules > 0) needed.inline_tests.push(path);
+    if (/^\s*pub(\([\w:]+\))?\s+use\s+[^;]*\{[^;}]*,[^;]*;/ms.test(text)) {
+      needed.grouped_reexports.push(path);
+    }
+    const stem = path.replace(/\.rs$/, "");
+    const siblings = [...paths].filter(
+      (other) =>
+        other.startsWith(`${stem}_`) &&
+        !other.slice(stem.length + 1).includes("/") &&
+        !is_test_file(other),
+    );
+    if (siblings.length >= 2) needed.flat_modules.push(path);
+  }
+  return { needed, over_target };
+}
+
+/** The ways `needed` breaks `allowed`, and the entries `allowed` no longer needs. */
+function compare_shape(
+  needed: ShapeExceptions,
+  allowed: ShapeExceptions,
+): { broken: string[]; stale: string[] } {
+  const broken: string[] = [];
+  const stale: string[] = [];
+  for (const [path, size] of Object.entries(needed.lines)) {
+    const ceiling = allowed.lines[path];
+    if (ceiling === undefined || size > ceiling) {
+      const cap = is_test_file(path) ? TEST_FILE_LINES_CAP : FILE_LINES_CAP;
+      broken.push(`${path}: ${size} lines, over ${ceiling ?? cap}; move code into its own module`);
+    } else if (size < ceiling) {
+      stale.push(`${path}: ceiling ${ceiling} -> ${size}`);
+    }
+  }
+  for (const path of Object.keys(allowed.lines)) {
+    if (needed.lines[path] === undefined) stale.push(`${path}: under its cap now`);
+  }
+  const lists = [
+    ["inline_tests", "tests belong in a sibling tests.rs or <module>_tests.rs"],
+    ["flat_modules", "move x.rs and its x_*.rs files into x/"],
+    ["grouped_reexports", "give each re-exported item its own `pub use` line"],
+  ] as const;
+  for (const [key, fix] of lists) {
+    for (const path of needed[key]) {
+      if (!allowed[key].includes(path)) broken.push(`${path}: ${fix}`);
+    }
+    for (const path of allowed[key]) {
+      if (!needed[key].includes(path)) stale.push(`${path}: complies with ${key} now`);
+    }
+  }
+  return { broken, stale };
+}
+
+/**
+ * File and module shape: line caps for source and test files (source files
+ * counted without their `#[cfg(test)]` code), tests in sibling files, a
+ * folder for a module with two or more `x_*.rs` parts, and one item per
+ * `pub use`. With `update`, lowers the exceptions to what is still needed.
+ */
+async function check_shape(update: boolean): Promise<void> {
+  const { needed, over_target } = measure_shape(await read_crate_files());
+  const allowed = JSON.parse(await readFile(shape_exceptions_path, "utf8")) as ShapeExceptions;
+  const { broken, stale } = compare_shape(needed, allowed);
+  if (broken.length > 0) {
+    throw new Error(`Rust file shape:\n  ${broken.join("\n  ")}`);
+  }
+  if (over_target.length > 0) {
+    process.stderr.write(
+      `Over ${FILE_LINES_TARGET} lines without tests; split before adding:\n  ${over_target.join("\n  ")}\n`,
+    );
+  }
+  if (stale.length === 0) return;
+  if (!update) {
+    throw new Error(
+      `${relative(root, shape_exceptions_path)} allows more than the code needs:\n  ${stale.join("\n  ")}\n` +
+      "Run `bun scripts/rust-lint.ts --update` to lower it.",
+    );
+  }
+  const lowered: ShapeExceptions = {
+    lines: Object.fromEntries(
+      Object.entries(allowed.lines).flatMap(([path, ceiling]) => {
+        const size = needed.lines[path];
+        return size === undefined ? [] : [[path, Math.min(size, ceiling)]];
+      }),
+    ),
+    inline_tests: allowed.inline_tests.filter((path) => needed.inline_tests.includes(path)),
+    flat_modules: allowed.flat_modules.filter((path) => needed.flat_modules.includes(path)),
+    grouped_reexports: allowed.grouped_reexports.filter((path) =>
+      needed.grouped_reexports.includes(path),
+    ),
+  };
+  await writeFile(shape_exceptions_path, `${JSON.stringify(lowered, null, 2)}\n`);
+  process.stdout.write(`Lowered ${relative(root, shape_exceptions_path)}\n`);
+}
+
 async function main(): Promise<void> {
   const mode = process.argv[2];
   await check_lint_tables_match();
+  await check_shape(mode === "--update");
   await run_supply_checks();
   const findings = await collect_findings();
 
@@ -264,9 +463,9 @@ async function main(): Promise<void> {
     );
     throw new Error(
       `Rust lint counts differ from ${relative(root, baseline_path)}:\n${lines.join("\n")}\n` +
-        (raised.length > 0
-          ? "Fix the new warnings shown above."
-          : "Run `bun scripts/rust-lint.ts --update` to record the lower counts."),
+      (raised.length > 0
+        ? "Fix the new warnings shown above."
+        : "Run `bun scripts/rust-lint.ts --update` to record the lower counts."),
     );
   }
 }
