@@ -918,7 +918,8 @@ pub(crate) fn build_dep_index(sheets: &[SheetData], slots: &FormulaStore) -> Dep
             bands,
         });
     }
-    drop(exact_edges);
+    // The bands hold what they need; free the edges before the range index grows.
+    _ = std::mem::take(&mut exact_edges);
 
     range_edges.sort_unstable();
     let mut range_groups = Vec::with_capacity(range_edges.chunk_by(|a, b| a.0 == b.0).count());
@@ -931,7 +932,7 @@ pub(crate) fn build_dep_index(sheets: &[SheetData], slots: &FormulaStore) -> Dep
             end,
         });
     }
-    drop(range_edges);
+    _ = std::mem::take(&mut range_edges);
 
     let mut range_sheets: Vec<RangeSheetIndex> = (0..sheets.len())
         .map(|_| RangeSheetIndex::default())
@@ -1554,7 +1555,8 @@ impl<'a> EdgeCursor<'a> {
         // rest of a column are skipped by binary search rather than scanned.
         let members = &formulas.0;
         while let Some(&(key, _)) = members.get(self.next) {
-            if key.sheet != range.sheet || key.col > range.col_end {
+            let past_range = key.col > range.col_end;
+            if key.sheet != range.sheet || past_range {
                 return None;
             }
             if key.row < range.row_start {

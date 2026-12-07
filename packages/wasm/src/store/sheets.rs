@@ -276,7 +276,7 @@ impl CellStore {
         data.formulas
             .iter(&self.formula_slots)
             .filter(|(_, entry)| entry.ast.as_ref().is_some_and(ast_contains_sheet_span))
-            .flat_map(|((row, col), _)| [row, col])
+            .flat_map(|(cell, _)| <[u32; 2]>::from(cell))
             .collect()
     }
 

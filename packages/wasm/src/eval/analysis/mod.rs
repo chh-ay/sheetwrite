@@ -658,3 +658,15 @@ pub(super) fn sorted_positions(
         .map(|position| position as usize)
         .collect()
 }
+
+/// How many of `first`, `first + 1`, `first + 2`, … are at most `last`: the
+/// trip count of a loop over whole-numbered periods or counts held as
+/// doubles. Counting with an integer keeps such a loop finite where adding 1
+/// to a double past 2^53 would no longer move it; NaN gives no steps.
+pub(super) fn whole_steps(first: f64, last: f64) -> u64 {
+    if last >= first {
+        ((last - first) as u64).saturating_add(1)
+    } else {
+        0
+    }
+}

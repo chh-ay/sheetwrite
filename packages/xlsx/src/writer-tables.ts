@@ -175,9 +175,22 @@ export function tableXml(
   const ref = areaA1(table.range);
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+  // A query table is written as Excel writes one: its row counts only where they differ from the
+  // defaults, `totalsRowShown="0"`, an AutoFilter over its header and data, and a `uniqueName`
+  // for each column.
+  const counts = queryTableFieldIds
+    ? ` tableType="queryTable"${table.headerRow ? "" : ' headerRowCount="0"'}${table.totalsRow ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}`
+    : ` headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}"`;
   xml.append(
-    `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${queryTableFieldIds ? ' tableType="queryTable"' : ""} headerRowCount="${table.headerRow ? 1 : 0}" totalsRowCount="${table.totalsRow ? 1 : 0}">`,
+    `<table xmlns="${MAIN_NS}" id="${nativeId}" name="${escapeXml(encodeXstring(table.name))}" displayName="${escapeXml(encodeXstring(table.name))}" ref="${ref}"${counts}>`,
   );
+  if (queryTableFieldIds && !table.autoFilter && table.headerRow) {
+    const filtered = {
+      start: table.range.start,
+      end: { ...table.range.end, row: table.range.end.row - (table.totalsRow ? 1 : 0) },
+    };
+    xml.append(`<autoFilter ref="${areaA1(filtered)}"/>`);
+  }
   for (const rule of [table.autoFilter, table.sortState]) {
     if (!rule) continue;
     const anchored = anchored_table_rule(rule, table);
@@ -199,7 +212,7 @@ export function tableXml(
       column.totalsRowFormula !== undefined &&
       formulaContainsExternalReference(column.totalsRowFormula.text);
     xml.append(
-      `<tableColumn id="${index + 1}"${queryTableFieldIds ? ` queryTableFieldId="${queryTableFieldIds[index] ?? index + 1}"` : ""} name="${escapeXml(encodeXstring(column.name))}"${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !external_totals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
+      `<tableColumn id="${index + 1}"${queryTableFieldIds ? ` uniqueName="${index + 1}" name="${escapeXml(encodeXstring(column.name))}" queryTableFieldId="${queryTableFieldIds[index] ?? index + 1}"` : ` name="${escapeXml(encodeXstring(column.name))}"`}${column.totalsRowLabel !== undefined ? ` totalsRowLabel="${escapeXml(encodeXstring(column.totalsRowLabel))}"` : ""}${column.totalsRowFunction !== undefined && !external_totals ? ` totalsRowFunction="${escapeXml(column.totalsRowFunction)}"` : ""}>`,
     );
     for (const formula of [column.calculatedColumnFormula, column.totalsRowFormula]) {
       if (!formula) continue;

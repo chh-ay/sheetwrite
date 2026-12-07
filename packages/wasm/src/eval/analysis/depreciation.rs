@@ -4,6 +4,7 @@
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::args::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
+use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
@@ -113,9 +114,10 @@ impl Asset {
         let whole_start = start.floor();
         let whole_end = end.ceil();
         let mut total = 0.0;
-        let mut period = whole_start + 1.0;
+        let first_period = whole_start + 1.0;
 
-        while period <= whole_end {
+        for step in 0..whole_steps(first_period, whole_end) {
+            let period = first_period + step as f64;
             let mut term = self.declining_balance(self.cost, period);
 
             if period == whole_start + 1.0 {
@@ -125,7 +127,6 @@ impl Asset {
             }
 
             total += term;
-            period += 1.0;
         }
 
         total
@@ -166,9 +167,9 @@ impl Asset {
         let mut straight_line = 0.0;
         let mut is_straight_line = false;
         let mut total = 0.0;
-        let mut period = 1.0;
 
-        while period <= whole_periods {
+        for step in 0..whole_steps(1.0, whole_periods) {
+            let period = 1.0 + step as f64;
             let mut term = if is_straight_line {
                 straight_line
             } else {
@@ -190,7 +191,6 @@ impl Asset {
             }
 
             total += term;
-            period += 1.0;
         }
 
         total
@@ -300,12 +300,10 @@ impl FrenchAsset {
 
         let mut depreciation = rate * self.cost;
         let mut left = self.cost - self.salvage - first;
-        let mut counted = 1.0;
 
-        while counted <= period {
+        for _ in 0..whole_steps(1.0, period) {
             depreciation = depreciation.min(left);
             left = (left - depreciation).max(0.0);
-            counted += 1.0;
         }
 
         depreciation
@@ -331,10 +329,10 @@ impl FrenchAsset {
 
         let mut remaining = self.cost - first;
         let mut depreciation = 0.0;
-        let mut counted = 1.0;
 
-        while counted <= period {
-            counted += 1.0;
+        // Each step depreciates one year, counted from the second.
+        for step in 0..whole_steps(1.0, period) {
+            let counted = 2.0 + step as f64;
 
             let is_last_two_years = (life - counted - LAST_TWO_YEARS).abs() < LIFE_TOLERANCE;
             let declining = if is_last_two_years {

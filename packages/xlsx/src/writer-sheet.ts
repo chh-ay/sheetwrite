@@ -2,6 +2,7 @@ import type {
   CellScalar,
   DataValidationOperand,
   DataValidationRule,
+  Range,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
@@ -63,6 +64,9 @@ export interface SheetWriteResult {
       readonly part: string;
       readonly xml: Uint8Array;
       readonly rels: Uint8Array;
+      /** The queryTable's name, which a hidden defined name gives the table's range. */
+      readonly name: string;
+      readonly range: Range;
     };
   }[];
   /** Whether a cell was written as a dynamic array, which needs `xl/metadata.xml`. */
@@ -654,6 +658,8 @@ function append_sheet_relationships(
             queryTable: {
               part: `xl/queryTables/queryTable${native_id}.xml`,
               xml: query_table.xml,
+              name: query_table.name,
+              range: table.range,
               rels: relationshipsXml(
                 [
                   {
