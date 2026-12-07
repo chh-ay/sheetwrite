@@ -55,7 +55,7 @@ const RELEASES: readonly Release[] = [
       "Every function and pivot in one engine that loads by family, Excel's PivotTables and conditional formatting, and chart formatting.",
     highlights: [
       "Every function, LAMBDA, pivot table and data model in one engine that loads its function families on first use",
-      "PivotTables as in Excel: Show Values As, grouping, calculated fields, report layouts, Excel's tabs and dialogs, kept in XLSX",
+      "PivotTables as in Excel: Show Values As, grouping, calculated fields, report layouts, slicers and timelines, kept in XLSX",
       "Excel's conditional formatting: every rule type, data bars, colour scales, icon sets, the Rules Manager and a live preview",
       "Chart formatting, table styles with their own AutoFilter, Excel's alignment options and the ribbon's KeyTips",
       "Typed error values, Excel's coercion and lookups, View › Split, zoom from 10 % to 400 % and right-to-left sheets",

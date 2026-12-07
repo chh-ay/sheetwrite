@@ -17,8 +17,8 @@ packages release as 0.8.0.
   and loads its 13 function families on demand. Its first download is the size of the 0.7
   default engine.
 - **PivotTables as in Excel.** Show Values As, grouping, calculated fields, report layouts, the
-  PivotTable Analyze and Design tabs, Excel's dialogs and menus, and XLSX files that keep all of
-  them.
+  PivotTable Analyze and Design tabs, Excel's dialogs and menus, worksheet slicers and timelines,
+  and XLSX files that keep all of them.
 - **Conditional formatting as in Excel.** Every rule type, data bars, colour scales and icon
   sets, the Home › Conditional Formatting menu, the Rules Manager and a live preview.
 - **Charts, tables and alignment.** Chart Elements, Chart Design and the Format pane; table
@@ -113,8 +113,8 @@ packages release as 0.8.0.
   11 or 等线 11, the grid draws cells in it, and column widths are converted with its digit width.
 - **Cached values.** An exported formula carries its current value, so Protected View, file
   previews and readers that don't calculate show it.
-- **Kept parts.** Excel slicers, timelines and query tables survive a round trip, and a workbook whose frozen panes
-  reach past its data opens.
+- **Kept parts.** Excel slicers and timelines that Sheetwrite does not import as its own, and
+  query tables, survive a round trip, and a workbook whose frozen panes reach past its data opens.
 - **A write keeps the cell's format.** A value or formula written over a formatted cell keeps its
   format, dates align right under General, and a saved query loads dates in the short date.
 - **Automatic borders.** A border without its own colour draws light on the dark theme, as
@@ -200,21 +200,29 @@ See [Pivot tables](/docs/features/analysis/pivot-tables/).
 
 ### Slicers, timelines and PivotCharts
 
-- **Slicers and timelines in the document.** `Sheet.slicers` holds worksheet slicers and
-  timelines connected to the pivots of one source. A slicer's selection is its field's filter on
-  those pivots, so a pivot's dropdown and the slicer always agree. `grid.getSlicers`,
-  `setSlicer`, `removeSlicer` and `setSlicerSelection` work with them. Date Filters › Between, which
-  timelines set, is `PivotDefinition.dateFilters`.
+- **Worksheet slicers.** Insert › Slicer opens Excel's dialog and places a slicer whose buttons
+  list its field's items. A click keeps one item, a Ctrl+click or Multi-Select adds or removes
+  one, and Clear Filter removes the filter. Items with no data are dimmed, hidden or shown, as
+  Slicer Settings choose.
+- **Timelines.** Insert › Timeline places a band of years, quarters, months or days, and a click
+  or a drag selects a span. It sets the pivot's Date Filters › Between.
+- **Slicer and Timeline tabs.** Report Connections, Slicer Settings, the caption, the styles, the
+  columns and the button size, each with its own glyph.
+- **One filter.** A slicer's selection is its field's filter on every pivot it connects to, so a
+  pivot's dropdown and the slicer always agree, and a selection is one undo step. A slicer click
+  refilters the pivot instead of building it again. `Sheet.slicers`, `grid.getSlicers`,
+  `setSlicer`, `removeSlicer` and `setSlicerSelection` work with them from code.
 - **PivotCharts.** Insert › Chart in a pivot adds a PivotChart, which never plots a subtotal or
-  grand total. Show Values As shares
-  show as percentages on PivotCharts, in dashboards and in XLSX files.
+  grand total and shows its field buttons, which open the pivot's field dropdown. Show Values As
+  shares show as percentages on PivotCharts, in dashboards and in XLSX files.
 
 ### XLSX round trip
 
 XLSX files keep grouped fields, every Show Values As calculation, calculated fields and sorts by
-value as a native PivotTable, along
-with repeated labels, blank rows and Field Settings, a field's manual item order, the PivotTable style, label and value filters and the items that connected slicers
-name.
+value as a native PivotTable, along with repeated labels, blank rows and Field Settings, a
+field's manual item order, the PivotTable style, and label, value and date filters. Excel's
+slicers and timelines over imported PivotTables import as live slicers and timelines, and a save
+writes them back as Excel's slicer and timeline parts with their selections.
 
 ## Conditional formatting
 
@@ -280,14 +288,15 @@ a sheet right-to-left. See
   opens its menu.
 - **Fill handle.** The fill handle is a round grip twice the size, and dragging it fills instead
   of panning the sheet.
-- **Phone layouts.** The AutoFilter dropdown fills a phone's screen; a note opens under or over its cell,
-  never on it; the PivotTable field list
-  opens from Show Field List, so the sheet stays in view; the selected ribbon tab shows its
-  whole name; the More tabs menu no
-  longer closes as it opens; and Format
-  Cells' colour palettes scroll with the dialog.
-- **Targets.** Dropdown rows are 44 px tall on a touch screen, and a large ribbon split button's
-  clickable half is at least the target size.
+- **Phone layouts.** The AutoFilter dropdown fills a phone's screen; a note opens under or over
+  its cell, never on it; the PivotTable field list opens from Show Field List, so the sheet stays
+  in view; the selected ribbon tab shows its whole name; the More tabs menu no longer closes as it
+  opens; Format Cells' colour palettes scroll with the dialog; and the Rules Manager's and the
+  Sort dialog's buttons sit in a grid of equal cells.
+- **Dialog buttons.** On a touch screen, dialog buttons draw as a lighter 36 px box, flat unless
+  primary, while the whole 44 px target still takes a tap.
+- **Targets.** Dropdown rows and slicer buttons are at least 44 px tall on a touch screen, and a
+  large ribbon split button's clickable half is at least the target size.
 
 See [Touch](/docs/features/grid/touch/).
 
@@ -314,6 +323,11 @@ it.
 - **Formula paths.** `LET`, function calls and parsing no longer pay for `LAMBDA`, `REGEX` and
   the analysis functions when a formula doesn't use them, and sparse and packed block writes are
   as fast as in 0.7.4 again.
+- **Recalculation in Safari.** Once every function was in the default engine, recalculation on
+  JavaScriptCore hosts such as Safari ran 3–8% slower, though no formula's path had changed.
+  Function calls now route outside the code every cell reference and operator passes through; in
+  the Mac formula gate, rows such as `round-many` and `let-calls` then took 0.87–0.91 of the time
+  before.
 
 ## Add-ons
 
@@ -329,11 +343,12 @@ See [Dashboards](/docs/features/analysis/dashboards/#install-the-add-on).
 
 ## Docs
 
-The pivot guide follows Excel's concepts. Every showcase downloads as an
-`.xlsx` file to check in Excel, and
-the showcases have steps for Edit Links, AutoFilter, validation and presence. The compatibility pages say what the
-checks prove: their expected values come from Sheetwrite's generator and Microsoft's pages, and
-results recorded in Excel are published with the checks they were run on.
+The pivot guide follows Excel's concepts and covers Group Field, manual item order, date filters
+and slicers. Every showcase downloads as an `.xlsx` file to check in Excel, and the showcases have
+steps for Edit Links, AutoFilter, validation and presence. The Analysis showcase has a Region
+slicer and a Date timeline. The compatibility pages say what the checks prove: their expected
+values come from Sheetwrite's generator and Microsoft's pages, and results recorded in Excel are
+published with the checks they were run on.
 
 ## Breaking changes
 
@@ -363,6 +378,9 @@ replacement. In short:
 - **Some formula results change to Excel's**, such as `=AND()`, `=""+1` and an approximate
   `MATCH` over equal values, and XLSX import reads `=A1:A10` without dynamic-array metadata as
   `=@A1:A10`.
+- **The deprecated tab style tokens are removed:** `--sheetwrite-tab-font`,
+  `--sheetwrite-tab-hover-bg` and `--sheetwrite-tab-active-bg`. Set `--sheetwrite-widget-font`,
+  `--sheetwrite-menu-hover` and `--sheetwrite-widget-selection` on the tab bar instead.
 
 <Card title="Upgrade to 0.8.0" icon="arrow-right" href="/docs/start/upgrade-to-0-8-0/" cta="Open the guide">
   Every removed and moved API with its replacement, the add-ons to install, and the behavior
@@ -377,8 +395,9 @@ cover rests on Microsoft's documentation and Sheetwrite's reading of it. The che
 
 - Formulas: coercion and lookups that Microsoft's pages leave open, implicit intersection, TEXT's
   date codes, union names, and typing Excel's newer errors such as `#SPILL!`, which stay text.
-- PivotTables: the default style, grouping, Show Values As and sort by value, and how Excel reads
-  them back from XLSX.
+- PivotTables: the default style, grouping, Show Values As and sort by value, worksheet slicers
+  and timelines, and how Excel reads them back from XLSX. The Slicer and Timeline tabs' KeyTips,
+  JS and JL, are not yet checked against Excel's.
 - Conditional formats where Microsoft's pages leave the result open, such as a Top 10% rule over
   few numbers.
 - Chart formatting, and what each Quick Layout and Chart Style sets, which Microsoft does not
