@@ -121,7 +121,7 @@ fn paired_numbers(
     let mut pairs = Vec::new();
     pairs
         .try_reserve(left.len())
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
 
     for (left, right) in left.iter().zip(right) {
         match (&left.value, &right.value) {

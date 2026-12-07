@@ -1791,7 +1791,7 @@ impl CellStore {
             &|span| place_span(span, &self.tab_order()),
             &|written| self.bindings.tables.bind(written, at),
         )
-        .map_err(|_| FormulaError::Value)?;
+        .map_err(|_parse_error| FormulaError::Value)?;
 
         if features.names {
             ast = self.bind_formula_names(ast, formula_sheet);

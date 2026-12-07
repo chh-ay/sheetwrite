@@ -57,7 +57,7 @@ impl Context<'_, '_> {
         let mut numbers = Vec::new();
         numbers
             .try_reserve_exact(matrix.values.len())
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for value in &matrix.values {
             numbers.push(matrix_number(value)?);
         }
@@ -208,7 +208,7 @@ pub(crate) fn evaluate_matrix(
     let mut values = Vec::new();
     values
         .try_reserve_exact(numbers.len())
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     for number in numbers {
         values.push(Value::number(number));
     }
@@ -319,7 +319,7 @@ fn zeros(length: usize) -> Result<Vec<f64>, FormulaError> {
     let mut numbers = Vec::new();
     numbers
         .try_reserve_exact(length)
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     numbers.resize(length, 0.0);
     Ok(numbers)
 }

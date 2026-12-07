@@ -620,7 +620,7 @@ fn holiday_serials(values: &FuncAccumulator, index: usize) -> Result<Vec<i64>, F
     let mut holidays = Vec::new();
     holidays
         .try_reserve(entries.len())
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     for entry in entries {
         let number = match &entry.value {
             Value::Blank => continue,

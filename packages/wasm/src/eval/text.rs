@@ -101,7 +101,7 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
     preview_limits::text(text.len())?;
     output
         .try_reserve(length - output.len())
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     output.push_str(text);
     Ok(())
 }
@@ -115,7 +115,7 @@ fn checked_push_character(output: &mut String, character: char) -> Result<(), Fo
         .ok_or(FormulaError::Num)?;
     output
         .try_reserve(additional)
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     output.push(character);
     Ok(())
 }
@@ -124,7 +124,7 @@ fn change_case(text: &str, uppercase: bool) -> Result<Value, FormulaError> {
     let mut output = String::new();
     output
         .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     for character in text.chars() {
         if uppercase {
             for transformed in character.to_uppercase() {
@@ -143,7 +143,7 @@ fn clean_text(text: &str) -> Result<Value, FormulaError> {
     let mut output = String::new();
     output
         .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     for character in text.chars() {
         if !matches!(character as u32, 0..=31) {
             checked_push_character(&mut output, character)?;
@@ -161,7 +161,7 @@ fn count_arg(
     if count < 0 {
         Err(FormulaError::Value)
     } else {
-        usize::try_from(count).map_err(|_| FormulaError::Num)
+        usize::try_from(count).map_err(|_out_of_range| FormulaError::Num)
     }
 }
 
@@ -498,7 +498,7 @@ fn collect_code_points(text: &str) -> Result<Vec<char>, FormulaError> {
     let mut characters = Vec::new();
     characters
         .try_reserve_exact(count)
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     characters.extend(text.chars());
     Ok(characters)
 }
@@ -614,7 +614,7 @@ fn proper(values: &FuncAccumulator) -> Value {
         let mut output = String::new();
         output
             .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for character in text.chars() {
             if begins_word {
                 for transformed in character.to_uppercase() {
@@ -700,7 +700,7 @@ pub(super) fn parse_number(
     let mut normalized = String::new();
     normalized
         .try_reserve(source.len())
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     let mut decimal_seen = false;
     for character in source.chars() {
         if group == Some(character) {

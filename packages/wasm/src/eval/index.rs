@@ -59,7 +59,7 @@ fn selection(
 
 /// A non-negative position argument; zero means the whole axis.
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
+    usize::try_from(integer_arg(value)?).map_err(|_out_of_range| FormulaError::Value)
 }
 
 impl CellStore {
@@ -150,7 +150,7 @@ impl CellStore {
         let mut values = Vec::new();
         values
             .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for row in rows {
             for col in cols.clone() {
                 values.push(matrix.cell(row, col, pass));

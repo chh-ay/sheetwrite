@@ -196,5 +196,5 @@ pub(super) fn build_regex(pattern: &str, insensitive: bool) -> Result<Rc<Regex>,
         .size_limit(MAX_REGEX_BYTES)
         .build()
         .map(Rc::new)
-        .map_err(|_| FormulaError::Value)
+        .map_err(|_rejected_pattern| FormulaError::Value)
 }

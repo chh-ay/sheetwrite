@@ -244,7 +244,8 @@ fn standardized_sum(numbers: &[f64], mean: f64, deviation: f64, power: i32) -> f
 /// SKEW and SKEW.P: Microsoft's pages give `#DIV/0!` for fewer than three
 /// points or no spread, for both.
 fn skewness(numbers: &[f64], sample: bool) -> NumberResult {
-    let Moments { count, mean, m2 } = moments(numbers).map_err(|_| FormulaError::DivZero)?;
+    let Moments { count, mean, m2 } =
+        moments(numbers).map_err(|_no_numbers| FormulaError::DivZero)?;
     if count < 3.0 || m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
@@ -258,7 +259,8 @@ fn skewness(numbers: &[f64], sample: bool) -> NumberResult {
 }
 
 fn kurtosis(numbers: &[f64]) -> NumberResult {
-    let Moments { count, mean, m2 } = moments(numbers).map_err(|_| FormulaError::DivZero)?;
+    let Moments { count, mean, m2 } =
+        moments(numbers).map_err(|_no_numbers| FormulaError::DivZero)?;
     if count < 4.0 || m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
@@ -340,7 +342,8 @@ fn percent_rank(
         position / (count - 1.0)
     };
     // Excel truncates, not rounds, to the requested significant digits.
-    let scale = 10f64.powi(i32::try_from(significance.min(15)).map_err(|_| FormulaError::Num)?);
+    let scale =
+        10f64.powi(i32::try_from(significance.min(15)).map_err(|_out_of_range| FormulaError::Num)?);
     Ok((rank * scale + 1e-9).floor() / scale)
 }
 

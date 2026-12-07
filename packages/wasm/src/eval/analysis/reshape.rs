@@ -461,7 +461,7 @@ impl Inputs {
         let mut values = Vec::new();
         values
             .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         let bytes = self
             .bytes
             .checked_add(cells * size_of::<Value>())

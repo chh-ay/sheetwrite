@@ -206,7 +206,7 @@ impl StatisticArgs {
             Cells::Numbers(numbers) => numbers.try_reserve(cells),
             Cells::Paired(paired) => paired.try_reserve(cells),
         };
-        reserved.map_err(|_| FormulaError::Num)
+        reserved.map_err(|_out_of_memory| FormulaError::Num)
     }
 
     fn defer(&mut self, error: FormulaError) {

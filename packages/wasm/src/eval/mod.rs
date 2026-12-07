@@ -402,7 +402,7 @@ pub(super) fn expand_let_ast(args: &[Ast]) -> Result<(Ast, u32), FormulaError> {
     let mut bindings = Vec::new();
     bindings
         .try_reserve(args.len() / 2)
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     let mut nodes = 0usize;
     let mut next_slot = 0u32;
     let expanded = expand_let_args(args, &mut bindings, &mut nodes, &mut next_slot, 0)?;
@@ -413,7 +413,9 @@ pub(super) fn expand_let_ast(args: &[Ast]) -> Result<(Ast, u32), FormulaError> {
 /// the expansion: dependency collection, volatility and array bounds.
 pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
     let mut bindings = Vec::new();
-    bindings.try_reserve(4).map_err(|_| FormulaError::Num)?;
+    bindings
+        .try_reserve(4)
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     let mut nodes = 0usize;
     let mut next_slot = 0u32;
     expand_let_node(ast, &mut bindings, &mut nodes, &mut next_slot, 0)

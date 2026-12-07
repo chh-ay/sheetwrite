@@ -363,7 +363,7 @@ impl Aggregator {
                 1
             };
             let Ast::Func(function, ..) =
-                parse(&format!("={label}(0)")).map_err(|_| FormulaError::Value)?
+                parse(&format!("={label}(0)")).map_err(|_parse_error| FormulaError::Value)?
             else {
                 return Err(FormulaError::Value);
             };

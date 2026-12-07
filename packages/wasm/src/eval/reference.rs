@@ -649,11 +649,15 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
         .and_then(|value| value.strip_suffix(']'))
     {
         i64::from(origin)
-            .checked_add(relative.parse::<i64>().map_err(|_| FormulaError::Ref)?)
+            .checked_add(
+                relative
+                    .parse::<i64>()
+                    .map_err(|_not_a_number| FormulaError::Ref)?,
+            )
             .ok_or(FormulaError::Ref)?
     } else {
         text.parse::<i64>()
-            .map_err(|_| FormulaError::Ref)?
+            .map_err(|_not_a_number| FormulaError::Ref)?
             .checked_sub(1)
             .ok_or(FormulaError::Ref)?
     };

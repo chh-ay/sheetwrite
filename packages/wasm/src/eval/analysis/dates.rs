@@ -141,7 +141,7 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
     let mut working_holidays = Vec::new();
     working_holidays
         .try_reserve(entries.len())
-        .map_err(|_| FormulaError::Num)?;
+        .map_err(|_out_of_memory| FormulaError::Num)?;
     for entry in entries {
         if matches!(entry.value, Value::Blank) {
             continue;

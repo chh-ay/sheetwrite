@@ -523,7 +523,7 @@ fn append_replacement(
         }
         let index = replacement[..reference_length]
             .parse::<usize>()
-            .map_err(|_| FormulaError::Value)?;
+            .map_err(|_not_a_number| FormulaError::Value)?;
         if let Some(capture) = captures.get(index) {
             append_text(output, capture.as_str())?;
         }

@@ -33,7 +33,7 @@ impl Wildcard {
         let mut tokens = Vec::new();
         tokens
             .try_reserve_exact(pattern.chars().count())
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         let mut has_wildcards = false;
         let mut chars = pattern.chars().peekable();
         while let Some(character) = chars.next() {

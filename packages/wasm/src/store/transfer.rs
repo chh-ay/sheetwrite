@@ -119,7 +119,7 @@ impl CellStore {
             } else {
                 let (tree, features) = self
                     .resolve_formula_ast(&source, sheet, row, col)
-                    .map_err(|_| "invalid transferred formula".to_owned())?;
+                    .map_err(|_unresolved| "invalid transferred formula".to_owned())?;
                 (Some(tree), features)
             }
         } else {

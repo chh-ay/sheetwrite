@@ -312,8 +312,8 @@ fn sequence_shape(args: &[Ast]) -> Result<(usize, usize, usize), FormulaError> {
     if requested_rows <= 0 || requested_cols <= 0 {
         return Err(FormulaError::Value);
     }
-    let rows = usize::try_from(requested_rows).map_err(|_| FormulaError::Num)?;
-    let cols = usize::try_from(requested_cols).map_err(|_| FormulaError::Num)?;
+    let rows = usize::try_from(requested_rows).map_err(|_out_of_range| FormulaError::Num)?;
+    let cols = usize::try_from(requested_cols).map_err(|_out_of_range| FormulaError::Num)?;
     let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
     Ok((rows, cols, cells))
 }
@@ -1394,7 +1394,7 @@ impl CellStore {
         let mut values = Vec::new();
         values
             .try_reserve_exact(source.values.len())
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for row in 0..source.cols {
             for col in 0..source.rows {
                 values.push(source.values[col * source.cols + row].clone());
@@ -1442,7 +1442,7 @@ impl CellStore {
 
         values
             .try_reserve_exact((rows.end - rows.start) * (cols.end - cols.start))
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
 
         for row in rows.clone() {
             for col in cols.clone() {
@@ -1497,15 +1497,15 @@ impl CellStore {
         if requested_rows <= 0 || requested_cols <= 0 {
             return Err(FormulaError::Value);
         }
-        let rows = usize::try_from(requested_rows).map_err(|_| FormulaError::Num)?;
-        let cols = usize::try_from(requested_cols).map_err(|_| FormulaError::Num)?;
+        let rows = usize::try_from(requested_rows).map_err(|_out_of_range| FormulaError::Num)?;
+        let cols = usize::try_from(requested_cols).map_err(|_out_of_range| FormulaError::Num)?;
         let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
         let start = number_from_value(&scalar(2, Value::Number(1.0), pass))?;
         let step = number_from_value(&scalar(3, Value::Number(1.0), pass))?;
         let mut values = Vec::new();
         values
             .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for index in 0..cells {
             let value = start + step * index as f64;
             if !value.is_finite() {
@@ -1584,7 +1584,7 @@ impl CellStore {
         let mut values = Vec::new();
         values
             .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for row in row_start..row_start + output_rows {
             for col in col_start..col_start + output_cols {
                 values.push(matrix.values[row * matrix.cols + col].clone());
@@ -1622,7 +1622,7 @@ impl CellStore {
         let mut indices = Vec::new();
         indices
             .try_reserve_exact(selector_count)
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for ast in &args[1..] {
             let index = integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
             if index == 0 {
@@ -1653,7 +1653,7 @@ impl CellStore {
             if normalized >= dimension {
                 return Err(FormulaError::Value);
             }
-            *index = i32::try_from(normalized).map_err(|_| FormulaError::Num)?;
+            *index = i32::try_from(normalized).map_err(|_out_of_range| FormulaError::Num)?;
         }
         if rows_axis {
             return Ok(source.pick(indices.into_iter().map(|row| row as usize)));
@@ -1664,7 +1664,7 @@ impl CellStore {
         let mut values = Vec::new();
         values
             .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+            .map_err(|_out_of_memory| FormulaError::Num)?;
         for row in 0..matrix.rows {
             for &col in &indices {
                 values.push(matrix.values[row * matrix.cols + col as usize].clone());
