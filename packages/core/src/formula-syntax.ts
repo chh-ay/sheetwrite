@@ -193,7 +193,8 @@ function mark(token: RawToken, message: string): FormulaDiagnostic {
 /**
  * The arguments that must be references, by function and argument index.
  * Excel refuses a formula that gives one of them a value, such as
- * `=COUNTIF(1/0,">1")`, `=ROW(1)` or `=OFFSET(1,0,0)`.
+ * `=COUNTIF(1/0,">1")`, `=ROW(1)`, `=OFFSET(1,0,0)` or a RANK whose `ref`
+ * is an array constant, and removes it from a workbook it opens.
  */
 const REFERENCE_ARGUMENTS: Readonly<Record<string, (index: number) => boolean>> = {
   COUNTIF: (index) => index === 0,
@@ -209,7 +210,79 @@ const REFERENCE_ARGUMENTS: Readonly<Record<string, (index: number) => boolean>> 
   COLUMN: (index) => index === 0,
   AREAS: (index) => index === 0,
   OFFSET: (index) => index === 0,
+  ISFORMULA: (index) => index === 0,
+  FORMULATEXT: (index) => index === 0,
+  RANK: (index) => index === 1,
+  "RANK.EQ": (index) => index === 1,
+  "RANK.AVG": (index) => index === 1,
+  ...Object.fromEntries(
+    "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP"
+      .split(" ")
+      .map((name) => [name, (index: number) => index === 0]),
+  ),
 };
+
+/** A name that is a cell address, which a LAMBDA parameter cannot be. */
+const CELL_ADDRESS = /^\$?[A-Za-z]{1,3}\$?\d+$/u;
+
+/** A problem Excel refuses at entry, marking the tokens from `first` to `last`. */
+function refused_span(first: RawToken, last: RawToken, message: string): CallProblem {
+  return {
+    diagnostic: { from: first.from, to: last.to, message, incomplete: false },
+    refused: true,
+  };
+}
+
+/**
+ * The LAMBDA parameters of `call` that are not names. Excel refuses
+ * `=LAMBDA(1/0,1)` and `=LAMBDA(A1,A1+1)` at entry.
+ */
+function lambda_parameter_problems(tokens: readonly RawToken[], call: CallSpan): CallProblem[] {
+  const args = call_arguments(tokens, call.open);
+  return args.slice(0, -1).flatMap((arg) => {
+    const [first] = arg;
+    const last = arg.at(-1);
+    if (first === undefined || last === undefined) return [];
+    const name = arg.length === 1 && first.kind === "ident" && !CELL_ADDRESS.test(first.text);
+    return name
+      ? []
+      : [refused_span(first, last, "LAMBDA needs a name here, such as x, not a value or a cell.")];
+  });
+}
+
+/**
+ * The unions in `tokens` with a value beside a comma, such as `(C1,1/0)`:
+ * the comma inside parentheses that are not a call joins references only,
+ * and Excel refuses a value there at entry.
+ */
+function union_problems(tokens: readonly RawToken[]): CallProblem[] {
+  const problems: CallProblem[] = [];
+  const groups: { open: number; union: boolean }[] = [];
+  for (const [index, token] of tokens.entries()) {
+    if (token.kind === "lparen" || token.kind === "lbrace") {
+      groups.push({
+        open: index,
+        union: token.kind === "lparen" && !isCallName(tokens, index - 1),
+      });
+    } else if (token.kind === "rparen" || token.kind === "rbrace") {
+      const group = groups.pop();
+      if (group?.union !== true) continue;
+      const areas = call_arguments(tokens, group.open);
+      if (areas.length < 2) continue;
+      const value = areas.find(
+        (area) => area.length > 0 && area.every((part) => VALUE_KINDS.has(part.kind)),
+      );
+      const first = value?.[0];
+      const last = value?.at(-1);
+      if (first !== undefined && last !== undefined) {
+        problems.push(
+          refused_span(first, last, "A union needs references beside its commas, not a value."),
+        );
+      }
+    }
+  }
+  return problems;
+}
 
 /** Token kinds a value written in the formula is made of; a reference needs a name, a cell or a call. */
 const VALUE_KINDS: ReadonlySet<RawKind> = new Set([
@@ -286,17 +359,12 @@ function call_problems(
       const first = value?.[0];
       const last = value?.at(-1);
       if (first !== undefined && last !== undefined) {
-        problems.push({
-          diagnostic: {
-            from: first.from,
-            to: last.to,
-            message: `${key} needs a reference here, such as A1:A10, not a value.`,
-            incomplete: false,
-          },
-          refused: true,
-        });
+        problems.push(
+          refused_span(first, last, `${key} needs a reference here, such as A1:A10, not a value.`),
+        );
       }
     }
+    if (call.closed && key === "LAMBDA") problems.push(...lambda_parameter_problems(tokens, call));
 
     const fn = functions.get(key);
     if (fn === undefined) {
@@ -325,7 +393,7 @@ function call_problems(
     }
   }
 
-  return problems;
+  return [...problems, ...union_problems(tokens)];
 }
 
 /**
