@@ -168,6 +168,7 @@ export const ICON_NAMES = [
   "multiSelect",
   "reportConnections",
   "slicerSettings",
+  "filterConnections",
   "importXlsx",
   "settings",
   "keyboardShortcuts",
