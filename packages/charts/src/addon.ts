@@ -30,11 +30,11 @@ function report_load_failure(error: unknown): void {
  */
 function create_lazy_chart_renderer(store: Store): ChartRenderer {
   let renderer: ChartRenderer | undefined;
-  let is_disposed = false;
+  let disposed = false;
 
   const load = () =>
     load_drawing_code().then(({ createSvgChartRenderer: create_svg_chart_renderer }) => {
-      if (!is_disposed) renderer ??= create_svg_chart_renderer(createChartViewCache(store));
+      if (!disposed) renderer ??= create_svg_chart_renderer(createChartViewCache(store));
       return renderer;
     });
   load().catch(report_load_failure);
@@ -46,7 +46,7 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
       let width = size.width;
       let height = size.height;
       let mounted: MountedChart | undefined;
-      let is_unmounted = false;
+      let disposed = false;
       // A static chart shape (`.sheetwrite-chart-skeleton` in charts.css) holds
       // the frame until the drawing code arrives, so it is never an empty box.
       const skeleton = document.createElement("div");
@@ -57,7 +57,7 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
       load().then(
         (ready) => {
           skeleton.remove();
-          if (ready && !is_unmounted) mounted = ready.mount(host, chart, { width, height });
+          if (ready && !disposed) mounted = ready.mount(host, chart, { width, height });
         },
         (error: unknown) => {
           skeleton.remove();
@@ -72,14 +72,14 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
           mounted?.resize(next_width, next_height);
         },
         dispose() {
-          is_unmounted = true;
+          disposed = true;
           skeleton.remove();
           mounted?.dispose();
         },
       };
     },
     dispose() {
-      is_disposed = true;
+      disposed = true;
       renderer?.dispose();
     },
   };

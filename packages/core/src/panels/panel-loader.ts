@@ -5,6 +5,7 @@
 // chart. A grid that never does either never fetches it. The pivots add-on
 // adds its own triggers (pivot-triggers.ts).
 
+import { lazyModule } from "../lazy-module.js";
 import { Scope } from "../scope.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { ChartRef } from "../types/chart.js";
@@ -13,10 +14,11 @@ import type { Grid, IconOverrides } from "../types/grid.js";
 // An inline type import: knip reads a namespace type import as unused members.
 type PanelController = typeof import("./panel-controller.js");
 
+const panel_controller_module = lazyModule(() => import("./panel-controller.js"));
+
 interface LoaderState {
   icons: IconOverrides | undefined;
   controller: PanelController | null;
-  loading: Promise<PanelController> | null;
   /** The latest panel a trigger asked for while the chunk loads; older asks are dropped. */
   pending: ((controller: PanelController) => void) | null;
   /** The triggers and the attached controller; a chunk that loads after it closes does nothing. */
@@ -31,7 +33,6 @@ function state_of(grid: Grid): LoaderState {
     state = {
       icons: undefined,
       controller: null,
-      loading: null,
       pending: null,
       lifetime: new Scope(),
     };
@@ -58,20 +59,11 @@ export function pivotsAvailable(grid: Grid): boolean {
  */
 export function loadPanels(grid: Grid): Promise<PanelController> {
   const state = state_of(grid);
-  state.loading ??= import("./panel-controller.js").then(
-    (controller) => {
-      if (state.controller === null && !state.lifetime.closed) {
-        state.lifetime.add(controller.attachPanels(grid, state.icons));
-        state.controller = controller;
-      }
-      return controller;
-    },
-    (error: unknown) => {
-      state.loading = null;
-      throw error;
-    },
-  );
-  return state.loading.then((controller) => {
+  return panel_controller_module.load().then((controller) => {
+    if (state.controller === null && !state.lifetime.closed) {
+      state.lifetime.add(controller.attachPanels(grid, state.icons));
+      state.controller = controller;
+    }
     state.lifetime.signal.throwIfAborted();
     return controller;
   });

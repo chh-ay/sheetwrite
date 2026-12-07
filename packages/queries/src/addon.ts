@@ -38,7 +38,7 @@ export function createQueriesAddon(
       if (fetch_source === undefined) return;
 
       let session: QuerySession | undefined;
-      let is_destroyed = false;
+      let disposed = false;
 
       // The session module loads with the engine, never with the package entry.
       const pending = Promise.all([loadEngine(merged), import("./session.js")]).then(
@@ -49,7 +49,7 @@ export function createQueriesAddon(
             { fetchSource: fetch_source, limits: merged.limits },
             query_commands,
           );
-          if (is_destroyed) session.dispose();
+          if (disposed) session.dispose();
 
           return session;
         },
@@ -57,7 +57,7 @@ export function createQueriesAddon(
       SESSIONS.set(grid, pending);
 
       return () => {
-        is_destroyed = true;
+        disposed = true;
         session?.dispose();
         SESSIONS.delete(grid);
       };

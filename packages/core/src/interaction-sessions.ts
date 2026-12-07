@@ -30,7 +30,7 @@ import type { FormulaFunctionMetadata } from "./functions/types.js";
 import type { GeometryLayoutController, PaneAxis } from "./geometry-layout-controller.js";
 import { FILL_HANDLE_HIT_RADIUS, FILL_HANDLE_TOUCH_HIT_RADIUS } from "./grid-constants.js";
 import type { Keymap } from "./keymap.js";
-import type { LazyModule } from "./lazy-module.js";
+import { type LazyModule, lazyModule } from "./lazy-module.js";
 import { contextMenuModule, customEditorModule, validationEditorModule } from "./lazy-ui.js";
 import { listButtonRect } from "./overlay-painter.js";
 import type { PickList } from "./pick-list.js";
@@ -67,6 +67,9 @@ import {
   ValidationBudgetError,
   validationListItems,
 } from "./validation-rule.js";
+
+/** AutoComplete's code, loaded by the first edit or Pick From Drop-down List. */
+const autocomplete_module = lazyModule(() => import("./autocomplete.js"));
 
 const PRINTABLE = /^.$/u;
 const MINUTES_PER_HOUR = 60;
@@ -314,10 +317,6 @@ export class InteractionSessions {
    */
   private tab_run: { readonly row: number; readonly col: number; readonly start: number } | null =
     null;
-  /** AutoComplete's code, once the first edit has loaded it. */
-  private autocomplete: typeof import("./autocomplete.js") | null = null;
-  /** The load of AutoComplete's code, started by the first edit or list. */
-  private autocomplete_load: Promise<typeof import("./autocomplete.js")> | null = null;
   private drag_move: ((ev: PointerEvent) => void) | null = null;
   private drag_up: ((ev: PointerEvent) => void) | null = null;
   private drag_cancel: ((ev: PointerEvent) => void) | null = null;
@@ -579,17 +578,18 @@ export class InteractionSessions {
    */
   private completion(row: number, col: number, typed: boolean): EditCompletion | undefined {
     if (!this.deps.autoComplete()) return undefined;
-    if (this.autocomplete === null) {
+    if (autocomplete_module.loaded === null) {
       const generation = this.generation;
-      void this.load_autocomplete().then(() => {
+      void autocomplete_module.load().then(() => {
         if (typed && this.generation === generation) this.editor.completeNow();
       });
     }
     // Made on first use once the code is here; null for a store without an engine.
     let made: EditCompletion | null | undefined;
     const current = (): EditCompletion | null => {
-      if (made === undefined && this.autocomplete !== null) {
-        made = this.autocomplete.editCompletion(
+      const module = autocomplete_module.loaded;
+      if (made === undefined && module !== null) {
+        made = module.editCompletion(
           this.deps,
           row,
           col,
@@ -608,14 +608,6 @@ export class InteractionSessions {
     };
   }
 
-  private load_autocomplete(): Promise<typeof import("./autocomplete.js")> {
-    this.autocomplete_load ??= import("./autocomplete.js").then((module) => {
-      this.autocomplete = module;
-      return module;
-    });
-    return this.autocomplete_load;
-  }
-
   /**
    * Excel's Pick From Drop-down List (Alt+Down on a cell): the text entries
    * that AutoComplete reads around the cell, sorted, in a list under it. Its
@@ -626,7 +618,7 @@ export class InteractionSessions {
     if (this.deps.readOnly()) return;
     const cell = this.deps.anchorCell(row, col);
     const generation = this.generation;
-    void this.load_autocomplete().then((module) => {
+    void autocomplete_module.load().then((module) => {
       // An edit, a move or read-only since the key wins.
       const focus = this.deps.selection().focusCell;
       if (

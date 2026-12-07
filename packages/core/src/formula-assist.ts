@@ -4,7 +4,10 @@
 // downloads them. Until the chunk arrives, keys go to the editor.
 
 import type { AssistDeps, FormulaEditorElement, FormulaHelp } from "./formula-help.js";
+import { lazyModule } from "./lazy-module.js";
 import type { Theme } from "./types/render.js";
+
+const formula_help_module = lazyModule(() => import("./formula-help.js"));
 
 /**
  * Formula help for one editor: attached to a field while it is edited, and
@@ -13,7 +16,6 @@ import type { Theme } from "./types/render.js";
 export class FormulaAssist {
   private readonly deps: AssistDeps;
   private help: FormulaHelp | null = null;
-  private loading: Promise<FormulaHelp> | null = null;
   private field: FormulaEditorElement | null = null;
   private theme: Theme | null = null;
 
@@ -61,23 +63,16 @@ export class FormulaAssist {
   }
 
   /**
-   * Load the help chunk once. A failed load is not cached, so the next
-   * formula edit tries again; the rejection stays observable to the host.
+   * Load the help chunk, once per page, and make this editor's help. A failed
+   * load is not kept, so the next formula edit tries again; the rejection
+   * stays observable to the host.
    */
-  private load(): Promise<FormulaHelp> {
-    this.loading ??= import("./formula-help.js").then(
-      ({ FormulaHelp }) => {
-        const help = new FormulaHelp(this.deps);
-        this.help = help;
-        if (this.field !== null) help.attach(this.field, this.theme);
-        return help;
-      },
-      (error: unknown) => {
-        this.loading = null;
-        throw error;
-      },
-    );
-
-    return this.loading;
+  private async load(): Promise<FormulaHelp> {
+    const { FormulaHelp } = await formula_help_module.load();
+    if (this.help === null) {
+      this.help = new FormulaHelp(this.deps);
+      if (this.field !== null) this.help.attach(this.field, this.theme);
+    }
+    return this.help;
   }
 }
