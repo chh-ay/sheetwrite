@@ -300,8 +300,11 @@ function workbook_xml(
   pivot_caches: readonly string[],
   external_references: readonly string[],
   extensions: readonly string[],
-  /** Whole `<definedName>` elements of the slicer and timeline caches. */
-  slicer_names: readonly string[],
+  /**
+   * Whole `<definedName>` elements the codec writes itself: those of the
+   * slicer and timeline caches, and the hidden name of each query table's range.
+   */
+  codec_names: readonly string[],
 ): Uint8Array {
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -343,10 +346,10 @@ function workbook_xml(
   if (
     snapshot.workbook.namedRanges?.length ||
     ordered.some((sheet) => sheet.autoFilter) ||
-    slicer_names.length > 0
+    codec_names.length > 0
   ) {
     xml.append("<definedNames>");
-    for (const name of slicer_names) xml.append(name);
+    for (const name of codec_names) xml.append(name);
     for (const named of snapshot.workbook.namedRanges ?? []) {
       const scope_index =
         named.scope === undefined
@@ -503,6 +506,12 @@ function* write_workbook_parts(
   const workbook_relationships = [];
   let next_table_id = 1;
   let dynamic_arrays = false;
+  const query_table_names: string[] = [];
+  const query_table_name_keys = new Set(
+    (snapshot.workbook.namedRanges ?? []).map(
+      (named) => `${named.scope ?? ""}\n${named.name.toUpperCase()}`,
+    ),
+  );
   for (const [index, sheet] of ordered.entries()) {
     checkAbort(context);
     const number = index + 1;
@@ -562,6 +571,17 @@ function* write_workbook_parts(
         yield { name: rels, data: table.queryTable.rels };
         yield { name: table.queryTable.part, data: table.queryTable.xml };
         overrides.push({ part: table.queryTable.part, contentType: QUERY_TABLE_CONTENT });
+        // Excel names each query table's range after its queryTable, hidden and scoped to the
+        // sheet, and repairs a file whose query table lacks the name.
+        const key = `${sheet.id}\n${table.queryTable.name.toUpperCase()}`;
+        if (!query_table_name_keys.has(key)) {
+          query_table_name_keys.add(key);
+          const { start, end } = table.queryTable.range;
+          const source = `${quotedSheet(sheet.name)}!$${colToA1(start.col)}$${start.row + 1}:$${colToA1(end.col)}$${end.row + 1}`;
+          query_table_names.push(
+            `<definedName name="${escapeXml(table.queryTable.name)}" localSheetId="${index}" hidden="1">${escapeXml(encodeXstring(source))}</definedName>`,
+          );
+        }
       }
     }
     next_table_id += result.tables.length;
@@ -652,7 +672,7 @@ function* write_workbook_parts(
       pivot_caches,
       external_references,
       [...(workbook_extra?.extensions ?? []), ...(slicers?.workbookExtensions(slicer_ids) ?? [])],
-      slicers?.definedNames ?? [],
+      [...(slicers?.definedNames ?? []), ...query_table_names],
     ),
   };
   yield {
