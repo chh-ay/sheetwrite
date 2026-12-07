@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "bun:test";
 
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { pivotsAddon } from "../src/pivots.js";
 import { registerQueryCommands } from "../src/query-commands.js";
 import { SheetwriteStore } from "../src/store.js";
 import { installCanvasTestStubs } from "../src/testing.js";
@@ -20,7 +21,7 @@ const RIBBON_MODULE = "../src/ribbon/ribbon.js";
 const QUERY_PANEL_MODULE = "../src/panels/query-panel.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [pivotsAddon()] });
   await import(RIBBON_MODULE);
 });
 beforeEach(() => {

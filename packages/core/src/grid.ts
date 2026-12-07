@@ -106,23 +106,14 @@ import { editedCells, isAxisEdit, movedBlock } from "./operation-facts.js";
 import { OverlayPainter } from "./overlay-painter.js";
 import {
   attachPanelTriggers,
-  pivotDoubleClickAt,
-  pivotEntryAt,
-  pivotReferenceAt,
-  pivotToggleItemAt,
   requestPanel,
   showChartElements,
   showFormatChart,
-  showPivotFields,
 } from "./panels/panel-loader.js";
-import {
-  type PivotExpandButton,
-  type PivotFieldButton,
-  pivotFieldFiltered,
-} from "./pivot-buttons.js";
-import { registerPivotDialogs } from "./pivot-dialog-host.js";
+import type { PivotExpandButton, PivotFieldButton } from "./pivot-buttons.js";
 import { type FitWidths, registerPivotFitHost } from "./pivot-fit.js";
 import { pivotRegion } from "./pivot-styles.js";
+import { pivotsInstalled, pivotUiOf, placedPivotAt } from "./pivot-ui.js";
 import { clonePivots, pivotOwner, uncomputedPivotResult, withoutSavedOutput } from "./pivot.js";
 import {
   type PaintedCells,
@@ -1351,59 +1342,6 @@ export class GridImpl implements Grid {
         this.queue_command_state_change();
       },
     });
-    // The pivot dialogs load as the grid's own chunk, as Format Cells does.
-    registerPivotDialogs(this, {
-      valueFieldSettings: (sheet, id, index) =>
-        this.load_command(
-          import("./panels/pivot-dialogs.js"),
-          ({ openValueFieldSettings: open }) => {
-            if (!this.lifetime.closed) void open(this, sheet, id, index);
-          },
-        ),
-      fieldSettings: (sheet, id, field) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSettings: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id, field);
-        }),
-      options: (sheet, id) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openPivotOptions: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id);
-        }),
-      changeDataSource: (sheet, id) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openChangeDataSource: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id);
-        }),
-      move: (sheet, id) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openMovePivot: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id);
-        }),
-      clearFilters: (sheet, id) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ clearPivotFilters: clear }) => {
-          if (!this.lifetime.closed) void clear(this, sheet, id);
-        }),
-      recommended: (of, insert) =>
-        this.load_command(
-          import("./panels/pivot-dialogs.js"),
-          ({ openRecommendedPivots: open }) => {
-            if (!this.lifetime.closed) void open(this, of, insert);
-          },
-        ),
-      showDetail: async (fields) => {
-        const { chooseShowDetailField: choose } = await import("./panels/pivot-show-detail.js");
-        return this.lifetime.closed ? null : choose(this, fields);
-      },
-      grouping: (sheet, id, field) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openGrouping: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id, field);
-        }),
-      calculatedField: (sheet, id) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openCalculatedField: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id);
-        }),
-      fieldSort: (sheet, id, axis, field, column) =>
-        this.load_command(import("./panels/pivot-dialogs.js"), ({ openFieldSort: open }) => {
-          if (!this.lifetime.closed) void open(this, sheet, id, axis, field, column);
-        }),
-    });
     // The spreadsheet shell's tab bar, built outside the grid, asks the same questions.
     registerSheetTabActions(this, (tabs) => this.sheet_tab_actions(tabs));
     // Insert › Chart, in the lazy panels chunk, places a new chart in view.
@@ -1513,6 +1451,7 @@ export class GridImpl implements Grid {
         );
       },
       pivotExpandButtonAt: (row, col) => {
+        if (!pivotsInstalled()) return null;
         const data_row = this.to_data_row(row);
         return (
           storeEngine(this.store)
@@ -1520,16 +1459,23 @@ export class GridImpl implements Grid {
             .find((button) => button.col === col) ?? null
         );
       },
-      togglePivotItem: (cell) => pivotToggleItemAt(this, cell),
+      togglePivotItem: (cell) => pivotUiOf(this)?.toggleItem(cell),
       openPivotDropdown: (button) =>
         this.with_filter_menu(
           () => import("./pivot-dropdown.js"),
           (pivots, host) => pivots.openPivotDropdown(host, button),
         ),
-      pivotDoubleClick: (cell) => pivotDoubleClickAt(this, cell),
-      pivotEntry: (cell, text) => pivotEntryAt(this, cell, text),
+      // A pivot's output never opens the cell editor; Show Details comes with the pivots add-on.
+      pivotDoubleClick: (cell) => {
+        if (placedPivotAt(this, cell) === null) return false;
+        pivotUiOf(this)?.doubleClick(cell);
+        return true;
+      },
+      pivotEntry: (cell, text) => pivotUiOf(this)?.entry(cell, text) ?? false,
       pivotReference: (cell, from) =>
-        this.config?.generateGetPivotData === false ? null : pivotReferenceAt(this, cell, from),
+        this.config?.generateGetPivotData === false
+          ? null
+          : (pivotUiOf(this)?.reference(cell, from) ?? null),
       holdKey: (key) => this.command_loads > 0 && this.held_keys.push(key) > 0,
       autoComplete: () => this.config?.autoComplete !== false,
       store: this.store,
@@ -1719,20 +1665,8 @@ export class GridImpl implements Grid {
         // The Slicer and Timeline tabs follow the selected object.
         this.queue_command_state_change();
       },
-      pivotChartFields: (chart) => {
-        const pivot = this.sheet_by_id(this.active_sheet)?.pivots?.find(
-          (candidate) => candidate.id === chart.pivot,
-        );
-        if (pivot === undefined) return [];
-        const names = storeEngine(this.store)?.pivotSourceFieldNames(pivot) ?? [];
-        const button = (axis: "rows" | "columns") => (field: number) => ({
-          axis,
-          field,
-          label: names[field] ?? `Column${field + 1}`,
-          filtered: pivotFieldFiltered(pivot, field),
-        });
-        return [...pivot.rows.map(button("rows")), ...pivot.columns.map(button("columns"))];
-      },
+      // PivotChart field buttons come with the pivots add-on.
+      pivotChartFields: (chart) => pivotUiOf(this)?.chartFields(chart) ?? [],
       openPivotChartField: (chart, button, at) => {
         if (chart.pivot === undefined) return;
         const header: PivotFieldButton = {
@@ -4397,11 +4331,12 @@ export class GridImpl implements Grid {
   /**
    * The +/- buttons of the active sheet's pivots in the rows a viewport
    * `height` tall from content offset `content_top` shows, frozen rows
-   * included. A sorted or filtered view reads the span of data rows it shows.
+   * included; with the pivots add-on. A sorted or filtered view reads the
+   * span of data rows it shows.
    */
   private pivot_expand_buttons(content_top: number, height: number): PivotExpandButton[] {
     const engine = storeEngine(this.store);
-    if (engine === null || !this.sheet().pivots?.length) return [];
+    if (engine === null || !this.sheet().pivots?.length || !pivotsInstalled()) return [];
     const count = this.geometry.rowCount;
     const frozen = this.geometry.frozenRowCount();
     const first = this.geometry.rowAtOffset(Math.max(0, content_top));
@@ -4418,8 +4353,9 @@ export class GridImpl implements Grid {
     return end > start ? engine.pivotExpandButtons(this.active_sheet, { start, end }) : [];
   }
 
-  /** Excel's field buttons in the headers of the active sheet's pivots. */
+  /** Excel's field buttons in the headers of the active sheet's pivots; with the pivots add-on. */
   private pivot_field_buttons(): PivotFieldButton[] {
+    if (!pivotsInstalled()) return [];
     return storeEngine(this.store)?.pivotFieldButtons(this.active_sheet) ?? [];
   }
 
@@ -5882,7 +5818,7 @@ export class GridImpl implements Grid {
         // The field list edits the pivot, so a read-only grid does not open it.
         if (this.read_only) return;
 
-        showPivotFields(this);
+        pivotUiOf(this)?.showFields();
       },
       undo: () => this.undo(),
       redo: () => this.redo(),
@@ -6629,6 +6565,22 @@ export class GridImpl implements Grid {
   /** Run `cleanup` when the grid is destroyed. */
   addCleanup(cleanup: () => void): void {
     this.lifetime.add(cleanup);
+  }
+
+  /**
+   * Run UI whose code loads on first use, as the grid's own commands do: keys
+   * pressed meanwhile wait for it. Nothing runs once the grid is destroyed.
+   * The pivots add-on opens its dialogs this way.
+   */
+  loadCommand<T>(load: Promise<T>, run: (module: T) => void): void {
+    this.load_command(load, (module) => {
+      if (!this.lifetime.closed) run(module);
+    });
+  }
+
+  /** Whether `destroy` has run. */
+  isDestroyed(): boolean {
+    return this.lifetime.closed;
   }
 
   /**

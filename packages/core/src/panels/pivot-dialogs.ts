@@ -21,6 +21,7 @@ import { formatCellsDialog } from "../format-cells.js";
 import { dialogHostOf } from "../grid-dialogs.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
 import { PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
+import { sourceDataRange } from "../pivot-source-cells.js";
 import { nextSheetName, newSheetShape } from "../sheet-commands.js";
 import { checkStylePart } from "../style-parts.js";
 import type { CellScalar } from "../types/cell.js";
@@ -60,7 +61,7 @@ import {
   withValueSettings,
 } from "./pivot-dialog-model.js";
 import { pivotFieldItems } from "./pivot-items.js";
-import { AGGREGATION_LABELS, compareScalars, scalarLabel, sourceDataRange } from "./pivot-model.js";
+import { AGGREGATION_LABELS, compareScalars, scalarLabel } from "./pivot-model.js";
 import { type Recommendation, type RecommendField, recommendPivots } from "./pivot-recommend.js";
 import { type PivotSourceChoice, pivotSourceText, resolvePivotSource } from "./pivot-source.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";

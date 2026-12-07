@@ -5,6 +5,7 @@ import {
   type InitSheetwriteOptions,
 } from "@sheetwrite/core";
 import { dashboardsAddon } from "@sheetwrite/core/dashboards";
+import { pivotsAddon } from "@sheetwrite/core/pivots";
 import { createSpreadsheetShell } from "@sheetwrite/core/shell";
 
 import { observeSiteTheme } from "../../lib/site-theme.js";
@@ -20,7 +21,7 @@ export interface ShowcaseShell {
 }
 
 /**
- * Initialize the engine with the dashboards add-on and `addons`, then mount
+ * Initialize the engine with the dashboards and pivots add-ons and `addons`, then mount
  * the spreadsheet shell (ribbon, name box, formula bar, sheet tabs) in `host`
  * with the site's colours, following the site theme, and share its grid as
  * the page's live workbook for the Download .xlsx section. Resolves `null`
@@ -32,7 +33,7 @@ export async function mountShowcaseShell(
   signal: AbortSignal,
   addons: NonNullable<InitSheetwriteOptions["addons"]> = [],
 ): Promise<ShowcaseShell | null> {
-  await initSheetwrite({ addons: [dashboardsAddon(), ...addons] });
+  await initSheetwrite({ addons: [dashboardsAddon(), pivotsAddon(), ...addons] });
   await whenStylesReady();
   if (signal.aborted) return null;
 

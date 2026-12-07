@@ -9,12 +9,13 @@ import {
   type PivotDefinition,
   type WorkbookSnapshot,
 } from "../src/index.js";
+import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 const DROPDOWN_MODULE = "../src/pivot-dropdown.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [pivotsAddon()] });
 });
 
 const request_frame = globalThis.requestAnimationFrame;

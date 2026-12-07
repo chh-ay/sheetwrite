@@ -2,11 +2,12 @@
 // rows hold, which a filter keeps or Clear Filters shows again.
 
 import { scanColumnValues } from "../data-window-reads.js";
+import { sourceFieldSpan } from "../pivot-source-cells.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar } from "../types/cell.js";
 import type { Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
-import { compareScalars, MAX_FILTER_VALUES, sourceFieldSpan } from "./pivot-model.js";
+import { compareScalars, MAX_FILTER_VALUES } from "./pivot-model.js";
 
 /**
  * Distinct values of source field `field` of `pivot`, sorted as Excel lists

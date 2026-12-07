@@ -1,18 +1,13 @@
 // Excel's contextual PivotTable Analyze and Design tabs: they show while the
-// active cell is in a worksheet pivot's output (see contextual-tabs.ts). The
-// commands change the pivot at the active cell through the public API, one
-// undo step each, with Excel's update options (panels/pivot-update.ts). The
-// dialogs are a chunk of their own (panels/pivot-dialogs.ts), loaded on the
-// first command that opens one.
+// active cell is in a worksheet pivot's output (see contextual-tabs.ts), in a
+// grid with the pivots add-on. The commands change the pivot at the active
+// cell through the public API, one undo step each, with Excel's update
+// options (panels/pivot-update.ts). The dialogs are a chunk of their own
+// (panels/pivot-dialogs.ts), loaded on the first command that opens one.
 
 import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
-import {
-  loadPanels,
-  pivotFieldListShown,
-  requestPanel,
-  setPivotFieldListShown,
-} from "../panels/panel-loader.js";
+import { loadedPanels, loadPanels, requestPanel } from "../panels/panel-loader.js";
 import { pivotCellAt } from "../panels/pivot-cell.js";
 import {
   clearedPivot,
@@ -30,6 +25,7 @@ import { refreshPivot, updatePivot } from "../panels/pivot-update.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
 import { type GridPivotDialogs, pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotRegion } from "../pivot-styles.js";
+import { pivotsInstalled } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
 import type { SheetId } from "../types/coordinates.js";
 import type { Grid } from "../types/grid.js";
@@ -62,6 +58,11 @@ function focus_pivot(grid: Grid): FocusPivot | null {
   const sheet = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === cell.sheet);
   const pivot = sheet?.pivots?.find((candidate) => candidate.id === placed.id);
   return pivot === undefined ? null : { sheet: cell.sheet, pivot };
+}
+
+/** Whether the active cell is in a worksheet pivot of a grid with the pivots add-on. */
+export function pivotSelected(grid: Grid): boolean {
+  return pivotsInstalled() && selectedPivot(grid) !== null;
 }
 
 /** Change the pivot at the active cell as one undo step. */
@@ -305,15 +306,26 @@ export const recommendedPivotsButton = (
     { large: true, available },
   );
 
+/**
+ * Whether a selected pivot cell shows the field list: true until Analyze ›
+ * Field List or Hide Field List turns it off, which needs the panel chunk.
+ */
+function field_list_shown(grid: Grid): boolean {
+  return loadedPanels(grid)?.pivotFieldListShown(grid) ?? true;
+}
+
 /** Analyze › Show › Field List: whether the field list shows beside a selected pivot. */
 const field_list: RibbonButtonSpec = {
   ...pivot_button(
     "pivotFieldList",
     "Field List",
-    (grid) => setPivotFieldListShown(grid, !pivotFieldListShown(grid)),
+    (grid) => {
+      const shown = !field_list_shown(grid);
+      requestPanel(grid, (controller) => controller.setPivotFieldListShown(grid, shown));
+    },
     { large: true, availability: "view" },
   ),
-  pressed: pivotFieldListShown,
+  pressed: field_list_shown,
 };
 
 /** Analyze › Show › Field Headers: the "Row Labels" and field captions over the labels. */
@@ -340,7 +352,7 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
   label: "PivotTable Analyze",
   shortLabel: "PivotTable",
   keyTip: "JT",
-  contextual: (grid) => selectedPivot(grid) !== null,
+  contextual: pivotSelected,
   reduceOrder: [
     "pivotShow",
     "pivotTools",
@@ -426,10 +438,7 @@ export const PIVOT_ANALYZE_TAB: RibbonTabSpec = {
       label: "Tools",
       icon: "pivotChart",
       layout: "flow",
-      controls: [
-        pivotChartMenu((grid) => selectedPivot(grid) !== null),
-        recommendedPivotsButton((grid) => selectedPivot(grid) !== null, true),
-      ],
+      controls: [pivotChartMenu(pivotSelected), recommendedPivotsButton(pivotSelected, true)],
     },
     {
       id: "pivotShow",
@@ -657,7 +666,7 @@ const pivot_styles: RibbonGallerySpec = {
 export const PIVOT_DESIGN_TAB: RibbonTabSpec = {
   label: "Design",
   keyTip: "JY",
-  contextual: (grid) => selectedPivot(grid) !== null,
+  contextual: pivotSelected,
   reduceOrder: ["pivotStyles", "pivotStyleOptions", "pivotLayout"],
   groups: [
     {
