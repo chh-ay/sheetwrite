@@ -722,8 +722,9 @@ export class SyncCoordinator {
       return;
     }
 
+    const entry = this.pending.get(id);
     const operations =
-      response.status === "applied" && this.pending.get(id)?.ambiguousRestore === true
+      response.status === "applied" && entry?.ambiguousRestore === true
         ? record.operations
         : undefined;
     if (operations && operations.length > 0) {
@@ -748,10 +749,7 @@ export class SyncCoordinator {
       }
     }
 
-    this.grid.store.acknowledgeOperations?.(
-      record.operations,
-      this.pending.get(record.clientMutationId)?.storageRevision,
-    );
+    this.grid.store.acknowledgeOperations?.(record.operations, entry?.storageRevision);
 
     const storage = this.options.pendingStorage;
     if (storage) {
@@ -776,7 +774,7 @@ export class SyncCoordinator {
 
     if (!this.destroyed) this.version = Math.max(this.version, response.version);
     this.drop_stale_batch_assembly();
-    const entry = this.pending.get(id);
+
     if (entry === undefined) {
       throw new Error(`Pending mutation ${id} is missing resource accounting`);
     }
@@ -1262,6 +1260,8 @@ export class SyncCoordinator {
         bytes: encoded_bytes,
         storageRevision: reservation.storageRevision,
         ambiguousRestore: false,
+        persistence: undefined,
+        storageError: undefined,
       };
       this.pending.set(record.clientMutationId, entry);
 
@@ -1564,6 +1564,8 @@ export class SyncCoordinator {
         bytes,
         storageRevision: storage_revisions.get(record.clientMutationId),
         ambiguousRestore: ambiguous_ids.has(record.clientMutationId),
+        persistence: undefined,
+        storageError: undefined,
       });
     }
     this.pending_commit_total = prepared.length;
