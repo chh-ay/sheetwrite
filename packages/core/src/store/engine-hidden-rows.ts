@@ -1,7 +1,8 @@
 import type { CellStore } from "@sheetwrite/wasm";
 
 import type { SheetId } from "../types/coordinates.js";
-import type { RowGroup, Workbook } from "../types/document.js";
+import type { RowGroup } from "../types/document.js";
+import type { SheetRegistry } from "./sheet-registry.js";
 
 const EMPTY_RUNS = new Uint32Array(0);
 const NOTHING_HIDDEN: SentRows = { manual: EMPTY_RUNS, kept: null };
@@ -35,8 +36,7 @@ export class EngineHiddenRows {
 
   constructor(
     private wasm: CellStore,
-    private readonly workbook: Workbook,
-    private readonly handles: ReadonlyMap<SheetId, number>,
+    private readonly sheets: SheetRegistry,
   ) {}
 
   replaceEngine(wasm: CellStore): void {
@@ -73,8 +73,8 @@ export class EngineHiddenRows {
     if (this.pending.size === 0) return;
 
     for (const sheet of this.pending) {
-      const meta = this.workbook.sheets.find((candidate) => candidate.id === sheet);
-      const handle = this.handles.get(sheet);
+      const meta = this.sheets.find(sheet);
+      const handle = this.sheets.handles.get(sheet);
       if (!meta || handle === undefined) continue;
 
       const next: SentRows = {
@@ -108,7 +108,7 @@ export class EngineHiddenRows {
     for (const sheet of this.pending) {
       if (this.kept_by_sheet.has(sheet) || this.sent_by_sheet.has(sheet)) continue;
 
-      const meta = this.workbook.sheets.find((candidate) => candidate.id === sheet);
+      const meta = this.sheets.find(sheet);
       if (
         meta &&
         ((meta.hiddenRows?.size ?? 0) > 0 || meta.rowGroups?.some((group) => group.collapsed))
