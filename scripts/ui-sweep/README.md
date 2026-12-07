@@ -1,0 +1,65 @@
+# UI sweep
+
+The release gate's visual sweep: every built docs page and showcase, and the
+spreadsheet's interactive states, captured at 390 (touch), 768 and 1440 px, in
+light and dark, in Chromium and WebKit, each capture checked in the page. A
+person still looks at the captures; the checks point at what to look at.
+
+## Run it
+
+```sh
+bun install --frozen-lockfile
+bunx playwright install chromium webkit
+bun run build:packages
+(cd docs && bun run build)
+
+node scripts/ui-sweep/run.mjs                 # pages, then states
+node scripts/ui-sweep/run.mjs states          # one phase
+node scripts/ui-sweep/run.mjs pages --workers 8 --engines chromium
+node scripts/ui-sweep/report.mjs              # summary of the logs
+```
+
+`run.mjs` starts `scripts/serve-docs.ts` on port 4790 (`SWEEP_PORT`), runs the
+phases and stops that server. Output goes to `test-results/ui-sweep/`
+(`SWEEP_OUT`): one JSONL record per capture (`pages.jsonl`, `states.jsonl`,
+`checks.jsonl`) and the images under `pages/` and `states/`. Run it on a
+machine that may take a long browser job: the full matrix is about 14,000
+page captures, roughly 30 minutes with 8 workers.
+
+## Phases
+
+| Phase | Script | What it captures |
+|---|---|---|
+| `pages` | `pages.mjs` | every built page, scrolled through so islands load, as a full-page JPEG up to 8,000 px |
+| `states` | `states.mjs` | the flows in `FLOWS`: Conditional Formatting, tables, charts, alignment, right-to-left, Split, zoom, KeyTips, the touch dialogs, pivots, slicers and timelines; a PNG of the window and a crop of the open dialog, menu or panel |
+| `checks` | `pages.mjs` with `SWEEP_CHECKS_ONLY=1` | the checks again on every page in Chromium, without captures |
+
+A state flow stops at its first step that fails and records it; the shot of
+the failure is `<state>.failed-…png`. Add a flow by adding a function to
+`FLOWS` in `states.mjs`: each step is `[name, action, wait for the state]`.
+
+Steps the flows do not reach yet, so capture them by hand (`probe.mjs`) or
+fix the flow: at 390, the table's phone filter sheet, the slicer press, the
+PivotTable Styles gallery and WebKit's Format Axis; at 768, the slicer press
+(WebKit) and the Timeline tab (Chromium). `report.mjs` lists every step that
+failed or did not reach its state, so a new gap shows there first.
+
+## Checks
+
+`layout_checks` in `common.mjs` runs in the page and reports, per element:
+clipped or vertically clipped text, a truncated control label, text that
+spills out of a control, contrast under 3:1 (`low-contrast`) or under 4.5:1 for
+small text, a large light surface in the dark theme, touch targets under
+44 px on a coarse pointer (a positioned `::before` counts as hit area; inline
+links and code are exempt), controls off the screen, covered by another
+element or overlapping one. Elements hidden by `[hidden]`, `inert`, a closed
+`<details>` or a clipping ancestor are skipped. Each record also lists the
+page's console errors, page errors and failed requests, and the theme the
+site applied.
+
+## Tools
+
+- `sheet.mjs <out.png> <columns> <cell width> <image|caption[|top px]>…` composes captures into a contact sheet.
+- `crop.mjs <in> <out> <x> <y> <width> <height> [scale]` enlarges part of a capture.
+- `probe.mjs <engine> <width> <theme> <path> <ready button> <steps.mjs> <out.png>` opens one combination, runs a step module's default export and shoots the page, or the `clip` the module returns. `SWEEP_SITE` points it at another build, `SWEEP_DPR` sets the pixel ratio: run it against two servers for a pull request's before and after.
+- `discover.mjs <path> <ready button> [reference] [sheet tab]` lists each ribbon tab's buttons, for writing flows.

@@ -63,6 +63,7 @@
     "test:browser": "playwright test --config test/browser/playwright.config.ts",
     "browser:install:chromium": "bun scripts/install-tools.ts chromium",
     "test:browser:portability": "playwright test --config test/browser/playwright.config.ts --grep @portability",
+    "test:ui-sweep": "node scripts/ui-sweep/run.mjs",
     "test:tooling": "bun scripts/workspace-tooling.ts test-tooling",
     "test:unit": "bun scripts/workspace-tooling.ts test-unit",
     "test:unit:uncovered": "bun scripts/workspace-tooling.ts test-unit-uncovered",

@@ -20,7 +20,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "../types/table.ts",
   ],
-  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts"],
+  "engine-hidden-rows.ts": ["../types/coordinates.ts", "../types/document.ts", "sheet-registry.ts"],
   "mutation-policy.ts": [
     "../error-text.ts",
     // What each operation edits, shared with rebasing, history and the grid.
@@ -31,6 +31,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "../types/pivot.ts",
     "ranges.ts",
+    "sheet-registry.ts",
     // What a data validation rule accepts, shared with the grid's error alert.
     "../validation-rule.ts",
   ],

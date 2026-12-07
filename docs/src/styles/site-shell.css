@@ -789,6 +789,36 @@ html:has(.sw-nav-dialog[open]) {
     padding: var(--sw-space-8) var(--sw-page-gutter) var(--sw-space-12);
   }
 }
+/* A tab's shorter label shows only on a phone. */
+.sw-docs-tabs__short {
+  display: none;
+}
+/* On a phone all five tabs fit the row, none cut at its edge: the icons
+   drop out, API Reference reads API (its full name stays the link's name),
+   and the tabs share the row. The row still scrolls under a large text size. */
+@media (max-width: 40rem) {
+  .sw-docs-tabs {
+    gap: 0;
+  }
+  .sw-docs-tabs a {
+    --sw-px: 0.5em;
+    flex: 1 1 auto;
+  }
+  .sw-docs-tabs a > .sw-icon {
+    display: none;
+  }
+  .sw-docs-tabs a:has(> .sw-docs-tabs__short) > .sw-docs-tabs__label {
+    position: absolute;
+    width: var(--sw-hairline);
+    height: var(--sw-hairline);
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .sw-docs-tabs__short {
+    display: inline;
+  }
+}
 /* The search control as its icon; its label stays as the accessible name.
    Phones use it beside the brand. Between the sidebar's breakpoint and the
    outline's, the bar shares the narrow reading column's edges, so it keeps

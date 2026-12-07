@@ -50,7 +50,12 @@ import type {
   RuntimeResourceSnapshot,
   TransientResourcePeak,
 } from "./resource-accounting.js";
-import { applySheetLifecycleOperation, createSheetLifecycleState } from "./sheet-lifecycle.js";
+import {
+  applySheetLifecycleOperation,
+  createSheetLifecycleState,
+  isSheetLifecycleOperation,
+  type SheetLifecycleState,
+} from "./sheet-lifecycle.js";
 import {
   type CompactRangeHistory,
   IncompleteDataError,
@@ -271,7 +276,7 @@ export class SheetwriteStore implements Store {
     }
 
     this.policy = new StoreMutationPolicy(
-      workbook,
+      this.engine.sheets,
       (sheet) => this.engine.pivotOutputs(sheet),
       () => this.engine.validationReads,
       (pivot) => this.pivot_refusal(pivot),
@@ -355,7 +360,7 @@ export class SheetwriteStore implements Store {
     this.document_version = replacement.document_version;
     this.epoch += 1;
     this.policy = new StoreMutationPolicy(
-      this.workbook,
+      this.engine.sheets,
       (sheet) => this.engine.pivotOutputs(sheet),
       () => this.engine.validationReads,
       (pivot) => this.pivot_refusal(pivot),
@@ -467,7 +472,7 @@ export class SheetwriteStore implements Store {
 
   /** A copy of the items of the dashboard `sheet`, or `null` when it is not a dashboard. */
   getDashboard(sheet: SheetId): Dashboard | null {
-    const owner = this.engine.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
+    const owner = this.engine.sheets.find(sheet);
     return owner ? (dashboardFields(owner).dashboard ?? null) : null;
   }
 
@@ -1298,7 +1303,9 @@ export class SheetwriteStore implements Store {
    * missing sheet, or grows a sheet past a document limit.
    */
   private transaction_operation_issue(tx: Transaction): MutationIssue | undefined {
-    const sheet_lifecycle = createSheetLifecycleState(this.engine.getWorkbook().sheets);
+    // Copied only once an operation adds, removes, renames, moves or hides a
+    // sheet; until then the registry answers which sheets exist.
+    let sheet_lifecycle: SheetLifecycleState | undefined;
     let growth: SheetGrowth | undefined;
     for (let operation_index = 0; operation_index < tx.patches.length; operation_index++) {
       const operation_path = `transaction.patches[${operation_index}]`;
@@ -1315,7 +1322,12 @@ export class SheetwriteStore implements Store {
         };
       }
 
-      const lifecycle = applySheetLifecycleOperation(sheet_lifecycle, operation);
+      const lifecycle = isSheetLifecycleOperation(operation)
+        ? applySheetLifecycleOperation(
+            (sheet_lifecycle ??= createSheetLifecycleState(this.engine.getWorkbook().sheets)),
+            operation,
+          )
+        : null;
       if (lifecycle && !lifecycle.ok) {
         return {
           kind: "sheet-lifecycle",
@@ -1331,8 +1343,10 @@ export class SheetwriteStore implements Store {
       }
 
       const required_sheets = required_operation_sheets(operation, lifecycle === null);
-      const missing_sheet = required_sheets.find(
-        (sheet) => !sheet_lifecycle.sheets.some((candidate) => candidate.id === sheet),
+      const missing_sheet = required_sheets.find((sheet) =>
+        sheet_lifecycle
+          ? !sheet_lifecycle.sheets.some((candidate) => candidate.id === sheet)
+          : this.engine.sheets.find(sheet) === undefined,
       );
       if (missing_sheet !== undefined) {
         return {
