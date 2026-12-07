@@ -4,9 +4,9 @@ use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::shape::{ArrayShape, Extent};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
-use super::super::shape::{ArrayShape, Extent};
 use super::super::{EvalAt, EvalPass};
 use super::args::number_arg;
 use super::descriptive;
@@ -192,7 +192,8 @@ pub(crate) fn shape(
             return Err(FormulaError::Value);
         }
         let y = argument_shape(store, &args[0], sheet, pass)?;
-        let x = optional_ast(args, 1).map_or(Ok(y), |ast| argument_shape(store, ast, sheet, pass))?;
+        let x =
+            optional_ast(args, 1).map_or(Ok(y), |ast| argument_shape(store, ast, sheet, pass))?;
         let predictors = predictor_count(y.rows, y.cols, x.rows, x.cols)?;
         validate_fit_resources(y.cells, predictors)?;
         if function == Function::LINEST || function == Function::LOGEST {

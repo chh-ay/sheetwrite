@@ -21,8 +21,8 @@ use super::array::{ast_produces_array, Shapes};
 use super::lookup::positive_index;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES, UNKNOWN_SIZE_PRECHARGE};
 use super::operators::Operand;
-use super::value::{bool_from_value, compare_values};
 use super::shape::ArrayShape;
+use super::value::{bool_from_value, compare_values};
 use super::EvalPass;
 
 /// A function that returns one of its arguments.

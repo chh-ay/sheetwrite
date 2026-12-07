@@ -526,37 +526,36 @@ impl Template {
             let value = match *site {
                 RefSite::Fixed => SiteValue::Fixed,
                 RefSite::Cell((start, end)) => {
-                    let Some(CellRef { row, col, flags }) =
+                    let Some(CellRef { row, column, flags }) =
                         same_then_cell(text, (text_at, start), body, &mut body_at)
                     else {
                         return false;
                     };
                     text_at = end;
-                    SiteValue::Cell(row, col, flags)
+                    SiteValue::Cell(row, column, flags)
                 }
                 RefSite::Range((first_start, first_end), (last_start, last_end)) => {
-                    let Some(CellRef { row, col, flags }) =
+                    let Some(CellRef { row, column, flags }) =
                         same_then_cell(text, (text_at, first_start), body, &mut body_at)
                     else {
                         return false;
                     };
                     let Some(CellRef {
                         row: end_row,
-                        col: end_col,
+                        column: end_column,
                         flags: end_flags,
-                    }) =
-                        same_then_cell(text, (first_end, last_start), body, &mut body_at)
+                    }) = same_then_cell(text, (first_end, last_start), body, &mut body_at)
                     else {
                         return false;
                     };
                     text_at = last_end;
                     let AreaRef {
                         first_row: r0,
-                        first_col: c0,
+                        first_column: c0,
                         last_row: r1,
-                        last_col: c1,
+                        last_column: c1,
                         flags: range_flags,
-                    } = normalize_range(row, col, flags, end_row, end_col, end_flags);
+                    } = normalize_range(row, column, flags, end_row, end_column, end_flags);
                     SiteValue::Range(r0, c0, r1, c1, range_flags)
                 }
             };

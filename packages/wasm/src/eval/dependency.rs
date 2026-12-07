@@ -492,8 +492,15 @@ impl DepIndex {
         });
         let mut edges = Vec::new();
         for run in changes.chunk_by(|a, b| {
-            (a.source.sheet, a.source.col, a.source.row / FORMULA_INDEX_PAGE_ROWS)
-                == (b.source.sheet, b.source.col, b.source.row / FORMULA_INDEX_PAGE_ROWS)
+            (
+                a.source.sheet,
+                a.source.col,
+                a.source.row / FORMULA_INDEX_PAGE_ROWS,
+            ) == (
+                b.source.sheet,
+                b.source.col,
+                b.source.row / FORMULA_INDEX_PAGE_ROWS,
+            )
         }) {
             let first = run[0].source;
             let band = first.row / FORMULA_INDEX_PAGE_ROWS;
@@ -1518,14 +1525,11 @@ impl<'a> EdgeCursor<'a> {
     ) -> Self {
         match node {
             DependencyNode::Formula(position) => {
-                let (cells, ranges): (&'a [AbsCellKey], &'a [CellRange]) =
-                    slots.get(formulas[position].1).map_or((&[], &[]), |entry| {
-                        (&entry.reads.cells, &entry.reads.ranges)
-                    });
+                let reads = slots.get(formulas[position].1).map(|entry| &entry.reads);
                 Self {
                     node,
-                    cells,
-                    ranges,
+                    cells: reads.map_or(&[], |found| &*found.cells),
+                    ranges: reads.map_or(&[], |found| &*found.ranges),
                     range: None,
                     next: 0,
                 }
@@ -2043,11 +2047,9 @@ mod tests {
             .iter()
             .flat_map(|column| {
                 column.bands.iter().flat_map(move |band| {
-                    band.edges().map(move |(row, readers)| {
-                        SourceReaders {
-                            source: AbsCellKey::new(column.sheet as usize, row, column.col),
-                            readers: sorted_readers(readers),
-                        }
+                    band.edges().map(move |(row, readers)| SourceReaders {
+                        source: AbsCellKey::new(column.sheet as usize, row, column.col),
+                        readers: sorted_readers(readers),
                     })
                 })
             })
@@ -2057,11 +2059,9 @@ mod tests {
             exact,
             exact_sources: index.exact_sources,
             ranges: (0..index.range_groups.len())
-                .map(|group| {
-                    RangeReaders {
-                        range: index.range_groups[group].range,
-                        readers: sorted_readers(index.group_readers(group)),
-                    }
+                .map(|group| RangeReaders {
+                    range: index.range_groups[group].range,
+                    readers: sorted_readers(index.group_readers(group)),
                 })
                 .collect(),
             intervals: index

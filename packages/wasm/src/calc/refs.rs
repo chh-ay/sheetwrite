@@ -7,7 +7,7 @@ use super::{RangeFlags, RefFlags};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CellRef {
     pub(crate) row: u32,
-    pub(crate) col: u32,
+    pub(crate) column: u32,
     /// Which of the row and the column carry `$`.
     pub(crate) flags: RefFlags,
 }
@@ -16,9 +16,9 @@ pub(crate) struct CellRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AreaRef {
     pub(crate) first_row: u32,
-    pub(crate) first_col: u32,
+    pub(crate) first_column: u32,
     pub(crate) last_row: u32,
-    pub(crate) last_col: u32,
+    pub(crate) last_column: u32,
     /// Which coordinates of each corner carry `$`.
     pub(crate) flags: RangeFlags,
 }

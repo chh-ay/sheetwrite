@@ -39,7 +39,24 @@ pub(super) struct RangeView<'a> {
 /// Dense literal cells, as one row slice of kinds and payloads per column.
 pub(super) struct LiteralColumns<'a> {
     pub(super) rows: usize,
-    pub(super) columns: Vec<(&'a [u8], &'a [u64])>,
+    pub(super) columns: Vec<LiteralColumn<'a>>,
+}
+
+/// One column of a literal range: kind bytes and payloads, row by row.
+#[derive(Clone, Copy)]
+pub(super) struct LiteralColumn<'a> {
+    pub(super) kinds: &'a [u8],
+    pub(super) payloads: &'a [u64],
+}
+
+impl LiteralColumn<'_> {
+    /// The column cut to its first `rows` rows, when it has them.
+    pub(super) fn first_rows(self, rows: usize) -> Option<Self> {
+        Some(Self {
+            kinds: self.kinds.get(..rows)?,
+            payloads: self.payloads.get(..rows)?,
+        })
+    }
 }
 
 impl<'a> RangeView<'a> {
@@ -125,7 +142,10 @@ impl<'a> RangeView<'a> {
                 return None;
             }
 
-            columns.push((kinds, payloads.get(rows.clone())?));
+            columns.push(LiteralColumn {
+                kinds,
+                payloads: payloads.get(rows.clone())?,
+            });
         }
 
         Some(LiteralColumns {

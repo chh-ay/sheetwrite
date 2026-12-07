@@ -3,8 +3,8 @@ use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
-use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::shape::{ArrayShape, Extent};
+use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;

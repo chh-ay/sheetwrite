@@ -287,7 +287,10 @@ impl CellStore {
             values.push_range(Value::Blank)?;
             return Ok(Extent::CELL);
         }
-        Ok(Extent { rows: cells, cols: 1 })
+        Ok(Extent {
+            rows: cells,
+            cols: 1,
+        })
     }
 
     /// The ranges of a union or 3-D reference that `func` reads, in order,

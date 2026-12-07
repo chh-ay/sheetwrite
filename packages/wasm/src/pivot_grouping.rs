@@ -20,8 +20,8 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::eval::analysis::grouping::{compare_group_values, key_part, KeyPart};
-use crate::eval::{excel_date_parts, YearMonthDay};
 use crate::eval::number_format::significant;
+use crate::eval::{excel_date_parts, YearMonthDay};
 use crate::float_text::NumberText;
 use crate::pivot::{field_name, PivotSource};
 use crate::types::Value;

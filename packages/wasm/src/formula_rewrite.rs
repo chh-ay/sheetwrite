@@ -603,9 +603,9 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
         let end = AreaEnd::of(tok(end_index)?)?;
         let AreaRef {
             first_row: r0,
-            first_col: c0,
+            first_column: c0,
             last_row: r1,
-            last_col: c1,
+            last_column: c1,
             flags,
         } = area(start, end)?;
         return Some((Ast::Range(r0, c0, r1, c1, flags), end_index + 1));

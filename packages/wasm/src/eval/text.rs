@@ -635,7 +635,7 @@ fn number_value(values: &FuncAccumulator) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let Some((decimal, group)) = number_separators(&decimal_text, &group_text) else {
+    let Some(Separators { decimal, group }) = number_separators(&decimal_text, &group_text) else {
         return Value::Error(FormulaError::Value);
     };
     // The NUMBERVALUE page: empty text is 0, and spaces are ignored.
@@ -646,16 +646,24 @@ fn number_value(values: &FuncAccumulator) -> Value {
         .map_or_else(Value::Error, Value::number)
 }
 
+/// The separators NUMBERVALUE reads a number with.
+struct Separators {
+    decimal: char,
+    group: Option<char>,
+}
+
 /// NUMBERVALUE's separators: one decimal character and at most one group
 /// character, different from each other.
-fn number_separators(decimal: &str, group: &str) -> Option<(char, Option<char>)> {
+fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
     let mut decimal_chars = decimal.chars();
     let decimal_separator = decimal_chars.next()?;
     let mut group_chars = group.chars();
     let group_separator = group_chars.next();
     let is_single = decimal_chars.next().is_none() && group_chars.next().is_none();
-    (is_single && Some(decimal_separator) != group_separator)
-        .then_some((decimal_separator, group_separator))
+    (is_single && Some(decimal_separator) != group_separator).then_some(Separators {
+        decimal: decimal_separator,
+        group: group_separator,
+    })
 }
 
 /// Whether spaces inside a number are skipped. NUMBERVALUE documents that it

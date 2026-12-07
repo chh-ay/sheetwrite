@@ -36,8 +36,7 @@ use crate::calc::{
     moved_span, parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs,
     sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range, shift_rows,
     translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, NodeVisit,
-    RefFlags,
-    WrittenNames, SHEET_COLS, SHEET_ROWS,
+    RefFlags, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::eval::{current_formula_origin, read_shifted, shifted_cell, shifted_range};

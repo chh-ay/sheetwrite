@@ -4,7 +4,9 @@ use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection};
 use crate::memory::{StoreMemoryStats, FORMULAS};
-use crate::types::{AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError};
+use crate::types::{
+    AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
+};
 
 const NO_FREE_SLOT: u32 = u32::MAX;
 const BITS_PER_WORD: usize = u64::BITS as usize;
@@ -913,10 +915,24 @@ struct PassRegex {
 #[derive(Default)]
 struct RangeSums {
     slots: Vec<u32>,
-    sums: Vec<(u32, Result<f64, FormulaError>)>,
-    /// The range of the last shared sum read or stored. Readers of one range
-    /// usually evaluate in a row, so they skip the group lookup.
-    last: Option<(CellRange, Result<f64, FormulaError>)>,
+    sums: Vec<GroupSum>,
+    /// The last shared sum read or stored. Readers of one range usually
+    /// evaluate in a row, so they skip the group lookup.
+    last: Option<RangeSum>,
+}
+
+/// The shared sum of one range group.
+#[derive(Clone, Copy)]
+struct GroupSum {
+    group: u32,
+    sum: FormulaResult<f64>,
+}
+
+/// The shared sum of one range.
+#[derive(Clone, Copy)]
+struct RangeSum {
+    range: CellRange,
+    sum: FormulaResult<f64>,
 }
 
 impl RangeSums {
@@ -924,8 +940,8 @@ impl RangeSums {
         let slot = *self.slots.get(group)? as usize;
         self.sums
             .get(slot)
-            .filter(|&&(stored, _)| stored as usize == group)
-            .map(|&(_, sum)| sum)
+            .filter(|stored| stored.group as usize == group)
+            .map(|stored| stored.sum)
     }
 
     fn insert(&mut self, group: usize, groups: usize, sum: Result<f64, FormulaError>) {
@@ -937,7 +953,10 @@ impl RangeSums {
             return;
         };
         *slot = self.sums.len() as u32;
-        self.sums.push((group as u32, sum));
+        self.sums.push(GroupSum {
+            group: group as u32,
+            sum,
+        });
     }
 }
 
@@ -1042,8 +1061,8 @@ impl FormulaResults {
     pub(crate) fn last_range_sum(&self, range: CellRange) -> Option<Result<f64, FormulaError>> {
         self.range_sums
             .last
-            .filter(|&(last, _)| last == range)
-            .map(|(_, sum)| sum)
+            .filter(|last| last.range == range)
+            .map(|last| last.sum)
     }
 
     /// The shared sum of range group `group` in this pass, which becomes the
@@ -1054,7 +1073,7 @@ impl FormulaResults {
         group: usize,
     ) -> Option<Result<f64, FormulaError>> {
         let sum = self.range_sums.get(group)?;
-        self.range_sums.last = Some((range, sum));
+        self.range_sums.last = Some(RangeSum { range, sum });
         Some(sum)
     }
 
@@ -1068,7 +1087,7 @@ impl FormulaResults {
         sum: Result<f64, FormulaError>,
     ) {
         self.range_sums.insert(group, groups, sum);
-        self.range_sums.last = Some((range, sum));
+        self.range_sums.last = Some(RangeSum { range, sum });
     }
 
     pub(crate) const fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
@@ -1241,9 +1260,6 @@ impl FormulaResults {
             self.range_sums.slots.len(),
             self.range_sums.slots.capacity(),
         );
-        formulas.add_vec::<(u32, Result<f64, FormulaError>)>(
-            self.range_sums.sums.len(),
-            self.range_sums.sums.capacity(),
-        );
+        formulas.add_vec::<GroupSum>(self.range_sums.sums.len(), self.range_sums.sums.capacity());
     }
 }

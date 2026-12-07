@@ -59,8 +59,6 @@ const XIRR_MAX_ITERATIONS: usize = 100;
 const XIRR_TOLERANCE: f64 = 1e-8;
 const DB_RATE_PRECISION: f64 = 1000.0;
 
-
-
 pub(crate) fn evaluate(function: Function, arguments: &FuncAccumulator) -> EvalResult {
     match calculate(function, arguments) {
         Ok(number) if number.is_finite() => Value::number(number),

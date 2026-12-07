@@ -29,8 +29,6 @@ const LAST_TWO_YEARS: f64 = 2.0;
 const FEBRUARY: i64 = 2;
 const LAST_SHARED_FEBRUARY_DAY: i64 = 28;
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let result = if function == Function::VDB {
         variable_declining_balance(values)

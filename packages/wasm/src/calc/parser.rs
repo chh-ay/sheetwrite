@@ -316,9 +316,9 @@ impl<'a> Parser<'a, '_> {
                 let _ = self.next();
                 let AreaRef {
                     first_row: r0,
-                    first_col: c0,
+                    first_column: c0,
                     last_row: r1,
-                    last_col: c1,
+                    last_column: c1,
                     flags: range_flags,
                 } = self.area_after_colon(start)?;
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
@@ -510,16 +510,16 @@ impl<'a> Parser<'a, '_> {
                 let _ = self.next();
                 let AreaRef {
                     first_row: r0,
-                    first_col: c0,
+                    first_column: c0,
                     last_row: r1,
-                    last_col: c1,
+                    last_column: c1,
                     flags: range_flags,
                 } = self.area_after_colon(start)?;
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
-        if let Some(CellRef { row, col, flags }) = parse_a1(name.as_ref()) {
-            Ok(self.spill_suffix(Ast::Cell(row, col, flags)))
+        if let Some(CellRef { row, column, flags }) = parse_a1(name.as_ref()) {
+            Ok(self.spill_suffix(Ast::Cell(row, column, flags)))
         } else {
             self.features.names = true;
             Ok(Ast::Name((name.into_owned()).into()))
@@ -623,9 +623,9 @@ impl<'a> Parser<'a, '_> {
             }
             let AreaRef {
                 first_row: r0,
-                first_col: c0,
+                first_column: c0,
                 last_row: r1,
-                last_col: c1,
+                last_column: c1,
                 mut flags,
             } = area(start, end).ok_or(MIXED_AREA)?;
             flags.start = flags.start.with_quoted(quoted);
@@ -673,20 +673,19 @@ impl<'a> Parser<'a, '_> {
             cell,
             AreaRef {
                 first_row: row_start,
-                first_col: col_start,
+                first_column: col_start,
                 last_row: row_end,
-                last_col: col_end,
+                last_column: col_end,
                 flags: range_flags,
             },
-        ) =
-            if matches!(self.peek(), Some(Tok::Colon)) {
-                let _ = self.next();
-                (false, self.area_after_colon(start)?)
-            } else if let AreaEnd::Cell(row, col, flags) = start {
-                (true, normalize_range(row, col, flags, row, col, flags))
-            } else {
-                return Err(LONE_AXIS.into());
-            };
+        ) = if matches!(self.peek(), Some(Tok::Colon)) {
+            let _ = self.next();
+            (false, self.area_after_colon(start)?)
+        } else if let AreaEnd::Cell(row, col, flags) = start {
+            (true, normalize_range(row, col, flags, row, col, flags))
+        } else {
+            return Err(LONE_AXIS.into());
+        };
 
         let endpoint = |name: String| match self.sheets.and_then(|binding| (binding.resolve)(&name))
         {
@@ -779,10 +778,7 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// The range from `start` to the end after the `:` just read.
-    fn area_after_colon(
-        &mut self,
-        start: AreaEnd,
-    ) -> Result<AreaRef, String> {
+    fn area_after_colon(&mut self, start: AreaEnd) -> Result<AreaRef, String> {
         let end = self.area_end(":")?;
         area(start, end).ok_or_else(|| MIXED_AREA.into())
     }

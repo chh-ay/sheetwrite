@@ -75,8 +75,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     )
 }
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {
         if number.is_finite() {

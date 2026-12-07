@@ -46,8 +46,6 @@ const MAX_SHIFT: f64 = 53.0;
 
 const HALF: f64 = 0.5;
 
-
-
 /// A number base with the bit width of its 10-digit two's complement form.
 #[derive(Clone, Copy)]
 struct Radix {

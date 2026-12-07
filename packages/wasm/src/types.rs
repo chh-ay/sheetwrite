@@ -1285,6 +1285,14 @@ struct PoolSpan {
     len: u32,
 }
 
+/// The result of [`StringStorage::collection`].
+pub(crate) struct StringCollection {
+    /// The pool of the live strings.
+    pub(crate) strings: StringStorage,
+    /// Each old id's new id, `NO_STRING` for a dropped string.
+    pub(crate) remap: Vec<u32>,
+}
+
 impl StringStorage {
     pub(crate) fn new() -> Self {
         Self {
@@ -1374,12 +1382,12 @@ impl StringStorage {
         self.bytes.len() + self.spans.len() * std::mem::size_of::<PoolSpan>()
     }
 
-    /// A new pool that holds only the strings `marks` marks, and the map from
-    /// each old id to its new id (`NO_STRING` for a dropped string). `None`
-    /// when a reservation fails, or, unless `force`, when a collection would
-    /// free too little. The caller remaps its roots only after this returns,
-    /// so a failed reservation leaves the old pool and epoch intact.
-    pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<(Self, Vec<u32>)> {
+    /// A new pool that holds only the strings `marks` marks, with the map
+    /// from old ids. `None` when a reservation fails, or, unless `force`,
+    /// when a collection would free too little. The caller remaps its roots
+    /// only after this returns, so a failed reservation leaves the old pool
+    /// and epoch intact.
+    pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<StringCollection> {
         let live_count = marks.iter().filter(|&&marked| marked).count();
         let live_utf8 = self
             .spans
@@ -1417,7 +1425,10 @@ impl StringStorage {
             .saturating_mul(2)
             .saturating_add(STRING_COLLECTION_FLOOR_BYTES);
 
-        Some((replacement, remap))
+        Some(StringCollection {
+            strings: replacement,
+            remap,
+        })
     }
 
     pub(crate) const fn postpone_collection(&mut self) {

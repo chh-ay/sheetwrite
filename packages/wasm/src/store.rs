@@ -8,7 +8,7 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
     moved_index, moved_span, parse, parse_bound_with_features, place_span, sheet_name_key,
-    shift_range, Ast, NamedRangeRef, ParseFeatures, StructuredRef, WrittenNames,
+    shift_range, Ast, ParseFeatures, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
@@ -26,8 +26,9 @@ use crate::sorting::sort_by_key96;
 use crate::spill::{SpillBlocker, MAX_SPILL_OWNER_CELLS};
 use crate::tables::{Table, TableColumn};
 use crate::types::{
-    cell_key, string_from_pool, AbsCellKey, FormulaEntry, FormulaError, StringStorage, KIND_BOOL,
-    KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    cell_key, string_from_pool, AbsCellKey, FormulaEntry, FormulaError, StringCollection,
+    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    NO_STRING,
 };
 use crate::window::ConditionalRules;
 use names::NameScope;
@@ -1526,7 +1527,11 @@ impl CellStore {
             self.strings.postpone_collection();
             return;
         }
-        if let Some((replacement, remap)) = self.strings.collection(&marks, force) {
+        if let Some(StringCollection {
+            strings: replacement,
+            remap,
+        }) = self.strings.collection(&marks, force)
+        {
             for sheet in &mut self.sheets {
                 sheet.cells.remap_string_ids(&remap);
             }

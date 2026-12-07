@@ -575,7 +575,7 @@ impl CellStore {
         // formula parse below would find, without the parse.
         if let Some(CellRef {
             row: target_row,
-            col: target_col,
+            column: target_col,
             ..
         }) = parse_a1(source)
         {

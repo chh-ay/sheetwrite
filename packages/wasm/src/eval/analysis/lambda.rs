@@ -22,8 +22,8 @@ use super::super::functions::ReductionFold;
 use super::super::matrix::{
     argument_range, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
-use super::super::value::number_from_value;
 use super::super::shape::{ArrayShape, Extent};
+use super::super::value::number_from_value;
 use super::super::{settled_cell_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::cells::payload_num;
@@ -32,8 +32,7 @@ use crate::memory::MemoryOwnerStats;
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT,
-    KIND_NUMBER,
+    CellRange, EvalResult, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
 };
 
 family_functions! {
@@ -72,7 +71,6 @@ const CALL_DEPTH_LIMIT: usize = 64;
 const CALL_WORK_LIMIT: usize = 2_000_000;
 /// The call record of no call: a LAMBDA created outside every call.
 const NO_CALL: u32 = u32::MAX;
-
 
 /// What one parameter holds during a call.
 #[derive(Clone)]

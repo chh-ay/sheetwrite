@@ -55,8 +55,6 @@ const HALF: f64 = 0.5;
 /// probability.
 const CUMULATIVE_TOLERANCE: f64 = 64.0 * f64::EPSILON;
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {
         if number.is_finite() {
@@ -434,7 +432,12 @@ pub(super) fn gamma_probability(shape: f64, x: f64, is_right: bool) -> FormulaRe
     gamma_probability_with_log(shape, x, is_right, log_gamma(shape))
 }
 
-fn gamma_probability_with_log(shape: f64, x: f64, is_right: bool, log_shape: f64) -> FormulaResult<f64> {
+fn gamma_probability_with_log(
+    shape: f64,
+    x: f64,
+    is_right: bool,
+    log_shape: f64,
+) -> FormulaResult<f64> {
     if x == 0.0 {
         return Ok(if is_right { 1.0 } else { 0.0 });
     }
@@ -508,7 +511,12 @@ pub(super) fn beta_probability(x: f64, alpha: f64, beta: f64) -> FormulaResult<f
     beta_probability_with_log(x, alpha, beta, log_beta(alpha, beta))
 }
 
-fn beta_probability_with_log(x: f64, alpha: f64, beta: f64, log_normalizer: f64) -> FormulaResult<f64> {
+fn beta_probability_with_log(
+    x: f64,
+    alpha: f64,
+    beta: f64,
+    log_normalizer: f64,
+) -> FormulaResult<f64> {
     if x <= 0.0 {
         return Ok(0.0);
     }
@@ -641,7 +649,12 @@ fn f_probability_with_log(
     }
 }
 
-fn f_inverse(probability: f64, numerator: f64, denominator: f64, is_right: bool) -> FormulaResult<f64> {
+fn f_inverse(
+    probability: f64,
+    numerator: f64,
+    denominator: f64,
+    is_right: bool,
+) -> FormulaResult<f64> {
     ensure((0.0..=1.0).contains(&probability))?;
     let log_normalizer = if is_right {
         log_beta(denominator * HALF, numerator * HALF)
@@ -784,7 +797,11 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> Formula
     clippy::while_float,
     reason = "a bisection: every step moves `upper` down or `lower` to the next double, so it ends"
 )]
-pub(super) fn binomial_inverse(trials: f64, probability: f64, criterion: f64) -> FormulaResult<f64> {
+pub(super) fn binomial_inverse(
+    trials: f64,
+    probability: f64,
+    criterion: f64,
+) -> FormulaResult<f64> {
     let threshold = criterion - criterion * CUMULATIVE_TOLERANCE;
     let mut lower = 0.0;
     let mut upper = trials;

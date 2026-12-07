@@ -2,7 +2,7 @@
 
 use super::*;
 #[cfg(any(target_arch = "wasm32", test))]
-use crate::calc::{is_external_sheet, RefFlags, SheetRef};
+use crate::calc::{is_external_sheet, NamedRangeRef, RefFlags, SheetRef};
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
@@ -344,7 +344,7 @@ impl CellStore {
 
         write_names(&mut out, &self.sheet_lookup);
         write_names(&mut out, &self.sheet_ids);
-        let ranges: Vec<(Option<u32>, &str, &NamedRangeRef)> = self
+        let ranges: Vec<_> = self
             .bindings
             .names
             .definitions()

@@ -96,8 +96,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 const ONE_TAIL: f64 = 1.0;
 const TWO_TAILS: f64 = 2.0;
 
-
-
 /// A name with the contract of a default-engine function evaluates with it,
 /// and one with the arguments, errors and result of a newer distribution
 /// evaluates with that. The others keep their own rules.

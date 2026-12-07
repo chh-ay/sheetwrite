@@ -18,8 +18,6 @@ family_functions! {
     NEGBINOM_DIST = "NEGBINOM.DIST",
 }
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let result = match function {
         Function::BINOM_DIST_RANGE => binomial_range(values),
@@ -147,7 +145,10 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
 /// `NEGBINOMDIST` without `cumulative`. The cumulative probability of at
 /// most `number_f` failures is the regularized incomplete beta function
 /// `I_p(number_s, number_f + 1)`.
-pub(super) fn negative_binomial(values: &FuncAccumulator, has_cumulative: bool) -> FormulaResult<f64> {
+pub(super) fn negative_binomial(
+    values: &FuncAccumulator,
+    has_cumulative: bool,
+) -> FormulaResult<f64> {
     let arity = if has_cumulative { 4 } else { 3 };
 
     require_arity(values, arity, arity)?;

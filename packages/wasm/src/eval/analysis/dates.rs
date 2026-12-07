@@ -29,7 +29,6 @@ const MONTHS_PER_YEAR: i64 = 12;
 
 const DAYS_COMMON_YEAR: i64 = 365;
 
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |result| Value::number(result as f64))
 }
@@ -168,7 +167,12 @@ fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) ->
     count - (last - first) as i64
 }
 
-fn workday_offset(start: i64, offset: i64, weekend: &[bool; 7], holidays: &[i64]) -> FormulaResult<i64> {
+fn workday_offset(
+    start: i64,
+    offset: i64,
+    weekend: &[bool; 7],
+    holidays: &[i64],
+) -> FormulaResult<i64> {
     if weekend.iter().all(|&is_weekend| is_weekend) {
         return Err(FormulaError::Value);
     }
@@ -258,7 +262,9 @@ fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
                 return Ok(end_day - start_day);
             }
             let previous_last = date_serial(end_year, end_month, 1)? as i64 - 1;
-            let previous_days = date_parts(previous_last as f64).ok_or(FormulaError::Num)?.day;
+            let previous_days = date_parts(previous_last as f64)
+                .ok_or(FormulaError::Num)?
+                .day;
             Ok(previous_days + end_day - start_day)
         }
         _ if unit.eq_ignore_ascii_case("YD") => {

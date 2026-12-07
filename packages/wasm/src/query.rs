@@ -2506,10 +2506,10 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
         }
 
         // Ping-pong between the two buffers instead of copying back per pass.
-        let (src, dst): (&[NumericSortPair], &mut [NumericSortPair]) = if src_is_pairs {
-            (&*pairs, &mut scratch)
+        let (src, dst) = if src_is_pairs {
+            (&*pairs, &mut *scratch)
         } else {
-            (&scratch, pairs)
+            (&*scratch, &mut *pairs)
         };
         let shift = pass * 8;
         for &pair in src {

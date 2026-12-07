@@ -16,7 +16,6 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
-use super::expand_let_ast;
 use super::index::index_selects_whole_axis;
 use super::lookup::{integer_arg, option_code};
 use super::matrix::{
@@ -25,8 +24,9 @@ use super::matrix::{
 };
 use super::range_view::{RowReader, ValueRows};
 use super::reference::{RewriteAt, RewriteScope};
-use super::value::{bool_from_value, compare_values, number_from_value};
 use super::shape::ArrayShape;
+use super::value::{bool_from_value, compare_values, number_from_value};
+use super::{expand_let_ast, ExpandedLet};
 use super::{placed_cell, EvalAt, EvalPass};
 
 pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
@@ -352,6 +352,16 @@ struct Chain {
     last: usize,
 }
 
+impl Chain {
+    /// The chain of one representative, at `index`.
+    const fn of(index: usize) -> Self {
+        Self {
+            first: index,
+            last: index,
+        }
+    }
+}
+
 /// The first item of UNIQUE with its values, how many items have them, and
 /// the next representative with the same hash.
 #[derive(Clone, Copy)]
@@ -359,6 +369,17 @@ struct Representative {
     item: usize,
     count: usize,
     next: Option<usize>,
+}
+
+impl Representative {
+    /// The representative of the first item with new values.
+    const fn first(item: usize) -> Self {
+        Self {
+            item,
+            count: 1,
+            next: None,
+        }
+    }
 }
 
 impl CellStore {
@@ -433,7 +454,8 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Parameter { depth, index, .. } => {
                 let frame = pass.results.call_frame();
-                let super::shape::Extent { rows, cols } = super::analysis::lambda::parameter_shape(frame, *depth, *index)?;
+                let super::shape::Extent { rows, cols } =
+                    super::analysis::lambda::parameter_shape(frame, *depth, *index)?;
                 Some(EvalMatrix::validate_shape(rows, cols, 1, 0))
             }
             #[cfg(feature = "analysis")]
@@ -501,7 +523,7 @@ impl CellStore {
                 .matrix_shape(&args[0], formula_sheet, pass)
                 .map_or(UNKNOWN_SIZE_PRECHARGE, |shape| shape.cells))),
             Ast::Func(Func::Let, args, _) => match expand_let_ast(args) {
-                Ok((expanded, _)) => self.dynamic_array_bound(&expanded, formula_sheet, pass),
+                Ok(expanded) => self.dynamic_array_bound(&expanded.ast, formula_sheet, pass),
                 Err(_) => None,
             },
             Ast::Func(Func::Filter | Func::Sort | Func::Unique | Func::TrimRange, args, _) => {
@@ -718,7 +740,10 @@ impl CellStore {
                 self.eval_matrix_arg(ast, sheet, pass, depth + 1)
             }
             Ast::Func(Func::Let, args, _) => {
-                let (expanded_ast, slots) = match expand_let_ast(args) {
+                let ExpandedLet {
+                    ast: expanded_ast,
+                    slots,
+                } = match expand_let_ast(args) {
                     Ok(expanded) => expanded,
                     Err(error) => return Some(Err(error)),
                 };
@@ -945,8 +970,8 @@ impl CellStore {
                 return Ok(shape);
             }
             Ast::Func(Func::Let, args, _) => {
-                let (expanded, _) = expand_let_ast(args)?;
-                return self.matrix_shape(&expanded, formula_sheet, pass);
+                let expanded = expand_let_ast(args)?;
+                return self.matrix_shape(&expanded.ast, formula_sheet, pass);
             }
             Ast::Func(Func::Filter | Func::Sort | Func::Unique, args, _) => {
                 return self.source_shape(
@@ -1012,7 +1037,8 @@ impl CellStore {
             ) => return self.branches_shape(ast, formula_sheet, pass),
             Ast::Func(Func::Take | Func::Drop, args, _) => {
                 let source = args.first().ok_or(FormulaError::Value)?;
-                let ArrayShape { rows, cols, .. } = self.source_shape(source, formula_sheet, pass)?;
+                let ArrayShape { rows, cols, .. } =
+                    self.source_shape(source, formula_sheet, pass)?;
                 let drop = matches!(ast, Ast::Func(Func::Drop, ..));
                 let output_rows = static_integer(optional_ast(args, 1))
                     .map_or(Ok(rows), |requested| {
@@ -1027,7 +1053,8 @@ impl CellStore {
             }
             Ast::Func(Func::ChooseCols | Func::ChooseRows, args, _) => {
                 let source = args.first().ok_or(FormulaError::Value)?;
-                let ArrayShape { rows, cols, .. } = self.source_shape(source, formula_sheet, pass)?;
+                let ArrayShape { rows, cols, .. } =
+                    self.source_shape(source, formula_sheet, pass)?;
                 if args.len() < 2 {
                     return Err(FormulaError::Value);
                 }
@@ -1332,17 +1359,13 @@ impl CellStore {
             self.optional_bool_array_arg(optional_ast(args, 1), false, arguments_at, pass)?;
         // As in SORT, the shape of a FILTER argument bounds the budget; the
         // items come from the evaluated array.
-        let ArrayShape {
-            rows: array_rows,
-            cols: array_cols,
-            ..
-        } = self.source_shape(&args[0], sheet, pass)?;
-        let item_bound = if by_col { array_cols } else { array_rows };
+        let bound = self.source_shape(&args[0], sheet, pass)?;
+        let item_bound = if by_col { bound.cols } else { bound.rows };
         const UNIQUE_ITEM_BYTES: usize = 64;
         let extra = item_bound
             .checked_mul(UNIQUE_ITEM_BYTES)
             .ok_or(FormulaError::Num)?;
-        EvalMatrix::validate_shape(array_rows, array_cols, 2, extra)?;
+        EvalMatrix::validate_shape(bound.rows, bound.cols, 2, extra)?;
         let array = self.eval_rows_arg(&args[0], sheet, pass, depth + 1)?;
         array.validate_copies(2)?;
         let exactly_once =
@@ -1360,20 +1383,16 @@ impl CellStore {
             let mut position = buckets.get(&hash).map(|chain| chain.first);
             let mut found = None;
             while let Some(index) = position {
-                let Representative {
-                    item: representative,
-                    next,
-                    ..
-                } = representatives[index];
+                let candidate = representatives[index];
                 comparisons = comparisons.checked_add(1).ok_or(FormulaError::Num)?;
                 if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
                     return Err(FormulaError::Num);
                 }
-                if items_equal(reader, representative, item, by_col)? {
+                if items_equal(reader, candidate.item, item, by_col)? {
                     found = Some(index);
                     break;
                 }
-                position = next;
+                position = candidate.next;
             }
             if let Some(position) = found {
                 representatives[position].count += 1;
@@ -1383,19 +1402,9 @@ impl CellStore {
                     representatives[chain.last].next = Some(next);
                     chain.last = next;
                 } else {
-                    buckets.insert(
-                        hash,
-                        Chain {
-                            first: next,
-                            last: next,
-                        },
-                    );
+                    buckets.insert(hash, Chain::of(next));
                 }
-                representatives.push(Representative {
-                    item,
-                    count: 1,
-                    next: None,
-                });
+                representatives.push(Representative::first(item));
             }
         }
 

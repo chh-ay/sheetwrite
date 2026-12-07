@@ -10,9 +10,7 @@ use super::{
     basis_arg, date_arg, ensure, frequency_arg, number_arg, require_arity, solve, FuncAccumulator,
     FACE_VALUE,
 };
-use crate::types::{
-    FormulaResult,
-};
+use crate::types::FormulaResult;
 
 /// The odd first period bond of ODDFPRICE and ODDFYIELD.
 struct FirstPeriodBond {

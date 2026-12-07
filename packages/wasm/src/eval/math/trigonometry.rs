@@ -9,8 +9,6 @@ use super::super::functions::{number_arg, require_arity, FuncAccumulator};
 /// as their Microsoft Support pages say.
 const RECIPROCAL_LIMIT: f64 = 134_217_728.0;
 
-
-
 pub(in crate::eval) fn apply(func: Func, values: &FuncAccumulator) -> EvalResult {
     let result = if func == Func::Atan2 {
         point_angle(values)

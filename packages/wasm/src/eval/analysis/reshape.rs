@@ -14,8 +14,8 @@ use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
 };
-use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::shape::{ArrayShape, Extent};
+use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
@@ -740,15 +740,12 @@ fn expand(
 fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError> {
     let Extent { rows, cols } = stack_extent(
         function,
-        inputs
-            .matrices
-            .iter()
-            .map(|matrix| {
-                Ok(Some(Extent {
-                    rows: matrix.rows,
-                    cols: matrix.cols,
-                }))
-            }),
+        inputs.matrices.iter().map(|matrix| {
+            Ok(Some(Extent {
+                rows: matrix.rows,
+                cols: matrix.cols,
+            }))
+        }),
     )?
     .ok_or(FormulaError::Value)?;
     let mut values = inputs.reserve(rows, cols)?;

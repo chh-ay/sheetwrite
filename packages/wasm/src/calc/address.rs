@@ -61,7 +61,7 @@ pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
 
     (col < SHEET_COLS).then_some(CellRef {
         row,
-        col,
+        column: col,
         flags: RefFlags::new(row_abs, col_abs),
     })
 }
@@ -111,8 +111,8 @@ impl AreaEnd {
     }
 
     pub(super) fn of_name(name: &str) -> Option<Self> {
-        if let Some(CellRef { row, col, flags }) = parse_a1(name) {
-            return Some(Self::Cell(row, col, flags));
+        if let Some(CellRef { row, column, flags }) = parse_a1(name) {
+            return Some(Self::Cell(row, column, flags));
         }
 
         let absolute = name.starts_with('$');
@@ -219,9 +219,9 @@ pub(super) fn normalize_range(
 
     AreaRef {
         first_row: row_start,
-        first_col: col_start,
+        first_column: col_start,
         last_row: row_end,
-        last_col: col_end,
+        last_column: col_end,
         flags: range_flags,
     }
 }

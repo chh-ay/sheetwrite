@@ -64,8 +64,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 const MAX_FACTORIAL_ARGUMENT: f64 = 170.0;
 const MAX_DOUBLE_FACTORIAL_ARGUMENT: f64 = 300.0;
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, Value::number)
 }

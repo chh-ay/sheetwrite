@@ -628,7 +628,7 @@ mod dense_reader_fast_paths {
     #[test]
     fn filter_rows_matches_formula_results_and_spilled_values() {
         let (store, sheet) = formula_column();
-        let cases: [(&str, &[u32]); 6] = [
+        let cases: [super::CriterionCase; 6] = [
             ("needle", &[1, 5]),
             ("5", &[0, 4, 10]),
             ("2", &[8, 10]),

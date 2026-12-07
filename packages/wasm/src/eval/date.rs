@@ -629,7 +629,9 @@ fn week_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
     };
     // Serial 0 is 1900-01-00, the day before week 1 starts on Sunday,
     // January 1, 1900, so it falls in week 0 when weeks start on Sunday.
-    let year = excel_date_parts(serial as f64).ok_or(FormulaError::Num)?.year;
+    let year = excel_date_parts(serial as f64)
+        .ok_or(FormulaError::Num)?
+        .year;
     let year_start = exact_date(year, 1, 1).ok_or(FormulaError::Num)? as i64;
     let ordinal = serial - year_start;
     let offset = (sunday_zero_weekday(year_start)? - first_day).rem_euclid(7);
@@ -829,8 +831,7 @@ fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
         year: start_year,
         month: start_month,
         day: mut start_day,
-    } =
-        date_parts(start as f64).ok_or(FormulaError::Num)?;
+    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
     let YearMonthDay {
         year: end_year,
         month: end_month,
@@ -952,7 +953,8 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::Day | Func::Month | Func::Year => {
             let result = require_arity(values, 1, 1).and_then(|_| {
                 let serial = number_arg(values, 0, None)?;
-                let YearMonthDay { year, month, day } = excel_date_parts(serial).ok_or(FormulaError::Num)?;
+                let YearMonthDay { year, month, day } =
+                    excel_date_parts(serial).ok_or(FormulaError::Num)?;
                 Ok(match func {
                     Func::Day => day,
                     Func::Month => month,

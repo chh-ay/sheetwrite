@@ -220,6 +220,12 @@ fn widely_separated_sparse_pages_move_without_loading_the_gap() {
         source(KIND_NUMBER, 20, 3, true, false)
     );
     storage.move_rows(1_000_001, 1, last + 1_000_001);
-    assert_eq!(storage.read(last, 0), source(KIND_NUMBER, 20, 3, true, false));
-    assert_eq!(storage.read(last - 1, 0), source(KIND_NUMBER, 30, 4, true, true));
+    assert_eq!(
+        storage.read(last, 0),
+        source(KIND_NUMBER, 20, 3, true, false)
+    );
+    assert_eq!(
+        storage.read(last - 1, 0),
+        source(KIND_NUMBER, 30, 4, true, true)
+    );
 }

@@ -17,16 +17,14 @@
 //! references follow the rule of inserted and deleted rows inside those
 //! columns (see [`CellMove::shift_fate`]).
 
-
-
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{
     sheet_name_needs_quotes, shift_range, Ast, RangeFlags, SheetRef, SHEET_COLS, SHEET_ROWS,
 };
+use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::PERMUTE_PARTIAL_SPILL;
-use crate::cells::StyledCell;
 use crate::store::range_transfer::FormulaSources;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};

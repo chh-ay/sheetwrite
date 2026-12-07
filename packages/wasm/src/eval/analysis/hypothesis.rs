@@ -38,8 +38,6 @@ const EQUAL_VARIANCE: f64 = 2.0;
 const UNEQUAL_VARIANCE: f64 = 3.0;
 const HALF: f64 = 0.5;
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {
         if number.is_finite() {
@@ -126,10 +124,7 @@ struct TStatistic {
 
 /// The numbers at the same position in two lists. A pair where either value
 /// is not a number is skipped; an error in either list is returned.
-fn paired_numbers(
-    left: &[FuncValue],
-    right: &[FuncValue],
-) -> FormulaResult<Vec<NumberPair>> {
+fn paired_numbers(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<Vec<NumberPair>> {
     let mut pairs = Vec::new();
     pairs.try_reserve(left.len())?;
 

@@ -18,9 +18,9 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
-use super::shape::ArrayShape;
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::operators::Operand;
+use super::shape::ArrayShape;
 use super::EvalPass;
 
 /// The bit of [`ValueArgs`] that stands for its argument and every later one.

@@ -68,8 +68,6 @@ const BRACKET_GROWTH: f64 = 1.6;
 const BRACKET_MAX_TRIES: usize = 60;
 const LOWEST_RATE: f64 = -1.0;
 
-
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     match calculate(function, values) {
         Ok(number) if number.is_finite() => Value::number(number),
