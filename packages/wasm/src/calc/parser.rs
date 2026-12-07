@@ -374,8 +374,12 @@ impl<'a> Parser<'a, '_> {
                 _ => return Err("Use , ; or } between the values of an array constant.".into()),
             }
         }
-        let width = u32::try_from(cols)
-            .map_err(|_out_of_range| "The array constant is too wide.".to_owned())?;
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "the conversion fails only past u32, which the message names"
+        )]
+        let width =
+            u32::try_from(cols).map_err(|_| "The array constant is too wide.".to_owned())?;
         Ok(Ast::Array(Box::new(ArrayLiteral {
             cols: width,
             values: values.into(),

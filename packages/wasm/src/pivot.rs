@@ -3651,7 +3651,11 @@ impl PivotCache {
             let found = if field >= self.source_width {
                 self.child_shown_as(on_rows, group, level, item)
             } else {
-                let part = key_part(item).map_err(|_error| FormulaError::Ref)?;
+                #[expect(
+                    clippy::map_err_ignore,
+                    reason = "GETPIVOTDATA reports an item no pivot can hold as #REF!, like a missing one"
+                )]
+                let part = key_part(item).map_err(|_| FormulaError::Ref)?;
                 axis.find(group, key_hash(group, &part), item)
             };
             group = found.ok_or(FormulaError::Ref)?;

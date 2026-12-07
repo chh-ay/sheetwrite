@@ -521,9 +521,13 @@ fn append_replacement(
             append_text(output, "$")?;
             continue;
         }
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "a capture reference too large for usize is #VALUE!, like any other bad one"
+        )]
         let index = replacement[..reference_length]
             .parse::<usize>()
-            .map_err(|_not_a_number| FormulaError::Value)?;
+            .map_err(|_| FormulaError::Value)?;
         if let Some(capture) = captures.get(index) {
             append_text(output, capture.as_str())?;
         }

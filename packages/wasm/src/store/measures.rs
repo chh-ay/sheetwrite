@@ -541,8 +541,11 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        let mut expression =
-            parse(&measure.from.column).map_err(|_parse_error| FormulaError::Name)?;
+        #[expect(
+            clippy::map_err_ignore,
+            reason = "a measure whose column does not parse is an unknown name, #NAME?"
+        )]
+        let mut expression = parse(&measure.from.column).map_err(|_| FormulaError::Name)?;
         stack.push(&measure.id);
         let inlined = self.inline_references(&mut expression, stack);
         stack.pop();

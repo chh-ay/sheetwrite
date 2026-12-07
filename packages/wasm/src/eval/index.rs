@@ -58,8 +58,12 @@ fn selection(
 }
 
 /// A non-negative position argument; zero means the whole axis.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "INDEX reports a negative position as #VALUE!, not the #NUM! of a size overflow"
+)]
 fn position(value: &Value) -> Result<usize, FormulaError> {
-    usize::try_from(integer_arg(value)?).map_err(|_out_of_range| FormulaError::Value)
+    usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
 }
 
 impl CellStore {

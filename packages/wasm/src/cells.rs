@@ -153,7 +153,7 @@ fn dense_buffer<T: Copy>(len: usize, fill: T, buffer: &str) -> Result<Vec<T>, St
     let mut values = Vec::new();
     values
         .try_reserve_exact(len)
-        .map_err(|_too_large| format!("dense sheet allocation failed for cell {buffer}"))?;
+        .map_err(|error| format!("dense sheet allocation failed for cell {buffer}: {error}"))?;
     values.resize(len, fill);
     Ok(values)
 }
