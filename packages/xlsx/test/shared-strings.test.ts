@@ -55,16 +55,16 @@ describe("XLSX shared strings", () => {
   });
 
   it("writes texts past maxSharedStrings inline, so the file opens under the same limit", async () => {
-    const resourceLimits = { maxSharedStrings: 2 };
+    const resource_limits = { maxSharedStrings: 2 };
     const bytes = await backend.toXlsxWorkbook(
       book([sheet("s", "Sheet1", [["a", "b", "c", "a"]])]),
-      { resourceLimits },
+      { resourceLimits: resource_limits },
     );
     expect(partText(bytes, "xl/worksheets/sheet1.xml")).toMatch(
       /<c r="C1"[^>]*t="inlineStr"><is><t xml:space="preserve">c<\/t><\/is><\/c><c r="D1"[^>]*t="s"><v>0<\/v><\/c>/u,
     );
-    expect(valuesOf(await backend.fromXlsxWorkbook(bytes, { resourceLimits }))).toEqual(
-      ["a", "b", "c", "a"].map(literal),
-    );
+    expect(
+      valuesOf(await backend.fromXlsxWorkbook(bytes, { resourceLimits: resource_limits })),
+    ).toEqual(["a", "b", "c", "a"].map(literal));
   });
 });

@@ -145,8 +145,8 @@ export function partText(bytes: Uint8Array, name: string): string {
  */
 export function cellTexts(bytes: Uint8Array, part: string): Map<string, string> {
   const files = unzipSync(bytes);
-  const sharedStrings = strFromU8(files["xl/sharedStrings.xml"] ?? new Uint8Array(0));
-  const shared = [...sharedStrings.matchAll(/<si><t[^>]*>(.*?)<\/t><\/si>/gsu)].map(
+  const shared_strings = strFromU8(files["xl/sharedStrings.xml"] ?? new Uint8Array(0));
+  const shared = [...shared_strings.matchAll(/<si><t[^>]*>(.*?)<\/t><\/si>/gsu)].map(
     (match) => match[1] ?? "",
   );
   const worksheet = strFromU8(files[part] ?? new Uint8Array(0));
