@@ -1633,30 +1633,44 @@ impl Partial {
             }
             CONTRIBUTION_ERROR if aggregation.shows_errors() => {
                 let error = FormulaError::from_slot(payload).unwrap_or(FormulaError::Value);
-                if adding {
-                    self.errors.get_or_insert_default().insert(row, error);
-                } else if let Some(errors) = &mut self.errors {
-                    errors.remove(&row);
-                    if errors.is_empty() {
-                        self.errors = None;
-                    }
-                }
+                self.count_error(row, error, adding);
                 None
             }
             _ => None,
         };
 
         if let Some(key) = multiset_key.filter(|_| aggregation.keeps_multiset()) {
-            let multiset = self.multiset.get_or_insert_default();
-            if adding {
-                *multiset.entry(key).or_insert(0) += 1;
-            } else if let Some(count) = multiset.get_mut(&key) {
-                *count -= 1;
-                if *count == 0 {
-                    multiset.remove(&key);
-                    if multiset.is_empty() {
-                        self.multiset = None;
-                    }
+            self.count_key(key, adding);
+        }
+    }
+
+    /// Adds or removes the `error` of source `row`. Inlined into
+    /// [`Self::update`], as its body was.
+    #[inline(always)]
+    fn count_error(&mut self, row: u32, error: FormulaError, adding: bool) {
+        if adding {
+            self.errors.get_or_insert_default().insert(row, error);
+        } else if let Some(errors) = &mut self.errors {
+            errors.remove(&row);
+            if errors.is_empty() {
+                self.errors = None;
+            }
+        }
+    }
+
+    /// Adds or removes one occurrence of `key` in the multiset. Inlined into
+    /// [`Self::update`], as its body was.
+    #[inline(always)]
+    fn count_key(&mut self, key: (u8, u64), adding: bool) {
+        let multiset = self.multiset.get_or_insert_default();
+        if adding {
+            *multiset.entry(key).or_insert(0) += 1;
+        } else if let Some(count) = multiset.get_mut(&key) {
+            *count -= 1;
+            if *count == 0 {
+                multiset.remove(&key);
+                if multiset.is_empty() {
+                    self.multiset = None;
                 }
             }
         }

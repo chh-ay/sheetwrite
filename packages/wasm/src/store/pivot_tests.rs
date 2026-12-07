@@ -1218,6 +1218,29 @@ impl LevelCase {
             "=PIVOTBY(Source!A2:{last_field}13,Source!E2:E13,Source!F2:F13,{function},0,{total_depth},{sort},1,1,Source!D2:D13<>3)"
         )
     }
+
+    /// The pivot's label columns: one per row level in the tabular layout,
+    /// one in the compact layout.
+    const fn pivot_label_cols(&self) -> usize {
+        if self.tabular {
+            self.row_fields.len()
+        } else {
+            1
+        }
+    }
+
+    /// The `PIVOTBY` row, counting its header row, that shows pivot data
+    /// row `row` of `data_rows`. Compact rows list the grand total last;
+    /// `PIVOTBY` with totals on top lists it first.
+    const fn formula_row(&self, row: usize, data_rows: usize) -> usize {
+        if self.tabular {
+            row + 1
+        } else if row + 1 == data_rows {
+            1
+        } else {
+            row + 2
+        }
+    }
 }
 
 /// The sheets of a multi-level case: [`LEVEL_ROWS`] on `source`, the pivot
@@ -1320,71 +1343,85 @@ fn tabular_labels(
 /// Requires the pivot of `case` to match a fresh build and, when the case
 /// has a `PIVOTBY` function, the formula's grid cell by cell.
 fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
-    let label = case.label();
+    let context = format!("{}, {step}", case.label());
     assert_matches_fresh_build(
         &mut level.store,
         level.output,
         level.fresh,
         &case.payload(),
-        &format!("{label}, {step}"),
+        &context,
     );
     if case.function.is_none() {
         return;
     }
 
-    let LevelStore {
-        store,
-        output,
-        formula_sheet,
-        ..
-    } = level;
-    let (output, formula_sheet) = (*output, *formula_sheet);
-    let depth = case.row_fields.len();
-    let status = store.pivot_status(output);
-    assert_eq!(status[STATUS_ERROR], 0, "{label}, {step}");
+    let status = level.store.pivot_status(level.output);
+    assert_eq!(status[STATUS_ERROR], 0, "{context}");
 
     // The report filter rows and the header rows (captions, column keys)
     // precede the pivot's data rows; PIVOTBY shows one header row.
     let header_rows = status[STATUS_HEADER_ROWS] as usize;
     let data_rows = status[STATUS_ROWS] as usize - header_rows;
-    let formula_rows = (1..LEVEL_SHEET_ROWS)
+    assert_eq!(data_rows, formula_data_rows(level), "{context}: data rows");
+    assert!(
+        data_rows > case.row_fields.len(),
+        "{context}: the fixture shows groups"
+    );
+    assert_level_column_keys(level, case, header_rows, &context);
+    assert_level_data_rows(level, case, header_rows, data_rows, &context);
+}
+
+/// The rows the `PIVOTBY` spill shows below its header row.
+fn formula_data_rows(level: &LevelStore) -> usize {
+    (1..LEVEL_SHEET_ROWS)
         .take_while(|&row| {
             (0..LEVEL_SHEET_COLS)
-                .any(|col| store.get_cell(formula_sheet, row, col).kind() != KIND_EMPTY)
+                .any(|col| level.store.get_cell(level.formula_sheet, row, col).kind() != KIND_EMPTY)
         })
-        .count();
-    assert_eq!(data_rows, formula_rows, "{label}, {step}: data rows");
-    assert!(
-        data_rows > depth,
-        "{label}, {step}: the fixture shows groups"
-    );
+        .count()
+}
 
-    let pivot_label_cols = if case.tabular { depth } else { 1 };
-    let value_cols = LEVEL_SHEET_COLS - depth;
-    // The last header row holds the column keys; PIVOTBY without field
-    // headers shows only the keys.
-    for col in 0..value_cols {
-        let pivot = store.get_cell(output, header_rows - 1, pivot_label_cols + col);
-        let formula = store.get_cell(formula_sheet, 0, depth + col);
+/// Requires the column keys in the pivot's last header row to match the
+/// `PIVOTBY` header row; `PIVOTBY` without field headers shows only the
+/// keys.
+fn assert_level_column_keys(
+    level: &LevelStore,
+    case: &LevelCase,
+    header_rows: usize,
+    context: &str,
+) {
+    let depth = case.row_fields.len();
+    let pivot_label_cols = case.pivot_label_cols();
+    for col in 0..LEVEL_SHEET_COLS - depth {
+        let pivot = level
+            .store
+            .get_cell(level.output, header_rows - 1, pivot_label_cols + col);
+        let formula = level.store.get_cell(level.formula_sheet, 0, depth + col);
         assert_eq!(
             as_pivotby(pivot.string()),
             formula.string(),
-            "{label}, {step}, header {col}"
+            "{context}, header {col}"
         );
-        assert_eq!(pivot.num(), formula.num(), "{label}, {step}, header {col}");
+        assert_eq!(pivot.num(), formula.num(), "{context}, header {col}");
     }
+}
 
+/// Requires each pivot data row below `header_rows` to show the labels and
+/// values of the `PIVOTBY` row it corresponds to.
+fn assert_level_data_rows(
+    level: &LevelStore,
+    case: &LevelCase,
+    header_rows: usize,
+    data_rows: usize,
+    context: &str,
+) {
+    let store = &level.store;
+    let (output, formula_sheet) = (level.output, level.formula_sheet);
+    let depth = case.row_fields.len();
+    let pivot_label_cols = case.pivot_label_cols();
     let mut previous = Vec::new();
     for row in 0..data_rows {
-        // Compact rows list the grand total last; PIVOTBY with totals
-        // on top lists it first.
-        let formula_row = if case.tabular {
-            row + 1
-        } else if row + 1 == data_rows {
-            1
-        } else {
-            row + 2
-        };
+        let formula_row = case.formula_row(row, data_rows);
         // A label PIVOTBY leaves empty is empty text, since a spilled blank
         // would show 0; the pivot leaves the cell blank. Both show nothing.
         let formula_labels: Vec<_> = (0..depth)
@@ -1403,17 +1440,13 @@ fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
         } else {
             vec![compact_label(&formula_labels)]
         };
-        assert_eq!(pivot_labels, expected, "{label}, {step}, row {row} labels");
+        assert_eq!(pivot_labels, expected, "{context}, row {row} labels");
 
-        for col in 0..value_cols {
+        for col in 0..LEVEL_SHEET_COLS - depth {
             let pivot = store.get_cell(output, header_rows + row, pivot_label_cols + col);
             let formula = store.get_cell(formula_sheet, formula_row, depth + col);
-            assert_eq!(
-                pivot.string(),
-                formula.string(),
-                "{label}, {step}, {row}, {col}"
-            );
-            assert_eq!(pivot.num(), formula.num(), "{label}, {step}, {row}, {col}");
+            assert_eq!(pivot.string(), formula.string(), "{context}, {row}, {col}");
+            assert_eq!(pivot.num(), formula.num(), "{context}, {row}, {col}");
         }
     }
 }
@@ -1561,14 +1594,47 @@ impl RelatedFixture {
         let customer_regions: Vec<_> = (0..9)
             .map(|row| (row % 4 != 0).then_some(row % 5))
             .collect();
+        let mut fixture = Self {
+            store,
+            orders,
+            customers,
+            regions,
+            flat,
+            model_output,
+            flat_output,
+            keys,
+            customer_regions,
+        };
+        fixture.install_tables();
+        fixture.write_tables();
+        fixture.relate_tables();
+        for (col, header) in ["name", "credit", "amount", "customer"].iter().enumerate() {
+            fixture.store.set_string(flat, 0, col, header, 0);
+        }
+        fixture.flatten();
+        fixture
+    }
 
+    /// Installs the `orders`, `customers` and `regions` tables over their
+    /// sheets, each with a header row.
+    fn install_tables(&mut self) {
         for (table_id, sheet, last_row, ids) in [
-            ("orders", orders, rows, vec!["customer", "amount"]),
-            ("customers", customers, 9, vec!["id", "region", "credit"]),
-            ("regions", regions, 4, vec!["id", "name"]),
+            (
+                "orders",
+                self.orders,
+                self.keys.len(),
+                vec!["customer", "amount"],
+            ),
+            (
+                "customers",
+                self.customers,
+                9,
+                vec!["id", "region", "credit"],
+            ),
+            ("regions", self.regions, 4, vec!["id", "name"]),
         ] {
             assert!(
-                store.set_table(
+                self.store.set_table(
                     table_id,
                     table_id,
                     sheet,
@@ -1584,25 +1650,36 @@ impl RelatedFixture {
                 "the table installs"
             );
         }
-        for (row, key) in keys.iter().enumerate() {
+    }
+
+    /// Writes the generated orders, the customers with their regions and
+    /// credit, and the four regions below the table headers.
+    fn write_tables(&mut self) {
+        let store = &mut self.store;
+        for (row, key) in self.keys.iter().enumerate() {
             if let Some(key) = key {
-                store.set_string(orders, row + 1, 0, &format!("c{key}"), 0);
+                store.set_string(self.orders, row + 1, 0, &format!("c{key}"), 0);
             }
-            store.set_number(orders, row + 1, 1, (row % 17) as f64, 0);
+            store.set_number(self.orders, row + 1, 1, (row % 17) as f64, 0);
         }
-        for (row, region) in customer_regions.iter().enumerate() {
-            store.set_string(customers, row + 1, 0, &format!("C{row}"), 0);
+        for (row, region) in self.customer_regions.iter().enumerate() {
+            store.set_string(self.customers, row + 1, 0, &format!("C{row}"), 0);
             if let Some(region) = region {
-                store.set_number(customers, row + 1, 1, *region as f64, 0);
+                store.set_number(self.customers, row + 1, 1, *region as f64, 0);
             }
-            store.set_number(customers, row + 1, 2, (row * 3) as f64, 0);
+            store.set_number(self.customers, row + 1, 2, (row * 3) as f64, 0);
         }
         for row in 0..4 {
-            store.set_number(regions, row + 1, 0, row as f64, 0);
-            store.set_string(regions, row + 1, 1, &format!("Region {row}"), 0);
+            store.set_number(self.regions, row + 1, 0, row as f64, 0);
+            store.set_string(self.regions, row + 1, 1, &format!("Region {row}"), 0);
         }
+    }
+
+    /// Relates orders to customers by customer id, and customers to regions
+    /// by region id.
+    fn relate_tables(&mut self) {
         assert!(
-            store.set_relationships(
+            self.store.set_relationships(
                 [
                     "r1",
                     "orders",
@@ -1620,22 +1697,6 @@ impl RelatedFixture {
             ),
             "the relationships install"
         );
-        for (col, header) in ["name", "credit", "amount", "customer"].iter().enumerate() {
-            store.set_string(flat, 0, col, header, 0);
-        }
-        let mut fixture = Self {
-            store,
-            orders,
-            customers,
-            regions,
-            flat,
-            model_output,
-            flat_output,
-            keys,
-            customer_regions,
-        };
-        fixture.flatten();
-        fixture
     }
 
     fn flatten(&mut self) {

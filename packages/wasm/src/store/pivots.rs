@@ -2035,6 +2035,22 @@ impl CellStore {
             return self.show_pivot_error(owner, pivot, FormulaError::Spill, Some(range));
         }
 
+        self.install_pivot_output(owner, pivot, layout, range)
+    }
+
+    /// Places the output of `layout` at `range`, the pivot's admitted
+    /// footprint, then writes its measure values, which the cache's output
+    /// leaves blank. Returns whether a cell changed.
+    fn install_pivot_output(
+        &mut self,
+        owner: usize,
+        pivot: &mut Pivot,
+        layout: PivotLayout,
+        range: SpillRange,
+    ) -> bool {
+        let Some(cache) = pivot.cache.as_ref() else {
+            return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
+        };
         let measure_cells = match &pivot.saved.source {
             SourceRef::Model { table, fields } => {
                 self.pivot_measure_cells(cache, &layout, table, fields)
@@ -2052,6 +2068,7 @@ impl CellStore {
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
+                let anchor = pivot.saved.anchor;
                 self.write_pivot_values(owner, anchor, cols, measure_cells) || placed_changed
             }
             Err(error) => {

@@ -72,10 +72,18 @@ fn text_literal_memory_counts_reference_counts() {
     assert_eq!(serialize(&literal.clone()), "=\"abc\"");
 }
 
+/// Requires `ast` to report `logical_bytes` logical heap bytes, and at least
+/// as many allocated bytes; `label` names the shape in failures.
+fn assert_logical_heap_bytes(label: &str, ast: &Ast, logical_bytes: usize) {
+    let mut stats = MemoryOwnerStats::default();
+    ast.heap_memory_stats(&mut stats);
+    assert_eq!(stats.logical_bytes, logical_bytes, "{label}");
+    assert!(stats.allocated_bytes >= stats.logical_bytes, "{label}");
+}
+
 #[test]
-fn heap_memory_stats_accounts_owning_ast_shapes() {
-    let boxed = std::mem::size_of::<Ast>();
-    let cases: Vec<(&str, Ast, usize)> = vec![
+fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
+    for (label, ast, logical_bytes) in [
         ("string", Ast::Str("abc".to_owned().into()), 3),
         ("name", Ast::Name("Total".to_owned().into()), 5),
         (
@@ -114,6 +122,14 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
             }),
             0,
         ),
+    ] {
+        assert_logical_heap_bytes(label, &ast, logical_bytes);
+    }
+}
+
+#[test]
+fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
+    for (label, ast, logical_bytes) in [
         (
             "sheet cell",
             Ast::SheetCell(Box::new(DetachedCellRef {
@@ -152,6 +168,17 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
             Ast::AbsRange(SheetRef { handle: 1 }, 0, 0, 1, 1, RangeFlags::default()),
             0,
         ),
+        ("inline leaf", Ast::Cell(2, 3, RefFlags::default()), 0),
+        ("invalid reference", Ast::InvalidRef, 0),
+    ] {
+        assert_logical_heap_bytes(label, &ast, logical_bytes);
+    }
+}
+
+#[test]
+fn heap_memory_stats_accounts_call_and_operator_shapes() {
+    let boxed = std::mem::size_of::<Ast>();
+    for (label, ast, logical_bytes) in [
         (
             "function arguments",
             Ast::call(Func::Rept, (vec![Ast::Num(1.0)]).into()),
@@ -178,15 +205,13 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
         ("negation", Ast::neg(Box::new(Ast::Num(1.0))), boxed),
         ("unary plus", Ast::pos(Box::new(Ast::Num(1.0))), boxed),
         ("percent", Ast::percent(Box::new(Ast::Num(1.0))), boxed),
-        ("inline leaf", Ast::Cell(2, 3, RefFlags::default()), 0),
-        ("invalid reference", Ast::InvalidRef, 0),
-    ];
-    for (label, ast, expected_logical) in cases {
-        let mut stats = MemoryOwnerStats::default();
-        ast.heap_memory_stats(&mut stats);
-        assert_eq!(stats.logical_bytes, expected_logical, "{label}");
-        assert!(stats.allocated_bytes >= stats.logical_bytes, "{label}");
+    ] {
+        assert_logical_heap_bytes(label, &ast, logical_bytes);
     }
+}
+
+#[test]
+fn parse_col_rejects_empty_and_row_qualified_text() {
     assert_eq!(parse_col(""), None);
     assert_eq!(parse_col("A1"), None);
 }

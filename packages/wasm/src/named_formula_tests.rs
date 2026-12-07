@@ -274,40 +274,96 @@ fn add_summary(store: &mut CellStore) -> usize {
     summary
 }
 
-/// This also holds for a name used inside another name.
-#[test]
-fn a_workbook_name_without_a_sheet_reads_the_sheet_of_each_formula() {
+/// A formula and the values it must read on `Data` and on `Other`.
+struct FormulaReads {
+    formula: &'static str,
+    on_data: f64,
+    on_other: f64,
+}
+
+/// Defines the workbook `names` on `two_sheet_store`, writes each formula
+/// of `reads` in column E, one per row, on `Data` and on `Other`, and
+/// requires it to read its values there.
+fn assert_workbook_names_read_each_sheet(names: &[(&str, &str)], reads: &[FormulaReads]) {
     let (mut store, data, other) = two_sheet_store();
-    assert!(store.set_named_formula("First", -1, "=$B$1"));
-    assert!(store.set_named_formula("FirstTwice", -1, "=$B$1*2"));
-    assert!(store.set_named_formula("Column", -1, "=$A$1:$A$3"));
-    assert!(store.set_named_formula("ColumnTotal", -1, "=SUM(Column)"));
-    assert!(store.set_named_formula("ColumnSecond", -1, "=INDEX(Column,2)"));
-    assert!(store.set_named_formula("ColumnHeight", -1, "=ROWS(Column)"));
-    assert!(store.set_named_formula("Alias", -1, "=Column"));
+    for (name, formula) in names {
+        assert!(store.set_named_formula(name, -1, formula), "define {name}");
+    }
     for sheet in [data, other] {
-        store.set_formula(sheet, 0, 4, "=First", 0);
-        store.set_formula(sheet, 1, 4, "=FirstTwice", 0);
-        store.set_formula(sheet, 2, 4, "=ColumnTotal", 0);
-        store.set_formula(sheet, 3, 4, "=ColumnSecond", 0);
-        store.set_formula(sheet, 4, 4, "=ColumnHeight", 0);
-        store.set_formula(sheet, 5, 4, "=SUM(Alias)", 0);
+        for (row, read) in reads.iter().enumerate() {
+            store.set_formula(sheet, row, 4, read.formula, 0);
+        }
         store.recompute(sheet);
     }
 
-    assert_eq!(number(&store, data, 0, 4), 10.0);
-    assert_eq!(number(&store, data, 1, 4), 20.0);
-    assert_eq!(number(&store, data, 2, 4), 6.0);
-    assert_eq!(number(&store, other, 0, 4), 7.0);
-    assert_eq!(number(&store, other, 1, 4), 14.0);
-    assert_eq!(number(&store, other, 2, 4), 15.0);
-    assert_eq!(number(&store, data, 3, 4), 2.0);
-    assert_eq!(number(&store, other, 3, 4), 5.0);
-    for sheet in [data, other] {
-        assert_eq!(number(&store, sheet, 4, 4), 3.0);
+    for (row, read) in reads.iter().enumerate() {
+        let formula = read.formula;
+        assert_eq!(
+            number(&store, data, row, 4),
+            read.on_data,
+            "{formula} on Data"
+        );
+        assert_eq!(
+            number(&store, other, row, 4),
+            read.on_other,
+            "{formula} on Other"
+        );
     }
-    assert_eq!(number(&store, data, 5, 4), 6.0);
-    assert_eq!(number(&store, other, 5, 4), 15.0);
+}
+
+#[test]
+fn a_workbook_name_without_a_sheet_reads_the_sheet_of_each_formula() {
+    assert_workbook_names_read_each_sheet(
+        &[("First", "=$B$1"), ("FirstTwice", "=$B$1*2")],
+        &[
+            FormulaReads {
+                formula: "=First",
+                on_data: 10.0,
+                on_other: 7.0,
+            },
+            FormulaReads {
+                formula: "=FirstTwice",
+                on_data: 20.0,
+                on_other: 14.0,
+            },
+        ],
+    );
+}
+
+/// The name inside reads the sheet of the formula that uses the outer name.
+#[test]
+fn a_workbook_name_used_inside_another_name_reads_the_sheet_of_each_formula() {
+    assert_workbook_names_read_each_sheet(
+        &[
+            ("Column", "=$A$1:$A$3"),
+            ("ColumnTotal", "=SUM(Column)"),
+            ("ColumnSecond", "=INDEX(Column,2)"),
+            ("ColumnHeight", "=ROWS(Column)"),
+            ("Alias", "=Column"),
+        ],
+        &[
+            FormulaReads {
+                formula: "=ColumnTotal",
+                on_data: 6.0,
+                on_other: 15.0,
+            },
+            FormulaReads {
+                formula: "=ColumnSecond",
+                on_data: 2.0,
+                on_other: 5.0,
+            },
+            FormulaReads {
+                formula: "=ColumnHeight",
+                on_data: 3.0,
+                on_other: 3.0,
+            },
+            FormulaReads {
+                formula: "=SUM(Alias)",
+                on_data: 6.0,
+                on_other: 15.0,
+            },
+        ],
+    );
 }
 
 /// Once the sheet's own name is removed, the workbook's applies on that sheet

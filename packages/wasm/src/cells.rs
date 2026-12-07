@@ -1611,39 +1611,70 @@ mod calculated_slot_tests {
     use super::*;
     use crate::transfer::{Reader, Writer};
 
+    /// Dense or paged storage of one 1536-row column with formulas in rows
+    /// 0 and 512, and in row 1535 a spill child with an empty source and a
+    /// style.
+    fn hydrated_storage(paged: bool) -> CellStorage {
+        let mut cells = if paged {
+            CellStorage::new_paged(PagedShape {
+                n_cols: 1,
+                row_count: 1536,
+                chunk_rows: 512,
+                byte_budget: 0,
+                max_dirty_cells: 100,
+            })
+            .unwrap()
+        } else {
+            CellStorage::try_new(1, 1536).unwrap()
+        };
+        for index in [0, 512, 1535] {
+            assert!(cells.hydrate_cell(index, 0, SourceCell::new(KIND_FORMULA, 0, 7)));
+        }
+        assert!(cells.hydrate_cell(1535, 0, SourceCell::new(KIND_EMPTY, 0, 9)));
+        cells
+    }
+
+    /// Calculates string id 3 in row 0, `#REF!` in row 512 and `TRUE` in
+    /// row 1535.
+    fn write_calculated_slots(cells: &mut CellStorage) {
+        assert!(cells.reserve_derived(0, 0, 1535, 0));
+        assert!(cells.set_derived(0, KIND_STRING, encode_str_id(3)));
+        assert!(cells.set_derived(512, KIND_ERROR, FormulaError::Ref.slot() as u64));
+        assert!(cells.set_derived(1535, KIND_BOOL, encode_num(1.0)));
+    }
+
+    /// `hydrated_storage` with its calculated slots, string id 3 remapped
+    /// to 4, written to a transfer and read back.
+    fn restored_storage(paged: bool) -> CellStorage {
+        let mut cells = hydrated_storage(paged);
+        write_calculated_slots(&mut cells);
+        cells.remap_string_ids(&[0, 1, 2, 4]);
+        let mut out = Writer::new(1);
+        cells.write_transfer(&mut out);
+        let mut input = Reader::new(&out.0, 1).unwrap();
+        let restored = CellStorage::read_transfer(&mut input).unwrap();
+        input.finish().unwrap();
+        restored
+    }
+
+    #[test]
+    fn dense_calculated_slots_allocate_nothing() {
+        let mut cells = hydrated_storage(false);
+        let mut before = StoreMemoryStats::default();
+        cells.add_memory_stats(&mut before);
+        write_calculated_slots(&mut cells);
+        let mut after = StoreMemoryStats::default();
+        cells.add_memory_stats(&mut after);
+        assert_eq!(before.allocated_bytes(), after.allocated_bytes());
+    }
+
     // Presence must distinguish a calculated zero/blank from an absent slot,
     // and every source projection must hide calculated text from persistence.
     #[test]
-    fn source_views_hide_calculated_slots_across_transfer_and_replacement() {
+    fn source_views_hide_calculated_slots() {
         for paged in [false, true] {
-            let mut cells = if paged {
-                CellStorage::new_paged(PagedShape {
-                    n_cols: 1,
-                    row_count: 1536,
-                    chunk_rows: 512,
-                    byte_budget: 0,
-                    max_dirty_cells: 100,
-                })
-                .unwrap()
-            } else {
-                CellStorage::try_new(1, 1536).unwrap()
-            };
-            for index in [0, 512, 1535] {
-                assert!(cells.hydrate_cell(index, 0, SourceCell::new(KIND_FORMULA, 0, 7)));
-            }
-            // The last slot is a spill child with an empty source and a style.
-            assert!(cells.hydrate_cell(1535, 0, SourceCell::new(KIND_EMPTY, 0, 9)));
-            let mut before = StoreMemoryStats::default();
-            cells.add_memory_stats(&mut before);
-            assert!(cells.reserve_derived(0, 0, 1535, 0));
-            assert!(cells.set_derived(0, KIND_STRING, encode_str_id(3)));
-            assert!(cells.set_derived(512, KIND_ERROR, FormulaError::Ref.slot() as u64));
-            assert!(cells.set_derived(1535, KIND_BOOL, encode_num(1.0)));
-            if !paged {
-                let mut after = StoreMemoryStats::default();
-                cells.add_memory_stats(&mut after);
-                assert_eq!(before.allocated_bytes(), after.allocated_bytes());
-            }
+            let mut cells = hydrated_storage(paged);
+            write_calculated_slots(&mut cells);
             for (index, kind) in [(0, KIND_FORMULA), (512, KIND_FORMULA), (1535, KIND_EMPTY)] {
                 assert_eq!(cells.source_kind_at(index), kind);
                 assert_eq!(cells.source_payload_at(index), 0);
@@ -1656,12 +1687,13 @@ mod calculated_slot_tests {
             let mut visited = Vec::new();
             cells.visit_string_ids(|id| visited.push(id));
             assert_eq!(visited, vec![3]);
-            cells.remap_string_ids(&[0, 1, 2, 4]);
-            let mut out = Writer::new(1);
-            cells.write_transfer(&mut out);
-            let mut input = Reader::new(&out.0, 1).unwrap();
-            let mut restored = CellStorage::read_transfer(&mut input).unwrap();
-            input.finish().unwrap();
+        }
+    }
+
+    #[test]
+    fn calculated_slots_survive_transfer_apart_from_sources() {
+        for paged in [false, true] {
+            let restored = restored_storage(paged);
             assert_eq!(
                 restored.calculated_cell_at(0),
                 Some((KIND_STRING, encode_str_id(4)))
@@ -1673,6 +1705,13 @@ mod calculated_slot_tests {
             );
             assert_eq!(restored.run(0, 1).source(0), (KIND_FORMULA, 0));
             assert_eq!(restored.run(1535, 1536).source(1535), (KIND_EMPTY, 0));
+        }
+    }
+
+    #[test]
+    fn a_style_write_keeps_and_a_source_write_replaces_a_calculated_slot() {
+        for paged in [false, true] {
+            let mut restored = restored_storage(paged);
             assert!(restored.write_style(0, 0, 12, None));
             assert_eq!(
                 restored.calculated_cell_at(0),
@@ -1682,6 +1721,13 @@ mod calculated_slot_tests {
             assert!(restored.write_cell(0, 0, eight, None));
             assert_eq!(restored.calculated_cell_at(0), None);
             assert_eq!(restored.num_at(0), 8.0);
+        }
+    }
+
+    #[test]
+    fn removed_and_invalidated_calculated_slots_leave_sources_in_place() {
+        for paged in [false, true] {
+            let mut restored = restored_storage(paged);
             restored.remove_calculated(1535);
             assert_eq!(restored.calculated_cell_at(1535), None);
             assert_eq!(restored.source_kind_at(1535), KIND_EMPTY);

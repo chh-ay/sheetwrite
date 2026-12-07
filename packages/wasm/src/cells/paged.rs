@@ -2085,16 +2085,38 @@ impl PagedStorage {
     #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
         let mut paged = Self::new(input.usize()?, input.usize()?, input.usize()?)?;
-        let rows = paged.chunk_rows;
-
         paged.pages = Directory::read_transfer(input)?;
+        paged.read_page_records(input)?;
+        paged.read_clean_pages(input)?;
+        paged.read_dirty_overlay(input)?;
+        paged.read_calculated_blocks(input)?;
+
+        paged.read_pins = input.ints()?;
+        paged.viewport_pins = input.ints()?;
+        paged.lru_head = input.u32()?;
+        paged.lru_tail = input.u32()?;
+        paged.clock.set(input.u64()?);
+        paged.eviction_candidate_checks = input.u64()?;
+        paged.evictions = input.u64()?;
+        paged.local = match input.u32()? {
+            0 => false,
+            1 => true,
+            _ => return Err("invalid transferred page storage mode".into()),
+        };
+
+        Ok(paged)
+    }
+
+    /// Reads the page records and their free list.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn read_page_records(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
         for _ in 0..input.count()? {
             let mut fields = [0u32; 7];
             for field in &mut fields {
                 *field = input.u32()?;
             }
             let [col, page, clean, prev, next, state, pins] = fields;
-            paged.records.push(PageRecord {
+            self.records.push(PageRecord {
                 col,
                 page,
                 clean,
@@ -2105,8 +2127,15 @@ impl PagedStorage {
                 pins: u8::try_from(pins).map_err(|_| "invalid transferred page pins")?,
             });
         }
-        paged.free_records = input.ints()?;
+        self.free_records = input.ints()?;
+        Ok(())
+    }
 
+    /// Reads the clean pages and their free list. Each page holds a whole
+    /// chunk of rows, or none when it is free.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn read_clean_pages(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let rows = self.chunk_rows;
         for _ in 0..input.count()? {
             let clean = CleanPage {
                 kind: input.bytes()?,
@@ -2128,17 +2157,17 @@ impl PagedStorage {
             if !all_source_kinds(&clean.kind) {
                 return Err(INVALID_SOURCE_KIND.into());
             }
-            paged.clean.push(clean);
+            self.clean.push(clean);
         }
-        paged.free_clean = input.ints()?;
-        let mut free = vec![false; paged.clean.len()];
-        for &id in &paged.free_clean {
+        self.free_clean = input.ints()?;
+        let mut free = vec![false; self.clean.len()];
+        for &id in &self.free_clean {
             *free
                 .get_mut(id as usize)
                 .ok_or("invalid transferred free page")? = true;
         }
         // Only a free page may arrive without its rows.
-        if paged
+        if self
             .clean
             .iter()
             .zip(&free)
@@ -2146,8 +2175,14 @@ impl PagedStorage {
         {
             return Err("invalid transferred page chunk".into());
         }
+        Ok(())
+    }
 
-        paged.dirty = Directory::read_transfer(input)?;
+    /// Reads the dirty overlay: its directory, blocks, single-cell blocks,
+    /// slots and revision lists, with their free lists.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn read_dirty_overlay(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        self.dirty = Directory::read_transfer(input)?;
         for _ in 0..input.count()? {
             let mut block = DirtyBlock::new(input.u32()?, input.u32()?);
             block.offsets = input
@@ -2162,16 +2197,16 @@ impl PagedStorage {
             }
 
             block.rebuild_bands();
-            paged.dirty_blocks.push(block);
+            self.dirty_blocks.push(block);
         }
-        paged.free_dirty_blocks = input.ints()?;
+        self.free_dirty_blocks = input.ints()?;
         for _ in 0..input.count()? {
-            paged.single_blocks.push(SingleBlock {
+            self.single_blocks.push(SingleBlock {
                 col: input.u32()?,
                 block: input.u32()?,
             });
         }
-        paged.free_single_blocks = input.ints()?;
+        self.free_single_blocks = input.ints()?;
 
         for _ in 0..input.count()? {
             let payload = input.u64()?;
@@ -2181,7 +2216,7 @@ impl PagedStorage {
                 *field = input.u32()?;
             }
             let [style, block, revision_index, offset, kind] = fields;
-            paged.slots.push(DirtySlot {
+            self.slots.push(DirtySlot {
                 payload,
                 revision,
                 style,
@@ -2191,16 +2226,22 @@ impl PagedStorage {
                 kind: source_kind(kind).ok_or(INVALID_SOURCE_KIND)?,
             });
         }
-        paged.free_slots = input.ints()?;
+        self.free_slots = input.ints()?;
 
         for _ in 0..input.count()? {
-            paged.revisions.push(RevisionSlots {
+            self.revisions.push(RevisionSlots {
                 revision: input.u64()?,
                 slots: input.ints()?,
             });
         }
+        Ok(())
+    }
 
-        paged.calculated = Directory::read_transfer(input)?;
+    /// Reads the calculated-value overlay: its directory and blocks, with
+    /// their free list.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn read_calculated_blocks(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        self.calculated = Directory::read_transfer(input)?;
         for _ in 0..input.count()? {
             let block = CalculatedBlock {
                 col: input.u32()?,
@@ -2209,27 +2250,13 @@ impl PagedStorage {
                 values: input.words()?,
             };
             let is_live = block.col != FREE_ENTRY;
-            if is_live && block.values.len() != paged.calculated_rows() {
+            if is_live && block.values.len() != self.calculated_rows() {
                 return Err("invalid transferred calculated block".into());
             }
-            paged.calculated_blocks.push(block);
+            self.calculated_blocks.push(block);
         }
-        paged.free_calculated_blocks = input.ints()?;
-
-        paged.read_pins = input.ints()?;
-        paged.viewport_pins = input.ints()?;
-        paged.lru_head = input.u32()?;
-        paged.lru_tail = input.u32()?;
-        paged.clock.set(input.u64()?);
-        paged.eviction_candidate_checks = input.u64()?;
-        paged.evictions = input.u64()?;
-        paged.local = match input.u32()? {
-            0 => false,
-            1 => true,
-            _ => return Err("invalid transferred page storage mode".into()),
-        };
-
-        Ok(paged)
+        self.free_calculated_blocks = input.ints()?;
+        Ok(())
     }
 }
 

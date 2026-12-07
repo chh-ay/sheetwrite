@@ -292,18 +292,28 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
     hasher.finish() as u32
 }
 
+/// The measures of one model pivot, prepared for an update: each value's
+/// prepared measure or its error, and for each table slot (slot 0 is the
+/// base table in the cell's own context) the ancestor depths whose rows it
+/// keeps, or the rows of its related table.
+struct MeasurePass {
+    prepared: Vec<Result<PreparedMeasure, FormulaError>>,
+    kept: Vec<KeptDepths>,
+    /// The rows of each slot after the base; a kept slot's are empty.
+    related: Vec<RelatedRows>,
+}
+
 impl CellStore {
-    /// Measure values of one model pivot's output as `(offset, value)`
-    /// cells. Each formula is prepared once; bound values live only for one
-    /// cell. `fields` are the pivot's model fields.
-    #[inline(never)]
-    pub(super) fn pivot_measure_cells(
+    /// Prepares each value's measure once for an update of a model pivot
+    /// whose base table is `base` and whose model fields are `fields`, and
+    /// reads the rows each table slot sees. A measure over a table whose
+    /// rows cannot be read gets that error.
+    fn prepare_measure_pass(
         &self,
         cache: &PivotCache,
-        layout: &PivotLayout,
         base: &str,
         fields: &[ColumnRef],
-    ) -> Vec<(usize, Value)> {
+    ) -> MeasurePass {
         // Each slot is a table read in one filter context; slot 0 is the
         // base table in the cell's own context.
         let mut slots = vec![(base.to_owned(), 0)];
@@ -348,6 +358,29 @@ impl CellStore {
                 }
             }
         }
+        MeasurePass {
+            prepared,
+            kept,
+            related,
+        }
+    }
+
+    /// Measure values of one model pivot's output as `(offset, value)`
+    /// cells. Each formula is prepared once; bound values live only for one
+    /// cell. `fields` are the pivot's model fields.
+    #[inline(never)]
+    pub(super) fn pivot_measure_cells(
+        &self,
+        cache: &PivotCache,
+        layout: &PivotLayout,
+        base: &str,
+        fields: &[ColumnRef],
+    ) -> Vec<(usize, Value)> {
+        let MeasurePass {
+            prepared,
+            kept,
+            mut related,
+        } = self.prepare_measure_pass(cache, base, fields);
         let include_empty = prepared
             .iter()
             .any(|measure| measure.as_ref().is_ok_and(|ready| !ready.base_only));

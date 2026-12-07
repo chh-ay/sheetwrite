@@ -170,53 +170,43 @@ impl CellStore {
         Ok(entry)
     }
 
-    pub(crate) fn read_memory_state(bytes: TransferInput<'_>) -> TransferResult<Self> {
-        let mut input = Reader::new(bytes, STORE_TAG)?;
-
-        let mut store = Self::new();
-        store.strings = input.strings()?;
-        store.strings.epoch = store.strings.epoch.wrapping_add(1);
-
-        for _ in 0..input.count()? {
-            store.sheet_names.push(input.text()?);
-            store.sheet_alive.push(input.bool()?);
-        }
-
-        // Resolve 3-D reference spans in their transferred tab order, which
-        // lists each live sheet once. Sheet handles remain independent of
-        // tab positions.
-        let sheets = store.sheet_names.len();
+    /// Reads the tab order, which lists each live sheet once; sheets of
+    /// linked workbooks hold values but are not tabs. 3-D reference spans
+    /// resolve in this order, while sheet handles stay independent of it.
+    fn read_tab_order(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let sheets = self.sheet_names.len();
         let mut placed = vec![false; sheets];
         let order = (0..input.count()?)
             .map(|_| {
-                let handle = sheet_handle(&mut input, sheets)?;
+                let handle = sheet_handle(input, sheets)?;
                 let index = handle as usize;
-                if !store.sheet_alive[index] || std::mem::replace(&mut placed[index], true) {
+                if !self.sheet_alive[index] || std::mem::replace(&mut placed[index], true) {
                     return Err("invalid transferred tab order".to_owned());
                 }
                 Ok(handle)
             })
             .collect::<TransferResult<Vec<_>>>()?;
-        // Sheets of linked workbooks hold values but are not tabs.
-        let tabs = store
+        let tabs = self
             .sheet_alive
             .iter()
-            .zip(&store.sheet_names)
+            .zip(&self.sheet_names)
             .filter(|&(&alive, name)| alive && !is_external_sheet(name))
             .count();
         if order.len() != tabs {
             return Err("invalid transferred tab order".into());
         }
-        if order != store.tab_order().as_ref() {
-            store.sheet_order = Some(Box::new(order));
+        if order != self.tab_order().as_ref() {
+            self.sheet_order = Some(Box::new(order));
         }
+        Ok(())
+    }
 
-        store.sheet_lookup = read_names(&mut input, sheets)?;
-        store.sheet_ids = read_names(&mut input, sheets)?;
-
+    /// Reads the defined names: the named ranges, then the named formulas.
+    fn read_defined_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let sheets = self.sheet_names.len();
         for _ in 0..input.count()? {
             let scope = if input.bool()? {
-                Some(sheet_handle(&mut input, sheets)?)
+                Some(sheet_handle(input, sheets)?)
             } else {
                 None
             };
@@ -225,7 +215,7 @@ impl CellStore {
             let range = NamedRangeRef {
                 name: input.text()?,
                 scope,
-                sheet: sheet_handle(&mut input, sheets)?,
+                sheet: sheet_handle(input, sheets)?,
                 row_start: input.u32()?,
                 col_start: input.u32()?,
                 row_end: input.u32()?,
@@ -233,28 +223,32 @@ impl CellStore {
             };
 
             let spelling = range.name.clone();
-            store
-                .bindings
+            self.bindings
                 .names
                 .insert(scope, key, &spelling, names::DefinedName::Range(range));
         }
 
         for _ in 0..input.count()? {
             let scope = if input.bool()? {
-                Some(sheet_handle(&mut input, sheets)?)
+                Some(sheet_handle(input, sheets)?)
             } else {
                 None
             };
             let name = input.text()?;
             let source = input.text()?;
-            store.insert_transferred_named_formula(scope, name, source)?;
+            self.insert_transferred_named_formula(scope, name, source)?;
         }
+        Ok(())
+    }
 
+    /// Reads the tables with their columns.
+    fn read_tables(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let sheets = self.sheet_names.len();
         for _ in 0..input.count()? {
             let mut table = Table {
                 id: input.text()?,
                 name: input.text()?,
-                sheet: sheet_handle(&mut input, sheets)?,
+                sheet: sheet_handle(input, sheets)?,
                 row_start: input.u32()?,
                 col_start: input.u32()?,
                 row_end: input.u32()?,
@@ -272,8 +266,29 @@ impl CellStore {
                 });
             }
 
-            store.bindings.tables.insert(table);
+            self.bindings.tables.insert(table);
         }
+        Ok(())
+    }
+
+    pub(crate) fn read_memory_state(bytes: TransferInput<'_>) -> TransferResult<Self> {
+        let mut input = Reader::new(bytes, STORE_TAG)?;
+
+        let mut store = Self::new();
+        store.strings = input.strings()?;
+        store.strings.epoch = store.strings.epoch.wrapping_add(1);
+
+        for _ in 0..input.count()? {
+            store.sheet_names.push(input.text()?);
+            store.sheet_alive.push(input.bool()?);
+        }
+
+        let sheets = store.sheet_names.len();
+        store.read_tab_order(&mut input)?;
+        store.sheet_lookup = read_names(&mut input, sheets)?;
+        store.sheet_ids = read_names(&mut input, sheets)?;
+        store.read_defined_names(&mut input)?;
+        store.read_tables(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
         store.bind_name_definitions();
@@ -318,32 +333,10 @@ impl CellStore {
     }
 }
 
-#[wasm_bindgen]
 impl CellStore {
-    /// Export only live state, not allocator slack or a dependency-index cache.
-    #[wasm_bindgen(js_name = exportMemoryState)]
-    pub fn export_memory_state(&self) -> Vec<u8> {
-        if self.loading_page != 0 || self.active_mutation_revision.is_some() {
-            wasm_bindgen::throw_str("engine memory release requires an idle store");
-        }
-
-        let mut out = Writer::new(STORE_TAG);
-        out.strings(&self.strings);
-        out.usize(self.sheet_names.len());
-
-        for (name, &alive) in self.sheet_names.iter().zip(&self.sheet_alive) {
-            out.text(name);
-            out.bool(alive);
-        }
-
-        let order = self.tab_order();
-        out.usize(order.len());
-        for &handle in order.iter() {
-            out.u32(handle);
-        }
-
-        write_names(&mut out, &self.sheet_lookup);
-        write_names(&mut out, &self.sheet_ids);
+    /// Writes the defined names as `read_defined_names` reads them: the
+    /// named ranges, then the named formulas.
+    fn write_defined_names(&self, out: &mut Writer) {
         let ranges: Vec<(Option<u32>, &str, &NamedRangeRef)> = self
             .bindings
             .names
@@ -380,7 +373,10 @@ impl CellStore {
             out.text(name);
             out.text(source);
         }
+    }
 
+    /// Writes the tables with their columns, as `read_tables` reads them.
+    fn write_tables(&self, out: &mut Writer) {
         out.usize(self.bindings.tables.len());
 
         for (_, table) in self.bindings.tables.iter() {
@@ -400,6 +396,37 @@ impl CellStore {
                 out.u32(column.col);
             }
         }
+    }
+}
+
+#[wasm_bindgen]
+impl CellStore {
+    /// Export only live state, not allocator slack or a dependency-index cache.
+    #[wasm_bindgen(js_name = exportMemoryState)]
+    pub fn export_memory_state(&self) -> Vec<u8> {
+        if self.loading_page != 0 || self.active_mutation_revision.is_some() {
+            wasm_bindgen::throw_str("engine memory release requires an idle store");
+        }
+
+        let mut out = Writer::new(STORE_TAG);
+        out.strings(&self.strings);
+        out.usize(self.sheet_names.len());
+
+        for (name, &alive) in self.sheet_names.iter().zip(&self.sheet_alive) {
+            out.text(name);
+            out.bool(alive);
+        }
+
+        let order = self.tab_order();
+        out.usize(order.len());
+        for &handle in order.iter() {
+            out.u32(handle);
+        }
+
+        write_names(&mut out, &self.sheet_lookup);
+        write_names(&mut out, &self.sheet_ids);
+        self.write_defined_names(&mut out);
+        self.write_tables(&mut out);
 
         self.graph.write_transfer(&mut out);
         out.u64(self.mutation_revision);

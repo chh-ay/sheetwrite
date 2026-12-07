@@ -83,10 +83,91 @@ struct Customer {
     credit: f64,
 }
 
+impl Customer {
+    /// Customers `C0`..`C9` with growing credit; two have no region.
+    fn generated() -> Vec<Self> {
+        let regions = [
+            "North", "South", "East", "North", "", "South", "East", "North", "South", "",
+        ];
+        regions
+            .iter()
+            .enumerate()
+            .map(|(index, region)| Self {
+                id: format!("C{index}"),
+                region,
+                credit: (index * 10 + 5) as f64,
+            })
+            .collect()
+    }
+}
+
 struct Order {
     customer: String,
     month: f64,
     amount: f64,
+}
+
+impl Order {
+    /// [`ORDERS`] orders over customer keys c0..c11, cycling through the
+    /// months: C10 and C11 match no customer; every seventh key is blank.
+    fn generated() -> Vec<Self> {
+        (0..ORDERS)
+            .map(|row| Self {
+                customer: if row % 7 == 0 {
+                    String::new()
+                } else {
+                    format!("c{}", row * 5 % 12)
+                },
+                month: (row % MONTHS as usize + 1) as f64,
+                amount: (row * 3 % 17 + 1) as f64,
+            })
+            .collect()
+    }
+}
+
+/// Installs the `orders` table over [`ORDERS`] rows and the `customers`
+/// table over `customer_rows` rows, and writes their header rows.
+fn install_tables(
+    store: &mut CellStore,
+    orders_sheet: usize,
+    customers_sheet: usize,
+    customer_rows: usize,
+) {
+    for (table, sheet, rows, ids) in [
+        (
+            "orders",
+            orders_sheet,
+            ORDERS,
+            ["customer", "month", "amount"],
+        ),
+        (
+            "customers",
+            customers_sheet,
+            customer_rows,
+            ["id", "region", "credit"],
+        ),
+    ] {
+        let names: Vec<String> = ids.map(String::from).to_vec();
+        assert!(
+            store.set_table(
+                table,
+                table,
+                sheet,
+                0,
+                0,
+                rows,
+                2,
+                true,
+                false,
+                names.clone(),
+                names
+            ),
+            "the table installs"
+        );
+        for (col, id) in ids.iter().enumerate() {
+            store.set_string(sheet, 0, col, id, 0);
+        }
+    }
 }
 
 struct Fixture {
@@ -105,66 +186,9 @@ impl Fixture {
         let orders_sheet = store.add_sheet(3, ORDERS + 1);
         let customers_sheet = store.add_sheet(3, 11);
         let output = store.add_sheet(64, 40);
-        let regions = [
-            "North", "South", "East", "North", "", "South", "East", "North", "South", "",
-        ];
-        let customers: Vec<Customer> = regions
-            .iter()
-            .enumerate()
-            .map(|(index, region)| Customer {
-                id: format!("C{index}"),
-                region,
-                credit: (index * 10 + 5) as f64,
-            })
-            .collect();
-        // Keys c0..c11: C10 and C11 match no customer; every seventh is blank.
-        let orders: Vec<Order> = (0..ORDERS)
-            .map(|row| Order {
-                customer: if row % 7 == 0 {
-                    String::new()
-                } else {
-                    format!("c{}", row * 5 % 12)
-                },
-                month: (row % MONTHS as usize + 1) as f64,
-                amount: (row * 3 % 17 + 1) as f64,
-            })
-            .collect();
-
-        for (table, sheet, rows, ids) in [
-            (
-                "orders",
-                orders_sheet,
-                ORDERS,
-                ["customer", "month", "amount"],
-            ),
-            (
-                "customers",
-                customers_sheet,
-                customers.len(),
-                ["id", "region", "credit"],
-            ),
-        ] {
-            let names: Vec<String> = ids.map(String::from).to_vec();
-            assert!(
-                store.set_table(
-                    table,
-                    table,
-                    sheet,
-                    0,
-                    0,
-                    rows,
-                    2,
-                    true,
-                    false,
-                    names.clone(),
-                    names
-                ),
-                "the table installs"
-            );
-            for (col, id) in ids.iter().enumerate() {
-                store.set_string(sheet, 0, col, id, 0);
-            }
-        }
+        let customers = Customer::generated();
+        let orders = Order::generated();
+        install_tables(&mut store, orders_sheet, customers_sheet, customers.len());
         for (row, order) in orders.iter().enumerate() {
             if !order.customer.is_empty() {
                 store.set_string(orders_sheet, row + 1, 0, &order.customer, 0);
@@ -183,7 +207,13 @@ impl Fixture {
         for row in 0..fixture.customers.len() {
             fixture.write_customer(row);
         }
+        fixture.define_model();
+        fixture.install();
+        fixture
+    }
 
+    /// Relates orders to customers and defines [`MEASURES`] on customers.
+    fn define_model(&mut self) {
         let mut model = vec!["r1", "orders", "customer", "customers", "id"]
             .into_iter()
             .map(String::from)
@@ -192,11 +222,9 @@ impl Fixture {
             model.extend([id, "customers", formula, "", name].map(String::from));
         }
         assert!(
-            fixture.store.set_relationships(model),
+            self.store.set_relationships(model),
             "the relationships install"
         );
-        fixture.install();
-        fixture
     }
 
     fn write_customer(&mut self, row: usize) {

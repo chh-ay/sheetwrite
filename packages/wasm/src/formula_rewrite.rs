@@ -480,108 +480,125 @@ fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
     Some(lexemes)
 }
 
-/// The references in source order. The shapes follow the parser: a name
-/// before `(` is a function, before `[` a table, and before `!` (or as
-/// `First:Last!`) a sheet qualifier of the reference after it; a `[...]`
-/// before `Sheet!` names another workbook, and any other one is a table
-/// reference. An array constant holds values only.
+/// The references in source order; [`reference_lead`] reads the shape at
+/// each lexeme outside an array constant, which holds values only.
 fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
-    let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
     let mut found = Vec::with_capacity(lexemes.len() / TOKENS_PER_REFERENCE + 1);
     let mut open_arrays = 0usize;
     let mut index = 0;
     while index < lexemes.len() {
-        let start = lexemes[index].start;
-        let (coordinates, qualified) = match (tok(index), tok(index + 1)) {
-            (Some(Tok::LBrace), _) => {
+        let in_array = open_arrays > 0;
+        index = match (&lexemes[index].tok, in_array) {
+            (Tok::LBrace, _) => {
                 open_arrays += 1;
-                index += 1;
-                continue;
+                index + 1
             }
-            (Some(Tok::RBrace), _) => {
+            (Tok::RBrace, _) => {
                 open_arrays = open_arrays.saturating_sub(1);
-                index += 1;
-                continue;
+                index + 1
             }
-            _ if open_arrays > 0 => {
-                index += 1;
-                continue;
-            }
-            (Some(Tok::Ident(..)), Some(Tok::Structured(_))) => {
-                found.push(Reference::whole(lexemes, index, index + 1));
-                index += 2;
-                continue;
-            }
-            // `[Budget.xlsx]!Total`: a defined name of another workbook.
-            (Some(Tok::Structured(_)), Some(Tok::Bang)) => {
-                if matches!(tok(index + 2), Some(Tok::Ident(_, false))) {
-                    found.push(Reference::name(lexemes, index, index + 2));
-                    index += 3;
-                } else {
-                    index += 2;
+            (_, true) => index + 1,
+            (_, false) => match reference_lead(lexemes, index) {
+                Lead::Skip(next) => next,
+                Lead::Found(reference, next) => {
+                    found.push(reference);
+                    next
                 }
-                continue;
-            }
-            // `[Budget.xlsx]Annual!Total`: a sheet-scoped name of another workbook.
-            (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
-                if tok(index + 2) == Some(&Tok::Bang) && names_name_at(lexemes, index + 3) =>
-            {
-                found.push(Reference::name(lexemes, index, index + 3));
-                index += 4;
-                continue;
-            }
-            (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
-                if tok(index + 2) == Some(&Tok::Bang) =>
-            {
-                (index + 3, true)
-            }
-            (Some(Tok::Error(FormulaError::Ref) | Tok::Structured(_)), _) => {
-                found.push(Reference::whole(lexemes, index, index));
-                index += 1;
-                continue;
-            }
-            (Some(Tok::Ident(..)), Some(Tok::LParen)) => {
-                index += 2;
-                continue;
-            }
-            // `Sheet2!Rate`: a name scoped to a sheet, or `Budget.xlsx!Total`.
-            (Some(Tok::Ident(..)), Some(Tok::Bang)) if names_name_at(lexemes, index + 2) => {
-                found.push(Reference::name(lexemes, index, index + 2));
-                index += 3;
-                continue;
-            }
-            (Some(Tok::Ident(..)), Some(Tok::Bang)) => (index + 2, true),
-            (Some(Tok::Ident(..)), Some(Tok::Colon))
-                if matches!(
-                    (tok(index + 2), tok(index + 3)),
-                    (Some(Tok::Ident(..)), Some(Tok::Bang))
-                ) =>
-            {
-                (index + 4, true)
-            }
-            (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon)) => (index, false),
-            _ => {
-                index += 1;
-                continue;
-            }
+            },
         };
-
-        match reference_at(lexemes, coordinates) {
-            Some((ast, next)) => {
-                found.push(Reference {
-                    ast: Some(ast),
-                    qualified,
-                    name: false,
-                    start,
-                    coordinates_start: lexemes[coordinates].start,
-                    end: lexemes[next - 1].end,
-                });
-                index = next;
-            }
-            None => index = coordinates.max(index + 1),
-        }
     }
     found
+}
+
+/// What starts at a lexeme outside an array constant, as [`references`]
+/// reads it.
+enum Lead {
+    /// No reference starts here; reading resumes at the lexeme index.
+    Skip(usize),
+    /// A reference, and the index of the lexeme after it.
+    Found(Reference, usize),
+}
+
+/// What starts at lexeme `index`. The shapes follow the parser: a name
+/// before `(` is a function, before `[` a table, and before `!` (or as
+/// `First:Last!`) a sheet qualifier of the reference after it; a `[...]`
+/// before `Sheet!` names another workbook, and any other one is a table
+/// reference.
+fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
+    let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
+    match (tok(index), tok(index + 1)) {
+        (Some(Tok::Ident(..)), Some(Tok::Structured(_))) => {
+            Lead::Found(Reference::whole(lexemes, index, index + 1), index + 2)
+        }
+        // `[Budget.xlsx]!Total`: a defined name of another workbook.
+        (Some(Tok::Structured(_)), Some(Tok::Bang)) => {
+            if matches!(tok(index + 2), Some(Tok::Ident(_, false))) {
+                Lead::Found(Reference::name(lexemes, index, index + 2), index + 3)
+            } else {
+                Lead::Skip(index + 2)
+            }
+        }
+        // `[Budget.xlsx]Annual!Total`: a sheet-scoped name of another workbook.
+        (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
+            if tok(index + 2) == Some(&Tok::Bang) && names_name_at(lexemes, index + 3) =>
+        {
+            Lead::Found(Reference::name(lexemes, index, index + 3), index + 4)
+        }
+        (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
+            if tok(index + 2) == Some(&Tok::Bang) =>
+        {
+            coordinates_lead(lexemes, index, index + 3, true)
+        }
+        (Some(Tok::Error(FormulaError::Ref) | Tok::Structured(_)), _) => {
+            Lead::Found(Reference::whole(lexemes, index, index), index + 1)
+        }
+        (Some(Tok::Ident(..)), Some(Tok::LParen)) => Lead::Skip(index + 2),
+        // `Sheet2!Rate`: a name scoped to a sheet, or `Budget.xlsx!Total`.
+        (Some(Tok::Ident(..)), Some(Tok::Bang)) if names_name_at(lexemes, index + 2) => {
+            Lead::Found(Reference::name(lexemes, index, index + 2), index + 3)
+        }
+        (Some(Tok::Ident(..)), Some(Tok::Bang)) => {
+            coordinates_lead(lexemes, index, index + 2, true)
+        }
+        (Some(Tok::Ident(..)), Some(Tok::Colon))
+            if matches!(
+                (tok(index + 2), tok(index + 3)),
+                (Some(Tok::Ident(..)), Some(Tok::Bang))
+            ) =>
+        {
+            coordinates_lead(lexemes, index, index + 4, true)
+        }
+        (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon)) => {
+            coordinates_lead(lexemes, index, index, false)
+        }
+        _ => Lead::Skip(index + 1),
+    }
+}
+
+/// The cell, spill or range reference that starts at lexeme `start`, with
+/// its coordinates at lexeme `coordinates` after a sheet qualifier when
+/// `qualified`. Without one there, reading resumes at `coordinates`, or
+/// after `start` when they are the same lexeme.
+fn coordinates_lead(
+    lexemes: &[Lexeme<'_>],
+    start: usize,
+    coordinates: usize,
+    qualified: bool,
+) -> Lead {
+    match reference_at(lexemes, coordinates) {
+        Some((ast, next)) => Lead::Found(
+            Reference {
+                ast: Some(ast),
+                qualified,
+                name: false,
+                start: lexemes[start].start,
+                coordinates_start: lexemes[coordinates].start,
+                end: lexemes[next - 1].end,
+            },
+            next,
+        ),
+        None => Lead::Skip(coordinates.max(start + 1)),
+    }
 }
 
 /// The cell, spill or range reference that starts at lexeme `index`, and the

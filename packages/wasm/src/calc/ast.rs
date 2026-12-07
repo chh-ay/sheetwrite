@@ -586,15 +586,7 @@ impl Ast {
             #[cfg(feature = "analysis")]
             Self::Parameter { name, .. } => out.add_payload(name.len(), name.len()),
             #[cfg(feature = "analysis")]
-            Self::Lambda(definition) => {
-                // An `Rc` allocation holds its strong and weak counts first.
-                const RC_COUNT_BYTES: usize = std::mem::size_of::<(usize, usize)>();
-                let bytes = RC_COUNT_BYTES + std::mem::size_of::<LambdaDefinition>();
-                out.add_payload(bytes, bytes);
-                let LambdaDefinition { parameters, body } = &**definition;
-                add_ast_slice_memory(parameters, out);
-                body.heap_memory_stats(out);
-            }
+            Self::Lambda(definition) => add_lambda_memory(definition, out),
             // The store's pattern index counts each shared pattern once.
             #[cfg(feature = "analysis")]
             Self::RegexPattern(_) => {}
@@ -627,16 +619,7 @@ impl Ast {
                 out.add_payload(bytes, bytes);
                 add_string_memory(&reference.sheet.name, out);
             }
-            Self::SheetSpan(span) => {
-                let bytes = std::mem::size_of::<SheetSpanRef>();
-                out.add_payload(bytes, bytes);
-                for endpoint in [&span.first, &span.last] {
-                    if let Some(name) = &endpoint.name {
-                        out.add_payload(name.len(), name.len());
-                    }
-                }
-                out.add_vec::<u32>(span.sheets.len(), span.sheets.capacity());
-            }
+            Self::SheetSpan(span) => add_sheet_span_memory(span, out),
             Self::Func(_, args, _) => add_ast_slice_memory(args, out),
             Self::UnknownFunc(call) => {
                 let UnknownCall { name, args } = &**call;
@@ -654,20 +637,7 @@ impl Ast {
                 add_boxed_ast_memory(inner, out);
             }
             Self::LetSlot { expression, .. } => add_boxed_ast_memory(expression, out),
-            Self::Array(array) => {
-                let ArrayLiteral { values, .. } = &**array;
-
-                let payload = std::mem::size_of::<ArrayLiteral>();
-                out.add_payload(payload, payload);
-                let bytes = std::mem::size_of::<Value>();
-                let values_bytes = values.len().saturating_mul(bytes);
-                out.add_payload(values_bytes, values_bytes);
-                for value in &**values {
-                    if let Value::Text(text) = value {
-                        out.add_payload(text.len(), text.len());
-                    }
-                }
-            }
+            Self::Array(array) => add_array_memory(array, out),
             Self::Num(_)
             | Self::Bool(_)
             | Self::Error(_)
@@ -675,6 +645,49 @@ impl Ast {
             | Self::Cell(..)
             | Self::Range(..)
             | Self::InvalidRef => {}
+        }
+    }
+}
+
+/// Add the shared allocation of a LAMBDA and the trees of its parameters
+/// and body.
+#[cfg(feature = "analysis")]
+fn add_lambda_memory(definition: &LambdaDefinition, out: &mut MemoryOwnerStats) {
+    // An `Rc` allocation holds its strong and weak counts first.
+    const RC_COUNT_BYTES: usize = std::mem::size_of::<(usize, usize)>();
+    let bytes = RC_COUNT_BYTES + std::mem::size_of::<LambdaDefinition>();
+    out.add_payload(bytes, bytes);
+    let LambdaDefinition { parameters, body } = definition;
+    add_ast_slice_memory(parameters, out);
+    body.heap_memory_stats(out);
+}
+
+/// Add the boxed payload of a 3-D reference: its endpoint names while
+/// detached, and its list of sheet handles.
+fn add_sheet_span_memory(span: &SheetSpanRef, out: &mut MemoryOwnerStats) {
+    let bytes = std::mem::size_of::<SheetSpanRef>();
+    out.add_payload(bytes, bytes);
+    for endpoint in [&span.first, &span.last] {
+        if let Some(name) = &endpoint.name {
+            out.add_payload(name.len(), name.len());
+        }
+    }
+    out.add_vec::<u32>(span.sheets.len(), span.sheets.capacity());
+}
+
+/// Add the boxed payload of an array constant: its values and the text
+/// they hold.
+fn add_array_memory(array: &ArrayLiteral, out: &mut MemoryOwnerStats) {
+    let ArrayLiteral { values, .. } = array;
+
+    let payload = std::mem::size_of::<ArrayLiteral>();
+    out.add_payload(payload, payload);
+    let bytes = std::mem::size_of::<Value>();
+    let values_bytes = values.len().saturating_mul(bytes);
+    out.add_payload(values_bytes, values_bytes);
+    for value in &**values {
+        if let Value::Text(text) = value {
+            out.add_payload(text.len(), text.len());
         }
     }
 }
