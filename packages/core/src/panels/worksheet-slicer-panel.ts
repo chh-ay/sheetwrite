@@ -1,6 +1,7 @@
 // Excel's slicer and timeline dialogs for worksheets: Insert Slicers and
 // Insert Timelines list the fields of the PivotTable at the active cell, Report
-// Connections the PivotTables of the same source, and Slicer Settings a
+// Connections the PivotTables of the same source, Filter Connections the
+// slicers and timelines of the PivotTable's source, and Slicer Settings a
 // slicer's name, caption, sort and items with no data. Each submit is one
 // transaction, so one undo takes it back.
 
@@ -9,6 +10,7 @@ import { numberFormatDateKind } from "../number-format-kind.js";
 import { reportConnectionOps, slicerPivots, workbookSlicers } from "../slicers.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { ChartAnchor } from "../types/chart.js";
+import type { DocumentOp, Sheet } from "../types/document.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import type { SheetSlicer, SlicerItemsWithNoData } from "../types/slicer.js";
@@ -185,6 +187,86 @@ export function reportConnectionsPanel(grid: Grid, slicer: SheetSlicer): GridPan
       return () => {};
     },
   };
+}
+
+/**
+ * Excel's Filter Connections (PivotTable Analyze › Filter): the slicers and
+ * timelines of the workbook that share the PivotTable's data source, each
+ * checked one filtering it. OK connects or disconnects each changed one, as
+ * its Report Connections would, in one transaction.
+ */
+export function filterConnectionsPanel(grid: Grid): GridPanel | null {
+  const focus = focus_pivot(grid);
+  if (focus === null) return null;
+  const { pivot } = focus;
+  return {
+    title: `Filter Connections (${pivot.name})`,
+    render(body) {
+      const form = h("form", "sheetwrite-panel-form");
+      const sheets = grid.store.getWorkbook().sheets;
+      const source = JSON.stringify(pivot.source);
+      const section = panelSection("Slicers and timelines");
+      const listed: { slicer: SheetSlicer; owner: string; box: HTMLInputElement }[] = [];
+      for (const { sheet, slicer } of workbookSlicers(sheets)) {
+        // Excel connects a slicer only to PivotTables of its data source.
+        const own = slicerPivots(sheets, slicer)[0]?.pivot.source;
+        if (own !== undefined && JSON.stringify(own) !== source) continue;
+        const sheet_name = sheets.find((candidate) => candidate.id === sheet)?.name ?? sheet;
+        const { element, box } = panelCheckbox(
+          `${slicer.name} (${sheet_name})`,
+          slicer.pivots.includes(pivot.id),
+        );
+        section.appendChild(element);
+        listed.push({ slicer, owner: sheet, box });
+      }
+      const status = panelStatus();
+      form.append(section, status, panelActions(panelSubmit("OK")));
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        // Each slicer's ops read the PivotTable as the slicers before it left it.
+        let current: readonly Sheet[] = sheets;
+        const patches: DocumentOp[] = [];
+        for (const { slicer, owner, box } of listed) {
+          if (box.checked === slicer.pivots.includes(pivot.id)) continue;
+          const pivots = box.checked
+            ? [...slicer.pivots, pivot.id]
+            : slicer.pivots.filter((id) => id !== pivot.id);
+          const ops = reportConnectionOps(current, owner, slicer, pivots);
+          patches.push(...ops);
+          current = with_ops(current, ops);
+        }
+        const message = rejectionMessage(grid.applyTransaction({ patches }));
+        if (message !== null) {
+          status.textContent = message;
+          return;
+        }
+        grid.openPanel(null);
+      });
+      body.appendChild(form);
+      return () => {};
+    },
+  };
+}
+
+/** `sheets` with the PivotTables and slicers that `ops` set. */
+function with_ops(sheets: readonly Sheet[], ops: readonly DocumentOp[]): readonly Sheet[] {
+  return sheets.map((sheet) => {
+    let next = sheet;
+    for (const op of ops) {
+      if (op.op === "setPivot" && op.sheet === sheet.id) {
+        next = {
+          ...next,
+          pivots: next.pivots?.map((entry) => (entry.id === op.pivot.id ? op.pivot : entry)),
+        };
+      } else if (op.op === "setSlicer" && op.sheet === sheet.id) {
+        next = {
+          ...next,
+          slicers: next.slicers?.map((entry) => (entry.id === op.slicer.id ? op.slicer : entry)),
+        };
+      }
+    }
+    return next;
+  });
 }
 
 const NO_DATA_CHOICES: readonly { value: SlicerItemsWithNoData; label: string }[] = [

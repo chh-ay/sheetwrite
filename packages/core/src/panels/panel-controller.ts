@@ -57,6 +57,7 @@ import { relationshipPanel } from "./relationship-panel.js";
 import { selectedPivot } from "./selected-pivot.js";
 import { slicerPanel } from "./slicer-panel.js";
 import {
+  filterConnectionsPanel,
   insertSlicerPanel,
   reportConnectionsPanel,
   slicerSettingsPanel,
@@ -254,6 +255,12 @@ export function openSlicerPanel(grid: Grid, kind: SheetSlicer["kind"] = "slicer"
 /** The Slicer and Timeline tabs' Report Connections. */
 export function openReportConnections(grid: Grid, slicer: SheetSlicer): void {
   open_slicer_panel(grid, reportConnectionsPanel(grid, slicer));
+}
+
+/** PivotTable Analyze › Filter › Filter Connections, for the PivotTable at the active cell. */
+export function openFilterConnections(grid: Grid): void {
+  const panel = filterConnectionsPanel(grid);
+  if (panel !== null) open_slicer_panel(grid, panel);
 }
 
 /** The Slicer tab's Slicer Settings. */
