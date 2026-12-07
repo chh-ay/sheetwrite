@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
+import { columnProblems } from "./column-rules.js";
 import { tablePartProblems } from "./table-rules.js";
 
 export const FIXED_ZIP_TIME = new Date(1980, 0, 1);
@@ -81,7 +82,7 @@ export function packageProblems(bytes: Uint8Array): string[] {
   ) {
     problems.push("workbook content type does not match its macro project");
   }
-  return [...problems, ...tablePartProblems(files)];
+  return [...problems, ...tablePartProblems(files), ...columnProblems(files)];
 }
 
 interface RawSheet {
