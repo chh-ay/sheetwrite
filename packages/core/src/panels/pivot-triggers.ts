@@ -5,9 +5,11 @@
 // dialogs are a chunk of their own (pivot-dialogs.ts).
 
 import type { GridImpl } from "../grid.js";
+import { pivotFieldFiltered } from "../pivot-buttons.js";
 import { registerPivotDialogs } from "../pivot-dialog-host.js";
 import { type PivotGridUi, pivotAt, placedPivotAt } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
+import { storeEngine } from "../store/engine-registry.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { ContextMenuItem, Grid } from "../types/grid.js";
 import { loadedPanels, loadPanels, requestPanel } from "./panel-loader.js";
@@ -90,6 +92,23 @@ export function pivotUiFor(grid: Grid): PivotGridUi {
     menuLoad(cell) {
       if (loadedPanels(grid) !== null || !in_output(cell)) return null;
       return loadPanels(grid);
+    },
+    chartFields(chart) {
+      // Read in place: a copy of the pivot would clone its saved output.
+      const sheet = grid.getActiveSheet();
+      const pivot = grid.store
+        .getWorkbook()
+        .sheets.find((candidate) => candidate.id === sheet)
+        ?.pivots?.find((candidate) => candidate.id === chart.pivot);
+      if (pivot === undefined) return [];
+      const names = storeEngine(grid.store)?.pivotSourceFieldNames(pivot) ?? [];
+      const button = (axis: "rows" | "columns") => (field: number) => ({
+        axis,
+        field,
+        label: names[field] ?? `Column${field + 1}`,
+        filtered: pivotFieldFiltered(pivot, field),
+      });
+      return [...pivot.rows.map(button("rows")), ...pivot.columns.map(button("columns"))];
     },
   };
 }

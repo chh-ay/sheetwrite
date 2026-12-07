@@ -22,6 +22,7 @@ import {
   type PivotDefinition,
   type PivotResultView,
   initSheetwrite,
+  type SheetSlicer,
   type Workbook,
 } from "@sheetwrite/core";
 import { pivotsAddon } from "@sheetwrite/core/pivots";
@@ -67,6 +68,8 @@ export const REGION_FIELD = field("region");
 export const PRODUCT_FIELD = field("product");
 export const CHANNEL_FIELD = field("channel");
 export const REVENUE_FIELD = field("revenue");
+export const REGION_SLICER_ID = "region-slicer";
+export const DATE_TIMELINE_ID = "date-timeline";
 
 /** One header row above the orders. */
 const HEADER_ROWS = 1;
@@ -78,7 +81,7 @@ const REVENUE_FORMAT = "$#,##0";
  * as Excel's autofit does.
  */
 const SUMMARY_COLUMNS = 16;
-const SUMMARY_ROWS = 40;
+const SUMMARY_ROWS = 64;
 const SUMMARY_LABEL_WIDTH = 110;
 const SUMMARY_VALUE_WIDTH = 84;
 /** The first value column fits "Column Labels" and its filter button. */
@@ -92,6 +95,18 @@ const SUMMARY_COLUMN_LABELS_WIDTH = 112;
 const CHART_GAP_PX = 12;
 const CHART_WIDTH = 400;
 const CHART_HEIGHT = 340;
+/** Default grid row height, which places the slicers below the chart. */
+const SUMMARY_ROW_PX = 20;
+const SLICER_WIDTH = 180;
+const SLICER_HEIGHT = 200;
+/** Right of the chart, the timeline fits the space left at 1440 px and scrolls its band. */
+const TIMELINE_WIDTH = 280;
+const TIMELINE_HEIGHT = 140;
+/** Stacked on a touch screen, 44 px targets need taller objects. */
+const STACKED_SLICER_HEIGHT = 260;
+const STACKED_TIMELINE_HEIGHT = 200;
+/** Below this host width the slicers stack under the pivot instead of beside it. */
+const STACKED_WIDTH = 720;
 /** The quarterly mix sheet: its pivot from A1, as Excel places report filters, and its chart beside it. */
 const MIX_ROWS = 24;
 const MIX_COLUMNS = 14;
@@ -332,6 +347,46 @@ function require_applied(
 }
 
 /**
+ * A Region slicer and a Date timeline over the pivot, placed where they
+ * cover no report cell: right of the chart, the timeline under the slicer,
+ * on a wide host; stacked under the pivot's output on a narrow one.
+ */
+export function revenueSlicers(result: PivotResultView, hostWidth: number): SheetSlicer[] {
+  const stacked = hostWidth < STACKED_WIDTH;
+  const slicer_height = stacked ? STACKED_SLICER_HEIGHT : SLICER_HEIGHT;
+  const timeline_height = stacked ? STACKED_TIMELINE_HEIGHT : TIMELINE_HEIGHT;
+  const slicer_rows = Math.ceil(slicer_height / SUMMARY_ROW_PX) + 1;
+  const slicer_anchor = stacked
+    ? { row: result.anchor.row + result.rows + 1, col: result.anchor.col, offsetX: 0, offsetY: 0 }
+    : {
+        row: result.anchor.row,
+        col: result.anchor.col + result.cols,
+        offsetX: CHART_GAP_PX * 2 + CHART_WIDTH,
+        offsetY: 0,
+      };
+  const timeline_anchor = { ...slicer_anchor, row: slicer_anchor.row + slicer_rows };
+  return [
+    {
+      kind: "slicer",
+      id: REGION_SLICER_ID,
+      name: "Region",
+      anchor: { ...slicer_anchor, width: SLICER_WIDTH, height: slicer_height },
+      pivots: [PIVOT_ID],
+      field: REGION_FIELD,
+    },
+    {
+      kind: "timeline",
+      id: DATE_TIMELINE_ID,
+      name: "Date",
+      anchor: { ...timeline_anchor, width: TIMELINE_WIDTH, height: timeline_height },
+      pivots: [PIVOT_ID],
+      field: DATE_FIELD,
+      level: "quarters",
+    },
+  ];
+}
+
+/**
  * Mount the full shell with the orders, then place the pivot and the chart on
  * the summary sheet through the public Grid API, as a host would.
  */
@@ -379,6 +434,9 @@ export function createAnalysisScenario(host: HTMLElement): AnalysisScenario {
     }
 
     require_applied(grid.setChart(revenueChart(result), SUMMARY_SHEET), "The revenue chart");
+    for (const slicer of revenueSlicers(result, host.clientWidth)) {
+      require_applied(grid.setSlicer(slicer, SUMMARY_SHEET), `The ${slicer.name} ${slicer.kind}`);
+    }
     require_applied(grid.setPivot(quarterlyMixPivot(orders), MIX_SHEET), "The quarterly mix");
     const mix = grid.getPivotResult(MIX_SHEET, MIX_PIVOT_ID);
     if (mix?.status !== "ok") {

@@ -1062,7 +1062,8 @@ impl LookupArg {
 
 impl CellStore {
     /// `INDEX`, `MATCH`, `XMATCH`, `VLOOKUP`, `HLOOKUP` and `XLOOKUP`. See
-    /// `eval_func` for why families live in out-of-line `*_family` handlers.
+    /// `eval_func_family` for why families live in out-of-line `*_family`
+    /// handlers.
     #[inline(never)]
     pub(super) fn eval_lookup_family(
         &self,

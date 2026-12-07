@@ -15,6 +15,9 @@ import {
   resetExcelTextLayoutForTest,
   resetMergeIndexResourceStatsForTest,
   onExcelTextLayoutInstalled,
+  pivotExpandButtonHitRect,
+  pivotExpandButtonRect,
+  pivotExpandStroke,
   sidewaysBlitSafe,
 } from "../src/canvas-paint.js";
 import { contrastRatio, parseRgbColor, relativeLuminance } from "../src/color-contrast.js";
@@ -389,6 +392,60 @@ it("lays out header text before the filter button for every alignment, as Excel 
   // Left-aligned text clips at its text box, not under the button or in the empty cell beside.
   const clip = { x: 200, y: HEADER_HEIGHT, w: 72, h: ROW_HEIGHT };
   expect(text("Region of sale")?.clips).toContainEqual(clip);
+});
+
+// Excel's +/- button: a square about the digits' height (9 px with 11 pt
+// Calibri at 100 %), a clear gap before the item's label, centred on the
+// label's digits, at every zoom and on every screen.
+it("sets a pivot item's +/- button apart from its label, as tall as its digits and centred on them", () => {
+  for (const zoom of [1, 2]) {
+    for (const dpr of [1, 2]) {
+      for (const indent of [0, 1]) {
+        // A 13 px font whose digits stand 9.2 px tall, their middle 0.8 px
+        // above the text's middle origin, which sits on the row's middle.
+        const glyphs = { fontPx: 13 * zoom, capHeight: 9.2 * zoom, capMiddle: -0.8 * zoom };
+        const cell = { x: 0, y: 0, w: 100 * zoom, h: 28 * zoom };
+        const button = pivotExpandButtonRect(cell, indent, zoom, glyphs, dpr);
+        const label = (6 + (indent + 1) * 9) * zoom;
+        const device = 1 / dpr;
+        // About 0.3 em between the box and the label, less only where the box
+        // reaches the cell's left gridline.
+        const gap = label - (button.x + button.w);
+        expect(gap).toBeGreaterThanOrEqual(0.3 * 13 * zoom - zoom - device);
+        expect(gap).toBeLessThanOrEqual(0.3 * 13 * zoom + device);
+        // Centred on the digits' middle, not the row's.
+        expect(Math.abs(button.y + button.h / 2 - (14 * zoom - 0.8 * zoom))).toBeLessThanOrEqual(
+          device / 2,
+        );
+        // About 1.1 times the digits' height, never under 9 px at 100 %.
+        expect(button.w).toBeGreaterThanOrEqual(9 * zoom);
+        expect(Math.abs(button.w - 1.1 * 9.2 * zoom)).toBeLessThanOrEqual(2 * device);
+        expect(button.h).toBe(button.w);
+        // On the device pixel grid, sized so one-pixel lines centre in it.
+        // Its lines thicken with the zoom, as the text does: one pixel at
+        // 100 %, two at 200 %, on whole device pixels.
+        const stroke = pivotExpandStroke(dpr, zoom) * dpr;
+        expect(stroke).toBe(Math.max(1, Math.round(zoom * dpr)));
+        expect(Number.isInteger(stroke)).toBe(true);
+        expect((button.w * dpr) % 2).toBe(stroke % 2);
+        for (const edge of [button.x, button.y]) expect(Number.isInteger(edge * dpr)).toBe(true);
+
+        // A mouse hits the box and a margin of 2 px; a finger the whole row
+        // before the label.
+        const mouse = pivotExpandButtonHitRect(cell, indent, zoom, glyphs);
+        expect(mouse.x).toBeLessThanOrEqual(button.x);
+        expect(mouse.x + mouse.w).toBeLessThanOrEqual(label);
+        expect(mouse.h).toBeLessThan(cell.h);
+        expect(mouse.w).toBeLessThanOrEqual(button.w + 4 * zoom + 1);
+        expect(pivotExpandButtonHitRect(cell, indent, zoom, glyphs, true)).toEqual({
+          x: 0,
+          y: 0,
+          w: label,
+          h: 28 * zoom,
+        });
+      }
+    }
+  }
 });
 
 it("scales the filter button, its room and the text padding with the zoom, as Excel does", () => {

@@ -596,7 +596,10 @@ function append_charts_to_drawing(
     while (used_ids.has(`rId${next_id}`)) next_id += 1;
     const id = `rId${next_id++}`;
     anchors += chart.anchorXml(++object_id, id);
-    added += `<Relationship Id="${id}" Type="${CHART_REL}" Target="${escapeXml(chart.target)}"/>`;
+    // Slicer and timeline shapes name their view, not a part.
+    if (chart.target !== undefined) {
+      added += `<Relationship Id="${id}" Type="${CHART_REL}" Target="${escapeXml(chart.target)}"/>`;
+    }
   }
 
   const relationships_xml = relationships_root

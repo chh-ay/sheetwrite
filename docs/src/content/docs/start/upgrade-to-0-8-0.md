@@ -376,9 +376,10 @@ so a page that edits no pivots no longer carries it: the PivotTable Fields
 panel, the PivotTable menu, the field and +/- buttons, Show Details, typed
 item names, GETPIVOTDATA pointing, the pivot dialogs, the PivotTable Analyze
 and Design tabs, **Insert › PivotTable** and **Recommended PivotTables**,
-**PivotChart**, **Insert › Slicer** on a dashboard, the data model's panels
-(**Data Model**, **Relationships**, **Measures**) and
-`grid.actions.showPivotFields()`. Install it to keep them:
+**PivotChart**, **Insert › Slicer** and **Timeline**, the Slicer and Timeline
+tabs, a PivotChart's field buttons, the data model's panels (**Data Model**,
+**Relationships**, **Measures**) and `grid.actions.showPivotFields()`.
+Install it to keep them:
 
 ```ts compile title="Install the pivots add-on"
 import { initSheetwrite } from "@sheetwrite/core";
@@ -392,7 +393,8 @@ Pivots themselves are unchanged without it: `setPivot`, `getPivotResult`,
 work as before. Without the add-on, a pivot's output opens no cell editor on
 a double-click, refuses an entry typed over it, offers Copy and Format Cells
 in its cell menu, and a formula that points at it gets a plain reference
-instead of `GETPIVOTDATA`.
+instead of `GETPIVOTDATA`. Slicers and timelines still show, and filter when
+their buttons are clicked.
 
 ## Errors carry stable message ids
 

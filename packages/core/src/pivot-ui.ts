@@ -6,7 +6,9 @@
 // already paints the field buttons. A page without it carries none of that
 // code.
 
+import type { PivotChartFieldButton } from "./object-layer.js";
 import { storeEngine } from "./store/engine-registry.js";
+import type { ChartDefinition } from "./types/chart.js";
 import type { CellAddress, Range, SheetId } from "./types/coordinates.js";
 import type { ContextMenuItem, Grid } from "./types/grid.js";
 
@@ -26,6 +28,8 @@ export interface PivotGridUi {
   menuAt(cell: CellAddress): ContextMenuItem[] | null;
   /** The load the PivotTable menu of `cell` waits for, or null when it can be built now. */
   menuLoad(cell: CellAddress): Promise<unknown> | null;
+  /** The field buttons of a PivotChart over a pivot of the active sheet. */
+  chartFields(chart: ChartDefinition): readonly PivotChartFieldButton[];
 }
 
 let ui_of: ((grid: Grid) => PivotGridUi) | null = null;

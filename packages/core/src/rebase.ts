@@ -293,6 +293,7 @@ function remote_footprint(operation: DocumentOp): DocumentOp {
     case "updateTable":
     case "setSheetMeta":
     case "setChart":
+    case "setSlicer":
     case "setPivot":
     case "setDashboardItem":
       return cloneJsonValue(operation);
@@ -333,6 +334,7 @@ function owned_local_copy(operation: DocumentOp): DocumentOp {
     case "updateTable":
     case "setSheetMeta":
     case "setChart":
+    case "setSlicer":
     case "setPivot":
       return cloneJsonValue(operation);
     default:
@@ -629,6 +631,16 @@ function transform_direct_target(
     case "setChart":
       return transform_chart(operation.chart, operation.sheet, change, operation.op);
 
+    case "setSlicer": {
+      if (operation.sheet !== change.sheet) return null;
+      const anchor = operation.slicer.anchor;
+      const index = transform_index(change.axis === "row" ? anchor.row : anchor.col, change);
+      if (index === null) return deleted_target(operation.op);
+      if (change.axis === "row") anchor.row = index;
+      else anchor.col = index;
+      return null;
+    }
+
     case "setSheetMeta": {
       if (operation.sheet !== change.sheet) return null;
       const keys = Object.keys(operation.patch).filter(
@@ -703,6 +715,7 @@ function transform_direct_target(
     case "setQuery":
     case "removeQuery":
     case "removeChart":
+    case "removeSlicer":
     case "removePivot":
     // A dashboard has no rows or columns, so axis edits never move its items.
     case "setDashboardItem":
@@ -1295,6 +1308,10 @@ function operation_identity(operation: DocumentOp): string {
     case "setChart":
     case "removeChart":
       return `chart:${operation.sheet}:${operation.op === "setChart" ? operation.chart.id : operation.id}`;
+
+    case "setSlicer":
+    case "removeSlicer":
+      return `slicer:${operation.op === "setSlicer" ? operation.slicer.id : operation.id}`;
 
     // Workbook-wide: concurrent calculation changes always conflict, nothing else does.
     case "setCalculation":

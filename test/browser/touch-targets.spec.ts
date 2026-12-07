@@ -33,10 +33,82 @@ function targets(page: Page, selector: string): Promise<Target[]> {
   }, selector);
 }
 
+/**
+ * The shown elements that match `selector`, each with the area a finger
+ * reaches rather than the box it paints: a control may paint a smaller box
+ * and reach the rest of its target with a transparent `::before`, so the area
+ * is the element's box joined with that pseudo-element's. A side of the area
+ * counts only where the browser's hit test, a pixel in from that edge,
+ * finds the element: a target that a neighbour covers or a scroller clips is
+ * as small as what still reaches it. (The hit test snaps below a pixel, so it
+ * checks reach and the boxes give the size.) Each element is scrolled to the
+ * middle of its scroller while it is measured; every scroller then goes back
+ * to where it was.
+ */
+function hit_areas(page: Page, selector: string): Promise<Target[]> {
+  return page.evaluate((query) => {
+    const scrollers = [...document.querySelectorAll("*")].map(
+      (scroller) => [scroller, scroller.scrollTop, scroller.scrollLeft] as const,
+    );
+    const areas = [...document.querySelectorAll<HTMLElement>(query)].flatMap((element) => {
+      if (element.getBoundingClientRect().width === 0) return [];
+      element.scrollIntoView({ block: "center", inline: "center" });
+      const box = element.getBoundingClientRect();
+      let { left, top, right, bottom } = box;
+      const before = getComputedStyle(element, "::before");
+      if (before.content !== "none" && before.position === "absolute") {
+        // A positioned pseudo-element is placed against the padding box.
+        const style = getComputedStyle(element);
+        left = Math.min(
+          left,
+          box.left + parseFloat(style.borderLeftWidth) + parseFloat(before.left),
+        );
+        top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(before.top));
+        right = Math.max(
+          right,
+          box.right - parseFloat(style.borderRightWidth) - parseFloat(before.right),
+        );
+        bottom = Math.max(
+          bottom,
+          box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(before.bottom),
+        );
+      }
+      const reaches = (x: number, y: number) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit !== null && element.contains(hit);
+      };
+      const middle_x = box.x + box.width / 2;
+      const middle_y = box.y + box.height / 2;
+      const across = reaches(left + 1, middle_y) && reaches(right - 1, middle_y);
+      const down = reaches(middle_x, top + 1) && reaches(middle_x, bottom - 1);
+      const name =
+        element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.className;
+      return [
+        {
+          name,
+          x: left,
+          y: top,
+          width: across ? right - left : 0,
+          height: down ? bottom - top : 0,
+        },
+      ];
+    });
+    for (const [scroller, top, left] of scrollers) scroller.scrollTo(left, top);
+    return areas;
+  }, selector);
+}
+
 /** Targets narrower or shorter than 24 px, by name and size. */
 function too_small(list: readonly Target[]): string[] {
   return list
     .filter((target) => target.width < 24 || target.height < 24)
+    .map((target) => `${target.name} ${target.width}x${target.height}`);
+}
+
+/** Targets narrower or shorter than a touch screen's 44 px, by name and size. */
+function too_small_for_touch(list: readonly Target[]): string[] {
+  return list
+    .filter((target) => target.width < TOUCH_TARGET || target.height < TOUCH_TARGET)
     .map((target) => `${target.name} ${target.width}x${target.height}`);
 }
 
@@ -63,6 +135,24 @@ async function expect_whole_tabs(tab_list: Locator): Promise<void> {
     expect(box.x).toBeGreaterThanOrEqual(list.x - 0.5);
     expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width + 0.5);
   }
+}
+
+/** A dialog's action buttons fill a grid of equal cells, every row as full. */
+async function expect_even_actions(dialog: Locator): Promise<void> {
+  const boxes = await dialog
+    .locator(".sheetwrite-dialog-actions > .sheetwrite-button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const box = button.getBoundingClientRect();
+        return { top: Math.round(box.top), width: box.width };
+      }),
+    );
+  expect(boxes.length).toBeGreaterThan(2);
+  const widths = boxes.map((box) => box.width);
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+  const per_row = new Map<number, number>();
+  for (const box of boxes) per_row.set(box.top, (per_row.get(box.top) ?? 0) + 1);
+  expect(new Set(per_row.values()).size).toBe(1);
 }
 
 test("at 390 px the ribbon shows whole tabs and lists the rest under More tabs @portability", async ({
@@ -235,18 +325,15 @@ test.describe("on a touch screen", () => {
     await grid.press("ControlOrMeta+1");
     const format_cells = page.getByRole("dialog", { name: "Format Cells" });
     // Every tab's lists, buttons, presets, swatches and fields, not only its
-    // tabs and selects, and the Font and Border colour pickers open.
+    // tabs and selects, and the Font and Border colour pickers open. A tap
+    // must reach 44 px; a button may paint a smaller box inside that.
     const small: string[] = [];
     const scan = async (state: string): Promise<void> => {
-      const dialog_targets = await targets(
+      const dialog_targets = await hit_areas(
         page,
         "[role=dialog] :is([role=tab], [role=option], [role=radio], button, select, input:not([type=checkbox]))",
       );
-      small.push(
-        ...dialog_targets
-          .filter((target) => target.height < TOUCH_TARGET || target.width < TOUCH_TARGET)
-          .map((target) => `${state}: ${target.name} ${target.width}x${target.height}`),
-      );
+      small.push(...too_small_for_touch(dialog_targets).map((target) => `${state}: ${target}`));
     };
     for (const tab of ["Number", "Alignment", "Font", "Border", "Fill"]) {
       const panel = format_cells.getByRole("tabpanel", { name: tab });
@@ -284,6 +371,64 @@ test.describe("on a touch screen", () => {
     expect(editor).toHaveLength(1);
     expect(editor.filter((target) => target.height < 44)).toEqual([]);
     await page.keyboard.press("Escape");
+  });
+
+  test("the Rules Manager and Sort set their actions in an even grid, and the rules' header keeps to one line, every control a 44 px target", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/spreadsheet/");
+    await expect(page.getByRole("button", { name: "Narrow" })).toBeEnabled({ timeout: 30_000 });
+    await page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      if (!grid) throw new Error("The spreadsheet showcase has not published its grid");
+      const sheet = grid.getActiveSheet();
+      const columns = (first: number, last = first) => ({
+        sheet,
+        start: { row: 1, col: first },
+        end: { row: 40, col: last },
+      });
+      grid.setConditionalFormats([
+        {
+          range: columns(1),
+          ranges: [columns(3), columns(5, 6)],
+          when: { kind: "greaterThan", value: 100 },
+          style: { bold: true },
+        },
+        { range: columns(2), when: { kind: "lessThan", value: 0 }, style: { italic: true } },
+      ]);
+      grid.setSelection({ kind: "range", range: columns(1, 4) });
+    });
+    const controls =
+      "[role=dialog] :is(button, select, input:not([type=checkbox]), [role=combobox])";
+
+    await page
+      .getByRole("region", { name: "Ribbon" })
+      .getByRole("button", { name: "More groups" })
+      .click();
+    await page
+      .getByRole("group", { name: "More groups" })
+      .getByRole("button", { name: "Conditional Formatting", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Manage Rules…" }).click();
+    const manager = page.getByRole("dialog", { name: "Conditional Formatting Rules Manager" });
+    await expect(manager.getByRole("gridcell").first()).toBeVisible();
+    await expect_even_actions(manager);
+    const header_tops = await manager.getByRole("columnheader").evaluateAll((headers) =>
+      headers
+        .map((header) => header.getBoundingClientRect())
+        .filter((box) => box.width > 1)
+        .map((box) => Math.round(box.top)),
+    );
+    expect(new Set(header_tops).size).toBe(1);
+    expect(too_small_for_touch(await hit_areas(page, controls))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(manager).toBeHidden();
+
+    await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.customSort());
+    const sort = page.getByRole("dialog", { name: "Sort" });
+    await expect(sort).toBeVisible();
+    await expect_even_actions(sort);
+    expect(too_small_for_touch(await hit_areas(page, controls))).toEqual([]);
   });
 
   test("the AutoFilter dropdown stays on the screen with OK in view", async ({ page }) => {

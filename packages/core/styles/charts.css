@@ -175,3 +175,237 @@
     var(--sheetwrite-bar) 65% 100% / 14% 55% no-repeat,
     var(--sheetwrite-bar) 95% 100% / 14% 85% no-repeat;
 }
+
+/* Worksheet slicers and timelines (src/slicer-view.ts). A style sets the
+   tone and the accent (src/slicer-style.ts): light styles tint the selected
+   buttons, dark styles fill them, as Excel's slicer styles do. */
+.sheetwrite-slicer,
+.sheetwrite-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sheetwrite-space-1);
+  padding: var(--sheetwrite-space-2);
+  box-sizing: border-box;
+  font: var(--sheetwrite-font);
+  --sheetwrite-slicer-on: color-mix(
+    in srgb,
+    var(--sheetwrite-slicer-accent) 40%,
+    var(--sheetwrite-color-surface)
+  );
+  --sheetwrite-slicer-on-ink: var(--sheetwrite-color-ink);
+}
+
+.sheetwrite-slicer[data-tone="dark"],
+.sheetwrite-timeline[data-tone="dark"] {
+  --sheetwrite-slicer-on: var(--sheetwrite-slicer-accent);
+  --sheetwrite-slicer-on-ink: var(--sheetwrite-color-surface);
+}
+
+.sheetwrite-slicer-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-target);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+}
+
+.sheetwrite-slicer-caption {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Multi-Select and Clear Filter keep the pointer's target size. */
+.sheetwrite-slicer-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--sheetwrite-target);
+  min-height: var(--sheetwrite-target);
+  border: var(--sheetwrite-hairline) solid transparent;
+  border-radius: var(--sheetwrite-radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sheetwrite-slicer-tool:hover:not(:disabled) {
+  background: var(--sheetwrite-color-hover);
+}
+
+.sheetwrite-slicer-tool[aria-pressed="true"] {
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+  color: var(--sheetwrite-slicer-on-ink);
+}
+
+.sheetwrite-slicer-tool:disabled {
+  color: var(--sheetwrite-color-disabled);
+  cursor: default;
+}
+
+.sheetwrite-slicer-items {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: var(--sheetwrite-space-1);
+  overflow: auto;
+}
+
+/* The saved button height, never below the pointer's target: 44px on touch. */
+.sheetwrite-slicer-item {
+  min-width: 0;
+  min-height: max(var(--sheetwrite-slicer-button-height), var(--sheetwrite-target));
+  overflow: hidden;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-ink);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sheetwrite-slicer-item:hover {
+  border-color: var(--sheetwrite-slicer-accent);
+}
+
+.sheetwrite-slicer-item[aria-selected="true"] {
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-on);
+  color: var(--sheetwrite-slicer-on-ink);
+}
+
+/* An item no row has under the other filters, as Excel dims it. */
+.sheetwrite-slicer-item[data-empty] {
+  color: var(--sheetwrite-color-muted);
+  border-style: dashed;
+}
+
+.sheetwrite-timeline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sheetwrite-space-2);
+  font-size: var(--sheetwrite-text-sm);
+}
+
+.sheetwrite-timeline-level {
+  min-height: var(--sheetwrite-target);
+  border: none;
+  background: none;
+  color: var(--sheetwrite-slicer-accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+/* The band of periods, as Excel draws it: evenly sized tiles with each
+   period's label centred under its tile, the year above the first period
+   of each year, and a horizontal scroll when the periods do not fit. A
+   period is never narrower than its label. */
+.sheetwrite-timeline-band {
+  display: grid;
+  flex: 1;
+  grid-auto-columns: minmax(
+    max(var(--sheetwrite-target), calc(var(--sheetwrite-space-8) * 2)),
+    1fr
+  );
+  grid-auto-flow: column;
+  column-gap: var(--sheetwrite-space-1);
+  align-items: end;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 1lh;
+}
+
+.sheetwrite-timeline-band[data-scrollbar="false"] {
+  scrollbar-width: none;
+}
+
+.sheetwrite-timeline-period {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-target);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sheetwrite-color-muted);
+  font: inherit;
+  font-size: var(--sheetwrite-text-xs);
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* The period's tile, above its label. */
+.sheetwrite-timeline-period::after {
+  content: "";
+  order: -1;
+  block-size: var(--sheetwrite-space-4);
+  box-sizing: border-box;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius-sm);
+}
+
+.sheetwrite-timeline-period[data-group]::before {
+  content: attr(data-group);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  color: var(--sheetwrite-color-ink);
+  white-space: nowrap;
+}
+
+.sheetwrite-timeline-period[aria-selected="true"] {
+  color: var(--sheetwrite-color-ink);
+}
+
+/* A selected period fills its tile with the accent, as Excel's timeline styles do. */
+.sheetwrite-timeline-period[aria-selected="true"]::after {
+  border-color: var(--sheetwrite-slicer-accent);
+  background: var(--sheetwrite-slicer-accent);
+}
+
+/* Excel's PivotChart field buttons: axis fields at the bottom left, legend
+   fields at the top right, each opening its pivot field's dropdown. */
+.sheetwrite-chart-fields > [data-zone] {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-chart-fields > [data-zone="axis"] {
+  bottom: var(--sheetwrite-space-1);
+  left: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-chart-fields > [data-zone="legend"] {
+  top: var(--sheetwrite-space-1);
+  right: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-chart-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-target);
+  padding: 0 var(--sheetwrite-space-2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-radius: var(--sheetwrite-radius);
+  background: var(--sheetwrite-color-raised);
+  color: var(--sheetwrite-color-ink);
+  font: inherit;
+  font-size: var(--sheetwrite-text-xs);
+  cursor: pointer;
+}
+
+.sheetwrite-chart-field:hover {
+  background: var(--sheetwrite-color-hover);
+}

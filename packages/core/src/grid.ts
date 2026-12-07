@@ -79,6 +79,7 @@ import {
   registerConditionalPreview,
   registerDialogCode,
   registerDialogHost,
+  registerSelectedSlicer,
   registerTableCommands,
 } from "./grid-dialogs.js";
 import { hyperlinkAt, resolveHyperlinkTarget, sanitizeCellHyperlink } from "./hyperlink.js";
@@ -147,6 +148,7 @@ import { planSheetCopy } from "./sheet-copy.js";
 import { validateSheetName } from "./sheet-name.js";
 import type { SheetTabs } from "./sheet-tabs.js";
 import { mountSidePanel, PanelWidth } from "./side-panel.js";
+import { slicerSelectionOps, workbookSlicers } from "./slicers.js";
 import { currentRegion, looksLikeHeader } from "./sort-target.js";
 import type { SplitBars, SplitPlacement } from "./split-bars.js";
 import { IncompleteDataError, SHEET_LIFECYCLE_MESSAGES, SheetwriteStore } from "./store.js";
@@ -236,6 +238,7 @@ import type {
 } from "./types/grid.js";
 import type { PivotDefinition, PivotResultView, PivotSourceField } from "./types/pivot.js";
 import type { CellRenderer, FilterHeaderSpan, Renderer, Theme } from "./types/render.js";
+import type { SheetSlicer } from "./types/slicer.js";
 import type { Store, VisibleWindowView } from "./types/store.js";
 import type { WorkbookTable } from "./types/table.js";
 import type {
@@ -947,6 +950,8 @@ export class GridImpl implements Grid {
   private readonly dispose_store: () => void;
   /** The object layer, made once its code is here; it loads with the first chart. */
   private object_layer: ObjectLayer | null = null;
+  /** ID of the selected slicer or timeline on the active sheet. */
+  private selected_slicer: string | null = null;
   private readonly object_layer_options: ObjectLayerOptions;
   /** The chart `selectChart` picked while the object layer's code was loading. */
   private pending_chart: string | null = null;
@@ -1324,6 +1329,10 @@ export class GridImpl implements Grid {
         return (table) => table_region(table, this.theme);
       },
     });
+    registerSelectedSlicer(this, () => {
+      const slicers = this.sheet_by_id(this.active_sheet)?.slicers ?? [];
+      return slicers.find((slicer) => slicer.id === this.selected_slicer) ?? null;
+    });
     registerPivotFitHost(this, {
       joinToken: () => this.document.historyJoin,
       fitColumns: (range, join, widths) => this.fit_columns_to(range, join, widths),
@@ -1647,6 +1656,32 @@ export class GridImpl implements Grid {
       readOnly: () => this.read_only,
       setChart: (chart) => this.setChart(chart, this.active_sheet),
       removeChart: (id) => this.removeChart(id, this.active_sheet),
+      slicers: () => this.sheet_by_id(this.active_sheet)?.slicers ?? [],
+      setSlicer: (slicer) => this.setSlicer(slicer, this.active_sheet),
+      removeSlicer: (id) => this.removeSlicer(id),
+      selectSlicerItems: (slicer, selection) => this.setSlicerSelection(slicer.id, selection),
+      onSelectSlicer: (slicer) => {
+        this.selected_slicer = slicer?.id ?? null;
+        // The Slicer and Timeline tabs follow the selected object.
+        this.queue_command_state_change();
+      },
+      // PivotChart field buttons come with the pivots add-on.
+      pivotChartFields: (chart) => pivotUiOf(this)?.chartFields(chart) ?? [],
+      openPivotChartField: (chart, button, at) => {
+        if (chart.pivot === undefined) return;
+        const header: PivotFieldButton = {
+          pivot: chart.pivot,
+          row: -1,
+          col: -1,
+          axis: button.axis,
+          fields: [button.field],
+          filtered: button.filtered,
+        };
+        this.with_filter_menu(
+          () => import("./pivot-dropdown.js"),
+          (pivots, host) => pivots.openPivotDropdown(host, header, 0, at),
+        );
+      },
       focusGrid: () => this.host.focus({ preventScroll: true }),
       icons: () => this.config?.icons,
       onSelect: (chart) => {
@@ -2416,10 +2451,15 @@ export class GridImpl implements Grid {
     }
   }
 
-  /** Match the object layer to the active sheet's charts; its code loads with the first chart. */
+  /** Match the object layer to the active sheet's objects; its code loads with the first one. */
   private sync_objects(): void {
     if (this.object_layer) this.object_layer.sync();
-    else if (this.object_layer_options.charts().length > 0) this.load_lazy_ui(objectLayerModule);
+    else if (
+      this.object_layer_options.charts().length > 0 ||
+      this.object_layer_options.slicers().length > 0
+    ) {
+      this.load_lazy_ui(objectLayerModule);
+    }
   }
 
   /** Run `use` on the note popover now, or once its code arrives. */
@@ -5260,6 +5300,34 @@ export class GridImpl implements Grid {
     return this.document.commit([{ op: "removeChart", sheet: owner, id }], "api");
   }
 
+  getSlicers(sheet: SheetId = this.active_sheet): readonly SheetSlicer[] {
+    return structuredClone(this.sheet_by_id(sheet)?.slicers ?? []);
+  }
+
+  setSlicer(slicer: SheetSlicer, sheet: SheetId = this.active_sheet): ApplyTransactionResult {
+    return this.document.commit(
+      [{ op: "setSlicer", sheet, slicer: structuredClone(slicer) }],
+      "api",
+    );
+  }
+
+  removeSlicer(id: string): ApplyTransactionResult {
+    const owner =
+      workbookSlicers(this.store.getWorkbook().sheets).find(({ slicer }) => slicer.id === id)
+        ?.sheet ?? this.active_sheet;
+    return this.document.commit([{ op: "removeSlicer", sheet: owner, id }], "api");
+  }
+
+  setSlicerSelection(
+    id: string,
+    selection: readonly CellScalar[] | { start: number; end: number } | null,
+  ): ApplyTransactionResult {
+    const sheets = this.store.getWorkbook().sheets;
+    const slicer = workbookSlicers(sheets).find((entry) => entry.slicer.id === id)?.slicer;
+    const ops = slicer ? slicerSelectionOps(sheets, slicer, selection ?? undefined) : [];
+    return this.document.commit(ops, "api");
+  }
+
   selectChart(id: string | null, sheet: SheetId = this.active_sheet): void {
     if (id !== null && sheet !== this.active_sheet) this.setActiveSheet(sheet);
     // Charts on other sheets are never selected, so there is nothing to deselect there.
@@ -6687,6 +6755,8 @@ function annotates_sheet(patch: DocumentOp): boolean {
     case "removeProtectedRange":
     case "setChart":
     case "removeChart":
+    case "setSlicer":
+    case "removeSlicer":
       return true;
     default:
       return false;
