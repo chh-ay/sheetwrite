@@ -94,6 +94,11 @@ a script nobody will run.
 
 ## Things worth knowing before you touch them
 
+- **The release's visual sweep is `test:ui-sweep`.** It captures every built
+  page and the spreadsheet's interactive states at phone, tablet and desktop
+  widths, in both themes, in Chromium and WebKit, and checks each capture in
+  the page. It needs the packages and the docs built and takes about half an
+  hour; [`ui-sweep/README.md`](ui-sweep/README.md) has the phases and checks.
 - **Published JavaScript is not minified.** Consumers' bundlers minify their
   own builds; readable package files keep stack traces and debugging in
   `node_modules` useful. The size report measures the packed files;
