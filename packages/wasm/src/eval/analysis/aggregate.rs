@@ -10,7 +10,7 @@ use super::super::functions::{apply_func, FuncAccumulator};
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix};
 use super::super::subtotal::SkippedCells;
 use super::super::value::number_from_value;
-use super::super::EvalPass;
+use super::super::{EvalAt, EvalPass};
 
 family_functions! {
     AGGREGATE,
@@ -74,10 +74,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
     args: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
