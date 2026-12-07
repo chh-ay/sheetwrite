@@ -1290,6 +1290,10 @@ impl CellStore {
         }
         QUERY_STATS.with(|stats| {
             let mut current = stats.get();
+            #[allow(
+                clippy::naive_bytecount,
+                reason = "one count per query for its statistics; not worth the `bytecount` dependency"
+            )]
             let caches = kinds
                 .iter()
                 .filter(|&&kind| kind == FILTER_CONTAINS)
@@ -2003,13 +2007,9 @@ pub(crate) fn numeric_cell_value(
         KIND_NUMBER => Some(sheet.cells.num_at(index)),
         KIND_FORMULA => {
             let key = key_for_index(sheet, index)?;
-            if formula_error_at(sheet, key, slots).is_none()
-                && sheet.cells.formula_value_kind(index) == FormulaValueKind::Number
-            {
-                Some(sheet.cells.num_at(index))
-            } else {
-                None
-            }
+            (formula_error_at(sheet, key, slots).is_none()
+                && sheet.cells.formula_value_kind(index) == FormulaValueKind::Number)
+                .then(|| sheet.cells.num_at(index))
         }
         _ => None,
     }
@@ -2643,7 +2643,7 @@ impl<'a> ComparableCell<'a> {
                     KIND_EMPTY => Self::Empty,
                     KIND_BOOL => Self::Bool(payload_num(payload) != 0.0),
                     KIND_STRING => Self::pool_text(strings, payload_str_id(payload))
-                        .unwrap_or(Self::Number(OrderedNumber(payload_num(payload)))),
+                        .unwrap_or_else(|| Self::Number(OrderedNumber(payload_num(payload)))),
                     _ => Self::Number(OrderedNumber(payload_num(payload))),
                 }
             }

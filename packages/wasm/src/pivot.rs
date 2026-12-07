@@ -290,10 +290,12 @@ impl PivotFilter {
                 fold_case(text, folded);
                 self.text_buckets.get(folded.as_str())
             }
-            _ => match key_part(value) {
-                Ok(part) => self.buckets.get(&part),
-                Err(_) => return false,
-            },
+            Value::Text(_) | Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+                match key_part(value) {
+                    Ok(part) => self.buckets.get(&part),
+                    Err(_) => return false,
+                }
+            }
         };
 
         // Equal keys share a bucket, but a bucket may also hold unequal
@@ -839,7 +841,7 @@ fn text_bytes(values: &[Value]) -> usize {
         .iter()
         .map(|value| match value {
             Value::Text(text) => text.len(),
-            _ => 0,
+            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
         })
         .sum()
 }
@@ -911,22 +913,19 @@ impl Axis {
         for (level, value) in keys.iter().enumerate() {
             let part = key_part(value).expect("key errors are checked before grouping");
             let hash = key_hash(parent, &part);
-            let group = match self.find(parent, hash, value) {
-                Some(group) => {
-                    let entry = &mut self.groups[group as usize];
-                    if row <= entry.donor && entry.label != *value {
-                        // Equal keys keep one hash, so relabeling keeps the
-                        // group in its chain.
-                        entry.label = value.clone();
-                        changed = true;
-                    }
-                    entry.donor = entry.donor.min(row);
-                    group
-                }
-                None => {
+            let group = if let Some(group) = self.find(parent, hash, value) {
+                let entry = &mut self.groups[group as usize];
+                if row <= entry.donor && entry.label != *value {
+                    // Equal keys keep one hash, so relabeling keeps the
+                    // group in its chain.
+                    entry.label = value.clone();
                     changed = true;
-                    self.insert(parent, hash, value.clone(), level as u32 + 1, row)
                 }
+                entry.donor = entry.donor.min(row);
+                group
+            } else {
+                changed = true;
+                self.insert(parent, hash, value.clone(), level as u32 + 1, row)
             };
             self.groups[group as usize].rows += 1;
             parent = group;
@@ -957,15 +956,12 @@ impl Axis {
             next_same_hash,
         };
 
-        let index = match self.free.pop() {
-            Some(index) => {
-                self.groups[index as usize] = group;
-                index
-            }
-            None => {
-                self.groups.push(group);
-                (self.groups.len() - 1) as u32
-            }
+        let index = if let Some(index) = self.free.pop() {
+            self.groups[index as usize] = group;
+            index
+        } else {
+            self.groups.push(group);
+            (self.groups.len() - 1) as u32
         };
 
         self.by_hash.insert(hash, index);
@@ -1226,7 +1222,7 @@ impl Axis {
                 .iter()
                 .map(|group| match &group.label {
                     Value::Text(text) => text.len(),
-                    _ => 0,
+                    Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0,
                 })
                 .sum::<usize>()
     }
@@ -1251,17 +1247,14 @@ impl TextIds {
         }
 
         let folded: Rc<str> = Rc::from(folded);
-        let id = match self.free.pop() {
-            Some(id) => {
-                self.texts[id as usize] = Some(folded.clone());
-                self.uses[id as usize] = 1;
-                id
-            }
-            None => {
-                self.texts.push(Some(folded.clone()));
-                self.uses.push(1);
-                (self.texts.len() - 1) as u32
-            }
+        let id = if let Some(id) = self.free.pop() {
+            self.texts[id as usize] = Some(Rc::clone(&folded));
+            self.uses[id as usize] = 1;
+            id
+        } else {
+            self.texts.push(Some(Rc::clone(&folded)));
+            self.uses.push(1);
+            (self.texts.len() - 1) as u32
         };
 
         self.ids.insert(folded, id);
@@ -1445,11 +1438,11 @@ impl ExactSum {
     }
 }
 
-/// Adds `number` exactly to the first `count` partials, and moves whole
+/// Adds `number` exactly to the first `start_count` partials, and moves whole
 /// carry units into `carry`. Returns the new partial count, at most
-/// `count + 1`, so `partials` needs one spare slot.
-fn grow_partials(partials: &mut [f64], count: usize, number: f64, carry: &mut i64) -> usize {
-    let mut count = count;
+/// `start_count + 1`, so `partials` needs one spare slot.
+fn grow_partials(partials: &mut [f64], start_count: usize, number: f64, carry: &mut i64) -> usize {
+    let mut count = start_count;
     let mut addend = number;
     loop {
         *carry += take_carry_units(&mut addend);
@@ -1473,6 +1466,10 @@ fn grow_partials(partials: &mut [f64], count: usize, number: f64, carry: &mut i6
 /// Moves the whole carry units out of `number` and returns their signed
 /// count. Each subtraction is exact: the unit is a multiple of the ulp of
 /// `number`, and the difference is smaller than `number`.
+#[allow(
+    clippy::while_float,
+    reason = "each step takes one whole unit off `number` exactly, so its size falls below the unit"
+)]
 fn take_carry_units(number: &mut f64) -> i64 {
     let mut units = 0;
     while number.abs() >= CARRY_UNIT {
@@ -1889,10 +1886,10 @@ fn field_name_ref(header: &Value, field: usize) -> Cow<'_, str> {
 pub(crate) fn field_name(header: &Value, field: usize) -> String {
     match header {
         Value::Text(text) if !text.is_empty() => text.to_string(),
-        Value::Number(number) => NumberText::of(*number).as_str().to_string(),
+        Value::Number(number) => NumberText::of(*number).as_str().to_owned(),
         Value::Bool(true) => "TRUE".into(),
         Value::Bool(false) => "FALSE".into(),
-        _ => format!("Column{}", field + 1),
+        Value::Text(_) | Value::Blank | Value::Error(_) => format!("Column{}", field + 1),
     }
 }
 
@@ -2856,20 +2853,17 @@ impl PivotCache {
                 )
             };
             let rows = self.pair_rows[pair.slot as usize];
-            let target = match self.pairs.get(&pair_key(row_parent, col_parent)) {
-                Some(&target) => {
-                    self.pair_rows[target as usize] += rows;
-                    target
-                }
-                None => {
-                    let target = self.new_pair(row_parent, col_parent, rows);
-                    created.push(SlotPair {
-                        row_group: row_parent,
-                        col_group: col_parent,
-                        slot: target,
-                    });
-                    target
-                }
+            let target = if let Some(&target) = self.pairs.get(&pair_key(row_parent, col_parent)) {
+                self.pair_rows[target as usize] += rows;
+                target
+            } else {
+                let target = self.new_pair(row_parent, col_parent, rows);
+                created.push(SlotPair {
+                    row_group: row_parent,
+                    col_group: col_parent,
+                    slot: target,
+                });
+                target
             };
             let (from, to) = (pair.slot as usize * values, target as usize * values);
             for index in 0..values {
@@ -3626,7 +3620,7 @@ impl PivotCache {
         };
         match value {
             Value::Blank => Err(FormulaError::Ref),
-            value => Ok(value),
+            Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_) => Ok(value),
         }
     }
 

@@ -507,11 +507,6 @@ fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
                 index += 1;
                 continue;
             }
-            (Some(Tok::Error(FormulaError::Ref)), _) => {
-                found.push(Reference::whole(lexemes, index, index));
-                index += 1;
-                continue;
-            }
             (Some(Tok::Ident(..)), Some(Tok::Structured(_))) => {
                 found.push(Reference::whole(lexemes, index, index + 1));
                 index += 2;
@@ -540,7 +535,7 @@ fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
             {
                 (index + 3, true)
             }
-            (Some(Tok::Structured(_)), _) => {
+            (Some(Tok::Error(FormulaError::Ref) | Tok::Structured(_)), _) => {
                 found.push(Reference::whole(lexemes, index, index));
                 index += 1;
                 continue;

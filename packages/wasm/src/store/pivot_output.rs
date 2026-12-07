@@ -291,7 +291,7 @@ mod saved {
     }
 
     impl SavedPivot {
-        fn shows_same_output(&self, other: &SavedPivot) -> bool {
+        fn shows_same_output(&self, other: &Self) -> bool {
             self.sheet == other.sheet
                 && self.anchor == other.anchor
                 && self.rows == other.rows
@@ -425,12 +425,11 @@ mod saved {
                 let same = previous
                     .iter()
                     .position(|old| old.shows_same_output(&pivot));
-                match same {
-                    Some(index) => registry.pivots.push(previous.swap_remove(index)),
-                    None => {
-                        self.sheets[sheet].formulas.mark_cell_dirty(pivot.anchor);
-                        registry.pivots.push(pivot);
-                    }
+                if let Some(index) = same {
+                    registry.pivots.push(previous.swap_remove(index));
+                } else {
+                    self.sheets[sheet].formulas.mark_cell_dirty(pivot.anchor);
+                    registry.pivots.push(pivot);
                 }
             }
             for removed in previous {
