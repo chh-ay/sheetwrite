@@ -126,12 +126,15 @@
 }
 
 /* Excel's Chart Elements button (+), on a selected chart's frame, inside its
-   top-right corner for the same reason as Edit chart. */
+   top-right corner for the same reason as Edit chart. It is at least the
+   pointer's target wide, square on a touch screen, where Edit chart sits
+   one target to its left. */
 .sheetwrite-object .sheetwrite-object-elements {
   position: absolute;
   top: var(--sheetwrite-space-3);
   right: var(--sheetwrite-space-3);
   display: none;
+  min-width: var(--sheetwrite-target, var(--sheetwrite-chip-min));
   box-shadow: var(--sheetwrite-shadow-sm);
 }
 
@@ -293,13 +296,37 @@
   font-size: var(--sheetwrite-text-sm);
 }
 
+/* Time Level: a select drawn as Excel's accent text and chevron. With no
+   native arrow (appearance: none), WebKit also gives it a touch target's
+   height; the chevron lies over its end and lets taps through. */
+.sheetwrite-timeline-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--sheetwrite-slicer-accent);
+}
+
 .sheetwrite-timeline-level {
+  appearance: none;
   min-height: var(--sheetwrite-target);
+  margin: 0;
+  padding: 0 var(--sheetwrite-icon-size) 0 0;
   border: none;
   background: none;
-  color: var(--sheetwrite-slicer-accent);
+  color: inherit;
   font: inherit;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.sheetwrite-timeline-level:disabled {
+  cursor: default;
+}
+
+.sheetwrite-timeline-picker > .sheetwrite-chevron {
+  position: absolute;
+  inset-inline-end: 0;
+  pointer-events: none;
 }
 
 /* The band of periods, as Excel draws it: evenly sized tiles with each

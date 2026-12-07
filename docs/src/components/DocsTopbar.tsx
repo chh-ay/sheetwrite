@@ -51,7 +51,8 @@ function NavigationMenu(props: { readonly activeHref?: string; readonly tab: Doc
 /**
  * The tabs for each part of the docs on the left; search, GitHub and the theme
  * on the right. Where the sidebar does not fit, the bar also carries the brand
- * and the menu button, and the tabs move to a second row that scrolls sideways.
+ * and the menu button, and the tabs move to a second row; on a phone that row
+ * drops the icons and shows a tab's short label, so every tab fits.
  */
 export function DocsTopbar(props: { readonly activeTab: DocsTabId; readonly activeHref?: string }) {
   return (
@@ -74,7 +75,12 @@ export function DocsTopbar(props: { readonly activeTab: DocsTabId; readonly acti
               href={tab.href}
             >
               <Icon name={tab.icon} />
-              <span>{tab.label}</span>
+              <span class="sw-docs-tabs__label">{tab.label}</span>
+              {tab.shortLabel !== undefined && (
+                <span aria-hidden="true" class="sw-docs-tabs__short">
+                  {tab.shortLabel}
+                </span>
+              )}
             </a>
           )}
         </For>

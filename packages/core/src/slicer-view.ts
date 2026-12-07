@@ -337,7 +337,16 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
       picker.addEventListener("change", () =>
         context.save({ ...current, level: picker.value as TimelineLevel }),
       );
-      bar.appendChild(picker);
+      // Excel's Time Level reads as text with a chevron; the select draws
+      // no native arrow, so WebKit honours its touch target height too.
+      bar.appendChild(
+        h(
+          "span",
+          "sheetwrite-timeline-picker",
+          picker,
+          h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+        ),
+      );
     }
     parts.push(bar);
 

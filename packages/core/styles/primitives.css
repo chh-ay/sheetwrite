@@ -693,6 +693,24 @@
   cursor: pointer;
 }
 
+/* On a touch screen a check, radio or switch with no label around it, such
+   as the Rules Manager's Stop If True, reaches the whole target with a
+   transparent ::after, as a dialog's buttons do with their ::before (a
+   check's ::before draws its mark). The inset rounds outward to whole
+   pixels, as the box's own size is fractional. Inside a label, the label is
+   the target. */
+@media (pointer: coarse) {
+  :is(.sheetwrite-check, .sheetwrite-radio, .sheetwrite-switch):not(label *) {
+    position: relative;
+  }
+
+  :is(.sheetwrite-check, .sheetwrite-radio, .sheetwrite-switch):not(label *)::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, round(down, (100% - var(--sheetwrite-target)) / 2, var(--sheetwrite-hairline)));
+  }
+}
+
 /* Segmented control and dialog tabs: segments in a track. Every segment is
    inset by exactly one --sheetwrite-inset on all sides (the track's padding,
    no margins, stretched), and its radius is the track's inner radius less

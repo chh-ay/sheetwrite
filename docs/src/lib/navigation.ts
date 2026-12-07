@@ -36,10 +36,11 @@ export type NavigationItem = NavigationPage | NavigationGroup;
 /** The parts of the documentation, one tab each in the top bar. */
 export type DocsTabId = "guides" | "api" | "formulas" | "changelog" | "showcases";
 
-/** One top-bar tab: its landing page and icon. */
+/** One top-bar tab: its landing page and icon, and a shorter label for a phone's row. */
 export interface DocsTab {
   readonly id: DocsTabId;
   readonly label: string;
+  readonly shortLabel?: string;
   readonly href: string;
   readonly icon: IconName;
 }
@@ -47,7 +48,7 @@ export interface DocsTab {
 /** The top-bar tabs, in order. Showcases leaves the documentation. */
 export const DOCS_TABS: readonly DocsTab[] = [
   { id: "guides", label: "Guides", href: "/docs/", icon: "tab-guides" },
-  { id: "api", label: "API Reference", href: "/docs/api/", icon: "tab-api" },
+  { id: "api", label: "API Reference", shortLabel: "API", href: "/docs/api/", icon: "tab-api" },
   {
     id: "formulas",
     label: "Formulas",
