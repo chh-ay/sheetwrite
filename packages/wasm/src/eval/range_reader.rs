@@ -8,7 +8,7 @@
 //! error cells as values for criteria ranges.
 
 use super::preview_limits::RangeRead;
-use super::{EvalPass, LiteralSources};
+use super::{EvalAt, EvalPass, LiteralSources};
 
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, KIND_EMPTY};
@@ -154,10 +154,12 @@ impl<'a> RangeReader<'a> {
     pub(crate) fn dense_value_at(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
         let index = self.view.data.cells.idx(row, col);
         if self.view.data.cells.source_kind_at(index) != KIND_EMPTY {
-            return self
-                .view
-                .store
-                .eval_at(self.view.sheet, row, col, pass, self.view.depth + 1);
+            return self.view.store.eval_at(
+                EvalAt::new(self.view.sheet, self.view.depth + 1),
+                row,
+                col,
+                pass,
+            );
         }
 
         let (kind, payload) = self
@@ -195,11 +197,10 @@ impl<'a> RangeReader<'a> {
         }
 
         Ok(self.view.store.eval_at(
-            self.view.sheet,
+            EvalAt::new(self.view.sheet, self.view.depth + 1),
             self.row,
             self.col,
             pass,
-            self.view.depth + 1,
         ))
     }
 }
