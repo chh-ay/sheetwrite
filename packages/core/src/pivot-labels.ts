@@ -4,8 +4,8 @@
 // cells take their value field's format instead (see `PivotValueField`).
 
 import { numberFormatDateKind } from "./number-format-kind.js";
-import { sourceFieldSpan } from "./panels/pivot-model.js";
 import { PIVOT_GROUP_FIELD_BASE } from "./pivot-calculations.js";
+import { sourceFieldSpan } from "./pivot-source-cells.js";
 import type { Column } from "./types/cell.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { Sheet } from "./types/document.js";

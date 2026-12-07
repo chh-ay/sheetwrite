@@ -1,10 +1,12 @@
 // Insert › Filters › Slicer and Timeline on a worksheet, and Excel's
 // contextual Slicer and Timeline tabs, which show while a slicer or timeline
-// is selected. Each change saves the selected object as one undo step.
+// is selected; all with the pivots add-on. Each change saves the selected
+// object as one undo step.
 
 import { selectedSlicerOf } from "../grid-dialogs.js";
 import { loadPanels } from "../panels/panel-loader.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
+import { pivotsInstalled } from "../pivot-ui.js";
 import { applySlicerStyle } from "../slicer-style.js";
 import type { Grid } from "../types/grid.js";
 import type { SheetSlicer, Slicer, Timeline } from "../types/slicer.js";
@@ -38,7 +40,7 @@ export const INSERT_TIMELINE: RibbonButtonSpec = {
   availability: "edit",
   large: true,
   run: insert("timeline"),
-  available: (grid) => selectedPivot(grid) !== null,
+  available: (grid) => pivotsInstalled() && selectedPivot(grid) !== null,
 };
 
 /** Save the selected slicer or timeline with `change`; null when none is selected. */
@@ -228,7 +230,7 @@ const columns_field: RibbonFieldSpec = {
 export const SLICER_TAB: RibbonTabSpec = {
   label: "Slicer",
   keyTip: "JS",
-  contextual: (grid) => selectedSlicerOf(grid)?.kind === "slicer",
+  contextual: (grid) => pivotsInstalled() && selectedSlicerOf(grid)?.kind === "slicer",
   reduceOrder: ["slicerSize", "slicerButtons", "slicerStyles", "slicerProperties"],
   groups: [
     {
@@ -313,7 +315,7 @@ const show_option = (
 export const TIMELINE_TAB: RibbonTabSpec = {
   label: "Timeline",
   keyTip: "JL",
-  contextual: (grid) => selectedSlicerOf(grid)?.kind === "timeline",
+  contextual: (grid) => pivotsInstalled() && selectedSlicerOf(grid)?.kind === "timeline",
   reduceOrder: ["timelineSize", "timelineShow", "timelineStyles", "timelineProperties"],
   groups: [
     {

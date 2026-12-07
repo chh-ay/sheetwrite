@@ -5,7 +5,7 @@ import { iconNode } from "./icons/resolve.js";
 import { boundShortcutLabel, formatShortcut, isKeyboardAction, parseShortcut } from "./keymap.js";
 import { drillsDown, fitPopup, POPUP_VIEWPORT_MARGIN, popupPosition } from "./menu-surface.js";
 import { menuRow, SUBMENU_HOVER_MS } from "./menu.js";
-import { pivotHoldsCell, pivotMenuAt, pivotMenuLoad } from "./panels/panel-loader.js";
+import { pivotAt, pivotUiOf } from "./pivot-ui.js";
 import { checkIconStyles, checkStylePart } from "./style-parts.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type {
@@ -200,6 +200,20 @@ function touch_bar_items(
   };
 }
 
+/**
+ * The cell menu of a pivot's output before its PivotTable menu can be built:
+ * the pivot is not computed, its code has not loaded, or the pivots add-on is
+ * not installed. Copy and Format Cells, never the cell commands the output
+ * refuses; a read-only grid edits no pivot, so it offers Copy only.
+ * `clearFormat` is the ribbon's stand-in for every edit command.
+ */
+function pivot_fallback_items(grid: Grid, field_list: boolean): ContextMenuItem[] {
+  if (grid.getCommandState("clearFormat").disabled) return [{ action: "copy" }];
+  return field_list
+    ? [{ action: "copy" }, { action: "formatCells" }, { action: "pivotFields" }]
+    : [{ action: "copy" }, { action: "formatCells" }];
+}
+
 /** Drops hidden rows, then leading, trailing and doubled separators. */
 function visible_items(
   items: readonly ContextMenuItem[],
@@ -312,13 +326,17 @@ export class ContextMenu {
     }
 
     // A pivot's output gets Excel's PivotTable menu in place of the cell
-    // menu. It is in the panel chunk: the menu opens once that has loaded.
-    // A failed load still opens Copy and Format Cells (`pivotMenuAt`), and
-    // the rejection reaches the host as other chunk loads do.
+    // menu. It comes with the pivots add-on, in the panel chunk: the menu
+    // opens once that has loaded. A failed load still opens Copy and Format
+    // Cells, and the rejection reaches the host as other chunk loads do.
     const cell = context.cell;
+    const ui = pivotUiOf(this.grid);
     const rows = (): readonly ContextMenuItem[] =>
-      pivotMenuAt(this.grid, cell) ?? this.built_in_items();
-    const loading = pivotMenuLoad(this.grid, cell);
+      ui?.menuAt(cell) ??
+      (pivotAt(this.grid, cell) === undefined
+        ? this.built_in_items()
+        : pivot_fallback_items(this.grid, ui !== undefined));
+    const loading = ui?.menuLoad(cell) ?? null;
     if (loading === null) this.show(context, rows());
     else void loading.finally(() => this.show(context, rows()));
   }
@@ -360,7 +378,7 @@ export class ContextMenu {
     if (
       typeof configured === "function" ||
       Array.isArray(configured) ||
-      (context.cell !== null && pivotHoldsCell(this.grid, context.cell))
+      (context.cell !== null && pivotAt(this.grid, context.cell) !== undefined)
     ) {
       this.open(context);
       return;

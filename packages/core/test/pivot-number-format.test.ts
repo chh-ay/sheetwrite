@@ -11,12 +11,13 @@ import {
   type WorkbookSnapshot,
 } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type { CellStyle, Renderer } from "../src/types.js";
 import { setXlsxWorkbookBackend } from "../src/xlsx-slots.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [pivotsAddon()] });
 });
 
 let restore: () => void;

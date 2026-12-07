@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { createGrid, initSheetwrite } from "../src/index.js";
 import type { DocumentOp, PivotDefinition } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
+import { pivotsAddon } from "../src/pivots.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import { elementAdded, installCoreStyles } from "./fixtures.js";
 
 it("inserts a pivot and edits its field list with one setPivot per action", async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [pivotsAddon()] });
   const restore = installCanvasTestStubs();
   const remove_styles = installCoreStyles();
   const host = document.createElement("div");

@@ -7,6 +7,7 @@
 // https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart
 
 import { gridAlert } from "../grid-dialogs.js";
+import { sourceDataRange } from "../pivot-source-cells.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellScalar, Column } from "../types/cell.js";
@@ -16,7 +17,6 @@ import type { Grid } from "../types/grid.js";
 import type { PivotDefinition } from "../types/pivot.js";
 import type { WorkbookTable, WorkbookTableColumn } from "../types/table.js";
 import { pivotCellAt } from "./pivot-cell.js";
-import { sourceDataRange } from "./pivot-model.js";
 
 /** Excel's message when Enable Show Details is off, or the cell is not a value. */
 export const PIVOT_CANNOT_CHANGE = "Cannot change this part of a PivotTable report.";

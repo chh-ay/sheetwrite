@@ -83,6 +83,12 @@
       "node": "./dist/bundled/external-links.js",
       "default": "./dist/external-links.js"
     },
+    "./pivots": {
+      "types": "./dist/pivots.d.ts",
+      "bun": "./dist/bundled/pivots.js",
+      "node": "./dist/bundled/pivots.js",
+      "default": "./dist/pivots.js"
+    },
     "./shell": {
       "types": "./dist/shell.d.ts",
       "bun": "./dist/bundled/shell.js",

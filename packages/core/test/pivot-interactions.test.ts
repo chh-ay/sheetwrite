@@ -16,11 +16,12 @@ import {
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { editPivotCell, pivotDataFormula } from "../src/panels/pivot-actions.js";
 import { showPivotDetails } from "../src/panels/pivot-drill.js";
+import { pivotsAddon } from "../src/pivots.js";
 import { storeEngine } from "../src/store/engine-registry.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 
 beforeAll(async () => {
-  await initSheetwrite();
+  await initSheetwrite({ addons: [pivotsAddon()] });
 });
 
 let restore: () => void;

@@ -39,6 +39,7 @@
         "src/history-archive.ts",
         "src/history-indexeddb.ts",
         "src/indexeddb.ts",
+        "src/pivots.ts",
         "src/shell.ts",
         "src/sync-entry.ts",
         "src/testing.ts",
