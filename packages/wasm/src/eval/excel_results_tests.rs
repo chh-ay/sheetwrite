@@ -2528,12 +2528,22 @@ fn text_applies_the_number_format_codes() {
         ),
         ("=TEXT(1.25,\"[h]:mm\")", "30:00"),
         ("=TEXT(40944.5,\"yyyy-mm-dd hh:mm\")", "2012-02-05 12:00"),
-        // A percent code that takes the number past the largest double:
-        // Microsoft 365 Excel shows #VALUE! (Excel check
+        // TEXT's result holds at most 255 characters; a longer one, and a
+        // percent code that takes the number past the largest double, is
+        // #VALUE! (Microsoft 365 Excel 16.0; Excel check
         // text-percent-overflow).
         ("=TEXT(9.99999999999999E+307,\"0%\")", "#VALUE!"),
         ("=TEXT(-9.99999999999999E+307,\"0.0%;(0.0%)\")", "#VALUE!"),
         ("=TEXT(1E+305,\"0%%\")", "#VALUE!"),
+        ("=TEXT(1E+305,\"0%\")", "#VALUE!"),
+        ("=LEN(TEXT(1E+254,\"0\"))", "255"),
+        ("=TEXT(1E+255,\"0\")", "#VALUE!"),
+        ("=LEN(TEXT(1E+253,\"0;(0)\"))", "254"),
+        ("=TEXT(-1E+253,\"0;(0)\")", "#VALUE!"),
+        ("=TEXT(1E+250,\"0.0000\")", "#VALUE!"),
+        ("=LEN(TEXT(REPT(\"a\",255),\"@\"))", "255"),
+        ("=TEXT(REPT(\"a\",256),\"@\")", "#VALUE!"),
+        ("=TEXT(REPT(\"a\",256),\"General\")", "#VALUE!"),
     ]);
 }
 

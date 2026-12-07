@@ -16,4 +16,4 @@ A percent sign multiplies the number by 100 before TEXT writes it. Near Excel's 
    - `=TEXT(1E+305,"0%%")`
 2. Write down what each cell shows.
 
-Expected: `#VALUE!` in all three cells. Microsoft 365 Excel showed `#VALUE!` in the 0.8.0 checks, not the `#NUM!` Excel gives a numeric result too large to show, and Sheetwrite returns `#VALUE!` too. If Excel shows text or another error, attach a screenshot to #433.
+Expected: `#VALUE!` in all three cells. Microsoft 365 Excel showed `#VALUE!` in the 0.8.0 checks, not the `#NUM!` Excel gives a numeric result too large to show, and Sheetwrite returns `#VALUE!` too. The rule behind it is TEXT's 255-character limit: any TEXT result longer than 255 characters is `#VALUE!`, so `=TEXT(1E+305,"0%")` is `#VALUE!` as well, although its product still fits. If Excel shows text or another error, attach a screenshot to #433.
