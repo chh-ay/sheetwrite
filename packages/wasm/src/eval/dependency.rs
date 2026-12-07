@@ -14,12 +14,6 @@ use crate::types::{
     AbsCellKey, CellRange, FormulaEntry, FormulaError, ReadSet, FORMULA_RECURSION_LIMIT,
 };
 
-/// One change of an exact edge: the source cell, its reader, and whether the edge is added.
-type EdgeChange = (AbsCellKey, FormulaId, bool);
-
-/// The cells and the ranges that one formula reads.
-type ReadLists<'a> = (&'a [AbsCellKey], &'a [CellRange]);
-
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's
 /// formulas rebuilds instead: its removals and additions then cost about what
@@ -471,7 +465,7 @@ impl DepIndex {
     }
 
     /// Rewrites each band touched by `changes` once: `(source, reader, added)`.
-    fn patch_exact(&mut self, changes: &mut [EdgeChange]) {
+    fn patch_exact(&mut self, changes: &mut [(AbsCellKey, FormulaId, bool)]) {
         // (sheet, col, row, added, reader) order: by the last two, then
         // stably by the cell.
         sort_by_key96(changes, |&(_, reader, added)| {
@@ -1501,7 +1495,7 @@ impl<'a> EdgeCursor<'a> {
     ) -> Self {
         match node {
             DependencyNode::Formula(position) => {
-                let (cells, ranges): ReadLists<'a> =
+                let (cells, ranges): (&'a [AbsCellKey], &'a [CellRange]) =
                     slots.get(formulas[position].1).map_or((&[], &[]), |entry| {
                         (&entry.reads.cells, &entry.reads.ranges)
                     });
@@ -1972,18 +1966,15 @@ mod tests {
     use crate::types::Value;
     use std::cmp::Reverse;
 
-    /// Each source with the formulas that read it.
-    type Readers<K> = Vec<(K, Vec<FormulaId>)>;
-
     type IntervalRow = (u32, u32, usize, u32);
 
     /// Everything a rebuild derives from the entries. Reader order carries no
     /// meaning, so reader lists are compared sorted.
     #[derive(Debug, PartialEq)]
     struct IndexContents {
-        exact: Readers<AbsCellKey>,
+        exact: Vec<(AbsCellKey, Vec<FormulaId>)>,
         exact_sources: usize,
-        ranges: Readers<CellRange>,
+        ranges: Vec<(CellRange, Vec<FormulaId>)>,
         intervals: Vec<[Vec<IntervalRow>; 2]>,
         formulas: usize,
         dynamic_array_formulas: usize,

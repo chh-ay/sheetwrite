@@ -54,21 +54,6 @@ pub(crate) use cell_path::{CellArea, CellPath};
 use layout::{page_words, report_filters};
 pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
 
-/// The positions of a parent's children: first and one past the last.
-type ChildSpan = (u32, u32);
-
-/// Error rows by source row.
-type ErrorRows = BTreeMap<u32, FormulaError>;
-
-/// Row counts by `(tag, key)`.
-type KeyCounts = BTreeMap<(u8, u64), u32>;
-
-/// A visit of one measure cell.
-type MeasureVisit<'v> = dyn FnMut(&MeasureCell<'_>) + 'v;
-
-/// A group, its parent, its depth and its label as the output shows it.
-type ShownGroup = (u32, u32, u32, Value);
-
 /// Row and column groups one pivot may hold; more gives `#NUM!`.
 pub(crate) const MAX_PIVOT_GROUPS: usize = 100_000;
 
@@ -1193,7 +1178,7 @@ impl Axis {
         });
 
         // Children of one parent are adjacent after the sort.
-        let mut spans: FxHashMap<u32, ChildSpan> = FxHashMap::default();
+        let mut spans: FxHashMap<u32, (u32, u32)> = FxHashMap::default();
         for (position, &group) in children.iter().enumerate() {
             let parent = self.groups[group as usize].parent;
             spans
@@ -1567,13 +1552,13 @@ struct Partial {
         clippy::box_collection,
         reason = "Error-free partials retain one pointer, not an inline tree header"
     )]
-    errors: Option<Box<ErrorRows>>,
+    errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
     #[allow(
         clippy::box_collection,
         reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
     )]
-    multiset: Option<Box<KeyCounts>>,
+    multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
 
 /// Number bits that sort like the numbers: flip negatives, set the sign bit
@@ -2480,7 +2465,7 @@ impl PivotCache {
         &self,
         layout: &PivotLayout,
         include_empty: bool,
-        evaluate: &mut MeasureVisit<'_>,
+        evaluate: &mut dyn FnMut(&MeasureCell<'_>),
     ) {
         if layout.placeholder || !self.outputs.iter().any(|value| value.measure.is_some()) {
             return;
@@ -2530,7 +2515,7 @@ impl PivotCache {
         layout: &PivotLayout,
         scratch: &mut CellScratch,
         axes: [&ShownAncestors; 2],
-        evaluate: &mut MeasureVisit<'_>,
+        evaluate: &mut dyn FnMut(&MeasureCell<'_>),
     ) {
         let CellScratch {
             starts,
@@ -3527,7 +3512,7 @@ impl PivotCache {
     /// output shows it, so a base item names a grouped field's item by text.
     fn show_as_axis(&self, on_rows: bool, order: &AxisOrder<'_>) -> ShowAsAxis {
         let axis = self.axis(on_rows);
-        let groups: Vec<ShownGroup> = axis
+        let groups: Vec<(u32, u32, u32, Value)> = axis
             .ordered(order, true, true, false)
             .into_iter()
             .filter(|&group| group != ROOT)

@@ -3,9 +3,6 @@
 
 use super::*;
 
-/// A filter formula and the rows it keeps.
-type FilterCase<'a> = (&'a str, &'a [u32]);
-
 #[test]
 fn numeric_sort_radix_boundary_matches_comparison_contract() {
     let mut store = CellStore::new();
@@ -631,7 +628,7 @@ mod dense_reader_fast_paths {
     #[test]
     fn filter_rows_matches_formula_results_and_spilled_values() {
         let (store, sheet) = formula_column();
-        let cases: [FilterCase<'_>; 6] = [
+        let cases: [(&str, &[u32]); 6] = [
             ("needle", &[1, 5]),
             ("5", &[0, 4, 10]),
             ("2", &[8, 10]),

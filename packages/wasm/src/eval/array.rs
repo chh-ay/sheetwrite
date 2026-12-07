@@ -74,18 +74,6 @@ pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
 #[cfg(feature = "analysis")]
 pub(crate) use super::analysis::lambda::Shapes;
 
-/// An array's rows, columns and cell count.
-pub(crate) type ArrayShape = (usize, usize, usize);
-
-/// An area's rows and columns.
-pub(crate) type Extent = (usize, usize);
-
-/// The first and last representative of one hash's collision chain.
-type Chain = (usize, usize);
-
-/// A distinct item: its first position, its count, and the next representative of its hash.
-type Representative = (usize, usize, Option<usize>);
-
 #[cfg(not(feature = "analysis"))]
 #[derive(Clone, Copy)]
 pub(crate) struct Shapes<'a>(std::marker::PhantomData<&'a ()>);
@@ -315,7 +303,7 @@ pub(crate) fn call_shape(func: Func, args: &[Ast]) -> Shape {
     }
 }
 
-fn sequence_shape(args: &[Ast]) -> Result<ArrayShape, FormulaError> {
+fn sequence_shape(args: &[Ast]) -> Result<(usize, usize, usize), FormulaError> {
     if args.is_empty() || args.len() > 4 {
         return Err(FormulaError::Value);
     }
@@ -873,7 +861,7 @@ impl CellStore {
         ast: &Ast,
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ArrayShape, FormulaError> {
+    ) -> Result<(usize, usize, usize), FormulaError> {
         match ast {
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
                 let names = self.name_scope(formula_sheet);
@@ -1332,8 +1320,9 @@ impl CellStore {
         let reader = array.reader();
 
         // Store collision chains in insertion order, without an allocation per hash.
-        let mut buckets: FxHashMap<u64, Chain> = FxHashMap::default();
-        let mut representatives: Vec<Representative> = Vec::with_capacity(item_count);
+        let mut buckets: FxHashMap<u64, (usize, usize)> = FxHashMap::default();
+        let mut representatives: Vec<(usize, usize, Option<usize>)> =
+            Vec::with_capacity(item_count);
         let mut comparisons = 0usize;
         for item in 0..item_count {
             let hash = item_hash(reader, item, by_col);

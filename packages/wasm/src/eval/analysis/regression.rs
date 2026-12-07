@@ -1,7 +1,6 @@
 //! Least-squares arrays, FREQUENCY, MODE.MULT, PROB and legacy statistical names.
 
 use super::super::array::{ast_produces_array, Shapes};
-use super::super::array::{ArrayShape, Extent};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
@@ -118,7 +117,7 @@ fn argument_shape(
     ast: &Ast,
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<ArrayShape, FormulaError> {
+) -> Result<(usize, usize, usize), FormulaError> {
     match ast {
         Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) | Ast::Error(_) => Ok((1, 1, 1)),
         // A scalar expression such as 1/0 or A1*2 gives one value; its
@@ -166,7 +165,7 @@ pub(crate) fn shape(
     args: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<ArrayShape, FormulaError> {
+) -> Result<(usize, usize, usize), FormulaError> {
     let (rows, cols) = if function == Function::FREQUENCY {
         if args.len() != FREQUENCY_ARGS {
             return Err(FormulaError::Value);
@@ -237,7 +236,7 @@ const fn prediction_shape(
     is_vertical: bool,
     new_rows: usize,
     new_cols: usize,
-) -> Result<Extent, FormulaError> {
+) -> Result<(usize, usize), FormulaError> {
     if predictors == 1 {
         Ok((new_rows, new_cols))
     } else if is_vertical {

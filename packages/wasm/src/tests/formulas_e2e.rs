@@ -3,9 +3,6 @@
 
 use super::*;
 
-/// A formula, its result's columns, and its expected cells.
-type ArrayCase<'a> = (&'a str, usize, &'a [&'a str]);
-
 #[test]
 fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources() {
     let mut store = CellStore::new();
@@ -196,7 +193,7 @@ fn let_binding_and_expansion_limits_are_deterministic() {
 
 #[test]
 fn array_operators_broadcast_each_axis_and_keep_element_errors() {
-    let cases: &[ArrayCase<'_>] = &[
+    let cases: &[(&str, usize, &[&str])] = &[
         ("={1,2,3}+{10;20}", 3, &["11", "12", "13", "21", "22", "23"]),
         ("={1;2}+{10;20;30}", 1, &["11", "22", "#N/A"]),
         ("={1,2}+{10,20,30}", 3, &["11", "22", "#N/A"]),

@@ -10,7 +10,6 @@
 use std::cmp::Ordering;
 
 use super::super::array::{ast_produces_array, Shapes};
-use super::super::array::{ArrayShape, Extent};
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
@@ -155,7 +154,7 @@ fn source_extent(
     ast: &Ast,
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<Option<Extent>, FormulaError> {
+) -> Result<Option<(usize, usize)>, FormulaError> {
     if !is_array_argument(ast, pass.shapes(store.name_scope(sheet))) {
         return Ok(Some((1, 1)));
     }
@@ -205,7 +204,7 @@ fn wrap_extent(cells: usize, wrap_count: f64) -> (usize, usize) {
 fn stack_extent(
     function: Function,
     extents: impl Iterator<Item = Result<Option<(usize, usize)>, FormulaError>>,
-) -> Result<Option<Extent>, FormulaError> {
+) -> Result<Option<(usize, usize)>, FormulaError> {
     let is_horizontal = function == Function::HSTACK;
     let mut joined = 0usize;
     let mut widest = 0usize;
@@ -334,7 +333,7 @@ pub(super) fn shape(
     args: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<ArrayShape, FormulaError> {
+) -> Result<(usize, usize, usize), FormulaError> {
     let (rows, cols) = match estimate(store, function, args, sheet, pass)? {
         Estimate::Exact { rows, cols } => (rows, cols),
         Estimate::Approximate {

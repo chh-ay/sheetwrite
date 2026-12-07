@@ -28,15 +28,6 @@ use crate::formula_slots::FormulaResults;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
-/// The identity of one related evaluation.
-type Identity = (usize, usize, u64);
-
-/// A comparison a row must pass, with the column on the left.
-type Predicate = (ColumnRef, CmpOp, Value);
-
-/// The index of a column, by its name.
-type IndexOf<'f> = dyn Fn(&str) -> Option<usize> + 'f;
-
 /// A measure resolved once per pivot pass: its formula with each model
 /// column replaced by a local name, and the columns those names stand for.
 struct PreparedMeasure {
@@ -369,7 +360,7 @@ impl CellStore {
         // as every region of one quarter under ALL of the region, share one
         // evaluation; the values are freed with the update.
         let mut identities = vec![u64::MAX; related.len()];
-        let mut known: Vec<(Identity, Value)> = Vec::new();
+        let mut known: Vec<((usize, usize, u64), Value)> = Vec::new();
         // Rows grouped by ancestors, one entry per pair of kept depths met,
         // and for each kept slot the entry and run of the current cell.
         let mut ancestors: Vec<AncestorRows> = Vec::new();
@@ -777,7 +768,7 @@ struct ContextEdit {
     /// replaces the filters on its column.
     removed: Vec<ColumnRef>,
     /// Comparisons each row must pass, with the column on the left.
-    predicates: Vec<Predicate>,
+    predicates: Vec<(ColumnRef, CmpOp, Value)>,
 }
 
 impl CellStore {
@@ -1010,7 +1001,7 @@ fn number_parameters(ast: &mut Ast, owner: usize, owners: &[usize], calculated: 
     rename(ast, &index_of);
 }
 
-fn rename(ast: &mut Ast, index_of: &IndexOf<'_>) {
+fn rename(ast: &mut Ast, index_of: &dyn Fn(&str) -> Option<usize>) {
     if let Ast::Name(name) = ast {
         if let Some(index) = index_of(name) {
             *ast = Ast::Parameter {

@@ -17,9 +17,6 @@ use crate::cell_move::{move_cell_refs, CellMove};
 use crate::store::names::NameTable;
 use crate::types::FormulaError;
 
-/// A visit of one node of a formula tree.
-type AstVisit<'v> = dyn FnMut(&Ast) + 'v;
-
 /// Move the relative references of a copied formula by the distance from
 /// its source cell to its target cell. Absolute parts stay; a reference
 /// moved off the sheet becomes `#REF!`.
@@ -420,7 +417,12 @@ fn has_defined_name(ast: &Ast) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
-fn for_each_reference(ast: &Ast, names: bool, table: Option<&NameTable>, visit: &mut AstVisit<'_>) {
+fn for_each_reference(
+    ast: &Ast,
+    names: bool,
+    table: Option<&NameTable>,
+    visit: &mut dyn FnMut(&Ast),
+) {
     match ast {
         Ast::Cell(..)
         | Ast::SheetCell(..)

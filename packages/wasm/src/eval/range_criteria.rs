@@ -13,9 +13,6 @@ use crate::types::{
     KIND_STRING,
 };
 
-/// A pool text id and whether it matches.
-type TextAnswer = (u32, bool);
-
 #[cfg(test)]
 thread_local! {
     /// Calls of the kernel, so tests can tell it ran.
@@ -232,7 +229,7 @@ impl<'c> CellTest<'c> {
         first: bool,
     ) {
         let (operand, [below, equal, above]) = self.number_answers();
-        let mut texts: [Option<TextAnswer>; 2] = [None; 2];
+        let mut texts: [Option<(u32, bool)>; 2] = [None; 2];
         let mut next_text = 0;
         let chunks = kinds.chunks(MASK_ROWS).zip(payloads.chunks(MASK_ROWS));
         for (word, (kinds, payloads)) in mask.iter_mut().zip(chunks) {
@@ -406,9 +403,6 @@ mod tests {
     use crate::store::CellStore;
     use crate::tests::support::shown;
 
-    /// A formula result as kind, number and text.
-    type FormulaResult = (u8, u64, Option<String>);
-
     const ROWS: usize = 24;
 
     /// Criteria of every kind the parser produces: comparisons against
@@ -492,7 +486,7 @@ mod tests {
     }
 
     /// Each formula's result, as kind, number and text.
-    fn results(literal_columns: bool) -> Vec<FormulaResult> {
+    fn results(literal_columns: bool) -> Vec<(u8, u64, Option<String>)> {
         LITERAL_COLUMNS_OFF.with(|off| off.set(!literal_columns));
         let (mut store, sheet) = mixed_store();
         let sources = formulas();

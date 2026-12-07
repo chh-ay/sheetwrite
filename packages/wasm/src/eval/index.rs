@@ -20,12 +20,6 @@ use super::matrix::{optional_ast, EvalMatrix};
 use super::range_view::{ArrayView, RangeView, ValueRows};
 use super::EvalPass;
 
-/// The rows and the columns that INDEX selects.
-type Selection = (Range<usize>, Range<usize>);
-
-/// The area INDEX reads, and the 1-based row and column it selects.
-type IndexTarget<'a> = (ArrayView<'a>, usize, usize);
-
 const ROW_ARG: usize = 1;
 const COL_ARG: usize = 2;
 const AREA_ARG: usize = 3;
@@ -50,7 +44,11 @@ pub(super) fn index_selects_whole_axis(args: &[Ast]) -> bool {
 
 /// The rows and columns of an area of `shape` that a 1-based `row` and `col` select;
 /// zero selects every row or column. `None` when a position is outside it.
-fn selection(shape: (usize, usize), row: usize, col: usize) -> Option<Selection> {
+fn selection(
+    shape: (usize, usize),
+    row: usize,
+    col: usize,
+) -> Option<(Range<usize>, Range<usize>)> {
     let axis = |index: usize, len: usize| match index {
         0 => Some(0..len),
         position if position <= len => Some(position - 1..position),
@@ -76,7 +74,7 @@ impl CellStore {
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
-    ) -> Result<IndexTarget<'a>, FormulaError> {
+    ) -> Result<(ArrayView<'a>, usize, usize), FormulaError> {
         if !(MIN_ARGS..=MAX_ARGS).contains(&args.len()) {
             return Err(FormulaError::Value);
         }

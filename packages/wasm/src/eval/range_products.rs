@@ -242,9 +242,6 @@ mod tests {
     use crate::eval::range_reader::LITERAL_COLUMNS_OFF;
     use crate::store::CellStore;
 
-    /// A formula result as kind, number bits and text.
-    type FormulaResult = (u8, u64, Option<String>);
-
     const ROWS: usize = 40;
 
     /// Columns A–E mix numbers, text, booleans and blanks; B also holds a
@@ -307,7 +304,7 @@ mod tests {
     }
 
     /// Each formula's result, as kind, number bits and text.
-    fn results(literal_columns: bool) -> Vec<FormulaResult> {
+    fn results(literal_columns: bool) -> Vec<(u8, u64, Option<String>)> {
         LITERAL_COLUMNS_OFF.with(|off| off.set(!literal_columns));
         let (mut store, sheet) = mixed_store();
         let sources = formulas();

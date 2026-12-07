@@ -10,7 +10,6 @@ use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::StyledScalar;
 use crate::cells::{payload_num, payload_str_id, values_changed, values_revision};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::matches_needle;
@@ -799,7 +798,7 @@ impl WindowCells {
         row: usize,
         col: usize,
         dst: usize,
-        resolved: Option<StyledScalar>,
+        resolved: Option<(u8, u64, u32)>,
         slots: &FormulaStore,
     ) {
         let Some((stored_kind, payload, style)) = resolved else {

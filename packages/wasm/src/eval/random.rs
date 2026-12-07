@@ -8,9 +8,6 @@ use crate::calc::Ast;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
-/// The bottom and top of an integer interval.
-type Bounds = (f64, f64);
-
 /// `SplitMix64` increment and output mixers (Steele, Lea and Flood, 2014).
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 const MIX_MULTIPLIER_1: u64 = 0xBF58_476D_1CE4_E5B9;
@@ -96,7 +93,7 @@ impl RandomSource {
 
 /// RANDBETWEEN's integer bounds: Excel rounds `bottom` up and `top` down, and
 /// rejects an empty interval with `#NUM!`.
-fn integer_bounds(bottom: f64, top: f64) -> Result<Bounds, FormulaError> {
+fn integer_bounds(bottom: f64, top: f64) -> Result<(f64, f64), FormulaError> {
     let (low, high) = (bottom.ceil(), top.floor());
     if low > high {
         return Err(FormulaError::Num);

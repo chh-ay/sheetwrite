@@ -90,6 +90,7 @@ expect_used = "warn"
 panic = "warn"
 too_many_arguments = "warn"
 too_many_lines = "warn"
+type_complexity = "warn"
 
 # Pedantic and nursery lints.
 borrow_as_ptr = "deny"

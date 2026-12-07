@@ -3,9 +3,6 @@
 use crate::calc::parse;
 use crate::formula_tokens::{check_formula_syntax, formula_tokens, TokenKind};
 
-/// An error as `(from, to, incomplete, message)`.
-type ErrorParts = (u32, u32, bool, String);
-
 /// One decoded token: kind, UTF-16 `from` and `to`, and whitespace before it.
 type Token = (TokenKind, u32, u32, bool);
 /// A source and the tokens it gives.
@@ -50,7 +47,7 @@ fn kinds(src: &str) -> Vec<TokenKind> {
 }
 
 /// The error as `(from, to, incomplete, message)`.
-fn error(src: &str) -> Option<ErrorParts> {
+fn error(src: &str) -> Option<(u32, u32, bool, String)> {
     check_formula_syntax(src).map(|error| {
         (
             error.from(),

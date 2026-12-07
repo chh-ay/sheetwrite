@@ -32,9 +32,6 @@ use crate::transfer::Writer;
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, KIND_EMPTY};
 
-/// `(kind, payload, style, loaded, dirty)` of one source cell.
-type SourceRead = (u8, u64, u32, bool, bool);
-
 pub(super) const BITS_PER_WORD: usize = 64;
 
 /// An absent page, block, slab entry or list link.
@@ -930,7 +927,7 @@ impl PagedStorage {
     /// `(kind, payload, style, loaded, dirty)` of one source cell. Out of line
     /// so the dense branches of the cell accessors stay small.
     #[inline(never)]
-    pub(super) fn read(&self, row: usize, col: usize) -> SourceRead {
+    pub(super) fn read(&self, row: usize, col: usize) -> (u8, u64, u32, bool, bool) {
         if let Some(slot) = self.dirty_slot(row, col) {
             let cell = &self.slots[slot as usize];
             return (cell.kind, cell.payload, cell.style, true, true);

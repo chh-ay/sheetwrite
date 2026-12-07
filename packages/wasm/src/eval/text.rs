@@ -8,9 +8,6 @@ use super::preview_limits;
 use super::value::{format_basic_text, number_from_text, text_from_value};
 use super::wildcard::Wildcard;
 
-/// NUMBERVALUE's decimal separator and its group separator, if any.
-type Separators = (char, Option<char>);
-
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SEARCH_STEPS: usize = 4_000_000;
 
@@ -663,7 +660,7 @@ fn number_value(values: &FuncAccumulator) -> Value {
 
 /// NUMBERVALUE's separators: one decimal character and at most one group
 /// character, different from each other.
-fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
+fn number_separators(decimal: &str, group: &str) -> Option<(char, Option<char>)> {
     let mut decimal_chars = decimal.chars();
     let decimal_separator = decimal_chars.next()?;
     let mut group_chars = group.chars();

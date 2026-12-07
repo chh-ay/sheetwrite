@@ -199,9 +199,6 @@ use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
 use super::EvalPass;
 
-/// Whether a call of a family's function produces an array.
-pub(super) type ArrayTest = for<'a> fn(u16, &[Ast], super::array::Shapes<'a>) -> bool;
-
 /// The argument coercions families call for every value, inlined into each
 /// family so that `wasm-split` leaves no call into the primary module there.
 mod args {
@@ -237,7 +234,7 @@ pub(super) type BoundEvaluator =
 
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
 pub(super) struct ArrayHooks {
-    pub(super) produces_array: ArrayTest,
+    pub(super) produces_array: for<'a> fn(u16, &[Ast], super::array::Shapes<'a>) -> bool,
     pub(super) shape: ShapeEvaluator,
     pub(super) bound: BoundEvaluator,
     pub(super) evaluate: MatrixEvaluator,

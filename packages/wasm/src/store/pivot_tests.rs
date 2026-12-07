@@ -4,18 +4,6 @@
 use super::pivots::STATUS_STRIDE;
 use super::*;
 
-/// A field and the numbers its keep-list holds.
-pub(super) type Filter<'a> = (usize, &'a [f64]);
-
-/// An edit: its label, row and new sales, or none to clear them.
-type SalesStep<'a> = (&'a str, usize, Option<f64>);
-
-/// Region, city, product, flag, quarter and sales.
-type LevelRow = (&'static str, &'static str, &'static str, f64, f64, f64);
-
-/// A group edit: its label, row, column and new text.
-type GroupEdit<'a> = (&'a str, usize, usize, &'a str);
-
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
 const SOURCE_RANGE: f64 = 0.0;
@@ -103,7 +91,7 @@ pub(super) struct PivotPayload<'a> {
     /// One value field per aggregation.
     pub(super) aggregations: &'a [u32],
     /// Number keep-lists per field.
-    pub(super) filters: &'a [Filter<'a>],
+    pub(super) filters: &'a [(usize, &'a [f64])],
     /// Row fields sorted descending; the rest sort ascending.
     pub(super) descending_rows: &'a [usize],
     pub(super) flags: u32,
@@ -844,7 +832,7 @@ fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
     const LARGE: f64 = 1e16;
     // Row 12 is the last row, so PIVOTBY's running sum adds the edited
     // number last.
-    let steps: [SalesStep<'_>; 8] = [
+    let steps: [(&str, usize, Option<f64>); 8] = [
         ("0.1 leaves its pair", 2, None),
         ("a large number joins", 12, Some(LARGE)),
         ("the large number leaves", 12, None),
@@ -1146,7 +1134,7 @@ fn pivot_anchored_right_of_its_sheet_computes_without_placing() {
 
 /// Source for the multi-level cases: region, city, product, flag (the
 /// filter field), quarter (the column field) and sales.
-const LEVEL_ROWS: [LevelRow; 12] = [
+const LEVEL_ROWS: [(&str, &str, &str, f64, f64, f64); 12] = [
     ("North", "Oslo", "Pen", 1.0, 1.0, 10.0),
     ("North", "Bergen", "Ink", 2.0, 2.0, 20.0),
     ("South", "Rome", "Pen", 1.0, 1.0, 30.0),
@@ -1492,7 +1480,7 @@ fn pivot_multi_level_layout_matches_pivotby_through_group_edits() {
         case(&[0, 1], 0, DISTINCT_COUNT, None, true),
         case(&[0, 1, 2], 1, DISTINCT_COUNT, None, false),
     ];
-    let group_edits: [GroupEdit<'_>; 5] = [
+    let group_edits: [(&str, usize, usize, &str); 5] = [
         ("new leaf group", 2, 1, "Trondheim"),
         ("row moves to another parent", 6, 0, "South"),
         ("whole group emptied", 12, 0, "East"),

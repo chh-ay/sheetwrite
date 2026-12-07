@@ -8,12 +8,6 @@ use super::super::lift::ValueArgs;
 use super::distributions::{ensure, f_probability, gamma_probability, normal_cdf, student_tail};
 use crate::types::{EvalResult, FormulaError, Value, RANGE_CELL_LIMIT};
 
-/// Two numbers that belong together.
-type NumberPair = (f64, f64);
-
-/// A t statistic and its degrees of freedom.
-type TStatistic = (f64, f64);
-
 family_functions! {
     CHISQ_TEST = "CHISQ.TEST",
     CHITEST,
@@ -123,7 +117,7 @@ impl Sample {
 fn paired_numbers(
     left: &[FuncValue],
     right: &[FuncValue],
-) -> Result<Vec<NumberPair>, FormulaError> {
+) -> Result<Vec<(f64, f64)>, FormulaError> {
     let mut pairs = Vec::new();
     pairs
         .try_reserve(left.len())
@@ -215,7 +209,7 @@ fn t_test(values: &FuncAccumulator) -> NumberResult {
 }
 
 /// The t statistic and degrees of freedom of the paired differences.
-fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> Result<TStatistic, FormulaError> {
+fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> Result<(f64, f64), FormulaError> {
     if left.len() != right.len() {
         return Err(FormulaError::Na);
     }
@@ -240,7 +234,7 @@ fn two_sample_statistic(
     left: &[FuncValue],
     right: &[FuncValue],
     is_equal_variance: bool,
-) -> Result<TStatistic, FormulaError> {
+) -> Result<(f64, f64), FormulaError> {
     let first = Sample::from_entries(left)?;
     let second = Sample::from_entries(right)?;
 

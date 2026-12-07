@@ -37,12 +37,6 @@ use crate::sheet::SheetData;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
-
-/// The descending flag of each row level and each column level.
-type LevelOrders = (Vec<bool>, Vec<bool>);
-
-/// A source's cells and, for a table, its columns.
-type ResolvedSource<'a> = (SourceRect, Option<&'a [TableColumn]>);
 /// Value field whose field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;
 
@@ -751,7 +745,7 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
 impl Payload<'_> {
     /// The descending flag of each row and column level. A sort on a field
     /// outside its axis is ignored; levels without one sort ascending.
-    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<LevelOrders> {
+    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<(Vec<bool>, Vec<bool>)> {
         let mut row_descending = vec![false; rows.len()];
         let mut column_descending = vec![false; columns.len()];
         for _ in 0..self.count(SORT_NUMBERS)? {
@@ -1734,7 +1728,10 @@ impl CellStore {
         })
     }
 
-    fn resolve_pivot_source(&self, source: &SourceRef) -> Result<ResolvedSource<'_>, FormulaError> {
+    fn resolve_pivot_source(
+        &self,
+        source: &SourceRef,
+    ) -> Result<(SourceRect, Option<&[TableColumn]>), FormulaError> {
         match source {
             SourceRef::Range { sheet, rows, cols } => {
                 let data = self

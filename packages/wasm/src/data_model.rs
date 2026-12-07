@@ -15,9 +15,6 @@ use std::cmp::Ordering;
 
 use crate::types::Value;
 
-/// The index of the one-side keys, and the one-side row of each many-side row.
-type KeyedRows = (KeyIndex, Vec<u32>);
-
 /// A many-side row whose key matches no one-side row.
 pub(crate) const NO_MATCH: u32 = u32::MAX;
 /// A many-side row whose key is blank, which matches nothing.
@@ -127,7 +124,7 @@ impl KeyIndex {
         one: impl Fn(u32) -> KeyCell<'s>,
         many_rows: u32,
         many: impl Fn(u32) -> KeyCell<'s>,
-    ) -> Result<KeyedRows, KeyProblem> {
+    ) -> Result<(Self, Vec<u32>), KeyProblem> {
         let mut kind = KeyKind::Empty;
         let mut numbers = Vec::new();
         let mut text = Vec::new();

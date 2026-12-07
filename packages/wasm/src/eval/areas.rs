@@ -14,7 +14,6 @@ use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT};
 
-use super::array::Extent;
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
@@ -277,7 +276,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<Extent, FormulaError> {
+    ) -> Result<(usize, usize), FormulaError> {
         let start = values.len();
         self.push_area_values(func, reference, sheet, pass, depth, values)?;
 

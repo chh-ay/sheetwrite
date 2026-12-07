@@ -1235,9 +1235,6 @@ fn string_hash(s: &str) -> u64 {
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-/// A collected pool and the new id of each old one.
-type Collected = (StringStorage, Vec<u32>);
-
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
 /// Pool ids by the hash of their text.
@@ -1363,7 +1360,7 @@ impl StringStorage {
     /// when a reservation fails, or, unless `force`, when a collection would
     /// free too little. The caller remaps its roots only after this returns,
     /// so a failed reservation leaves the old pool and epoch intact.
-    pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<Collected> {
+    pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<(Self, Vec<u32>)> {
         let live_count = marks.iter().filter(|&&marked| marked).count();
         let live_utf8 = self
             .spans

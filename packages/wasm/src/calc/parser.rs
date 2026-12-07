@@ -2,9 +2,6 @@
 
 use super::*;
 
-/// The sheet that an area end names, and the end.
-type SheetAreaEnd = (String, AreaEnd);
-
 /// A parsed formula and the resolution steps it needs, or the parse error.
 pub(crate) type ParseResult = Result<(Ast, ParseFeatures), String>;
 
@@ -720,7 +717,7 @@ impl<'a> Parser<'a, '_> {
 
     /// The end of `Sheet1!A1:B2` or of `Sheet1!A1:Sheet1!B2`, with the sheet
     /// the end names.
-    fn sheet_range_end(&mut self, sheet_name: &str) -> Result<SheetAreaEnd, String> {
+    fn sheet_range_end(&mut self, sheet_name: &str) -> Result<(String, AreaEnd), String> {
         let first = self.next();
         if let Some(Tok::Ident(end_sheet, _)) = &first {
             if matches!(self.peek(), Some(Tok::Bang)) {
@@ -746,7 +743,10 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// The range from `start` to the end after the `:` just read.
-    fn area_after_colon(&mut self, start: AreaEnd) -> Result<AreaRef, String> {
+    fn area_after_colon(
+        &mut self,
+        start: AreaEnd,
+    ) -> Result<(u32, u32, u32, u32, RangeFlags), String> {
         let end = self.area_end(":")?;
         area(start, end).ok_or_else(|| MIXED_AREA.into())
     }

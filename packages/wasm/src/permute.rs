@@ -12,7 +12,6 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{move_refs, moved_index};
-use crate::cells::StyledScalar;
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
@@ -363,7 +362,7 @@ impl CellStore {
         top: (usize, usize),
         revision: Option<u64>,
         sources: MovedSources,
-        slots: &[StyledScalar],
+        slots: &[(u8, u64, u32)],
     ) -> bool {
         self.replace_range_sources(sheet, top, (slots.len(), 1), revision, sources, |row, _| {
             slots[row]

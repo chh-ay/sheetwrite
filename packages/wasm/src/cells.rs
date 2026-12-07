@@ -10,15 +10,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use paged::{all_bits, bit, DirtyView, PagedStorage};
 
-/// Resident chunks, loaded cells, dirty cells, bytes and dirty bytes of paged storage.
-type PagedStats = (usize, usize, usize, usize, usize);
-
-/// The kind bytes and payload words of a run of cells.
-pub(crate) type KindsAndPayloads<'a> = (&'a [u8], &'a [u64]);
-
-/// A cell's kind, payload and style.
-pub(crate) type StyledScalar = (u8, u64, u32);
-
 mod paged;
 
 mod transfer;
@@ -783,7 +774,7 @@ impl CellStorage {
         }
     }
 
-    pub(crate) fn paged_stats(&self) -> Option<PagedStats> {
+    pub(crate) fn paged_stats(&self) -> Option<(usize, usize, usize, usize, usize)> {
         self.paged.as_ref().map(|paged| {
             (
                 paged.resident_chunks(),
@@ -1102,7 +1093,7 @@ impl<'a> DenseSourceRun<'a> {
     /// literal's raw kind is its kind; a calculated slot carries the
     /// calculated bit, so a fold can classify a cell from its kind byte.
     #[inline]
-    pub(crate) fn raw(&self) -> KindsAndPayloads<'a> {
+    pub(crate) fn raw(&self) -> (&'a [u8], &'a [u64]) {
         (self.kinds, &self.payloads[..self.kinds.len()])
     }
 
@@ -1150,7 +1141,7 @@ impl<'a> DenseColumn<'a> {
     /// loop bounded by the kinds needs no bounds check on the payloads. A
     /// literal's raw kind is its kind; use [`source_kind`] for the others.
     #[inline]
-    pub(crate) fn raw_slices(&self) -> KindsAndPayloads<'a> {
+    pub(crate) fn raw_slices(&self) -> (&'a [u8], &'a [u64]) {
         (self.kinds, &self.payloads[..self.kinds.len()])
     }
 
@@ -1198,7 +1189,7 @@ pub(crate) struct CellRun<'a> {
 
 impl CellRun<'_> {
     #[inline]
-    fn dirty_cell(&self, index: usize) -> Option<StyledScalar> {
+    fn dirty_cell(&self, index: usize) -> Option<(u8, u64, u32)> {
         let cell = self.dirty?.get(index - self.dirty_base)?;
         Some((cell.kind, cell.payload, cell.style))
     }
@@ -1232,7 +1223,7 @@ impl CellRun<'_> {
 
     /// A paged cell's source scalar and style, or `None` when unloaded.
     #[inline]
-    fn paged_source(&self, index: usize) -> Option<StyledScalar> {
+    fn paged_source(&self, index: usize) -> Option<(u8, u64, u32)> {
         debug_assert!(
             !self.is_dense && self.contains(index),
             "index outside the paged run"
@@ -1259,7 +1250,7 @@ impl CellRun<'_> {
 
     /// Reads a paged resolved scalar, style and residency.
     #[inline]
-    fn paged_cell(&self, index: usize) -> Option<StyledScalar> {
+    fn paged_cell(&self, index: usize) -> Option<(u8, u64, u32)> {
         let (source_kind, source_payload, style) = self.paged_source(index)?;
         let (kind, payload) = self
             .calculated_cell(index)

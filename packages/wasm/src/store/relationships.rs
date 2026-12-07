@@ -11,9 +11,6 @@ use crate::eval::settled_cell_value;
 use crate::tables::{Table, TableColumn};
 use crate::types::{string_from_pool_ref, KIND_STRING};
 
-/// The one-side row of each many-side row, and the many-side key column.
-type RowMap = (Vec<u32>, KeyColumn);
-
 /// Most relationships one workbook may hold; twin of `MAX_RELATIONSHIPS` in
 /// `packages/core/src/data-model.ts`.
 const MAX_RELATIONSHIPS: usize = 1_024;
@@ -288,7 +285,7 @@ impl CellStore {
     pub(crate) fn relationship_rows(
         &self,
         relationship: &Relationship,
-    ) -> Result<RowMap, RelationshipError> {
+    ) -> Result<(Vec<u32>, KeyColumn), RelationshipError> {
         let one = self.key_column(&relationship.to)?;
         let many = self.key_column(&relationship.from)?;
         let (_, map) = KeyIndex::build(

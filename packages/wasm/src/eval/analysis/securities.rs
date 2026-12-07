@@ -15,9 +15,6 @@ use super::args::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, Value};
 use day_count::{period_months, Coupons};
 
-/// A bond, and the yield or price argument that follows its dates.
-type BondArgument = (Bond, f64);
-
 family_functions! {
     ACCRINT,
     ACCRINTM,
@@ -328,10 +325,7 @@ struct Bond {
 }
 
 impl Bond {
-    fn read(
-        values: &FuncAccumulator,
-        frequency_index: usize,
-    ) -> Result<BondArgument, FormulaError> {
+    fn read(values: &FuncAccumulator, frequency_index: usize) -> Result<(Self, f64), FormulaError> {
         let settlement = date_arg(values, 0)?;
         let maturity = date_arg(values, 1)?;
         let rate = number_arg(values, 2, None)?;

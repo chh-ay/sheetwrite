@@ -7,10 +7,6 @@
 use crate::store::CellStore;
 use crate::tests::support::{assert_formulas, assert_results_on, shown, write_cells};
 
-/// An edit: row, column and input, from 0.
-#[cfg(feature = "analysis")]
-type Edit = (usize, usize, &'static str);
-
 /// `Data!A1:A3` = 1, 2, 3; `B1:B3` = 10, 20, 30; `C1:C3` = 4, 5, 6;
 /// `D1:D2` = 5 and "x"; `E3` = `=D1*2`. Every other cell is blank.
 const DATA: &[&[&str]] = &[
@@ -1993,7 +1989,7 @@ const ORCHARD: &[&[&str]] = &[
 
 /// [`ORCHARD`] with `edits` applied: `(row, col, input)` from 0.
 #[cfg(feature = "analysis")]
-fn orchard_with(edits: &[Edit]) -> Vec<Vec<&'static str>> {
+fn orchard_with(edits: &[(usize, usize, &'static str)]) -> Vec<Vec<&'static str>> {
     const ROWS: usize = 16;
     const COLS: usize = 6;
     let mut grid = vec![vec![""; COLS]; ROWS];
