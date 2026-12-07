@@ -139,41 +139,6 @@ function reach_boxes(page: Page, selector: string): Promise<Target[]> {
   }, selector);
 }
 
-/**
- * The shown elements that match `selector`, each its box joined with its
- * positioned `::before`, where it is now. Unlike hit_areas, nothing scrolls,
- * so the areas can be compared with one another for overlap.
- */
-function reach_boxes(page: Page, selector: string): Promise<Target[]> {
-  return page.evaluate((query) => {
-    return [...document.querySelectorAll<HTMLElement>(query)].flatMap((element) => {
-      const box = element.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) return [];
-      let { left, top, right, bottom } = box;
-      const before = getComputedStyle(element, "::before");
-      if (before.content !== "none" && before.position === "absolute") {
-        const style = getComputedStyle(element);
-        left = Math.min(
-          left,
-          box.left + parseFloat(style.borderLeftWidth) + parseFloat(before.left),
-        );
-        top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(before.top));
-        right = Math.max(
-          right,
-          box.right - parseFloat(style.borderRightWidth) - parseFloat(before.right),
-        );
-        bottom = Math.max(
-          bottom,
-          box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(before.bottom),
-        );
-      }
-      const name =
-        element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.className;
-      return [{ name, x: left, y: top, width: right - left, height: bottom - top }];
-    });
-  }, selector);
-}
-
 /** Targets narrower or shorter than 24 px, by name and size. */
 function too_small(list: readonly Target[]): string[] {
   return list
