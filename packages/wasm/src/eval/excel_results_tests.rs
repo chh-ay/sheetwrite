@@ -2544,6 +2544,10 @@ fn text_applies_the_number_format_codes() {
         ("=LEN(TEXT(REPT(\"a\",255),\"@\"))", "255"),
         ("=TEXT(REPT(\"a\",256),\"@\")", "#VALUE!"),
         ("=TEXT(REPT(\"a\",256),\"General\")", "#VALUE!"),
+        ("=LEN(TEXT(1E+188,\"#,##0.000\"))", "255"),
+        ("=TEXT(1E+190,\"#,##0.000\")", "#VALUE!"),
+        ("=LEN(TEXT(-1E+187,\"#,##0.000\"))", "255"),
+        ("=TEXT(-1E+188,\"#,##0.000\")", "#VALUE!"),
     ]);
 }
 

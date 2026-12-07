@@ -307,7 +307,9 @@ fn rounding_and_text_formulas_match_their_digest() {
         "TEXT(A{row},\"#,##0.000\")",
         "TEXT(A{row},\"0.00E+00\")",
     ];
-    assert_eq!(formula_digest(&templates), "0x43d2d5ea2fbb4268");
+    // The corpus's largest numbers in `#,##0.000` pass TEXT's 255-character
+    // limit and are #VALUE!, as in Excel.
+    assert_eq!(formula_digest(&templates), "0xd9a64374fd2540f8");
 }
 
 /// FIXED and DOLLAR round first and then format with a generated code;
