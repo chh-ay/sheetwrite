@@ -1066,7 +1066,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   error.className = "sheetwrite-dialog-error";
   error.setAttribute("role", "alert");
   const toolbar = row(new_rule, edit_rule, delete_rule, duplicate_rule, move_up, move_down);
-  toolbar.classList.add("sheetwrite-rules-toolbar");
+  toolbar.classList.add("sheetwrite-rules-toolbar", "sheetwrite-dialog-actions");
   body.append(
     row(ui.fields.dialogField("Show formatting rules for:", scope)),
     toolbar,
