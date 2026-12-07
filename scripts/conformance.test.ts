@@ -579,10 +579,16 @@ describe("the Excel workbook", () => {
     // and repairs the file. Sheetwrite's formula bar refuses the same ones.
     const refused = (entry: { formula?: string }) =>
       typeof formulaEntry(entry.formula ?? "", functions) !== "string";
-    const { cases, positionDependent, refusedAtEntry } = excelWorkbookChecks(CORPUS);
-    const held = [...cases, ...positionDependent];
+    const {
+      cases,
+      positionDependent: position_dependent,
+      refusedAtEntry: refused_at_entry,
+    } = excelWorkbookChecks(CORPUS);
+    const held = [...cases, ...position_dependent];
     expect(held.filter(refused).map((entry) => entry.id)).toEqual([]);
-    expect(refusedAtEntry.filter((entry) => !refused(entry)).map((entry) => entry.id)).toEqual([]);
-    expect(refusedAtEntry.length).toBeGreaterThan(0);
+    expect(refused_at_entry.filter((entry) => !refused(entry)).map((entry) => entry.id)).toEqual(
+      [],
+    );
+    expect(refused_at_entry.length).toBeGreaterThan(0);
   });
 });
