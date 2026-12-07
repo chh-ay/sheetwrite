@@ -40,11 +40,10 @@
   line-height: var(--sheetwrite-line-height);
 }
 
-/* Deprecated host overrides, honoured until 0.8.0 (#1380):
-   --sheetwrite-tab-font, --sheetwrite-tab-hover-bg, --sheetwrite-tab-active-bg. */
+/* The bar's buttons and fields take its font. */
 .sheetwrite-tabbar > *,
 .sheetwrite-shell-bottom-row > * {
-  font: var(--sheetwrite-tab-font, inherit);
+  font: inherit;
 }
 
 .sheetwrite-tabbar {
@@ -102,12 +101,12 @@
 }
 
 .sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
-  background-color: var(--sheetwrite-tab-hover-bg, var(--sheetwrite-color-hover));
+  background-color: var(--sheetwrite-color-hover);
 }
 
 /* Qualified so a hover keeps the selected look. */
 .sheetwrite-tab.sheetwrite-tab-active {
-  background-color: var(--sheetwrite-tab-active-bg, var(--sheetwrite-color-selected));
+  background-color: var(--sheetwrite-color-selected);
   color: var(--sheetwrite-color-accent);
   font-weight: 680;
 }
