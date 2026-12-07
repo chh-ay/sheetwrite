@@ -17,16 +17,14 @@
 //! references follow the rule of inserted and deleted rows inside those
 //! columns (see [`CellMove::shift_fate`]).
 
-use rustc_hash::FxHashMap;
-
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{
     sheet_name_needs_quotes, shift_range, Ast, RangeFlags, SheetRef, SHEET_COLS, SHEET_ROWS,
 };
 use crate::graph::DirtyRect;
-use crate::permute::PERMUTE_PARTIAL_SPILL;
-use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+use crate::permute::{MovedColumn, MovedSlots, MovedSources, PERMUTE_PARTIAL_SPILL};
+use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use crate::types::{cell_key, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
 /// One corner of a block: its sheet and its top-left cell.
@@ -391,12 +389,6 @@ fn rehome_ref(node: &mut Ast, edit: &CellMove) -> bool {
     true
 }
 
-/// The storage of the moved cells, row by row: kind, payload and style.
-type MovedSlots = Vec<(u8, u64, u32)>;
-
-/// The entries of moved formula and reference cells, keyed by target cell.
-type MovedSources = FxHashMap<(u32, u32), FormulaEntry>;
-
 #[wasm_bindgen]
 impl CellStore {
     /// Move the `rows` by `cols` block whose top-left cell is `row`, `col` of
@@ -642,15 +634,23 @@ impl CellStore {
             }
             let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); (from.row - start) as usize];
             return (from.col..from.col + edit.cols).all(|col| {
-                let top = (start as usize, col as usize);
-                self.write_moved_column(sheet, top, revision, MovedSources::default(), &empty)
+                let at = RangeWriteAt {
+                    sheet,
+                    start: (start as usize, col as usize),
+                    revision,
+                };
+                self.write_moved_column(at, MovedSources::default(), &empty)
             });
         }
         let start = to.col + edit.cols;
         let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); edit.rows as usize];
         (start..from.col).all(|col| {
-            let top = (from.row as usize, col as usize);
-            self.write_moved_column(sheet, top, revision, MovedSources::default(), &empty)
+            let at = RangeWriteAt {
+                sheet,
+                start: (from.row as usize, col as usize),
+                revision,
+            };
+            self.write_moved_column(at, MovedSources::default(), &empty)
         })
     }
 
@@ -660,43 +660,47 @@ impl CellStore {
     fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
         let mut columns = Vec::with_capacity(edit.cols as usize);
         for col in 0..edit.cols {
-            let mut slots: MovedSlots = Vec::with_capacity(edit.rows as usize);
-            let mut sources = MovedSources::default();
+            let mut column = MovedColumn {
+                slots: Vec::with_capacity(edit.rows as usize),
+                sources: MovedSources::default(),
+            };
             for row in 0..edit.rows {
-                self.read_cell_to_move(edit, (row, col), &mut slots, &mut sources);
+                self.read_cell_to_move(edit, (row, col), &mut column);
             }
-            columns.push((slots, sources));
+            columns.push(column);
         }
 
         let (from, to) = (edit.from, edit.to);
         let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); edit.rows as usize];
         let cleared = (from.col..from.col + edit.cols).all(|col| {
-            let top = (from.row as usize, col as usize);
-            self.write_moved_column(
-                from.sheet as usize,
-                top,
+            let at = RangeWriteAt {
+                sheet: from.sheet as usize,
+                start: (from.row as usize, col as usize),
                 revision,
-                MovedSources::default(),
-                &empty,
-            )
+            };
+            self.write_moved_column(at, MovedSources::default(), &empty)
         });
         cleared
-            && (to.col..).zip(columns).all(|(col, (slots, sources))| {
-                let top = (to.row as usize, col as usize);
-                self.write_moved_column(to.sheet as usize, top, revision, sources, &slots)
+            && (to.col..).zip(columns).all(|(col, column)| {
+                let at = RangeWriteAt {
+                    sheet: to.sheet as usize,
+                    start: (to.row as usize, col as usize),
+                    revision,
+                };
+                self.write_moved_column(at, column.sources, &column.slots)
             })
     }
 
     /// Read the cell at `offset` in the source block: its storage goes to
-    /// `slots` and, for a formula or reference cell, its entry at the target
-    /// to `sources`.
+    /// the column's slots and, for a formula or reference cell, its entry at
+    /// the target to its sources.
     fn read_cell_to_move(
         &self,
         edit: &CellMove,
         (row_offset, col_offset): (u32, u32),
-        slots: &mut MovedSlots,
-        sources: &mut MovedSources,
+        column: &mut MovedColumn,
     ) {
+        let MovedColumn { slots, sources } = column;
         let (from, to) = (edit.from, edit.to);
         let data = &self.sheets[from.sheet as usize];
         let (row, col) = (from.row + row_offset, from.col + col_offset);

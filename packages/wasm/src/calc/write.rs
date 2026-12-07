@@ -151,7 +151,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             out.push('!');
             write_a1(*row, *col, *flags, out);
         }
-        Ast::Range(r0, c0, r1, c1, flags) => write_area(*r0, *c0, *r1, *c1, flags, out),
+        Ast::Range(r0, c0, r1, c1, flags) => write_area((*r0, *c0, *r1, *c1), flags, out),
         Ast::SheetRange(reference) => {
             let DetachedRangeRef {
                 sheet,
@@ -164,7 +164,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
 
             write_sheet_name(&sheet.name, sheet.quoted, out);
             out.push('!');
-            write_area(*r0, *c0, *r1, *c1, flags, out);
+            write_area((*r0, *c0, *r1, *c1), flags, out);
         }
         Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
             let Some(name) = names.sheets.get(sheet.handle as usize) else {
@@ -173,7 +173,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             };
             write_sheet_name(name, flags.start.quoted(), out);
             out.push('!');
-            write_area(*r0, *c0, *r1, *c1, flags, out);
+            write_area((*r0, *c0, *r1, *c1), flags, out);
         }
         Ast::SheetSpan(span) => {
             let (Some(first), Some(last)) = (
@@ -200,10 +200,7 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 write_a1(span.row_start, span.col_start, span.flags.start, out);
             } else {
                 write_area(
-                    span.row_start,
-                    span.col_start,
-                    span.row_end,
-                    span.col_end,
+                    (span.row_start, span.col_start, span.row_end, span.col_end),
                     &span.flags,
                     out,
                 );
@@ -406,7 +403,7 @@ pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
 /// Writes a range, in the short form when it covers whole rows (`2:3`) or
 /// whole columns (`B:C`). A range over every cell is written as rows, as
 /// Excel writes `1:1048576`.
-fn write_area(r0: u32, c0: u32, r1: u32, c1: u32, flags: &RangeFlags, out: &mut String) {
+fn write_area((r0, c0, r1, c1): (u32, u32, u32, u32), flags: &RangeFlags, out: &mut String) {
     if spans_all_cols(c0, c1) {
         write_absolute_marker(flags.start.row_abs(), out);
         out.push_str(&(u64::from(r0) + 1).to_string());

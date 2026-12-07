@@ -925,7 +925,15 @@ impl Axis {
                 group
             } else {
                 changed = true;
-                self.insert(parent, hash, value.clone(), level as u32 + 1, row)
+                let group = AxisGroup {
+                    label: value.clone(),
+                    donor: row,
+                    parent,
+                    depth: level as u32 + 1,
+                    rows: 0,
+                    next_same_hash: NO_GROUP,
+                };
+                self.insert(hash, group)
             };
             self.groups[group as usize].rows += 1;
             parent = group;
@@ -945,16 +953,10 @@ impl Axis {
         None
     }
 
-    fn insert(&mut self, parent: u32, hash: u64, label: Value, depth: u32, donor: u32) -> u32 {
-        let next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
-        let group = AxisGroup {
-            label,
-            donor,
-            parent,
-            depth,
-            rows: 0,
-            next_same_hash,
-        };
+    /// Stores the new `group` under its key's `hash`, at the head of the
+    /// chain of groups whose keys share it.
+    fn insert(&mut self, hash: u64, mut group: AxisGroup) -> u32 {
+        group.next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
 
         let index = if let Some(index) = self.free.pop() {
             self.groups[index as usize] = group;

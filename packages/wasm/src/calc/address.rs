@@ -130,23 +130,15 @@ pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<(u32, u32, u32, u32, 
     let whole_axis = |col_abs, row_abs| RefFlags::new(row_abs, col_abs);
     Some(match (start, end) {
         (AreaEnd::Cell(row, col, flags), AreaEnd::Cell(end_row, end_col, end_flags)) => {
-            normalize_range(row, col, flags, end_row, end_col, end_flags)
+            normalize_range((row, col, flags), (end_row, end_col, end_flags))
         }
         (AreaEnd::Column(col, col_abs), AreaEnd::Column(end_col, end_abs)) => normalize_range(
-            0,
-            col,
-            whole_axis(col_abs, true),
-            SHEET_ROWS - 1,
-            end_col,
-            whole_axis(end_abs, true),
+            (0, col, whole_axis(col_abs, true)),
+            (SHEET_ROWS - 1, end_col, whole_axis(end_abs, true)),
         ),
         (AreaEnd::Row(row, row_abs), AreaEnd::Row(end_row, end_abs)) => normalize_range(
-            row,
-            0,
-            whole_axis(true, row_abs),
-            end_row,
-            SHEET_COLS - 1,
-            whole_axis(true, end_abs),
+            (row, 0, whole_axis(true, row_abs)),
+            (end_row, SHEET_COLS - 1, whole_axis(true, end_abs)),
         ),
         _ => return None,
     })
@@ -162,13 +154,12 @@ pub(super) const fn spans_all_cols(col_start: u32, col_end: u32) -> bool {
     col_start == 0 && col_end == SHEET_COLS - 1
 }
 
+/// The range between two written corners, each its row, column and
+/// absolute flags, as top-left and bottom-right with their flags swapped to
+/// match. A whole column's rows and a whole row's columns are absolute.
 pub(super) fn normalize_range(
-    row: u32,
-    col: u32,
-    flags: RefFlags,
-    end_row: u32,
-    end_col: u32,
-    end_flags: RefFlags,
+    (row, col, flags): (u32, u32, RefFlags),
+    (end_row, end_col, end_flags): (u32, u32, RefFlags),
 ) -> (u32, u32, u32, u32, RangeFlags) {
     let start_flags = RefFlags::new(
         if row <= end_row {

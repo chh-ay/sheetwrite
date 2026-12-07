@@ -16,17 +16,6 @@ fn sheet() -> (CellStore, usize) {
     (store, sheet)
 }
 
-fn permute(
-    store: &mut CellStore,
-    sheet: usize,
-    start_row: usize,
-    start_col: usize,
-    cols: usize,
-    order: &[u32],
-) -> u32 {
-    store.permute_rows(sheet, start_row, start_col, cols, order)
-}
-
 fn losses(store: &CellStore, sheet: usize, cols: usize, order: &[u32]) -> Vec<u32> {
     store.permute_rows_losses(sheet, 0, 0, cols, order)
 }
@@ -47,7 +36,7 @@ fn values_and_styles_move_with_their_row_and_other_columns_stay() {
     store.set_string(sheet, 0, 2, "first", 0);
     store.set_string(sheet, 1, 2, "second", 0);
 
-    assert_eq!(permute(&mut store, sheet, 0, 0, 2, &[1, 2, 0]), BLOCK_OK);
+    assert_eq!(store.permute_rows(sheet, 0, 0, 2, &[1, 2, 0]), BLOCK_OK);
     store.recompute(sheet);
 
     assert_eq!(column(&store, sheet, 0, 3), ["10", "20", "30"]);
@@ -82,7 +71,7 @@ fn references_keep_their_target() {
     );
     store.recompute(sheet);
 
-    assert_eq!(permute(&mut store, sheet, 0, 0, 1, &[1, 0]), BLOCK_OK);
+    assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[1, 0]), BLOCK_OK);
     store.recompute(sheet);
 
     assert_eq!(
@@ -98,14 +87,14 @@ fn an_order_that_is_not_a_permutation_changes_nothing() {
     store.set_number(sheet, 0, 0, 2.0, 0);
     store.set_number(sheet, 1, 0, 1.0, 0);
 
-    assert_eq!(permute(&mut store, sheet, 0, 0, 1, &[1, 1]), BLOCK_INVALID);
-    assert_eq!(permute(&mut store, sheet, 0, 0, 1, &[0, 2]), BLOCK_INVALID);
+    assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[1, 1]), BLOCK_INVALID);
+    assert_eq!(store.permute_rows(sheet, 0, 0, 1, &[0, 2]), BLOCK_INVALID);
     assert_eq!(
-        permute(&mut store, sheet, ROWS - 1, 0, 1, &[1, 0]),
+        store.permute_rows(sheet, ROWS - 1, 0, 1, &[1, 0]),
         BLOCK_INVALID
     );
     assert_eq!(
-        permute(&mut store, sheet, 0, COLS, 1, &[1, 0]),
+        store.permute_rows(sheet, 0, COLS, 1, &[1, 0]),
         BLOCK_INVALID
     );
 
@@ -126,12 +115,12 @@ fn a_spill_over_several_rows_rejects_the_sort() {
     store.recompute(sheet);
 
     assert_eq!(
-        permute(&mut store, sheet, 0, 0, 2, &[1, 2, 0]),
+        store.permute_rows(sheet, 0, 0, 2, &[1, 2, 0]),
         PERMUTE_PARTIAL_SPILL
     );
     assert_eq!(column(&store, sheet, 1, 3), ["3", "1", "2"]);
     assert_eq!(
-        permute(&mut store, sheet, 4, 3, 1, &[1, 0]),
+        store.permute_rows(sheet, 4, 3, 1, &[1, 0]),
         PERMUTE_PARTIAL_SPILL
     );
 }
@@ -143,7 +132,7 @@ fn a_spill_inside_one_row_moves_with_its_anchor() {
     store.set_number(sheet, 1, 0, 1.0, 0);
     store.recompute(sheet);
 
-    assert_eq!(permute(&mut store, sheet, 0, 0, 2, &[1, 0]), BLOCK_OK);
+    assert_eq!(store.permute_rows(sheet, 0, 0, 2, &[1, 0]), BLOCK_OK);
     store.recompute(sheet);
 
     assert_eq!(column(&store, sheet, 0, 2), ["1", "5"]);

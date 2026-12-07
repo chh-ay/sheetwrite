@@ -547,7 +547,7 @@ impl Template {
                     };
                     text_at = last_end;
                     let (r0, c0, r1, c1, range_flags) =
-                        normalize_range(row, col, flags, end_row, end_col, end_flags);
+                        normalize_range((row, col, flags), (end_row, end_col, end_flags));
                     SiteValue::Range(r0, c0, r1, c1, range_flags)
                 }
             };

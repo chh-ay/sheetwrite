@@ -512,6 +512,10 @@ impl CellStore {
     /// `MAX_CONDITIONAL_FORMULA_BYTES`, or one with a syntax error, reads as
     /// `#REF!`, so its rule is never true.
     #[wasm_bindgen(js_name = setConditionalRules)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the rules as flat typed arrays, without building an object per rule"
+    )]
     pub fn set_conditional_rules(
         &mut self,
         sheet: usize,
@@ -618,6 +622,10 @@ impl CellStore {
         let Some(mut cells) = WindowCells::new(n_rows, n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
+        let source = WindowSource {
+            sheet: s,
+            slots: &self.formula_slots,
+        };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
             let col = col_u as usize;
@@ -631,7 +639,7 @@ impl CellStore {
                 col,
                 |row, resolved| {
                     let dst = (row - clamped_row_start) * n_cols + col_index;
-                    cells.fill(s, row, col, dst, resolved, &self.formula_slots);
+                    cells.fill(source, (row, col), dst, resolved);
                 },
             );
         }
@@ -658,6 +666,10 @@ impl CellStore {
         let Some(mut cells) = WindowCells::new(rows.len(), n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
+        let source = WindowSource {
+            sheet: s,
+            slots: &self.formula_slots,
+        };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
             let col = col_u as usize;
@@ -670,14 +682,7 @@ impl CellStore {
                     let sheet_row = row as usize;
                     if sheet_row < s.cells.row_count() {
                         let dst = row_index * n_cols + col_index;
-                        cells.fill(
-                            s,
-                            sheet_row,
-                            col,
-                            dst,
-                            Some(column.cell(sheet_row)),
-                            &self.formula_slots,
-                        );
+                        cells.fill(source, (sheet_row, col), dst, Some(column.cell(sheet_row)));
                     }
                 }
                 continue;
@@ -686,7 +691,7 @@ impl CellStore {
             s.cells
                 .visit_paged_rows(rows, col, |row_index, row, resolved| {
                     let dst = row_index * n_cols + col_index;
-                    cells.fill(s, row, col, dst, resolved, &self.formula_slots);
+                    cells.fill(source, (row, col), dst, resolved);
                 });
         }
 
@@ -725,6 +730,13 @@ fn visit_column_cells(
         run.visit_paged(|src, resolved| visit(src - col * sheet.cells.row_count(), resolved));
         start = run.end;
     }
+}
+
+/// The sheet a window reads, with the formula store its entries live in.
+#[derive(Clone, Copy)]
+struct WindowSource<'a> {
+    sheet: &'a SheetData,
+    slots: &'a FormulaStore,
 }
 
 /// Cells of one render window, row-major over `n_rows x n_cols`, written in
@@ -790,17 +802,17 @@ impl WindowCells {
         })
     }
 
-    /// `None` marks an unloaded cell; its payload must not be read before this check.
+    /// Write the cell at `(row, col)` of `source` into cell `dst`. `None`
+    /// marks an unloaded cell; its payload must not be read before this check.
     #[inline(always)]
     fn fill(
         &mut self,
-        sheet: &SheetData,
-        row: usize,
-        col: usize,
+        source: WindowSource<'_>,
+        (row, col): (usize, usize),
         dst: usize,
         resolved: Option<(u8, u64, u32)>,
-        slots: &FormulaStore,
     ) {
+        let WindowSource { sheet, slots } = source;
         let Some((stored_kind, payload, style)) = resolved else {
             self.set_error(dst, FormulaError::Loading);
             return;

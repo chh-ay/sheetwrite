@@ -653,7 +653,7 @@ impl<'a> Parser<'a, '_> {
                 let _ = self.next();
                 (false, self.area_after_colon(start)?)
             } else if let AreaEnd::Cell(row, col, flags) = start {
-                (true, normalize_range(row, col, flags, row, col, flags))
+                (true, normalize_range((row, col, flags), (row, col, flags)))
             } else {
                 return Err(LONE_AXIS.into());
             };

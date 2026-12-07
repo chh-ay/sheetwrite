@@ -12,7 +12,7 @@ use crate::calc::{
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
-    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, SourceCell,
+    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS,
 };
 use crate::eval::{IterationLimits, RandomSource};
@@ -444,6 +444,10 @@ impl CellStore {
     /// `sheet` is loaded. True for a sheet that is not paged; false when the
     /// sheet does not exist.
     #[wasm_bindgen(js_name = rangeFullyLoaded)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn range_fully_loaded(
         &self,
         sheet: usize,
@@ -487,6 +491,10 @@ impl CellStore {
     /// Marks the cells in rows `start_row..end_row` and columns
     /// `start_col..end_col` of a paged `sheet` clean, keeping their values.
     #[wasm_bindgen(js_name = markRangeClean)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn mark_range_clean(
         &mut self,
         sheet: usize,
@@ -517,6 +525,10 @@ impl CellStore {
     /// Replaces transient read protection without changing viewport pins.
     /// Nonempty `rows` are backing row IDs; otherwise `[start_row, end_row)` is used.
     #[wasm_bindgen(js_name = pinReadWindow)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet, row band and pinned cells as plain arguments, without building an object per call"
+    )]
     pub fn pin_read_window(
         &mut self,
         sheet: usize,
@@ -571,6 +583,10 @@ impl CellStore {
     /// Writes the number `value` with style `style` to the cell at `row`,
     /// `col` of `sheet`.
     #[wasm_bindgen(js_name = setNumber)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+    )]
     pub fn set_number(&mut self, sheet: usize, row: usize, col: usize, value: f64, style: u32) {
         let revision = self.local_dirty_revision();
 
@@ -590,6 +606,10 @@ impl CellStore {
     /// Writes the boolean `value` with style `style` to the cell at `row`,
     /// `col` of `sheet`.
     #[wasm_bindgen(js_name = setBool)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+    )]
     pub fn set_bool(&mut self, sheet: usize, row: usize, col: usize, value: bool, style: u32) {
         let revision = self.local_dirty_revision();
 
@@ -646,6 +666,10 @@ impl CellStore {
     /// Writes the text `value` with style `style` to the cell at `row`, `col`
     /// of `sheet`.
     #[wasm_bindgen(js_name = setString)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+    )]
     pub fn set_string(&mut self, sheet: usize, row: usize, col: usize, value: &str, style: u32) {
         if cell_key(row, col).is_none() {
             return;
@@ -786,8 +810,7 @@ impl CellStore {
                         self.graph.replace_entry(
                             &mut s.formulas,
                             &mut self.formula_slots,
-                            sheet,
-                            key,
+                            AbsCellKey::from_local(sheet, key),
                             None,
                         );
                     }
@@ -802,6 +825,10 @@ impl CellStore {
 
     /// Unique style ids present in a rectangle; cost stays inside WASM.
     #[wasm_bindgen(js_name = rangeStyleIds)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn range_style_ids(
         &self,
         sheet: usize,
@@ -1106,6 +1133,10 @@ impl CellStore {
     /// Either way, that recompute visits just the edited formula and its
     /// dependents instead of every formula in the workbook.
     #[wasm_bindgen(js_name = setFormula)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell, source and style as plain arguments, without building an object per cell"
+    )]
     pub fn set_formula(
         &mut self,
         sheet: usize,
@@ -1339,6 +1370,10 @@ impl CellStore {
     /// Whether a source rectangle can replace its spill cells without cutting
     /// an installed spill away from its anchor. No owner window crosses WASM.
     #[wasm_bindgen(js_name = admitSourceRange)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn admit_source_range(
         &self,
         sheet: usize,
@@ -1475,6 +1510,17 @@ struct CellSourceWrite {
     /// Page-load writes hydrate stored cells instead of editing user data.
     hydrating: bool,
 }
+
+/// Where a range of replaced sources lands: its sheet, its top-left cell and
+/// the revision that marks its cells dirty. Packed writes, history restores
+/// and moved cells share it through [`CellStore::replace_range_sources`].
+#[derive(Clone, Copy)]
+pub(crate) struct RangeWriteAt {
+    pub(crate) sheet: usize,
+    pub(crate) start: (usize, usize),
+    pub(crate) revision: Option<u64>,
+}
+
 impl CellStore {
     /// Translate coordinates at evaluator boundaries; pass work keeps ids.
     #[inline]
@@ -1586,8 +1632,7 @@ impl CellStore {
         self.graph.replace_entry(
             &mut sheet_data.formulas,
             &mut self.formula_slots,
-            sheet,
-            key,
+            AbsCellKey::from_local(sheet, key),
             source,
         );
         // A snapshot or datasource page load recalculates the whole sheet; a
@@ -1692,8 +1737,7 @@ impl CellStore {
         self.graph.replace_entry(
             &mut data.formulas,
             &mut self.formula_slots,
-            sheet,
-            location.local(),
+            location,
             Some(entry),
         );
         data.formulas.mark_cell_dirty(location.local());

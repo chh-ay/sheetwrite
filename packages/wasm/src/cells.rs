@@ -186,6 +186,19 @@ impl SourceCell {
     }
 }
 
+/// A paged sheet's shape and budgets, as the host asks for them: its size,
+/// the rows in one page, the bytes its loaded pages may hold and the cells
+/// its dirty overlay may hold. They travel together from `addPagedSheet` to
+/// the paged storage.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PagedShape {
+    pub(crate) n_cols: usize,
+    pub(crate) row_count: usize,
+    pub(crate) chunk_rows: usize,
+    pub(crate) byte_budget: usize,
+    pub(crate) max_dirty_cells: usize,
+}
+
 /// One sheet's physical cells: column-major dense vectors or paged storage with
 /// a revisioned dirty overlay. Dense calculated values use the payload slot with
 /// the CALCULATED presence bit in kind; paged ones live in calculated pages.
@@ -296,24 +309,18 @@ impl CellStorage {
         })
     }
 
-    pub(crate) fn new_paged(
-        n_cols: usize,
-        row_count: usize,
-        chunk_rows: usize,
-        byte_budget: usize,
-        max_dirty_cells: usize,
-    ) -> Result<Self, String> {
+    pub(crate) fn new_paged(shape: PagedShape) -> Result<Self, String> {
         values_changed();
         Ok(Self {
-            n_cols,
-            row_count,
+            n_cols: shape.n_cols,
+            row_count: shape.row_count,
             kind: Vec::new(),
             payload: Vec::new(),
             style: Vec::new(),
             paged: Some(Box::new(PagedStorage::new(
-                chunk_rows,
-                byte_budget,
-                max_dirty_cells,
+                shape.chunk_rows,
+                shape.byte_budget,
+                shape.max_dirty_cells,
             )?)),
             dense_calculated_cells: 0,
         })
@@ -1615,7 +1622,14 @@ mod calculated_slot_tests {
     fn source_views_hide_calculated_slots_across_transfer_and_replacement() {
         for paged in [false, true] {
             let mut cells = if paged {
-                CellStorage::new_paged(1, 1536, 512, 0, 100).unwrap()
+                CellStorage::new_paged(PagedShape {
+                    n_cols: 1,
+                    row_count: 1536,
+                    chunk_rows: 512,
+                    byte_budget: 0,
+                    max_dirty_cells: 100,
+                })
+                .unwrap()
             } else {
                 CellStorage::try_new(1, 1536).unwrap()
             };

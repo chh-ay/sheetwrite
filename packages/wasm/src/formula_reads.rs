@@ -30,6 +30,10 @@ impl CellStore {
     /// window demand the full column. Rectangles are disjoint and ascend by
     /// column, then by row.
     #[wasm_bindgen(js_name = formulaReadBands)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet, row band, columns and cap as plain arguments, without building an object per call"
+    )]
     pub fn formula_read_bands(
         &self,
         sheet: usize,

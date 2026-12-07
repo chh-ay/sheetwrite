@@ -2,7 +2,7 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
-use crate::cells::{CellStorage, SourceCell};
+use crate::cells::{CellStorage, PagedShape, SourceCell};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -38,20 +38,8 @@ impl SheetData {
         )?))
     }
 
-    pub(crate) fn new_paged(
-        n_cols: usize,
-        row_count: usize,
-        chunk_rows: usize,
-        byte_budget: usize,
-        max_dirty_cells: usize,
-    ) -> Result<Self, String> {
-        Ok(Self::with_cells(CellStorage::new_paged(
-            n_cols,
-            row_count,
-            chunk_rows,
-            byte_budget,
-            max_dirty_cells,
-        )?))
+    pub(crate) fn new_paged(shape: PagedShape) -> Result<Self, String> {
+        Ok(Self::with_cells(CellStorage::new_paged(shape)?))
     }
 
     fn with_cells(cells: CellStorage) -> Self {

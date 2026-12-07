@@ -1043,22 +1043,21 @@ impl FormulaGraph {
         self.index = None;
     }
 
-    /// Stores `entry` at `key` on `sheet`, or removes the formula there for
-    /// `None`, and queues the change on the index before the replaced entry is
-    /// dropped. A rewrite that keeps every read and the array shape queues
-    /// nothing; one that pushes the queue past 256 formulas, or a quarter of
-    /// the workbook's formulas when that is more, invalidates instead, since
-    /// a rebuild is then cheaper.
+    /// Stores `entry` at the cell `at` of the sheet's `formulas`, or removes
+    /// the formula there for `None`, and queues the change on the index before
+    /// the replaced entry is dropped. A rewrite that keeps every read and the
+    /// array shape queues nothing; one that pushes the queue past 256
+    /// formulas, or a quarter of the workbook's formulas when that is more,
+    /// invalidates instead, since a rebuild is then cheaper.
     pub(crate) fn replace_entry(
         &mut self,
         formulas: &mut SheetFormulas,
         slots: &mut FormulaStore,
-        sheet: usize,
-        key: CellKey,
+        at: AbsCellKey,
         entry: Option<FormulaEntry>,
     ) {
         let stores_formula = entry.is_some();
-        let (previous, changed) = formulas.replace(key, entry, sheet, slots);
+        let (previous, changed) = formulas.replace(at.local(), entry, at.sheet as usize, slots);
         // A literal written where no formula was (the bulk-load case) leaves
         // the index with no change to record.
         if !stores_formula && previous.is_none() {

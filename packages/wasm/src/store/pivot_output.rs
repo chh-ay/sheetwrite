@@ -396,6 +396,10 @@ mod saved {
         /// An output that did not change stays installed. Returns `false`,
         /// changing nothing, for a malformed payload or a dead sheet.
         #[wasm_bindgen(js_name = setSavedPivots)]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a WebAssembly export: JavaScript passes the saved pivots as flat typed arrays, without building an object per pivot"
+        )]
         pub fn set_saved_pivots(
             &mut self,
             sheet: usize,

@@ -733,22 +733,20 @@ impl CellStore {
             string_ids[offset] = self.intern(&source_text[start as usize..end as usize]);
         }
 
-        if self.replace_range_sources(
+        let at = RangeWriteAt {
             sheet,
-            (start_row, start_col),
-            (rows, cols),
-            dirty_revision,
-            prepared,
-            |row, col| {
-                let offset = order.index(row, col, rows, cols);
-                if source_kinds.get(offset).is_some_and(|&source| source != 0) {
-                    return (KIND_FORMULA, 0, styles[offset]);
-                }
-                let (kind, payload) =
-                    packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
-                (kind, payload, styles[offset])
-            },
-        ) {
+            start: (start_row, start_col),
+            revision: dirty_revision,
+        };
+        if self.replace_range_sources(at, (rows, cols), prepared, |row, col| {
+            let offset = order.index(row, col, rows, cols);
+            if source_kinds.get(offset).is_some_and(|&source| source != 0) {
+                return (KIND_FORMULA, 0, styles[offset]);
+            }
+            let (kind, payload) =
+                packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
+            (kind, payload, styles[offset])
+        }) {
             BLOCK_OK
         } else {
             BLOCK_RESOURCE_LIMIT
@@ -796,8 +794,7 @@ impl CellStore {
                 self.graph.replace_entry(
                     &mut sheet_data.formulas,
                     &mut self.formula_slots,
-                    sheet,
-                    key,
+                    AbsCellKey::from_local(sheet, key),
                     None,
                 );
             }
