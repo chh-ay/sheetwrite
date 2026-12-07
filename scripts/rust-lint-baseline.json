@@ -5,7 +5,7 @@
     "clippy::map_err_ignore": 58,
     "clippy::panic": 5,
     "clippy::shadow_reuse": 28,
-    "clippy::too_many_arguments": 9,
+    "clippy::too_many_arguments": 8,
     "clippy::too_many_lines": 27,
     "clippy::type_complexity": 111
   },
