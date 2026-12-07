@@ -2,6 +2,7 @@ import { chartsInstalled, createChartRenderer } from "./chart-backend.js";
 import { CHART_KIND_LABELS } from "./chart-definition.js";
 import type { GeometryLayoutController } from "./geometry-layout-controller.js";
 import { iconNode } from "./icons/resolve.js";
+import { type MountedSlicer, mountSlicer, type SlicerSelection } from "./slicer-view.js";
 import { checkStylePart } from "./style-parts.js";
 import { TapMenu } from "./tap-menu.js";
 import type {
@@ -15,6 +16,7 @@ import type {
 import type { SheetId } from "./types/coordinates.js";
 import type { ContextMenuItem, IconOverrides } from "./types/grid.js";
 import type { Theme } from "./types/render.js";
+import type { SheetSlicer } from "./types/slicer.js";
 import type { Store } from "./types/store.js";
 
 /** Smallest box, in document pixels, that a resize can make. */
@@ -56,6 +58,17 @@ type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
 type PaneName = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 const PANE_NAMES: readonly PaneName[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
 
+/** One field button of a PivotChart, as Excel draws them on the chart. */
+export interface PivotChartFieldButton {
+  /** Row fields sit on the axis, column fields in the legend. */
+  readonly axis: "rows" | "columns";
+  /** The pivot's source field. */
+  readonly field: number;
+  readonly label: string;
+  /** Whether a filter of the field hides items, which the button's glyph shows. */
+  readonly filtered: boolean;
+}
+
 export interface ObjectLayerOptions {
   viewport: HTMLElement;
   scroller: HTMLElement;
@@ -85,6 +98,20 @@ export interface ObjectLayerOptions {
   onFormat: (chart: ChartRef) => void;
   /** Open a context menu at a client point. */
   openMenu: (items: readonly ContextMenuItem[], clientX: number, clientY: number) => void;
+  /** Slicers and timelines on the active sheet, drawn over its charts. */
+  slicers: () => readonly SheetSlicer[];
+  /** Commit one `setSlicer` on the active sheet; one undo step. */
+  setSlicer: (slicer: SheetSlicer) => void;
+  /** Commit one `removeSlicer`; one undo step. */
+  removeSlicer: (id: string) => void;
+  /** Filter the PivotTables of a slicer or timeline; one undo step. */
+  selectSlicerItems: (slicer: SheetSlicer, selection: SlicerSelection) => void;
+  /** The selected slicer or timeline, whose contextual tab shows; null when none is. */
+  onSelectSlicer: (slicer: SheetSlicer | null) => void;
+  /** The field buttons of a chart over a pivot: its row fields on the axis, its column fields in the legend. */
+  pivotChartFields: (chart: ChartDefinition) => readonly PivotChartFieldButton[];
+  /** Open the dropdown of a PivotChart field button under it, as its pivot's header button does. */
+  openPivotChartField: (chart: ChartDefinition, button: PivotChartFieldButton, at: DOMRect) => void;
   /** Whether a key press is the grid's undo or redo shortcut, which works with an object focused. */
   isHistoryShortcut: (event: KeyboardEvent) => boolean;
 }
@@ -105,11 +132,26 @@ interface PlacedBox {
   height: number;
 }
 
+/** What a frame holds: a chart, or a slicer or timeline. */
+type LayerObject = ChartDefinition | SheetSlicer;
+
+function is_slicer(object: LayerObject): object is SheetSlicer {
+  return object.kind === "slicer" || object.kind === "timeline";
+}
+
+/** The entry key of an object: charts and slicers each have IDs of their own. */
+function object_key(object: LayerObject): string {
+  return `${is_slicer(object) ? "slicer" : "chart"}:${object.id}`;
+}
+
 interface ObjectEntry {
-  chart: ChartDefinition;
+  object: LayerObject;
   readonly frame: HTMLDivElement;
   readonly mounted: MountedChart | null;
   readonly fallbackTitle: HTMLElement | null;
+  readonly slicer: MountedSlicer | null;
+  /** A PivotChart's field buttons; null for any other object. */
+  readonly fields: HTMLDivElement | null;
   label: string;
   /** Last box written to the DOM; `null` until the first placement. */
   box: PlacedBox | null;
@@ -166,10 +208,11 @@ interface ResolvedAnchor {
   isColCollapsed: boolean;
 }
 
-/** Accessible name of a chart object: its title and its kind. */
-function chart_object_label(chart: ChartDefinition): string {
-  const title = chart.title?.trim();
-  return title ? `${title}, ${chart_name(chart.kind).toLowerCase()}` : chart_name(chart.kind);
+/** Accessible name of an object: a chart's title and kind, or a slicer's caption. */
+function object_label(object: LayerObject): string {
+  if (is_slicer(object)) return `${object.caption ?? object.name}, ${object.kind}`;
+  const title = object.title?.trim();
+  return title ? `${title}, ${chart_name(object.kind).toLowerCase()}` : chart_name(object.kind);
 }
 
 /**
@@ -184,7 +227,8 @@ export class ObjectLayer {
   private readonly entries = new Map<string, ObjectEntry>();
   private renderer: ChartRenderer | null = null;
   private sheet: SheetId | null = null;
-  private selected_id: string | null = null;
+  /** `object_key` of the selected object. */
+  private selected_key: string | null = null;
   private drag: DragSession | null = null;
   private last_content_top = 0;
   private last_scroll_left = 0;
@@ -220,12 +264,13 @@ export class ObjectLayer {
   }
 
   get selected(): ChartRef | null {
-    return this.selected_id === null || this.sheet === null
+    const entry = this.selected_key === null ? undefined : this.entries.get(this.selected_key);
+    return entry === undefined || is_slicer(entry.object) || this.sheet === null
       ? null
-      : { sheet: this.sheet, id: this.selected_id };
+      : { sheet: this.sheet, id: entry.object.id };
   }
 
-  /** Mount and unmount hosts to match the charts on the active sheet. */
+  /** Mount and unmount hosts to match the charts and slicers on the active sheet. */
   sync(): void {
     if (this.destroyed) return;
     const sheet = this.options.activeSheet();
@@ -235,15 +280,16 @@ export class ObjectLayer {
     }
 
     const present = new Set<string>();
-    for (const chart of this.options.charts()) {
-      present.add(chart.id);
-      const entry = this.entries.get(chart.id);
-      if (entry) this.update(entry, chart);
-      else this.entries.set(chart.id, this.mount(chart, sheet));
+    for (const object of [...this.options.charts(), ...this.options.slicers()]) {
+      const key = object_key(object);
+      present.add(key);
+      const entry = this.entries.get(key);
+      if (entry) this.update(entry, object);
+      else this.entries.set(key, this.mount(object, sheet));
     }
 
-    for (const [id, entry] of this.entries) {
-      if (!present.has(id)) this.unmount(entry);
+    for (const [key, entry] of this.entries) {
+      if (!present.has(key)) this.unmount(entry);
     }
   }
 
@@ -263,16 +309,24 @@ export class ObjectLayer {
     for (const entry of this.entries.values()) this.place_entry(entry, contentTop, scrollLeft);
   }
 
-  /** Select `id` on the active sheet, or deselect with `null`. */
+  /** Select the chart `id` on the active sheet, or deselect with `null`. */
   select(id: string | null, focus = false): void {
-    const entry = id === null ? undefined : this.entries.get(id);
-    const next_id = entry ? entry.chart.id : null;
-    if (next_id !== this.selected_id) {
-      const previous = this.selected_id === null ? undefined : this.entries.get(this.selected_id);
+    this.select_key(id === null ? null : `chart:${id}`, focus);
+  }
+
+  /** Select the object of `key`, or deselect with `null`. */
+  private select_key(key: string | null, focus = false): void {
+    const entry = key === null ? undefined : this.entries.get(key);
+    const next_key = entry ? object_key(entry.object) : null;
+    if (next_key !== this.selected_key) {
+      const previous = this.selected_key === null ? undefined : this.entries.get(this.selected_key);
       if (previous) show_selected(previous, false);
-      this.selected_id = next_id;
+      this.selected_key = next_key;
       if (entry) show_selected(entry, true);
       this.options.onSelect(this.selected);
+      this.options.onSelectSlicer(
+        entry !== undefined && is_slicer(entry.object) ? entry.object : null,
+      );
     }
     // Placement follows the grid's scroll, so focus must not scroll the pane.
     if (focus && entry) entry.frame.focus({ preventScroll: true });
@@ -308,44 +362,70 @@ export class ObjectLayer {
 
   private clear(): void {
     this.cancel_drag();
-    if (this.selected_id !== null) {
-      this.selected_id = null;
-      this.options.onSelect(null);
-    }
+    if (this.selected_key !== null) this.select_key(null);
     for (const entry of this.entries.values()) dispose_entry(entry);
     this.entries.clear();
   }
 
-  private mount(chart: ChartDefinition, sheet: SheetId): ObjectEntry {
-    const { frame, host } = create_frame(chart.id);
+  private mount(object: LayerObject, sheet: SheetId): ObjectEntry {
+    const { frame, host } = create_frame(object);
     frame.tabIndex = -1;
     // A group, not an image: the renderer's SVG is the image and carries the
     // series description. Children of an image are hidden from screen readers.
     frame.setAttribute("role", "group");
-    frame.setAttribute("aria-roledescription", "chart");
+    frame.setAttribute("aria-roledescription", is_slicer(object) ? object.kind : "chart");
     frame.setAttribute("aria-current", "false");
 
-    // Charts paint in document order, so a later chart covers an earlier one.
+    // Objects paint in document order, so a later one covers an earlier one.
     this.panes["bottom-right"].appendChild(frame);
     checkStylePart(frame, "charts", "The chart");
 
-    const zoom = this.options.zoom();
-    const size = { width: chart.anchor.width * zoom, height: chart.anchor.height * zoom };
-    const drawn = this.draw(host, { sheet, id: chart.id }, size);
+    let drawn: Pick<ObjectEntry, "mounted" | "fallbackTitle"> = {
+      mounted: null,
+      fallbackTitle: null,
+    };
+    let slicer: MountedSlicer | null = null;
+    if (is_slicer(object)) {
+      slicer = mountSlicer(
+        host,
+        {
+          store: this.options.store,
+          sheet,
+          readOnly: this.options.readOnly,
+          icons: this.options.icons,
+          select: this.options.selectSlicerItems,
+          save: this.options.setSlicer,
+        },
+        object,
+      );
+    } else {
+      const zoom = this.options.zoom();
+      const size = { width: object.anchor.width * zoom, height: object.anchor.height * zoom };
+      drawn = this.draw(host, { sheet, id: object.id }, size);
+    }
+    // Excel's PivotChart field buttons: axis fields at the bottom left, legend fields at the top right.
+    let fields: HTMLDivElement | null = null;
+    if (!is_slicer(object) && object.pivot !== undefined) {
+      fields = document.createElement("div");
+      fields.className = "sheetwrite-chart-fields";
+      frame.appendChild(fields);
+    }
 
     const entry: ObjectEntry = {
-      chart,
+      object,
       frame,
       ...drawn,
+      slicer,
+      fields,
       label: "",
       box: null,
       preview: null,
       copies: null,
     };
-    this.update(entry, chart);
+    this.update(entry, object);
     // Without the charts add-on a chart is a frame with its title, and its
     // editing tools come with the add-on.
-    if (chartsInstalled()) this.add_chart_tools(frame, entry);
+    if (!is_slicer(object) && chartsInstalled()) this.add_chart_tools(frame, entry);
     this.listen(frame, entry);
     frame.addEventListener("keydown", (event) => this.on_object_key_down(event, entry));
     return entry;
@@ -412,15 +492,21 @@ export class ObjectLayer {
     });
   }
 
-  private update(entry: ObjectEntry, chart: ChartDefinition): void {
-    entry.chart = chart;
-    const label = chart_object_label(chart);
+  private update(entry: ObjectEntry, object: LayerObject): void {
+    entry.object = object;
+    const label = object_label(object);
     if (label !== entry.label) {
       entry.label = label;
       entry.frame.setAttribute("aria-label", label);
     }
+    if (is_slicer(object)) {
+      // A slicer shows its PivotTables' filters, which any change may move.
+      entry.slicer?.update(object);
+      return;
+    }
+    if (entry.fields !== null) this.draw_field_buttons(entry.fields, object);
     // Without a renderer the frame shows the title, else the kind, so a chart is never blank.
-    const text = chart.title?.trim() || chart_name(chart.kind);
+    const text = object.title?.trim() || chart_name(object.kind);
     if (entry.fallbackTitle && entry.fallbackTitle.textContent !== text) {
       entry.fallbackTitle.textContent = text;
     }
@@ -431,15 +517,36 @@ export class ObjectLayer {
     }
   }
 
+  /** A PivotChart's field buttons, drawn again on each change: its pivot's filters may have moved. */
+  private draw_field_buttons(container: HTMLDivElement, chart: ChartDefinition): void {
+    const zones = { rows: document.createElement("div"), columns: document.createElement("div") };
+    zones.rows.dataset.zone = "axis";
+    zones.columns.dataset.zone = "legend";
+    for (const field of this.options.pivotChartFields(chart)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sheetwrite-chart-field";
+      button.append(
+        field.label,
+        iconNode(field.filtered ? "filterActive" : "filterArrow", this.options.icons()),
+      );
+      button.setAttribute("aria-haspopup", "dialog");
+      button.setAttribute("aria-label", `${field.label}, field button`);
+      button.addEventListener("click", () =>
+        this.options.openPivotChartField(chart, field, button.getBoundingClientRect()),
+      );
+      zones[field.axis].appendChild(button);
+    }
+    container.replaceChildren(zones.rows, zones.columns);
+  }
+
   private unmount(entry: ObjectEntry): void {
     if (this.drag?.entry === entry) this.cancel_drag();
     const had_focus = entry.frame.contains(document.activeElement);
     dispose_entry(entry);
-    this.entries.delete(entry.chart.id);
-    if (this.selected_id === entry.chart.id) {
-      this.selected_id = null;
-      this.options.onSelect(null);
-    }
+    const key = object_key(entry.object);
+    this.entries.delete(key);
+    if (this.selected_key === key) this.select_key(null);
 
     // Focus would fall to the document body; keep keyboard users in the grid.
     if (had_focus) this.options.focusGrid();
@@ -481,7 +588,7 @@ export class ObjectLayer {
   private place_entry(entry: ObjectEntry, content_top: number, scroll_left: number): void {
     const { geometry } = this.options;
     const zoom = this.options.zoom();
-    const anchor = entry.chart.anchor;
+    const anchor = entry.object.anchor;
     const resolved = this.resolve_anchor(anchor);
     const rows = geometry.rowPanes();
     const columns = geometry.columnPanes();
@@ -552,20 +659,22 @@ export class ObjectLayer {
     width: number,
     height: number,
   ): void {
+    // A slicer shows in the pane of its anchor cell only.
+    if (is_slicer(entry.object)) return;
     entry.copies ??= new Map();
     let copy = entry.copies.get(pane);
     if (!copy) {
-      const { frame, host } = create_frame(entry.chart.id);
+      const { frame, host } = create_frame(entry.object);
       frame.setAttribute("aria-hidden", "true");
-      frame.toggleAttribute("data-selected", this.selected_id === entry.chart.id);
+      frame.toggleAttribute("data-selected", this.selected_key === object_key(entry.object));
       frame.style.width = `${width}px`;
       frame.style.height = `${height}px`;
       this.panes[pane].appendChild(frame);
       const sheet = this.sheet ?? this.options.activeSheet();
-      const drawn = this.draw(host, { sheet, id: entry.chart.id }, { width, height });
+      const drawn = this.draw(host, { sheet, id: entry.object.id }, { width, height });
       copy = { frame, ...drawn, x: Number.NaN, y: Number.NaN, width, height };
       entry.copies.set(pane, copy);
-      this.update(entry, entry.chart);
+      this.update(entry, entry.object);
       this.listen(frame, entry);
     }
     const { frame } = copy;
@@ -672,7 +781,7 @@ export class ObjectLayer {
   }
 
   private commit_anchor(entry: ObjectEntry, anchor: ChartAnchor): void {
-    const current = entry.chart.anchor;
+    const current = entry.object.anchor;
     const is_same =
       anchor.row === current.row &&
       anchor.col === current.col &&
@@ -681,7 +790,9 @@ export class ObjectLayer {
       anchor.width === current.width &&
       anchor.height === current.height;
     if (is_same) return;
-    this.options.setChart({ ...structuredClone(entry.chart), anchor });
+    const object = entry.object;
+    if (is_slicer(object)) this.options.setSlicer({ ...structuredClone(object), anchor });
+    else this.options.setChart({ ...structuredClone(object), anchor });
   }
 
   private readonly on_grid_pointer_down = (): void => {
@@ -704,20 +815,26 @@ export class ObjectLayer {
 
   private on_object_pointer_down(event: PointerEvent, entry: ObjectEntry): void {
     if (event.button !== 0 || this.drag) return;
+    const key = object_key(entry.object);
+    const was_selected = this.selected_key === key;
+    // A slicer's buttons and menus take their own presses; the slicer is selected too.
+    if (event.target instanceof Element && event.target.closest("button, select") !== null) {
+      this.select_key(key);
+      return;
+    }
     // Keep the press away from text selection and from the grid's own pointer handling.
     event.preventDefault();
     event.stopPropagation();
-    const was_selected = this.selected_id === entry.chart.id;
-    this.select(entry.chart.id, true);
+    this.select_key(key, true);
     if (event.pointerType === "touch") {
       const { clientX: x, clientY: y } = event;
-      // A press that moves the chart is no tap.
+      // A press that moves the object is no tap.
       this.tap_menu.press(
         event,
         DRAG_THRESHOLD,
         was_selected
           ? () => {
-              if (this.entries.get(entry.chart.id) === entry) this.open_menu(entry, x, y);
+              if (this.entries.get(key) === entry) this.open_menu(entry, x, y);
             }
           : null,
       );
@@ -791,14 +908,14 @@ export class ObjectLayer {
 
   /** Place one object at once for the last frame's scroll position. */
   private place_again(entry: ObjectEntry): void {
-    if (this.destroyed || this.entries.get(entry.chart.id) !== entry) return;
+    if (this.destroyed || this.entries.get(object_key(entry.object)) !== entry) return;
     this.place_entry(entry, this.last_content_top, this.last_scroll_left);
   }
 
   /** Turn a screen-pixel preview into one anchor change. */
   private commit_preview(entry: ObjectEntry, preview: DragPreview): void {
     const zoom = this.options.zoom();
-    const anchor = entry.chart.anchor;
+    const anchor = entry.object.anchor;
     const origin = this.content_origin(anchor);
     const width = Math.max(MIN_OBJECT_SIZE, anchor.width + preview.dw / zoom);
     const height = Math.max(MIN_OBJECT_SIZE, anchor.height + preview.dh / zoom);
@@ -813,6 +930,8 @@ export class ObjectLayer {
     // Undo and redo belong to the grid. Other keys must not reach it: it would
     // move the cell cursor, start an edit, or cut and paste the cells behind.
     if (this.options.isHistoryShortcut(event)) return;
+    // A slicer's buttons and its time level menu take their own keys.
+    if (event.target !== entry.frame) return;
     event.stopPropagation();
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
@@ -828,7 +947,7 @@ export class ObjectLayer {
     switch (event.key) {
       case "Escape":
         event.preventDefault();
-        this.select(null);
+        this.select_key(null);
         this.options.focusGrid();
         return;
       case "Enter":
@@ -836,10 +955,14 @@ export class ObjectLayer {
         this.activate(entry);
         return;
       case "Delete":
-      case "Backspace":
+      case "Backspace": {
         event.preventDefault();
-        if (!is_read_only) this.options.removeChart(entry.chart.id);
+        if (is_read_only) return;
+        const object = entry.object;
+        if (is_slicer(object)) this.options.removeSlicer(object.id);
+        else this.options.removeChart(object.id);
         return;
+      }
       case "ArrowUp":
       case "ArrowDown":
       case "ArrowLeft":
@@ -854,7 +977,8 @@ export class ObjectLayer {
 
   /** Open the chart's panel: Enter, and Edit chart on its menu or its frame. */
   private activate(entry: ObjectEntry): void {
-    this.select(entry.chart.id);
+    if (is_slicer(entry.object)) return;
+    this.select(entry.object.id);
     const ref = this.ref_of(entry);
     this.options.onActivate(ref);
     // The chart panel comes with the charts add-on; without it, a chart is a frame with its title.
@@ -862,7 +986,7 @@ export class ObjectLayer {
   }
 
   private ref_of(entry: ObjectEntry): ChartRef {
-    return { sheet: this.sheet ?? this.options.activeSheet(), id: entry.chart.id };
+    return { sheet: this.sheet ?? this.options.activeSheet(), id: entry.object.id };
   }
 
   /**
@@ -872,7 +996,9 @@ export class ObjectLayer {
    * charts add-on.
    */
   private open_menu(entry: ObjectEntry, client_x: number, client_y: number): void {
-    this.select(entry.chart.id, true);
+    const object = entry.object;
+    this.select_key(object_key(object), true);
+    if (is_slicer(object)) return;
     const ref = this.ref_of(entry);
     const editable = (): boolean => !this.options.readOnly();
     const items: ContextMenuItem[] = [
@@ -897,7 +1023,7 @@ export class ObjectLayer {
         icon: "delete",
         visible: editable,
         onClick: () => {
-          this.options.removeChart(entry.chart.id);
+          this.options.removeChart(object.id);
           // The menu would hand focus back to the chart it opened on, which no
           // longer exists; whether its frame is gone yet depends on timing.
           // Focus the grid so Ctrl+Z, arrows and typing keep working.
@@ -914,7 +1040,7 @@ export class ObjectLayer {
       key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0,
     );
     const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
-    const anchor = entry.chart.anchor;
+    const anchor = entry.object.anchor;
     if (!by_cell) {
       const zoom = this.options.zoom();
       const origin = this.content_origin(anchor);
@@ -978,15 +1104,17 @@ function show_selected(entry: ObjectEntry, is_selected: boolean): void {
 
 function dispose_entry(entry: ObjectEntry): void {
   entry.mounted?.dispose();
+  entry.slicer?.dispose();
   entry.frame.remove();
   for (const name of PANE_NAMES) drop_copy(entry, name);
 }
 
-/** A chart's frame: the renderer's host and the resize handles, the parts its copies share. */
-function create_frame(id: string): { frame: HTMLDivElement; host: HTMLDivElement } {
+/** An object's frame: the host it draws in and the resize handles, the parts a chart's copies share. */
+function create_frame(object: LayerObject): { frame: HTMLDivElement; host: HTMLDivElement } {
   const frame = document.createElement("div");
   frame.className = "sheetwrite-ring sheetwrite-object";
-  frame.dataset.chartId = id;
+  if (is_slicer(object)) frame.dataset.slicerId = object.id;
+  else frame.dataset.chartId = object.id;
   frame.style.cssText = "position:absolute;left:0;top:0;pointer-events:auto;";
 
   const host = document.createElement("div");

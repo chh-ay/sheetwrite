@@ -38,7 +38,7 @@ codegen-units = 1
 # `#[inline(never)]` are done. The evaluator's `*_family` handlers must stay
 # out of line so `CellStore::eval_ast` stays far below 100,000 bytes, the size
 # above which JavaScriptCore never compiles a function with its optimizing
-# tier (see `eval_func` in src/eval/mod.rs). `--no-inline` must come before
+# tier (see `eval_func_family` in src/eval/mod.rs). `--no-inline` must come before
 # `-O3`: wasm-opt runs passes in order. It takes one pattern, matched against
 # the demangled names wasm-bindgen writes.
 # `--converge` repeats the passes until the module stops shrinking: on the

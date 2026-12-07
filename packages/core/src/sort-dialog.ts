@@ -82,7 +82,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   let column_orders: (readonly DropdownOption[])[] = [];
 
   const body = h("div", "sheetwrite-sort-dialog");
-  const toolbar = h("div", "sheetwrite-sort-toolbar");
+  const toolbar = h("div", "sheetwrite-sort-toolbar sheetwrite-dialog-actions");
   const tool = (label: string, run: () => void): HTMLButtonElement => {
     const button = h("button", { type: "button", className: "sheetwrite-button" }, label);
     button.addEventListener("click", run);

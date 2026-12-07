@@ -306,8 +306,8 @@ grid.setPivot({
 });
 ```
 
-In the grid, **PivotTable Analyze › Group Selection**, or **Group…** in the
-PivotTable menu of an item, groups as Excel does:
+In the grid, **PivotTable Analyze › Group Selection** or **Group Field**, or
+**Group…** in the PivotTable menu of an item, groups as Excel does:
 
 - On text items, the selected items become **Group1** of a new grouped field
   named after the field (**Region2**), just outside it. Another Group
@@ -384,12 +384,18 @@ then logical values, then blanks, as in Excel
   PivotTable menu of a value cell set it: the row field by that cell's
   column, or in the grand total row, the column field.
 - **More Sort Options…** in the **Sort** menu of an item or a value opens
-  Excel's **Sort (Field)** dialog: **Manual**, or **Ascending** or
-  **Descending** by the field's labels or a value field.
+  Excel's **Sort (Field)** dialog: **Manual (you can drag items to rearrange
+  them)**, or **Ascending** or **Descending** by the field's labels or a value
+  field.
+- A manual order keeps the items where you put them. Type the name of
+  another item over a label to move that item there (see
+  [Move an item](#right-click-double-click-and-type-in-a-pivot)); the order is
+  saved as the field's `itemOrder` in `fields`. Items that the order does not
+  list follow in label order. A sort replaces the manual order, as in Excel.
 
 ## Filter
 
-A pivot filters its data in four ways, as Excel's PivotTables do
+A pivot filters its data in five ways, as Excel's PivotTables do
 ([Filter data in a PivotTable](https://support.microsoft.com/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ec1c6f1d4d2c)).
 Each one is a key of the definition, so each choice is one undo step and
 synchronizes like any other edit.
@@ -407,6 +413,10 @@ synchronizes like any other edit.
   comparison, or **Top 10**: the top or bottom items, percent or sum. An item
   is ranked among the items under the same outer item, and totals count only
   the items shown, as in Excel.
+- **Date ranges**: `dateFilters` keeps the source rows whose date in a field
+  falls between a first and a last day, as Excel's **Date Filters ›
+  Between** on a timeline does. The field need not be on an axis. **Clear
+  Filter From "Field"** removes it with the field's other filters.
 
 As in Excel, the header cells of a pivot have filter buttons. A compact pivot
 shows **Row Labels** and **Column Labels**; an outline or tabular pivot shows
@@ -428,11 +438,13 @@ Items** in the PivotTable menu filter the items you select, and **PivotTable
 Analyze › Clear › Clear Filters** removes every filter but keeps the fields
 in place.
 
-A change to the filters alone tests them once per source row. When few rows
-change, only those rows move; when moving them would cost more than grouping
-the rows left, the pivot is grouped again from that pass. A pivot whose
-filters keep fewer than a quarter of its source rows is grouped again from
-the start, which costs less than the pass.
+A change to the filters alone, such as a slicer click, tests them once per
+source row instead of building the pivot again. When few rows change, only
+those rows move; when moving them would cost more than grouping the rows
+left, the pivot is grouped again from that pass. A pivot whose filters keep
+fewer than a quarter of its source rows is grouped again from the start,
+which costs less than the pass. A pivot with value filters is built again,
+because the ranking reads every item.
 
 ## Report Layout
 
@@ -547,6 +559,53 @@ A computed pivot is always current: it updates as its source changes.
 **Refresh** applies the update options, and on a pivot that shows output a
 file saved, it replaces that output with the computed one. **Data › Refresh
 All** also refreshes the pivots, after the workbook's queries.
+
+## Slicers and timelines
+
+A slicer shows the items of one field as buttons; a timeline shows the dates
+of a date field as a band of years, quarters, months or days. Each filters the
+PivotTables it connects to, Excel's Report Connections, which must share a
+data source ([Use slicers to filter data](https://support.microsoft.com/en-us/excel/get-started/use-slicers-to-filter-data)).
+They sit over the cells of a worksheet like charts, in `sheet.slicers`:
+
+```ts prelude="core" partial="requires a full-engine grid with the PivotTables sales and sales-by-month" title="A Region slicer over two PivotTables"
+grid.setSlicer({
+  kind: "slicer",
+  id: "region-slicer",
+  name: "Region",
+  anchor: { row: 1, col: 8, offsetX: 0, offsetY: 0, width: 180, height: 240 },
+  pivots: ["sales", "sales-by-month"],
+  field: 0,
+});
+grid.setSlicerSelection("region-slicer", ["East", "West"]);
+```
+
+A slicer keeps no selection of its own. Its selection is the keep-list of its
+field in `filters` of each PivotTable it filters, and a timeline's is the date
+range of its field in their `dateFilters`, as an Excel slicer cache follows the
+fields of its PivotTables. So a slicer shows a filter set from the
+PivotTable's dropdown, and `setSlicerSelection` sets the filter on every
+connected PivotTable in one undo step: the items to keep, the first and last
+day for a timeline, or `null` for Clear Filter. Removing a slicer leaves the
+filter on its PivotTables; a PivotTable that Report Connections disconnects
+loses it.
+
+| Key | Meaning |
+|---|---|
+| `kind` | `"slicer"` or `"timeline"`. |
+| `id`, `name` | Unique in the workbook among slicers and timelines. `name` is Excel's slicer or timeline Name. |
+| `caption`, `showHeader` | Excel's Caption and Display header. Without a caption, the header shows the field name. |
+| `anchor` | Where it sits, as a chart's anchor. Row and column edits move it as they move a chart. |
+| `pivots` | The PivotTables it filters, by ID, on any sheet. IDs of removed PivotTables are ignored. |
+| `field` | The source field it lists. |
+| `columns`, `buttonHeight`, `buttonWidth` | A slicer's columns of buttons and their size in CSS pixels. |
+| `descending`, `itemsWithNoData` | A slicer's item order and how it shows items that no row has under the other filters: `"dim"` (the default), `"hide"` or `"show"`. |
+| `level`, `showSelectionLabel`, `showTimeLevel`, `showScrollbar` | A timeline's periods (`"years"`, `"quarters"`, `"months"`, the default, or `"days"`) and what it shows. |
+| `style` | Excel's style name, such as `SlicerStyleLight1` or `TimeSlicerStyleDark2`. |
+
+The operations are `{ op: "setSlicer", sheet, slicer }` and
+`{ op: "removeSlicer", sheet, id }`. They synchronize, undo and restore from
+version history like other document operations.
 
 ## Right-click, double-click and type in a pivot
 
@@ -806,8 +865,9 @@ for a share without its own format the built-in `0.00%` format. Grouped fields
 are the cache's `fieldGroup`: a date or number grouping that keeps its source
 field's name is that field's own grouping, as Excel's Group Field makes it, and
 other groupings and Group Selections get cache fields of their own. Calculated
-fields are cache fields with their `formula`, and a sort by value is the
-field's `autoSortScope`. Each cache carries the x14 `pivotCacheId` that slicer
+fields are cache fields with their `formula`, a sort by value is the field's
+`autoSortScope`, and a manual item order is the field's items in that order
+without a `sortType`. Each cache carries the x14 `pivotCacheId` that slicer
 caches name.
 
 The report layout is each pivot field's `compact`, `outline`, `subtotalTop`,

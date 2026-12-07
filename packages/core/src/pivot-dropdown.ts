@@ -19,16 +19,25 @@ import type { PivotDefinition } from "./types/pivot.js";
 /** Most items a dropdown lists, as Excel's list shows at most 10,000. */
 const PIVOT_ITEM_LIMIT = 10_000;
 
+/** Where a dropdown opens, in client coordinates: under `bottom`, from `left`. */
+interface DropdownAnchor {
+  readonly left: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
 /**
  * Open the dropdown of `button`, as a click on it or Alt+Down on its cell
- * does, showing field `choice` of the fields it stands for.
+ * does, showing field `choice` of the fields it stands for. `at` opens it
+ * under a PivotChart's field button instead of the header cell.
  */
 export function openPivotDropdown(
   host: AutoFilterHost,
   button: PivotFieldButton,
   choice = 0,
+  at?: DropdownAnchor,
 ): void {
-  const request = pivot_request(host, button, choice);
+  const request = pivot_request(host, button, choice, at);
   if (request) filterMenuOf(host).open(request);
 }
 
@@ -76,12 +85,13 @@ function pivot_request(
   host: AutoFilterHost,
   button: PivotFieldButton,
   choice: number,
+  at: DropdownAnchor | undefined,
 ): AutoFilterMenuRequest | null {
   const { grid } = host;
   const sheet = host.sheet();
   const pivot = sheet.pivots?.find((candidate) => candidate.id === button.pivot);
   const field = button.fields[choice];
-  const anchor = host.anchor(button.row, button.col);
+  const anchor = at ?? host.anchor(button.row, button.col);
   if (!pivot || field === undefined || !anchor) return null;
 
   // The source's field names, which every engine reads, as the field list shows them.
@@ -175,7 +185,7 @@ function pivot_request(
     pivot: {
       fields: button.fields.map(caption),
       field: choice,
-      selectField: (index) => openPivotDropdown(host, button, index),
+      selectField: (index) => openPivotDropdown(host, button, index, at),
       source: field,
       valueFields: pivotValueCaptions(
         pivot.values,

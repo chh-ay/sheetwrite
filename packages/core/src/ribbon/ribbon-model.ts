@@ -62,6 +62,7 @@ import { conditionalFormattingMenu } from "./conditional-format-menu.js";
 import { CONTEXTUAL_TABS } from "./contextual-tabs.js";
 import { pivotChartMenu, recommendedPivotsButton } from "./pivot-ribbon.js";
 import { refreshAll, refreshAllAvailable } from "./refresh-all.js";
+import { INSERT_TIMELINE } from "./slicer-ribbon.js";
 import { tableStyleGallery } from "./table-ribbon.js";
 
 /** How much Zoom In and Zoom Out change the zoom factor: 10%. */
@@ -927,9 +928,11 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
               large: true,
               keyTip: "SF",
             }),
-            // A slicer is a dashboard item, so the command shows on a dashboard.
-            available: (grid) => active_sheet_is_dashboard(grid),
+            // A dashboard slicer filters its items; a worksheet slicer the
+            // PivotTable at the active cell.
+            available: (grid) => active_sheet_is_dashboard(grid) || selectedPivot(grid) !== null,
           },
+          INSERT_TIMELINE,
         ],
       },
       { id: "links", label: "Links", icon: "hyperlink", layout: "flow", controls: [hyperlink] },
