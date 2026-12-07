@@ -1,7 +1,7 @@
-//! Formula text to and from XLSX (OOXML) spelling: the `_xlfn.`, `_xlws.`
-//! and `_xlpm.` prefixes, `_xlfn.ANCHORARRAY(A1)` for the spill `A1#` and
-//! `_xlfn.SINGLE(A1:A9)` for the implicit intersection `@A1:A9`; where Excel
-//! reads a formula without dynamic-array metadata with implicit
+//! Formula text to and from XLSX (OOXML) spelling: the `_xlfn.`, `_xlws.`,
+//! `_xlpm.` and `_xleta.` prefixes, `_xlfn.ANCHORARRAY(A1)` for the spill
+//! `A1#` and `_xlfn.SINGLE(A1:A9)` for the implicit intersection `@A1:A9`;
+//! where Excel reads a formula without dynamic-array metadata with implicit
 //! intersection; and the check of which formulas an XLSX file marks as
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
@@ -14,7 +14,10 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 // MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
 // future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
-// and LET bindings and LAMBDA parameters use `_xlpm.` (parameter-name).
+// and LET bindings and LAMBDA parameters use `_xlpm.` (parameter-name). A
+// function passed by its name, an eta-reduced LAMBDA such as `SUM` in
+// `GROUPBY(A1:A9,B1:B9,SUM)`, is `_xleta.SUM`: without the prefix Excel reads
+// a defined name and shows `#NAME?`.
 // https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/5d1b6d44-6fc1-4ecd-8fef-0b27406cc2bf
 // https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0
 const FUTURE_FUNCTIONS: &[&str] = &[
@@ -184,7 +187,7 @@ const FUTURE_FUNCTIONS: &[&str] = &[
 
 fn strip_prefix(name: &str) -> &str {
     let mut bare = name;
-    for prefix in ["_xlfn.", "_xlws.", "_xlpm."] {
+    for prefix in ["_xlfn.", "_xlws.", "_xlpm.", "_xleta."] {
         if bare
             .get(..prefix.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
@@ -1028,6 +1031,29 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
     bindings
 }
 
+/// Whether the name at token `index`, `bare` without its prefixes, passes a
+/// built-in function as an argument, as `SUM` in `GROUPBY(A1:A9,B1:B9,SUM)`
+/// or `MAP(A1:A3,ABS)`: a whole argument that names a function and is no
+/// cell reference (`LOG10` is a cell) and no logical value.
+fn is_eta_lambda(tokens: &[Spanned<'_>], index: usize, bare: &str) -> bool {
+    let opens = index.checked_sub(1).is_some_and(|previous| {
+        matches!(
+            tokens[previous].tok,
+            Ok(Tok::LParen | Tok::Comma | Tok::Semicolon)
+        )
+    });
+    let closes = matches!(
+        tokens.get(index + 1).map(|token| &token.tok),
+        Some(Ok(Tok::RParen | Tok::Comma | Tok::Semicolon))
+    );
+    opens
+        && closes
+        && !bare.eq_ignore_ascii_case("TRUE")
+        && !bare.eq_ignore_ascii_case("FALSE")
+        && parse_a1(bare).is_none()
+        && lookup_func(bare).is_some()
+}
+
 /// The XLSX prefix of a call of the function `bare`: `_xlfn._xlws.` for a
 /// worksheet-only future function, `_xlfn.` for another future function.
 fn future_prefix(bare: &str) -> &'static str {
@@ -1170,6 +1196,8 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
             "_xlpm."
         } else if calls {
             future_prefix(bare)
+        } else if is_eta_lambda(tokens, index, bare) {
+            "_xleta."
         } else {
             ""
         };
@@ -1564,6 +1592,33 @@ mod tests {
             formula_to_xlsx("=AVG(A1:A3)+pow(2,3)+LET(avg,1,avg)"),
             "=AVERAGE(A1:A3)+POWER(2,3)+_xlfn.LET(_xlpm.avg,1,_xlpm.avg)"
         );
+    }
+
+    #[test]
+    fn functions_passed_by_name_are_eta_lambdas() {
+        // Excel reads a function passed by its name only with `_xleta.`; a
+        // cell such as LOG10 and a logical value are no function.
+        let cases = [
+            (
+                "=GROUPBY(A1:B9,C1:C9,SUM)",
+                "=_xlfn.GROUPBY(A1:B9,C1:C9,_xleta.SUM)",
+            ),
+            (
+                "=PIVOTBY(A1:A9,B1:B9,C1:C9,average,0)",
+                "=_xlfn.PIVOTBY(A1:A9,B1:B9,C1:C9,_xleta.average,0)",
+            ),
+            ("=MAP(A1:A3,ABS)", "=_xlfn.MAP(A1:A3,_xleta.ABS)"),
+            (
+                "=LET(f,SUM,f(A1:A3))",
+                "=_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.f(A1:A3))",
+            ),
+            ("=SUM(LOG10,TRUE)+Rate", "=SUM(LOG10,TRUE)+Rate"),
+        ];
+        for (plain, xlsx) in cases {
+            assert_eq!(formula_to_xlsx(plain), xlsx);
+            assert_eq!(formula_to_xlsx(xlsx), xlsx);
+            assert_eq!(formula_from_xlsx(xlsx), plain);
+        }
     }
 
     #[test]
