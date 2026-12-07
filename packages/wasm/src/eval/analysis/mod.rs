@@ -87,19 +87,14 @@ macro_rules! ast_hook {
         mod $hooks {
             use super::*;
 
-            #[allow(
-                clippy::too_many_arguments,
-                reason = "the hook takes the evaluator's arguments and the function id"
-            )]
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
                 id: u16,
                 args: &[Ast],
-                sheet: usize,
+                at: EvalAt,
                 pass: &mut EvalPass<'_>,
-                depth: usize,
             ) -> EvalResult {
-                $family::$evaluate(store, <$input>::of(id), args, sheet, pass, depth)
+                $family::$evaluate(store, <$input>::of(id), args, at, pass)
             }
         }
         $hooks::evaluate as AstEvaluator
@@ -136,19 +131,14 @@ macro_rules! array_hooks {
                 $family::bound(store, <$input>::of(id), args, sheet, pass)
             }
 
-            #[allow(
-                clippy::too_many_arguments,
-                reason = "the hook takes the evaluator's arguments and the function id"
-            )]
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
                 id: u16,
                 args: &[Ast],
-                sheet: usize,
+                at: EvalAt,
                 pass: &mut EvalPass<'_>,
-                depth: usize,
             ) -> Result<EvalMatrix, FormulaError> {
-                $family::$evaluate(store, <$input>::of(id), args, sheet, pass, depth)
+                $family::$evaluate(store, <$input>::of(id), args, at, pass)
             }
         }
         ArrayHooks {
@@ -197,7 +187,7 @@ use crate::types::{EvalResult, FormulaError, Value};
 use super::functions::FuncAccumulator;
 use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 
 /// The argument coercions families call for every value, inlined into each
 /// family so that `wasm-split` leaves no call into the primary module there.
@@ -209,16 +199,9 @@ mod args {
 }
 
 pub(super) type ScalarEvaluator = fn(u16, &FuncAccumulator) -> EvalResult;
-pub(super) type AstEvaluator =
-    fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>, usize) -> EvalResult;
-pub(super) type MatrixEvaluator = fn(
-    &CellStore,
-    u16,
-    &[Ast],
-    usize,
-    &mut EvalPass<'_>,
-    usize,
-) -> Result<EvalMatrix, FormulaError>;
+pub(super) type AstEvaluator = fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> EvalResult;
+pub(super) type MatrixEvaluator =
+    fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError>;
 
 /// Shape and bound hooks receive the pass that asks, so work they share with
 /// the evaluation that follows, such as compiled regex programs, is done once.
@@ -657,4 +640,16 @@ pub(super) fn sorted_positions(
         .into_iter()
         .map(|position| position as usize)
         .collect()
+}
+
+/// How many of `first`, `first + 1`, `first + 2`, … are at most `last`: the
+/// trip count of a loop over whole-numbered periods or counts held as
+/// doubles. Counting with an integer keeps such a loop finite where adding 1
+/// to a double past 2^53 would no longer move it; NaN gives no steps.
+pub(super) fn whole_steps(first: f64, last: f64) -> u64 {
+    if last >= first {
+        ((last - first) as u64).saturating_add(1)
+    } else {
+        0
+    }
 }

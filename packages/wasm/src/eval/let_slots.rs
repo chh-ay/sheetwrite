@@ -420,7 +420,7 @@ impl LetFrame {
         self.bindings.truncate(len);
     }
 
-    pub(crate) fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
+    pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
         stats.add_vec::<Option<EvalResult>>(self.values.len(), self.values.capacity());
         stats.add_vec::<*const Ast>(self.bindings.len(), self.bindings.capacity());
     }

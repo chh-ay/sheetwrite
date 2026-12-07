@@ -269,6 +269,48 @@ describe("the PivotTable Analyze tab", () => {
     expect(panel()?.hidden).toBe(true);
     expect(field_list()?.getAttribute("aria-pressed")).toBe("false");
   });
+
+  // Excel: https://support.microsoft.com/en-us/office/use-slicers-to-filter-data-249f966b-a9d5-4b0f-b31a-12651785d29d
+  it("has Excel's Filter group, whose Filter Connections connects a slicer of the source in one undo step", async () => {
+    const grid = mount(sales_pivot(), { config: { ribbon: true } });
+    await import("../src/ribbon/ribbon.js");
+    await loadPanels(grid);
+    // A Region slicer of the same source that filters no PivotTable yet.
+    grid.setSlicer({
+      kind: "slicer",
+      id: "region",
+      name: "Region",
+      anchor: { row: 12, col: 6, offsetX: 0, offsetY: 0, width: 180, height: 240 },
+      pivots: [],
+      field: REGION,
+    });
+    grid.setSelection({ kind: "cell", addr: at(2, 1) });
+    await Promise.resolve();
+    [...document.querySelectorAll<HTMLElement>('.sheetwrite-ribbon [role="tab"]')]
+      .find((tab) => tab.textContent === "PivotTable Analyze")
+      ?.click();
+    const button = (label: string) =>
+      document.querySelector<HTMLElement>(`.sheetwrite-ribbon [aria-label="${label}"]`);
+    expect(["Insert Slicer", "Insert Timeline", "Filter Connections"].map(button)).not.toContain(
+      null,
+    );
+
+    button("Filter Connections")?.click();
+    await loadPanels(grid);
+    await Promise.resolve();
+    const panel = document.querySelector<HTMLElement>(".sheetwrite-panel-host");
+    const box = [...(panel?.querySelectorAll<HTMLLabelElement>("label") ?? [])]
+      .find((label) => label.textContent === "Region (Report)")
+      ?.querySelector("input");
+    if (!box) throw new Error("Filter Connections does not list the Region slicer");
+    expect(box.checked).toBe(false);
+    box.checked = true;
+    panel?.querySelector("form")?.requestSubmit();
+    const pivots = () => grid.getSlicers("report").find((slicer) => slicer.id === "region")?.pivots;
+    expect(pivots()).toEqual(["sales"]);
+    grid.undo();
+    expect(pivots()).toEqual([]);
+  });
 });
 
 describe("Sort and Group from the PivotTable menu", () => {

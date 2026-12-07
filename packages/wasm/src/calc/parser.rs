@@ -355,7 +355,8 @@ impl<'a> Parser<'a, '_> {
             values.push(self.array_element()?);
             row_len += 1;
             match self.next() {
-                Some(Tok::Comma) => continue,
+                // The next value of the row follows.
+                Some(Tok::Comma) => {}
                 Some(separator @ (Tok::Semicolon | Tok::RBrace)) => {
                     if cols == 0 {
                         cols = row_len;

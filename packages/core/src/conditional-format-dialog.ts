@@ -74,7 +74,7 @@ function with_border_edits(style: CellStyle, edits: BorderEdits | null): CellSty
 
 /** Words between a dialog's controls on one line, as Excel's "and" and "with". */
 function words(text: string): HTMLSpanElement {
-  return h("span", "sheetwrite-dialog-label sheetwrite-rule-dialog-words", text);
+  return h("span", "sheetwrite-rule-dialog-words", text);
 }
 
 /** One value box of a rule dialog. */
@@ -181,7 +181,9 @@ export async function ruleDialog(
     "0",
   );
   preset.setAttribute("aria-label", `${spec.with ?? "with"} format`);
-  row.append(words(spec.with ?? "with"), preset);
+  // "with" and the format wrap together, so on a phone the sentence reads
+  // "[value]", then "with [format]", never a "with" left at a line's end.
+  row.append(h("span", "sheetwrite-rule-dialog-with", words(spec.with ?? "with"), preset));
   // Custom Format… opens Format Cells; Cancel there goes back to the last pick.
   const closers = new Set<() => void>();
   let custom: CellStyle | null = null;

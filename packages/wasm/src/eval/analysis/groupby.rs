@@ -4,8 +4,8 @@ use std::cmp::Ordering;
 
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
 use crate::calc::{parse, Ast, Func};
 use crate::store::names::NameScope;
@@ -455,7 +455,7 @@ pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bo
     function != Function::PERCENTOF
 }
 
-pub(crate) fn shape(
+pub(crate) const fn shape(
     _: &CellStore,
     _: Function,
     _: &[Ast],
@@ -520,10 +520,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     if function != Function::PERCENTOF || arguments.len() != 2 {
         return Value::Error(FormulaError::Value);
     }
@@ -606,10 +606,10 @@ pub(crate) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let is_pivot = function == Function::PIVOTBY;
     let required = if is_pivot { 4 } else { 3 };
     let maximum = if is_pivot { 11 } else { 8 };
@@ -741,11 +741,7 @@ pub(crate) fn evaluate_matrix(
     } else {
         None
     };
-    let header_rows = column_axis
-        .as_ref()
-        .map_or(usize::from(show_headers), |axis| {
-            axis.width + usize::from(show_headers)
-        });
+    let header_rows = usize::from(show_headers) + column_axis.as_ref().map_or(0, |axis| axis.width);
     let value_columns = column_axis
         .as_ref()
         .map_or(Some(values.cols), |axis| {

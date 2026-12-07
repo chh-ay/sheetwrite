@@ -217,11 +217,11 @@ struct Schedule {
 }
 
 impl Schedule {
-    fn months(&self) -> i64 {
+    const fn months(&self) -> i64 {
         period_months(self.frequency)
     }
 
-    fn is_month_end(&self) -> bool {
+    const fn is_month_end(&self) -> bool {
         self.anchor.is_last_day_of_month()
     }
 

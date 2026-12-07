@@ -1,0 +1,825 @@
+// Captures the 0.8.0 surfaces in their interactive states, at each width and
+// theme in one engine. Usage: node states.mjs <engine> <width> [flow…]
+import {
+  THEMES,
+  image_path,
+  launch,
+  next_frames,
+  open_context,
+  record,
+  run_checks,
+  watch_errors,
+} from "./common.mjs";
+
+const [engine, width, ...only] = process.argv.slice(2);
+const touch = width === "390";
+
+const READY_TIMEOUT_MS = 40_000;
+const STEP_TIMEOUT_MS = 8_000;
+const SETTLE_MS = 350;
+/** Overlays a capture crops to and checks on their own, topmost first. */
+const OVERLAYS = [
+  "[role=dialog]:not([hidden])",
+  "[role=menu]:not([hidden])",
+  "[role=listbox]:not([hidden])",
+  ".sheetwrite-panel",
+];
+
+const press = (locator) => (touch ? locator.tap() : locator.click());
+
+/** Presses the point at `locator`'s middle, for buttons the grid draws and hit-tests itself. */
+async function press_box(page, locator, offset_y) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("the target has no box");
+  const x = box.x + box.width / 2;
+  const y = offset_y === undefined ? box.y + box.height / 2 : box.y + offset_y;
+  if (touch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function open_showcase(page, path, ready) {
+  await page.goto(path);
+  await page.getByRole("button", { name: ready }).first().waitFor({ timeout: READY_TIMEOUT_MS });
+  await page.locator(".sheetwrite canvas").first().waitFor({ timeout: READY_TIMEOUT_MS });
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function name_box(page, reference) {
+  const box = page.getByRole("textbox", { name: "Cell reference" }).first();
+  await box.fill(reference);
+  await box.press("Enter");
+  await next_frames(page);
+}
+
+function ribbon(page) {
+  return page.getByRole("region", { name: "Ribbon" }).first();
+}
+
+/** Selects a ribbon tab, through More tabs where the strip folds it away. */
+async function ribbon_tab(page, name) {
+  // A step may have scrolled the page; the ribbon must be on screen to press it.
+  await ribbon(page).scrollIntoViewIfNeeded();
+  const tab = ribbon(page).getByRole("tab", { name, exact: true });
+  if (await tab.isVisible()) {
+    if ((await tab.getAttribute("aria-selected")) !== "true") await press(tab);
+    return;
+  }
+  await press(ribbon(page).getByRole("button", { name: "More tabs" }));
+  await press(page.getByRole("menuitem", { name, exact: true }));
+}
+
+/**
+ * Presses a ribbon command by name. A narrow ribbon folds groups into a
+ * More groups popup or a group button; `group` names the group to open then.
+ */
+async function ribbon_button(page, name, group) {
+  const shown = () => page.getByRole("button", { name, exact: true }).locator("visible=true");
+  if ((await shown().count()) === 0) {
+    const more = ribbon(page).getByRole("button", { name: "More groups" });
+    if (await more.isVisible()) await press(more);
+    else if (group) await press(ribbon(page).getByRole("button", { name: group, exact: true }));
+  }
+  if ((await shown().count()) === 0 && group) {
+    const folded = page.getByRole("button", { name: group, exact: true }).locator("visible=true");
+    if (await folded.count()) await press(folded.first());
+  }
+  await press(shown().first());
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function menu_item(page, name) {
+  const item = page
+    .locator("[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option]")
+    .filter({ hasText: name })
+    .locator("visible=true")
+    .first();
+  if (touch) await item.tap();
+  else await item.hover().then(() => item.click());
+  await page.waitForTimeout(SETTLE_MS);
+}
+
+async function escape(page, times = 1) {
+  for (let count = 0; count < times; count++) await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+}
+
+function spreadsheet_grid_eval(page, body, argument) {
+  return page.evaluate(
+    ([source, value]) => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      if (!grid) throw new Error("the spreadsheet showcase has not published its grid");
+      return new Function("grid", "value", source)(grid, value);
+    },
+    [body, argument],
+  );
+}
+
+function analysis_grid_eval(page, body, argument) {
+  return page.evaluate(
+    ([source, value]) => {
+      const grid = window.__sheetwriteAnalysisGrid;
+      if (!grid) throw new Error("the analysis showcase has not published its grid");
+      return new Function("grid", "value", source)(grid, value);
+    },
+    [body, argument],
+  );
+}
+
+/** The topmost open overlay, for the detail crop and its own checks. */
+async function topmost_overlay(page) {
+  for (const selector of OVERLAYS) {
+    const overlays = page.locator(selector).locator("visible=true");
+    const count = await overlays.count();
+    if (count === 0) continue;
+    const handle = overlays.nth(count - 1);
+    const box = await handle.boundingBox();
+    if (box && box.width > 8 && box.height > 8) return { selector, box };
+  }
+  return null;
+}
+
+async function capture(context_info, page, surface, state, expect_visible) {
+  const { theme, errors } = context_info;
+  const entry = { phase: "states", surface, state, theme, width: Number(width), engine };
+  try {
+    await page.waitForTimeout(SETTLE_MS);
+    await next_frames(page);
+    if (expect_visible) {
+      entry.reached = await expect_visible().then(
+        () => true,
+        (error) => {
+          entry.reach_error = error.message.split("\n")[0];
+          return false;
+        },
+      );
+    } else entry.reached = true;
+    entry.theme_applied = await page.evaluate(() => document.documentElement.dataset.theme);
+    entry.findings = await run_checks(page, { touch, theme });
+    const image = image_path("states", surface, state, theme, width, engine, "png");
+    await page.screenshot({ path: image });
+    entry.image = image;
+    const overlay = await topmost_overlay(page);
+    const viewport = page.viewportSize();
+    const clip = overlay && {
+      x: Math.max(0, overlay.box.x - 8),
+      y: Math.max(0, overlay.box.y - 8),
+      right: Math.min(viewport.width, overlay.box.x + overlay.box.width + 8),
+      bottom: Math.min(viewport.height, overlay.box.y + overlay.box.height + 8),
+    };
+    if (clip && clip.right - clip.x > 8 && clip.bottom - clip.y > 8) {
+      const detail = image.replace(/\.png$/, ".detail.png");
+      await page.screenshot({
+        path: detail,
+        clip: { x: clip.x, y: clip.y, width: clip.right - clip.x, height: clip.bottom - clip.y },
+      });
+      entry.detail = detail;
+      entry.overlay = overlay.selector;
+    }
+    entry.status = "ok";
+  } catch (error) {
+    entry.status = "failed";
+    entry.error = error.message.split("\n")[0];
+  }
+  entry.errors = errors.take();
+  record("states", entry);
+}
+
+/** Runs one flow's steps; a step that fails is recorded and ends the flow. */
+async function flow(context_info, page, surface, steps) {
+  for (const [state, action, expect_visible] of steps) {
+    try {
+      await action();
+    } catch (error) {
+      record("states", {
+        phase: "states",
+        surface,
+        state,
+        theme: context_info.theme,
+        width: Number(width),
+        engine,
+        status: "failed",
+        error: error.message.split("\n")[0],
+        errors: context_info.errors.take(),
+      });
+      const image = image_path(
+        "states",
+        surface,
+        `${state}.failed`,
+        context_info.theme,
+        width,
+        engine,
+        "png",
+      );
+      await page.screenshot({ path: image }).catch((shot_error) => {
+        record("states-notes", { state, note: "no failure shot", error: shot_error.message });
+      });
+      return;
+    }
+    await capture(context_info, page, surface, state, expect_visible);
+  }
+}
+
+const SPREADSHEET = ["/showcases/spreadsheet/", "Narrow"];
+const ANALYSIS = ["/showcases/analysis/", "Go to the order"];
+const dialog = (page, name) => () =>
+  page.getByRole("dialog", { name }).first().waitFor({ timeout: STEP_TIMEOUT_MS });
+const menu = (page) => () =>
+  page.locator("[role=menu]").locator("visible=true").first().waitFor({ timeout: STEP_TIMEOUT_MS });
+
+const FLOWS = {
+  async "conditional-formatting"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await name_box(page, "E2:G40");
+    await flow(info, page, "conditional-formatting", [
+      [
+        "menu",
+        () =>
+          ribbon_tab(page, "Home").then(() =>
+            ribbon_button(page, "Conditional Formatting", "Styles"),
+          ),
+        menu(page),
+      ],
+      ["highlight-submenu", () => menu_item(page, "Highlight Cells Rules"), menu(page)],
+      ["greater-than-empty", () => menu_item(page, "Greater Than"), dialog(page, "Greater Than")],
+      [
+        "greater-than-live-preview",
+        async () => {
+          await page
+            .getByRole("dialog", { name: "Greater Than" })
+            .getByRole("textbox")
+            .first()
+            .fill("15");
+        },
+        dialog(page, "Greater Than"),
+      ],
+      [
+        "greater-than-applied",
+        async () => {
+          await press(
+            page.getByRole("dialog", { name: "Greater Than" }).getByRole("button", { name: "OK" }),
+          );
+        },
+      ],
+      [
+        "data-bars-gallery",
+        async () => {
+          await ribbon_button(page, "Conditional Formatting", "Styles");
+          await menu_item(page, "Data Bars");
+        },
+        menu(page),
+      ],
+      [
+        "data-bars-applied",
+        async () => {
+          await press(page.getByRole("menuitem", { name: /Blue/ }).locator("visible=true").first());
+        },
+      ],
+      [
+        "color-scales-gallery",
+        async () => {
+          await name_box(page, "F2:F40");
+          await ribbon_button(page, "Conditional Formatting", "Styles");
+          await menu_item(page, "Color Scales");
+        },
+        menu(page),
+      ],
+      [
+        "color-scales-applied",
+        async () => {
+          await press(
+            page
+              .getByRole("menuitem", { name: /Green - Yellow - Red/ })
+              .locator("visible=true")
+              .first(),
+          );
+        },
+      ],
+      [
+        "icon-sets-gallery",
+        async () => {
+          await name_box(page, "E2:E40");
+          await ribbon_button(page, "Conditional Formatting", "Styles");
+          await menu_item(page, "Icon Sets");
+        },
+        menu(page),
+      ],
+      [
+        "icon-sets-applied",
+        async () => {
+          await press(page.locator("[role=menu] [role=menuitem]").locator("visible=true").nth(2));
+          await name_box(page, "A1");
+        },
+      ],
+      [
+        "rules-manager",
+        async () => {
+          await name_box(page, "C2:G40");
+          await ribbon_button(page, "Conditional Formatting", "Styles");
+          if ((await page.locator("[role=menu]").locator("visible=true").count()) === 0)
+            await ribbon_button(page, "Conditional Formatting", "Styles");
+          await menu_item(page, "Manage Rules…");
+        },
+        dialog(page, "Conditional Formatting Rules Manager"),
+      ],
+      [
+        "new-rule",
+        async () => {
+          await press(
+            page
+              .getByRole("dialog", { name: "Conditional Formatting Rules Manager" })
+              .getByRole("button", { name: "New Rule…" }),
+          );
+        },
+        () => page.getByRole("dialog").nth(1).waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async tables(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await name_box(page, "A1:G20");
+    await flow(info, page, "tables", [
+      [
+        "format-as-table-gallery",
+        () => ribbon_tab(page, "Home").then(() => ribbon_button(page, "Format as Table", "Styles")),
+        menu(page),
+      ],
+      [
+        "create-table-dialog",
+        async () => {
+          await press(
+            page
+              .locator("[role=menu] :is([role=menuitem], [role=menuitemradio], [role=option])")
+              .locator("visible=true")
+              .nth(9),
+          );
+        },
+        dialog(page, "Create Table"),
+      ],
+      [
+        "table-created",
+        async () => {
+          await press(
+            page.getByRole("dialog", { name: "Create Table" }).getByRole("button", { name: "OK" }),
+          );
+          await name_box(page, "B3");
+        },
+      ],
+      ["table-design-tab", () => ribbon_tab(page, "Table Design")],
+      [
+        "table-styles-gallery",
+        () => ribbon_button(page, "Quick Styles", "Table Styles"),
+        menu(page),
+      ],
+      [
+        "table-filter-dropdown",
+        async () => {
+          // A phone's gallery is a sheet with its own Back level.
+          await escape(page, 2);
+          await name_box(page, "B3");
+          const button = page.locator(".sheetwrite-autofilter-button").nth(1);
+          await button.scrollIntoViewIfNeeded();
+          await press_box(page, button);
+        },
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async charts(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    const chart = page.locator("[data-chart-id]").first();
+    const elements = page.getByRole("dialog", { name: "Chart Elements" });
+    await flow(info, page, "charts", [
+      [
+        "inserted",
+        async () => {
+          await name_box(page, "A1:A12,E1:E12,G1:G12");
+          await ribbon_tab(page, "Insert");
+          await ribbon_button(page, "Chart", "Charts");
+          await chart.waitFor({ timeout: STEP_TIMEOUT_MS });
+        },
+      ],
+      [
+        "chart-elements",
+        () => press(chart.getByRole("button", { name: "Chart Elements" })),
+        () => elements.waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "data-labels-on",
+        async () => {
+          await press(elements.getByRole("checkbox", { name: "Data Labels" }));
+        },
+      ],
+      [
+        "chart-design-tab",
+        async () => {
+          await escape(page);
+          await ribbon_tab(page, "Chart Design");
+        },
+      ],
+      ["change-colors", () => ribbon_button(page, "Change Colors", "Chart Styles"), menu(page)],
+      [
+        "quick-layout",
+        async () => {
+          await escape(page);
+          await ribbon_button(page, "Quick Layout", "Chart Layouts");
+        },
+        menu(page),
+      ],
+      [
+        "add-chart-element",
+        async () => {
+          await escape(page);
+          await ribbon_button(page, "Add Chart Element", "Chart Layouts");
+        },
+        menu(page),
+      ],
+      [
+        "format-pane",
+        async () => {
+          await escape(page);
+          await press(chart.getByRole("button", { name: "Chart Elements" }));
+          await press(elements.getByRole("button", { name: "More Options…" }));
+        },
+        () =>
+          page
+            .locator(".sheetwrite-panel")
+            .getByRole("heading", { name: "Format Chart Area" })
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "format-axis",
+        async () => {
+          const pane = page.locator(".sheetwrite-panel");
+          await press(pane.getByRole("combobox", { name: "Element" }));
+          await press(page.getByRole("option", { name: "Vertical (Value) Axis" }));
+        },
+        () =>
+          page
+            .locator(".sheetwrite-panel")
+            .getByRole("heading", { name: "Format Axis" })
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async alignment(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await name_box(page, "B2:D6");
+    await flow(info, page, "alignment", [
+      [
+        "orientation-menu",
+        () => ribbon_tab(page, "Home").then(() => ribbon_button(page, "Orientation", "Alignment")),
+        menu(page),
+      ],
+      [
+        "rotated-wrapped",
+        async () => {
+          await escape(page);
+          await spreadsheet_grid_eval(
+            page,
+            "grid.actions.setTextRotation(45); grid.actions.toggleWrap(); grid.actions.setVerticalAlign('middle'); grid.actions.setAlign('center');",
+          );
+        },
+      ],
+      [
+        "format-cells-alignment",
+        async () => {
+          await spreadsheet_grid_eval(page, "grid.actions.formatCells();");
+          const tab = page
+            .getByRole("dialog", { name: "Format Cells" })
+            .getByRole("tab", { name: "Alignment" });
+          await press(tab);
+        },
+        dialog(page, "Format Cells"),
+      ],
+    ]);
+  },
+
+  async "right-to-left"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "right-to-left", [
+      [
+        "sheet-rtl",
+        async () => {
+          await ribbon_tab(page, "Page Layout");
+          await ribbon_button(page, "Sheet Right-to-Left", "Sheet Options");
+          await name_box(page, "C4");
+        },
+      ],
+    ]);
+  },
+
+  async split(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "split", [
+      [
+        "split-at-e12",
+        async () => {
+          await name_box(page, "E12");
+          await ribbon_tab(page, "View");
+          await ribbon_button(page, "Split", "Window");
+        },
+      ],
+    ]);
+  },
+
+  async zoom(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await flow(info, page, "zoom", [
+      [
+        "zoom-in-ribbon",
+        async () => {
+          await ribbon_tab(page, "View");
+          await ribbon_button(page, "Zoom In", "Zoom");
+          await ribbon_button(page, "Zoom In", "Zoom");
+        },
+      ],
+      ["zoom-175", () => spreadsheet_grid_eval(page, "grid.setZoom(1.75);")],
+      ["zoom-50", () => spreadsheet_grid_eval(page, "grid.setZoom(0.5);")],
+    ]);
+  },
+
+  async keytips(info, page) {
+    if (touch) return;
+    await open_showcase(page, ...SPREADSHEET);
+    await page.locator(".sheetwrite").first().focus();
+    const badge = () =>
+      page.locator(".sheetwrite-key-tip").first().waitFor({ timeout: STEP_TIMEOUT_MS });
+    await flow(info, page, "keytips", [
+      ["tabs", () => page.keyboard.press("Alt"), badge],
+      ["home", () => page.keyboard.press("h"), badge],
+      [
+        "insert",
+        async () => {
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("n");
+        },
+        badge,
+      ],
+    ]);
+  },
+
+  async "touch-dialogs"(info, page) {
+    await open_showcase(page, ...SPREADSHEET);
+    await name_box(page, "A1:G20");
+    await flow(info, page, "touch-dialogs", [
+      [
+        "sort",
+        () => spreadsheet_grid_eval(page, "grid.actions.customSort();"),
+        dialog(page, "Sort"),
+      ],
+      [
+        "data-validation",
+        async () => {
+          await escape(page);
+          await name_box(page, "C3");
+          await spreadsheet_grid_eval(page, "grid.actions.dataValidation();");
+        },
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "format-cells-fill",
+        async () => {
+          await escape(page);
+          await spreadsheet_grid_eval(page, "grid.actions.formatCells();");
+          await press(
+            page.getByRole("dialog", { name: "Format Cells" }).getByRole("tab", { name: "Fill" }),
+          );
+        },
+        dialog(page, "Format Cells"),
+      ],
+      [
+        "format-cells-border",
+        async () => {
+          await press(
+            page.getByRole("dialog", { name: "Format Cells" }).getByRole("tab", { name: "Border" }),
+          );
+        },
+        dialog(page, "Format Cells"),
+      ],
+      [
+        "insert-cells",
+        async () => {
+          await escape(page);
+          await spreadsheet_grid_eval(page, "grid.actions.insertCells({ ask: true });");
+        },
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async pivots(info, page) {
+    await open_showcase(page, ...ANALYSIS);
+    await press(page.getByRole("tab", { name: "Summary sheet", exact: true }));
+    const first_value = await analysis_grid_eval(
+      page,
+      `
+      const pivot = grid.getPivots("summary")[0];
+      const result = pivot ? grid.getPivotResult("summary", pivot.id) : null;
+      if (!result || result.status !== "ok") throw new Error("no pivot output");
+      const col = result.anchor.col + result.labelCols;
+      const row = result.anchor.row + result.headerRows;
+      let letters = "";
+      for (let n = col + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+      return { reference: letters + (row + 1), row, col, label: String.fromCharCode(65 + result.anchor.col) + (row + 1) };
+    `,
+    );
+    const select_value = () => name_box(page, first_value.reference);
+    await flow(info, page, "pivots", [
+      [
+        "analyze-tab",
+        async () => {
+          await select_value();
+          await ribbon_tab(page, "PivotTable Analyze");
+        },
+      ],
+      ["field-list-toggled-off", () => ribbon_button(page, "Field List", "Show")],
+      [
+        "field-settings",
+        async () => {
+          await escape(page);
+          await select_value();
+          await ribbon_tab(page, "PivotTable Analyze");
+          await ribbon_button(page, "Field Settings", "Active Field");
+        },
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "options-dialog",
+        async () => {
+          await escape(page);
+          await ribbon_button(page, "Options", "PivotTable");
+        },
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "fields-items-sets",
+        async () => {
+          await escape(page);
+          await ribbon_button(page, "Fields, Items, & Sets", "Calculations");
+        },
+        menu(page),
+      ],
+      [
+        "calculated-field",
+        () => menu_item(page, "Calculated Field"),
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "design-tab",
+        async () => {
+          await escape(page);
+          await select_value();
+          await ribbon_tab(page, "Design");
+        },
+      ],
+      ["report-layout", () => ribbon_button(page, "Report Layout", "Layout"), menu(page)],
+      [
+        "pivot-styles",
+        async () => {
+          await escape(page);
+          await ribbon_button(page, "PivotTable Styles", "PivotTable Styles");
+        },
+        menu(page),
+      ],
+      [
+        "expand-buttons",
+        async () => {
+          await escape(page);
+          await analysis_grid_eval(
+            page,
+            `
+          const pivot = grid.getPivots("summary")[0];
+          grid.setPivot({ ...pivot, rows: [...pivot.columns, ...pivot.rows], columns: [] }, "summary");
+        `,
+          );
+          await name_box(page, "A1");
+        },
+        () =>
+          page
+            .locator(".sheetwrite-pivot-expand-button")
+            .first()
+            .waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "collapsed-item",
+        async () => {
+          const box = await page.locator(".sheetwrite-pivot-expand-button").first().boundingBox();
+          if (!box) throw new Error("the +/- button has no box");
+          if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+          else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        },
+      ],
+      [
+        "row-label-filter",
+        async () => {
+          await press_box(page, page.locator(".sheetwrite-autofilter-button").first());
+        },
+        () => page.getByRole("dialog").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+
+  async slicers(info, page) {
+    await open_showcase(page, ...ANALYSIS);
+    await press(page.getByRole("tab", { name: "Summary sheet", exact: true }));
+    const anchor = await analysis_grid_eval(
+      page,
+      `
+      const slicer = grid.getSlicers("summary").find((candidate) => candidate.kind === "slicer");
+      if (!slicer) throw new Error("the Summary sheet has no slicer");
+      return String.fromCharCode(65 + slicer.anchor.col) + (slicer.anchor.row + 1);
+    `,
+    );
+    const items = page.locator(".sheetwrite-slicer .sheetwrite-slicer-item");
+    await flow(info, page, "slicers", [
+      [
+        "slicer-and-timeline",
+        async () => {
+          await name_box(page, anchor);
+          await items.first().waitFor({ timeout: STEP_TIMEOUT_MS });
+        },
+      ],
+      [
+        "slicer-filtered",
+        async () => {
+          // A narrow grid stacks the slicer under the pivot, below the anchor cell.
+          await items.first().scrollIntoViewIfNeeded();
+          await press(items.first());
+        },
+      ],
+      [
+        "slicer-tab",
+        async () => {
+          await press(
+            page
+              .locator(
+                ".sheetwrite-slicer:not(:has(.sheetwrite-timeline)) .sheetwrite-slicer-header",
+              )
+              .first(),
+          );
+          await ribbon_tab(page, "Slicer");
+        },
+      ],
+      [
+        "timeline-tab",
+        async () => {
+          const timeline = page.locator(".sheetwrite-timeline").first();
+          await timeline.scrollIntoViewIfNeeded();
+          await press_box(page, timeline, 8);
+          await ribbon_tab(page, "Timeline");
+        },
+      ],
+      [
+        "insert-slicer-panel",
+        async () => {
+          await name_box(page, "B6");
+          await ribbon_tab(page, "Insert");
+          await ribbon_button(page, "Slicer", "Filters");
+        },
+        () => page.locator(".sheetwrite-panel").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+      [
+        "insert-timeline-panel",
+        async () => {
+          await escape(page);
+          await name_box(page, "B6");
+          await ribbon_tab(page, "Insert");
+          await ribbon_button(page, "Timeline", "Filters");
+        },
+        () => page.locator(".sheetwrite-panel").first().waitFor({ timeout: STEP_TIMEOUT_MS }),
+      ],
+    ]);
+  },
+};
+
+const selected = only.length ? only : Object.keys(FLOWS);
+const browser = await launch(engine);
+for (const theme of THEMES) {
+  for (const name of selected) {
+    const context = await open_context(browser, width, theme);
+    const page = await context.newPage();
+    page.setDefaultTimeout(STEP_TIMEOUT_MS);
+    const errors = watch_errors(page);
+    try {
+      await FLOWS[name]({ theme, errors }, page);
+    } catch (error) {
+      record("states", {
+        phase: "states",
+        surface: name,
+        state: "setup",
+        theme,
+        width: Number(width),
+        engine,
+        status: "failed",
+        error: error.message.split("\n")[0],
+        errors: errors.take(),
+      });
+    }
+    await context.close();
+  }
+}
+await browser.close();

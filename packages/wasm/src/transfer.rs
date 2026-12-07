@@ -204,7 +204,7 @@ impl<'a> Reader<'a> {
         Ok(input)
     }
 
-    fn remaining(&self) -> usize {
+    const fn remaining(&self) -> usize {
         #[cfg(target_arch = "wasm32")]
         {
             self.length - self.offset
@@ -301,16 +301,16 @@ impl<'a> Reader<'a> {
         // error, not an allocation abort.
         let mut values =
             zeroed_vec::<T>(length / width).ok_or("transfer array exceeds available memory")?;
-        // SAFETY: TransferWord has nonzero size and no padding, and permits
-        // every bit pattern the decoder can write. The vector owns exactly
-        // length initialized bytes. u8 requires no stricter alignment, and
-        // the exclusive byte borrow ends before values is read or returned.
+        let pointer = values.as_mut_ptr().cast::<u8>();
         #[allow(
             unsafe_code,
             reason = "decodes into the vector that is returned; see `TransferWord`"
         )]
-        let bytes =
-            unsafe { std::slice::from_raw_parts_mut(values.as_mut_ptr().cast::<u8>(), length) };
+        // SAFETY: TransferWord has nonzero size and no padding, and permits
+        // every bit pattern the decoder can write. The vector owns exactly
+        // length initialized bytes. u8 requires no stricter alignment, and
+        // the exclusive byte borrow ends before values is read or returned.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(pointer, length) };
         self.fill_array(bytes)?;
         Ok(values)
     }
