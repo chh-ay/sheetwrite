@@ -17,6 +17,7 @@
 //! references follow the rule of inserted and deleted rows inside those
 //! columns (see [`CellMove::shift_fate`]).
 
+use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{
@@ -25,9 +26,8 @@ use crate::calc::{
 use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::PERMUTE_PARTIAL_SPILL;
-use crate::store::range_transfer::FormulaSources;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
+use crate::types::{cell_key, CellKey, FormulaEntry, KIND_FORMULA};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -637,14 +637,14 @@ impl CellStore {
             let empty = vec![StyledCell::EMPTY; (from.row - start) as usize];
             return (from.col..from.col + edit.cols).all(|col| {
                 let top = (start as usize, col as usize);
-                self.write_moved_column(sheet, top, revision, FormulaSources::default(), &empty)
+                self.write_moved_column(sheet, top, revision, FxHashMap::default(), &empty)
             });
         }
         let start = to.col + edit.cols;
         let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         (start..from.col).all(|col| {
             let top = (from.row as usize, col as usize);
-            self.write_moved_column(sheet, top, revision, FormulaSources::default(), &empty)
+            self.write_moved_column(sheet, top, revision, FxHashMap::default(), &empty)
         })
     }
 
@@ -655,7 +655,7 @@ impl CellStore {
         let mut columns = Vec::with_capacity(edit.cols as usize);
         for col in 0..edit.cols {
             let mut slots: Vec<StyledCell> = Vec::with_capacity(edit.rows as usize);
-            let mut sources = FormulaSources::default();
+            let mut sources = FxHashMap::default();
             for row in 0..edit.rows {
                 self.read_cell_to_move(edit, (row, col), &mut slots, &mut sources);
             }
@@ -670,7 +670,7 @@ impl CellStore {
                 from.sheet as usize,
                 top,
                 revision,
-                FormulaSources::default(),
+                FxHashMap::default(),
                 &empty,
             )
         });
@@ -689,7 +689,7 @@ impl CellStore {
         edit: &CellMove,
         (row_offset, col_offset): (u32, u32),
         slots: &mut Vec<StyledCell>,
-        sources: &mut FormulaSources,
+        sources: &mut FxHashMap<CellKey, FormulaEntry>,
     ) {
         let (from, to) = (edit.from, edit.to);
         let data = &self.sheets[from.sheet as usize];
