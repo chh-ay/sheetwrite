@@ -79,7 +79,7 @@ impl AbsCellKey {
         }
     }
 
-    pub(crate) fn from_local(sheet: usize, (row, col): CellKey) -> Self {
+    pub(crate) const fn from_local(sheet: usize, (row, col): CellKey) -> Self {
         Self::new(sheet, row, col)
     }
 
@@ -735,7 +735,7 @@ impl FormulaEntry {
         self.flags & Self::VOLATILE != 0
     }
 
-    pub(crate) fn set_volatile(&mut self, volatile: bool) {
+    pub(crate) const fn set_volatile(&mut self, volatile: bool) {
         self.set_flag(Self::VOLATILE, volatile);
     }
 
@@ -754,7 +754,7 @@ impl FormulaEntry {
         self.flags & Self::SPILL_REFS != 0
     }
 
-    pub(crate) fn set_has_spill_refs(&mut self, has_spill_refs: bool) {
+    pub(crate) const fn set_has_spill_refs(&mut self, has_spill_refs: bool) {
         self.set_flag(Self::SPILL_REFS, has_spill_refs);
     }
 
@@ -762,7 +762,7 @@ impl FormulaEntry {
         self.flags & Self::PRODUCES_ARRAY != 0
     }
 
-    pub(crate) fn set_produces_array(&mut self, produces_array: bool) {
+    pub(crate) const fn set_produces_array(&mut self, produces_array: bool) {
         self.set_flag(Self::PRODUCES_ARRAY, produces_array);
     }
 
@@ -922,7 +922,7 @@ impl FormulaEntry {
         }
     }
 
-    pub(crate) fn is_formula(&self) -> bool {
+    pub(crate) const fn is_formula(&self) -> bool {
         !self.is_reference()
     }
 
@@ -1401,7 +1401,7 @@ impl StringStorage {
         Some((replacement, remap))
     }
 
-    pub(crate) fn postpone_collection(&mut self) {
+    pub(crate) const fn postpone_collection(&mut self) {
         self.next_collection_bytes = self
             .retained_bytes()
             .saturating_mul(2)

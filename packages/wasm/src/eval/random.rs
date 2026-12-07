@@ -69,7 +69,7 @@ impl RandomSource {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn from_host() -> Self {
+    pub(crate) const fn from_host() -> Self {
         Self::from_state(NATIVE_SEED)
     }
 

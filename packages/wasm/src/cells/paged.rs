@@ -64,7 +64,7 @@ const SINGLE: u32 = 1 << 31;
 const MAX_CALCULATED_BLOCK_SHIFT: u32 = 10;
 
 #[inline]
-pub(super) fn bit(bits: &[u64], offset: usize) -> bool {
+pub(super) const fn bit(bits: &[u64], offset: usize) -> bool {
     bits[offset / BITS_PER_WORD] & (1 << (offset % BITS_PER_WORD)) != 0
 }
 
@@ -85,7 +85,7 @@ pub(super) fn all_bits(bits: &[u64], start: usize, len: usize) -> bool {
 }
 
 #[inline]
-fn set_bit(bits: &mut [u64], offset: usize) {
+const fn set_bit(bits: &mut [u64], offset: usize) {
     bits[offset / BITS_PER_WORD] |= 1 << (offset % BITS_PER_WORD);
 }
 
@@ -251,7 +251,7 @@ impl CleanPage {
         self.loaded.fill(0);
     }
 
-    fn byte_len(&self) -> usize {
+    const fn byte_len(&self) -> usize {
         self.kind.len()
             + self.payload.len() * std::mem::size_of::<u64>()
             + self.style.len() * std::mem::size_of::<u32>()
@@ -322,7 +322,7 @@ const _: () = assert!(
 impl PageRecord {
     /// A new record starts as [`PageState::Pinned`] with no pins: its caller
     /// attaches a clean page or a pin before anything can free it.
-    fn new(col: u32, page: u32) -> Self {
+    const fn new(col: u32, page: u32) -> Self {
         Self {
             col,
             page,
@@ -342,13 +342,13 @@ impl PageRecord {
 
     /// The clock value of the last access.
     #[inline]
-    fn access(&self) -> u64 {
+    const fn access(&self) -> u64 {
         self.last_access.get() >> 1
     }
 
     /// Eviction order: oldest access first, then directory position.
     #[inline]
-    fn eviction_key(&self) -> (u64, u32, u32) {
+    const fn eviction_key(&self) -> (u64, u32, u32) {
         (self.access(), self.col, self.page)
     }
 }
@@ -366,7 +366,7 @@ pub(crate) struct DirtyBlock {
 }
 
 impl DirtyBlock {
-    fn new(col: u32, block: u32) -> Self {
+    const fn new(col: u32, block: u32) -> Self {
         Self {
             bands: 0,
             col,
@@ -377,7 +377,7 @@ impl DirtyBlock {
     }
 
     #[inline]
-    fn band_bit(offset: usize) -> u64 {
+    const fn band_bit(offset: usize) -> u64 {
         1 << (offset >> DIRTY_BAND_SHIFT)
     }
 
@@ -655,7 +655,7 @@ impl PagedStorage {
 
     /// The page index and the row offset inside it.
     #[inline]
-    pub(super) fn split(&self, row: usize) -> (usize, usize) {
+    pub(super) const fn split(&self, row: usize) -> (usize, usize) {
         (row >> self.page_shift, row & (self.chunk_rows - 1))
     }
 
@@ -751,7 +751,7 @@ impl PagedStorage {
         (row, col as usize)
     }
 
-    pub(super) fn chunk_bytes(&self) -> usize {
+    pub(super) const fn chunk_bytes(&self) -> usize {
         let words = self.chunk_rows.div_ceil(BITS_PER_WORD);
         self.chunk_rows
             * (std::mem::size_of::<u8>() + std::mem::size_of::<u64>() + std::mem::size_of::<u32>())
@@ -839,7 +839,7 @@ impl PagedStorage {
         }
     }
 
-    pub(super) fn resident_chunks(&self) -> usize {
+    pub(super) const fn resident_chunks(&self) -> usize {
         self.clean.len() - self.free_clean.len()
     }
 
@@ -1101,7 +1101,7 @@ impl PagedStorage {
         }
     }
 
-    pub(super) fn dirty_cells(&self) -> usize {
+    pub(super) const fn dirty_cells(&self) -> usize {
         self.slots.len() - self.free_slots.len()
     }
 
@@ -1593,19 +1593,19 @@ impl PagedStorage {
         self.scratch = previous;
     }
 
-    pub(super) fn has_calculated(&self) -> bool {
+    pub(super) const fn has_calculated(&self) -> bool {
         self.calculated_blocks.len() > self.free_calculated_blocks.len()
     }
 
     /// The calculated block index of `row` and the row offset inside it.
     #[inline]
-    fn calculated_split(&self, row: usize) -> (usize, usize) {
+    const fn calculated_split(&self, row: usize) -> (usize, usize) {
         let rows = self.calculated_rows();
         (row >> self.calculated_shift, row & (rows - 1))
     }
 
     #[inline]
-    pub(super) fn calculated_rows(&self) -> usize {
+    pub(super) const fn calculated_rows(&self) -> usize {
         1 << self.calculated_shift
     }
 

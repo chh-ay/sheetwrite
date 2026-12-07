@@ -455,7 +455,7 @@ pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bo
     function != Function::PERCENTOF
 }
 
-pub(crate) fn shape(
+pub(crate) const fn shape(
     _: &CellStore,
     _: Function,
     _: &[Ast],

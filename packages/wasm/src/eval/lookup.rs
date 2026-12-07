@@ -123,7 +123,7 @@ impl<'a> Entry<'a> {
 
     /// The text a wildcard sees: numbers and logical values never match, and
     /// an error matches its sentinel such as `#N/A`.
-    fn wildcard_text(self) -> Option<&'a str> {
+    const fn wildcard_text(self) -> Option<&'a str> {
         match self {
             Self::Text(text) => Some(text),
             Self::Blank => Some(""),
@@ -865,7 +865,7 @@ impl ExactIndex {
         Ok(found)
     }
 
-    fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+    const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         stats.add_vec::<IndexEntry>(self.entries.len(), self.entries.capacity());
         stats.add_vec::<u8>(self.text_bytes.len(), self.text_bytes.capacity());
         stats.add_vec::<u32>(self.text_ends.len(), self.text_ends.capacity());
@@ -1038,7 +1038,7 @@ impl LookupArg {
     }
 
     /// The number of cells, for `XLOOKUP`'s length check.
-    fn len(&self) -> usize {
+    const fn len(&self) -> usize {
         let (rows, cols) = self.shape();
         rows * cols
     }

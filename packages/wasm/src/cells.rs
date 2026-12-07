@@ -25,7 +25,7 @@ const STR_TAG: u64 = STR_TAG_HI << 32;
 const CANON_NAN: u64 = 0x7FF8_0000_0000_0000;
 
 #[inline]
-pub(crate) fn encode_num(value: f64) -> u64 {
+pub(crate) const fn encode_num(value: f64) -> u64 {
     if value.is_nan() {
         CANON_NAN
     } else {
@@ -43,13 +43,13 @@ pub(crate) fn encode_str_id(id: u32) -> u64 {
 }
 
 #[inline]
-pub(crate) fn payload_is_str(bits: u64) -> bool {
+pub(crate) const fn payload_is_str(bits: u64) -> bool {
     (bits >> 32) == STR_TAG_HI
 }
 
 /// Numeric view of a payload; string-tagged payloads read as `0.0`.
 #[inline]
-pub(crate) fn payload_num(bits: u64) -> f64 {
+pub(crate) const fn payload_num(bits: u64) -> f64 {
     if payload_is_str(bits) {
         0.0
     } else {
@@ -59,7 +59,7 @@ pub(crate) fn payload_num(bits: u64) -> f64 {
 
 /// String-pool view of a payload; non-tagged payloads read as `NO_STRING`.
 #[inline]
-pub(crate) fn payload_str_id(bits: u64) -> u32 {
+pub(crate) const fn payload_str_id(bits: u64) -> u32 {
     if payload_is_str(bits) {
         bits as u32
     } else {
@@ -76,7 +76,7 @@ pub(crate) const DEFAULT_PAGE_CHUNK_ROWS: usize = 4096;
 // reads as zero.
 const CALCULATED: u8 = 0x80;
 #[inline]
-fn dense_source(kind: u8, payload: u64) -> (u8, u64) {
+const fn dense_source(kind: u8, payload: u64) -> (u8, u64) {
     if kind & CALCULATED != 0 {
         (kind & !CALCULATED, 0)
     } else {
@@ -300,7 +300,7 @@ impl CellStorage {
         })
     }
 
-    pub(crate) fn is_paged(&self) -> bool {
+    pub(crate) const fn is_paged(&self) -> bool {
         self.paged.is_some()
     }
 
@@ -362,7 +362,7 @@ impl CellStorage {
         Ok(())
     }
 
-    fn coordinates(&self, index: usize) -> (usize, usize) {
+    const fn coordinates(&self, index: usize) -> (usize, usize) {
         (index % self.row_count, index / self.row_count)
     }
 
@@ -813,12 +813,12 @@ impl CellStorage {
     }
 
     #[inline]
-    pub(crate) fn contains_cell(&self, row: usize, col: usize) -> bool {
+    pub(crate) const fn contains_cell(&self, row: usize, col: usize) -> bool {
         row < self.row_count && col < self.n_cols
     }
 
     #[inline]
-    pub(crate) fn idx(&self, row: usize, col: usize) -> usize {
+    pub(crate) const fn idx(&self, row: usize, col: usize) -> usize {
         col * self.row_count + row
     }
 
@@ -1155,7 +1155,7 @@ impl<'a> DenseColumn<'a> {
 /// The source kind of a raw dense kind byte: drops the calculated bit that
 /// formula and empty sources carry, without loading the payload.
 #[inline]
-pub(crate) fn source_kind(raw: u8) -> u8 {
+pub(crate) const fn source_kind(raw: u8) -> u8 {
     raw & !CALCULATED
 }
 
@@ -1201,7 +1201,7 @@ impl CellRun<'_> {
     }
 
     #[inline]
-    pub(crate) fn contains(&self, index: usize) -> bool {
+    pub(crate) const fn contains(&self, index: usize) -> bool {
         index >= self.start && index < self.end
     }
 
@@ -1326,12 +1326,12 @@ impl CellRun<'_> {
 
 impl CellStorage {
     #[inline]
-    pub(crate) fn n_cols(&self) -> usize {
+    pub(crate) const fn n_cols(&self) -> usize {
         self.n_cols
     }
 
     #[inline]
-    pub(crate) fn row_count(&self) -> usize {
+    pub(crate) const fn row_count(&self) -> usize {
         self.row_count
     }
 

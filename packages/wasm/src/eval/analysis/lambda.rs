@@ -219,7 +219,7 @@ impl CallFrame {
         }
     }
 
-    pub(crate) fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
+    pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
         stats.add_vec::<CallRecord>(self.calls.len(), self.calls.capacity());
         stats.add_vec::<Slot>(self.slots.len(), self.slots.capacity());
     }
@@ -1044,7 +1044,7 @@ impl<'a, 'p> Context<'a, 'p> {
         }
     }
 
-    fn names(&self) -> NameScope<'a> {
+    const fn names(&self) -> NameScope<'a> {
         self.store.name_scope(self.sheet)
     }
 

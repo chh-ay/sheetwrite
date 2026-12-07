@@ -1830,7 +1830,7 @@ const TRIM_TRAILING: u8 = 2;
 const TRIM_BOTH: u8 = TRIM_LEADING | TRIM_TRAILING;
 
 /// The rows or columns that TRIMRANGE keeps, as a range of indexes.
-fn trimmed_span(
+const fn trimmed_span(
     length: usize,
     first_filled: usize,
     last_filled: usize,
