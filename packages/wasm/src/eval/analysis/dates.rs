@@ -139,9 +139,7 @@ fn weekend_mask(values: &FuncAccumulator) -> Result<[bool; 7], FormulaError> {
 fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, FormulaError> {
     let entries = values.arg(3).unwrap_or_default();
     let mut working_holidays = Vec::new();
-    working_holidays
-        .try_reserve(entries.len())
-        .map_err(|_out_of_memory| FormulaError::Num)?;
+    working_holidays.try_reserve(entries.len())?;
     for entry in entries {
         if matches!(entry.value, Value::Blank) {
             continue;

@@ -148,9 +148,7 @@ impl CellStore {
         let cells = EvalMatrix::validate_shape(row_count, col_count, 1, 0)?;
 
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_out_of_memory| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for row in rows {
             for col in cols.clone() {
                 values.push(matrix.cell(row, col, pass));

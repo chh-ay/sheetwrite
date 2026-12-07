@@ -282,7 +282,7 @@ fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
 fn large_small(values: &mut StatisticArgs, ascending: bool) -> Result<f64, FormulaError> {
     require_args(values, 2, 2)?;
     values.numbers(0, MAX_SELECTION_VALUES)?;
-    let k = usize::try_from(integer_at(values, 1)?).map_err(|_out_of_range| FormulaError::Num)?;
+    let k = usize::try_from(integer_at(values, 1)?)?;
     if let Some(sorted) = values.ordered() {
         if k == 0 || k > sorted.len() {
             return Err(FormulaError::Num);
