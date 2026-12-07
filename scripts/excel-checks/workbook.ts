@@ -37,6 +37,7 @@ import {
   chartFromRange,
   chartSourceReader,
 } from "../../packages/core/src/panels/chart-model.js";
+import { EXCEL_CHECKS_DIRECTORY, type ExcelCheck, readExcelChecks } from "./catalog.js";
 
 type Core = typeof import("../../packages/core/dist/index.js");
 
@@ -51,7 +52,13 @@ const ROOT = resolve(import.meta.dir, "../..");
 const BUNDLED_CORE: string = "../../packages/core/dist/bundled/index.js";
 const BUNDLED_TESTING: string = "../../packages/core/dist/bundled/testing.js";
 
-export const WORKBOOK_NAME = "excel-checks-0.7.0.xlsx";
+/** The release these checks are for: it names the file and its Start sheet. */
+const RELEASE = "0.8.0";
+export const WORKBOOK_NAME = `excel-checks-${RELEASE}.xlsx`;
+/** The name the person doing the checks saves Excel's copy under. */
+export const SAVED_NAME = `excel-checks-${RELEASE}-excel.xlsx`;
+/** A guess at the time a check done by hand takes, for the Start sheet's total. */
+const MANUAL_SECONDS = 120;
 
 /** Load the engine with the XLSX add-on in a DOM, as excel-check-fixtures.ts does. */
 export async function loadSheetwrite(): Promise<Sheetwrite> {
@@ -328,6 +335,8 @@ interface BuiltCheck {
   /** Dashboard sheets, placed after the worksheet. */
   readonly dashboards?: readonly SheetSnapshot[];
   readonly steps?: SheetwriteSteps;
+  /** Done by hand: the sheet holds the check's text and a cell for the answer. */
+  readonly manual?: true;
 }
 
 const content_rows = (refs: readonly [what: string, row: number, col: number][]) =>
@@ -1763,7 +1772,7 @@ const START_COLUMNS = ["Sheet", "Check", "Issues", "Your time (s)", "Differences
 
 function start_sheet(checks: readonly BuiltCheck[]): CheckSheet {
   const sheet = new CheckSheet(start_sheet_id, "Start");
-  sheet.put(0, 0, "Sheetwrite 0.7.0: the open Excel checks in one file", BOLD);
+  sheet.put(0, 0, `Sheetwrite ${RELEASE}: the open Excel checks in one file`, BOLD);
   sheet.put(
     1,
     0,
@@ -1772,7 +1781,7 @@ function start_sheet(checks: readonly BuiltCheck[]): CheckSheet {
   sheet.put(
     2,
     0,
-    "Then save it as excel-checks-0.7.0-excel.xlsx and attach it to #219. Differences counts FALSE in each sheet's Same? column.",
+    `Then save it as ${SAVED_NAME} and attach it to the ${RELEASE} release tracker. Differences counts FALSE in each sheet's Same? column; a check done by hand shows its answer.`,
   );
   sheet.put(
     REPAIR_ROW,
@@ -1796,6 +1805,8 @@ function start_sheet(checks: readonly BuiltCheck[]): CheckSheet {
         4,
         `=COUNTIF('${check.info.sheet}'!${same}${block.row + 2}:${same}${block.row + 1 + block.count},FALSE)`,
       );
+    } else if (check.manual) {
+      sheet.formula(row, 4, `='${check.info.sheet}'!B${MANUAL_ANSWER_ROW + 1}&""`);
     } else {
       sheet.put(row, 4, "read by the script");
     }
@@ -1816,33 +1827,73 @@ interface Layout {
 
 async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Layout> {
   const query = query_check();
+  const built = [
+    await sort_order_check(sheetwrite),
+    sort_formulas_check(),
+    quick_sort_check(),
+    sorted_table_check(),
+    sort_range_check(),
+    excel_relationship_check(),
+    model_pivot_check(),
+    query.check,
+    text_overflow_check(),
+    ...link_checks(),
+    measures_pivot_check(),
+    measures_model_check(),
+    dashboard_check(),
+    chart_levels_check(after_steps),
+    chart_split_check(after_steps),
+    number_format_check(),
+    paste_special_check(),
+    auto_fill_check(),
+    coercion_check(),
+    group_by_blank_key_check(),
+    spill_export_check(),
+    empty_reference_check(),
+    lambda_subtotal_check(),
+  ];
+  // Every check in docs/contributing/excel-checks gets a sheet: one this file can set up and
+  // compare, or its steps and a place for the answer.
+  const { checks: catalog, issues } = await readExcelChecks(ROOT);
+  if (issues.length > 0) throw new Error(`Excel checks catalog: ${issues.join("; ")}`);
+  const covered = new Set(built.map((check) => check.info.sheet));
+  const manual = catalog.filter((check) => !covered.has(check.id)).map(manual_check);
+  return { checks: [...built, ...manual], query: query.query };
+}
+
+/** Row of a check done by hand where the answer goes, in column B. */
+export const MANUAL_ANSWER_ROW = 4;
+/** Row of a check done by hand where notes go, in column B. */
+export const MANUAL_NOTES_ROW = 5;
+const MANUAL_STEPS_ROW = 7;
+const FRONT_MATTER = /^---\n[\s\S]*?\n---\n/u;
+
+/**
+ * A check the workbook cannot set up or compare: its issue, input and result from the check's
+ * front matter, its text, and cells for what Excel did.
+ */
+function manual_check(check: ExcelCheck): BuiltCheck {
+  const sheet = new CheckSheet(`m-${check.id}`, check.id);
+  const text = readFileSync(resolve(ROOT, EXCEL_CHECKS_DIRECTORY, `${check.id}.md`), "utf8");
+  const lines = text
+    .replace(FRONT_MATTER, "")
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.startsWith("# "));
+
+  sheet.put(0, 0, check.title, BOLD);
+  sheet.put(1, 0, `Issue: ${check.issue}`);
+  sheet.put(2, 0, `Open or start with: ${check.input}`);
+  sheet.put(3, 0, `Attach or record: ${check.result}`);
+  sheet.put(MANUAL_ANSWER_ROW, 0, "Same as the check expects? Type yes, no or skipped:", BOLD);
+  sheet.put(MANUAL_NOTES_ROW, 0, "Notes (what differed):", BOLD);
+  sheet.put(MANUAL_STEPS_ROW, 0, `The check, from ${EXCEL_CHECKS_DIRECTORY}/${check.id}.md:`, BOLD);
+  lines.forEach((line, index) => sheet.put(MANUAL_STEPS_ROW + 1 + index, 0, line));
+  sheet.widths.set(0, WIDE);
+  sheet.widths.set(1, WIDE);
   return {
-    checks: [
-      await sort_order_check(sheetwrite),
-      sort_formulas_check(),
-      quick_sort_check(),
-      sorted_table_check(),
-      sort_range_check(),
-      excel_relationship_check(),
-      model_pivot_check(),
-      query.check,
-      text_overflow_check(),
-      ...link_checks(),
-      measures_pivot_check(),
-      measures_model_check(),
-      dashboard_check(),
-      chart_levels_check(after_steps),
-      chart_split_check(after_steps),
-      number_format_check(),
-      paste_special_check(),
-      auto_fill_check(),
-      coercion_check(),
-      group_by_blank_key_check(),
-      spill_export_check(),
-      empty_reference_check(),
-      lambda_subtotal_check(),
-    ],
-    query: query.query,
+    info: { sheet: check.id, check: check.title, issues: check.issue, seconds: MANUAL_SECONDS },
+    sheet,
+    manual: true,
   };
 }
 

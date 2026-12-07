@@ -1,5 +1,10 @@
 import type * as defaultEngine from "@sheetwrite/wasm";
-import { arrayFormulaIndices, formulasFromXlsx, formulasToXlsx } from "@sheetwrite/wasm";
+import {
+  arrayFormulaIndices,
+  formulasForXlsxExport,
+  formulasFromXlsx,
+  formulasToXlsx,
+} from "@sheetwrite/wasm";
 
 import { lendEngine, loadEngineFamilies } from "./engine.js";
 import { formulaLexes } from "./formula-token-kinds.js";
@@ -22,6 +27,12 @@ export interface XlsxFormulaEngine {
    * workbook, so a name never counts.
    */
   arrayFormulas(formulas: string[]): Uint32Array;
+  /**
+   * What `convert(formulas, "export")` and `arrayFormulas(formulas)` return,
+   * with each formula read once: what an XLSX writer needs of a workbook's
+   * formulas.
+   */
+  exportFormulas(formulas: string[]): { formulas: string[]; arrayIndices: Uint32Array };
   /** Whether the engine's lexer reads all of `formula`; `copy` changes nothing in text it cannot read. */
   lexes(formula: string): boolean;
   /**
@@ -61,6 +72,7 @@ export async function withXlsxFormulaEngine<T>(
           ? formulasToXlsx(engine, formulas)
           : formulasFromXlsx(engine, formulas, direction === "import-legacy"),
       arrayFormulas: (formulas) => arrayFormulaIndices(engine, formulas),
+      exportFormulas: (formulas) => formulasForXlsxExport(engine, formulas),
       lexes: (formula) => formulaLexes(engine, formula),
       copy: (formula, row_delta, col_delta) =>
         engine.translateFormula(formula, row_delta, col_delta),

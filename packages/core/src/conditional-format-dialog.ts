@@ -139,7 +139,11 @@ export async function ruleDialog(
   preview: (answer: RuleDialogResult | null) => void,
 ): Promise<RuleDialogResult | null> {
   const dialogs = await code.dialogs();
-  const body = h("div", null, h("p", "sheetwrite-dialog-message", spec.prompt));
+  const body = h(
+    "div",
+    "sheetwrite-dialog-section",
+    h("p", "sheetwrite-dialog-message", spec.prompt),
+  );
 
   const row = h("div", "sheetwrite-dialog-row sheetwrite-rule-dialog-row");
   const boxes = spec.values.map((field) => {

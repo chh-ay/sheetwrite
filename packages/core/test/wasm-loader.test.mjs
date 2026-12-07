@@ -330,4 +330,19 @@ describe("plain-value engine functions", () => {
     expect([...indices]).toEqual([1, 3]);
     expect([...loader.arrayFormulaIndices(engine, [])]).toEqual([]);
   });
+
+  it("writes formulas for an XLSX export as the two calls do, in one", async () => {
+    const { loader, engine } = await loaded();
+    const formulas = ['=CONCAT("東京😀", A1)', "=SEQUENCE(3)", "=SUM(A1)", '=@A1:A3&"😀"'];
+
+    const exported = loader.formulasForXlsxExport(engine, formulas);
+    expect(exported.formulas).toEqual(loader.formulasToXlsx(engine, formulas));
+    expect([...exported.arrayIndices]).toEqual([...loader.arrayFormulaIndices(engine, formulas)]);
+    expect(exported.formulas[2]).toBe(formulas[2]);
+    expect([...exported.arrayIndices]).toEqual([1]);
+    expect(loader.formulasForXlsxExport(engine, [])).toEqual({
+      formulas: [],
+      arrayIndices: new Uint32Array(),
+    });
+  });
 });

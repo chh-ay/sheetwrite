@@ -98,6 +98,41 @@ function hit_areas(page: Page, selector: string): Promise<Target[]> {
   }, selector);
 }
 
+/**
+ * The shown elements that match `selector`, each its box joined with its
+ * positioned `::before`, where it is now. Unlike hit_areas, nothing scrolls,
+ * so the areas can be compared with one another for overlap.
+ */
+function reach_boxes(page: Page, selector: string): Promise<Target[]> {
+  return page.evaluate((query) => {
+    return [...document.querySelectorAll<HTMLElement>(query)].flatMap((element) => {
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return [];
+      let { left, top, right, bottom } = box;
+      const before = getComputedStyle(element, "::before");
+      if (before.content !== "none" && before.position === "absolute") {
+        const style = getComputedStyle(element);
+        left = Math.min(
+          left,
+          box.left + parseFloat(style.borderLeftWidth) + parseFloat(before.left),
+        );
+        top = Math.min(top, box.top + parseFloat(style.borderTopWidth) + parseFloat(before.top));
+        right = Math.max(
+          right,
+          box.right - parseFloat(style.borderRightWidth) - parseFloat(before.right),
+        );
+        bottom = Math.max(
+          bottom,
+          box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(before.bottom),
+        );
+      }
+      const name =
+        element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.className;
+      return [{ name, x: left, y: top, width: right - left, height: bottom - top }];
+    });
+  }, selector);
+}
+
 /** Targets narrower or shorter than 24 px, by name and size. */
 function too_small(list: readonly Target[]): string[] {
   return list
@@ -341,22 +376,26 @@ test.describe("on a touch screen", () => {
       await scan(tab);
       if (tab === "Font" || tab === "Border") {
         await panel.locator(".sheetwrite-color-button").click();
-        await expect(panel.locator(".sheetwrite-color-popover")).toBeVisible();
+        const popover = panel.locator(".sheetwrite-color-popover");
+        await expect(popover).toBeVisible();
+        // The palette lies in the dialog's flow, and opens whole in view:
+        // Standard Colors and More Colors… show with the swatches, without
+        // a swipe.
+        const hidden = await popover.evaluate((element) => {
+          const body = element.closest(".sheetwrite-dialog-body");
+          if (!body) throw new Error("The palette is outside the dialog body");
+          const view = body.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return Math.max(view.top - box.top, box.bottom - view.bottom, 0);
+        });
+        expect(hidden).toBeLessThan(1);
         await scan(`${tab} Color`);
-        // The palette lies in the dialog's flow and scrolls with it: a swipe
-        // over the swatches brings Standard Colors and More Colors… up.
-        const body = format_cells.locator(".sheetwrite-dialog-body");
-        const top = await body.evaluate((element) => element.scrollTop);
-        const swatches = await panel.locator(".sheetwrite-color-popover").boundingBox();
-        if (swatches === null) throw new Error(`The ${tab} Color palette has no box`);
-        await page.mouse.move(swatches.x + swatches.width / 2, Math.min(swatches.y + 200, 600));
-        await page.mouse.wheel(0, 200);
-        await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(top);
+        expect(overlapping(await reach_boxes(page, "[role=dialog] [role=radio]"))).toEqual([]);
         await page.keyboard.press("Escape");
-        await expect(panel.locator(".sheetwrite-color-popover")).toBeHidden();
+        await expect(popover).toBeHidden();
       }
       if (tab === "Fill") {
-        const swatches = await targets(page, "[role=dialog] [role=radio]");
+        const swatches = await reach_boxes(page, "[role=dialog] [role=radio]");
         expect(swatches).not.toEqual([]);
         expect(overlapping(swatches)).toEqual([]);
       }
@@ -687,16 +726,61 @@ test.describe("on a touch screen", () => {
     );
   });
 
-  test("dashboard slicer buttons are at least 24 px and do not overlap", async ({ page }) => {
+  test("dashboard slicer buttons are 44 px targets that do not overlap", async ({ page }) => {
     await page.goto("/showcases/dashboards/");
     const slicers = page.locator(".sheetwrite-dashboard-slicer-value");
     await expect(slicers.first()).toBeVisible({ timeout: 30_000 });
-    const buttons = await targets(
-      page,
-      ".sheetwrite-dashboard-slicer-value, .sheetwrite-dashboard-slicer-clear",
-    );
+    const selector = ".sheetwrite-dashboard-slicer-value, .sheetwrite-dashboard-slicer-clear";
+    const buttons = await hit_areas(page, selector);
     expect(buttons.some((target) => target.name === "Clear")).toBe(true);
-    expect(too_small(buttons)).toEqual([]);
-    expect(overlapping(buttons)).toEqual([]);
+    expect(too_small_for_touch(buttons)).toEqual([]);
+    expect(overlapping(await reach_boxes(page, selector))).toEqual([]);
+  });
+
+  test("a name box and formula bar mounted outside the shell are 44 px targets", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/formatting/");
+    const row = page.locator(".sw-showcase__formula-row");
+    await expect(row.getByRole("textbox", { name: "Formula bar" })).toBeVisible({
+      timeout: 30_000,
+    });
+    const fields = await hit_areas(page, ".sw-showcase__formula-row :is(input, textarea)");
+    expect(fields).toHaveLength(2);
+    expect(too_small_for_touch(fields)).toEqual([]);
+  });
+
+  test("a showcase's folded ribbon groups and its call links are 44 px targets", async ({
+    page,
+  }) => {
+    await page.goto("/showcases/analysis/");
+    const folded = page.locator(
+      ".sheetwrite-ribbon-group-button:not(.sheetwrite-ribbon-more-groups)",
+    );
+    await expect(folded.first()).toBeVisible({ timeout: 30_000 });
+    expect(too_small_for_touch(await hit_areas(page, ".sheetwrite-ribbon-group-button"))).toEqual(
+      [],
+    );
+    // A call's link reaches over its whole row, which is a touch target tall.
+    const calls = await page.locator("a.sw-showcase__call-name").evaluateAll((links) =>
+      links.map((link) => {
+        const row = link.closest("li");
+        if (!row) throw new Error("A call link outside its row");
+        row.scrollIntoView({ block: "center" });
+        const box = row.getBoundingClientRect();
+        // The row's top-left and bottom-right corners, a pixel in.
+        const corners: readonly (readonly [number, number])[] = [
+          [box.left + 1, box.top + 1],
+          [box.right - 1, box.bottom - 1],
+        ];
+        const reaches = corners.every(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return hit !== null && link.contains(hit);
+        });
+        return { name: link.textContent, reaches, height: box.height };
+      }),
+    );
+    expect(calls).not.toEqual([]);
+    expect(calls.filter((call) => !call.reaches || call.height < TOUCH_TARGET)).toEqual([]);
   });
 });

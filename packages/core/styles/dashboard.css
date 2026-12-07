@@ -214,6 +214,27 @@
   display: contents;
 }
 
+/* On a touch screen each value paints the target less the touch slack on
+   each side and reaches the rest with a transparent ::before, as a dialog's
+   buttons do (primitives.css); the gap is twice the slack, so the targets
+   tile without overlapping. */
+@media (pointer: coarse) {
+  .sheetwrite-dashboard-item-body:has(> .sheetwrite-dashboard-slicer) {
+    gap: calc(2 * var(--sheetwrite-touch-slack));
+  }
+
+  .sheetwrite-dashboard-slicer-value {
+    --sheetwrite-pill: calc(var(--sheetwrite-target) / 2 - var(--sheetwrite-touch-slack));
+    position: relative;
+  }
+
+  .sheetwrite-dashboard-slicer-value::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * (var(--sheetwrite-touch-slack) + var(--sheetwrite-hairline)));
+  }
+}
+
 .sheetwrite-dashboard-status:empty {
   display: none;
 }

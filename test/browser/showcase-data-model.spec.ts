@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures.js";
+import { expect, gridCellTexts, test } from "./fixtures.js";
 import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
 test("the model pivot regroups by related fields and reports broken keys", async ({ page }) => {
@@ -8,6 +8,12 @@ test("the model pivot regroups by related fields and reports broken keys", async
   await expect(products.getByText("Keys match")).toBeVisible({ timeout: 30_000 });
   const total = (await revenue.textContent()) ?? "";
   expect(total).toMatch(/^\$[\d,]+$/);
+  // The grid shows what the store holds: the pivot's rows and the reads'
+  // values, not the cells it drew before the pivot family arrived.
+  await expect
+    .poll(() => gridCellTexts(page), { timeout: 10_000 })
+    .toEqual(expect.arrayContaining(["Hardware", "Grand Total", total]));
+  expect(await gridCellTexts(page)).not.toContain("Loading");
 
   // Grouping by a column of another related table keeps the grand total.
   await page.getByRole("radio", { name: "Manager" }).click();

@@ -209,14 +209,17 @@ test("Format Cells Fill reaches down to the buttons, as tall as the tallest tab"
   const dialog = page.getByRole("dialog", { name: "Format Cells" });
   await dialog.getByRole("tab", { name: "Fill" }).click();
   // The Sample takes the height the tallest tab leaves, so no empty band
-  // sits between the Fill tab's content and the buttons.
-  const band = await dialog.getByRole("tabpanel", { name: "Fill" }).evaluate((panel) => {
+  // sits between the Fill tab's content and the buttons, in either column.
+  const bands = await dialog.getByRole("tabpanel", { name: "Fill" }).evaluate((panel) => {
+    const bottom = panel.getBoundingClientRect().bottom;
     const content = Math.max(
       ...[...panel.querySelectorAll("*")].map((part) => part.getBoundingClientRect().bottom),
     );
-    return panel.getBoundingClientRect().bottom - content;
+    const sample = panel.querySelector(".sheetwrite-format-cells-fill-sample");
+    if (!sample) throw new Error("The Fill tab has no Sample");
+    return [bottom - content, bottom - sample.getBoundingClientRect().bottom];
   });
-  expect(band).toBeLessThan(1);
+  expect(Math.max(...bands)).toBeLessThan(1);
 });
 
 test("Data Validation spaces the rows of its tabs as Format Cells does", async ({ page }) => {
@@ -269,7 +272,7 @@ test("Keyboard shortcuts with no matching command shows one line, not an empty t
   expect(Math.abs(off_centre)).toBeLessThan(24);
 });
 
-test("Keyboard shortcuts on a phone keeps each column header inside its row @portability", async ({
+test("Keyboard shortcuts on a phone keeps each column header on one line inside its row @portability", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -282,17 +285,22 @@ test("Keyboard shortcuts on a phone keeps each column header inside its row @por
   });
   const panel = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(panel).toBeVisible();
-  // The headers are for screen readers there, but stay within their row.
-  const past = await panel.locator("thead th").evaluateAll((cells) =>
+  // The headers are for screen readers there, but stay within their row,
+  // each on one line rather than broken a letter per line.
+  const headers = await panel.locator("thead th").evaluateAll((cells) =>
     cells.map((cell) => {
       const row = cell.parentElement;
       if (!row) throw new Error("a header cell outside a row");
       const box = cell.getBoundingClientRect();
       const edge = row.getBoundingClientRect();
-      return Math.max(box.right - edge.right, edge.left - box.left, 0);
+      const text = document.createRange();
+      text.selectNodeContents(cell);
+      const lines = new Set([...text.getClientRects()].map((line) => Math.round(line.top)));
+      return { past: Math.max(box.right - edge.right, edge.left - box.left, 0), lines: lines.size };
     }),
   );
-  expect(Math.max(...past)).toBeLessThan(0.5);
+  expect(Math.max(...headers.map((header) => header.past))).toBeLessThan(0.5);
+  expect(headers.filter((header) => header.lines > 1)).toEqual([]);
 });
 
 test("the AutoFilter value list is as tall as its rows", async ({ page }) => {

@@ -432,6 +432,10 @@ interface InitOutput
       number];
     readonly distinctcolumn_takeTexts: (a: number) => [number,
       number];
+    readonly exportXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: any, h: number, i: number, j: any) => [number,
+      number,
+      number,
+      number];
     readonly formulaTokens: (a: number, b: number) => [number,
       number];
     readonly formulasyntaxerror_from: (a: number) => number;
@@ -590,6 +594,9 @@ function convertXlsxFormulas
 function createEngine
   (source?: Parameters<typeof load>[0]): Promise<EngineInstance>
 
+function exportXlsxFormulas
+  (joined: string, ends: Uint32Array | number[], changed_indices: Uint32Array, dynamic_arrays: Uint8Array): string[]
+
 variable families
   {
     load(names: readonly EngineFamily[]): Promise<number>;
@@ -600,6 +607,12 @@ variable families
 
 function formulaTokens
   (src: string): Uint32Array
+
+function formulasForXlsxExport
+  (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[]): {
+    formulas: string[];
+    arrayIndices: Uint32Array;
+  }
 
 function formulasFromXlsx
   (engine: Pick<typeof WasmExports, "convertXlsxFormulas">, formulas: readonly string[], legacy?: boolean): string[]
