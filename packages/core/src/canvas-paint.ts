@@ -176,11 +176,12 @@ const EXPAND_BUTTON_MIN_SIZE = 9;
 const EXPAND_BUTTON_HIT_MARGIN = 2;
 
 /**
- * The line of a pivot item's +/- button, its box and sign: one CSS pixel,
- * rounded to whole device pixels (`dpr` per CSS pixel).
+ * The line of a pivot item's +/- button, its box and sign: one CSS pixel at
+ * 100 %, thickening with the zoom as the text does, as Excel's does, rounded
+ * to whole device pixels (`dpr` per CSS pixel) and never under one.
  */
-export function pivotExpandStroke(dpr: number): number {
-  return Math.max(1, Math.round(dpr)) / dpr;
+export function pivotExpandStroke(dpr: number, zoom = 1): number {
+  return Math.max(1, Math.round(zoom * dpr)) / dpr;
 }
 
 /**
@@ -201,7 +202,7 @@ export function pivotExpandButtonRect(
   dpr = 1,
 ): CellBox {
   const snap = (value: number) => Math.round(value * dpr) / dpr;
-  const stroke = Math.round(pivotExpandStroke(dpr) * dpr) % 2;
+  const stroke = Math.round(pivotExpandStroke(dpr, zoom) * dpr) % 2;
   const fit = Math.floor((cell.h - 2 * zoom) * dpr);
   let device_size = Math.max(
     Math.round(EXPAND_BUTTON_CAP_SCALE * glyphs.capHeight * dpr),

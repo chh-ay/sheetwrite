@@ -1966,7 +1966,7 @@ export class OverlayPainter {
     const zoom = this.deps.zoom();
     const dpr = window.devicePixelRatio || 1;
     const glyphs = labelGlyphs(theme.font);
-    const line = pivotExpandStroke(dpr);
+    const line = pivotExpandStroke(dpr, zoom);
     for (const button of this.deps.pivotExpandButtons(frame.contentTop, frame.clientH)) {
       const row = this.deps.toViewRow(button.row);
       if (row === null) continue;
@@ -1975,8 +1975,8 @@ export class OverlayPainter {
       if (cell.x + cell.w <= 0 || cell.y < header) continue;
       const rect = pivotExpandButtonRect(cell, button.indent, zoom, glyphs, dpr);
       if (rect.w <= 0 || rect.x + rect.w > cell.x + cell.w) continue;
-      // Drawn as a box with one-pixel lines on whole device pixels, so its
-      // edges and sign stay crisp, as Excel's do.
+      // Drawn as a box whose lines grow with the zoom on whole device
+      // pixels, so its edges and sign stay crisp, as Excel's do.
       const box = this.acquire_rect(rect.x, rect.y, rect.w, rect.h, "", "transparent");
       box.className = "sheetwrite-pivot-expand-button";
       box.style.outlineStyle = "none";

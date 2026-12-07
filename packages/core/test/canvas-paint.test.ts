@@ -422,7 +422,10 @@ it("sets a pivot item's +/- button apart from its label, as tall as its digits a
         expect(Math.abs(button.w - 1.1 * 9.2 * zoom)).toBeLessThanOrEqual(2 * device);
         expect(button.h).toBe(button.w);
         // On the device pixel grid, sized so one-pixel lines centre in it.
-        const stroke = pivotExpandStroke(dpr) * dpr;
+        // Its lines thicken with the zoom, as the text does: one pixel at
+        // 100 %, two at 200 %, on whole device pixels.
+        const stroke = pivotExpandStroke(dpr, zoom) * dpr;
+        expect(stroke).toBe(Math.max(1, Math.round(zoom * dpr)));
         expect(Number.isInteger(stroke)).toBe(true);
         expect((button.w * dpr) % 2).toBe(stroke % 2);
         for (const edge of [button.x, button.y]) expect(Number.isInteger(edge * dpr)).toBe(true);
