@@ -82,7 +82,7 @@ A long press opens the same bar where the browser makes one a menu, such as Chro
 
 ### Dialogs
 
-On a touch screen a dialog's buttons paint a 36 px box inside their 44 px target, as Excel's phone dialogs and Fluent's touch controls do: a tap within 4 px of the box still presses it. Plain buttons are flat, a tint without an outline; the default button keeps its fill, and a colour button keeps the look of the lists beside it. On a phone (a window under 600 px), the actions over a dialog's list, such as the Rules Manager's **New Rule…** to **Move Down** and the Sort dialog's level buttons, fill a grid of equal cells, and the fields in a list's rows, such as a rule's **Applies to**, read as text until you tap them.
+On a touch screen a dialog's buttons paint a 36 px box inside their 44 px target, as Excel's phone dialogs and Fluent's touch controls do: a tap within 4 px of the box still presses it. Plain buttons are flat, a tint without an outline; the default button keeps its fill, and a colour button keeps the look of the lists beside it. On a phone (a window under 600 px), the actions over a dialog's list, such as the Rules Manager's **New Rule…** to **Move Down** and the Sort dialog's level buttons, fill a grid of equal cells, and a text field in a list's rows, such as a rule's **Applies to**, reads as text until you tap it. Lists and other pickers keep their outline.
 
 ## Mouse and pen
 

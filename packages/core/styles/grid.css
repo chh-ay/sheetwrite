@@ -683,12 +683,14 @@
     grid-column: 1 / -1;
   }
 
-  /* A field in a list row (a rule's Applies to, a sort level's lists) reads
-     as the row's text, without a box or a fill of its own, until it takes
-     focus; it keeps its whole target, and an invalid one its danger edge. */
+  /* A text field in a list row (a rule's Applies to) reads as the row's
+     text, without a box or a fill of its own, until it takes focus; it keeps
+     its whole target, and an invalid one its danger edge. Pickers (a select,
+     a combobox, a sort level's lists) keep their outline, so they still read
+     as something that opens. */
   .sheetwrite-modal
     :is([role="row"], tr)
-    :is(.sheetwrite-input, .sheetwrite-select):not(:focus, [aria-invalid="true"]) {
+    .sheetwrite-input:not([role="combobox"], [list], :focus, [aria-invalid="true"]) {
     border-color: transparent;
     background-color: transparent;
   }
@@ -847,8 +849,8 @@
 
   .sheetwrite-rules-row > [role="columnheader"]:nth-child(3) {
     position: absolute;
-    width: 1px;
-    height: 1px;
+    width: var(--sheetwrite-hairline);
+    height: var(--sheetwrite-hairline);
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

@@ -166,12 +166,8 @@
    pressed and checked buttons keep theirs. A button with a chevron is a
    picker, such as a colour, and keeps the look of the lists beside it. */
 @media (pointer: coarse) {
-  .sheetwrite-modal {
-    --sheetwrite-touch-slack: 4px;
-  }
-
   .sheetwrite-modal .sheetwrite-button:not(:has(> .sheetwrite-chevron)) {
-    --sheetwrite-touch-hit: var(--sheetwrite-target, var(--sheetwrite-target-fine, 32px));
+    --sheetwrite-touch-hit: var(--sheetwrite-target);
     --sheetwrite-control-min: calc(var(--sheetwrite-touch-hit) - 2 * var(--sheetwrite-touch-slack));
     --sheetwrite-touch-px: max(
       var(--sheetwrite-space-3),
