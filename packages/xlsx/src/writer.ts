@@ -33,6 +33,7 @@ import {
 import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas } from "./formula.js";
 import { type ContentTypeOverride, contentTypesXml, relationshipsXml } from "./opc.js";
+import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
 import {
@@ -299,6 +300,8 @@ function workbook_xml(
   pivot_caches: readonly string[],
   external_references: readonly string[],
   extensions: readonly string[],
+  /** Whole `<definedName>` elements of the slicer and timeline caches. */
+  slicer_names: readonly string[],
 ): Uint8Array {
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -337,8 +340,13 @@ function workbook_xml(
   if (external_references.length > 0) {
     xml.append(`<externalReferences>${external_references.join("")}</externalReferences>`);
   }
-  if (snapshot.workbook.namedRanges?.length || ordered.some((sheet) => sheet.autoFilter)) {
+  if (
+    snapshot.workbook.namedRanges?.length ||
+    ordered.some((sheet) => sheet.autoFilter) ||
+    slicer_names.length > 0
+  ) {
     xml.append("<definedNames>");
+    for (const name of slicer_names) xml.append(name);
     for (const named of snapshot.workbook.namedRanges ?? []) {
       const scope_index =
         named.scope === undefined
@@ -484,7 +492,9 @@ function* write_workbook_parts(
   const styles = new StylesRegistry(context, snapshot.workbook.defaultFont);
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
+    itemizedFields: slicerFields(ordered),
   });
+  const slicers = prepareSlicers(snapshot, ordered, pivots, context);
   const metadata_name = metadata_sheet_name(snapshot);
   const overrides: ContentTypeOverride[] = [
     { part: "xl/workbook.xml", contentType: WORKBOOK_CONTENT },
@@ -522,6 +532,7 @@ function* write_workbook_parts(
         content.filteredRows?.get(sheet.id),
         content.spills?.get(sheet.id),
         content.formulaValues?.get(sheet.id),
+        slicers?.sheet(sheet.id),
       );
     }
     const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
@@ -559,6 +570,8 @@ function* write_workbook_parts(
   }
   for (const part of pivots?.parts ?? []) yield part;
   overrides.push(...(pivots?.overrides ?? []));
+  for (const part of slicers?.parts ?? []) yield part;
+  overrides.push(...(slicers?.overrides ?? []));
   const metadata_number = ordered.length + 1;
   const metadata_part = `xl/worksheets/sheet${metadata_number}.xml`;
   yield {
@@ -610,6 +623,11 @@ function* write_workbook_parts(
     workbook_relationships.push({ id, type: EXTERNAL_LINK_REL, target: name });
     external_references.push(`<externalReference r:id="${id}"/>`);
   }
+  const slicer_ids = (slicers?.workbookRelationships ?? []).map((relationship) => {
+    const id = `rId${workbook_relationships.length + 1}`;
+    workbook_relationships.push({ ...relationship, id });
+    return id;
+  });
   const pivot_caches = [
     ...(workbook_extra?.pivotCaches ?? []),
     ...(pivots?.pivotCaches(pivot_ids) ?? []),
@@ -633,7 +651,8 @@ function* write_workbook_parts(
       context,
       pivot_caches,
       external_references,
-      workbook_extra?.extensions ?? [],
+      [...(workbook_extra?.extensions ?? []), ...(slicers?.workbookExtensions(slicer_ids) ?? [])],
+      slicers?.definedNames ?? [],
     ),
   };
   yield {

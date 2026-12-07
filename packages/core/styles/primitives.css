@@ -155,6 +155,65 @@
   background-color: var(--sheetwrite-color-danger-hover);
 }
 
+/* On a touch screen a dialog's buttons paint a lighter box than the
+   pointer's target, as Excel's phone dialogs and Fluent's touch controls
+   do. The box is the target less a slack on each side (36 px of 44), and
+   its radius follows from that height. A transparent ::before spans the
+   whole target, so a tap beside the box still lands. The sides get at least
+   as much room as the box leaves above and below the caps, Fluent's
+   proportion, and an icon stays concentric with the end it sits at. The
+   outlined look turns flat, a tint without an edge; primary, danger, ghost,
+   pressed and checked buttons keep theirs. A button with a chevron is a
+   picker, such as a colour, and keeps the look of the lists beside it. */
+@media (pointer: coarse) {
+  .sheetwrite-modal .sheetwrite-button:not(:has(> .sheetwrite-chevron)) {
+    --sheetwrite-touch-hit: var(--sheetwrite-target);
+    --sheetwrite-control-min: calc(var(--sheetwrite-touch-hit) - 2 * var(--sheetwrite-touch-slack));
+    --sheetwrite-touch-px: max(
+      var(--sheetwrite-space-3),
+      (var(--sheetwrite-control-height) - 1cap) / 2
+    );
+    --sheetwrite-edge-icon: calc(
+      var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2 - var(--sheetwrite-touch-px)
+    );
+    padding-inline: var(--sheetwrite-touch-px);
+    position: relative;
+  }
+
+  .sheetwrite-modal .sheetwrite-button:not(:has(> .sheetwrite-chevron))::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - var(--sheetwrite-touch-hit)) / 2);
+  }
+
+  /* A field inside a button's label (More Colors…'s colour box) is painted
+     after the ::before, so a tap on it reaches the field itself. */
+  .sheetwrite-modal .sheetwrite-button > input {
+    position: relative;
+  }
+
+  .sheetwrite-modal
+    .sheetwrite-button:not(
+      [data-variant],
+      [aria-pressed="true"],
+      [aria-checked="true"],
+      :has(> .sheetwrite-chevron)
+    ) {
+    border-color: transparent;
+    background-color: var(--sheetwrite-color-hover);
+  }
+
+  .sheetwrite-modal
+    .sheetwrite-button:not(
+      [data-variant],
+      [aria-pressed="true"],
+      [aria-checked="true"],
+      :has(> .sheetwrite-chevron)
+    ):is(:active, [aria-expanded="true"]) {
+    background-color: var(--sheetwrite-color-active);
+  }
+}
+
 /* A split button: two joined buttons share one border. */
 .sheetwrite-split {
   display: inline-flex;

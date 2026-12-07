@@ -572,7 +572,7 @@ impl CellStore {
     }
 
     /// A statistic that reads numbers, with its range arguments read in
-    /// place. See `eval_func` for why families live in out-of-line
+    /// place. See `eval_func_family` for why families live in out-of-line
     /// `*_family` handlers.
     #[inline(never)]
     pub(super) fn eval_statistics_family(
