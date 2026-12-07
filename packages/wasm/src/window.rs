@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::eval::statistics::percentile;
+use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
@@ -200,10 +201,20 @@ impl FormulaRule {
             (Ok(_) | Err(_), Ok(_) | Err(_)) => None,
         };
         let result = if let Some(offset) = in_place {
-            store.eval_conditional_ast(&self.ast, sheet, target, offset, results)
+            let place = ConditionalPlace {
+                sheet,
+                target,
+                shift: offset,
+            };
+            store.eval_conditional_ast(&self.ast, place, results)
         } else {
             let translated = translated_formula(&self.ast, shift);
-            store.eval_conditional_ast(&translated, sheet, target, (0, 0), results)
+            let place = ConditionalPlace {
+                sheet,
+                target,
+                shift: (0, 0),
+            };
+            store.eval_conditional_ast(&translated, place, results)
         };
         match result {
             Value::Bool(holds) => holds,
@@ -1491,13 +1502,12 @@ fn scale_thresholds(
         .map(|point| {
             let value = point.formula.as_ref().map_or(point.value, |formula| {
                 results.clear();
-                match store.eval_conditional_ast(
-                    formula,
+                let place = ConditionalPlace {
                     sheet,
-                    rule.pred_and_anchor().1,
-                    (0, 0),
-                    results,
-                ) {
+                    target: rule.pred_and_anchor().1,
+                    shift: (0, 0),
+                };
+                match store.eval_conditional_ast(formula, place, results) {
                     Value::Number(number) => number,
                     Value::Bool(_) | Value::Text(_) | Value::Blank | Value::Error(_) => f64::NAN,
                 }

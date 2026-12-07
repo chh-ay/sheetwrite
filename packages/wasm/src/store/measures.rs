@@ -23,7 +23,7 @@ use super::CellStore;
 use crate::calc::{parse, Ast, CmpOp, Func, StructuredRef, TableSection};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Shapes, Slot};
-use crate::eval::{ast_produces_array, comparison};
+use crate::eval::{ast_produces_array, comparison, ConditionalPlace};
 use crate::formula_slots::FormulaResults;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
@@ -787,7 +787,7 @@ impl CellStore {
         ) {
             Value::Error(FormulaError::Value)
         } else {
-            self.eval_conditional_ast(expression, 0, (0, 0), (0, 0), &mut results)
+            self.eval_conditional_ast(expression, ConditionalPlace::ORIGIN, &mut results)
         };
         unbind_slots(&mut results);
         value
@@ -1028,9 +1028,7 @@ impl CellStore {
             }
             let result = self.eval_conditional_ast(
                 &checked,
-                0,
-                (0, 0),
-                (0, 0),
+                ConditionalPlace::ORIGIN,
                 &mut FormulaResults::default(),
             );
             if let Value::Error(error) = result {
