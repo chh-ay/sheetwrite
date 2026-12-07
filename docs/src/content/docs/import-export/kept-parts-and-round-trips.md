@@ -82,15 +82,14 @@ parts for the current queries instead. See
 
 ### Excel slicers and timelines
 
-Excel slicers and timelines ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.1.4, 2.1.5 and 2.3.2) are kept parts. A slicer or timeline cache names the table column or the PivotTables it filters, a slicers or timelines part holds the slicers of one sheet, and the sheet's drawing holds one shape for each slicer. Export lists the caches and the slicers parts again in the `extLst` of `workbook.xml` and of the sheet, and writes the table, column and sheet numbers of the saved file into the caches. Sheetwrite does not show the slicers or apply their filters; they work again when Excel opens the file.
+A PivotTable slicer or timeline whose PivotTables all import as [pivot definitions](/docs/features/analysis/pivot-tables/#xlsx-saves) imports as a live Sheetwrite slicer or timeline, and export writes it again as Excel's; see [Slicers and timelines](/docs/features/analysis/pivot-tables/#slicers-and-timelines). Other Excel slicers and timelines ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.1.4, 2.1.5 and 2.3.2) are kept parts: slicers over a workbook table, and slicers or timelines over a PivotTable that stays an opaque part. A slicer or timeline cache names the table column or the PivotTables it filters, a slicers or timelines part holds the slicers of one sheet, and the sheet's drawing holds one shape for each slicer. Export lists the caches and the slicers parts again in the `extLst` of `workbook.xml` and of the sheet, and writes the table, column and sheet numbers of the saved file into the caches. Sheetwrite does not show these kept slicers or apply their filters; they work again when Excel opens the file.
 
-A slicer or timeline is dropped with an `unsupported-feature` warning that names it, and its shape is removed from the drawing, when:
+A kept slicer or timeline is dropped with an `unsupported-feature` warning that names it, and its shape is removed from the drawing, when:
 
-- It filters a pivot table that imports as a [pivot definition](/docs/features/analysis/pivot-tables/#xlsx-saves), because export writes that pivot table anew. It will be kept once Sheetwrite writes slicers with the pivot tables it writes.
 - The table column it lists was removed, or a kept pivot table it filters was dropped. A kept pivot table is dropped when any cell changes.
 - Its sheet's drawing was dropped, for example because a row was inserted on that sheet.
 
-The `Slicer_*` and `NativeTimeline_*` defined names that Excel writes for them import as names that hold `#N/A`, so formulas that refer to them still resolve; see [Defined names](/docs/import-export/xlsx-import/#defined-names). Sheetwrite's own slicers are [dashboard slicers](/docs/features/analysis/dashboards/#slicers), which only a dashboard sheet holds, so Excel slicers on a worksheet do not become Sheetwrite slicers.
+The `Slicer_*` and `NativeTimeline_*` defined names that Excel writes for kept slicers import as names that hold `#N/A`, so formulas that refer to them still resolve; see [Defined names](/docs/import-export/xlsx-import/#defined-names). A dashboard sheet has its own [dashboard slicers](/docs/features/analysis/dashboards/#slicers).
 
 ### Query tables
 
