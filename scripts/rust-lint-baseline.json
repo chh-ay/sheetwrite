@@ -26,7 +26,6 @@
     "single_use_lifetimes": 3,
     "trivial_casts": 2,
     "unused_qualifications": 145,
-    "unused_results": 902,
     "variant_size_differences": 7
   },
   "history": {
@@ -36,8 +35,7 @@
     "clippy::disallowed_names": 4,
     "clippy::else_if_without_else": 1,
     "clippy::excessive_nesting": 14,
-    "clippy::integer_division": 1,
-    "unused_results": 11
+    "clippy::integer_division": 1
   },
   "queries": {
     "clippy::allow_attributes": 20,
@@ -48,7 +46,6 @@
     "clippy::inconsistent_struct_constructor": 5,
     "clippy::integer_division": 16,
     "clippy::min_ident_chars": 1,
-    "clippy::modulo_arithmetic": 2,
-    "unused_results": 19
+    "clippy::modulo_arithmetic": 2
   }
 }

@@ -75,5 +75,5 @@ disallowed-types = [
 
 disallowed-methods = [
   { path = "std::env::var", reason = "the engine reads no environment; pass settings in from the host" },
-  { path = "std::mem::drop", reason = "bind a discarded value to a name that says why (`let _replaced = value`), or end a borrow early with a block" },
+  { path = "std::mem::drop", reason = "use `_ = value` to discard a value, or a block to end a borrow early" },
 ]

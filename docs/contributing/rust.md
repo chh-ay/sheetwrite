@@ -204,9 +204,6 @@ What the lint set asks for, and how to satisfy it here.
   denied. Use `div_floor` and `rem_floor` from `convert.rs`, or `div_ceil`
   from the standard library; add a helper there when a new rounding is
   needed. Floating-point division is unaffected.
-- **No silently discarded results.** Every value a call returns is used or
-  bound to a name that says why it is dropped (`let _replaced =
-  map.insert(..)`), never `_` or `let _ =`.
 - **`else if` ends in `else`.** The last `else` handles or asserts the case
   that every branch above it left.
 - **Names are words.** No one-letter names except `i`, `j` and `k` as

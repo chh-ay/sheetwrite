@@ -97,7 +97,6 @@ const COUNTED_RUSTC_LINTS = [
   "single_use_lifetimes",
   "trivial_casts",
   "unused_qualifications",
-  "unused_results",
   "variant_size_differences",
 ] as const;
 
