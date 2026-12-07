@@ -67,8 +67,9 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     })
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
-    let (minimum, maximum) = match function {
+/// The fewest and most arguments `function` takes.
+const fn arity(function: Function) -> (usize, usize) {
+    match function {
         Function::BETA_DIST => (4, 6),
         Function::BETA_INV => (3, 5),
         Function::NORM_DIST
@@ -106,15 +107,19 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
         | Function::FISHERINV
         | Function::PHI
         | Function::GAUSS => (1, 1),
-    };
+    }
+}
+
+/// `function` of the first argument `x` and the rest of `values`, by the
+/// distribution family it belongs to.
+fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+    let (minimum, maximum) = arity(function);
     require_arity(values, minimum, maximum)?;
     let x = number_arg(values, 0, None)?;
     match function {
-        Function::PHI => Ok(normal_density(x)),
-        Function::GAUSS => {
-            let probability = gamma_probability(HALF, x * x * HALF, false)?;
-            Ok(x.signum() * HALF * probability)
-        }
+        Function::NORM_S_DIST if bool_arg(values, 1, None)? => normal_cdf(x),
+        Function::PHI | Function::NORM_S_DIST => Ok(normal_density(x)),
+        Function::GAUSS => Ok(x.signum() * HALF * gamma_probability(HALF, x * x * HALF, false)?),
         Function::FISHER => {
             ensure(x.abs() < 1.0)?;
             Ok(HALF * (x.ln_1p() - (-x).ln_1p()))
@@ -125,228 +130,257 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
             ensure(x > 0.0)?;
             Ok(log_gamma(x))
         }
-        Function::NORM_S_DIST => {
-            if bool_arg(values, 1, None)? {
-                normal_cdf(x)
-            } else {
-                Ok(normal_density(x))
-            }
-        }
         Function::NORM_S_INV => normal_inverse(x),
         Function::NORM_DIST
         | Function::NORM_INV
         | Function::LOGNORM_DIST
         | Function::LOGNORM_INV
-        | Function::STANDARDIZE => {
-            let mean = number_arg(values, 1, None)?;
-            let deviation = number_arg(values, 2, None)?;
-            ensure(deviation > 0.0)?;
-            if function == Function::STANDARDIZE {
-                Ok((x - mean) / deviation)
-            } else if function == Function::NORM_INV {
-                Ok(mean + deviation * normal_inverse(x)?)
-            } else if function == Function::LOGNORM_INV {
-                Ok((mean + deviation * normal_inverse(x)?).exp())
-            } else {
-                let is_log = function == Function::LOGNORM_DIST;
-                ensure(!is_log || x > 0.0)?;
-                let standardized = ((if is_log { x.ln() } else { x }) - mean) / deviation;
-                if bool_arg(values, 3, None)? {
-                    normal_cdf(standardized)
-                } else {
-                    Ok(normal_density(standardized) / deviation / if is_log { x } else { 1.0 })
-                }
-            }
-        }
+        | Function::STANDARDIZE => normal(function, x, values),
         Function::T_DIST
         | Function::T_DIST_2T
         | Function::T_DIST_RT
         | Function::T_INV
-        | Function::T_INV_2T => {
-            let degrees = degrees_arg(values, 1)?;
-            if function == Function::T_INV {
-                student_inverse(x, degrees)
-            } else if function == Function::T_INV_2T {
-                ensure(x > 0.0 && x <= 1.0)?;
-                positive_inverse(x * HALF, |point| student_tail(point, degrees), true)
-            } else if function == Function::T_DIST_2T {
-                ensure(x >= 0.0)?;
-                Ok(2.0 * student_tail(x, degrees)?)
-            } else if function == Function::T_DIST_RT {
-                let tail = student_tail(x.abs(), degrees)?;
-                Ok(if x < 0.0 { 1.0 - tail } else { tail })
-            } else if bool_arg(values, 2, None)? {
-                let tail = student_tail(x.abs(), degrees)?;
-                Ok(if x < 0.0 { tail } else { 1.0 - tail })
-            } else {
-                Ok((log_gamma((degrees + 1.0) * HALF)
-                    - log_gamma(degrees * HALF)
-                    - HALF * (degrees.ln() + std::f64::consts::PI.ln())
-                    - (degrees + 1.0) * HALF * (x * x / degrees).ln_1p())
-                .exp())
-            }
-        }
+        | Function::T_INV_2T => student(function, x, values),
         Function::CHISQ_DIST
         | Function::CHISQ_DIST_RT
         | Function::CHISQ_INV
-        | Function::CHISQ_INV_RT => {
-            let shape = degrees_arg(values, 1)? * HALF;
-            let is_right = matches!(function, Function::CHISQ_DIST_RT | Function::CHISQ_INV_RT);
-            if matches!(function, Function::CHISQ_INV | Function::CHISQ_INV_RT) {
-                gamma_inverse(x, shape, 2.0, is_right)
-            } else {
-                ensure(x >= 0.0)?;
-                if is_right || bool_arg(values, 2, None)? {
-                    gamma_probability(shape, x * HALF, is_right)
-                } else {
-                    gamma_density(x, shape, 2.0)
-                }
-            }
-        }
+        | Function::CHISQ_INV_RT => chi_square(function, x, values),
         Function::F_DIST | Function::F_DIST_RT | Function::F_INV | Function::F_INV_RT => {
-            let numerator = degrees_arg(values, 1)?;
-            let denominator = degrees_arg(values, 2)?;
-            let is_right = matches!(function, Function::F_DIST_RT | Function::F_INV_RT);
-            if matches!(function, Function::F_INV | Function::F_INV_RT) {
-                f_inverse(x, numerator, denominator, is_right)
-            } else {
-                ensure(x >= 0.0)?;
-                if is_right || bool_arg(values, 3, None)? {
-                    f_probability(x, numerator, denominator, is_right)
-                } else if x == 0.0 {
-                    if numerator < 2.0 {
-                        Err(FormulaError::Num)
-                    } else {
-                        Ok(if numerator == 2.0 { 1.0 } else { 0.0 })
-                    }
-                } else {
-                    let ratio = numerator / denominator;
-                    Ok(
-                        ((numerator * HALF - 1.0) * x.ln() + numerator * HALF * ratio.ln()
-                            - log_beta(numerator * HALF, denominator * HALF)
-                            - (numerator + denominator) * HALF * (ratio * x).ln_1p())
-                        .exp(),
-                    )
-                }
-            }
+            fisher_snedecor(function, x, values)
         }
-        Function::GAMMA_DIST | Function::GAMMA_INV => {
-            let shape = number_arg(values, 1, None)?;
-            let scale = number_arg(values, 2, None)?;
-            ensure(shape > 0.0 && scale > 0.0)?;
-            if function == Function::GAMMA_INV {
-                gamma_inverse(x, shape, scale, false)
-            } else {
-                ensure(x >= 0.0)?;
-                if bool_arg(values, 3, None)? {
-                    gamma_probability(shape, x / scale, false)
-                } else {
-                    gamma_density(x, shape, scale)
-                }
-            }
-        }
-        Function::BETA_DIST | Function::BETA_INV => {
-            let alpha = number_arg(values, 1, None)?;
-            let beta = number_arg(values, 2, None)?;
-            let is_inverse = function == Function::BETA_INV;
-            let bound_index = if is_inverse { 3 } else { 4 };
-            let lower = number_arg(values, bound_index, Some(0.0))?;
-            let upper = number_arg(values, bound_index + 1, Some(1.0))?;
-            ensure(alpha > 0.0 && beta > 0.0 && upper > lower)?;
-            if is_inverse {
-                ensure(x > 0.0 && x <= 1.0)?;
-                Ok(lower + (upper - lower) * beta_inverse(x, alpha, beta)?)
-            } else {
-                ensure(x >= lower && x <= upper)?;
-                let point = (x - lower) / (upper - lower);
-                if bool_arg(values, 3, None)? {
-                    beta_probability(point, alpha, beta)
-                } else {
-                    Ok(beta_density(point, alpha, beta)? / (upper - lower))
-                }
-            }
-        }
-        Function::BINOM_DIST => {
-            let successes = x.trunc();
-            let trials = number_arg(values, 1, None)?.trunc();
-            let probability = number_arg(values, 2, None)?;
-            ensure(successes >= 0.0 && trials >= successes && (0.0..=1.0).contains(&probability))?;
-            let is_cumulative = bool_arg(values, 3, None)?;
-            if probability == 0.0 {
-                return Ok(if is_cumulative || successes == 0.0 {
-                    1.0
-                } else {
-                    0.0
-                });
-            }
-            if probability == 1.0 {
-                return Ok(if successes == trials { 1.0 } else { 0.0 });
-            }
-            if is_cumulative {
-                if successes == trials {
-                    Ok(1.0)
-                } else {
-                    beta_probability(1.0 - probability, trials - successes, successes + 1.0)
-                }
-            } else {
-                Ok((log_gamma(trials + 1.0)
-                    - log_gamma(successes + 1.0)
-                    - log_gamma(trials - successes + 1.0)
-                    + successes * probability.ln()
-                    + (trials - successes) * (-probability).ln_1p())
-                .exp())
-            }
-        }
-        Function::POISSON_DIST => {
-            let occurrences = x.trunc();
-            let mean = number_arg(values, 1, None)?;
-            ensure(x >= 0.0 && mean >= 0.0)?;
-            if bool_arg(values, 2, None)? {
-                gamma_probability(occurrences + 1.0, mean, true)
-            } else if mean == 0.0 {
-                Ok(if occurrences == 0.0 { 1.0 } else { 0.0 })
-            } else {
-                Ok((occurrences * mean.ln() - mean - log_gamma(occurrences + 1.0)).exp())
-            }
-        }
-        Function::EXPON_DIST => {
-            let rate = number_arg(values, 1, None)?;
-            ensure(x >= 0.0 && rate > 0.0)?;
-            if bool_arg(values, 2, None)? {
-                Ok(-(-rate * x).exp_m1())
-            } else {
-                Ok(rate * (-rate * x).exp())
-            }
-        }
-        Function::WEIBULL_DIST => {
-            let shape = number_arg(values, 1, None)?;
-            let scale = number_arg(values, 2, None)?;
-            ensure(x >= 0.0 && shape > 0.0 && scale > 0.0)?;
-            let power = (x / scale).powf(shape);
-            if bool_arg(values, 3, None)? {
-                Ok(-(-power).exp_m1())
-            } else if x == 0.0 {
-                ensure(shape >= 1.0)?;
-                Ok(if shape == 1.0 { 1.0 / scale } else { 0.0 })
-            } else {
-                Ok((shape.ln() - scale.ln() + (shape - 1.0) * (x / scale).ln() - power).exp())
-            }
-        }
-        Function::CONFIDENCE_NORM | Function::CONFIDENCE_T => {
-            let deviation = number_arg(values, 1, None)?;
-            let size = number_arg(values, 2, None)?.trunc();
-            ensure(x > 0.0 && x < 1.0 && deviation > 0.0 && size >= 1.0)?;
-            let critical = if function == Function::CONFIDENCE_NORM {
-                -normal_inverse(x * HALF)?
-            } else {
-                if size == 1.0 {
-                    return Err(FormulaError::DivZero);
-                }
-                positive_inverse(x * HALF, |point| student_tail(point, size - 1.0), true)?
-            };
-            Ok(critical * deviation / size.sqrt())
+        Function::GAMMA_DIST | Function::GAMMA_INV => gamma_family(function, x, values),
+        Function::BETA_DIST | Function::BETA_INV => beta_family(function, x, values),
+        Function::BINOM_DIST => binomial(x, values),
+        Function::POISSON_DIST => poisson(x, values),
+        Function::EXPON_DIST => exponential(x, values),
+        Function::WEIBULL_DIST => weibull(x, values),
+        Function::CONFIDENCE_NORM | Function::CONFIDENCE_T => confidence(function, x, values),
+    }
+}
+
+/// NORM.DIST, NORM.INV, LOGNORM.DIST, LOGNORM.INV and STANDARDIZE, of a mean
+/// and a standard deviation.
+fn normal(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let mean = number_arg(values, 1, None)?;
+    let deviation = number_arg(values, 2, None)?;
+    ensure(deviation > 0.0)?;
+    if function == Function::STANDARDIZE {
+        Ok((x - mean) / deviation)
+    } else if function == Function::NORM_INV {
+        Ok(mean + deviation * normal_inverse(x)?)
+    } else if function == Function::LOGNORM_INV {
+        Ok((mean + deviation * normal_inverse(x)?).exp())
+    } else {
+        let is_log = function == Function::LOGNORM_DIST;
+        ensure(!is_log || x > 0.0)?;
+        let standardized = ((if is_log { x.ln() } else { x }) - mean) / deviation;
+        if bool_arg(values, 3, None)? {
+            normal_cdf(standardized)
+        } else {
+            Ok(normal_density(standardized) / deviation / if is_log { x } else { 1.0 })
         }
     }
+}
+
+/// Student's t distribution: T.DIST, T.DIST.2T, T.DIST.RT, T.INV and T.INV.2T.
+fn student(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let degrees = degrees_arg(values, 1)?;
+    if function == Function::T_INV {
+        student_inverse(x, degrees)
+    } else if function == Function::T_INV_2T {
+        ensure(x > 0.0 && x <= 1.0)?;
+        positive_inverse(x * HALF, |point| student_tail(point, degrees), true)
+    } else if function == Function::T_DIST_2T {
+        ensure(x >= 0.0)?;
+        Ok(2.0 * student_tail(x, degrees)?)
+    } else if function == Function::T_DIST_RT {
+        let tail = student_tail(x.abs(), degrees)?;
+        Ok(if x < 0.0 { 1.0 - tail } else { tail })
+    } else if bool_arg(values, 2, None)? {
+        let tail = student_tail(x.abs(), degrees)?;
+        Ok(if x < 0.0 { tail } else { 1.0 - tail })
+    } else {
+        Ok((log_gamma((degrees + 1.0) * HALF)
+            - log_gamma(degrees * HALF)
+            - HALF * (degrees.ln() + std::f64::consts::PI.ln())
+            - (degrees + 1.0) * HALF * (x * x / degrees).ln_1p())
+        .exp())
+    }
+}
+
+/// The chi-squared distribution: CHISQ.DIST, CHISQ.DIST.RT, CHISQ.INV and
+/// CHISQ.INV.RT.
+fn chi_square(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let shape = degrees_arg(values, 1)? * HALF;
+    let is_right = matches!(function, Function::CHISQ_DIST_RT | Function::CHISQ_INV_RT);
+    if matches!(function, Function::CHISQ_INV | Function::CHISQ_INV_RT) {
+        gamma_inverse(x, shape, 2.0, is_right)
+    } else {
+        ensure(x >= 0.0)?;
+        if is_right || bool_arg(values, 2, None)? {
+            gamma_probability(shape, x * HALF, is_right)
+        } else {
+            gamma_density(x, shape, 2.0)
+        }
+    }
+}
+
+/// The F distribution: F.DIST, F.DIST.RT, F.INV and F.INV.RT.
+fn fisher_snedecor(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let numerator = degrees_arg(values, 1)?;
+    let denominator = degrees_arg(values, 2)?;
+    let is_right = matches!(function, Function::F_DIST_RT | Function::F_INV_RT);
+    if matches!(function, Function::F_INV | Function::F_INV_RT) {
+        return f_inverse(x, numerator, denominator, is_right);
+    }
+    ensure(x >= 0.0)?;
+    if is_right || bool_arg(values, 3, None)? {
+        f_probability(x, numerator, denominator, is_right)
+    } else if x == 0.0 {
+        if numerator < 2.0 {
+            Err(FormulaError::Num)
+        } else {
+            Ok(if numerator == 2.0 { 1.0 } else { 0.0 })
+        }
+    } else {
+        let ratio = numerator / denominator;
+        Ok(
+            ((numerator * HALF - 1.0) * x.ln() + numerator * HALF * ratio.ln()
+                - log_beta(numerator * HALF, denominator * HALF)
+                - (numerator + denominator) * HALF * (ratio * x).ln_1p())
+            .exp(),
+        )
+    }
+}
+
+/// GAMMA.DIST and GAMMA.INV, of a shape and a scale.
+fn gamma_family(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let shape = number_arg(values, 1, None)?;
+    let scale = number_arg(values, 2, None)?;
+    ensure(shape > 0.0 && scale > 0.0)?;
+    if function == Function::GAMMA_INV {
+        gamma_inverse(x, shape, scale, false)
+    } else {
+        ensure(x >= 0.0)?;
+        if bool_arg(values, 3, None)? {
+            gamma_probability(shape, x / scale, false)
+        } else {
+            gamma_density(x, shape, scale)
+        }
+    }
+}
+
+/// BETA.DIST and BETA.INV, of alpha, beta and optional bounds.
+fn beta_family(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let alpha = number_arg(values, 1, None)?;
+    let beta = number_arg(values, 2, None)?;
+    let is_inverse = function == Function::BETA_INV;
+    let bound_index = if is_inverse { 3 } else { 4 };
+    let lower = number_arg(values, bound_index, Some(0.0))?;
+    let upper = number_arg(values, bound_index + 1, Some(1.0))?;
+    ensure(alpha > 0.0 && beta > 0.0 && upper > lower)?;
+    if is_inverse {
+        ensure(x > 0.0 && x <= 1.0)?;
+        Ok(lower + (upper - lower) * beta_inverse(x, alpha, beta)?)
+    } else {
+        ensure(x >= lower && x <= upper)?;
+        let point = (x - lower) / (upper - lower);
+        if bool_arg(values, 3, None)? {
+            beta_probability(point, alpha, beta)
+        } else {
+            Ok(beta_density(point, alpha, beta)? / (upper - lower))
+        }
+    }
+}
+
+/// BINOM.DIST of `x` successes.
+fn binomial(x: f64, values: &FuncAccumulator) -> NumberResult {
+    let successes = x.trunc();
+    let trials = number_arg(values, 1, None)?.trunc();
+    let probability = number_arg(values, 2, None)?;
+    ensure(successes >= 0.0 && trials >= successes && (0.0..=1.0).contains(&probability))?;
+    let is_cumulative = bool_arg(values, 3, None)?;
+    if probability == 0.0 {
+        return Ok(if is_cumulative || successes == 0.0 {
+            1.0
+        } else {
+            0.0
+        });
+    }
+    if probability == 1.0 {
+        return Ok(if successes == trials { 1.0 } else { 0.0 });
+    }
+    if is_cumulative {
+        if successes == trials {
+            Ok(1.0)
+        } else {
+            beta_probability(1.0 - probability, trials - successes, successes + 1.0)
+        }
+    } else {
+        Ok((log_gamma(trials + 1.0)
+            - log_gamma(successes + 1.0)
+            - log_gamma(trials - successes + 1.0)
+            + successes * probability.ln()
+            + (trials - successes) * (-probability).ln_1p())
+        .exp())
+    }
+}
+
+/// POISSON.DIST of `x` occurrences.
+fn poisson(x: f64, values: &FuncAccumulator) -> NumberResult {
+    let occurrences = x.trunc();
+    let mean = number_arg(values, 1, None)?;
+    ensure(x >= 0.0 && mean >= 0.0)?;
+    if bool_arg(values, 2, None)? {
+        gamma_probability(occurrences + 1.0, mean, true)
+    } else if mean == 0.0 {
+        Ok(if occurrences == 0.0 { 1.0 } else { 0.0 })
+    } else {
+        Ok((occurrences * mean.ln() - mean - log_gamma(occurrences + 1.0)).exp())
+    }
+}
+
+/// EXPON.DIST at `x`.
+fn exponential(x: f64, values: &FuncAccumulator) -> NumberResult {
+    let rate = number_arg(values, 1, None)?;
+    ensure(x >= 0.0 && rate > 0.0)?;
+    if bool_arg(values, 2, None)? {
+        Ok(-(-rate * x).exp_m1())
+    } else {
+        Ok(rate * (-rate * x).exp())
+    }
+}
+
+/// WEIBULL.DIST at `x`.
+fn weibull(x: f64, values: &FuncAccumulator) -> NumberResult {
+    let shape = number_arg(values, 1, None)?;
+    let scale = number_arg(values, 2, None)?;
+    ensure(x >= 0.0 && shape > 0.0 && scale > 0.0)?;
+    let power = (x / scale).powf(shape);
+    if bool_arg(values, 3, None)? {
+        Ok(-(-power).exp_m1())
+    } else if x == 0.0 {
+        ensure(shape >= 1.0)?;
+        Ok(if shape == 1.0 { 1.0 / scale } else { 0.0 })
+    } else {
+        Ok((shape.ln() - scale.ln() + (shape - 1.0) * (x / scale).ln() - power).exp())
+    }
+}
+
+/// CONFIDENCE.NORM and CONFIDENCE.T at significance `x`.
+fn confidence(function: Function, x: f64, values: &FuncAccumulator) -> NumberResult {
+    let deviation = number_arg(values, 1, None)?;
+    let size = number_arg(values, 2, None)?.trunc();
+    ensure(x > 0.0 && x < 1.0 && deviation > 0.0 && size >= 1.0)?;
+    let critical = if function == Function::CONFIDENCE_NORM {
+        -normal_inverse(x * HALF)?
+    } else {
+        if size == 1.0 {
+            return Err(FormulaError::DivZero);
+        }
+        positive_inverse(x * HALF, |point| student_tail(point, size - 1.0), true)?
+    };
+    Ok(critical * deviation / size.sqrt())
 }
 
 pub(super) const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
