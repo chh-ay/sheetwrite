@@ -393,7 +393,7 @@ impl CellStore {
             .unwrap_or_else(Value::Error)
     }
 
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]

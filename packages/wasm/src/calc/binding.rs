@@ -232,7 +232,7 @@ fn is_local(locals: &[Box<str>], name: &str) -> bool {
     locals.iter().any(|local| local.eq_ignore_ascii_case(name))
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node binds through its children"
 )]

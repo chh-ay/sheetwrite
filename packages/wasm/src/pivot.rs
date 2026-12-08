@@ -1476,7 +1476,7 @@ fn grow_partials(partials: &mut [f64], start_count: usize, number: f64, carry: &
 /// Moves the whole carry units out of `number` and returns their signed
 /// count. Each subtraction is exact: the unit is a multiple of the ulp of
 /// `number`, and the difference is smaller than `number`.
-#[allow(
+#[expect(
     clippy::while_float,
     reason = "each step takes one whole unit off `number` exactly, so its size falls below the unit"
 )]
@@ -1558,7 +1558,7 @@ struct Partial {
     numbers: u32,
     nonblank: u32,
     /// Error rows by source row: the first one is the aggregate's error.
-    #[allow(
+    #[expect(
         clippy::box_collection,
         reason = "Error-free partials retain one pointer, not an inline tree header"
     )]
@@ -1568,7 +1568,7 @@ struct Partial {
     )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
-    #[allow(
+    #[expect(
         clippy::box_collection,
         reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
     )]

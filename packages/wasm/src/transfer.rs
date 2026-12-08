@@ -20,7 +20,7 @@ pub(crate) struct Writer(pub(crate) Vec<u8>);
 /// # Safety
 /// Implementors must have nonzero size, no padding, and accept every bit pattern.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "transfer arrays are decoded straight into the vector that is returned, without a second copy"
 )]
@@ -29,15 +29,15 @@ unsafe trait TransferWord: Copy + Default {}
 // SAFETY: These unsigned integer types have nonzero size, no padding, and
 // every bit pattern is a valid value.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(unsafe_code, reason = "implements `TransferWord`; see its reason")]
+#[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u8 {}
 // SAFETY: as for u8.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(unsafe_code, reason = "implements `TransferWord`; see its reason")]
+#[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u32 {}
 // SAFETY: as for u8.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(unsafe_code, reason = "implements `TransferWord`; see its reason")]
+#[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u64 {}
 
 impl Writer {
@@ -91,7 +91,7 @@ impl Writer {
         self.bytes(value.as_bytes());
     }
 
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "writes the words' bytes without packing a second vector"
     )]
@@ -105,7 +105,7 @@ impl Writer {
         });
     }
 
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "writes the integers' bytes without packing a second vector"
     )]
@@ -138,7 +138,7 @@ impl Writer {
 /// Like `vec![0; count]`, it asks the allocator for zeroed memory, which
 /// fresh WASM pages already are.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "asks the allocator for zeroed memory, which fresh WASM pages already are, instead of writing zeros"
 )]
@@ -303,7 +303,7 @@ impl<'a> Reader<'a> {
         let mut values =
             zeroed_vec::<T>(length / width).ok_or("transfer array exceeds available memory")?;
         let pointer = values.as_mut_ptr().cast::<u8>();
-        #[allow(
+        #[expect(
             unsafe_code,
             reason = "decodes into the vector that is returned; see `TransferWord`"
         )]
