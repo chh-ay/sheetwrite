@@ -326,13 +326,13 @@ impl ReadSet {
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
             Ast::Func(Func::Areas, ..) => {}
-            Ast::Func(Func::SumIf | Func::AverageIf, args, _) if args.len() == 3 => {
-                self.collect_conditional_sum(args, names, shift);
+            Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
+                self.collect_conditional_sum(arguments, names, shift);
             }
             Ast::Func(Func::Intersect, operands, _) => {
                 self.collect_intersection(operands, names, shift);
             }
-            Ast::Func(_, args, _) => self.collect_all(args, names, shift),
+            Ast::Func(_, arguments, _) => self.collect_all(arguments, names, shift),
             Ast::UnknownFunc(call) => self.collect_all(&call.args, names, shift),
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
                 self.collect(left, names, shift);
@@ -384,11 +384,16 @@ impl ReadSet {
     /// Add the reads of the three `args` of SUMIF or AVERAGEIF. Besides its
     /// arguments, it reads as many sum cells as the criteria range has,
     /// whatever size the sum range is written with.
-    fn collect_conditional_sum(&mut self, args: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
-        self.collect_all(args, names, shift);
+    fn collect_conditional_sum(
+        &mut self,
+        arguments: &[Ast],
+        names: NameScope<'_>,
+        shift: (u32, u32),
+    ) {
+        self.collect_all(arguments, names, shift);
         if let (Some(criteria), Some(sum)) = (
-            crate::eval::static_range(&args[0], names),
-            crate::eval::static_range(&args[2], names),
+            crate::eval::static_range(&arguments[0], names),
+            crate::eval::static_range(&arguments[2], names),
         ) {
             self.push_range(crate::eval::sum_range_extent(
                 sum,
