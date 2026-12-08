@@ -252,21 +252,21 @@ describe("SheetwriteStore", () => {
       const replacement: DocumentOp =
         operation === "setBlock"
           ? {
-            op: "setBlock",
-            range,
-            block: { rowCount: 2, colCount: 3, values: [null, null, null, null, null, null] },
-          }
+              op: "setBlock",
+              range,
+              block: { rowCount: 2, colCount: 3, values: [null, null, null, null, null, null] },
+            }
           : operation === "clearRange"
             ? { op: "clearRange", range, style: false }
             : {
-              op: "setRange",
-              range,
-              cells: Array.from({ length: initial_values.length }, (_, offset) => ({
-                rowOffset: Math.floor(offset / 3),
-                colOffset: offset % 3,
-                value: { kind: "literal" as const, value: null },
-              })),
-            };
+                op: "setRange",
+                range,
+                cells: Array.from({ length: initial_values.length }, (_, offset) => ({
+                  rowOffset: Math.floor(offset / 3),
+                  colOffset: offset % 3,
+                  value: { kind: "literal" as const, value: null },
+                })),
+              };
       expect(store.applyTransaction({ patches: [replacement] }).status).toBe("applied");
       expect(
         events.map((event) =>
@@ -1154,12 +1154,12 @@ describe("paged datasource storage", () => {
         }));
         return mode === "setRange"
           ? [cells.slice(0, distinct), cells.slice(distinct)]
-            .filter((batch) => batch.length > 0)
-            .map((batch) => ({
-              op: "setRange" as const,
-              range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1_199, col: 0 } },
-              cells: batch,
-            }))
+              .filter((batch) => batch.length > 0)
+              .map((batch) => ({
+                op: "setRange" as const,
+                range: { sheet: "s1", start: { row: 0, col: 0 }, end: { row: 1_199, col: 0 } },
+                cells: batch,
+              }))
           : cells.map((cell) => ({ op: "set", addr: addr(cell.rowOffset, 0), value: cell.value }));
       };
       store.applyTransaction({ patches: patches_for(100, 100) });

@@ -312,22 +312,22 @@ export type ConditionalFormatPredicate =
    * without regard to case. `between` includes both bounds, in either order.
    */
   | {
-    kind: "compare";
-    operator: "between" | "notBetween";
-    min: ConditionalOperand;
-    max: ConditionalOperand;
-  }
+      kind: "compare";
+      operator: "between" | "notBetween";
+      min: ConditionalOperand;
+      max: ConditionalOperand;
+    }
   | {
-    kind: "compare";
-    operator:
-    | "equal"
-    | "notEqual"
-    | "greaterThan"
-    | "lessThan"
-    | "greaterThanOrEqual"
-    | "lessThanOrEqual";
-    value: ConditionalOperand;
-  }
+      kind: "compare";
+      operator:
+        | "equal"
+        | "notEqual"
+        | "greaterThan"
+        | "lessThan"
+        | "greaterThanOrEqual"
+        | "lessThanOrEqual";
+      value: ConditionalOperand;
+    }
   /**
    * Excel's "Specific Text" rule: the cell's text (a number's as written)
    * lacks, begins or ends with `text`, without regard to case. The
@@ -366,52 +366,52 @@ export type ConditionalFormatPredicate =
   | { kind: "colorScale"; points: ConditionalColorPoint[] }
   /** A bar in each number cell, as long as the number is far from `min` towards `max`. */
   | {
-    kind: "dataBar";
-    min: ConditionalThreshold;
-    max: ConditionalThreshold;
-    /** Hex colour of bars for positive numbers. */
-    color: string;
-    /** Fades the bar to white towards its end; defaults to `true`. */
-    gradient?: boolean;
-    /** Hex colour of a border around positive bars; omitted draws none. */
-    borderColor?: string;
-    /** Hex colour of bars for negative numbers; defaults to `"#FF0000"`. */
-    negativeColor?: string;
-    /** Hex colour of a border around negative bars; omitted uses `borderColor`'s presence with `negativeColor`. */
-    negativeBorderColor?: string;
-    /** Hex colour of the axis between negative and positive bars; defaults to `"#000000"`. */
-    axisColor?: string;
-    /**
-     * Where negative bars meet positive ones: `automatic` (the default)
-     * places the axis by the share of negative numbers, `middle` at the
-     * cell's middle, and `none` draws every bar from the cell's edge.
-     */
-    axisPosition?: "automatic" | "middle" | "none";
-    /** Defaults to `leftToRight`. */
-    direction?: "leftToRight" | "rightToLeft";
-    /** Shortest bar, as a percent of the cell's width; defaults to 0. */
-    minLength?: number;
-    /** Longest bar, as a percent of the cell's width; defaults to 100. */
-    maxLength?: number;
-    /** `false` hides the cell's value and shows the bar alone. */
-    showValue?: boolean;
-  }
+      kind: "dataBar";
+      min: ConditionalThreshold;
+      max: ConditionalThreshold;
+      /** Hex colour of bars for positive numbers. */
+      color: string;
+      /** Fades the bar to white towards its end; defaults to `true`. */
+      gradient?: boolean;
+      /** Hex colour of a border around positive bars; omitted draws none. */
+      borderColor?: string;
+      /** Hex colour of bars for negative numbers; defaults to `"#FF0000"`. */
+      negativeColor?: string;
+      /** Hex colour of a border around negative bars; omitted uses `borderColor`'s presence with `negativeColor`. */
+      negativeBorderColor?: string;
+      /** Hex colour of the axis between negative and positive bars; defaults to `"#000000"`. */
+      axisColor?: string;
+      /**
+       * Where negative bars meet positive ones: `automatic` (the default)
+       * places the axis by the share of negative numbers, `middle` at the
+       * cell's middle, and `none` draws every bar from the cell's edge.
+       */
+      axisPosition?: "automatic" | "middle" | "none";
+      /** Defaults to `leftToRight`. */
+      direction?: "leftToRight" | "rightToLeft";
+      /** Shortest bar, as a percent of the cell's width; defaults to 0. */
+      minLength?: number;
+      /** Longest bar, as a percent of the cell's width; defaults to 100. */
+      maxLength?: number;
+      /** `false` hides the cell's value and shows the bar alone. */
+      showValue?: boolean;
+    }
   /** An icon in each number cell, chosen by the band of thresholds its number falls in. */
   | {
-    kind: "iconSet";
-    icons: ConditionalIconSetName;
-    /**
-     * One per icon, lowest band first. The first entry starts the lowest
-     * band, which takes every number below the second, so it is not compared.
-     */
-    thresholds: ConditionalIconThreshold[];
-    /** Gives the lowest band the highest icon, and so on. */
-    reverse?: boolean;
-    /** `false` hides the cell's value and shows the icon alone. */
-    showValue?: boolean;
-    /** Icons per band, lowest first, in place of the set's own; `null` shows none. */
-    customIcons?: (ConditionalIcon | null)[];
-  };
+      kind: "iconSet";
+      icons: ConditionalIconSetName;
+      /**
+       * One per icon, lowest band first. The first entry starts the lowest
+       * band, which takes every number below the second, so it is not compared.
+       */
+      thresholds: ConditionalIconThreshold[];
+      /** Gives the lowest band the highest icon, and so on. */
+      reverse?: boolean;
+      /** `false` hides the cell's value and shows the icon alone. */
+      showValue?: boolean;
+      /** Icons per band, lowest first, in place of the set's own; `null` shows none. */
+      customIcons?: (ConditionalIcon | null)[];
+    };
 
 /** Ordered condition and style applied to a cell range. */
 export interface ConditionalFormatRule {
@@ -582,15 +582,15 @@ export interface FilterCondition {
    * take text; the others take a number (a date is its serial) or text.
    */
   op:
-  | "eq"
-  | "neq"
-  | "gt"
-  | "gte"
-  | "lt"
-  | "lte"
-  | "beginsWith"
-  | "endsWith"
-  | "contains"
-  | "notContains";
+    | "eq"
+    | "neq"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "beginsWith"
+    | "endsWith"
+    | "contains"
+    | "notContains";
   value: number | string;
 }
