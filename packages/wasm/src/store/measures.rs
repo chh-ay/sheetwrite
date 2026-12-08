@@ -570,7 +570,7 @@ impl CellStore {
             return dax_measure_cells_family(self, cache, layout, base, fields);
         }
         let mut output = Vec::new();
-        cache.visit_measure_cells(layout, true, &mut |cell: &MeasureCell<'_>| {
+        cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
             output.push((cell.offset, Value::Error(FormulaError::Loading)));
         });
         output
@@ -605,7 +605,7 @@ fn dax_measure_cells_family(
         .ok()
         .map(|filter| Evaluator::new(&model, &program, filter));
     let mut output = Vec::new();
-    cache.visit_measure_cells(layout, true, &mut |cell: &MeasureCell<'_>| {
+    cache.visit_measure_cells(layout, &mut |cell: &MeasureCell<'_>| {
         let value = match (&cells, evaluator.as_mut(), &prepared[cell.slot]) {
             (Err(error), _, _) | (Ok(_), _, Err(error)) => Value::Error(*error),
             (Ok(filter), Some(active), Ok(measure)) => measure_cell(filter, active, cell, *measure),

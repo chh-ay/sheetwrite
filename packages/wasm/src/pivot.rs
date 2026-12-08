@@ -2185,18 +2185,15 @@ struct CellScratch {
     cell_of_row: Vec<u32>,
     /// Base rows grouped by cell.
     order: Vec<u32>,
-    /// Also visit cells with no base rows, for measures over other tables.
-    include_empty: bool,
 }
 
 impl CellScratch {
-    fn new(cells: usize, rows: usize, include_empty: bool) -> Self {
+    fn new(cells: usize, rows: usize) -> Self {
         Self {
             starts: vec![0; cells + 1],
             next: Vec::with_capacity(cells + 1),
             cell_of_row: vec![NO_GROUP; rows],
             order: vec![0; rows],
-            include_empty,
         }
     }
 }
@@ -2489,13 +2486,12 @@ impl PivotCache {
     /// rows of that cell's filter context. For each pair of axis depths,
     /// every leaf group maps to the dense id of its ancestor at that depth
     /// that the layout shows, and one counting pass over the rows lists each
-    /// cell's rows together. Cells with no base rows are visited only with
-    /// `include_empty`.
+    /// cell's rows together. Every cell is visited, with base rows or none:
+    /// a measure can read other tables.
     #[inline(never)]
     pub(crate) fn visit_measure_cells(
         &self,
         layout: &PivotLayout,
-        include_empty: bool,
         evaluate: &mut MeasureVisit<'_>,
     ) {
         if layout.placeholder || !self.outputs.iter().any(|value| value.measure.is_some()) {
@@ -2517,11 +2513,7 @@ impl PivotCache {
                 if rows.groups.is_empty() || width == 0 {
                     continue;
                 }
-                let mut scratch = CellScratch::new(
-                    rows.groups.len() * width,
-                    self.row_leaf.len(),
-                    include_empty,
-                );
+                let mut scratch = CellScratch::new(rows.groups.len() * width, self.row_leaf.len());
                 for (row, cell) in scratch.cell_of_row.iter_mut().enumerate() {
                     let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
                     if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
@@ -2542,9 +2534,9 @@ impl PivotCache {
     }
 
     /// Places each row under its cell (counts in `starts[cell + 1]`, rows
-    /// stay ascending inside a cell) and evaluates every cell that has rows,
-    /// and with `include_empty` every other one. Cell `c` pairs row group
-    /// `axes[0].groups[c / width]` with column group `axes[1].groups[c % width]`.
+    /// stay ascending inside a cell) and evaluates every cell. Cell `c` pairs
+    /// row group `axes[0].groups[c / width]` with column group
+    /// `axes[1].groups[c % width]`.
     fn visit_cells(
         &self,
         layout: &PivotLayout,
@@ -2557,7 +2549,6 @@ impl PivotCache {
             next,
             cell_of_row,
             order,
-            include_empty,
         } = scratch;
         for index in 1..starts.len() {
             starts[index] += starts[index - 1];
@@ -2573,9 +2564,6 @@ impl PivotCache {
         let width = axes[1].groups.len();
         for cell in 0..starts.len() - 1 {
             let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
-            if rows.is_empty() && !*include_empty {
-                continue;
-            }
             let pair = (axes[0].groups[cell / width], axes[1].groups[cell % width]);
             for (slot, value) in self.outputs.iter().enumerate() {
                 if value.measure.is_none() {
