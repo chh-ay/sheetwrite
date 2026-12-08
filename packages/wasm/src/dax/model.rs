@@ -8,12 +8,13 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+use crate::cells::payload_num;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::settled_cell_value;
 use crate::store::relationships::{ColumnRef, Relationship};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{FormulaError, Value, KIND_NUMBER};
 
 /// Index of a table in [`Model::tables`].
 pub(crate) type TableIndex = u32;
@@ -252,6 +253,30 @@ impl<'s> Model<'s> {
             usize_from_u32(self.column(column).col),
             &self.store.formula_slots,
         )
+    }
+
+    /// The number data row `row` of `column` holds as a literal, read from
+    /// its payload without building a value; `None` for every other cell,
+    /// which [`Model::value`] reads.
+    pub(crate) fn literal_number(&self, column: ColumnId, row: u32) -> Option<f64> {
+        let table = self.table(column.table);
+        if row >= table.rows {
+            return None;
+        }
+        let cells = &self.store.sheets[table.sheet].cells;
+        let (line, col) = (
+            usize_from_u32(table.first_row + row),
+            usize_from_u32(self.column(column).col),
+        );
+        if !cells.contains_cell(line, col) {
+            return None;
+        }
+        match cells.loaded_source_at(line, col) {
+            Some((KIND_NUMBER, payload)) => {
+                Some(payload_num(payload)).filter(|number| number.is_finite())
+            }
+            _ => None,
+        }
     }
 
     /// Whether `table` has a blank row under `activation`: some active

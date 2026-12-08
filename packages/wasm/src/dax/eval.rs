@@ -520,7 +520,14 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             return Value::Error(FormulaError::Value);
         };
         let mut fold = Fold::new(kind);
+        let sums = matches!(kind, FoldKind::Sum | FoldKind::Average);
         for row in rows.iter() {
+            // A literal number goes into a sum from its payload.
+            if let Some(number) = self.model.literal_number(column, row).filter(|_| sums) {
+                fold.total += number;
+                fold.count += 1;
+                continue;
+            }
             if let Err(error) = fold.add(self.model.value(column, row)) {
                 return Value::Error(error);
             }
