@@ -4,8 +4,9 @@
 use super::*;
 
 fn put_number(sheet: &mut SheetData, row: usize, col: usize, value: f64) {
+    let number = cells::SourceCell::new(KIND_NUMBER, encode_num(value), 0);
     assert!(
-        sheet.write_cell(row, col, KIND_NUMBER, encode_num(value), 0, None),
+        sheet.write_cell(row, col, number, None),
         "the number is written"
     );
 }
@@ -32,13 +33,20 @@ fn dense_grids_refuse_overflowing_and_oversized_cell_counts() {
     assert!(!sheet.formulas.has_dirty());
 }
 
-#[test]
-fn public_api_bounds_checks_do_not_panic() {
+/// Runs `calls` on a store with one 2x2 sheet and requires them not to
+/// panic, including the assertions they make.
+fn assert_no_panic(calls: impl FnOnce(&mut CellStore, usize)) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(2, 2);
-
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let snapshot = store.capture_range(sheet, 0, 0, 1, 1).unwrap();
+        calls(&mut store, sheet);
+    }));
+    assert!(result.is_ok(), "the calls do not panic");
+}
+
+#[test]
+fn edits_on_a_missing_sheet_or_outside_a_sheet_do_not_panic() {
+    assert_no_panic(|store, sheet| {
         store.set_number(99, 0, 0, 1.0, 0);
         store.set_number(sheet, 9, 0, 1.0, 0);
         store.set_number(sheet, usize::MAX, 0, 1.0, 0);
@@ -48,8 +56,19 @@ fn public_api_bounds_checks_do_not_panic() {
         store.set_formula(sheet, 9, 0, "=A1", 0);
         store.add_rows(99, 0, 1);
         store.remove_rows(99, 0, 1);
-        // Empty edits and deletes past the last row or column change nothing:
-        // B2 keeps its value.
+        store.insert_cols(99, 0, 1);
+        store.remove_cols(99, 0, 1);
+        store.set_sheet_name(99, "missing", "Missing");
+        store.mark_range_clean(99, 0, 1, 0, 1);
+        store.set_bool(99, 0, 0, true, 0);
+        store.set_conditional_rules(99, &[], &[], &[], Vec::new(), &[], &[], Vec::new(), &[]);
+        store.commit_sources();
+    });
+}
+
+#[test]
+fn empty_edits_and_deletes_past_the_last_row_or_column_change_nothing() {
+    assert_no_panic(|store, sheet| {
         store.set_number(sheet, 1, 1, 9.0, 0);
         store.add_rows(sheet, 1, 0);
         store.remove_rows(sheet, 2, 1);
@@ -58,26 +77,50 @@ fn public_api_bounds_checks_do_not_panic() {
         store.remove_cols(sheet, 2, 1);
         store.remove_cols(sheet, 0, 0);
         assert_eq!(store.get_cell(sheet, 1, 1).num(), 9.0);
+    });
+}
 
+#[test]
+fn queries_on_a_missing_sheet_return_empty_results() {
+    assert_no_panic(|store, _| {
         assert_eq!(store.get_cell(99, 0, 0).kind(), KIND_EMPTY);
-        store.insert_cols(99, 0, 1);
-        store.remove_cols(99, 0, 1);
-        store.set_sheet_name(99, "missing", "Missing");
-        store.mark_range_clean(99, 0, 1, 0, 1);
-        store.set_bool(99, 0, 0, true, 0);
-        store.set_conditional_rules(99, &[], &[], &[], Vec::new(), &[], &[], Vec::new(), &[]);
-        store.commit_sources();
-
         assert!(!store.is_paged(99));
         assert_eq!(store.paged_stats(99), vec![0.0; 6]);
-        assert_eq!(store.paged_stats(sheet), vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
         assert_eq!(store.cell_state(99, 0, 0), 0);
-        assert_eq!(store.cell_state(sheet, 9, 9), 0);
         assert!(!store.is_fully_loaded(99));
-        assert!(store.is_fully_loaded(sheet));
         assert!(!store.range_fully_loaded(99, 0, 0, 0, 0));
         assert_eq!(store.row_count(99), 0);
         assert_eq!(store.col_count(99), 0);
+        assert_eq!(store.formula_source(99, 0, 0), None);
+        assert_eq!(store.aggregate(99, 0, 0), 0.0);
+        assert!(store.sort_rows(99, 0, true).is_empty());
+        assert!(store.filter_rows(99, 0, "x").is_empty());
+        assert!(store.search(99, &[0], "x", true, false, false).is_empty());
+        assert_eq!(store.get_window(99, 0, 1, &[0]).n_rows(), 0);
+    });
+}
+
+#[test]
+fn queries_past_the_last_row_or_column_or_string_return_empty_results() {
+    assert_no_panic(|store, sheet| {
+        assert_eq!(store.paged_stats(sheet), vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+        assert_eq!(store.cell_state(sheet, 9, 9), 0);
+        assert!(store.is_fully_loaded(sheet));
+        assert_eq!(
+            store.pool_strings(&[NO_STRING, u32::MAX]),
+            vec![String::new(), String::new()]
+        );
+        assert_eq!(store.get_cell(sheet, 9, 0).kind(), KIND_EMPTY);
+        assert_eq!(store.aggregate(sheet, 9, 0), 0.0);
+        assert!(store.sort_rows(sheet, 9, true).is_empty());
+        assert!(store.filter_rows(sheet, 9, "x").is_empty());
+    });
+}
+
+#[test]
+fn range_sheet_and_name_edits_with_missing_targets_are_refused() {
+    assert_no_panic(|store, sheet| {
+        let snapshot = store.capture_range(sheet, 0, 0, 1, 1).unwrap();
         assert_eq!(
             store.set_block_packed(
                 99,
@@ -108,23 +151,7 @@ fn public_api_bounds_checks_do_not_panic() {
         assert!(!store.remove_named_range("missing", -1));
         assert!(!store.recompute_volatile(f64::NAN));
         assert!(store.set_formula(99, 0, 0, "=1", 0).is_nan());
-        assert_eq!(store.formula_source(99, 0, 0), None);
-        assert_eq!(
-            store.pool_strings(&[NO_STRING, u32::MAX]),
-            vec![String::new(), String::new()]
-        );
-        assert_eq!(store.get_cell(sheet, 9, 0).kind(), KIND_EMPTY);
-        assert_eq!(store.aggregate(99, 0, 0), 0.0);
-        assert_eq!(store.aggregate(sheet, 9, 0), 0.0);
-        assert!(store.sort_rows(99, 0, true).is_empty());
-        assert!(store.sort_rows(sheet, 9, true).is_empty());
-        assert!(store.filter_rows(99, 0, "x").is_empty());
-        assert!(store.filter_rows(sheet, 9, "x").is_empty());
-        assert!(store.search(99, &[0], "x", true, false, false).is_empty());
-        assert_eq!(store.get_window(99, 0, 1, &[0]).n_rows(), 0);
-    }));
-
-    assert!(result.is_ok());
+    });
 }
 
 #[test]
@@ -149,15 +176,20 @@ fn nan_box_canonicalizes_hostile_string_tag_patterns() {
     }
 }
 
-#[test]
-fn string_collection_bounds_committed_overwrites_and_preserves_derived_text() {
+/// A 3x3 sheet whose A1 holds literal text, B1 a formula's text and B2:B3 a
+/// spilled text array; recomputed.
+fn surviving_text_store() -> (CellStore, usize) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 3);
     store.set_string(sheet, 0, 0, "literal survivor", 0);
     store.set_formula(sheet, 0, 1, "=\"formula survivor\"", 0);
     store.set_formula(sheet, 1, 1, "={\"spill anchor\";\"spill child\"}", 0);
     store.recompute(sheet);
-    let snapshot = store.capture_range(sheet, 0, 0, 3, 3).unwrap();
+    (store, sheet)
+}
+
+/// Overwrites A3 with 4,000 long texts in one mutation left uncommitted.
+fn write_uncommitted_strings(store: &mut CellStore, sheet: usize) {
     store.begin_mutation();
     for edit in 0..4_000 {
         store.set_string(
@@ -168,31 +200,62 @@ fn string_collection_bounds_committed_overwrites_and_preserves_derived_text() {
             0,
         );
     }
+}
+
+/// Overwrites A3 with 4,000 long texts tagged `cycle`, committing each.
+fn commit_string_overwrites(store: &mut CellStore, sheet: usize, cycle: usize) {
+    for edit in 0..4_000 {
+        store.begin_mutation();
+        store.set_string(
+            sheet,
+            2,
+            0,
+            &format!("{cycle}-{edit}-{}", "x".repeat(128)),
+            0,
+        );
+        store.commit_sources();
+    }
+}
+
+/// Clears A3 in one committed mutation.
+fn commit_clear(store: &mut CellStore, sheet: usize) {
+    store.begin_mutation();
+    store.clear_cell(sheet, 2, 0, 0);
+    store.commit_sources();
+}
+
+#[test]
+fn string_collection_waits_for_a_commit_and_bounds_committed_overwrites() {
+    let (mut store, sheet) = surviving_text_store();
+    // An undo snapshot holds its text through every collection below.
+    let _snapshot = store.capture_range(sheet, 0, 0, 3, 3).unwrap();
+    write_uncommitted_strings(&mut store, sheet);
     store.compact_string_storage();
     assert_eq!(store.string_pool_epoch(), 0);
     store.commit_sources();
     assert!(store.string_pool_epoch() > 0);
     for cycle in 0..4 {
-        for edit in 0..4_000 {
-            store.begin_mutation();
-            store.set_string(
-                sheet,
-                2,
-                0,
-                &format!("{cycle}-{edit}-{}", "x".repeat(128)),
-                0,
-            );
-            store.commit_sources();
-        }
+        commit_string_overwrites(&mut store, sheet, cycle);
         let memory = store.memory_stats();
         let utf8_bytes = memory[3 + crate::memory::STRING_POOL_UTF8 * 3];
         let span_bytes = memory[3 + crate::memory::STRING_POOL_SPANS * 3];
         assert!(utf8_bytes + span_bytes < 600_000.0);
-        store.begin_mutation();
-        store.clear_cell(sheet, 2, 0, 0);
-        store.commit_sources();
+        commit_clear(&mut store, sheet);
     }
     assert!(store.string_pool_epoch() > 0);
+}
+
+#[test]
+fn string_collection_preserves_literal_formula_and_spilled_text() {
+    let (mut store, sheet) = surviving_text_store();
+    let snapshot = store.capture_range(sheet, 0, 0, 3, 3).unwrap();
+    write_uncommitted_strings(&mut store, sheet);
+    store.compact_string_storage();
+    store.commit_sources();
+    for cycle in 0..4 {
+        commit_string_overwrites(&mut store, sheet, cycle);
+        commit_clear(&mut store, sheet);
+    }
     store.compact_string_storage();
     assert_eq!(
         string(&store, sheet, 0, 0).as_deref(),

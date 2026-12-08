@@ -967,6 +967,17 @@ fn stale_runtime_readers(
         .collect()
 }
 
+/// Where [`CellStore::eval_conditional_ast`] evaluates an expression: the
+/// sheet, the target cell as (row, column), and the target's distance from
+/// the cell the expression is written for, which its relative references
+/// move by. The caller keeps every shifted reference inside the sheet.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ConditionalPlace {
+    pub(crate) sheet: usize,
+    pub(crate) target: (u32, u32),
+    pub(crate) shift: (u32, u32),
+}
+
 impl CellStore {
     pub(crate) fn eval_at(
         &self,
@@ -1150,21 +1161,21 @@ impl CellStore {
         }
     }
 
-    /// Evaluate a conditional-format rule's parsed expression at one target
-    /// cell. `shift` is the target's distance from the cell the expression
-    /// is written for, which its relative references move by; the caller
-    /// keeps every shifted reference inside the sheet. The pass recomputes
-    /// nothing, so referenced formula cells give their stored results. The
-    /// origin guard gives zero-argument ROW/COLUMN the target cell's
-    /// coordinates.
+    /// Evaluate a conditional-format rule's or a measure's parsed expression
+    /// at `place`. The pass recomputes nothing, so referenced formula cells
+    /// give their stored results. The origin guard gives zero-argument
+    /// ROW/COLUMN the target cell's coordinates.
     pub(crate) fn eval_conditional_ast(
         &self,
         ast: &Ast,
-        sheet: usize,
-        target: (u32, u32),
-        shift: (u32, u32),
+        place: ConditionalPlace,
         results: &mut FormulaResults,
     ) -> EvalResult {
+        let ConditionalPlace {
+            sheet,
+            target,
+            shift,
+        } = place;
         let affected = FormulaWork::default();
         let mut pass = EvalPass {
             affected: &affected,

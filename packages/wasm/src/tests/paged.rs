@@ -354,7 +354,7 @@ fn persisted_cell_data_stays_sparse_at_one_billion_rows() {
 }
 
 #[test]
-fn loaded_spans_match_per_row_loaded_probes() {
+fn loaded_spans_cover_loaded_and_dirty_rows_inside_the_sheet() {
     let mut store = CellStore::new();
     let sheet = store.add_paged_sheet(3, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.begin_page_load();
@@ -372,7 +372,30 @@ fn loaded_spans_match_per_row_loaded_probes() {
     assert_eq!(store.loaded_spans(usize::MAX, 0, 8, 0), Vec::<u32>::new());
     // Rows past the sheet never join a run.
     assert_eq!(store.loaded_spans(sheet, 0, 20, 0), vec![0, 4, 7, 8]);
+}
 
+/// The runs of rows marked in `loaded` within `band_start..band_end`, as
+/// start and end row pairs.
+fn loaded_runs(loaded: &[bool], band_start: usize, band_end: usize) -> Vec<u32> {
+    let mut runs = Vec::new();
+    let mut run: Option<usize> = None;
+    for (row, &is_loaded) in loaded.iter().enumerate().take(band_end).skip(band_start) {
+        if is_loaded {
+            run = run.or(Some(row));
+        } else if let Some(start) = run.take() {
+            runs.push(u32_from_usize(start));
+            runs.push(u32_from_usize(row));
+        }
+    }
+    if let Some(start) = run {
+        runs.push(u32_from_usize(start));
+        runs.push(u32_from_usize(band_end));
+    }
+    runs
+}
+
+#[test]
+fn loaded_spans_match_per_row_loaded_probes() {
     let mut brute = CellStore::new();
     let brute_sheet = brute.add_paged_sheet(1, 64, 8, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     let mut state = 12_345u32;
@@ -387,23 +410,9 @@ fn loaded_spans_match_per_row_loaded_probes() {
     }
     for band_start in [0usize, 5, 17, 33] {
         for band_end in [band_start + 1, band_start + 9, 64] {
-            let mut expected = Vec::new();
-            let mut run: Option<usize> = None;
-            for (row, &is_loaded) in loaded.iter().enumerate().take(band_end).skip(band_start) {
-                if is_loaded {
-                    run = run.or(Some(row));
-                } else if let Some(start) = run.take() {
-                    expected.push(u32_from_usize(start));
-                    expected.push(u32_from_usize(row));
-                }
-            }
-            if let Some(start) = run {
-                expected.push(u32_from_usize(start));
-                expected.push(u32_from_usize(band_end));
-            }
             assert_eq!(
                 brute.loaded_spans(brute_sheet, band_start, band_end, 0),
-                expected,
+                loaded_runs(&loaded, band_start, band_end),
                 "band {band_start}..{band_end}"
             );
         }

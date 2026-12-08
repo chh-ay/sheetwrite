@@ -20,8 +20,9 @@ mod cols;
 mod rows;
 mod transfer;
 
-use super::{DirtyRowWrite, MAX_PAGE_CHUNK_ROWS};
+use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
+use crate::graph::DirtyRect;
 use crate::memory::{
     MemoryOwnerStats, StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
     PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
@@ -210,10 +211,10 @@ impl Directory {
     }
 }
 
-/// One source cell of paged storage: its scalar and style, whether its page
-/// holds it, and whether an edit does.
+/// One source cell of paged storage as a read finds it: its scalar and
+/// style, whether its page holds it, and whether an edit does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SourceCell {
+pub(super) struct PagedCell {
     pub(super) kind: u8,
     pub(super) payload: u64,
     pub(super) style: u32,
@@ -221,7 +222,7 @@ pub(super) struct SourceCell {
     pub(super) dirty: bool,
 }
 
-impl SourceCell {
+impl PagedCell {
     /// An empty cell, loaded when the sheet is local.
     const fn empty(loaded: bool) -> Self {
         Self {
@@ -944,10 +945,10 @@ impl PagedStorage {
     /// One source cell and its residency. Out of line so the dense branches
     /// of the cell accessors stay small.
     #[inline(never)]
-    pub(super) fn read(&self, row: usize, col: usize) -> SourceCell {
+    pub(super) fn read(&self, row: usize, col: usize) -> PagedCell {
         if let Some(slot) = self.dirty_slot(row, col) {
             let cell = &self.slots[slot as usize];
-            return SourceCell {
+            return PagedCell {
                 kind: cell.kind,
                 payload: cell.payload,
                 style: cell.style,
@@ -959,22 +960,22 @@ impl PagedStorage {
         let (page, offset) = self.split(row);
         let id = self.page_id(col, page);
         if id == NONE {
-            return SourceCell::empty(self.local);
+            return PagedCell::empty(self.local);
         }
 
         let clean = self.records[id as usize].clean;
         if clean == NONE {
-            return SourceCell::empty(self.local);
+            return PagedCell::empty(self.local);
         }
 
         self.touch(id);
         let clean_page = &self.clean[clean as usize];
 
         if !bit(&clean_page.loaded, offset) {
-            return SourceCell::empty(self.local);
+            return PagedCell::empty(self.local);
         }
 
-        SourceCell {
+        PagedCell {
             kind: clean_page.kind[offset],
             payload: clean_page.payload[offset],
             style: clean_page.style[offset],
@@ -1058,12 +1059,12 @@ impl PagedStorage {
         view
     }
 
-    fn write_clean(&mut self, row: usize, col: usize, kind: u8, payload: u64, style: u32) {
+    fn write_clean(&mut self, row: usize, col: usize, source: SourceCell) {
         let (page, offset) = self.split(row);
         let clean = self.ensure_clean(col, page);
-        clean.kind[offset] = kind;
-        clean.payload[offset] = payload;
-        clean.style[offset] = style;
+        clean.kind[offset] = source.kind;
+        clean.payload[offset] = source.payload;
+        clean.style[offset] = source.style;
         set_bit(&mut clean.loaded, offset);
     }
 
@@ -1177,23 +1178,19 @@ impl PagedStorage {
         self.revisions[list].slots.try_reserve(written).is_ok()
     }
 
-    pub(super) fn prepare_dirty_rect(
-        &mut self,
-        r0: usize,
-        c0: usize,
-        rows: usize,
-        cols: usize,
-        revision: u64,
-    ) -> bool {
+    pub(super) fn prepare_dirty_rect(&mut self, rect: DirtyRect, revision: u64) -> bool {
         if self.local {
             return true;
         }
 
-        let additional = (c0..c0 + cols)
-            .flat_map(|col| (r0..r0 + rows).map(move |row| (row, col)))
+        let rows = rect.row_start as usize..=rect.row_end as usize;
+        let cols = rect.col_start as usize..=rect.col_end as usize;
+        let cells = (rows.end() - rows.start() + 1).saturating_mul(cols.end() - cols.start() + 1);
+        let additional = cols
+            .flat_map(|col| rows.clone().map(move |row| (row, col)))
             .filter(|&(row, col)| !self.is_dirty(row, col))
             .count();
-        self.reserve_dirty(additional, rows.saturating_mul(cols), revision)
+        self.reserve_dirty(additional, cells, revision)
     }
 
     pub(super) fn prepare_dirty_cells(&mut self, cells: &[(usize, usize)], revision: u64) -> bool {
@@ -1339,15 +1336,12 @@ impl PagedStorage {
         self.free_slots.push(slot);
     }
 
-    fn write_dirty(
-        &mut self,
-        row: usize,
-        col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
-        revision: u64,
-    ) -> bool {
+    fn write_dirty(&mut self, row: usize, col: usize, source: SourceCell, revision: u64) -> bool {
+        let SourceCell {
+            kind,
+            payload,
+            style,
+        } = source;
         debug_assert_ne!(
             revision, FREE_SLOT,
             "a written cell needs a revision, not the free mark"
@@ -1409,42 +1403,33 @@ impl PagedStorage {
         &mut self,
         row: usize,
         col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
+        source: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
         // A local sheet has no datasource to acknowledge an edit against.
         if let Some(revision) = dirty_revision.filter(|_| !self.local) {
-            return self.write_dirty(row, col, kind, payload, style, revision);
+            return self.write_dirty(row, col, source, revision);
         }
 
         if let Some(slot) = self.dirty_slot(row, col) {
             let cell = &mut self.slots[slot as usize];
-            cell.kind = kind;
-            cell.payload = payload;
-            cell.style = style;
+            cell.kind = source.kind;
+            cell.payload = source.payload;
+            cell.style = source.style;
         } else {
-            self.write_clean(row, col, kind, payload, style);
+            self.write_clean(row, col, source);
         }
 
         true
     }
 
     #[inline(never)]
-    pub(super) fn hydrate(
-        &mut self,
-        row: usize,
-        col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
-    ) -> bool {
+    pub(super) fn hydrate(&mut self, row: usize, col: usize, source: SourceCell) -> bool {
         if self.is_dirty(row, col) {
             return false;
         }
 
-        self.write_clean(row, col, kind, payload, style);
+        self.write_clean(row, col, source);
         true
     }
 
@@ -1460,7 +1445,11 @@ impl PagedStorage {
         }
         self.release_dirty_block(cell.block);
         self.free_slot(slot);
-        self.write_clean(row, col, cell.kind, cell.payload, cell.style);
+        self.write_clean(
+            row,
+            col,
+            SourceCell::new(cell.kind, cell.payload, cell.style),
+        );
         true
     }
 
@@ -1497,7 +1486,11 @@ impl PagedStorage {
         for slot in owned {
             let cell = self.slots[slot as usize];
             let (row, col) = self.slot_cell(&cell);
-            self.write_clean(row, col, cell.kind, cell.payload, cell.style);
+            self.write_clean(
+                row,
+                col,
+                SourceCell::new(cell.kind, cell.payload, cell.style),
+            );
         }
 
         for &block in &touched {
@@ -2008,7 +2001,7 @@ impl PagedStorage {
 #[cfg(test)]
 mod tests {
     use super::{
-        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedStorage, SourceCell,
+        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedCell, PagedStorage, SourceCell,
         DIRTY_BLOCK_ROWS, NONE,
     };
     use crate::tests::support::xorshift as next_random;
@@ -2046,8 +2039,8 @@ mod tests {
         payload: u64,
         style: u32,
         residency: Residency,
-    ) -> SourceCell {
-        SourceCell {
+    ) -> PagedCell {
+        PagedCell {
             kind,
             payload,
             style,
@@ -2061,7 +2054,7 @@ mod tests {
     }
 
     fn load(storage: &mut PagedStorage, page: usize, col: usize, payload: u64) {
-        assert!(storage.hydrate(page * ROWS, col, KIND_NUMBER, payload, 0));
+        assert!(storage.hydrate(page * ROWS, col, SourceCell::new(KIND_NUMBER, payload, 0)));
     }
 
     fn is_resident(storage: &PagedStorage, page: usize, col: usize) -> bool {
@@ -2107,7 +2100,8 @@ mod tests {
 
         for (index, &row) in order.iter().enumerate() {
             let payload = row as u64;
-            assert!(storage.write(row, 0, KIND_NUMBER, payload, 0, Some(revision_of(index))));
+            let number = SourceCell::new(KIND_NUMBER, payload, 0);
+            assert!(storage.write(row, 0, number, Some(revision_of(index))));
         }
 
         for &row in &order {
@@ -2150,11 +2144,11 @@ mod tests {
     #[test]
     fn dirty_cells_and_calculated_blocks_survive_eviction_and_release_when_empty() {
         let mut storage = PagedStorage::new(ROWS, budget_for(1), 4).unwrap();
-        assert!(storage.write(1, 0, KIND_NUMBER, 9, 0, Some(4)));
-        assert!(storage.write(1, 0, KIND_NUMBER, 10, 0, Some(5)));
+        assert!(storage.write(1, 0, SourceCell::new(KIND_NUMBER, 9, 0), Some(4)));
+        assert!(storage.write(1, 0, SourceCell::new(KIND_NUMBER, 10, 0), Some(5)));
         load(&mut storage, 0, 0, 1);
         assert!(
-            !storage.hydrate(1, 0, KIND_NUMBER, 30, 0),
+            !storage.hydrate(1, 0, SourceCell::new(KIND_NUMBER, 30, 0)),
             "a page load keeps the local edit"
         );
         assert!(storage.set_calculated(2, 0, KIND_NUMBER, 20));
@@ -2196,7 +2190,8 @@ mod tests {
         let mut storage = PagedStorage::new(ROWS, 0, EDITS).unwrap();
         for edit in 0..EDITS {
             let row = edit * 2 * DIRTY_BLOCK_ROWS;
-            assert!(storage.write(row, edit % 2, KIND_NUMBER, edit as u64, 0, Some(1)));
+            let number = SourceCell::new(KIND_NUMBER, edit as u64, 0);
+            assert!(storage.write(row, edit % 2, number, Some(1)));
         }
 
         let block_each =
@@ -2207,15 +2202,15 @@ mod tests {
     #[test]
     fn dirty_overlay_limit_fails_closed_without_changing_existing_cells() {
         let mut storage = PagedStorage::new(ROWS, 0, 2).unwrap();
-        assert!(storage.write(0, 0, KIND_EMPTY, 1, 0, Some(1)));
-        assert!(storage.write(4, 0, KIND_EMPTY, 2, 0, Some(1)));
-        assert!(!storage.write(8, 0, KIND_EMPTY, 3, 0, Some(1)));
+        assert!(storage.write(0, 0, SourceCell::new(KIND_EMPTY, 1, 0), Some(1)));
+        assert!(storage.write(4, 0, SourceCell::new(KIND_EMPTY, 2, 0), Some(1)));
+        assert!(!storage.write(8, 0, SourceCell::new(KIND_EMPTY, 3, 0), Some(1)));
         assert_eq!(storage.dirty_cells(), 2);
         assert_eq!(
             storage.read(8, 0),
             source(KIND_EMPTY, 0, 0, Residency::Unloaded)
         );
-        assert!(storage.write(0, 0, KIND_EMPTY, 4, 0, Some(2)));
+        assert!(storage.write(0, 0, SourceCell::new(KIND_EMPTY, 4, 0), Some(2)));
         assert_eq!(
             storage.read(0, 0),
             source(KIND_EMPTY, 4, 0, Residency::Edited)
@@ -2227,7 +2222,7 @@ mod tests {
         let mut storage = PagedStorage::new(ROWS, budget_for(2), 4).unwrap();
         load(&mut storage, 0, 0, 1);
         load(&mut storage, 1, 0, 2);
-        assert!(storage.write(5, 1, KIND_NUMBER, 30, 7, Some(9)));
+        assert!(storage.write(5, 1, SourceCell::new(KIND_NUMBER, 30, 7), Some(9)));
         assert!(storage.set_calculated(3, 1, KIND_NUMBER, 40));
 
         let mut restored = transferred(&storage);
@@ -2258,7 +2253,7 @@ mod tests {
     /// A transfer of one dirty cell with `raw` in place of its 32-bit kind.
     fn transfer_with_dirty_kind(raw: u32) -> Vec<u8> {
         let mut storage = PagedStorage::new(ROWS, budget_for(1), 1).unwrap();
-        assert!(storage.write(1, 0, KIND_NUMBER, 30, 0, Some(1)));
+        assert!(storage.write(1, 0, SourceCell::new(KIND_NUMBER, 30, 0), Some(1)));
         let number = transfer(&storage);
         storage.slots[0].kind = KIND_STRING;
         let string = transfer(&storage);
@@ -2468,10 +2463,10 @@ mod tests {
         if dirty == DirtyRowWrite::Update {
             storage.remove_calculated(row, col);
             assert!(
-                storage.write(row, col, kind, payload, style, None),
+                storage.write(row, col, SourceCell::new(kind, payload, style), None),
                 "an unrevisioned write is accepted"
             );
-        } else if storage.hydrate(row, col, kind, payload, style) {
+        } else if storage.hydrate(row, col, SourceCell::new(kind, payload, style)) {
             storage.remove_calculated(row, col);
         }
     }
@@ -2505,7 +2500,8 @@ mod tests {
                 let payload = random(100) as u64;
                 let calculated_row = random(PAGES * ROWS);
                 for storage in [&mut cells, &mut columns] {
-                    assert!(storage.write(row, col, KIND_NUMBER, payload, 1, Some(7)));
+                    let number = SourceCell::new(KIND_NUMBER, payload, 1);
+                    assert!(storage.write(row, col, number, Some(7)));
                     assert!(storage.set_calculated(calculated_row, col, KIND_NUMBER, 3));
                 }
             }
