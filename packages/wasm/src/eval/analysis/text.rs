@@ -573,6 +573,7 @@ fn append_replacement(
             append_text(output, "$")?;
             continue;
         }
+        #[expect(clippy::map_err_ignore, reason = "a bad capture number is #VALUE!")]
         let index = replacement[..reference_length]
             .parse::<usize>()
             .map_err(|_| FormulaError::Value)?;

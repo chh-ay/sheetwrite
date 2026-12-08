@@ -775,6 +775,48 @@ it("shows a failed placement command in its form instead of rejecting", async ()
   expect(error?.textContent).toContain("the panel chunk failed to load");
 });
 
+it("steps a number field by Excel's step with its spin buttons and Up and Down, its unit after the box", async () => {
+  const { grid } = await setup();
+  const popup_host = document.createElement("div");
+  document.body.appendChild(popup_host);
+  let inches = 0.26;
+  const view = renderControl(
+    {
+      kind: "field",
+      id: "slicerButtonHeight",
+      label: "Height",
+      chars: 6,
+      availability: "view",
+      spin: { step: 0.01, unit: '"' },
+      read: () => inches.toFixed(2),
+      apply: (_grid, text) => {
+        inches = Number(text);
+        return null;
+      },
+    },
+    {
+      grid,
+      popup: new RibbonPopup(popup_host),
+      focus: () => ({}) as never,
+      focusGrid: () => {},
+      run: (_key, command) => command(),
+    },
+  );
+  popup_host.appendChild(view.element);
+  view.refresh({ state: () => ({ disabled: false }) as never, focus: {} as never });
+  const input = view.element.querySelector("input");
+  if (input === null) throw new Error("no box");
+  // The unit shows after the box, not in its text.
+  expect(input.value).toBe("0.26");
+  expect(view.element.querySelector(".sheetwrite-ribbon-field-unit")?.textContent).toBe('"');
+  view.element.querySelector<HTMLButtonElement>('[aria-label="Increase Height"]')?.click();
+  expect([inches, input.value]).toEqual([0.27, "0.27"]);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  expect([inches, input.value]).toEqual([0.25, "0.25"]);
+  popup_host.remove();
+});
+
 /** What the Conditional Formatting rows use of a ribbon test grid. */
 interface MenuHarness {
   readonly host: HTMLElement;

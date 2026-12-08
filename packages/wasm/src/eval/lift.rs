@@ -485,34 +485,34 @@ impl CellStore {
     fn refuses_a_range(
         &self,
         value_args: ValueArgs,
-        args: &[Ast],
+        call_args: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> bool {
         value_args.refuses_ranges
-            && args.iter().enumerate().any(|(index, arg)| {
-                value_args.takes(index) && self.refers_to_several_cells(arg, at.deeper(), pass)
+            && call_args.iter().enumerate().any(|(index, argument)| {
+                value_args.takes(index) && self.refers_to_several_cells(argument, at.deeper(), pass)
             })
     }
 
-    /// Whether `arg` evaluates to a reference to more than one cell: a
+    /// Whether `argument` evaluates to a reference to more than one cell: a
     /// written, 3-D, named or structured range, a union, a spill reference,
     /// OFFSET or INDIRECT, TRIMRANGE, INDEX of a whole row or column, or such
     /// a reference that IF, CHOOSE or LET returns. A single cell is read as
     /// its value.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other function returns a value, never a reference"
     )]
-    fn refers_to_several_cells(&self, arg: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+    fn refers_to_several_cells(&self, argument: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
         if at.depth > FORMULA_RECURSION_LIMIT {
             return false;
         }
-        if let Some(range) = range_from_ast(arg, self.name_scope(at.sheet)) {
+        if let Some(range) = range_from_ast(argument, self.name_scope(at.sheet)) {
             return covers_several_cells(range);
         }
-        let Ast::Func(func, call_args, _) = arg else {
-            return matches!(arg, Ast::SheetRange(..));
+        let Ast::Func(func, call_args, _) = argument else {
+            return matches!(argument, Ast::SheetRange(..));
         };
         let several = |inner: &Ast, pass: &mut EvalPass<'_>| {
             self.refers_to_several_cells(inner, at.deeper(), pass)

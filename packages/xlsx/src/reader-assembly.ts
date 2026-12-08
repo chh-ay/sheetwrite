@@ -92,7 +92,10 @@ function snapshot_columns(
         if (value !== undefined) Object.assign(column, { [property]: structuredClone(value) });
       }
     }
-    if (source.columnCells.has(col)) {
+    // A `text` column is General in Excel (see `writer-sheet.ts`), so cells
+    // without a format leave its type to the metadata.
+    const unformatted = native_column.type === "general" && !native_column.numberFormat;
+    if (source.columnCells.has(col) && !(unformatted && column.type === "text")) {
       column.type = native_column.type;
       if (native_column.numberFormat) column.numberFormat = native_column.numberFormat;
       else delete column.numberFormat;
