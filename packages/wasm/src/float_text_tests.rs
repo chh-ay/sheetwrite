@@ -47,6 +47,10 @@ impl Numbers {
 /// Numbers where rounding and the shortest form are easy to get wrong:
 /// halfway values, decimal fractions, powers of two and ten and their
 /// neighbours, the largest and the subnormal numbers.
+#[expect(
+    clippy::expect_used,
+    reason = "a test helper: a failure fails the test"
+)]
 fn edge_numbers() -> Vec<f64> {
     let mut numbers = vec![
         0.5,

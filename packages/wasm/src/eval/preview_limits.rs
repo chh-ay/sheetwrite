@@ -174,7 +174,7 @@ fn charge_range(
     KINDS_SCANNED.with(|scanned| scanned.set(scanned.get() + cells));
 
     // Formula and spill cells are read one by one even in a typed scan.
-    let (kinds, _) = sources.raw();
+    let kinds = sources.raw().kinds;
     let mut computed = 0usize;
     for col in col_start..col_start + cols {
         let start = data.cells.idx(row_start, col);

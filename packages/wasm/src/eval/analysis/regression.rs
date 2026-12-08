@@ -4,6 +4,7 @@ use super::super::array::{ast_produces_array, Shapes};
 use super::super::functions::{numeric_entries, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::shape::{ArrayShape, Extent};
 use super::super::statistics;
 use super::super::value::{aggregate_number, bool_from_value};
 use super::super::{EvalAt, EvalPass};
@@ -12,7 +13,7 @@ use super::descriptive;
 use crate::calc::{Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 use std::cmp::Ordering;
 
 family_functions! {
@@ -117,15 +118,15 @@ fn argument_shape(
     ast: &Ast,
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> FormulaResult<ArrayShape> {
     match ast {
-        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) | Ast::Error(_) => Ok((1, 1, 1)),
+        Ast::Num(_) | Ast::Bool(_) | Ast::Str(_) | Ast::Error(_) => Ok(ArrayShape::CELL),
         // A scalar expression such as 1/0 or A1*2 gives one value; its
         // error, if any, appears when it is evaluated.
         _ if !is_reference(ast, store.name_scope(sheet))
             && !ast_produces_array(ast, pass.shapes(store.name_scope(sheet))) =>
         {
-            Ok((1, 1, 1))
+            Ok(ArrayShape::CELL)
         }
         Ast::Missing
         | Ast::Parameter { .. }
@@ -165,13 +166,13 @@ pub(crate) fn shape(
     args: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let (rows, cols) = if function == Function::FREQUENCY {
         if args.len() != FREQUENCY_ARGS {
             return Err(FormulaError::Value);
         }
-        let (_, _, data_cells) = argument_shape(store, &args[0], sheet, pass)?;
-        let (_, _, bin_cells) = argument_shape(store, &args[1], sheet, pass)?;
+        let data_cells = argument_shape(store, &args[0], sheet, pass)?.cells;
+        let bin_cells = argument_shape(store, &args[1], sheet, pass)?.cells;
         validate_frequency_resources(data_cells, bin_cells)?;
         (bin_cells + 1, 1)
     } else if function == Function::MODE_MULT {
@@ -180,7 +181,7 @@ pub(crate) fn shape(
         }
         let mut cells = 0usize;
         for arg in args {
-            let (_, _, arg_cells) = argument_shape(store, arg, sheet, pass)?;
+            let arg_cells = argument_shape(store, arg, sheet, pass)?.cells;
             cells = cells.checked_add(arg_cells).ok_or(FormulaError::Num)?;
         }
         validate_mode_resources(cells)?;
@@ -190,25 +191,28 @@ pub(crate) fn shape(
         if args.is_empty() || args.len() > LINEST_MAX_ARGS {
             return Err(FormulaError::Value);
         }
-        let (y_rows, y_cols, y_cells) = argument_shape(store, &args[0], sheet, pass)?;
-        let (x_rows, x_cols, x_cells) = optional_ast(args, 1)
-            .map_or(Ok((y_rows, y_cols, y_cells)), |ast| {
-                argument_shape(store, ast, sheet, pass)
-            })?;
-        let predictors = predictor_count(y_rows, y_cols, x_rows, x_cols)?;
-        validate_fit_resources(y_cells, predictors)?;
+        let known_y = argument_shape(store, &args[0], sheet, pass)?;
+        let known_x = optional_ast(args, 1)
+            .map_or(Ok(known_y), |ast| argument_shape(store, ast, sheet, pass))?;
+        let predictors = predictor_count(known_y.rows, known_y.cols, known_x.rows, known_x.cols)?;
+        validate_fit_resources(known_y.cells, predictors)?;
         if function == Function::LINEST || function == Function::LOGEST {
             (statistics_rows_bound(args), predictors + 1)
         } else if let Some(ast) = optional_ast(args, 2) {
-            let (new_rows, new_cols, new_cells) = argument_shape(store, ast, sheet, pass)?;
-            let output = prediction_shape(predictors, y_cols == 1, new_rows, new_cols)?;
-            validate_prediction_resources(y_cells + x_cells, new_rows, new_cols, new_cells)?;
-            output
+            let new = argument_shape(store, ast, sheet, pass)?;
+            let output = prediction_shape(predictors, known_y.cols == 1, new.rows, new.cols)?;
+            validate_prediction_resources(
+                known_y.cells + known_x.cells,
+                new.rows,
+                new.cols,
+                new.cells,
+            )?;
+            (output.rows, output.cols)
         } else {
-            (y_rows, y_cols)
+            (known_y.rows, known_y.cols)
         }
     };
-    Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 1, 0)?))
+    ArrayShape::of(rows, cols)
 }
 
 pub(crate) fn bound(
@@ -218,7 +222,7 @@ pub(crate) fn bound(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    shape(store, function, args, sheet, pass).map(|(_, _, cells)| cells)
+    shape(store, function, args, sheet, pass).map(|shape| shape.cells)
 }
 
 fn statistics_rows_bound(args: &[Ast]) -> usize {
@@ -236,17 +240,26 @@ const fn prediction_shape(
     is_vertical: bool,
     new_rows: usize,
     new_cols: usize,
-) -> Result<(usize, usize), FormulaError> {
+) -> FormulaResult<Extent> {
     if predictors == 1 {
-        Ok((new_rows, new_cols))
+        Ok(Extent {
+            rows: new_rows,
+            cols: new_cols,
+        })
     } else if is_vertical {
         if new_cols == predictors {
-            Ok((new_rows, 1))
+            Ok(Extent {
+                rows: new_rows,
+                cols: 1,
+            })
         } else {
             Err(FormulaError::Ref)
         }
     } else if new_rows == predictors {
-        Ok((1, new_cols))
+        Ok(Extent {
+            rows: 1,
+            cols: new_cols,
+        })
     } else {
         Err(FormulaError::Ref)
     }
@@ -393,7 +406,7 @@ pub(crate) fn evaluate_array(
         x_matrix
     };
     let predictor_count = fit.coefficients.len();
-    let (rows, cols) = prediction_shape(
+    let Extent { rows, cols } = prediction_shape(
         predictor_count,
         is_vertical,
         predictions.rows,
@@ -499,15 +512,16 @@ fn modes(evaluation: &mut Evaluation<'_, '_>, args: &[Ast]) -> Result<EvalMatrix
     let positions = super::sorted_positions(numbers.len(), &mut |left, right| {
         numbers[left].total_cmp(&numbers[right])
     });
-    let mut runs = Vec::new(); // (first position, count)
+    let mut runs: Vec<(usize, usize)> = Vec::new(); // (first position, count)
     let mut highest = 0;
     for (index, &position) in positions.iter().enumerate() {
-        if index > 0 && numbers[positions[index - 1]] == numbers[position] {
-            let run: &mut (usize, usize) = runs.last_mut().expect("a run is open");
-            run.1 += 1;
-            highest = highest.max(run.1);
-        } else {
-            runs.push((position, 1));
+        let repeats = index > 0 && numbers[positions[index - 1]] == numbers[position];
+        match runs.last_mut() {
+            Some(run) if repeats => {
+                run.1 += 1;
+                highest = highest.max(run.1);
+            }
+            Some(_) | None => runs.push((position, 1)),
         }
     }
     if highest < 2 {

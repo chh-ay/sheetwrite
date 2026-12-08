@@ -223,6 +223,10 @@ pub(super) struct DecodedWindow {
     pub(super) strings: Vec<String>,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a test helper: a failure fails the test"
+)]
 pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
     let packed = view.take_packed();
     assert!(

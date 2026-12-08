@@ -6,7 +6,9 @@
 //! only as long as the source; nothing is kept between recomputes.
 
 use super::pivots::SourceRect;
-use super::relationships::{ColumnRef, KeyColumn, Relationship, RelationshipError};
+use super::relationships::{
+    ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
+};
 use super::CellStore;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::types::{FormulaError, Value};
@@ -75,7 +77,8 @@ impl<'a> ModelSource<'a> {
                     .table_by_id(&relationship.to.table)
                     .ok_or(FormulaError::Ref)?;
                 dependencies.push(SourceRect::table(one));
-                let (rows, from) = store.relationship_rows(relationship).map_err(model_error)?;
+                let RelationshipRows { rows, from } =
+                    store.relationship_rows(relationship).map_err(model_error)?;
                 hops[step] = Some(Hop {
                     parent: routes[step].1,
                     from,

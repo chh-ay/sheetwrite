@@ -20,6 +20,27 @@ thread_local! {
     pub(crate) static LITERAL_COLUMNS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// A cell's result as the literal-column tests compare it: the number by its
+/// bits, so two NaNs or two signed zeros compare as the kernels wrote them.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CellResult {
+    pub(crate) kind: u8,
+    pub(crate) number_bits: u64,
+    pub(crate) text: Option<String>,
+}
+
+#[cfg(test)]
+impl From<crate::store::CellOut> for CellResult {
+    fn from(cell: crate::store::CellOut) -> Self {
+        Self {
+            kind: cell.kind(),
+            number_bits: cell.num().to_bits(),
+            text: cell.string(),
+        }
+    }
+}
+
 /// A one-pass cursor over a rectangle of cells in row-major order.
 pub(crate) struct RangeReader<'a> {
     view: super::range_view::RangeView<'a>,

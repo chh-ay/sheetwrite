@@ -40,7 +40,8 @@ pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
 /// Orders two key values that [`key_part`] accepted: numbers, then text
 /// without case, then booleans.
 pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
-    compare_values(left, right).expect("group keys are checked before comparison")
+    // `key_part` rejected error values, so the comparison cannot fail.
+    compare_values(left, right).unwrap_or(Ordering::Equal)
 }
 
 /// How a value from a range takes part in `SUM`, `AVERAGE`, `MIN` and `MAX`:

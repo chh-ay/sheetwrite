@@ -12,7 +12,7 @@ use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
 use super::super::{EvalAt, EvalPass};
 use super::args::number_arg;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     CEILING_MATH = "CEILING.MATH",
@@ -63,8 +63,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 /// The largest arguments whose results are finite IEEE doubles.
 const MAX_FACTORIAL_ARGUMENT: f64 = 170.0;
 const MAX_DOUBLE_FACTORIAL_ARGUMENT: f64 = 300.0;
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, Value::number)
@@ -263,7 +261,7 @@ pub(in crate::eval) fn streamed_paired_squares(
     Some(result.map_or_else(Value::Error, Value::number))
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::FACT | Function::FACTDOUBLE => {
             require_arity(values, 1, 1)?;
@@ -303,7 +301,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// SQRTPI(number): the square root of number × π; `#NUM!` below zero.
-fn sqrt_pi(values: &FuncAccumulator) -> NumberResult {
+fn sqrt_pi(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 1)?;
     let number = number_arg(values, 0, None)?;
     if number < 0.0 {
@@ -314,7 +312,7 @@ fn sqrt_pi(values: &FuncAccumulator) -> NumberResult {
 
 /// CEILING.MATH or FLOOR.MATH(number, [significance], [mode]): a nonzero
 /// mode turns the rounding direction around for negative numbers.
-fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> NumberResult {
+fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> FormulaResult<f64> {
     require_arity(values, 1, 3)?;
     let number = number_arg(values, 0, None)?;
     let significance = number_arg(values, 1, Some(1.0))?.abs();
@@ -332,7 +330,7 @@ fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> NumberResult {
 }
 
 /// SUMSQ(number, ...).
-fn sum_squares(values: &FuncAccumulator) -> NumberResult {
+fn sum_squares(values: &FuncAccumulator) -> FormulaResult<f64> {
     if values.arg_count() == 0 {
         return Err(FormulaError::Value);
     }
@@ -347,7 +345,7 @@ fn sum_squares(values: &FuncAccumulator) -> NumberResult {
 
 /// MULTINOMIAL(number, ...): the factorial of the sum over the product of
 /// the factorials, built as a product of combinations; `#NUM!` below zero.
-fn multinomial(values: &FuncAccumulator) -> NumberResult {
+fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
     if values.arg_count() == 0 {
         return Err(FormulaError::Value);
     }
@@ -368,7 +366,7 @@ fn multinomial(values: &FuncAccumulator) -> NumberResult {
 
 /// SUMX2MY2, SUMX2PY2 or `SUMXMY2(array_x, array_y)` over the pairs where
 /// both are numbers; `#N/A` for arrays of different sizes.
-fn paired_sum(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let left = values.arg(0).ok_or(FormulaError::Value)?;
     let right = values.arg(1).ok_or(FormulaError::Value)?;
@@ -390,7 +388,7 @@ fn paired_sum(function: Function, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// SERIESSUM(x, n, m, coefficients): Σ coefficient × x^(n + index × m).
-fn series_sum(values: &FuncAccumulator) -> NumberResult {
+fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
     let x = number_arg(values, 0, None)?;
     let first_power = number_arg(values, 1, None)?;
@@ -435,7 +433,7 @@ fn paired_term(function: Function, x: f64, y: f64) -> f64 {
     }
 }
 
-fn factorial(number: f64, double: bool) -> NumberResult {
+fn factorial(number: f64, double: bool) -> FormulaResult<f64> {
     let limit = if double {
         MAX_DOUBLE_FACTORIAL_ARGUMENT
     } else {
@@ -456,7 +454,7 @@ fn factorial(number: f64, double: bool) -> NumberResult {
 
 /// Every factor is at least 1, and after k steps the product is at least C(2k, k). So the
 /// loop ends, or overflows to #NUM!, within about 515 steps.
-fn combinations(total: f64, picked: f64) -> NumberResult {
+fn combinations(total: f64, picked: f64) -> FormulaResult<f64> {
     if picked > total {
         return Err(FormulaError::Num);
     }
@@ -471,7 +469,7 @@ fn combinations(total: f64, picked: f64) -> NumberResult {
     Ok(result.round())
 }
 
-fn permutations(total: f64, chosen: f64) -> NumberResult {
+fn permutations(total: f64, chosen: f64) -> FormulaResult<f64> {
     if total == 0.0 || chosen > total {
         return Err(FormulaError::Num);
     }

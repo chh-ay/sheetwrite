@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 
 use crate::calc::{Ast, CmpOp, Func, SHEET_COLS, SHEET_ROWS};
+use crate::cells::RawCells;
 use crate::store::CellStore;
 use crate::types::{
     CellRange, EvalResult, FormulaError, Value, FORMULA_RECURSION_LIMIT, KIND_NUMBER,
@@ -513,7 +514,10 @@ impl CellStore {
         let mut count = 0;
         for col in range.col_start as usize..=col_end {
             let column = cells.dense_column(col)?;
-            let (column_kinds, numbers) = column.raw_slices();
+            let RawCells {
+                kinds: column_kinds,
+                payloads: numbers,
+            } = column.raw_slices();
             let kinds = column_kinds.get(row_start..=row_end)?;
             // A literal's raw kind is its kind, and a number's payload is its
             // `f64` bits. Formulas and blanks have other raw kinds.
