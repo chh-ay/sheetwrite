@@ -12,6 +12,7 @@
 //! changed output cells and recomputes the formulas that read them.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
@@ -409,7 +410,7 @@ struct Pivot {
     related: Option<Box<[SourceRect]>>,
     /// The digest of the item combinations the cache holds after its base
     /// rows (see `model_items`); `None` without them.
-    items: Option<u64>,
+    items: Option<NonZeroU32>,
     /// The layout of the installed output.
     layout: Option<PivotLayout>,
     error: Option<FormulaError>,
@@ -417,6 +418,12 @@ struct Pivot {
     attempt: Option<SpillRange>,
     pending: Pending,
 }
+
+// The registry's `Vec<Pivot>` keeps spare slots, so every byte here is
+// retained several times over per sheet with pivots. Only the shipped
+// target is pinned: native test builds carry test-only fields.
+#[cfg(target_arch = "wasm32")]
+assert_size!(Pivot, 1328);
 
 impl Pivot {
     /// Whether `next` changes only the row filters of this pivot, so its

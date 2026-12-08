@@ -7,6 +7,7 @@
 //! BLANK (see `model_layout`).
 
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 
 use rustc_hash::{FxHashSet, FxHasher};
 
@@ -49,7 +50,7 @@ pub(super) struct ItemSource<'a> {
 }
 
 /// The combinations of a model pivot's items, one source row each.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct ModelItems {
     /// For each model field, its position in a combination; `None` for a
     /// field off the axes and the report filters, which reads BLANK.
@@ -58,8 +59,9 @@ pub(super) struct ModelItems {
     /// The combinations, row-major, `width` values each.
     values: Vec<Value>,
     /// A hash of the combinations: a cache built with combinations of
-    /// another digest must build again.
-    pub(super) digest: u64,
+    /// another digest must build again. 32 bits fit the padding `Pivot`
+    /// already has, so keeping it costs a pivot no memory.
+    pub(super) digest: NonZeroU32,
 }
 
 impl ModelItems {
@@ -250,11 +252,15 @@ fn cross_join(tables: &[TableItems<'_>], field_count: usize, combinations: usize
     for value in &values {
         key_part(value).ok().hash(&mut hasher);
     }
+    // The high half: Fx mixes its input into the high bits.
+    let [first, second, third, fourth, ..] = hasher.finish().to_be_bytes();
+    let digest = NonZeroU32::new(u32::from_be_bytes([first, second, third, fourth]))
+        .unwrap_or(NonZeroU32::MIN);
     ModelItems {
         positions,
         width,
         values,
-        digest: hasher.finish(),
+        digest,
     }
 }
 
