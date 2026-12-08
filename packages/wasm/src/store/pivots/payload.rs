@@ -16,7 +16,9 @@ impl Payload<'_> {
         if slot == NO_NAME {
             return Some(None);
         }
-        Some(Some(self.strings.get(as_index(slot)? as usize)?.clone()))
+        Some(Some(
+            self.strings.get(usize_from_u32(as_index(slot)?))?.clone(),
+        ))
     }
 
     /// The report layout and captions: `[flags, valuesPosition, valuesForm,
@@ -33,7 +35,7 @@ impl Payload<'_> {
             return Some(OutputOptions::uniform(rows, columns, Form::Compact, true));
         }
         let flags = self.index()?;
-        let values_position = self.index()? as usize;
+        let values_position = usize_from_u32(self.index()?);
         let values_form = LevelOptions::from_bits(self.index()?)?.form;
         let (empty_text, error_text) = (self.optional_text()?, self.optional_text()?);
         let (row_caption, column_caption) = (self.optional_text()?, self.optional_text()?);
@@ -47,7 +49,7 @@ impl Payload<'_> {
         let (row_levels, column_levels) = (levels(rows)?, levels(columns)?);
         let mut field_names = Vec::new();
         for _ in 0..self.count(FIELD_NAME_NUMBERS)? {
-            field_names.push((self.index()? as usize, self.text()?));
+            field_names.push((usize_from_u32(self.index()?), self.text()?));
         }
         let item_names = self.item_names()?;
         let collapsed = self.collapsed()?;
@@ -77,7 +79,7 @@ impl Payload<'_> {
     pub(super) fn item_names(&mut self) -> Option<Vec<ItemName>> {
         let mut names = Vec::new();
         for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
-            let field = self.index()? as usize;
+            let field = usize_from_u32(self.index()?);
             let item = self.filter_value()?;
             let name = self.text()?;
             names.push(ItemName { field, item, name });
@@ -90,7 +92,7 @@ impl Payload<'_> {
     pub(super) fn collapsed(&mut self) -> Option<Vec<Collapsed>> {
         let mut collapsed = Vec::new();
         for _ in 0..self.count(COLLAPSED_NUMBERS)? {
-            let (field, all) = (self.index()? as usize, self.index()? != 0);
+            let (field, all) = (usize_from_u32(self.index()?), self.index()? != 0);
             let mut items = Vec::new();
             for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
                 items.push(self.filter_value()?);
@@ -105,7 +107,7 @@ impl Payload<'_> {
     pub(super) fn item_orders(&mut self) -> Option<Vec<ItemOrder>> {
         let mut orders = Vec::new();
         for _ in 0..self.count(ITEM_ORDER_NUMBERS)? {
-            let field = self.index()? as usize;
+            let field = usize_from_u32(self.index()?);
             let mut items = Vec::new();
             for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
                 items.push(self.filter_value()?);
@@ -118,7 +120,7 @@ impl Payload<'_> {
     pub(super) fn source(&mut self) -> Option<SourceRef> {
         match self.index()? {
             SOURCE_RANGE => {
-                let sheet = self.index()? as usize;
+                let sheet = usize_from_u32(self.index()?);
                 let (r0, c0, r1, c1) = (self.index()?, self.index()?, self.index()?, self.index()?);
                 if r0 > r1 || c0 > c1 {
                     return None;
@@ -165,7 +167,7 @@ impl Payload<'_> {
         let count = self.count(VALUE_NUMBERS)?;
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
-            let field_slot = self.index()? as usize;
+            let field_slot = usize_from_u32(self.index()?);
             let aggregation_code = self.index()?;
             let measure = if aggregation_code == MEASURE_VALUE_CODE {
                 Some(self.strings.get(field_slot)?.clone())
@@ -185,7 +187,11 @@ impl Payload<'_> {
             let name = if name_slot == NO_NAME {
                 None
             } else {
-                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
+                Some(
+                    self.strings
+                        .get(usize_from_u32(as_index(name_slot)?))?
+                        .clone(),
+                )
             };
 
             values.push(PivotValue {
@@ -203,7 +209,7 @@ impl Payload<'_> {
         let count = self.count(FILTER_NUMBERS)?;
         let mut filters = Vec::with_capacity(count);
         for _ in 0..count {
-            let field = self.index()? as usize;
+            let field = usize_from_u32(self.index()?);
             let keep = self.filter_values()?;
             filters.push(PivotFilter::new(field, keep));
         }
@@ -240,7 +246,7 @@ impl Payload<'_> {
         let count = self.count(LABEL_FILTER_NUMBERS)?;
         (0..count)
             .map(|_| {
-                let field = self.index()? as usize;
+                let field = usize_from_u32(self.index()?);
                 let op = self.index()?;
                 let operands = [self.filter_value()?, self.filter_value()?];
                 LabelFilter::new(field, op, operands)
@@ -254,7 +260,7 @@ impl Payload<'_> {
         let count = self.trailing_count(DATE_FILTER_NUMBERS)?;
         (0..count)
             .map(|_| {
-                let field = self.index()? as usize;
+                let field = usize_from_u32(self.index()?);
                 let (start, end) = (self.number()?, self.number()?);
                 (start <= end).then_some(DateFilter { field, start, end })
             })
@@ -267,8 +273,8 @@ impl Payload<'_> {
         let count = self.count(VALUE_FILTER_NUMBERS)?;
         (0..count)
             .map(|_| {
-                let field = self.index()? as usize;
-                let slot = self.index()? as usize;
+                let field = usize_from_u32(self.index()?);
+                let slot = usize_from_u32(self.index()?);
                 let op = self.index()?;
                 let rule = ValueRule::from_code(op, self.number()?, self.number()?)?;
                 Some(ValueFilter { field, slot, rule })
@@ -282,13 +288,17 @@ impl Payload<'_> {
         let count = self.trailing_count(GROUP_NUMBERS)?;
         let mut groups = Vec::with_capacity(count);
         for _ in 0..count {
-            let base = self.index()? as usize;
+            let base = usize_from_u32(self.index()?);
             let kind = self.index()?;
             let name_slot = self.number()?;
             let name = if name_slot == NO_NAME {
                 None
             } else {
-                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
+                Some(
+                    self.strings
+                        .get(usize_from_u32(as_index(name_slot)?))?
+                        .clone(),
+                )
             };
             let rule = self.group_rule(kind)?;
             groups.push(FieldGroup::new(base, name, rule));
@@ -389,7 +399,7 @@ impl Payload<'_> {
             let base = if base_slot == NO_NAME {
                 None
             } else {
-                base_level(as_index(base_slot)? as usize, rows, columns)
+                base_level(usize_from_u32(as_index(base_slot)?), rows, columns)
             };
             let item = match item_kind {
                 BASE_ITEM_NONE | BASE_ITEM_PREVIOUS => BaseItem::Previous,
@@ -415,7 +425,7 @@ impl Payload<'_> {
         let count = self.trailing_count(VALUE_SORT_NUMBERS)?;
         let mut sorts = Vec::with_capacity(count);
         for _ in 0..count {
-            let (axis, field, slot) = (self.index()?, self.index()? as usize, self.index()?);
+            let (axis, field, slot) = (self.index()?, usize_from_u32(self.index()?), self.index()?);
             let descending = self.index()? != 0;
             let path = self.filter_values()?;
             let (on_rows, fields) = match axis {
@@ -424,11 +434,11 @@ impl Payload<'_> {
                 _ => return None,
             };
             let position = fields.iter().position(|&axis_field| axis_field == field);
-            if let Some(level) = position.filter(|_| (slot as usize) < values) {
+            if let Some(level) = position.filter(|_| (usize_from_u32(slot)) < values) {
                 sorts.push(ValueSort {
                     on_rows,
                     level,
-                    slot: slot as usize,
+                    slot: usize_from_u32(slot),
                     path,
                     descending,
                 });

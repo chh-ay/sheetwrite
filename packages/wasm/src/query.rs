@@ -13,7 +13,9 @@ use wasm_bindgen::prelude::*;
 use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
-use crate::convert::usize_from_u32;
+use crate::convert::{
+    isize_from_i32, u128_from_usize, u32_from_usize, u64_from_usize, usize_from_u32,
+};
 use crate::eval::{excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
@@ -58,7 +60,7 @@ impl PoolIdStamps {
     /// Marks `id`; true when it was not marked yet.
     #[inline]
     fn insert(&mut self, id: u32) -> bool {
-        let index = id as usize;
+        let index = usize_from_u32(id);
         let word = index / STAMP_WORD_BITS;
         if word >= self.words.len() {
             self.grow_to(word);
@@ -74,7 +76,7 @@ impl PoolIdStamps {
 
     #[inline]
     fn contains(&self, id: u32) -> bool {
-        let index = id as usize;
+        let index = usize_from_u32(id);
         self.words
             .get(index / STAMP_WORD_BITS)
             .is_some_and(|bits| bits & (1u64 << (index % STAMP_WORD_BITS)) != 0)
@@ -108,13 +110,13 @@ impl PoolIdSlots {
     /// The slot of `id`. A new id takes `next` unless `full`, when it has none.
     #[inline]
     fn slot(&mut self, id: u32, next: usize, full: bool) -> Option<usize> {
-        let index = id as usize;
+        let index = usize_from_u32(id);
         if index >= self.slots.len() {
             self.grow_to(index);
         }
         let stored = self.slots.get_mut(index)?;
         if *stored != 0 {
-            return Some(*stored as usize - 1);
+            return Some(usize_from_u32(*stored) - 1);
         }
         if full {
             return None;
@@ -203,7 +205,13 @@ impl CellStore {
     /// @enginePublic Benchmarks check contains-cache construction and owned distinct strings.
     #[wasm_bindgen(js_name = queryResourceStats)]
     pub fn query_resource_stats(&self) -> Vec<f64> {
-        QUERY_STATS.with(|stats| stats.get().into_iter().map(|value| value as f64).collect())
+        QUERY_STATS.with(|stats| {
+            stats
+                .get()
+                .into_iter()
+                .map(crate::convert::f64_nearest_from_u64)
+                .collect()
+        })
     }
 
     /// Zeroes the counters that `queryResourceStats` reports.
@@ -337,7 +345,7 @@ impl CellStore {
                     cell_matches_text(cell(index), needle, &mut cache)
                 };
                 if matched {
-                    out.push((index - base) as u32);
+                    out.push(u32_from_usize(index - base));
                 }
             }
             start = run.end;
@@ -372,9 +380,9 @@ impl CellStore {
 
         let vertical = d_row != 0;
         let (position, limit, step) = if vertical {
-            (row, s.cells.row_count(), d_row.signum() as isize)
+            (row, s.cells.row_count(), isize_from_i32(d_row.signum()))
         } else {
-            (col, s.cells.n_cols(), d_col.signum() as isize)
+            (col, s.cells.n_cols(), isize_from_i32(d_col.signum()))
         };
 
         // Column-major layout: vertical scans walk a contiguous column slice,
@@ -391,7 +399,7 @@ impl CellStore {
         let last = limit - 1;
         let next = position as isize + step;
         if next < 0 || next as usize > last {
-            return if step < 0 { 0 } else { last as u32 };
+            return if step < 0 { 0 } else { u32_from_usize(last) };
         }
         let next_index = next as usize;
 
@@ -400,7 +408,7 @@ impl CellStore {
             loop {
                 let ahead = p as isize + step;
                 if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                    return p as u32;
+                    return u32_from_usize(p);
                 }
                 p = ahead as usize;
             }
@@ -416,7 +424,7 @@ impl CellStore {
         if step < 0 {
             0
         } else {
-            last as u32
+            u32_from_usize(last)
         }
     }
 
@@ -461,7 +469,7 @@ impl CellStore {
         let mut cache = MatchCache::new();
 
         for &col_u in cols {
-            let col = col_u as usize;
+            let col = usize_from_u32(col_u);
             if col >= s.cells.n_cols() {
                 continue;
             }
@@ -474,7 +482,7 @@ impl CellStore {
                     index: base + row,
                 };
                 if find.cell_matches(cell, &mut cache) {
-                    pairs.push((row as u32, col_u));
+                    pairs.push((u32_from_usize(row), col_u));
                 }
             }
         }
@@ -536,7 +544,7 @@ impl CellStore {
 
         // The row in the low bits breaks ties, so equal rows keep their order.
         let mut packed: Vec<u128> = (0..s.cells.row_count())
-            .map(|row| ranked.packed(row, ascending) | row as u128)
+            .map(|row| ranked.packed(row, ascending) | u128_from_usize(row))
             .collect();
         sort_u128(&mut packed);
         packed.into_iter().map(key_index).collect()
@@ -558,12 +566,12 @@ impl CellStore {
         // every row, stays contiguous.
         let mut keys = SortKeyBuilder::with_capacity(row_count * cols.len());
         for (key, &col) in cols.iter().enumerate() {
-            let base = col as usize * data.cells.row_count();
+            let base = usize_from_u32(col) * data.cells.row_count();
             let mut list = lists.get_mut(key).and_then(Option::as_mut);
 
             let mut cached_run: Option<CellRun<'_>> = None;
             for &row in rows {
-                let index = base + row as usize;
+                let index = base + usize_from_u32(row);
                 let run = cached_run
                     .get_or_insert_with(|| data.cells.run(index, base + data.cells.row_count()));
                 if index < run.start || index >= run.end {
@@ -610,12 +618,12 @@ fn sort_positions_by_keys(
 ) -> Vec<u32> {
     let row_count = rows.len();
     let mut positions: Vec<u32> = if rows.is_sorted() {
-        (0..row_count as u32).collect()
+        (0..u32_from_usize(row_count)).collect()
     } else {
         let mut by_row: Vec<u64> = rows
             .iter()
             .enumerate()
-            .map(|(position, &row)| u64::from(row) << 32 | position as u64)
+            .map(|(position, &row)| u64::from(row) << 32 | u64_from_usize(position))
             .collect();
         sort_u64(&mut by_row);
         by_row.into_iter().map(|key| key as u32).collect()
@@ -633,11 +641,11 @@ fn sort_positions_by_keys(
         let ties = (key + 1 < key_count).then_some(&mut next_runs);
         if fits_narrow && ranked.is_narrow(first..first + row_count) {
             sort_runs_by_key(&mut positions, &runs, ties, |position| {
-                ranked.packed_narrow(first + position as usize, key_ascending)
+                ranked.packed_narrow(first + usize_from_u32(position), key_ascending)
             });
         } else {
             sort_runs_by_key(&mut positions, &runs, ties, |position| {
-                ranked.packed(first + position as usize, key_ascending)
+                ranked.packed(first + usize_from_u32(position), key_ascending)
             });
         }
         std::mem::swap(&mut runs, &mut next_runs);
@@ -687,7 +695,7 @@ impl PackedSortKey for u128 {
     }
 
     fn slot(self) -> usize {
-        key_index(self) as usize
+        usize_from_u32(key_index(self))
     }
 
     fn order(self) -> Self {
@@ -771,27 +779,30 @@ impl CellStore {
         if cols.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
             return self.sort_rows(
                 sheet,
-                cols[0] as usize,
+                usize_from_u32(cols[0]),
                 ascending.first().copied().unwrap_or(1) != 0,
             );
         }
-        if cols.iter().any(|&col| col as usize >= data.cells.n_cols()) {
+        if cols
+            .iter()
+            .any(|&col| usize_from_u32(col) >= data.cells.n_cols())
+        {
             return Vec::new();
         }
         let rows: Vec<u32> = if candidates.is_empty() {
-            (0..data.cells.row_count() as u32).collect()
+            (0..u32_from_usize(data.cells.row_count())).collect()
         } else {
             candidates
                 .iter()
                 .copied()
-                .filter(|&row| (row as usize) < data.cells.row_count())
+                .filter(|&row| (usize_from_u32(row)) < data.cells.row_count())
                 .collect()
         };
         let ranked = self.ranked_row_keys(data, cols, &rows, &mut lists);
 
         sort_positions_by_keys(&ranked, &rows, cols.len(), ascending)
             .into_iter()
-            .map(|position| rows[position as usize])
+            .map(|position| rows[usize_from_u32(position)])
             .collect()
     }
 
@@ -836,7 +847,10 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        if cols.len() != kinds.len() || cols.iter().any(|&col| col as usize >= data.cells.n_cols())
+        if cols.len() != kinds.len()
+            || cols
+                .iter()
+                .any(|&col| usize_from_u32(col) >= data.cells.n_cols())
         {
             return Vec::new();
         }
@@ -850,7 +864,7 @@ impl CellStore {
                 .iter()
                 .filter(|&&kind| kind == FILTER_CONTAINS)
                 .count();
-            current[0] = current[0].saturating_add(caches as u64);
+            current[0] = current[0].saturating_add(u64_from_usize(caches));
             stats.set(current);
         });
         let input = FilterInput {
@@ -870,14 +884,14 @@ impl CellStore {
         // filter kept: one column at a time, in the store's column-major order.
         let mut kept: Option<Vec<u32>> = None;
         for (rule, &col) in rules.iter_mut().zip(cols) {
-            let rows = filter_column(self, data, col as usize, rule, kept.take());
+            let rows = filter_column(self, data, usize_from_u32(col), rule, kept.take());
             let is_done = rows.is_empty();
             kept = Some(rows);
             if is_done {
                 break;
             }
         }
-        kept.unwrap_or_else(|| (0..data.cells.row_count() as u32).collect())
+        kept.unwrap_or_else(|| (0..u32_from_usize(data.cells.row_count())).collect())
     }
 
     /// Distinct resolved values of a whole column, in first-seen order.
@@ -926,7 +940,7 @@ impl CellStore {
             Some(listed) => {
                 let in_range = listed
                     .iter()
-                    .map(|&row| row as usize)
+                    .map(|&row| usize_from_u32(row))
                     .filter(|row| range.contains(row));
                 distinct_over(self, data, col, in_range, reach)
             }
@@ -935,7 +949,7 @@ impl CellStore {
         };
         QUERY_STATS.with(|stats| {
             let mut current = stats.get();
-            current[1] = current[1].saturating_add(out.text_lengths.len() as u64);
+            current[1] = current[1].saturating_add(u64_from_usize(out.text_lengths.len()));
             stats.set(current);
         });
         out
@@ -967,18 +981,23 @@ impl CellStore {
             return 0;
         }
         if d_row == 0 {
-            return self.data_edge(sheet, order[row] as usize, col, 0, d_col);
+            return self.data_edge(sheet, usize_from_u32(order[row]), col, 0, d_col);
         }
         // A cell is occupied as `dataEdge` decides: a formula is data whatever
         // it returns, as in Excel.
         let occupied = |view: usize| {
             order.get(view).is_some_and(|&r| {
-                let data_row = r as usize;
+                let data_row = usize_from_u32(r);
                 data_row < data.cells.row_count()
                     && data.cells.kind_at(col * data.cells.row_count() + data_row) != KIND_EMPTY
             })
         };
-        edge_scan(row, order.len(), d_row.signum() as isize, occupied) as u32
+        u32_from_usize(edge_scan(
+            row,
+            order.len(),
+            d_row.signum() as isize,
+            occupied,
+        ))
     }
 }
 
@@ -1096,7 +1115,7 @@ impl<'a> DistinctScan<'a> {
         if self.reach.counted {
             self.id_slots
                 .slots
-                .get(id as usize)
+                .get(usize_from_u32(id))
                 .is_some_and(|&stored| stored != 0)
         } else {
             stamp_marked(&self.id_stamps.words, id)
@@ -1289,7 +1308,7 @@ fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
 /// Whether the [`PoolIdStamps`] words `marks` hold the mark of `id`.
 #[inline]
 fn stamp_marked(marks: &[u64], id: u32) -> bool {
-    let index = id as usize;
+    let index = usize_from_u32(id);
     marks
         .get(index / STAMP_WORD_BITS)
         .is_some_and(|&bits| (bits >> (index % STAMP_WORD_BITS)) & 1 != 0)
@@ -1311,10 +1330,10 @@ fn count_listed_text_run(
             return offset;
         }
         let stored = slots
-            .get(payload_str_id(payload) as usize)
+            .get(usize_from_u32(payload_str_id(payload)))
             .copied()
             .unwrap_or_default();
-        let Some(rows_holding) = (stored as usize)
+        let Some(rows_holding) = (usize_from_u32(stored))
             .checked_sub(1)
             .and_then(|slot| counts.get_mut(slot))
         else {
@@ -1516,7 +1535,7 @@ impl DistinctColumn {
             .iter()
             .map(|&units| {
                 let mut piece = String::new();
-                let mut left = units as usize;
+                let mut left = usize_from_u32(units);
                 while left > 0 {
                     let Some(next) = chars.next() else { break };
                     left = left.saturating_sub(next.len_utf16());
@@ -1718,7 +1737,7 @@ impl MatchCache {
     /// match stays out of line.
     #[inline]
     fn matches(&mut self, strings: &StringStorage, id: u32, needle: TextNeedle<'_>) -> bool {
-        let slot = (id as usize) & (MATCH_CACHE_SLOTS - 1);
+        let slot = (usize_from_u32(id)) & (MATCH_CACHE_SLOTS - 1);
         if self.tag[slot] == id {
             return self.hit[slot];
         }
@@ -1946,7 +1965,7 @@ fn sort_finite_number_column_comparison(
             let value = source_number_in_run(&run, index, sheet.cells.is_paged())?;
             let key = finite_number_sort_key(value)?;
             let directed = if ascending { key } else { !key };
-            packed.push(u128::from(directed) << 32 | (index - base) as u128);
+            packed.push(u128::from(directed) << 32 | u128_from_usize(index - base));
         }
         start = run.end;
     }
@@ -1971,7 +1990,7 @@ fn sort_finite_number_column_radix(
             }
             pairs.push((
                 direction(finite_number_sort_key(f64::from_bits(payload))?),
-                row as u32,
+                u32_from_usize(row),
             ));
         }
     } else {
@@ -1986,7 +2005,7 @@ fn sort_finite_number_column_radix(
             for index in run.start..run.end {
                 let value = source_number_in_run(&run, index, paged)?;
                 let key = finite_number_sort_key(value)?;
-                pairs.push((direction(key), (index - base) as u32));
+                pairs.push((direction(key), u32_from_usize(index - base)));
             }
             start = run.end;
         }
@@ -2185,10 +2204,10 @@ mod packed_order_tests {
             let (store, sheet) = mixed_store(&mut random);
             let key_count = 1 + random.below(COLUMNS);
             let cols: Vec<u32> = (0..key_count)
-                .map(|_| random.below(COLUMNS) as u32)
+                .map(|_| u32_from_usize(random.below(COLUMNS)))
                 .collect();
             let ascending: Vec<u8> = (0..key_count).map(|_| random.below(2) as u8).collect();
-            let all_rows: Vec<u32> = (0..ROWS as u32).collect();
+            let all_rows: Vec<u32> = (0..u32_from_usize(ROWS)).collect();
             let mut candidates: Vec<u32> = all_rows
                 .iter()
                 .copied()

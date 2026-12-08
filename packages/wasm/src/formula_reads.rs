@@ -4,6 +4,7 @@
 //! destinations as well as loaded inputs, so a windowed data source must
 //! request both beyond the visible window.
 
+use crate::convert::usize_from_u32;
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
@@ -52,7 +53,7 @@ impl CellStore {
         let clamped_end_row = end_row.min(data.cells.row_count());
         for &col in cols {
             for row in start_row..clamped_end_row {
-                if let Some(key) = cell_key(row, col as usize) {
+                if let Some(key) = cell_key(row, usize_from_u32(col)) {
                     walk.visit(key);
                 }
             }
@@ -163,8 +164,8 @@ impl<'a> ReadWalk<'a> {
             return;
         }
 
-        let rows = (row_end - row_start + 1) as usize;
-        let cols = (col_end - col_start + 1) as usize;
+        let rows = usize_from_u32(row_end - row_start + 1);
+        let cols = usize_from_u32(col_end - col_start + 1);
         let Some(cells) = rows.checked_mul(cols) else {
             return;
         };

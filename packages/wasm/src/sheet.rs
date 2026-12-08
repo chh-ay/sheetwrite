@@ -3,6 +3,7 @@
 //! formulas that read them.
 
 use crate::cells::{CellStorage, PagedShape, SourceCell};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -138,9 +139,14 @@ impl SheetData {
         let clamped_at = at.min(self.cells.row_count());
         self.cells.insert_rows(clamped_at, count)?;
         if count != 0 {
-            self.formulas
-                .insert_rows(names, clamped_at as u32, count as u32, slots);
-            self.visibility.insert_rows(clamped_at as u32, count as u32);
+            self.formulas.insert_rows(
+                names,
+                u32_from_usize(clamped_at),
+                u32_from_usize(count),
+                slots,
+            );
+            self.visibility
+                .insert_rows(u32_from_usize(clamped_at), u32_from_usize(count));
         }
         Ok(())
     }
@@ -160,9 +166,14 @@ impl SheetData {
 
         let clamped_count = count.min(extent - at);
         self.cells.delete_rows(at, clamped_count)?;
-        self.formulas
-            .delete_rows(names, at as u32, clamped_count as u32, slots);
-        self.visibility.delete_rows(at as u32, clamped_count as u32);
+        self.formulas.delete_rows(
+            names,
+            u32_from_usize(at),
+            u32_from_usize(clamped_count),
+            slots,
+        );
+        self.visibility
+            .delete_rows(u32_from_usize(at), u32_from_usize(clamped_count));
         Ok(())
     }
 
@@ -177,8 +188,12 @@ impl SheetData {
         let clamped_at = at.min(self.cells.n_cols());
         self.cells.insert_cols(clamped_at, count)?;
         if count != 0 {
-            self.formulas
-                .insert_cols(names, clamped_at as u32, count as u32, slots);
+            self.formulas.insert_cols(
+                names,
+                u32_from_usize(clamped_at),
+                u32_from_usize(count),
+                slots,
+            );
         }
         Ok(())
     }
@@ -198,8 +213,12 @@ impl SheetData {
 
         let clamped_count = count.min(extent - at);
         self.cells.delete_cols(at, clamped_count)?;
-        self.formulas
-            .delete_cols(names, at as u32, clamped_count as u32, slots);
+        self.formulas.delete_cols(
+            names,
+            u32_from_usize(at),
+            u32_from_usize(clamped_count),
+            slots,
+        );
         Ok(())
     }
 
@@ -235,7 +254,7 @@ pub(crate) fn formula_error_with_entry(
     key: CellKey,
     entry: Option<&FormulaEntry>,
 ) -> Option<FormulaError> {
-    let (row, col) = (key.0 as usize, key.1 as usize);
+    let (row, col) = (usize_from_u32(key.0), usize_from_u32(key.1));
     sheet
         .cells
         .contains_cell(row, col)

@@ -79,7 +79,7 @@ pub(super) fn cond_matches_for_window<F: Fn(usize) -> u32>(
             && rule.c0 <= last_col
             && rule.c1 >= first_col
         {
-            active.push(index as u32);
+            active.push(u32_from_usize(index));
             evaluation.add(rule);
         }
     }
@@ -381,8 +381,8 @@ pub(super) fn visit_rule_values<'a>(
         &single
     };
     for &[r0, c0, r1, c1] in areas {
-        let rows = r0 as usize..(r1 as usize + 1).min(data.cells.row_count());
-        let col_end = (c1 as usize + 1).min(data.cells.n_cols());
-        visit_area_values(store, data, (rows, c0 as usize..col_end), visit);
+        let rows = usize_from_u32(r0)..(usize_from_u32(r1) + 1).min(data.cells.row_count());
+        let col_end = (usize_from_u32(c1) + 1).min(data.cells.n_cols());
+        visit_area_values(store, data, (rows, usize_from_u32(c0)..col_end), visit);
     }
 }

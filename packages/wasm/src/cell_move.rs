@@ -17,6 +17,7 @@
 //! references follow the rule of inserted and deleted rows inside those
 //! columns (see [`CellMove::shift_fate`]).
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
@@ -511,7 +512,7 @@ impl CellStore {
             if !self.sheet_alive[formula_sheet] {
                 continue;
             }
-            let sheet = formula_sheet as u32;
+            let sheet = u32_from_usize(formula_sheet);
             for ((row, col), entry) in data.formulas.iter(&self.formula_slots) {
                 let Some(ast) = entry.ast.as_ref().filter(|_| entry.is_formula()) else {
                     continue;
@@ -592,11 +593,11 @@ impl CellStore {
     }
 
     fn can_dirty(&self, at: BlockAt, edit: &CellMove) -> bool {
-        self.sheets[at.sheet as usize].cells.can_dirty_rect(
-            at.row as usize,
-            at.col as usize,
-            edit.rows as usize,
-            edit.cols as usize,
+        self.sheets[usize_from_u32(at.sheet)].cells.can_dirty_rect(
+            usize_from_u32(at.row),
+            usize_from_u32(at.col),
+            usize_from_u32(edit.rows),
+            usize_from_u32(edit.cols),
         )
     }
 
@@ -606,14 +607,14 @@ impl CellStore {
     fn spills_inside(&self, edit: &CellMove) -> bool {
         let from = edit.from;
         let Some(rect) = DirtyRect::new(
-            from.row as usize,
-            from.col as usize,
-            (from.row + edit.rows - 1) as usize,
-            (from.col + edit.cols - 1) as usize,
+            usize_from_u32(from.row),
+            usize_from_u32(from.col),
+            usize_from_u32(from.row + edit.rows - 1),
+            usize_from_u32(from.col + edit.cols - 1),
         ) else {
             return false;
         };
-        let spill = &self.sheets[from.sheet as usize].spill;
+        let spill = &self.sheets[usize_from_u32(from.sheet)].spill;
         let mut inside = true;
         spill.for_each_anchor_intersecting(&[rect], |anchor| {
             inside &= edit.holds(from, from.sheet, anchor.0, anchor.1);
@@ -625,7 +626,7 @@ impl CellStore {
     /// moves empties the deleted cells the block does not land on.
     fn clear_shift_gap(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
         let (from, to) = (edit.from, edit.to);
-        let sheet = from.sheet as usize;
+        let sheet = usize_from_u32(from.sheet);
         if !edit.shift {
             return true;
         }
@@ -638,7 +639,7 @@ impl CellStore {
             return (from.col..from.col + edit.cols).all(|col| {
                 let at = RangeWriteAt {
                     sheet,
-                    start: (start as usize, col as usize),
+                    start: (usize_from_u32(start), usize_from_u32(col)),
                     revision,
                 };
                 self.write_moved_column(at, FxHashMap::default(), &empty)
@@ -649,7 +650,7 @@ impl CellStore {
         (start..from.col).all(|col| {
             let at = RangeWriteAt {
                 sheet,
-                start: (from.row as usize, col as usize),
+                start: (usize_from_u32(from.row), usize_from_u32(col)),
                 revision,
             };
             self.write_moved_column(at, FxHashMap::default(), &empty)
@@ -660,10 +661,10 @@ impl CellStore {
     /// write the target column by column, so blocks that overlap move whole.
     /// See [`CellStore::write_moved_column`] for why the writer is shared.
     fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
-        let mut columns = Vec::with_capacity(edit.cols as usize);
+        let mut columns = Vec::with_capacity(usize_from_u32(edit.cols));
         for col in 0..edit.cols {
             let mut column = MovedColumn {
-                slots: Vec::with_capacity(edit.rows as usize),
+                slots: Vec::with_capacity(usize_from_u32(edit.rows)),
                 sources: FxHashMap::default(),
             };
             for row in 0..edit.rows {
@@ -676,8 +677,8 @@ impl CellStore {
         let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         let cleared = (from.col..from.col + edit.cols).all(|col| {
             let at = RangeWriteAt {
-                sheet: from.sheet as usize,
-                start: (from.row as usize, col as usize),
+                sheet: usize_from_u32(from.sheet),
+                start: (usize_from_u32(from.row), usize_from_u32(col)),
                 revision,
             };
             self.write_moved_column(at, FxHashMap::default(), &empty)
@@ -685,8 +686,8 @@ impl CellStore {
         cleared
             && (to.col..).zip(columns).all(|(col, column)| {
                 let at = RangeWriteAt {
-                    sheet: to.sheet as usize,
-                    start: (to.row as usize, col as usize),
+                    sheet: usize_from_u32(to.sheet),
+                    start: (usize_from_u32(to.row), usize_from_u32(col)),
                     revision,
                 };
                 self.write_moved_column(at, column.sources, &column.slots)
@@ -704,9 +705,9 @@ impl CellStore {
     ) {
         let MovedColumn { slots, sources } = column;
         let (from, to) = (edit.from, edit.to);
-        let data = &self.sheets[from.sheet as usize];
+        let data = &self.sheets[usize_from_u32(from.sheet)];
         let (row, col) = (from.row + row_offset, from.col + col_offset);
-        let index = data.cells.idx(row as usize, col as usize);
+        let index = data.cells.idx(usize_from_u32(row), usize_from_u32(col));
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
         if kind != KIND_FORMULA {
@@ -719,7 +720,7 @@ impl CellStore {
         }
 
         let target = (to.row + row_offset, to.col + col_offset);
-        let entry = cell_key(row as usize, col as usize)
+        let entry = cell_key(usize_from_u32(row), usize_from_u32(col))
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .and_then(|entry| self.moved_entry(edit, entry, target));
         let Some(moved) = entry else {

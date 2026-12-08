@@ -11,6 +11,7 @@
 //! [`CellStore::settle_pivots`] updates those rows in the caches, writes the
 //! changed output cells and recomputes the formulas that read them.
 
+use crate::convert::{f64_from_usize, u32_from_usize, u32_saturating_from_f64, usize_from_u32};
 use std::collections::BTreeMap;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -162,7 +163,7 @@ struct Payload<'a> {
 /// oversized number.
 fn as_index(number: f64) -> Option<u32> {
     (number >= 0.0 && number.fract() == 0.0 && number <= f64::from(u32::MAX))
-        .then_some(number as u32)
+        .then_some(u32_saturating_from_f64(number))
 }
 
 impl Payload<'_> {
@@ -187,7 +188,7 @@ impl Payload<'_> {
     /// A count of items that each take `numbers_per_item` numbers; a count
     /// the rest of the payload cannot hold is malformed.
     fn count(&mut self, numbers_per_item: usize) -> Option<usize> {
-        let count = self.index()? as usize;
+        let count = usize_from_u32(self.index()?);
         (count.saturating_mul(numbers_per_item) <= self.numbers.len() - self.at).then_some(count)
     }
 
@@ -204,12 +205,14 @@ impl Payload<'_> {
 
     fn text(&mut self) -> Option<String> {
         let index = self.index()?;
-        self.strings.get(index as usize).cloned()
+        self.strings.get(usize_from_u32(index)).cloned()
     }
 
     fn fields(&mut self) -> Option<Vec<usize>> {
         let count = self.count(1)?;
-        (0..count).map(|_| Some(self.index()? as usize)).collect()
+        (0..count)
+            .map(|_| Some(usize_from_u32(self.index()?)))
+            .collect()
     }
 
     fn definition(&mut self) -> Option<SheetPivot> {
@@ -275,7 +278,7 @@ fn base_level(field: usize, rows: &[usize], columns: &[usize]) -> Option<BaseLev
         fields
             .iter()
             .position(|&axis_field| axis_field == field)
-            .map(|index| index as u32 + 1)
+            .map(|index| u32_from_usize(index) + 1)
     };
     level_in(rows)
         .map(|level| BaseLevel {
@@ -326,7 +329,8 @@ impl Payload<'_> {
             columns: vec![false; columns.len()],
         };
         for _ in 0..self.count(SORT_NUMBERS)? {
-            let (axis, field, descending) = (self.index()?, self.index()? as usize, self.index()?);
+            let (axis, field, descending) =
+                (self.index()?, usize_from_u32(self.index()?), self.index()?);
             let (fields, levels) = match axis {
                 SORT_ROWS => (rows, &mut directions.rows),
                 SORT_COLUMNS => (columns, &mut directions.columns),
@@ -389,7 +393,7 @@ impl SourceRect {
         let first = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
         Self {
-            sheet: table.sheet as usize,
+            sheet: usize_from_u32(table.sheet),
             header: table.header_row.then_some(table.row_start),
             first,
             rows: end.saturating_sub(first),
@@ -402,10 +406,10 @@ impl SourceRect {
         let top = self.header.unwrap_or(self.first);
         let bottom = (self.first + self.rows).checked_sub(1)?.max(top);
         DirtyRect::new(
-            top as usize,
-            self.col_start as usize,
-            bottom as usize,
-            (self.col_start + self.cols - 1) as usize,
+            usize_from_u32(top),
+            usize_from_u32(self.col_start),
+            usize_from_u32(bottom),
+            usize_from_u32(self.col_start + self.cols - 1),
         )
     }
 
@@ -472,13 +476,13 @@ struct StoreSource<'a> {
 
 impl PivotSource for StoreSource<'_> {
     fn rows(&self) -> usize {
-        self.rect.rows as usize
+        usize_from_u32(self.rect.rows)
     }
 
     fn width(&self) -> usize {
         self.model
             .as_ref()
-            .map_or(self.rect.cols as usize, ModelSource::width)
+            .map_or((self.rect.cols) as usize, ModelSource::width)
     }
 
     fn header(&self, field: usize) -> Value {
@@ -494,8 +498,8 @@ impl PivotSource for StoreSource<'_> {
             settled_cell_value(
                 self.sheet,
                 self.strings,
-                row as usize,
-                self.rect.col_start as usize + field,
+                usize_from_u32(row),
+                usize_from_u32(self.rect.col_start) + field,
                 self.slots,
             )
         })
@@ -508,8 +512,8 @@ impl PivotSource for StoreSource<'_> {
         settled_cell_value(
             self.sheet,
             self.strings,
-            self.rect.first as usize + row,
-            self.rect.col_start as usize + field,
+            usize_from_u32(self.rect.first) + row,
+            usize_from_u32(self.rect.col_start) + field,
             self.slots,
         )
     }
@@ -961,7 +965,12 @@ impl CellStore {
         else {
             return PivotOutput::default();
         };
-        self.pivot_query_family(sheet, index, query, (first as usize, second as usize))
+        self.pivot_query_family(
+            sheet,
+            index,
+            query,
+            (usize_from_u32(first), usize_from_u32(second)),
+        )
     }
 }
 
@@ -983,23 +992,33 @@ impl CellStore {
             let record: [u32; STATUS_STRIDE] = match (pivot.error, &pivot.layout) {
                 (Some(error), _) => {
                     let user_anchor = data.formulas.contains((row, col))
-                        || (data.cells.contains_cell(row as usize, col as usize)
-                            && data
-                                .cells
-                                .source_kind_at(data.cells.idx(row as usize, col as usize))
-                                != KIND_EMPTY);
+                        || (data
+                            .cells
+                            .contains_cell(usize_from_u32(row), usize_from_u32(col))
+                            && data.cells.source_kind_at(
+                                data.cells.idx(usize_from_u32(row), usize_from_u32(col)),
+                            ) != KIND_EMPTY);
                     let size = u32::from(!user_anchor);
-                    [error.slot() as u32 + 1, row, col, size, size, 0, 0, 0]
+                    [
+                        u32_from_usize(error.slot()) + 1,
+                        row,
+                        col,
+                        size,
+                        size,
+                        0,
+                        0,
+                        0,
+                    ]
                 }
                 (None, Some(layout)) => [
                     0,
                     row,
                     col,
-                    layout.rows as u32,
-                    layout.cols as u32,
-                    layout.header_rows as u32,
-                    layout.label_cols as u32,
-                    layout.page_rows as u32,
+                    u32_from_usize(layout.rows),
+                    u32_from_usize(layout.cols),
+                    u32_from_usize(layout.header_rows),
+                    u32_from_usize(layout.label_cols),
+                    u32_from_usize(layout.page_rows),
                 ],
                 (None, None) => [0, row, col, 0, 0, 0, 0, 0],
             };
@@ -1217,8 +1236,8 @@ impl PivotOutput {
     fn push_cell_path(&mut self, cache: &PivotCache, path: &CellPath) {
         let index = |value: Option<usize>| value.map_or(0, |at| at + 1);
         let (axis, depth) = match path.field {
-            Some((true, depth)) => (1, depth as usize),
-            Some((false, depth)) => (2, depth as usize),
+            Some((true, depth)) => (1, usize_from_u32(depth)),
+            Some((false, depth)) => (2, usize_from_u32(depth)),
             None => (0, 0),
         };
         let row_items = path
@@ -1243,7 +1262,7 @@ impl PivotOutput {
             .into_iter()
             .chain(items.clone().map(|(field, _)| *field))
         {
-            self.push(&Value::Number(word as f64));
+            self.push(&Value::Number(f64_from_usize(word)));
         }
         for (_, key) in items {
             self.push(key);
@@ -1259,7 +1278,7 @@ impl PivotOutput {
                 (2, 0.0)
             }
             Value::Bool(flag) => (3, f64::from(u8::from(*flag))),
-            Value::Error(error) => (4, error.slot() as f64),
+            Value::Error(error) => (4, f64_from_usize(error.slot())),
         };
         self.kinds.push(kind);
         self.numbers.push(number);
@@ -1328,8 +1347,8 @@ impl CellStore {
                     .get(*sheet)
                     .filter(|_| self.sheet_alive.get(*sheet).copied().unwrap_or(false))
                     .ok_or(FormulaError::Ref)?;
-                if rows.1 as usize >= data.cells.row_count()
-                    || cols.1 as usize >= data.cells.n_cols()
+                if usize_from_u32(rows.1) >= data.cells.row_count()
+                    || usize_from_u32(cols.1) >= data.cells.n_cols()
                 {
                     return Err(FormulaError::Ref);
                 }
@@ -1473,7 +1492,7 @@ impl CellStore {
     /// pivot reference is one of its reads, as in Excel, where it depends on
     /// its pivot instead of being volatile.
     fn mark_pivot_data_readers_dirty(&mut self, changed: &mut Vec<usize>) {
-        let reads_changed = |sheet: u32| changed.contains(&(sheet as usize));
+        let reads_changed = |sheet: u32| changed.contains(&(usize_from_u32(sheet)));
         let readers: Vec<AbsCellKey> = self
             .formula_slots
             .pivot_readers()
@@ -1492,7 +1511,7 @@ impl CellStore {
             .map(|(key, _)| key)
             .collect();
         for key in readers {
-            let sheet = key.sheet as usize;
+            let sheet = usize_from_u32(key.sheet);
             self.sheets[sheet].formulas.mark_cell_dirty(key.local());
             if !changed.contains(&sheet) {
                 changed.push(sheet);
@@ -1604,7 +1623,7 @@ impl CellStore {
         // chart's copy of a worksheet pivot right of the last column. The
         // pivot keeps its layout and `pivotOutput` reads the cells from the
         // cache. No cell changes, so no sheet is dirty.
-        if anchor.1 as usize >= self.sheets[owner].cells.n_cols() {
+        if usize_from_u32(anchor.1) >= self.sheets[owner].cells.n_cols() {
             footprints[index].attempt = None;
             pivot.attempt = None;
             pivot.error = None;
@@ -1765,7 +1784,7 @@ impl CellStore {
         let values = offsets
             .iter()
             .map(|&offset| (offset, cache.cell(layout, offset)));
-        self.write_pivot_values(at.sheet as usize, at.local(), layout.cols, values)
+        self.write_pivot_values(usize_from_u32(at.sheet), at.local(), layout.cols, values)
     }
 
     /// Writes `(offset, value)` cells into installed output that is `cols`
@@ -1781,10 +1800,12 @@ impl CellStore {
         let mut changed = Vec::new();
         for (offset, value) in values {
             let cell = (
-                anchor.0 + (offset / cols) as u32,
-                anchor.1 + (offset % cols) as u32,
+                anchor.0 + u32_from_usize(offset / cols),
+                anchor.1 + u32_from_usize(offset % cols),
             );
-            let index = data.cells.idx(cell.0 as usize, cell.1 as usize);
+            let index = data
+                .cells
+                .idx(usize_from_u32(cell.0), usize_from_u32(cell.1));
             let slot = calculated_slot(&mut self.strings, &value);
             if data.cells.calculated_cell_at(index) != Some(slot) {
                 assert!(
@@ -1941,8 +1962,8 @@ impl CellStore {
             settled_cell_value(
                 &self.sheets[sheet],
                 &self.strings,
-                attempt.anchor.0 as usize + offset / layout.cols,
-                attempt.anchor.1 as usize + offset % layout.cols,
+                usize_from_u32(attempt.anchor.0) + offset / layout.cols,
+                usize_from_u32(attempt.anchor.1) + offset % layout.cols,
                 &self.formula_slots,
             )
         };
@@ -2016,13 +2037,13 @@ fn capture_source(
     }
     // Formula results stored in the pass are not dirty seeds.
     for key in affected.into_iter().flat_map(|work| work.keys(slots)) {
-        if key.sheet as usize == rect.sheet {
+        if usize_from_u32(key.sheet) == rect.sheet {
             rect.touch(key.local(), pending);
         }
     }
     // Rebuilding reads each row once; updating more rows than the source
     // holds would cost more.
-    if pending.rows.len() > rect.rows as usize {
+    if pending.rows.len() > usize_from_u32(rect.rows) {
         pending.rows = Vec::new();
         pending.rebuild = true;
     }

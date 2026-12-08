@@ -3,6 +3,7 @@
 
 use crate::calc::Ast;
 use crate::cells::payload_num;
+use crate::convert::usize_from_u32;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value, KIND_NUMBER};
 
@@ -62,10 +63,13 @@ fn fold_rows(store: &CellStore, slot: &Slot, fold: &mut ReductionFold) -> Result
         return fold.push(&Value::Blank);
     }
     // Without its sheet every row reads `#REF!`, and the first one stops the read.
-    let data = store.sheets.get(*sheet as usize).ok_or(FormulaError::Ref)?;
-    let column = *col as usize;
+    let data = store
+        .sheets
+        .get(usize_from_u32(*sheet))
+        .ok_or(FormulaError::Ref)?;
+    let column = usize_from_u32(*col);
     for &data_row in rows.iter() {
-        let row = *first_row as usize + data_row as usize;
+        let row = usize_from_u32(*first_row) + usize_from_u32(data_row);
         let source = if data.cells.contains_cell(row, column) {
             data.cells.loaded_source_at(row, column)
         } else {

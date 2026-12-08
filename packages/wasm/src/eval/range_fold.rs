@@ -1,6 +1,7 @@
 //! Typed range folds: reductions read a range's kind and payload arrays in
 //! place instead of building a value per cell.
 
+use crate::convert::usize_from_u32;
 use std::ops::Range;
 
 use super::areas::has_areas;
@@ -176,12 +177,13 @@ impl CellStore {
         let mut reader = RangeReader::new(self, range, depth)?;
         let (rows, cols) = reader.shape();
 
-        let data = &self.sheets[range.sheet as usize];
+        let data = &self.sheets[usize_from_u32(range.sheet)];
         let dense = data.cells.dense_sources();
         if cols == 1 && dense.is_none() && depth < FORMULA_RECURSION_LIMIT {
-            let start = data
-                .cells
-                .idx(range.row_start as usize, range.col_start as usize);
+            let start = data.cells.idx(
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+            );
             if let Some(result) = fold_paged_number_column(&data.cells, start..start + rows, fold) {
                 return result.map(|()| true);
             }
@@ -198,8 +200,8 @@ impl CellStore {
         };
 
         let RawCells { kinds, payloads } = sources.raw();
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
+        let row_start = usize_from_u32(range.row_start);
+        let col_start = usize_from_u32(range.col_start);
 
         // A single column is one contiguous run of storage: fold it as a
         // slice when it holds only numbers and empty cells.
@@ -365,6 +367,7 @@ const fn sum_value(sum: Result<f64, FormulaError>) -> EvalResult {
 
 #[cfg(test)]
 mod tests {
+    use crate::convert::f64_from_usize;
     use crate::store::CellStore;
 
     /// A: 0.1, "7", TRUE, blank, 0.2, =A1*3, =1/0 in rows 1-7. B1:B3 hold
@@ -413,8 +416,8 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(5, 50);
         for row in 0..50 {
-            store.set_number(sheet, row, 0, row as f64, 0);
-            store.set_number(sheet, row, 1, row as f64, 0);
+            store.set_number(sheet, row, 0, f64_from_usize(row), 0);
+            store.set_number(sheet, row, 1, f64_from_usize(row), 0);
         }
         store.set_string(sheet, 10, 0, "text", 0);
         store.set_number(sheet, 40, 1, f64::NEG_INFINITY, 0);

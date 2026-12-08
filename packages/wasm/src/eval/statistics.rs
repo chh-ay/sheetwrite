@@ -1,6 +1,9 @@
 //! Statistical function family dispatch.
 
 use crate::calc::Func;
+use crate::convert::{
+    f64_from_usize, f64_nearest_from_i64, i64_saturating_from_f64, usize_saturating_from_f64,
+};
 use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT};
 
 use super::criteria::Criterion;
@@ -204,10 +207,13 @@ fn number_at(
 /// Argument `index` as an integer, truncated toward zero.
 fn integer_at(values: &StatisticArgs, index: usize) -> Result<i64, FormulaError> {
     let number = number_at(values, index, None)?;
-    if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
+    if !number.is_finite()
+        || number < f64_nearest_from_i64(i64::MIN)
+        || number > f64_nearest_from_i64(i64::MAX)
+    {
         return Err(FormulaError::Num);
     }
-    Ok(number.trunc() as i64)
+    Ok(i64_saturating_from_f64(number.trunc()))
 }
 
 fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
@@ -312,7 +318,7 @@ fn rank_eq(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
             }
         })
         .count();
-    Ok((before + 1) as f64)
+    Ok(f64_from_usize(before + 1))
 }
 
 /// [`rank_eq`] over the sorted numbers of a shared range: the same checks
@@ -330,7 +336,7 @@ fn sorted_rank(values: &StatisticArgs, target: f64) -> Result<f64, FormulaError>
     } else {
         sorted.len() - through
     };
-    Ok((before + 1) as f64)
+    Ok(f64_from_usize(before + 1))
 }
 
 fn percentile_inc(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
@@ -347,7 +353,7 @@ fn quartile_inc(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
         return Err(FormulaError::Num);
     }
     let numbers = values.numbers(0, MAX_SELECTION_VALUES)?;
-    percentile(numbers, quartile as f64 * 0.25)
+    percentile(numbers, f64_nearest_from_i64(quartile) * 0.25)
 }
 
 /// The `PERCENTILE.INC` of `numbers` at `fraction`, which it reorders;
@@ -356,9 +362,9 @@ pub(crate) fn percentile(numbers: &mut [f64], fraction: f64) -> Result<f64, Form
     if numbers.is_empty() || !(0.0..=1.0).contains(&fraction) {
         return Err(FormulaError::Num);
     }
-    let rank = (numbers.len() - 1) as f64 * fraction;
-    let lower_index = rank.floor() as usize;
-    let interpolation = rank - lower_index as f64;
+    let rank = f64_from_usize(numbers.len() - 1) * fraction;
+    let lower_index = usize_saturating_from_f64(rank.floor());
+    let interpolation = rank - f64_from_usize(lower_index);
     let (_, lower_slot, right) = numbers.select_nth_unstable_by(lower_index, f64::total_cmp);
     if interpolation == 0.0 {
         return Ok(*lower_slot);
@@ -383,7 +389,7 @@ impl Moments {
     fn push(&mut self, value: f64) -> Result<(), FormulaError> {
         self.count += 1;
         let delta = value - self.mean;
-        self.mean += delta / self.count as f64;
+        self.mean += delta / f64_from_usize(self.count);
         self.m2 += delta * (value - self.mean);
         if self.mean.is_finite() && self.m2.is_finite() {
             Ok(())
@@ -414,7 +420,7 @@ fn variance(numbers: &[f64], spread: Spread) -> Result<f64, FormulaError> {
         }
         moments.count
     };
-    let variance = (moments.m2 / divisor as f64).max(0.0);
+    let variance = (moments.m2 / f64_from_usize(divisor)).max(0.0);
     Ok(if spread.is_deviation() {
         variance.sqrt()
     } else {
@@ -462,7 +468,7 @@ fn counted_average(values: &FuncAccumulator) -> Result<f64, FormulaError> {
         return Err(FormulaError::DivZero);
     }
 
-    Ok(numbers.iter().sum::<f64>() / numbers.len() as f64)
+    Ok(numbers.iter().sum::<f64>() / f64_from_usize(numbers.len()))
 }
 
 /// MAXA and MINA: 0 when there is no value.
@@ -496,7 +502,7 @@ fn geomean(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
         correction = (next - sum) - adjusted;
         sum = next;
     }
-    let result = (sum / numbers.len() as f64).exp();
+    let result = (sum / f64_from_usize(numbers.len())).exp();
     if result.is_finite() {
         Ok(result)
     } else {
@@ -525,7 +531,7 @@ impl PairedMoments {
     /// Adds the pair `x`, `y`; `#NUM!` once a moment stops being finite.
     pub(super) fn push(&mut self, x: f64, y: f64) -> Result<(), FormulaError> {
         self.count += 1;
-        let divisor = self.count as f64;
+        let divisor = f64_from_usize(self.count);
         let delta_x = x - self.mean_x;
         let delta_y = y - self.mean_y;
         self.mean_x += delta_x / divisor;
@@ -619,14 +625,14 @@ impl PairedMoments {
                 if self.count < 2 {
                     Err(FormulaError::DivZero)
                 } else {
-                    Ok(self.co_moment / (self.count - 1) as f64)
+                    Ok(self.co_moment / f64_from_usize(self.count - 1))
                 }
             }
             PairedKind::PopulationCovariance => {
                 if self.count == 0 {
                     Err(FormulaError::DivZero)
                 } else {
-                    Ok(self.co_moment / self.count as f64)
+                    Ok(self.co_moment / f64_from_usize(self.count))
                 }
             }
         }
@@ -648,15 +654,15 @@ fn count_blank(values: &FuncAccumulator) -> Value {
     {
         return Value::Error(FormulaError::Value);
     }
-    Value::number(
+    Value::number(f64_from_usize(
         entries
             .iter()
             .filter(|entry| {
                 matches!(entry.value, Value::Blank)
                     || matches!(&entry.value, Value::Text(text) if text.is_empty())
             })
-            .count() as f64,
-    )
+            .count(),
+    ))
 }
 
 fn conditional_extreme(values: &FuncAccumulator, maximum: bool) -> Value {

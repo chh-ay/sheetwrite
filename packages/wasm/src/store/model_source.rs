@@ -10,6 +10,7 @@ use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
 };
 use super::CellStore;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::types::{FormulaError, Value};
 
@@ -111,7 +112,7 @@ impl<'a> ModelSource<'a> {
             return Value::Error(FormulaError::Ref);
         };
 
-        match self.row_in(field_info.route, row as u32) {
+        match self.row_in(field_info.route, u32_from_usize(row)) {
             Ok(matched) => self.store.key_value(field_info.column, matched),
             Err(value) => value,
         }
@@ -125,7 +126,7 @@ impl<'a> ModelSource<'a> {
         };
 
         let parent_row = self.row_in(hop.parent, row)?;
-        match hop.rows[parent_row as usize] {
+        match hop.rows[usize_from_u32(parent_row)] {
             NO_MATCH | BLANK_KEY => Err(Value::Blank),
             KEY_ERROR => Err(self.store.key_value(hop.from, parent_row)),
             matched => Ok(matched),

@@ -24,6 +24,7 @@ mod exact_sum;
 mod layout;
 mod update;
 
+use crate::convert::{f64_from_usize, u32_from_usize, u64_from_usize, usize_from_u32};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -598,7 +599,8 @@ struct RankedField {
 fn hide_failing(items: &mut [RankedItem], rule: ValueRule, hidden: &mut [bool]) {
     let ValueRule::Top { bottom, by, count } = rule else {
         for item in items.iter() {
-            hidden[item.group as usize] |= !item.number.is_some_and(|number| rule.compares(number));
+            hidden[usize_from_u32(item.group)] |=
+                !item.number.is_some_and(|number| rule.compares(number));
         }
         return;
     };
@@ -630,15 +632,15 @@ fn keep_top(siblings: &[RankedItem], by: TopBy, count: f64, hidden: &mut [bool])
     let mut reached = 0.0;
     for (rank, item) in siblings.iter().enumerate() {
         let Some(number) = item.number else {
-            hidden[item.group as usize] = true;
+            hidden[usize_from_u32(item.group)] = true;
             continue;
         };
         let keeps = match by {
-            TopBy::Items => (rank as f64) < limit,
+            TopBy::Items => (f64_from_usize(rank)) < limit,
             TopBy::Percent | TopBy::Sum => reached < limit,
         };
         reached += number.abs();
-        hidden[item.group as usize] |= !keeps;
+        hidden[usize_from_u32(item.group)] |= !keeps;
     }
 }
 
@@ -911,7 +913,7 @@ impl Axis {
     /// label. The caller checked that no key is an error. Returns the leaf
     /// group and whether a group was created or relabeled.
     fn enter(&mut self, keys: &[Value], row: u32) -> (u32, bool) {
-        self.groups[ROOT as usize].rows += 1;
+        self.groups[usize_from_u32(ROOT)].rows += 1;
         let mut parent = ROOT;
         let mut changed = false;
         for (level, value) in keys.iter().enumerate() {
@@ -919,7 +921,7 @@ impl Axis {
             let part = key_part(value).unwrap_or(KeyPart::Blank);
             let hash = key_hash(parent, &part);
             let group = if let Some(group) = self.find(parent, hash, value) {
-                let entry = &mut self.groups[group as usize];
+                let entry = &mut self.groups[usize_from_u32(group)];
                 if row <= entry.donor && entry.label != *value {
                     // Equal keys keep one hash, so relabeling keeps the
                     // group in its chain.
@@ -934,13 +936,13 @@ impl Axis {
                     label: value.clone(),
                     donor: row,
                     parent,
-                    depth: level as u32 + 1,
+                    depth: u32_from_usize(level) + 1,
                     rows: 0,
                     next_same_hash: NO_GROUP,
                 };
                 self.insert(hash, group)
             };
-            self.groups[group as usize].rows += 1;
+            self.groups[usize_from_u32(group)].rows += 1;
             parent = group;
         }
         (parent, changed)
@@ -949,7 +951,7 @@ impl Axis {
     fn find(&self, parent: u32, hash: u64, value: &Value) -> Option<u32> {
         let mut group = *self.by_hash.get(&hash)?;
         while group != NO_GROUP {
-            let candidate = &self.groups[group as usize];
+            let candidate = &self.groups[usize_from_u32(group)];
             if candidate.parent == parent && compare_group_values(&candidate.label, value).is_eq() {
                 return Some(group);
             }
@@ -964,11 +966,11 @@ impl Axis {
         group.next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
 
         let index = if let Some(index) = self.free.pop() {
-            self.groups[index as usize] = group;
+            self.groups[usize_from_u32(index)] = group;
             index
         } else {
             self.groups.push(group);
-            (self.groups.len() - 1) as u32
+            u32_from_usize(self.groups.len() - 1)
         };
 
         self.by_hash.insert(hash, index);
@@ -987,8 +989,8 @@ impl Axis {
         loop {
             let still_holds_row = kept != NO_GROUP
                 && group != ROOT
-                && self.ancestor(kept, self.groups[group as usize].depth) == group;
-            let entry = &mut self.groups[group as usize];
+                && self.ancestor(kept, self.groups[usize_from_u32(group)].depth) == group;
+            let entry = &mut self.groups[usize_from_u32(group)];
             entry.rows -= 1;
             if group == ROOT {
                 return removed;
@@ -1022,13 +1024,13 @@ impl Axis {
             // A later leave emptied the group (its slot may since hold a new
             // group with another label row), or a lower row entered and
             // named it: nothing to find.
-            let entry = &self.groups[group as usize];
+            let entry = &self.groups[usize_from_u32(group)];
             if entry.rows == 0 || entry.donor != old_donor {
                 continue;
             }
             let depth = entry.depth;
-            let start = old_donor as usize + 1;
-            let next = if depth as usize == self.width {
+            let start = usize_from_u32(old_donor) + 1;
+            let next = if usize_from_u32(depth) == self.width {
                 // A leaf group's members are the rows whose leaf it is: one
                 // comparison per row, where walking each row's ancestors
                 // costs a parent chain. Leaf groups have the most rows
@@ -1049,9 +1051,9 @@ impl Axis {
 
             // The donor is a member, so its key equals the group's and the
             // group keeps its hash chain.
-            let label = source.value(donor, fields[depth as usize - 1]);
-            let entry = &mut self.groups[group as usize];
-            entry.donor = donor as u32;
+            let label = source.value(donor, fields[usize_from_u32(depth) - 1]);
+            let entry = &mut self.groups[usize_from_u32(group)];
+            entry.donor = u32_from_usize(donor);
             if entry.label != label {
                 entry.label = label;
                 relabeled = true;
@@ -1061,7 +1063,7 @@ impl Axis {
     }
 
     fn remove(&mut self, group: u32) {
-        let entry = &self.groups[group as usize];
+        let entry = &self.groups[usize_from_u32(group)];
         // A group's label is one of its rows' keys, never an error.
         let part = key_part(&entry.label).unwrap_or(KeyPart::Blank);
         let hash = key_hash(entry.parent, &part);
@@ -1076,13 +1078,13 @@ impl Axis {
             }
         } else if let Some(&head) = self.by_hash.get(&hash) {
             let mut previous = head;
-            while self.groups[previous as usize].next_same_hash != group {
-                previous = self.groups[previous as usize].next_same_hash;
+            while self.groups[usize_from_u32(previous)].next_same_hash != group {
+                previous = self.groups[usize_from_u32(previous)].next_same_hash;
             }
-            self.groups[previous as usize].next_same_hash = next;
+            self.groups[usize_from_u32(previous)].next_same_hash = next;
         }
 
-        let entry = &mut self.groups[group as usize];
+        let entry = &mut self.groups[usize_from_u32(group)];
         entry.label = Value::Blank;
         entry.parent = NO_GROUP;
         entry.next_same_hash = NO_GROUP;
@@ -1096,7 +1098,7 @@ impl Axis {
     fn selects(&self, leaf: u32, keys: &[Value], row: u32) -> bool {
         let mut group = leaf;
         for key in keys.iter().rev() {
-            let entry = &self.groups[group as usize];
+            let entry = &self.groups[usize_from_u32(group)];
             let same = if entry.donor == row {
                 entry.label == *key
             } else {
@@ -1118,13 +1120,13 @@ impl Axis {
             if group == ROOT {
                 return;
             }
-            group = self.groups[group as usize].parent;
+            group = self.groups[usize_from_u32(group)].parent;
         }
     }
 
     fn ancestor(&self, mut group: u32, depth: u32) -> u32 {
-        while self.groups[group as usize].depth > depth {
-            group = self.groups[group as usize].parent;
+        while self.groups[usize_from_u32(group)].depth > depth {
+            group = self.groups[usize_from_u32(group)].parent;
         }
         group
     }
@@ -1133,9 +1135,9 @@ impl Axis {
     /// key or an ancestor's, `Total` just below a subtotal, `Grand Total` for
     /// the root, or blank.
     fn level_label(&self, group: u32, level: usize) -> Value {
-        let depth = self.groups[group as usize].depth as usize;
+        let depth = usize_from_u32(self.groups[group as usize].depth);
         if level < depth {
-            self.groups[self.ancestor(group, level as u32 + 1) as usize]
+            self.groups[usize_from_u32(self.ancestor(group, level as u32 + 1))]
                 .label
                 .clone()
         } else if level == depth {
@@ -1152,10 +1154,10 @@ impl Axis {
     /// Whether `group` or one of its ancestors is marked in `hidden`.
     fn hides(&self, mut group: u32, hidden: &[bool]) -> bool {
         while group != ROOT && group != NO_GROUP {
-            if hidden[group as usize] {
+            if hidden[usize_from_u32(group)] {
                 return true;
             }
-            group = self.groups[group as usize].parent;
+            group = self.groups[usize_from_u32(group)].parent;
         }
         false
     }
@@ -1169,12 +1171,14 @@ impl Axis {
             return vec![ROOT];
         }
 
-        let mut children: Vec<u32> = (1..self.groups.len() as u32)
-            .filter(|&group| self.groups[group as usize].rows > 0)
+        let mut children: Vec<u32> = (1..u32_from_usize(self.groups.len()))
+            .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
             .collect();
         sort_indices_by(&mut children, &mut |left, right| {
-            let (left_group, right_group) =
-                (&self.groups[left as usize], &self.groups[right as usize]);
+            let (left_group, right_group) = (
+                &self.groups[usize_from_u32(left)],
+                &self.groups[usize_from_u32(right)],
+            );
             left_group
                 .parent
                 .cmp(&right_group.parent)
@@ -1184,11 +1188,11 @@ impl Axis {
         // Children of one parent are adjacent after the sort.
         let mut spans: FxHashMap<u32, Range<u32>> = FxHashMap::default();
         for (position, &group) in children.iter().enumerate() {
-            let parent = self.groups[group as usize].parent;
+            let parent = self.groups[usize_from_u32(group)].parent;
             spans
                 .entry(parent)
-                .and_modify(|span| span.end = position as u32 + 1)
-                .or_insert(position as u32..position as u32 + 1);
+                .and_modify(|span| span.end = u32_from_usize(position) + 1)
+                .or_insert((position) as u32..(position) as u32 + 1);
         }
 
         let mut order = Vec::with_capacity(children.len());
@@ -1197,7 +1201,7 @@ impl Axis {
         while let Some(&mut (group, ref mut cursor)) = stack.last_mut() {
             let end = spans.get(&group).map_or(0, |span| span.end);
             if *cursor < end {
-                let child = children[*cursor as usize];
+                let child = children[usize_from_u32(*cursor)];
                 *cursor += 1;
                 order.push(child);
                 stack.push((child, spans.get(&child).map_or(0, |span| span.start)));
@@ -1237,19 +1241,19 @@ impl TextIds {
     /// The id of `folded`, a case fold from [`fold_case`].
     fn acquire(&mut self, folded: &str) -> u32 {
         if let Some(&id) = self.ids.get(folded) {
-            self.uses[id as usize] += 1;
+            self.uses[usize_from_u32(id)] += 1;
             return id;
         }
 
         let shared: Rc<str> = Rc::from(folded);
         let id = if let Some(id) = self.free.pop() {
-            self.texts[id as usize] = Some(Rc::clone(&shared));
-            self.uses[id as usize] = 1;
+            self.texts[usize_from_u32(id)] = Some(Rc::clone(&shared));
+            self.uses[usize_from_u32(id)] = 1;
             id
         } else {
             self.texts.push(Some(Rc::clone(&shared)));
             self.uses.push(1);
-            (self.texts.len() - 1) as u32
+            u32_from_usize(self.texts.len() - 1)
         };
 
         self.ids.insert(shared, id);
@@ -1257,10 +1261,10 @@ impl TextIds {
     }
 
     fn release(&mut self, id: u32) {
-        let uses = &mut self.uses[id as usize];
+        let uses = &mut self.uses[usize_from_u32(id)];
         *uses -= 1;
         if *uses == 0 {
-            if let Some(text) = self.texts[id as usize].take() {
+            if let Some(text) = self.texts[usize_from_u32(id)].take() {
                 self.ids.remove(&text);
             }
             self.free.push(id);
@@ -1459,9 +1463,9 @@ impl Partial {
                     .map_or(0.0, |(&(_, bits), _)| number_from_ordered_bits(bits)),
             ),
             Aggregation::CountA => Value::number(f64::from(self.nonblank)),
-            Aggregation::DistinctCount => {
-                Value::number(self.multiset.as_ref().map_or(0, |multiset| multiset.len()) as f64)
-            }
+            Aggregation::DistinctCount => Value::number(f64_from_usize(
+                self.multiset.as_ref().map_or(0, |multiset| multiset.len()),
+            )),
             Aggregation::Product => self.product(),
             Aggregation::StdDev | Aggregation::StdDevP | Aggregation::Var | Aggregation::VarP => {
                 self.deviation(aggregation)
@@ -1561,13 +1565,13 @@ impl AxisOrder<'_> {
         left_group: &AxisGroup,
         right_group: &AxisGroup,
     ) -> std::cmp::Ordering {
-        let level = left_group.depth as usize - 1;
+        let level = usize_from_u32(left_group.depth) - 1;
         let labels = compare_group_values(&left_group.label, &right_group.label);
         if let Some(descending) = self.sort.levels.get(level).copied().flatten() {
             let value = |group: u32| {
                 self.sort
                     .values
-                    .get(group as usize)
+                    .get(usize_from_u32(group))
                     .unwrap_or(&Value::Blank)
             };
             return compare_by_value(value(left), value(right), descending).then(labels);
@@ -1800,7 +1804,7 @@ impl ValuePlan {
                 (value.measure.is_none() && value.calculated(first_calculated).is_none()).then(
                     || {
                         values.push(value.clone());
-                        (values.len() - 1) as u32
+                        u32_from_usize(values.len() - 1)
                     },
                 )
             })
@@ -1845,7 +1849,7 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
         });
         values.len() - 1
     });
-    slot as u32
+    u32_from_usize(slot)
 }
 
 /// The groups of each axis that value filters hide, by group id.
@@ -1876,10 +1880,10 @@ impl ShownAncestors {
         let mut ids = vec![NO_GROUP; axis.groups.len()];
         let mut groups = Vec::new();
         for (index, entry) in axis.groups.iter().enumerate() {
-            let group = index as u32;
+            let group = u32_from_usize(index);
             let live = entry.rows > 0 || group == ROOT;
             if entry.depth == depth && live && shown(group) {
-                ids[group as usize] = groups.len() as u32;
+                ids[usize_from_u32(group)] = u32_from_usize(groups.len());
                 groups.push(group);
             }
         }
@@ -1888,8 +1892,8 @@ impl ShownAncestors {
             .iter()
             .enumerate()
             .map(|(group, entry)| {
-                if entry.depth as usize == axis.width && entry.rows > 0 {
-                    ids[axis.ancestor(group as u32, depth) as usize]
+                if usize_from_u32(entry.depth) == axis.width && entry.rows > 0 {
+                    ids[usize_from_u32(axis.ancestor(group as u32, depth))]
                 } else {
                     NO_GROUP
                 }
@@ -1970,17 +1974,17 @@ impl AncestorRows {
     /// The run of the ancestors of `groups`, whose depths are at least
     /// [`AncestorRows::depths`]; `None` when that pair has no rows.
     pub(crate) fn run(&self, cache: &PivotCache, groups: (u32, u32)) -> Option<usize> {
-        let row = self.row_ids[cache.row_axis.ancestor(groups.0, self.depths.0) as usize];
-        let col = self.col_ids[cache.col_axis.ancestor(groups.1, self.depths.1) as usize];
-        let first = *self.row_runs.get(row as usize)? as usize;
-        let end = *self.row_runs.get(row as usize + 1)? as usize;
+        let row = self.row_ids[usize_from_u32(cache.row_axis.ancestor(groups.0, self.depths.0))];
+        let col = self.col_ids[usize_from_u32(cache.col_axis.ancestor(groups.1, self.depths.1))];
+        let first = usize_from_u32(*self.row_runs.get(row as usize)?);
+        let end = usize_from_u32(*self.row_runs.get(row as usize + 1)?);
         let offset = self.run_cols[first..end].binary_search(&col).ok()?;
         Some(first + offset)
     }
 
     /// The base rows of run `run`, ascending.
     pub(crate) fn rows(&self, run: usize) -> &[u32] {
-        &self.order[self.run_starts[run] as usize..self.run_starts[run + 1] as usize]
+        &self.order[usize_from_u32(self.run_starts[run])..usize_from_u32(self.run_starts[run + 1])]
     }
 }
 
@@ -2003,30 +2007,30 @@ fn dense_ancestors(axis: &Axis, depth: u32) -> DenseAncestors {
         .iter()
         .enumerate()
         .map(|(group, entry)| {
-            if entry.depth as usize == axis.width && entry.rows > 0 {
-                ids[axis.ancestor(group as u32, depth) as usize]
+            if usize_from_u32(entry.depth) == axis.width && entry.rows > 0 {
+                ids[usize_from_u32(axis.ancestor(group as u32, depth))]
             } else {
                 NO_GROUP
             }
         })
         .collect();
-    (ids, leaves, count as usize)
+    (ids, leaves, usize_from_u32(count))
 }
 
 /// Orders `rows` stably by `key_of[row]`. Every key is below `keys`.
 fn counting_sort(rows: &[u32], keys: usize, key_of: &[u32]) -> Vec<u32> {
-    let key = |row: u32| key_of[row as usize];
+    let key = |row: u32| key_of[usize_from_u32(row)];
     let mut starts = vec![0u32; keys + 1];
     for &row in rows {
-        starts[key(row) as usize + 1] += 1;
+        starts[usize_from_u32(key(row)) + 1] += 1;
     }
     for index in 1..starts.len() {
         starts[index] += starts[index - 1];
     }
     let mut sorted = vec![0; rows.len()];
     for &row in rows {
-        let slot = &mut starts[key(row) as usize];
-        sorted[*slot as usize] = row;
+        let slot = &mut starts[usize_from_u32(key(row))];
+        sorted[usize_from_u32(*slot)] = row;
         *slot += 1;
     }
     sorted
@@ -2076,7 +2080,7 @@ fn contribution(
         number @ Value::Number(_) => match range_number(&number) {
             Ok(Some(finite)) => (CONTRIBUTION_NUMBER, finite.to_bits()),
             Ok(None) => (CONTRIBUTION_BLANK, 0),
-            Err(error) => (CONTRIBUTION_ERROR, error.slot() as u64),
+            Err(error) => (CONTRIBUTION_ERROR, u64_from_usize(error.slot())),
         },
         Value::Text(text) => (
             CONTRIBUTION_TEXT,
@@ -2088,7 +2092,7 @@ fn contribution(
             },
         ),
         Value::Bool(boolean) => (CONTRIBUTION_BOOL, u64::from(boolean)),
-        Value::Error(error) => (CONTRIBUTION_ERROR, error.slot() as u64),
+        Value::Error(error) => (CONTRIBUTION_ERROR, u64_from_usize(error.slot())),
     }
 }
 
@@ -2115,7 +2119,7 @@ impl PivotCache {
 
     /// Depth of a row (`on_rows`) or column group: 0 for the grand total.
     pub(crate) fn group_depth(&self, on_rows: bool, group: u32) -> usize {
-        self.axis(on_rows).groups[group as usize].depth as usize
+        usize_from_u32(self.axis(on_rows).groups[group as usize].depth)
     }
 
     /// The base rows grouped by their ancestors at `depths`; see
@@ -2132,11 +2136,14 @@ impl PivotCache {
             if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
                 continue;
             }
-            let (row_id, col_id) = (row_leaves[row_leaf as usize], col_leaves[col_leaf as usize]);
+            let (row_id, col_id) = (
+                row_leaves[usize_from_u32(row_leaf)],
+                col_leaves[usize_from_u32(col_leaf)],
+            );
             if row_id != NO_GROUP && col_id != NO_GROUP {
                 row_of[row] = row_id;
                 col_of[row] = col_id;
-                grouped.push(row as u32);
+                grouped.push(u32_from_usize(row));
             }
         }
         // Column ids first, then a stable pass by row id: each pair's rows
@@ -2149,15 +2156,15 @@ impl PivotCache {
         let mut run_starts = Vec::new();
         let mut previous = None;
         for (position, &row) in order.iter().enumerate() {
-            let pair = (row_of[row as usize], col_of[row as usize]);
+            let pair = (row_of[usize_from_u32(row)], col_of[usize_from_u32(row)]);
             if previous != Some(pair) {
                 previous = Some(pair);
-                row_runs[pair.0 as usize + 1] += 1;
+                row_runs[usize_from_u32(pair.0) + 1] += 1;
                 run_cols.push(pair.1);
-                run_starts.push(position as u32);
+                run_starts.push(u32_from_usize(position));
             }
         }
-        run_starts.push(order.len() as u32);
+        run_starts.push(u32_from_usize(order.len()));
         for index in 1..row_runs.len() {
             row_runs[index] += row_runs[index - 1];
         }
@@ -2223,11 +2230,11 @@ impl PivotCache {
             return;
         }
 
-        for row_depth in 0..=self.row_axis.width as u32 {
+        for row_depth in 0..=u32_from_usize(self.row_axis.width) {
             let rows = ShownAncestors::new(&self.row_axis, row_depth, |group| {
                 layout.shows_group(true, group)
             });
-            for col_depth in 0..=self.col_axis.width as u32 {
+            for col_depth in 0..=u32_from_usize(self.col_axis.width) {
                 let cols = ShownAncestors::new(&self.col_axis, col_depth, |group| {
                     layout.shows_group(false, group)
                 });
@@ -2245,12 +2252,12 @@ impl PivotCache {
                         continue;
                     }
                     let (row_id, col_id) = (
-                        rows.leaf_ids[row_leaf as usize],
-                        cols.leaf_ids[col_leaf as usize],
+                        rows.leaf_ids[usize_from_u32(row_leaf)],
+                        cols.leaf_ids[usize_from_u32(col_leaf)],
                     );
                     if row_id != NO_GROUP && col_id != NO_GROUP {
-                        *cell = row_id * width as u32 + col_id;
-                        scratch.starts[*cell as usize + 1] += 1;
+                        *cell = row_id * u32_from_usize(width) + col_id;
+                        scratch.starts[usize_from_u32(*cell) + 1] += 1;
                     }
                 }
                 self.visit_cells(layout, &mut scratch, [&rows, &cols], evaluate);
@@ -2282,14 +2289,14 @@ impl PivotCache {
         next.clone_from(starts);
         for (row, &cell) in cell_of_row.iter().enumerate() {
             if cell != NO_GROUP {
-                order[next[cell as usize] as usize] = row as u32;
-                next[cell as usize] += 1;
+                order[usize_from_u32(next[cell as usize])] = u32_from_usize(row);
+                next[usize_from_u32(cell)] += 1;
             }
         }
 
         let width = axes[1].groups.len();
         for cell in 0..starts.len() - 1 {
-            let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
+            let rows = &order[usize_from_u32(starts[cell])..usize_from_u32(starts[cell + 1])];
             if rows.is_empty() && !*include_empty {
                 continue;
             }
@@ -2501,7 +2508,7 @@ impl PivotCache {
             None => (false, level_of(&self.definition.columns)?),
         };
 
-        let depth = level as u32 + 1;
+        let depth = u32_from_usize(level) + 1;
         let items = (0u32..)
             .zip(&self.axis(on_rows).groups)
             .filter(|(_, entry)| entry.depth == depth && entry.rows > 0)
@@ -2535,20 +2542,20 @@ impl PivotCache {
         let Some(&pair) = self.pairs.get(&pair_key(groups.0, groups.1)) else {
             return Value::Blank;
         };
-        let base = pair as usize * self.definition.values.len();
+        let base = usize_from_u32(pair) * self.definition.values.len();
         if let Some(calculated) = value.calculated(self.source_width + self.groups.len()) {
             let Some(Some(parsed)) = self.formulas.get(calculated) else {
                 return Value::Error(FormulaError::Name);
             };
             return parsed.formula.evaluate(&|operand| {
                 parsed.sums.get(operand).map_or(Value::Blank, |&sum| {
-                    self.partials[base + sum as usize].result(Aggregation::Sum)
+                    self.partials[base + usize_from_u32(sum)].result(Aggregation::Sum)
                 })
             });
         }
         match self.aggregated.get(slot) {
             Some(&Some(aggregated)) => {
-                self.partials[base + aggregated as usize].result(value.aggregation)
+                self.partials[base + usize_from_u32(aggregated)].result(value.aggregation)
             }
             _ => Value::Blank,
         }
@@ -2595,18 +2602,18 @@ impl PivotCache {
         for pair in level {
             let (row_parent, col_parent) = if on_rows {
                 (
-                    self.row_axis.groups[pair.row_group as usize].parent,
+                    self.row_axis.groups[usize_from_u32(pair.row_group)].parent,
                     pair.col_group,
                 )
             } else {
                 (
                     pair.row_group,
-                    self.col_axis.groups[pair.col_group as usize].parent,
+                    self.col_axis.groups[usize_from_u32(pair.col_group)].parent,
                 )
             };
-            let rows = self.pair_rows[pair.slot as usize];
+            let rows = self.pair_rows[usize_from_u32(pair.slot)];
             let target = if let Some(&target) = self.pairs.get(&pair_key(row_parent, col_parent)) {
-                self.pair_rows[target as usize] += rows;
+                self.pair_rows[usize_from_u32(target)] += rows;
                 target
             } else {
                 let target = self.new_pair(row_parent, col_parent, rows);
@@ -2617,7 +2624,10 @@ impl PivotCache {
                 });
                 target
             };
-            let (from, to) = (pair.slot as usize * values, target as usize * values);
+            let (from, to) = (
+                usize_from_u32(pair.slot) * values,
+                usize_from_u32(target) * values,
+            );
             for index in 0..values {
                 let partial = std::mem::take(&mut self.partials[from + index]);
                 self.partials[to + index].merge(&partial);
@@ -2660,13 +2670,13 @@ impl PivotCache {
             *level = Some(sort.descending);
             order.values.resize(axis.groups.len(), Value::Blank);
             for (group, entry) in (0u32..).zip(&axis.groups) {
-                if entry.depth as usize == sort.level + 1 && entry.rows > 0 {
+                if usize_from_u32(entry.depth) == sort.level + 1 && entry.rows > 0 {
                     let pair = if on_rows {
                         (group, other)
                     } else {
                         (other, group)
                     };
-                    order.values[group as usize] = self.slot_value(sort.slot, pair);
+                    order.values[usize_from_u32(group)] = self.slot_value(sort.slot, pair);
                 }
             }
         }
@@ -2747,9 +2757,12 @@ impl PivotCache {
             .into_iter()
             .filter(|&group| group != ROOT)
             .map(|group| {
-                let entry = &axis.groups[group as usize];
-                let label =
-                    self.shown_label(on_rows, entry.depth as usize - 1, entry.label.clone());
+                let entry = &axis.groups[usize_from_u32(group)];
+                let label = self.shown_label(
+                    on_rows,
+                    usize_from_u32(entry.depth) - 1,
+                    entry.label.clone(),
+                );
                 (group, entry.parent, entry.depth, label)
             })
             .collect();
@@ -2956,8 +2969,8 @@ mod tests {
         fn value(&self, row: usize, field: usize) -> Value {
             self.reads.set(self.reads.get() + 1);
             Value::number(match field {
-                0 => row as f64,
-                1 => (row % 10) as f64,
+                0 => f64_from_usize(row),
+                1 => f64_from_usize(row % 10),
                 _ => {
                     if self.changed && row == 0 {
                         99.0

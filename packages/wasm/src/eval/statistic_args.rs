@@ -10,6 +10,7 @@
 //! number that isn't finite) is reported when the statistic reads that
 //! argument.
 
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func};
@@ -109,10 +110,10 @@ pub(crate) struct OrderedRanges {
 impl OrderedRanges {
     /// The range of `group`, when this pass has read it.
     pub(crate) fn get(&self, group: usize) -> Option<OrderedRange> {
-        let slot = *self.slots.get(group)? as usize;
+        let slot = usize_from_u32(*self.slots.get(group)?);
         self.entries
             .get(slot)
-            .filter(|(stored, _)| *stored as usize == group)
+            .filter(|(stored, _)| usize_from_u32(*stored) == group)
             .map(|(_, range)| range.clone())
     }
 
@@ -125,8 +126,8 @@ impl OrderedRanges {
         let Some(slot) = self.slots.get_mut(group) else {
             return;
         };
-        *slot = self.entries.len() as u32;
-        self.entries.push((group as u32, range));
+        *slot = u32_from_usize(self.entries.len());
+        self.entries.push((u32_from_usize(group), range));
     }
 }
 
@@ -359,7 +360,7 @@ impl Reader<'_> {
 
         let view = RangeView::clipped(self.store, area, depth)?;
         let (rows, cols) = view.shape();
-        let cells = (rows as u64).saturating_mul(cols as u64);
+        let cells = (u64_from_usize(rows)).saturating_mul(u64_from_usize(cols));
         if cells > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -402,7 +403,7 @@ impl Reader<'_> {
         };
         let view = RangeView::clipped(self.store, area, depth)?;
         let (rows, cols) = view.shape();
-        let cells = (rows as u64).saturating_mul(cols as u64);
+        let cells = (u64_from_usize(rows)).saturating_mul(u64_from_usize(cols));
         if cells > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }

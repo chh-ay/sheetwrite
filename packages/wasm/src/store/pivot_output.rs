@@ -6,6 +6,7 @@
 //! state, so source cells, formulas and other spills block it with `#SPILL!`
 //! at the anchor, and clearing the blocker places it again.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use std::borrow::Borrow;
 
 use super::CellStore;
@@ -38,7 +39,7 @@ fn set_anchor_value(
     anchor: CellKey,
     value: &Value,
 ) -> bool {
-    let (row, col) = (anchor.0 as usize, anchor.1 as usize);
+    let (row, col) = (usize_from_u32(anchor.0), usize_from_u32(anchor.1));
     if !data.cells.contains_cell(row, col) || data.formulas.contains(anchor) {
         return false;
     }
@@ -93,7 +94,7 @@ pub(super) fn shift_anchor(index: u32, at: u32, delta: i64, extent_after: usize)
     if index - at >= count {
         index - count
     } else {
-        at.min(extent_after.saturating_sub(1) as u32)
+        at.min(u32_from_usize(extent_after.saturating_sub(1)))
     }
 }
 
@@ -122,7 +123,7 @@ impl CellStore {
         let data = &mut self.sheets[owner];
         if !data
             .cells
-            .contains_cell(anchor.0 as usize, anchor.1 as usize)
+            .contains_cell(usize_from_u32(anchor.0), usize_from_u32(anchor.1))
         {
             return OutputPlacement {
                 changed: Vec::new(),
@@ -143,7 +144,9 @@ impl CellStore {
         };
 
         // An anchor that holds a value or formula cannot show the output.
-        let anchor_index = data.cells.idx(anchor.0 as usize, anchor.1 as usize);
+        let anchor_index = data
+            .cells
+            .idx(usize_from_u32(anchor.0), usize_from_u32(anchor.1));
         if data.formulas.contains(anchor) || data.cells.source_kind_at(anchor_index) != KIND_EMPTY {
             vacated_cells(&mut changed);
             return OutputPlacement {
@@ -209,7 +212,7 @@ impl CellStore {
         let data = &self.sheets[owner];
         if !data
             .cells
-            .contains_cell(anchor.0 as usize, anchor.1 as usize)
+            .contains_cell(usize_from_u32(anchor.0), usize_from_u32(anchor.1))
         {
             return (false, None);
         }
@@ -247,7 +250,7 @@ impl CellStore {
         let mut changed = self.vacate_pivot(owner, anchor);
         let data = &mut self.sheets[owner];
         data.spill.forget(anchor, &mut data.cells);
-        let (row, col) = (anchor.0 as usize, anchor.1 as usize);
+        let (row, col) = (usize_from_u32(anchor.0), usize_from_u32(anchor.1));
         if data.cells.contains_cell(row, col) && !data.formulas.contains(anchor) {
             let index = data.cells.idx(row, col);
             if data.cells.source_kind_at(index) == KIND_EMPTY
@@ -276,6 +279,7 @@ impl CellStore {
 /// it arrives, and again when a write cuts it or clears its blocker.
 #[cfg(not(feature = "analysis"))]
 mod saved {
+    use crate::convert::usize_from_u32;
     use wasm_bindgen::prelude::*;
 
     use super::super::utf16_slices;
@@ -365,7 +369,7 @@ mod saved {
         let mut text = 0;
         for &[anchor_row, anchor_col, rows, cols] in entries {
             let anchor = (anchor_row, anchor_col);
-            let size = (rows as usize).checked_mul(cols as usize)?;
+            let size = (usize_from_u32(rows)).checked_mul(usize_from_u32(cols))?;
             if size == 0 || size > MAX_PIVOT_OUTPUT_CELLS || size > kinds.len() - cell {
                 return None;
             }
@@ -522,8 +526,11 @@ mod saved {
             pivot.is_pending = false;
             pivot.is_installed = false;
             let (sheet, anchor) = (pivot.sheet, pivot.anchor);
-            let Some(range) = SpillRange::new(anchor, pivot.rows as usize, pivot.cols as usize)
-            else {
+            let Some(range) = SpillRange::new(
+                anchor,
+                usize_from_u32(pivot.rows),
+                usize_from_u32(pivot.cols),
+            ) else {
                 let (changed, attempt) =
                     self.show_output_error(sheet, anchor, FormulaError::Num, None);
                 pivot.attempt = attempt;
@@ -592,6 +599,7 @@ mod saved {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::convert::u32_from_usize;
         use crate::types::KIND_EMPTY;
 
         /// One 2 × 2 saved output at `anchor`: `Label`, 10 / 20, 30.
@@ -601,7 +609,7 @@ mod saved {
 
         fn install(store: &mut CellStore, sheet: usize, anchor: (u32, u32)) -> bool {
             let layout = [anchor.0, anchor.1, 2, 2];
-            let lengths = [LABEL.len() as u32];
+            let lengths = [u32_from_usize(LABEL.len())];
             store.set_saved_pivots(sheet, &layout, &KINDS, &NUMBERS, LABEL.into(), &lengths)
         }
 
@@ -651,7 +659,7 @@ mod saved {
         #[test]
         fn malformed_saved_output_is_rejected() {
             let (mut store, sheet) = store_with_sheet();
-            let lengths = [LABEL.len() as u32];
+            let lengths = [u32_from_usize(LABEL.len())];
             let empty_axis = [1, 1, 0, 2];
             assert!(!store.set_saved_pivots(
                 sheet,

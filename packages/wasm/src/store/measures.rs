@@ -12,6 +12,7 @@
 //! copy of that context; see [`ContextEdit`]. Every table it reads, the base
 //! table included, then finds its rows as another table does.
 
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -114,7 +115,7 @@ struct RelatedRows {
 impl RelatedRows {
     /// The keys of entry `index` of `rows` at the active levels.
     fn active_keys(&self, index: u32) -> impl Iterator<Item = &KeyPart> {
-        let start = index as usize * self.levels.len();
+        let start = usize_from_u32(index) * self.levels.len();
         self.active
             .iter()
             .map(move |&level| &self.keys[start + level])
@@ -139,7 +140,7 @@ impl RelatedRows {
         }
         self.active = active;
         self.sorts += 1;
-        let mut order: Vec<u64> = (0..self.rows.len() as u32)
+        let mut order: Vec<u64> = (0..u32_from_usize(self.rows.len()))
             .map(|index| (u64::from(keys_hash(self.active_keys(index))) << 32) | u64::from(index))
             .collect();
         order.sort_unstable();
@@ -179,7 +180,7 @@ impl RelatedRows {
             .take_while(|&&entry| (entry >> 32) as u32 == hash)
             .position(|&entry| self.active_keys(entry as u32).eq(self.wanted.iter()))
         {
-            self.first = (start + position) as u32;
+            self.first = u32_from_usize(start + position);
         }
         sorts | u64::from(self.first)
     }
@@ -187,16 +188,16 @@ impl RelatedRows {
     /// The rows [`RelatedRows::locate`] found, ascending.
     fn collect(&self, out: &mut Vec<u32>) {
         out.clear();
-        let Some(&first) = self.order.get(self.first as usize) else {
+        let Some(&first) = self.order.get(usize_from_u32(self.first)) else {
             return;
         };
-        for &entry in self.order[self.first as usize..]
+        for &entry in self.order[usize_from_u32(self.first)..]
             .iter()
             .take_while(|&&entry| entry >> 32 == first >> 32)
         {
             let index = entry as u32;
             if self.active_keys(index).eq(self.wanted.iter()) {
-                out.push(self.rows[index as usize]);
+                out.push(self.rows[usize_from_u32(index)]);
             }
         }
     }
@@ -259,7 +260,7 @@ fn kept_depths(cache: &PivotCache, fields: &[ColumnRef], edit: &ContextEdit) -> 
         levels[depth..]
             .iter()
             .all(|&field| removed(field))
-            .then_some(depth as u32)
+            .then_some(u32_from_usize(depth))
     };
     Some((kept(&definition.rows)?, kept(&definition.columns)?))
 }
@@ -275,8 +276,10 @@ fn kept_run(
     groups: (u32, u32),
 ) -> CellRun {
     let depths = (
-        keep.0.min(cache.group_depth(true, groups.0) as u32),
-        keep.1.min(cache.group_depth(false, groups.1) as u32),
+        keep.0
+            .min(u32_from_usize(cache.group_depth(true, groups.0))),
+        keep.1
+            .min(u32_from_usize(cache.group_depth(false, groups.1))),
     );
     let entry = ancestors
         .iter()
@@ -419,7 +422,7 @@ impl CellStore {
                     let identity = if let Some(keep) = kept[index + 1] {
                         let (entry, run) = kept_run(cache, &mut ancestors, keep, cell.groups);
                         runs[index] = (entry, run);
-                        (entry as u64) << 32 | run.map_or(NO_RUN, |position| position as u64)
+                        (u64_from_usize(entry)) << 32 | run.map_or(NO_RUN, u64_from_usize)
                     } else {
                         table.locate(cache, cell.groups)
                     };
@@ -730,7 +733,7 @@ impl CellStore {
         };
         let mut folded = String::new();
         let checked = related.levels.len() + filters.len();
-        'rows: for row in 0..count as usize {
+        'rows: for row in 0..usize_from_u32(count) {
             for (index, filter) in filters.iter().enumerate() {
                 let value = source.value(row, related.levels.len() + index);
                 if !filter.keeps(&value, &mut folded) {
@@ -752,7 +755,7 @@ impl CellStore {
                     continue 'rows;
                 }
             }
-            related.rows.push(row as u32);
+            related.rows.push(u32_from_usize(row));
         }
         Ok(related)
     }

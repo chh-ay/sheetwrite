@@ -98,17 +98,17 @@ impl RelatedFixture {
             if let Some(customer) = key {
                 store.set_string(self.orders, row + 1, 0, &format!("c{customer}"), 0);
             }
-            store.set_number(self.orders, row + 1, 1, (row % 17) as f64, 0);
+            store.set_number(self.orders, row + 1, 1, f64_from_usize(row % 17), 0);
         }
         for (row, region) in self.customer_regions.iter().enumerate() {
             store.set_string(self.customers, row + 1, 0, &format!("C{row}"), 0);
             if let Some(region_id) = region {
-                store.set_number(self.customers, row + 1, 1, *region_id as f64, 0);
+                store.set_number(self.customers, row + 1, 1, f64_from_usize(*region_id), 0);
             }
-            store.set_number(self.customers, row + 1, 2, (row * 3) as f64, 0);
+            store.set_number(self.customers, row + 1, 2, f64_from_usize(row * 3), 0);
         }
         for row in 0..4 {
-            store.set_number(self.regions, row + 1, 0, row as f64, 0);
+            store.set_number(self.regions, row + 1, 0, f64_from_usize(row), 0);
             store.set_string(self.regions, row + 1, 1, &format!("Region {row}"), 0);
         }
     }
@@ -152,10 +152,10 @@ impl RelatedFixture {
             }
             if let Some(index) = customer {
                 self.store
-                    .set_number(self.flat, row + 1, 1, (index * 3) as f64, 0);
+                    .set_number(self.flat, row + 1, 1, f64_from_usize(index * 3), 0);
             }
             self.store
-                .set_number(self.flat, row + 1, 2, (row % 17) as f64, 0);
+                .set_number(self.flat, row + 1, 2, f64_from_usize(row % 17), 0);
             if let Some(id) = key {
                 self.store
                     .set_string(self.flat, row + 1, 3, &format!("c{id}"), 0);
@@ -216,8 +216,8 @@ impl RelatedFixture {
             actual, expected,
             "the model pivot has the flat pivot's status"
         );
-        for row in 0..actual[STATUS_ROWS] as usize {
-            for col in 0..actual[STATUS_COLS] as usize {
+        for row in 0..usize_from_u32(actual[STATUS_ROWS]) {
+            for col in 0..usize_from_u32(actual[STATUS_COLS]) {
                 let actual = self.store.get_cell(self.model_output, row, col);
                 let expected = self.store.get_cell(self.flat_output, row, col);
                 assert_eq!(
@@ -279,7 +279,7 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     // An initially invalid key set must wake when a dimension key is repaired.
     fixture.store.set_string(fixture.customers, 9, 0, "c0", 0);
     fixture.install(2, &[SUM]);
-    let value_error = FormulaError::Value.slot() as u32 + 1;
+    let value_error = u32_from_usize(FormulaError::Value.slot()) + 1;
     assert_eq!(
         fixture.store.pivot_status(fixture.model_output)[0],
         value_error
@@ -307,7 +307,7 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     fixture.assert_equal();
 
     assert!(fixture.store.set_relationships(Vec::new()));
-    let ref_error = FormulaError::Ref.slot() as u32 + 1;
+    let ref_error = u32_from_usize(FormulaError::Ref.slot()) + 1;
     assert_eq!(
         fixture.store.pivot_status(fixture.model_output)[0],
         ref_error

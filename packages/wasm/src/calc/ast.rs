@@ -1,6 +1,7 @@
 //! The parsed formula tree and the reference values it holds.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
@@ -37,7 +38,7 @@ impl RefFlags {
         reason = "the constructor of the two marker bits: each argument is one `$` the text has or lacks"
     )]
     pub(crate) const fn new(row_abs: bool, col_abs: bool) -> Self {
-        Self((row_abs as u8) | ((col_abs as u8) << 1))
+        Self(((row_abs) as u8) | (((col_abs) as u8) << 1))
     }
 
     pub(crate) const fn row_abs(self) -> bool {
@@ -53,7 +54,7 @@ impl RefFlags {
     }
 
     pub(crate) const fn with_quoted(self, quoted: bool) -> Self {
-        Self((self.0 & !4) | ((quoted as u8) << 2))
+        Self((self.0 & !4) | (((quoted) as u8) << 2))
     }
 
     pub(super) fn set_row_abs(&mut self, absolute: bool) {
@@ -153,7 +154,7 @@ impl NameId {
     }
 
     pub(crate) const fn index(self) -> usize {
-        (self.0.get() - 1) as usize
+        usize_from_u32(self.0.get() - 1)
     }
 }
 

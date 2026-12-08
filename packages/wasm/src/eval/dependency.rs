@@ -1,5 +1,6 @@
 //! Formula dependency indexes, affected-set growth, and depth/cycle checks.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
@@ -96,7 +97,7 @@ impl ExactBand {
         let mut readers = Vec::with_capacity(edges.len());
         for &(row, reader) in edges {
             readers.push(reader);
-            let end = readers.len() as u32;
+            let end = u32_from_usize(readers.len());
             match sources.last_mut() {
                 Some((last, last_end)) if *last == row => *last_end = end,
                 _ => sources.push((row, end)),
@@ -113,11 +114,11 @@ impl ExactBand {
         let start = source
             .checked_sub(1)
             .and_then(|previous| self.sources.get(previous))
-            .map_or(0, |&(_, end)| end as usize);
+            .map_or(0, |&(_, end)| usize_from_u32(end));
         let end = self
             .sources
             .get(source)
-            .map_or(start, |&(_, end)| end as usize);
+            .map_or(start, |&(_, end)| usize_from_u32(end));
         self.readers.get(start..end).unwrap_or_default()
     }
 
@@ -168,7 +169,8 @@ impl ExactBand {
             }
         };
         reserve_one(&mut self.readers);
-        self.readers.insert(self.sources[source].1 as usize, reader);
+        self.readers
+            .insert(usize_from_u32(self.sources[source].1), reader);
         for (_, end) in &mut self.sources[source..] {
             *end += 1;
         }
@@ -199,7 +201,7 @@ fn trim_spare<T>(items: &mut Vec<T>) {
 
 /// Removes every `reader` in `readers[start..end]` and returns how many.
 fn remove_reader(readers: &mut Vec<FormulaId>, start: u32, end: u32, reader: FormulaId) -> u32 {
-    let (from, to) = (start as usize, end as usize);
+    let (from, to) = (usize_from_u32(start), usize_from_u32(end));
     let mut write = from;
     for read in from..to {
         if readers[read] != reader {
@@ -208,7 +210,7 @@ fn remove_reader(readers: &mut Vec<FormulaId>, start: u32, end: u32, reader: For
         }
     }
     readers.drain(write..to);
-    (to - write) as u32
+    u32_from_usize(to - write)
 }
 
 struct RangeGroup {
@@ -239,7 +241,7 @@ impl DepIndex {
         matches.clear();
         row_matches.clear();
 
-        let Some(sheet) = self.range_sheets.get(cell.sheet as usize) else {
+        let Some(sheet) = self.range_sheets.get(usize_from_u32(cell.sheet)) else {
             return;
         };
 
@@ -344,7 +346,10 @@ impl DepIndex {
             .flat_map(move |column| {
                 column.bands.iter().flat_map(move |band| {
                     band.edges().map(move |(row, readers)| {
-                        (AbsCellKey::new(sheet as usize, row, column.col), readers)
+                        (
+                            AbsCellKey::new(usize_from_u32(sheet), row, column.col),
+                            readers,
+                        )
                     })
                 })
             })
@@ -354,11 +359,11 @@ impl DepIndex {
         let start = group
             .checked_sub(1)
             .and_then(|previous| self.range_groups.get(previous))
-            .map_or(0, |previous_group| previous_group.end as usize);
+            .map_or(0, |previous_group| usize_from_u32(previous_group.end));
         let end = self
             .range_groups
             .get(group)
-            .map_or(start, |stored| stored.end as usize);
+            .map_or(start, |stored| usize_from_u32(stored.end));
         self.range_readers.get(start..end).unwrap_or_default()
     }
 
@@ -689,7 +694,7 @@ impl DepIndex {
             readers.extend(run.iter().map(|&(_, reader)| reader));
             groups.push(RangeGroup {
                 range: run[0].0,
-                end: readers.len() as u32,
+                end: u32_from_usize(readers.len()),
             });
         };
         let mut start = 0;
@@ -705,7 +710,7 @@ impl DepIndex {
                 .next_if(|run| run[0].0 == group.range)
                 .unwrap_or_default();
 
-            let end = group.end as usize;
+            let end = usize_from_u32(group.end);
             let kept = readers.len();
             readers.extend(
                 previous_readers[start..end]
@@ -720,7 +725,7 @@ impl DepIndex {
                 remap.push(Some(groups.len()));
                 groups.push(RangeGroup {
                     range: group.range,
-                    end: readers.len() as u32,
+                    end: u32_from_usize(readers.len()),
                 });
             }
         }
@@ -757,7 +762,7 @@ impl DepIndex {
         for ids in added_ids.chunk_by(|&a, &b| groups[a].range.sheet == groups[b].range.sheet) {
             let Some(sheet) = self
                 .range_sheets
-                .get_mut(groups[ids[0]].range.sheet as usize)
+                .get_mut(usize_from_u32(groups[ids[0]].range.sheet))
             else {
                 continue;
             };
@@ -829,7 +834,7 @@ impl DepIndex {
             Ok(group) => {
                 reserve_one(&mut self.range_readers);
                 self.range_readers
-                    .insert(self.range_groups[group].end as usize, reader);
+                    .insert(usize_from_u32(self.range_groups[group].end), reader);
                 for later in &mut self.range_groups[group..] {
                     later.end += 1;
                 }
@@ -842,7 +847,7 @@ impl DepIndex {
             .checked_sub(1)
             .map_or(0, |previous| self.range_groups[previous].end);
         reserve_one(&mut self.range_readers);
-        self.range_readers.insert(start as usize, reader);
+        self.range_readers.insert(usize_from_u32(start), reader);
         reserve_one(&mut self.range_groups);
         self.range_groups.insert(
             group,
@@ -865,7 +870,7 @@ impl DepIndex {
                 }
             }
         }
-        if let Some(sheet) = self.range_sheets.get_mut(range.sheet as usize) {
+        if let Some(sheet) = self.range_sheets.get_mut(usize_from_u32(range.sheet)) {
             reserve_one(&mut sheet.row_intervals);
             reserve_one(&mut sheet.col_intervals);
             merge_intervals(
@@ -1027,7 +1032,7 @@ fn range_groups(edges: &[(CellRange, FormulaId)]) -> Vec<RangeGroup> {
     let mut groups = Vec::with_capacity(edges.chunk_by(|a, b| a.0 == b.0).count());
     let mut end = 0;
     for run in edges.chunk_by(|a, b| a.0 == b.0) {
-        end += run.len() as u32;
+        end += u32_from_usize(run.len());
         groups.push(RangeGroup {
             range: run[0].0,
             end,
@@ -1042,7 +1047,7 @@ fn range_sheet_indexes(groups: &[RangeGroup], sheet_count: usize) -> Vec<RangeSh
         .map(|_| RangeSheetIndex::default())
         .collect();
     for (group, RangeGroup { range, .. }) in groups.iter().enumerate() {
-        if let Some(sheet) = sheets.get_mut(range.sheet as usize) {
+        if let Some(sheet) = sheets.get_mut(usize_from_u32(range.sheet)) {
             sheet
                 .row_intervals
                 .push(RangeInterval::new(range.row_start, range.row_end, group));
@@ -1173,8 +1178,8 @@ impl GroupMarks {
     }
 
     fn position(&self, group: usize) -> Option<usize> {
-        let slot = *self.slots.get(group)? as usize;
-        (self.members.get(slot) == Some(&(group as u32))).then_some(slot)
+        let slot = usize_from_u32(*self.slots.get(group)?);
+        (self.members.get(slot) == Some(&(u32_from_usize(group)))).then_some(slot)
     }
 
     /// Adds `group` and returns its position, or `None` when it is present.
@@ -1183,8 +1188,8 @@ impl GroupMarks {
             return None;
         }
         let slot = self.members.len();
-        *self.slots.get_mut(group)? = slot as u32;
-        self.members.push(group as u32);
+        *self.slots.get_mut(group)? = u32_from_usize(slot);
+        self.members.push(u32_from_usize(group));
         Some(slot)
     }
 
@@ -1219,7 +1224,7 @@ fn with_group_marks<R>(index: &DepIndex, walk: impl FnOnce(&mut GroupMarks) -> R
 
 fn formula_exists(sheets: &[SheetData], key: AbsCellKey) -> bool {
     sheets
-        .get(key.sheet as usize)
+        .get(usize_from_u32(key.sheet))
         .is_some_and(|sheet| sheet.formulas.contains(key.local()))
 }
 
@@ -1704,7 +1709,7 @@ mod tests {
             .flat_map(|column| {
                 column.bands.iter().flat_map(move |band| {
                     band.edges().map(move |(row, readers)| SourceReaders {
-                        source: AbsCellKey::new(column.sheet as usize, row, column.col),
+                        source: AbsCellKey::new(usize_from_u32(column.sheet), row, column.col),
                         readers: sorted_readers(readers),
                     })
                 })
@@ -1940,7 +1945,10 @@ mod tests {
                             };
                             store.set_formula(sheet, row, 0, &source, 0);
                         }
-                        affected.select(&store.sheets, AbsCellKey::new(sheet, row as u32, 0));
+                        affected.select(
+                            &store.sheets,
+                            AbsCellKey::new(sheet, u32_from_usize(row), 0),
+                        );
                     }
 
                     let index = build_dep_index(&store.sheets, &store.formula_slots);
@@ -1954,7 +1962,7 @@ mod tests {
                     );
                     assert_eq!(memo.seeded.len(), CHAIN_ROWS - FORMULA_RECURSION_LIMIT);
                     for row in 0..CHAIN_ROWS {
-                        let key = AbsCellKey::new(sheet, row as u32, 0);
+                        let key = AbsCellKey::new(sheet, u32_from_usize(row), 0);
                         if row < FORMULA_RECURSION_LIMIT {
                             assert!(memo
                                 .seeded_result(store.formula_id(key).expect("formula"))

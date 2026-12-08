@@ -10,6 +10,7 @@
 //! name whose formula is a union (`Data!$A$1,Data!$A$3`) reads as that union.
 
 use crate::calc::{Ast, Func, NameId, SheetSpanRef};
+use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
@@ -131,9 +132,9 @@ impl CellStore {
         match intersection_range(operands, self.name_scope(sheet)) {
             Ok(range) if range.row_start == range.row_end && range.col_start == range.col_end => {
                 self.eval_at(
-                    EvalAt::new(range.sheet as usize, depth + 1),
-                    range.row_start as usize,
-                    range.col_start as usize,
+                    EvalAt::new(usize_from_u32(range.sheet), depth + 1),
+                    usize_from_u32(range.row_start),
+                    usize_from_u32(range.col_start),
                     pass,
                 )
             }
@@ -171,9 +172,9 @@ impl CellStore {
         if let Some(range) = reference {
             return match intersected_cell(range, current_formula_origin()) {
                 Some((row, col)) => self.eval_at(
-                    EvalAt::new(range.sheet as usize, depth + 1),
-                    row as usize,
-                    col as usize,
+                    EvalAt::new(usize_from_u32(range.sheet), depth + 1),
+                    usize_from_u32(row),
+                    usize_from_u32(col),
                     pass,
                 ),
                 None => Value::Error(FormulaError::Value),
@@ -197,7 +198,7 @@ impl CellStore {
             return Value::Error(FormulaError::Value);
         };
         match self.area_count(reference, sheet, pass, depth + 1) {
-            Ok(count) => Value::number(count as f64),
+            Ok(count) => Value::number(f64_from_usize(count)),
             Err(error) => Value::Error(error),
         }
     }
@@ -402,9 +403,9 @@ impl CellStore {
                 // Sheets here have their own sizes, unlike Excel's fixed
                 // grid: cells beyond a smaller sheet are blank, so they
                 // add nothing instead of turning the span into #REF!.
-                self.sheets.get(handle as usize).is_some_and(|data| {
-                    (placed.row_start as usize) < data.cells.row_count()
-                        && (placed.col_start as usize) < data.cells.n_cols()
+                self.sheets.get(usize_from_u32(handle)).is_some_and(|data| {
+                    (usize_from_u32(placed.row_start)) < data.cells.row_count()
+                        && (usize_from_u32(placed.col_start)) < data.cells.n_cols()
                 })
             })
             .map(|&handle| {

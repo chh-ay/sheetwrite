@@ -9,6 +9,7 @@ use super::distributions::{
     negative_binomial_mass,
 };
 use super::whole_steps;
+use crate::convert::f64_nearest_from_u64;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -135,7 +136,7 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
 
     let mut total = 0.0;
     for step in 0..whole_steps(lowest, sample_successes) {
-        total += mass(lowest + step as f64);
+        total += mass(lowest + f64_nearest_from_u64(step));
     }
 
     Ok(total.min(1.0))

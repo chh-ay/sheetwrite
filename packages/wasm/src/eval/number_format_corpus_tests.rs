@@ -6,6 +6,7 @@
 
 use super::number_format::{general_text, round_decimal, significant, Rounding};
 use super::value::format_basic_text;
+use crate::convert::f64_nearest_from_u64;
 use crate::store::CellStore;
 use crate::types::Value;
 
@@ -151,7 +152,7 @@ impl Corpus {
             digits = digits / 10 * 10 + 5;
         }
         let scale = (self.next() % SCALES) as i32 - SCALE_OFFSET;
-        let magnitude = digits as f64 * 10f64.powi(scale);
+        let magnitude = f64_nearest_from_u64(digits) * 10f64.powi(scale);
         if self.next().is_multiple_of(2) {
             -magnitude
         } else {

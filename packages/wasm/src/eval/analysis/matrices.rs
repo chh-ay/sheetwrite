@@ -2,6 +2,7 @@
 //! the shape, byte, and spill limits of the built-in arrays.
 
 use crate::calc::Ast;
+use crate::convert::{f64_from_usize, usize_saturating_from_f64};
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
@@ -332,10 +333,10 @@ fn dimension_from_number(number: f64) -> Result<usize, FormulaError> {
     if dimension < 1.0 {
         return Err(FormulaError::Value);
     }
-    if dimension > SPILL_MAX_CELLS as f64 {
+    if dimension > f64_from_usize(SPILL_MAX_CELLS) {
         return Err(FormulaError::Num);
     }
-    Ok(dimension as usize)
+    Ok(usize_saturating_from_f64(dimension))
 }
 
 fn square_dimension(rows: usize, cols: usize) -> Result<usize, FormulaError> {

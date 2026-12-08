@@ -1,6 +1,7 @@
 //! `GETPIVOTDATA(data_field, pivot_table, [field1, item1, ...])`: a value
 //! cell of a pivot table, named by its data field and row and column items.
 
+use crate::convert::usize_from_u32;
 use std::borrow::Cow;
 
 use crate::calc::{Ast, Func};
@@ -91,7 +92,7 @@ fn pivot_data(
     }
 
     store.pivot_data(
-        pivot_cell.sheet as usize,
+        usize_from_u32(pivot_cell.sheet),
         (pivot_cell.row_start, pivot_cell.col_start),
         &data_field,
         &items,

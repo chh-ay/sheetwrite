@@ -3,6 +3,7 @@
 //! calculates always, and the direct readers of a set of cells.
 
 use super::*;
+use crate::convert::u64_from_usize;
 
 /// The formulas that the dirty cells of the `seeds` sheets reach, directly
 /// or through other formulas, added to `affected`. Every seed feeds one id
@@ -112,7 +113,7 @@ impl DirtyWalk<'_> {
     fn select_cell(&mut self, cell: AbsCellKey) {
         if let Some(id) = self
             .sheets
-            .get(cell.sheet as usize)
+            .get(usize_from_u32(cell.sheet))
             .and_then(|sheet| sheet.formulas.id(cell.local()))
         {
             self.affected.insert(id);
@@ -153,7 +154,7 @@ impl DirtyWalk<'_> {
     fn seed_cell(&mut self, cell: AbsCellKey) {
         if let Some(id) = self
             .sheets
-            .get(cell.sheet as usize)
+            .get(usize_from_u32(cell.sheet))
             .and_then(|sheet| sheet.formulas.id(cell.local()))
         {
             self.affected.insert(id);
@@ -179,11 +180,11 @@ impl DirtyWalk<'_> {
                 for id in sheet.formulas.ids() {
                     self.affected.insert(id);
                 }
-                for (_, readers) in index.exact_sources_of(seed as u32) {
+                for (_, readers) in index.exact_sources_of(u32_from_usize(seed)) {
                     self.select_readers(readers);
                 }
                 for (group, entry) in index.range_groups.iter().enumerate() {
-                    if entry.range.sheet == seed as u32 {
+                    if entry.range.sheet == u32_from_usize(seed) {
                         self.fire_group(group);
                     }
                 }
@@ -206,9 +207,9 @@ impl DirtyWalk<'_> {
             (u64::from(rect.row_end - rect.row_start) + 1)
                 .saturating_mul(u64::from(rect.col_end - rect.col_start) + 1)
         };
-        let registered_sources = (sheet.formulas.len() as u64)
-            .saturating_add(index.exact_sources as u64)
-            .saturating_add(index.range_groups.len() as u64);
+        let registered_sources = (u64_from_usize(sheet.formulas.len()))
+            .saturating_add(u64_from_usize(index.exact_sources))
+            .saturating_add(u64_from_usize(index.range_groups.len()));
         let walked_cells = rects
             .iter()
             .map(area)
@@ -237,14 +238,14 @@ impl DirtyWalk<'_> {
         for cell in sheet.formulas.keys().filter(|&cell| contains(cell)) {
             self.select_cell(AbsCellKey::from_local(seed, cell));
         }
-        for (cell, readers) in index.exact_sources_of(seed as u32) {
+        for (cell, readers) in index.exact_sources_of(u32_from_usize(seed)) {
             if contains(cell.local()) {
                 self.select_readers(readers);
             }
         }
         for (group, entry) in index.range_groups.iter().enumerate() {
             let range = entry.range;
-            if range.sheet == seed as u32
+            if range.sheet == u32_from_usize(seed)
                 && rects.iter().filter(|rect| !is_small(rect)).any(|rect| {
                     rect.intersects(DirtyRect {
                         row_start: range.row_start,

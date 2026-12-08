@@ -1,6 +1,7 @@
 //! A1 cell, column, row and area addresses.
 
 use super::*;
+use crate::convert::u32_saturating_from_f64;
 
 /// Parse column letters (A, B, ..., Z, AA, ...) to a 0-based column index.
 pub(super) fn parse_col(letters: &str) -> Option<u32> {
@@ -17,7 +18,7 @@ pub(super) fn parse_col(letters: &str) -> Option<u32> {
 
         col = col
             .checked_mul(26)?
-            .checked_add((ch.to_ascii_uppercase() as u32) - ('A' as u32) + 1)?;
+            .checked_add((u32::from(ch.to_ascii_uppercase())) - (u32::from('A')) + 1)?;
     }
 
     Some(col - 1)
@@ -87,7 +88,7 @@ impl AreaEnd {
         match token {
             Tok::Ident(name, _) => Self::of_name(name),
             Tok::Num(number) if number.fract() == 0.0 && *number <= f64::from(SHEET_ROWS) => {
-                row_index(*number as u32).map(|row| Self::Row(row, false))
+                row_index(u32_saturating_from_f64(*number)).map(|row| Self::Row(row, false))
             }
             Tok::Num(_)
             | Tok::Str(_)

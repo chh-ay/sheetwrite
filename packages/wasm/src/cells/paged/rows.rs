@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::sorting::{key96, sort_by_key96};
 
 use super::{CleanPage, Directory, PagedStorage, BITS_PER_WORD, FREE_SLOT, NONE};
@@ -103,8 +104,8 @@ impl PagedStorage {
         if id == NONE {
             return None;
         }
-        let clean = self.records[id as usize].clean;
-        (clean != NONE).then_some(clean as usize)
+        let clean = self.records[usize_from_u32(id)].clean;
+        (clean != NONE).then_some(usize_from_u32(clean))
     }
 
     /// Source pages and their mapped destinations are the only pages an edit
@@ -112,8 +113,8 @@ impl PagedStorage {
     fn moved_pages(&self, movement: RowMove) -> Vec<(usize, usize)> {
         let mut pages = Vec::new();
         for record in self.live_records().filter(|record| record.clean != NONE) {
-            let col = record.col as usize;
-            let page = record.page as usize;
+            let col = usize_from_u32(record.col);
+            let page = usize_from_u32(record.page);
             let first = page * self.chunk_rows;
             let end = (first + self.chunk_rows).min(movement.old_rows);
             if end <= movement.start() {
@@ -173,7 +174,7 @@ impl PagedStorage {
         if !loaded {
             if existing.is_some() {
                 let id = self.page_id(col, page);
-                if self.records[id as usize].is_evictable() {
+                if self.records[usize_from_u32(id)].is_evictable() {
                     self.lru_unlink(id);
                 }
                 self.drop_clean(id);
@@ -183,14 +184,14 @@ impl PagedStorage {
         let clean = existing.unwrap_or_else(|| {
             let id = self.record_or_insert(col, page);
             let allocated = if let Some(reused) = self.free_clean.pop() {
-                self.clean[reused as usize].restore(self.chunk_rows);
+                self.clean[usize_from_u32(reused)].restore(self.chunk_rows);
                 reused
             } else {
                 self.clean.push(CleanPage::new(self.chunk_rows));
-                (self.clean.len() - 1) as u32
+                u32_from_usize(self.clean.len() - 1)
             };
             self.attach_clean(id, allocated);
-            allocated as usize
+            usize_from_u32(allocated)
         });
         self.clean[clean].copy_rows(source, 0, 0, self.chunk_rows);
     }
@@ -205,11 +206,11 @@ impl PagedStorage {
             .filter(|(_, slot)| slot.revision != FREE_SLOT)
             .map(|(id, slot)| {
                 let (row, col) = self.slot_cell(slot);
-                (col, row, id as u32)
+                (col, row, u32_from_usize(id))
             })
             .collect();
         sort_by_key96(&mut positions, |&(col, row, id)| {
-            key96(col as u32, row as u32, id)
+            key96(u32_from_usize(col), u32_from_usize(row), id)
         });
         self.dirty = Directory::default();
         self.dirty_blocks.clear();
@@ -218,7 +219,7 @@ impl PagedStorage {
         self.free_single_blocks.clear();
         for (col, row, id) in positions {
             let Some(destination) = movement.destination(row) else {
-                let slot = self.slots[id as usize];
+                let slot = self.slots[usize_from_u32(id)];
                 self.remove_revision_slot(slot.revision, slot.revision_index);
                 self.free_slot(id);
                 continue;
@@ -263,7 +264,7 @@ impl PagedStorage {
                     clean.map_or(0, |source| read_bits(&source.loaded, offset + done, take));
                 let mut missing = !loaded & mask(take);
                 while missing != 0 {
-                    if !self.is_dirty(row + done + missing.trailing_zeros() as usize, col) {
+                    if !self.is_dirty(row + done + usize_from_u32(missing.trailing_zeros()), col) {
                         return false;
                     }
                     missing &= missing - 1;

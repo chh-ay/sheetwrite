@@ -1,6 +1,7 @@
 //! Formula help's tokens and syntax errors (`formula_tokens.rs`).
 
 use crate::calc::parse;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_tokens::{check_formula_syntax, formula_tokens, TokenKind};
 
 /// One decoded token: kind, UTF-16 `from` and `to`, and whitespace before it.
@@ -38,7 +39,7 @@ fn tokens(source: &str) -> Vec<Token> {
 
     fields
         .iter()
-        .map(|&[kind, from, to, space]| (KINDS[kind as usize], from, to, space == 1))
+        .map(|&[kind, from, to, space]| (KINDS[usize_from_u32(kind)], from, to, space == 1))
         .collect()
 }
 
@@ -168,7 +169,7 @@ fn reports_the_span_and_message_of_a_syntax_error() {
 
     // Excel refuses a call with more than 255 arguments when it is entered.
     let too_many = format!("=SUM({})", vec!["1"; 256].join(","));
-    let last = too_many.len() as u32 - 2;
+    let last = u32_from_usize(too_many.len()) - 2;
     assert_error(
         &too_many,
         last,

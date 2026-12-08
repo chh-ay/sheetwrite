@@ -15,6 +15,9 @@
 //! 18.10.1, whose example lists the items `<1/1/2002`, `Jan` .. `Dec`,
 //! `>5/6/2006` and `<1`, `1-2`, `3-4`, `>5`.
 
+use crate::convert::{
+    f64_nearest_from_i64, i64_saturating_from_f64, u32_from_usize, usize_from_u32,
+};
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
@@ -183,7 +186,7 @@ impl FieldGroup {
                         members
                             .entry(part)
                             .or_default()
-                            .push((item.clone(), group as u32));
+                            .push((item.clone(), u32_from_usize(group)));
                     }
                 }
             }
@@ -301,7 +304,7 @@ impl FieldGroup {
                     .iter()
                     .find(|(item, _)| compare_group_values(item, value).is_eq())
             })
-            .and_then(|&(_, group)| groups.get(group as usize))
+            .and_then(|&(_, group)| groups.get(usize_from_u32(group)))
             .map_or_else(
                 || value.clone(),
                 |group| Value::Text(Rc::clone(&group.name)),
@@ -359,7 +362,7 @@ impl FieldGroup {
                 }
             }
         };
-        Value::Number(key as f64)
+        Value::Number(f64_nearest_from_i64(key))
     }
 
     /// The item text Excel shows for `key`: `2024`, `Qtr1`, `Jan`, `1-Jan`,
@@ -411,7 +414,7 @@ impl FieldGroup {
         if key == AFTER_END {
             return format!(">{}", short_date(self.end));
         }
-        let whole = key as i64;
+        let whole = i64_saturating_from_f64(key);
         match part {
             DatePart::Days if days > 1 => {
                 let first = self.start + key * f64::from(days);
@@ -465,8 +468,8 @@ fn calendar_key(serial: f64, part: DatePart) -> Option<i64> {
 /// The second of the day a serial's time is, rounded to the nearest
 /// second as `SECOND` reads it.
 fn second_of_day(serial: f64) -> i64 {
-    let seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY).round() as i64;
-    seconds % SECONDS_PER_DAY as i64
+    let seconds = i64_saturating_from_f64((serial.rem_euclid(1.0) * SECONDS_PER_DAY).round());
+    seconds % i64_saturating_from_f64(SECONDS_PER_DAY)
 }
 
 /// `m/d/yyyy`, the short date Excel writes in out-of-range items.

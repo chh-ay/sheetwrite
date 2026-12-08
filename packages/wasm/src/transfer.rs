@@ -2,6 +2,7 @@
 //!
 //! All payloads cross JS as packed bytes; parsed ASTs and capacity slack never do.
 //! Only WASM imports transfers; native builds read them in round-trip tests.
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::{FormulaError, StringStorage};
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -52,7 +53,7 @@ impl Writer {
     }
 
     pub(crate) fn usize(&mut self, value: usize) {
-        self.u32(value as u32);
+        self.u32(u32_from_usize(value));
     }
 
     pub(crate) fn u64(&mut self, value: u64) {
@@ -72,13 +73,13 @@ impl Writer {
             let mut end = start + 1;
 
             while end < value.len()
-                && end - start < (u32::MAX >> 1) as usize
+                && end - start < usize_from_u32(u32::MAX >> 1)
                 && (value[end] == 0) == is_zero
             {
                 end += 1;
             }
 
-            self.u32(((end - start) as u32) << 1 | u32::from(!is_zero));
+            self.u32((u32_from_usize(end - start)) << 1 | u32::from(!is_zero));
             if !is_zero {
                 self.0.extend_from_slice(&value[start..end]);
             }
@@ -123,14 +124,14 @@ impl Writer {
 
         for id in 0..strings.len() {
             // Every id below the pool's length has text, so the default never shows.
-            self.text(strings.get(id as u32).unwrap_or_default());
+            self.text(strings.get(u32_from_usize(id)).unwrap_or_default());
         }
 
         self.u32(strings.epoch);
     }
 
     pub(crate) fn error(&mut self, error: Option<FormulaError>) {
-        self.u32(error.map_or(u32::MAX, |known| known.slot() as u32));
+        self.u32(error.map_or(u32::MAX, |known| u32_from_usize(known.slot())));
     }
 }
 
@@ -269,7 +270,7 @@ impl Reader<'_> {
     }
 
     pub(crate) fn usize(&mut self) -> TransferResult<usize> {
-        Ok(self.u32()? as usize)
+        Ok(usize_from_u32(self.u32()?))
     }
 
     pub(crate) fn u64(&mut self) -> TransferResult<u64> {
@@ -326,7 +327,7 @@ impl Reader<'_> {
 
         while offset < bytes.len() {
             let run = self.u32()?;
-            let count = (run >> 1) as usize;
+            let count = usize_from_u32(run >> 1);
             if count == 0 || count > bytes.len() - offset {
                 return Err("invalid transfer run".into());
             }
@@ -362,7 +363,7 @@ impl Reader<'_> {
         let mut strings = StringStorage::new();
 
         for id in 0..self.count()? {
-            if strings.intern(&self.text()?) != id as u32 {
+            if strings.intern(&self.text()?) != u32_from_usize(id) {
                 return Err("duplicate transfer string".into());
             }
         }

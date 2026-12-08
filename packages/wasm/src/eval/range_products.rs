@@ -243,6 +243,7 @@ fn number_columns_total(ranges: &[LiteralColumns<'_>], rows: usize) -> Option<f6
 #[cfg(test)]
 mod tests {
     use super::KERNEL_RESULTS;
+    use crate::convert::f64_from_usize;
 
     use crate::eval::range_reader::{CellResult, LITERAL_COLUMNS_OFF};
     use crate::store::CellStore;
@@ -266,17 +267,17 @@ mod tests {
                         sheet,
                         row,
                         col,
-                        (row as f64 - 11.5) * (col as f64 + 0.25),
+                        (f64_from_usize(row) - 11.5) * (f64_from_usize(col) + 0.25),
                         0,
                     ),
                 }
             }
             store.set_number(sheet, row, 5, 1e200, 0);
             if row % 4 != 1 {
-                store.set_number(sheet, row, 6, row as f64 * 0.3 - 2.0, 0);
+                store.set_number(sheet, row, 6, f64_from_usize(row) * 0.3 - 2.0, 0);
             }
             if row % 3 != 2 {
-                store.set_number(sheet, row, 7, 1.0 / (row as f64 + 1.5), 0);
+                store.set_number(sheet, row, 7, 1.0 / (f64_from_usize(row) + 1.5), 0);
             }
         }
         store.set_number(sheet, 17, 1, f64::NAN, 0);

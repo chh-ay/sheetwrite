@@ -4,6 +4,7 @@
 //! references (`A1#`), and the shape and spill-budget checks made before
 //! evaluation.
 
+use crate::convert::{f64_from_usize, u32_from_usize, u8_saturating_from_f64, usize_from_u32};
 use std::cmp::Ordering;
 
 use rustc_hash::FxHashMap;
@@ -143,7 +144,7 @@ impl CellStore {
             }
             [Ast::AbsCell(sheet, row, col, flags)] => {
                 let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
-                (sheet.handle as usize, placed_row, placed_col)
+                (usize_from_u32(sheet.handle), placed_row, placed_col)
             }
             _ => return Ast::InvalidRef,
         };
@@ -155,7 +156,7 @@ impl CellStore {
             return Ast::InvalidRef;
         };
         let sheet_ref = SheetRef {
-            handle: sheet as u32,
+            handle: u32_from_usize(sheet),
         };
         Ast::AbsRange(
             sheet_ref,
@@ -778,7 +779,7 @@ impl CellStore {
                     cols: width,
                     values,
                 } = &**array;
-                let cols = *width as usize;
+                let cols = usize_from_u32(*width);
                 return ArrayShape::of(values.len() / cols, cols);
             }
             Ast::Func(Func::Transpose, arguments, _) => {
@@ -887,19 +888,19 @@ impl CellStore {
         };
         let data = self
             .sheets
-            .get(range.sheet as usize)
+            .get(usize_from_u32(range.sheet))
             .ok_or(FormulaError::Ref)?;
         if data.cells.row_count() == 0
             || data.cells.n_cols() == 0
-            || range.row_start as usize >= data.cells.row_count()
-            || range.col_start as usize >= data.cells.n_cols()
+            || usize_from_u32(range.row_start) >= data.cells.row_count()
+            || usize_from_u32(range.col_start) >= data.cells.n_cols()
         {
             return Err(FormulaError::Ref);
         }
-        let row_end = (range.row_end as usize).min(data.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(data.cells.n_cols() - 1);
-        let rows = row_end - range.row_start as usize + 1;
-        let cols = col_end - range.col_start as usize + 1;
+        let row_end = (usize_from_u32(range.row_end)).min(data.cells.row_count() - 1);
+        let col_end = (usize_from_u32(range.col_end)).min(data.cells.n_cols() - 1);
+        let rows = row_end - usize_from_u32(range.row_start) + 1;
+        let cols = col_end - usize_from_u32(range.col_start) + 1;
         ArrayShape::of(rows, cols)
     }
 
@@ -1039,7 +1040,7 @@ impl CellStore {
         let comparisons = if item_bound < 2 {
             0
         } else {
-            let log = usize::BITS as usize - item_bound.leading_zeros() as usize;
+            let log = usize_from_u32(usize::BITS) - usize_from_u32(item_bound.leading_zeros());
             item_bound.checked_mul(log).ok_or(FormulaError::Num)?
         };
         if comparisons > SPILL_MAX_RECOMPUTE_CELLS {
@@ -1299,7 +1300,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
-        Ok(mode as u8)
+        Ok(u8_saturating_from_f64(mode))
     }
 
     fn eval_sequence(
@@ -1330,7 +1331,7 @@ impl CellStore {
         let mut values = Vec::new();
         values.try_reserve_exact(cells)?;
         for index in 0..cells {
-            let value = start + step * index as f64;
+            let value = start + step * f64_from_usize(index);
             if !value.is_finite() {
                 return Err(FormulaError::Num);
             }
@@ -1448,7 +1449,7 @@ impl CellStore {
                 *index as usize - 1
             } else if *index < 0 {
                 dimension
-                    .checked_sub(index.unsigned_abs() as usize)
+                    .checked_sub(usize_from_u32(index.unsigned_abs()))
                     .ok_or(FormulaError::Value)?
             } else {
                 return Err(FormulaError::Value);
@@ -1574,6 +1575,7 @@ const fn trimmed_span(
 
 #[cfg(test)]
 mod tests {
+    use crate::convert::f64_from_usize;
     use crate::eval::{matrix_resource_stats, reset_matrix_resource_stats};
     use crate::store::CellStore;
     use crate::types::KIND_EMPTY;
@@ -1704,7 +1706,7 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(4, 20);
         for row in 0..20 {
-            store.set_number(sheet, row, 0, (20 - row) as f64, 0);
+            store.set_number(sheet, row, 0, f64_from_usize(20 - row), 0);
             store.set_bool(sheet, row, 1, row % 2 == 0, 0);
         }
         store.set_formula(
@@ -1741,7 +1743,7 @@ mod tests {
         let sheet = store.add_sheet(3, 6);
         for (row, label) in ["b", "a", "b", "c", "a", "d"].into_iter().enumerate() {
             store.set_string(sheet, row, 0, label, 0);
-            store.set_number(sheet, row, 1, row as f64, 0);
+            store.set_number(sheet, row, 1, f64_from_usize(row), 0);
         }
 
         // UNIQUE and FILTER return fewer rows than their range.

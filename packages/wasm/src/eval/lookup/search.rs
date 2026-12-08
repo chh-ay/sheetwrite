@@ -3,6 +3,7 @@
 //! pass keeps per range, and the scans of a paged range.
 
 use super::*;
+use crate::convert::u64_from_usize;
 
 /// A paged sheet's range as a search list: entry `i` is the cell
 /// `first + i * step`, and the range is known to be loaded literal sources.
@@ -513,8 +514,8 @@ impl ExactIndex {
                 Entry::Text("") => (CLASS_EMPTY_TEXT, 0),
                 Entry::Text(text) => {
                     fold_case_into(text, &mut folded);
-                    folded_ends.push(folded.len() as u32);
-                    text_positions.push(position as u32);
+                    folded_ends.push(u32_from_usize(folded.len()));
+                    text_positions.push(u32_from_usize(position));
                     (CLASS_TEXT, 0)
                 }
                 Entry::Bool(value) => (CLASS_BOOL, u64::from(value)),
@@ -522,19 +523,19 @@ impl ExactIndex {
             entries.push(IndexEntry {
                 class,
                 value,
-                position: position as u32,
+                position: u32_from_usize(position),
             });
         }
 
         let folded_bytes = folded.into_bytes();
         let text = |slot_id: u32| {
-            let slot = slot_id as usize;
+            let slot = usize_from_u32(slot_id);
             let start = slot
                 .checked_sub(1)
                 .map_or(0, |previous| folded_ends[previous]);
-            &folded_bytes[start as usize..folded_ends[slot] as usize]
+            &folded_bytes[usize_from_u32(start)..usize_from_u32(folded_ends[slot])]
         };
-        let mut order: Vec<u32> = (0..text_positions.len() as u32).collect();
+        let mut order: Vec<u32> = (0..u32_from_usize(text_positions.len())).collect();
         merge_sort(&mut order, &mut |left, right| text(left).cmp(text(right)));
 
         let mut text_bytes = Vec::new();
@@ -544,22 +545,28 @@ impl ExactIndex {
             let last_start = text_ends
                 .len()
                 .checked_sub(2)
-                .map_or(0, |previous| text_ends[previous] as usize);
+                .map_or(0, |previous| usize_from_u32(text_ends[previous]));
             if text_ends.is_empty() || &text_bytes[last_start..] != bytes {
                 text_bytes.extend_from_slice(bytes);
-                text_ends.push(text_bytes.len() as u32);
+                text_ends.push(u32_from_usize(text_bytes.len()));
             }
-            let position = text_positions[slot as usize] as usize;
-            entries[position].value = (text_ends.len() - 1) as u64;
+            let position = usize_from_u32(text_positions[slot as usize]);
+            entries[position].value = u64_from_usize(text_ends.len() - 1);
         }
         _ = (order, text_positions, folded_ends);
 
-        let mut order: Vec<u32> = (0..entries.len() as u32).collect();
+        let mut order: Vec<u32> = (0..u32_from_usize(entries.len())).collect();
         merge_sort(&mut order, &mut |left_index, right_index| {
-            let (left, right) = (entries[left_index as usize], entries[right_index as usize]);
+            let (left, right) = (
+                entries[usize_from_u32(left_index)],
+                entries[usize_from_u32(right_index)],
+            );
             (left.class, left.value).cmp(&(right.class, right.value))
         });
-        let sorted_entries = order.iter().map(|&index| entries[index as usize]).collect();
+        let sorted_entries = order
+            .iter()
+            .map(|&index| entries[usize_from_u32(index)])
+            .collect();
         Some(Self {
             entries: sorted_entries,
             text_bytes,
@@ -573,7 +580,7 @@ impl ExactIndex {
             let start = rank
                 .checked_sub(1)
                 .map_or(0, |previous| self.text_ends[previous]);
-            &self.text_bytes[start as usize..self.text_ends[rank] as usize]
+            &self.text_bytes[usize_from_u32(start)..usize_from_u32(self.text_ends[rank])]
         };
         let (mut low, mut high) = (0, self.text_ends.len());
         while low < high {
@@ -634,7 +641,7 @@ impl ExactIndex {
                 let mut folded = String::new();
                 fold_case_into(text, &mut folded);
                 if let Some(rank) = self.text_rank(folded.as_bytes()) {
-                    consider(CLASS_TEXT, rank as u64);
+                    consider(CLASS_TEXT, u64_from_usize(rank));
                 }
             }
             Entry::Number(number) if !number.is_nan() => {

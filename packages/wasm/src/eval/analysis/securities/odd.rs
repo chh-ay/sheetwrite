@@ -10,6 +10,7 @@ use super::{
     basis_arg, date_arg, ensure, frequency_arg, number_arg, require_arity, solve, FuncAccumulator,
     FACE_VALUE,
 };
+use crate::convert::{f64_nearest_from_u64, u64_saturating_from_f64};
 use crate::types::FormulaResult;
 
 /// The odd first period bond of ODDFPRICE and ODDFYIELD.
@@ -109,8 +110,8 @@ impl FirstPeriodBond {
 
         value += coupon * odd_share / base.powf(first_share);
 
-        for index in 2..=coupons as u64 {
-            value += coupon / base.powf(index as f64 - 1.0 + first_share);
+        for index in 2..=u64_saturating_from_f64(coupons) {
+            value += coupon / base.powf(f64_nearest_from_u64(index) - 1.0 + first_share);
         }
 
         value - coupon * accrued_share
@@ -124,7 +125,7 @@ impl FirstPeriodBond {
         let mut odd_share = 0.0;
         let mut accrued_share = 0.0;
 
-        for index in (1..=quasi_periods as u64).rev() {
+        for index in (1..=u64_saturating_from_f64(quasi_periods)).rev() {
             let earlier = later.add_months(-self.months(), false);
             let length = if self.basis == Basis::ActualActual {
                 self.days(earlier, later)
@@ -157,8 +158,8 @@ impl FirstPeriodBond {
 
         value += coupon * odd_share / base.powf(whole_periods + first_share);
 
-        for index in 1..=coupons as u64 {
-            value += coupon / base.powf(index as f64 + whole_periods + first_share);
+        for index in 1..=u64_saturating_from_f64(coupons) {
+            value += coupon / base.powf(f64_nearest_from_u64(index) + whole_periods + first_share);
         }
 
         value - coupon * accrued_share
@@ -258,8 +259,9 @@ impl LastPeriodBond {
     }
 
     fn shares(&self) -> LastPeriodShares {
-        let quasi_periods =
-            Coupons::find(self.last_interest, self.maturity, self.frequency).remaining as u64;
+        let quasi_periods = u64_saturating_from_f64(
+            Coupons::find(self.last_interest, self.maturity, self.frequency).remaining,
+        );
         let months = period_months(self.frequency);
         let mut earlier = self.last_interest;
         let mut shares = LastPeriodShares {

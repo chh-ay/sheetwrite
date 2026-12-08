@@ -1,5 +1,6 @@
 //! The workbook-wide store: sheet management, cell reads/writes, bulk loads.
 
+use crate::convert::{f64_nearest_from_u64, u32_from_usize, usize_from_u32};
 use std::borrow::Cow;
 
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
@@ -79,7 +80,7 @@ fn utf16_slices<'a>(joined: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'
         let mut start = 0usize;
 
         for &unit_count in utf16_lens.iter().take(limit) {
-            let end = (start + unit_count as usize).min(joined.len());
+            let end = (start + usize_from_u32(unit_count)).min(joined.len());
             slices.push(&joined[start..end]);
             start = end;
         }
@@ -98,7 +99,7 @@ fn utf16_slices<'a>(joined: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'
                 break;
             };
 
-            units += ch.len_utf16() as u32;
+            units += u32_from_usize(ch.len_utf16());
         }
 
         let end = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
@@ -275,7 +276,7 @@ impl CellStore {
             .zip(&snapshot.payload)
             .map(|(&kind, &payload)| {
                 if kind == KIND_ERROR {
-                    payload as f64
+                    f64_nearest_from_u64(payload)
                 } else {
                     payload_num(payload)
                 }
@@ -369,7 +370,7 @@ impl CellStore {
     pub fn formula_matrix_resource_stats(&self) -> Vec<f64> {
         crate::eval::matrix_resource_stats()
             .into_iter()
-            .map(|value| value as f64)
+            .map(f64_nearest_from_u64)
             .collect()
     }
 
@@ -491,7 +492,7 @@ impl CellStore {
 
         self.sheets.get(sheet).is_some_and(|data| {
             cols.iter().all(|&col| {
-                let col_index = col as usize;
+                let col_index = usize_from_u32(col);
 
                 data.cells.contains_cell(start_row, col_index)
                     && data.cells.contains_cell(end_row - 1, col_index)
@@ -910,15 +911,15 @@ impl CellStore {
             }
             for ((row, col), entry) in data.formulas.iter(&self.formula_slots) {
                 if entry
-                    .reference_target(source_sheet as u32)
-                    .is_none_or(|target| target.sheet as usize != target_sheet)
+                    .reference_target(u32_from_usize(source_sheet))
+                    .is_none_or(|target| usize_from_u32(target.sheet) != target_sheet)
                 {
                     continue;
                 }
                 if sources.len() / 3 >= max_entries {
                     return None;
                 }
-                sources.extend_from_slice(&[source_sheet as u32, row, col]);
+                sources.extend_from_slice(&[u32_from_usize(source_sheet), row, col]);
             }
         }
         Some(sources)
@@ -1000,7 +1001,7 @@ impl CellStore {
         sheet: usize,
         edit: impl FnOnce(&mut SheetData, &mut FormulaStore, NameScope<'_>) -> Result<(), String>,
     ) -> bool {
-        let names = NameScope::new(&self.bindings, sheet as u32);
+        let names = NameScope::new(&self.bindings, u32_from_usize(sheet));
         let data = &mut self.sheets[sheet];
         if edit(data, &mut self.formula_slots, names).is_err() {
             data.formulas.mark_all_dirty();
@@ -1177,7 +1178,7 @@ impl CellStore {
             return f64::NAN;
         }
 
-        let entry = self.parse_formula_entry(source, sheet as u32, key.0, key.1);
+        let entry = self.parse_formula_entry(source, u32_from_usize(sheet), key.0, key.1);
         let carried = if entry.source_error().is_some() {
             0.0
         } else {
@@ -1227,7 +1228,7 @@ impl CellStore {
             .get(sheet)?
             .formulas
             .get(key, &self.formula_slots)?
-            .reference_target(sheet as u32)?;
+            .reference_target(u32_from_usize(sheet))?;
         Some(vec![target.sheet, target.row, target.col])
     }
 
@@ -1327,7 +1328,7 @@ impl CellStore {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
         };
-        let col_index = col as usize;
+        let col_index = usize_from_u32(col);
         if start_row >= end_row || !data.cells.contains_cell(start_row, col_index) {
             return Vec::new();
         }
@@ -1338,13 +1339,13 @@ impl CellStore {
             if data.cells.is_loaded(row, col_index) {
                 run_start = run_start.or(Some(row));
             } else if let Some(start) = run_start.take() {
-                spans.push(start as u32);
-                spans.push(row as u32);
+                spans.push(u32_from_usize(start));
+                spans.push(u32_from_usize(row));
             }
         }
         if let Some(start) = run_start {
-            spans.push(start as u32);
-            spans.push(clamped_end_row as u32);
+            spans.push(u32_from_usize(start));
+            spans.push(u32_from_usize(clamped_end_row));
         }
         spans
     }
@@ -1366,7 +1367,7 @@ impl CellStore {
         let mut text_index = Vec::with_capacity(rows.len());
         let mut strings: Vec<String> = Vec::new();
         for (&row, &col) in rows.iter().zip(cols.iter()) {
-            let cell = self.get_cell(sheet, row as usize, col as usize);
+            let cell = self.get_cell(sheet, usize_from_u32(row), usize_from_u32(col));
             kinds.push(cell.kind);
             numbers.push(cell.num);
             styles.push(cell.style);
@@ -1442,7 +1443,7 @@ impl CellStore {
     #[inline]
     pub(crate) fn formula_id(&self, key: AbsCellKey) -> Option<FormulaId> {
         self.sheets
-            .get(key.sheet as usize)?
+            .get(usize_from_u32(key.sheet))?
             .formulas
             .id(key.local())
     }
@@ -1468,7 +1469,9 @@ impl CellStore {
         }
         marks.resize(self.strings.len(), false);
         for sheet in &self.sheets {
-            sheet.cells.visit_string_ids(|id| marks[id as usize] = true);
+            sheet
+                .cells
+                .visit_string_ids(|id| marks[usize_from_u32(id)] = true);
         }
         // Every string is live, as after a fresh load: there is nothing to
         // reclaim, so the pool keeps its ids and releases its growth slack in
@@ -1652,7 +1655,7 @@ impl CellStore {
     /// binding changed: the dependency index patches its reads and the
     /// formula recalculates.
     fn replace_bound_formula(&mut self, location: AbsCellKey, entry: FormulaEntry) {
-        let sheet = location.sheet as usize;
+        let sheet = usize_from_u32(location.sheet);
         let data = &mut self.sheets[sheet];
         self.graph.replace_entry(
             &mut data.formulas,
@@ -1679,7 +1682,7 @@ impl CellStore {
                     .then(|| crate::eval::FormulaOriginGuard::push((formula_row, formula_col)));
                 FormulaEntry::parsed_source(
                     ast,
-                    self.name_scope(formula_sheet as usize),
+                    self.name_scope(usize_from_u32(formula_sheet)),
                     source.to_owned(),
                     features,
                 )
@@ -1778,7 +1781,10 @@ impl CellStore {
         let mut with_names = self.bind_formula_names(with_sheets, formula_sheet);
         self.resolve_table_refs(&mut with_names, formula_sheet, formula_row, formula_col);
         crate::eval::with_formula_origin((formula_row, formula_col), || {
-            names::shapes::mark(&mut with_names, self.name_scope(formula_sheet as usize));
+            names::shapes::mark(
+                &mut with_names,
+                self.name_scope(usize_from_u32(formula_sheet)),
+            );
         });
         Ok(with_names)
     }

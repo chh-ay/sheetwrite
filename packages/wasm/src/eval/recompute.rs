@@ -9,7 +9,6 @@
 //! the pass compiles to one function as before.
 
 use super::*;
-use crate::convert::usize_from_u32;
 
 /// The state of one dynamic-array settle: which anchors ran and when, which
 /// readers came back, and the work spent on spills. Dropped with the pass.
@@ -741,7 +740,7 @@ impl CellStore {
         vacated: &VacatedSpill,
         results: &mut FormulaResults,
     ) -> Vec<(u32, u32)> {
-        let sheet = key.sheet as usize;
+        let sheet = usize_from_u32(key.sheet);
         let local = key.local();
         let Some(id) = self.formula_id(key) else {
             return Vec::new();
@@ -950,24 +949,27 @@ impl CellStore {
             Value::Text(text) => Some(self.intern(text)),
             Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => None,
         };
-        let sheet = key.sheet as usize;
+        let sheet = usize_from_u32(key.sheet);
         let Some(data) = self.sheets.get_mut(sheet) else {
             return;
         };
 
         let (row, col) = key.local();
-        if !data.cells.contains_cell(row as usize, col as usize) {
+        if !data
+            .cells
+            .contains_cell(usize_from_u32(row), usize_from_u32(col))
+        {
             return;
         }
 
-        let index = data.cells.idx(row as usize, col as usize);
+        let index = data.cells.idx(usize_from_u32(row), usize_from_u32(col));
 
         let (kind, payload) = match result {
             Value::Number(value) => (KIND_NUMBER, encode_num(value)),
             Value::Text(_) => (KIND_STRING, interned.map_or(0, encode_str_id)),
             Value::Bool(value) => (KIND_BOOL, encode_num(f64::from(value))),
             Value::Blank => (KIND_EMPTY, 0),
-            Value::Error(error) => (KIND_ERROR, error.slot() as u64),
+            Value::Error(error) => (KIND_ERROR, u64_from_usize(error.slot())),
         };
 
         assert!(

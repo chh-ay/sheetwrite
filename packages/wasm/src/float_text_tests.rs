@@ -39,7 +39,7 @@ impl Numbers {
     /// A positive double with a random decimal exponent in the spreadsheet
     /// range and random digits.
     fn spreadsheet_number(&mut self) -> f64 {
-        let unit = (self.next() >> 11) as f64 / (1u64 << 53) as f64;
+        let unit = f64_nearest_from_u64(self.next() >> 11) / f64_nearest_from_u64(1u64 << 53);
         10f64.powf(unit * 2.0 * SPREADSHEET_EXPONENTS - SPREADSHEET_EXPONENTS)
     }
 }

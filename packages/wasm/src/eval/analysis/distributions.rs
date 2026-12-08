@@ -2,6 +2,7 @@
 
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::arguments::{bool_arg, number_arg};
+use crate::convert::f64_from_usize;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -421,7 +422,7 @@ pub(super) fn log_gamma(input: f64) -> f64 {
     let shifted = input - 1.0;
     let mut sum = COEFFICIENTS[0];
     for (index, coefficient) in COEFFICIENTS.iter().enumerate().skip(1) {
-        sum += coefficient / (shifted + index as f64);
+        sum += coefficient / (shifted + f64_from_usize(index));
     }
     let base = shifted + LANCZOS_SHIFT;
     LOG_SQRT_TWO_PI + (shifted + HALF) * base.ln() - base + sum.ln()
@@ -490,7 +491,7 @@ fn gamma_probability_with_log(
         let mut term = 1.0 / shape;
         let mut sum = term;
         for index in 1..=MAX_ITERATIONS {
-            term *= input / (shape + index as f64);
+            term *= input / (shape + f64_from_usize(index));
             sum += term;
             if term.abs() <= sum.abs() * RELATIVE_TOLERANCE {
                 let lower = (factor * sum).clamp(0.0, 1.0);
@@ -503,7 +504,7 @@ fn gamma_probability_with_log(
         let mut reciprocal = 1.0 / fraction_floor(denominator);
         let mut fraction = reciprocal;
         for index in 1..=MAX_ITERATIONS {
-            let coefficient = -(index as f64) * (index as f64 - shape);
+            let coefficient = -(f64_from_usize(index)) * (f64_from_usize(index) - shape);
             denominator += 2.0;
             reciprocal = 1.0 / fraction_floor(coefficient * reciprocal + denominator);
             forward = fraction_floor(denominator + coefficient / forward);
@@ -524,7 +525,7 @@ fn beta_fraction(input: f64, alpha: f64, beta: f64) -> FormulaResult<f64> {
     let mut reciprocal = 1.0 / fraction_floor(1.0 - total * input / (alpha + 1.0));
     let mut fraction = reciprocal;
     for index in 1..=MAX_ITERATIONS {
-        let step = index as f64;
+        let step = f64_from_usize(index);
         let twice = 2.0 * step;
         let first = step * (beta - step) * input / ((alpha + twice - 1.0) * (alpha + twice));
         let second =

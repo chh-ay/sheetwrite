@@ -96,7 +96,7 @@ fn pivot_groups_dates_by_years_and_months() {
     let (mut store, source, output) = sales_fixture();
     let mut date_numbers = vec![2.0];
     for part in [YEARS, MONTHS] {
-        date_numbers.extend([DATE as f64, GROUP_DATES, NO_NAME, part, 1.0]);
+        date_numbers.extend([f64_from_usize(DATE), GROUP_DATES, NO_NAME, part, 1.0]);
         date_numbers.extend(AUTO_BOUNDS);
     }
     date_numbers.extend([0.0, 0.0, 0.0]);
@@ -136,7 +136,7 @@ fn pivot_shows_values_as_calculates_fields_and_sorts_by_value() {
     // % of Grand Total, and Running Total In Region on a second copy.
     let mut show_numbers = vec![0.0, 0.0, 2.0, SHOW_PERCENT_OF_TOTAL, NO_NAME];
     show_numbers.extend(NO_BASE_ITEM);
-    show_numbers.extend([SHOW_RUNNING_TOTAL, SALES_REGION as f64]);
+    show_numbers.extend([SHOW_RUNNING_TOTAL, f64_from_usize(SALES_REGION)]);
     show_numbers.extend(NO_BASE_ITEM);
     show_numbers.push(0.0);
     let shows: &'static [f64] = show_numbers.leak();
@@ -171,7 +171,17 @@ fn pivot_shows_values_as_calculates_fields_and_sorts_by_value() {
     );
 
     // Sort Largest to Smallest by Sum of Amount puts West (70) first.
-    let by_value: &'static [f64] = &[0.0, 0.0, 0.0, 1.0, 0.0, SALES_REGION as f64, 0.0, 1.0, 0.0];
+    let by_value: &'static [f64] = &[
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        (SALES_REGION) as f64,
+        0.0,
+        1.0,
+        0.0,
+    ];
     let payload = sales_pivot(source, &[SALES_REGION], by_value);
     install_sales(&mut store, output, &payload, &["pivot"]);
     assert_eq!(column(&store, 0)[1..4], ["West", "East", "Grand Total"]);

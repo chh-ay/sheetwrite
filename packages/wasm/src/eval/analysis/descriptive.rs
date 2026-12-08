@@ -4,6 +4,7 @@ use super::super::functions::{
     integer_arg, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
 use super::super::lift::ValueArgs;
+use crate::convert::{f64_from_usize, f64_nearest_from_i64, usize_saturating_from_f64};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
@@ -115,7 +116,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64>
             }
             percentile_exclusive(
                 numbers(values.arg(0).unwrap_or_default())?,
-                quartile as f64 * 0.25,
+                f64_nearest_from_i64(quartile) * 0.25,
             )
         }
         Function::PERCENTRANK_INC | Function::PERCENTRANK_EXC => {
@@ -214,7 +215,7 @@ fn average_deviation(numbers: &[f64]) -> FormulaResult<f64> {
         .iter()
         .map(|value| (value - mean).abs())
         .sum::<f64>()
-        / numbers.len() as f64)
+        / f64_from_usize(numbers.len()))
 }
 
 fn harmonic_mean(numbers: &[f64]) -> FormulaResult<f64> {
@@ -228,7 +229,7 @@ fn harmonic_mean(numbers: &[f64]) -> FormulaResult<f64> {
         }
         reciprocals += 1.0 / number;
     }
-    Ok(numbers.len() as f64 / reciprocals)
+    Ok(f64_from_usize(numbers.len()) / reciprocals)
 }
 
 /// Sum of standardized powers `((x - mean) / deviation)^power`.
@@ -277,20 +278,20 @@ fn trimmed_mean(mut numbers: Vec<f64>, percent: f64) -> FormulaResult<f64> {
         return Err(FormulaError::Num);
     }
     // Excel drops floor(n * percent / 2) points from each end.
-    let drop = (numbers.len() as f64 * percent / 2.0).floor() as usize;
+    let drop = usize_saturating_from_f64((numbers.len() as f64 * percent / 2.0).floor());
     crate::sorting::sort_f64(&mut numbers);
     let kept = &numbers[drop..numbers.len() - drop];
-    Ok(kept.iter().sum::<f64>() / kept.len() as f64)
+    Ok(kept.iter().sum::<f64>() / f64_from_usize(kept.len()))
 }
 
 fn percentile_exclusive(mut numbers: Vec<f64>, fraction: f64) -> FormulaResult<f64> {
-    let count = numbers.len() as f64;
+    let count = f64_from_usize(numbers.len());
     let rank = fraction * (count + 1.0);
     if numbers.is_empty() || !(rank >= 1.0 && rank <= count) {
         return Err(FormulaError::Num);
     }
     // Only the two adjacent order statistics are needed, not a full sort.
-    let lower = rank.floor() as usize;
+    let lower = usize_saturating_from_f64(rank.floor());
     let (_, base_slot, above) = numbers.select_nth_unstable_by(lower - 1, f64::total_cmp);
     let base = *base_slot;
     let next = above
@@ -298,7 +299,7 @@ fn percentile_exclusive(mut numbers: Vec<f64>, fraction: f64) -> FormulaResult<f
         .min_by(|left, right| left.total_cmp(right))
         .copied()
         .unwrap_or(base);
-    Ok(base + (rank - lower as f64) * (next - base))
+    Ok(base + (rank - f64_from_usize(lower)) * (next - base))
 }
 
 fn percent_rank(
@@ -333,13 +334,13 @@ fn percent_rank(
         }
     }
     let position = if has_target {
-        below as f64
+        f64_from_usize(below)
     } else {
         let low = lower.ok_or(FormulaError::Na)?;
         let high = upper.ok_or(FormulaError::Na)?;
-        (below - 1) as f64 + (target - low) / (high - low)
+        f64_from_usize(below - 1) + (target - low) / (high - low)
     };
-    let count = numbers.len() as f64;
+    let count = f64_from_usize(numbers.len());
     let rank = if exclusive {
         (position + 1.0) / (count + 1.0)
     } else if numbers.len() == 1 {
@@ -367,7 +368,7 @@ fn rank_average(numbers: &[f64], target: f64, ascending: bool) -> FormulaResult<
         return Err(FormulaError::Na);
     }
     // Tied values share the average of the ranks they occupy.
-    Ok(before as f64 + (ties as f64 + 1.0) / 2.0)
+    Ok(f64_from_usize(before) + (f64_from_usize(ties) + 1.0) / 2.0)
 }
 
 /// Least-squares fit of y on x over the pairs where both values are numbers.
