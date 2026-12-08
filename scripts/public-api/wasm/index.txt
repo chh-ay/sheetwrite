@@ -137,7 +137,7 @@ class CellStore
     setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, cols: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
     setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[], areas: Uint32Array | number[]) => void;
     setError: (sheet: number, row: number, col: number, slot: number, style: number) => boolean;
-    setFormula: (sheet: number, row: number, col: number, src: string, style: number) => number;
+    setFormula: (sheet: number, row: number, col: number, source: string, style: number) => number;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
     setNamedFormula: (name: string, scope: number, source: string) => boolean;
@@ -601,7 +601,7 @@ function checkDaxSyntax
     | undefined
 
 function checkFormulaSyntax
-  (src: string): FormulaSyntaxError
+  (source: string): FormulaSyntaxError
     | undefined
 
 function convertXlsxFormulas
@@ -622,7 +622,7 @@ variable families
   }
 
 function formulaTokens
-  (src: string): Uint32Array
+  (source: string): Uint32Array
 
 function formulasForXlsxExport
   (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[]): {

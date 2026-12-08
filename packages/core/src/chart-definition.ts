@@ -157,6 +157,7 @@ const axis = record(
     numberFormat: format_code,
     majorGridlines: flag,
     minorGridlines: flag,
+    reverse: flag,
   },
   ({ min, max }) => min === undefined || max === undefined || min < max,
 );

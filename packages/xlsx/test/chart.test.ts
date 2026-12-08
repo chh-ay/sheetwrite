@@ -278,6 +278,48 @@ describe("native XLSX charts", () => {
     );
   });
 
+  // Excel 16.0.20625 saves a chart title or an axis title nobody typed as a `c:title` without
+  // `c:tx`, and draws it as "Chart Title", the series name on a pie, or "Axis Title".
+  it("reads a title without text as the automatic title Excel draws", async () => {
+    const without_text = (xml: string) =>
+      xml.replaceAll(/<c:title><c:tx>.*?<\/c:tx>/g, "<c:title>");
+    // A store's export caches the series names, as Excel's files do.
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const exported = await toXlsxWorkbook(store);
+    store.dispose();
+    const bytes = editParts(withoutSidecar(exported), {
+      "xl/charts/sheetwrite-chart1-1.xml": without_text,
+      "xl/charts/sheetwrite-chart1-5.xml": without_text,
+    });
+    const charts = sheetAt(await fromXlsxWorkbook(bytes)).charts ?? [];
+    const column = charts.find((chart) => chart.kind === "column");
+    const pie = charts.find((chart) => chart.kind === "pie");
+    expect(column?.title).toBe("Chart Title");
+    expect(column?.axes).toMatchObject({ xTitle: "Axis Title", yTitle: "Axis Title" });
+    expect(pie?.title).toBe("Sales");
+  });
+
+  // Excel 16.0.20625 saves Categories in reverse order as the category axis's
+  // `orientation maxMin`, with the value axis at the top of a bar chart.
+  it("round trips Categories in reverse order as Excel saves it", async () => {
+    const snapshot = authored();
+    const [column, bar] = sheetAt(snapshot).charts ?? [];
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    column.axes = { ...column.axes, x: { ...column.axes?.x, reverse: true } };
+    bar.axes = { ...bar.axes, y: { ...bar.axes?.y, reverse: true } };
+    const bytes = await toXlsxWorkbook(snapshot);
+    const bar_xml = partText(bytes, "xl/charts/sheetwrite-chart1-2.xml");
+    expect(bar_xml).toMatch(/<c:catAx>.*?<c:orientation val="maxMin"\/>.*?<\/c:catAx>/);
+    expect(bar_xml).toMatch(/<c:valAx>.*?<c:axPos val="t"\/>/);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toMatch(
+      /<c:valAx>.*?<c:axPos val="r"\/>/,
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column?.axes?.x?.reverse).toBe(true);
+    expect(restored_bar?.axes?.y?.reverse).toBe(true);
+  });
+
   it("writes no drawing or chart part for a workbook without charts", async () => {
     const snapshot = authored();
     delete sheetAt(snapshot).charts;

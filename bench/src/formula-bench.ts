@@ -719,6 +719,14 @@ function missing_cell_store_method(error: unknown): string | undefined {
  * second of warm-up, 8 pairs measured 0.95 and 0.99. The 100,000-cell rows,
  * which run after them, measured 0.94 and 1.00 in the gate. One second of
  * warm-up makes both rows measure the steady state.
+ *
+ * `measure-pivot` at 10,000 rows is the only workload that runs the DAX
+ * family, which loads with the first model pivot, so its 50 ms sample
+ * races that family's tier-up; develop's measures ran on the cell
+ * evaluator, which every earlier row has already compiled. Against develop
+ * the gate measured 1.43 on Linux, while 400 runs of each side measured
+ * 0.55 ms against 0.85 ms, and the 100,000-row sample, which runs after
+ * it, measured 0.60. One second of warm-up makes it measure the steady state.
  */
 const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=unicode-text-date-edit;size=1000": 1_000,
@@ -728,6 +736,7 @@ const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=linear-chain;size=8": 1_000,
   "workload=conditional-format-window;size=10000": 1_000,
   "workload=xlookup-mixed-exact;size=10000": 1_000,
+  "workload=measure-pivot;size=10000": 1_000,
 };
 
 /** SHA-256 of the engine glue, WASM binary and resident family modules this process loaded. */

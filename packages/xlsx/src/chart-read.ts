@@ -19,6 +19,7 @@ import {
   readChartColors,
   readChartLabels,
   readDataTable,
+  legendBottomUp,
   readLegend,
   drawnLine,
   drawnMarker,
@@ -103,6 +104,39 @@ function chart_text(element: XmlElement | undefined): string | undefined {
   const text =
     runs.length > 0 ? runs.map((run) => run.text).join("") : descendants(element, "v")[0]?.text;
   return text === undefined ? undefined : decodeXstring(text);
+}
+
+/** The text Excel shows in an axis title that has no text of its own. */
+const AXIS_TITLE_TEXT = "Axis Title";
+/** The text Excel shows in a chart title of a chart with several series that has no text of its own. */
+const CHART_TITLE_TEXT = "Chart Title";
+
+/**
+ * The text of a `c:title`, or `automatic` when it has none: Excel draws a
+ * title without text as its automatic title.
+ */
+function title_text(title: XmlElement | undefined, automatic: string): string | undefined {
+  if (!title) return undefined;
+  return chart_text(xmlChild(title, "tx")) ?? automatic;
+}
+
+/**
+ * The chart title Excel 16.0.20625 draws: the title's text, else its automatic
+ * title, which is the first series's name on a pie chart or a chart with one
+ * series, and "Chart Title" otherwise. Without a `c:title`, a chart with one
+ * series still shows its automatic title unless `c:autoTitleDeleted` is on.
+ */
+function chart_title(chart: XmlElement, plot: XmlElement, kind: ChartKind): string | undefined {
+  const series = xmlChildren(plot, "ser");
+  const named = kind === "pie" || series.length === 1;
+  const series_name = chart_text(series[0] && xmlChild(series[0], "tx"));
+  const automatic = named && series_name !== undefined ? series_name : CHART_TITLE_TEXT;
+  const title = xmlChild(chart, "title");
+  if (title) return title_text(title, automatic);
+  const deleted = xmlChild(chart, "autoTitleDeleted");
+  const shown =
+    deleted !== undefined && ["0", "false"].includes(xmlAttribute(deleted, "val") ?? "1");
+  return shown && series.length === 1 && series_name !== undefined ? series_name : undefined;
 }
 
 function parse_range(formula: string, snapshot: WorkbookSnapshot): ChartRange | undefined {
@@ -232,11 +266,11 @@ function read_axes(
   const category_axis = axis_of(first);
   const value_axis = axis_of(second);
   const category = {
-    title: chart_text(category_axis && xmlChild(category_axis, "title")),
+    title: title_text(category_axis && xmlChild(category_axis, "title"), AXIS_TITLE_TEXT),
     format: readAxis(category_axis, false),
   };
   const value = {
-    title: chart_text(value_axis && xmlChild(value_axis, "title")),
+    title: title_text(value_axis && xmlChild(value_axis, "title"), AXIS_TITLE_TEXT),
     format: readAxis(value_axis, true),
   };
   const [x, y] = kind === "bar" ? [value, category] : [category, value];
@@ -299,15 +333,15 @@ function read_definition(
   const plot_shape = readShape(xmlChild(plot_area, "spPr"));
   const data_table = readDataTable(xmlChild(plot_area, "dTable"));
 
-  const title = chart_text(xmlChild(chart, "title"));
+  const title = chart_title(chart, plot, kind);
   const legend_node = xmlChild(chart, "legend");
   // Slices are not counted here; only a bar chart's entries are numbered from the end.
   const legend_count =
     kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
-  const legend = legend_node
-    ? readLegend(legend_node, kind, legend_count)
-    : { legend: "none" as const };
   const axes = read_axes(plot_area, plot, kind);
+  const legend = legend_node
+    ? readLegend(legend_node, legendBottomUp({ kind, ...(axes ? { axes } : {}) }), legend_count)
+    : { legend: "none" as const };
   return {
     id,
     anchor,

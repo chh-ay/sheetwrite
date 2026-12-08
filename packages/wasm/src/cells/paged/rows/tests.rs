@@ -90,6 +90,8 @@ fn edit_columns(storage: &mut PagedStorage, columns: &mut ModelGrid, seed: &mut 
         let removed = count.min(columns.len() - at).min(columns.len() - 1);
         storage.delete_cols(at, removed);
         columns.drain(at..at + removed);
+    } else {
+        // Past the last column there is nothing to delete.
     }
 }
 

@@ -117,7 +117,7 @@ pub(super) fn find_match<L: SearchList>(
     if match_mode == 2 {
         return wildcard_scan(list, key, search_reverse);
     }
-    if let Some(found) = exact_match(list, key, search_reverse, use_index, state)? {
+    if let Some(found) = exact_match(list, key, search_reverse, use_index.then_some(&mut *state))? {
         return Ok(Some(found));
     }
     if !matches!(match_mode, -1 | 1) {
@@ -186,18 +186,17 @@ fn binary_approximate<L: SearchList>(
     Ok(found)
 }
 
-/// First (or last) exactly equal position. The boundary search answers on an
-/// ascending single-domain list, the class index on any other list without
-/// an error, and the plain scan decides everything else, including its error
-/// order.
+/// First (or last) exactly equal position. With the pass's `indexed` state,
+/// the boundary search answers on an ascending single-domain list and the
+/// class index on any other list without an error; the plain scan decides
+/// everything else, including its error order.
 fn exact_match<L: SearchList>(
     list: &L,
     key: Entry<'_>,
     search_reverse: bool,
-    use_index: bool,
-    state: &mut SearchState,
+    indexed: Option<&mut SearchState>,
 ) -> Result<Option<usize>, FormulaError> {
-    if use_index {
+    if let Some(state) = indexed {
         if state.boundary_gate(list, key) {
             let lower = first_not_below(list, key)?;
             let upper = first_above(list, key)?;
@@ -259,7 +258,7 @@ pub(super) fn storage_number_scan(
         strings,
         first,
         step,
-        len,
+        len: count,
     } = list
     else {
         return Ok(None);
@@ -290,13 +289,13 @@ pub(super) fn storage_number_scan(
     };
 
     if search_reverse {
-        for position in (0..len).rev() {
+        for position in (0..count).rev() {
             if equal(position)? {
                 return Ok(Some(position));
             }
         }
     } else {
-        for position in 0..len {
+        for position in 0..count {
             if equal(position)? {
                 return Ok(Some(position));
             }
@@ -684,14 +683,14 @@ fn number_value(number: f64) -> u64 {
 /// A stable bottom-up merge sort. One copy serves every comparator, so the
 /// index adds no generic sort to the module.
 fn merge_sort(items: &mut [u32], compare: &mut dyn FnMut(u32, u32) -> Ordering) {
-    let len = items.len();
-    let mut scratch = vec![0u32; len];
+    let count = items.len();
+    let mut scratch = vec![0u32; count];
     let mut width = 1;
-    while width < len {
+    while width < count {
         let mut start = 0;
-        while start < len {
-            let middle = (start + width).min(len);
-            let end = (start + 2 * width).min(len);
+        while start < count {
+            let middle = (start + width).min(count);
+            let end = (start + 2 * width).min(count);
             let (mut left, mut right, mut write) = (start, middle, start);
             while left < middle && right < end {
                 if compare(items[right], items[left]).is_lt() {

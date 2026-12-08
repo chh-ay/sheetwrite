@@ -597,7 +597,8 @@
 }
 
 /* Its list: a menu fixed over the page, at most ten rows tall before it
-   scrolls inside itself. The chosen option carries a check. */
+   scrolls inside itself. The chosen option carries a check, not a fill: the
+   fill follows the pointer and the keyboard, as in Excel's lists. */
 .sheetwrite-dropdown {
   position: fixed;
   z-index: var(--sheetwrite-z-float);
@@ -627,6 +628,14 @@
 
 .sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]::before {
   visibility: visible;
+}
+
+.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"] {
+  background-color: transparent;
+}
+
+.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]:is(:hover, :focus, [data-active]) {
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 /* Checkbox, radio and switch: a native input or any element with
@@ -773,7 +782,8 @@
   }
 }
 
-/* Segmented control and dialog tabs: segments in a track. Every segment is
+/* Segmented control: segments in a track (dialog tabs are an underline
+   strip, in grid.css). Every segment is
    inset by exactly one --sheetwrite-space-xs on all sides (the track's
    padding, no margins, stretched), and takes the mark radius; the track's
    is that plus the inset and its hairline, so the corners are concentric.
@@ -970,9 +980,17 @@ button.sheetwrite-chip:hover {
   overscroll-behavior: contain;
 }
 
+/* A tooltip reads its hooks (--sheetwrite-tooltip-bg, -fg and -radius)
+   before the surface, the text and the overlay corner. */
 .sheetwrite-tooltip {
   padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  border-radius: var(
+    --sheetwrite-tooltip-radius,
+    var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))
+  );
+  background-color: var(--sheetwrite-tooltip-bg, var(--sheetwrite-color-surface));
   box-shadow: var(--sheetwrite-elevation-1);
+  color: var(--sheetwrite-tooltip-fg, var(--sheetwrite-color-text));
   font-size: var(--sheetwrite-text-label);
   white-space: nowrap;
 }
@@ -1063,6 +1081,14 @@ button.sheetwrite-chip:hover {
   font-size: var(--sheetwrite-text-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* A menu leads with its labels: an enabled row's icon and submenu arrow are
+   muted, as its shortcut hint is. A disabled row's take its disabled ink. */
+.sheetwrite-menu
+  .sheetwrite-row:not([aria-disabled="true"])
+  > :is(.sheetwrite-icon-slot, .sheetwrite-chevron) {
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 /* A table row in a panel: the cells take the control height. */

@@ -46,37 +46,37 @@ impl RowMove {
 }
 
 /// Low `len` bits, including the full-word case without shifting by 64.
-const fn mask(len: usize) -> u64 {
-    u64::MAX >> (BITS_PER_WORD - len)
+const fn mask(length: usize) -> u64 {
+    u64::MAX >> (BITS_PER_WORD - length)
 }
 
 /// Up to one word of loaded bits, possibly crossing a word boundary.
-const fn read_bits(bits: &[u64], start: usize, len: usize) -> u64 {
+const fn read_bits(bits: &[u64], start: usize, length: usize) -> u64 {
     let word = start / BITS_PER_WORD;
     let shift = start % BITS_PER_WORD;
     let low = bits[word] >> shift;
-    let high = if shift != 0 && shift + len > BITS_PER_WORD {
+    let high = if shift != 0 && shift + length > BITS_PER_WORD {
         bits[word + 1] << (BITS_PER_WORD - shift)
     } else {
         0
     };
-    (low | high) & mask(len)
+    (low | high) & mask(length)
 }
 
-const fn write_bits(bits: &mut [u64], start: usize, value: u64, len: usize) {
+const fn write_bits(bits: &mut [u64], start: usize, value: u64, length: usize) {
     let word = start / BITS_PER_WORD;
     let shift = start % BITS_PER_WORD;
-    let selected = mask(len);
+    let selected = mask(length);
     bits[word] = (bits[word] & !(selected << shift)) | (value << shift);
-    if shift != 0 && shift + len > BITS_PER_WORD {
+    if shift != 0 && shift + length > BITS_PER_WORD {
         let high = BITS_PER_WORD - shift;
         bits[word + 1] = (bits[word + 1] & !(selected >> high)) | (value >> high);
     }
 }
 
-fn copy_loaded(source: &[u64], from: usize, target: &mut [u64], to: usize, len: usize) {
-    for done in (0..len).step_by(BITS_PER_WORD) {
-        let take = (len - done).min(BITS_PER_WORD);
+fn copy_loaded(source: &[u64], from: usize, target: &mut [u64], to: usize, length: usize) {
+    for done in (0..length).step_by(BITS_PER_WORD) {
+        let take = (length - done).min(BITS_PER_WORD);
         write_bits(
             target,
             to + done,
@@ -87,13 +87,13 @@ fn copy_loaded(source: &[u64], from: usize, target: &mut [u64], to: usize, len: 
 }
 
 impl CleanPage {
-    fn copy_rows(&mut self, source: &Self, from: usize, to: usize, len: usize) {
-        let input = from..from + len;
-        let output = to..to + len;
+    fn copy_rows(&mut self, source: &Self, from: usize, to: usize, length: usize) {
+        let input = from..from + length;
+        let output = to..to + length;
         self.kind[output.clone()].copy_from_slice(&source.kind[input.clone()]);
         self.payload[output.clone()].copy_from_slice(&source.payload[input.clone()]);
         self.style[output].copy_from_slice(&source.style[input]);
-        copy_loaded(&source.loaded, from, &mut self.loaded, to, len);
+        copy_loaded(&source.loaded, from, &mut self.loaded, to, length);
     }
 }
 
@@ -155,13 +155,13 @@ impl PagedStorage {
             } else {
                 end
             };
-            let len = (boundary - row)
+            let length = (boundary - row)
                 .min(self.chunk_rows - offset)
                 .min(end - row);
             if let Some(index) = self.clean_index(col, source_page) {
-                target.copy_rows(&self.clean[index], offset, row - first, len);
+                target.copy_rows(&self.clean[index], offset, row - first, length);
             }
-            row += len;
+            row += length;
         }
     }
 
@@ -255,10 +255,10 @@ impl PagedStorage {
         let mut row = start;
         while row <= end {
             let (page, offset) = self.split(row);
-            let len = (end - row).saturating_add(1).min(self.chunk_rows - offset);
+            let length = (end - row).saturating_add(1).min(self.chunk_rows - offset);
             let clean = self.clean_index(col, page).map(|index| &self.clean[index]);
-            for done in (0..len).step_by(BITS_PER_WORD) {
-                let take = (len - done).min(BITS_PER_WORD);
+            for done in (0..length).step_by(BITS_PER_WORD) {
+                let take = (length - done).min(BITS_PER_WORD);
                 let loaded =
                     clean.map_or(0, |source| read_bits(&source.loaded, offset + done, take));
                 let mut missing = !loaded & mask(take);
@@ -269,7 +269,7 @@ impl PagedStorage {
                     missing &= missing - 1;
                 }
             }
-            let Some(next) = row.checked_add(len) else {
+            let Some(next) = row.checked_add(length) else {
                 break;
             };
             row = next;

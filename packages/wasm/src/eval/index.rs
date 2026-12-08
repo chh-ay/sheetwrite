@@ -62,9 +62,9 @@ impl IndexTarget<'_> {
     /// `None` when a position is outside the area.
     fn selection(&self) -> Option<Selection> {
         let (rows, cols) = self.matrix.shape();
-        let axis = |index: usize, len: usize| match index {
-            0 => Some(0..len),
-            position if position <= len => Some(position - 1..position),
+        let axis = |index: usize, count: usize| match index {
+            0 => Some(0..count),
+            position if position <= count => Some(position - 1..position),
             _ => None,
         };
         Some(Selection {

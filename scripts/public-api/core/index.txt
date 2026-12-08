@@ -406,6 +406,7 @@ interface ChartAxis
     numberFormat?: string;
     majorGridlines?: boolean;
     minorGridlines?: boolean;
+    reverse?: boolean;
   }
 
 interface ChartCategoryLevel
