@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{payload_num, payload_str_id, values_changed, values_revision, StyledCell};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
-use crate::query::matches_needle;
+use crate::query::TextNeedle;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
@@ -49,11 +49,10 @@ enum CondPred {
         match_case: bool,
     },
     Formula(FormulaRule),
-    /// Excel's Top/Bottom rule: numbers among the `rank` highest (lowest
-    /// with `bottom`), or among `rank` percent of the range's numbers.
+    /// Excel's Top/Bottom rule: numbers among the `rank` highest, or lowest
+    /// with `bottom`.
     Top {
-        rank: f64,
-        percent: bool,
+        rank: TopRank,
         bottom: bool,
     },
     /// Excel's Above/Below Average rule, `std_devs` sample standard
@@ -487,8 +486,11 @@ fn cond_pred(
             CondPred::Formula(FormulaRule { ast, reach })
         }
         7 => CondPred::Top {
-            rank: num,
-            percent: flag & FLAG_PERCENT != 0,
+            rank: if flag & FLAG_PERCENT != 0 {
+                TopRank::Percent(num)
+            } else {
+                TopRank::Items(num)
+            },
             bottom: flag & FLAG_LOW != 0,
         },
         8 => CondPred::Average {
@@ -1085,18 +1087,24 @@ fn range_numbers(store: &CellStore, sheet: usize, rule: &CondRule) -> Vec<f64> {
     numbers
 }
 
-/// The `rank`th highest of `numbers` (lowest with `bottom`), or with
-/// `percent` the one `rank` percent of the way down, counting at least one;
-/// NaN when there are no numbers.
-fn top_bound(numbers: &mut [f64], rank: f64, percent: bool, bottom: bool) -> f64 {
+/// How many of a range's numbers a Top/Bottom rule keeps: a count of items,
+/// or a percent of the range's numbers.
+#[derive(Clone, Copy)]
+enum TopRank {
+    Items(f64),
+    Percent(f64),
+}
+
+/// The `rank`th highest of `numbers` (lowest with `bottom`), counting at
+/// least one; NaN when there are no numbers.
+fn top_bound(numbers: &mut [f64], rank: TopRank, bottom: bool) -> f64 {
     let count = numbers.len();
     if count == 0 {
         return f64::NAN;
     }
-    let wanted = if percent {
-        (count as f64 * rank / 100.0).floor()
-    } else {
-        rank.floor()
+    let wanted = match rank {
+        TopRank::Items(items) => items.floor(),
+        TopRank::Percent(percent) => (count as f64 * percent / 100.0).floor(),
     };
     let nth = (wanted.max(1.0) as usize).min(count) - 1;
     let index = if bottom { nth } else { count - 1 - nth };
@@ -1181,7 +1189,12 @@ fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) ->
             if !matches!(kind, KIND_STRING | KIND_ERROR) || needle.is_empty() {
                 return false;
             }
-            text.is_some_and(|hay| matches_needle(hay, needle, !match_case, false))
+            let text_needle = TextNeedle {
+                text: needle,
+                case_insensitive: !match_case,
+                whole_cell: false,
+            };
+            text.is_some_and(|hay| text_needle.matches(hay))
         }
         CondPred::Formula(_)
         | CondPred::Top { .. }

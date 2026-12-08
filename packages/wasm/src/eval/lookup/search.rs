@@ -117,7 +117,7 @@ pub(super) fn find_match<L: SearchList>(
     if match_mode == 2 {
         return wildcard_scan(list, key, search_reverse);
     }
-    if let Some(found) = exact_match(list, key, search_reverse, use_index, state)? {
+    if let Some(found) = exact_match(list, key, search_reverse, use_index.then_some(&mut *state))? {
         return Ok(Some(found));
     }
     if !matches!(match_mode, -1 | 1) {
@@ -186,18 +186,17 @@ fn binary_approximate<L: SearchList>(
     Ok(found)
 }
 
-/// First (or last) exactly equal position. The boundary search answers on an
-/// ascending single-domain list, the class index on any other list without
-/// an error, and the plain scan decides everything else, including its error
-/// order.
+/// First (or last) exactly equal position. With the pass's `indexed` state,
+/// the boundary search answers on an ascending single-domain list and the
+/// class index on any other list without an error; the plain scan decides
+/// everything else, including its error order.
 fn exact_match<L: SearchList>(
     list: &L,
     key: Entry<'_>,
     search_reverse: bool,
-    use_index: bool,
-    state: &mut SearchState,
+    indexed: Option<&mut SearchState>,
 ) -> Result<Option<usize>, FormulaError> {
-    if use_index {
+    if let Some(state) = indexed {
         if state.boundary_gate(list, key) {
             let lower = first_not_below(list, key)?;
             let upper = first_above(list, key)?;

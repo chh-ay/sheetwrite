@@ -1,6 +1,7 @@
 import {
   CELL_ERROR_CODES,
   type CellValue,
+  type ChartView,
   type DataValidationOperand,
   type DataValidationRule,
   type Range,
@@ -540,6 +541,7 @@ function append_sheet_relationships(
   hook: WorkbookWriteHook | undefined,
   pivot_relationships: readonly ExtraRelationship[],
   pivot_charts: ReadonlyMap<string, PivotChartData> | undefined,
+  cell_charts: ReadonlyMap<string, ChartView> | undefined,
   slicers: SheetSlicerWrite | undefined,
 ): Omit<SheetWriteResult, "dynamicArrays"> & { readonly extensions: readonly string[] } {
   let comments: Uint8Array | undefined;
@@ -628,7 +630,10 @@ function append_sheet_relationships(
       ? (hook?.contentTypeOverrides ?? []).map((override) => override.part.toLowerCase())
       : [],
   );
-  const charts = writeCharts(snapshot, sheet, sheet_number, kept_parts, context, pivot_charts);
+  const charts = writeCharts(snapshot, sheet, sheet_number, kept_parts, context, {
+    pivotCharts: pivot_charts,
+    cellCharts: cell_charts,
+  });
   const chart_parts: ZipPart[] = charts?.parts ?? [];
   const chart_overrides: ContentTypeOverride[] = charts?.overrides ?? [];
   // Slicer and timeline shapes share the drawing with the charts.
@@ -723,6 +728,8 @@ export function* writeSheet(
   formulaValues: readonly FormulaValue[] = [],
   /** The sheet's slicers and timelines written as Excel parts. */
   slicers?: SheetSlicerWrite,
+  /** The resolved view of each chart over cells, whose points the chart part caches. */
+  cellCharts?: ReadonlyMap<string, ChartView>,
 ): Generator<Uint8Array, SheetWriteResult> {
   const by_row = index_sheet_rows(sheet);
   const spilled_errors = add_spill_values(sheet, by_row, spills, context);
@@ -774,6 +781,7 @@ export function* writeSheet(
     hook,
     pivotRelationships,
     pivotCharts,
+    cellCharts,
     slicers,
   );
   // CT_Worksheet ends with `<extLst>`, after `<tableParts>`. Excel writes the

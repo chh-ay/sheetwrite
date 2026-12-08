@@ -91,6 +91,8 @@ pub(crate) fn write_cells(store: &mut CellStore, sheet: usize, data: &[&[&str]])
                 store.set_number(sheet, row, col, number, 0);
             } else if !input.is_empty() {
                 store.set_string(sheet, row, col, input, 0);
+            } else {
+                // An empty input leaves the cell blank.
             }
         }
     }

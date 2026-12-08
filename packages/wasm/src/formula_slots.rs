@@ -487,6 +487,8 @@ impl FormulaStore {
             index.pivot_readers.insert(id);
         } else if index.pivot_readers.remove(id) {
             index.pivot_readers.release_if_empty();
+        } else {
+            // Never a pivot reader: nothing to release.
         }
         if index.is_empty() {
             self.references = None;
@@ -1031,6 +1033,9 @@ impl FormulaResults {
             self.pulled.push((id, value));
         } else if let Some(current) = self.pulled_mut(id) {
             *current = value;
+        } else {
+            // Unreached: `pulled_bits` and `pulled` hold the same ids, so a
+            // set bit always finds its entry.
         }
     }
 

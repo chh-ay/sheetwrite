@@ -421,6 +421,8 @@ export interface EngineContent {
   readonly pivotOutputs?: readonly DashboardExport[];
   /** The resolved view of each worksheet chart over a pivot, by sheet and chart ID. */
   readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
+  /** The resolved view of each worksheet chart over cells, by sheet and chart ID. */
+  readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
   /** The rows each worksheet AutoFilter hides, by sheet; Excel stores them hidden. */
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
   /** The installed spills of each worksheet, by sheet; Excel keeps their values in the covered cells. */
@@ -544,6 +546,7 @@ function* write_workbook_parts(
         content.spills?.get(sheet.id),
         content.formulaValues?.get(sheet.id),
         slicers?.sheet(sheet.id),
+        content.chartViews?.get(sheet.id),
       );
     }
     const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
