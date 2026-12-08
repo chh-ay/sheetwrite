@@ -553,9 +553,13 @@ export class Ribbon {
       delete tab.dataset.overflow;
       name(tab, tab.dataset.label);
     }
-    // Exact edges: scrollWidth and clientWidth round to whole pixels, so a
-    // tab that pokes out by a fraction of one would pass for fitting.
+    // scrollWidth and clientWidth round to whole pixels: an excess of one
+    // pixel may be a fit or a tab poking out by a fraction, so the exact
+    // edges decide it.
     const overflows = (): boolean => {
+      const excess = list.scrollWidth - list.clientWidth;
+      if (excess <= 0) return false;
+      if (excess > 1) return true;
       const box = list.getBoundingClientRect();
       return [...list.children].some((child) => {
         const rect = child.getBoundingClientRect();
