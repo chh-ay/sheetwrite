@@ -1009,7 +1009,10 @@
    column; the other two name their columns to a screen reader only. */
 @media (max-width: 37.5em) {
   .sheetwrite-rules-table {
-    grid-template-columns: minmax(0, 1fr) auto;
+    --sheetwrite-rules-lines: calc(
+      var(--sheetwrite-leading-tight) * (var(--sheetwrite-text-body) + var(--sheetwrite-text-label))
+    );
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .sheetwrite-rules-row {
