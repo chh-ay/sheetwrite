@@ -39,11 +39,11 @@ pub(crate) fn resolve_let_names(ast: &mut Ast, names: NameScope<'_>) {
 
     // A LET resolves its own nested LETs, or none of them when it is not
     // resolvable.
-    if let Ast::Func(Func::Let, args, _) = ast {
-        if let_resolvable(args, names) {
+    if let Ast::Func(Func::Let, arguments, _) = ast {
+        if let_resolvable(arguments, names) {
             let mut bindings = Vec::new();
             let mut next = 0;
-            resolve_scope(args, &mut bindings, &mut next);
+            resolve_scope(arguments, &mut bindings, &mut next);
         }
         return;
     }
@@ -69,20 +69,22 @@ thread_local! {
 /// - nothing in it resolves references at run time (`OFFSET`, `INDIRECT`),
 ///   and on the full engine it calls no analysis function, so `LAMBDA`
 ///   capture and calls through bindings keep the expanding path.
-pub(crate) fn let_resolvable(args: &[Ast], names: NameScope<'_>) -> bool {
-    expand_let_ast(args).is_ok()
-        && args.iter().all(|arg| !ast_contains_runtime_ref(arg, names))
-        && lets_have_scalar_bindings(args, names)
+pub(crate) fn let_resolvable(arguments: &[Ast], names: NameScope<'_>) -> bool {
+    expand_let_ast(arguments).is_ok()
+        && arguments
+            .iter()
+            .all(|argument| !ast_contains_runtime_ref(argument, names))
+        && lets_have_scalar_bindings(arguments, names)
 }
 
 /// Whether each LET call in `args` (the arguments of a LET) has only scalar
 /// bindings, and nothing outside the core function set is called.
-fn lets_have_scalar_bindings(args: &[Ast], names: NameScope<'_>) -> bool {
-    let last = args.len().saturating_sub(1);
-    args[..last].chunks(2).all(|pair| {
+fn lets_have_scalar_bindings(arguments: &[Ast], names: NameScope<'_>) -> bool {
+    let last = arguments.len().saturating_sub(1);
+    arguments[..last].chunks(2).all(|pair| {
         pair.get(1)
             .is_some_and(|binding| scalar_binding(binding, names))
-    }) && args
+    }) && arguments
         .get(last)
         .is_some_and(|result| nested_lets_scalar(result, names))
 }
@@ -90,14 +92,14 @@ fn lets_have_scalar_bindings(args: &[Ast], names: NameScope<'_>) -> bool {
 fn nested_lets_scalar(ast: &Ast, names: NameScope<'_>) -> bool {
     let nested = |child: &Ast| nested_lets_scalar(child, names);
     match ast {
-        Ast::Func(Func::Let, args, _) => lets_have_scalar_bindings(args, names),
+        Ast::Func(Func::Let, arguments, _) => lets_have_scalar_bindings(arguments, names),
         #[cfg(feature = "analysis")]
         Ast::Func(Func::Analysis(_), ..) | Ast::UnknownFunc(_) | Ast::Lambda(_) => false,
-        Ast::Func(_, args, _) => args.iter().all(nested),
+        Ast::Func(_, arguments, _) => arguments.iter().all(nested),
         #[cfg(not(feature = "analysis"))]
         Ast::UnknownFunc(call) => {
-            let args = &call.args;
-            args.iter().all(nested)
+            let arguments = &call.args;
+            arguments.iter().all(nested)
         }
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => nested(left) && nested(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => nested(inner),
@@ -183,7 +185,7 @@ fn scalar_operand(ast: &Ast, names: NameScope<'_>) -> bool {
 ///   shape;
 /// - calls whose arguments hold a LET that cannot resolve.
 fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
-    let Ast::Func(func, args, _) = call else {
+    let Ast::Func(func, arguments, _) = call else {
         return false;
     };
     #[cfg(feature = "analysis")]
@@ -204,7 +206,9 @@ fn call_has_scalar_result(call: &Ast, names: NameScope<'_>) -> bool {
         return false;
     }
     !ast_produces_array(call, super::Shapes::top(names))
-        && args.iter().all(|arg| nested_lets_scalar(arg, names))
+        && arguments
+            .iter()
+            .all(|argument| nested_lets_scalar(argument, names))
 }
 
 /// One visible binding while resolving: its name and slot.
@@ -212,10 +216,10 @@ type Binding = (String, u32);
 
 /// Resolves the LET with `args`: each binding's expression sees the bindings
 /// before it, the result expression sees all of them.
-fn resolve_scope(args: &mut [Ast], bindings: &mut Vec<Binding>, next: &mut u32) {
+fn resolve_scope(arguments: &mut [Ast], bindings: &mut Vec<Binding>, next: &mut u32) {
     let outer = bindings.len();
-    let last = args.len() - 1;
-    for pair in args[..last].chunks_mut(2) {
+    let last = arguments.len() - 1;
+    for pair in arguments[..last].chunks_mut(2) {
         let [name, expression] = pair else {
             continue;
         };
@@ -235,7 +239,7 @@ fn resolve_scope(args: &mut [Ast], bindings: &mut Vec<Binding>, next: &mut u32) 
             name: std::mem::take(text),
         };
     }
-    resolve_uses(&mut args[last], bindings, next);
+    resolve_uses(&mut arguments[last], bindings, next);
     bindings.truncate(outer);
 }
 
@@ -253,8 +257,8 @@ fn resolve_uses(ast: &mut Ast, bindings: &mut Vec<Binding>, next: &mut u32) {
         }
         return;
     }
-    if let Ast::Func(Func::Let, args, _) = ast {
-        resolve_scope(args, bindings, next);
+    if let Ast::Func(Func::Let, arguments, _) = ast {
+        resolve_scope(arguments, bindings, next);
         return;
     }
     ast.fold_children_mut(&mut |child| {
@@ -437,12 +441,12 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn eval_let_family(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let Some((result, bindings)) = args.split_last() else {
+        let Some((result, bindings)) = arguments.split_last() else {
             return Value::Error(FormulaError::Value);
         };
         let first_slot = match bindings.first() {
@@ -499,7 +503,7 @@ mod tests {
 
     fn let_args(source: &str) -> Vec<Ast> {
         match parse(source) {
-            Ok(Ast::Func(Func::Let, args, _)) => args.into_vec(),
+            Ok(Ast::Func(Func::Let, arguments, _)) => arguments.into_vec(),
             other => panic!("{source} is not a LET: {other:?}"),
         }
     }

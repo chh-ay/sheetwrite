@@ -161,24 +161,24 @@ impl StatisticArgs {
     /// The arguments as the function accumulator holds them, for the callers
     /// that evaluate their arguments themselves.
     pub(super) fn from_accumulator(values: &FuncAccumulator, paired: bool) -> Self {
-        let mut args = Self::new(paired);
+        let mut arguments = Self::new(paired);
         for index in 0..values.arg_count() {
             let entries = values.arg(index).unwrap_or_default();
-            args.start_arg();
-            if let Some(argument) = &mut args.current {
+            arguments.start_arg();
+            if let Some(argument) = &mut arguments.current {
                 argument.cells = entries.len();
             }
             for entry in entries {
-                args.push_value(&entry.value, entry.from_range);
+                arguments.push_value(&entry.value, entry.from_range);
             }
-            args.finish_arg(
+            arguments.finish_arg(
                 entries
                     .first()
                     .map_or(Value::Blank, |entry| entry.value.clone()),
                 values.arg_missing(index),
             );
         }
-        args
+        arguments
     }
 
     fn start_arg(&mut self) {
@@ -198,8 +198,8 @@ impl StatisticArgs {
             return Err(FormulaError::Num);
         }
         self.total_cells = total;
-        if let Some(arg) = &mut self.current {
-            arg.cells += cells;
+        if let Some(argument) = &mut self.current {
+            argument.cells += cells;
         }
         Ok(())
     }
@@ -213,8 +213,8 @@ impl StatisticArgs {
     }
 
     fn defer(&mut self, error: FormulaError) {
-        if let Some(arg) = &mut self.current {
-            arg.deferred.get_or_insert(error);
+        if let Some(argument) = &mut self.current {
+            argument.deferred.get_or_insert(error);
         }
     }
 
@@ -231,16 +231,16 @@ impl StatisticArgs {
     }
 
     fn finish_arg(&mut self, first: Value, missing: bool) {
-        let Some(mut arg) = self.current.take() else {
+        let Some(mut argument) = self.current.take() else {
             return;
         };
-        arg.end = match &self.cells {
+        argument.end = match &self.cells {
             Cells::Numbers(numbers) => numbers.len(),
             Cells::Paired(cells) => cells.len(),
         };
-        arg.first = first;
-        arg.missing = missing;
-        self.args.push(arg);
+        argument.first = first;
+        argument.missing = missing;
+        self.args.push(argument);
     }
 
     pub(super) const fn arg_count(&self) -> usize {
@@ -249,12 +249,14 @@ impl StatisticArgs {
 
     /// Whether argument `index` was left empty, as in `RANK.EQ(1,A1:A3,)`.
     pub(super) fn arg_missing(&self, index: usize) -> bool {
-        self.args.get(index).is_some_and(|arg| arg.missing)
+        self.args
+            .get(index)
+            .is_some_and(|argument| argument.missing)
     }
 
     /// The first value of argument `index`.
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
-        self.args.get(index).map(|arg| &arg.first)
+        self.args.get(index).map(|argument| &argument.first)
     }
 
     /// Whether an argument is one empty cell, given alone rather than inside
@@ -277,18 +279,23 @@ impl StatisticArgs {
     /// numbers gives. A statistic may reorder them: it reads them once.
     fn numbers_of(
         &mut self,
-        args: std::ops::Range<usize>,
+        arguments: std::ops::Range<usize>,
         max_cells: usize,
     ) -> Result<&mut [f64], FormulaError> {
-        let selected = self.args.get(args.clone()).unwrap_or_default();
-        if selected.iter().map(|arg| arg.cells).sum::<usize>() > max_cells {
+        let selected = self.args.get(arguments.clone()).unwrap_or_default();
+        if selected
+            .iter()
+            .map(|argument| argument.cells)
+            .sum::<usize>()
+            > max_cells
+        {
             return Err(FormulaError::Num);
         }
-        if let Some(error) = selected.iter().find_map(|arg| arg.deferred) {
+        if let Some(error) = selected.iter().find_map(|argument| argument.deferred) {
             return Err(error);
         }
-        let start = self.start(args.start);
-        let end = selected.last().map_or(start, |arg| arg.end);
+        let start = self.start(arguments.start);
+        let end = selected.last().map_or(start, |argument| argument.end);
         let Cells::Numbers(numbers) = &mut self.cells else {
             return Err(FormulaError::Value);
         };
@@ -322,7 +329,7 @@ impl StatisticArgs {
             return &[];
         };
         let start = self.start(index);
-        let end = self.args.get(index).map_or(start, |arg| arg.end);
+        let end = self.args.get(index).map_or(start, |argument| argument.end);
         cells.get(start..end).unwrap_or_default()
     }
 }
@@ -454,14 +461,14 @@ impl Reader<'_> {
     /// Returns its first value.
     fn value(
         &mut self,
-        arg: &Ast,
+        argument: &Ast,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        if ast_produces_array(arg, pass.shapes(self.store.name_scope(self.sheet))) {
-            if let Some(result) = self
-                .store
-                .eval_dynamic_array(arg, self.sheet, pass, depth + 1)
+        if ast_produces_array(argument, pass.shapes(self.store.name_scope(self.sheet))) {
+            if let Some(result) =
+                self.store
+                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
             {
                 let matrix = result?;
                 matrix.validate_copies(2)?;
@@ -476,12 +483,12 @@ impl Reader<'_> {
             }
         }
 
-        let value = self.store.eval_ast(arg, self.sheet, pass, depth + 1);
+        let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
         if let Value::Error(error) = value {
             return Err(error);
         }
-        let from_range =
-            treats_cell_as_reference(self.func) && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..));
+        let from_range = treats_cell_as_reference(self.func)
+            && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..));
         self.values.count_cells(1)?;
         self.values.push_value(&value, from_range);
         Ok(value)
@@ -490,28 +497,30 @@ impl Reader<'_> {
     /// Reads every argument in order, as the function accumulator does.
     fn read(
         mut self,
-        args: &[Ast],
+        arguments: &[Ast],
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<StatisticArgs, FormulaError> {
-        for (index, arg) in args.iter().enumerate() {
+        for (index, argument) in arguments.iter().enumerate() {
             self.values.start_arg();
-            let first = if let Some(area) = argument_range(arg, self.store.name_scope(self.sheet)) {
-                if self.ordered_arg == Some(index) {
-                    self.ordered_range(area, pass, depth + 1)?
+            let first =
+                if let Some(area) = argument_range(argument, self.store.name_scope(self.sheet)) {
+                    if self.ordered_arg == Some(index) {
+                        self.ordered_range(area, pass, depth + 1)?
+                    } else {
+                        self.range(area, pass, depth + 1)?
+                    }
+                } else if has_areas(argument, self.store.name_scope(self.sheet)) {
+                    self.areas(argument, pass, depth + 1)?
                 } else {
-                    self.range(area, pass, depth + 1)?
-                }
-            } else if has_areas(arg, self.store.name_scope(self.sheet)) {
-                self.areas(arg, pass, depth + 1)?
-            } else {
-                self.value(arg, pass, depth)?
-            };
+                    self.value(argument, pass, depth)?
+                };
 
             if self.values.args.len() >= MAX_FUNCTION_ARGS {
                 return Err(FormulaError::Value);
             }
-            self.values.finish_arg(first, matches!(arg, Ast::Missing));
+            self.values
+                .finish_arg(first, matches!(argument, Ast::Missing));
         }
         Ok(self.values)
     }

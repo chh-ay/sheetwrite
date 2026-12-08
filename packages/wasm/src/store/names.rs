@@ -1857,13 +1857,15 @@ fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
         Ast::Name(name) => uses.add(name),
         Ast::UnknownFunc(call) => {
             uses.add(&call.name);
-            for arg in &call.args {
-                used_names(arg, uses);
+            for argument in &call.args {
+                used_names(argument, uses);
             }
         }
-        Ast::Func(crate::calc::Func::Let, args, _) if args.len() >= 3 && args.len() % 2 == 1 => {
+        Ast::Func(crate::calc::Func::Let, arguments, _)
+            if arguments.len() >= 3 && arguments.len() % 2 == 1 =>
+        {
             let outer = uses.locals.len();
-            if let Some((body, bindings)) = args.split_last() {
+            if let Some((body, bindings)) = arguments.split_last() {
                 for [binding, value] in bindings.as_chunks::<2>().0 {
                     used_names(value, uses);
                     if let Ast::Name(local) = binding {
@@ -1874,9 +1876,9 @@ fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
             }
             uses.locals.truncate(outer);
         }
-        Ast::Func(_, args, _) => {
-            for arg in args {
-                used_names(arg, uses);
+        Ast::Func(_, arguments, _) => {
+            for argument in arguments {
+                used_names(argument, uses);
             }
         }
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
@@ -1910,7 +1912,7 @@ fn is_positional(ast: &Ast) -> bool {
             .iter()
             .any(|corner| !corner.row_abs() || !corner.col_abs()),
         Ast::UnresolvedStructured(_) | Ast::Structured(_) => true,
-        Ast::Func(_, args, _) => args.iter().any(is_positional),
+        Ast::Func(_, arguments, _) => arguments.iter().any(is_positional),
         Ast::UnknownFunc(call) => call.args.iter().any(is_positional),
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             is_positional(left) || is_positional(right)
