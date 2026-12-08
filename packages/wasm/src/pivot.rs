@@ -302,8 +302,8 @@ impl PivotFilter {
         // Equal keys share a bucket, but a bucket may also hold unequal
         // values (blank, zero, FALSE and empty text share one), so compare
         // within it.
-        indices.is_some_and(|indices| {
-            indices
+        indices.is_some_and(|bucket| {
+            bucket
                 .iter()
                 .any(|&index| compare_group_values(&self.keep[index], value).is_eq())
         })
@@ -1247,18 +1247,18 @@ impl TextIds {
             return id;
         }
 
-        let folded: Rc<str> = Rc::from(folded);
+        let shared: Rc<str> = Rc::from(folded);
         let id = if let Some(id) = self.free.pop() {
-            self.texts[id as usize] = Some(Rc::clone(&folded));
+            self.texts[id as usize] = Some(Rc::clone(&shared));
             self.uses[id as usize] = 1;
             id
         } else {
-            self.texts.push(Some(Rc::clone(&folded)));
+            self.texts.push(Some(Rc::clone(&shared)));
             self.uses.push(1);
             (self.texts.len() - 1) as u32
         };
 
-        self.ids.insert(folded, id);
+        self.ids.insert(shared, id);
         id
     }
 
@@ -1338,9 +1338,9 @@ impl ExactSum {
 
         if let Some(spilled) = &mut self.spilled {
             let SpilledSum { partials, carry } = &mut **spilled;
-            let count = partials.len();
+            let start_count = partials.len();
             partials.push(0.0);
-            let count = grow_partials(partials, count, number, carry);
+            let count = grow_partials(partials, start_count, number, carry);
             partials.truncate(count);
 
             // Release the heap block once the sum fits inline again.
@@ -1419,8 +1419,8 @@ impl ExactSum {
         let unit = CARRY_UNIT.copysign(spilled.carry as f64);
         let mut partials = spilled.partials.clone();
         for _ in 0..spilled.carry.unsigned_abs() {
-            let count = partials.len();
-            let (count, high) = two_sum_partials(&mut partials, count, unit);
+            let start_count = partials.len();
+            let (count, high) = two_sum_partials(&mut partials, start_count, unit);
             if !high.is_finite() {
                 return f64::INFINITY.copysign(unit);
             }
@@ -2127,8 +2127,8 @@ impl ShownAncestors {
     fn new(axis: &Axis, depth: u32, shown: impl Fn(u32) -> bool) -> Self {
         let mut ids = vec![NO_GROUP; axis.groups.len()];
         let mut groups = Vec::new();
-        for (group, entry) in axis.groups.iter().enumerate() {
-            let group = group as u32;
+        for (index, entry) in axis.groups.iter().enumerate() {
+            let group = index as u32;
             let live = entry.rows > 0 || group == ROOT;
             if entry.depth == depth && live && shown(group) {
                 ids[group as usize] = groups.len() as u32;
@@ -2323,7 +2323,7 @@ fn contribution(
     match value {
         Value::Blank => (CONTRIBUTION_BLANK, 0),
         number @ Value::Number(_) => match range_number(&number) {
-            Ok(Some(number)) => (CONTRIBUTION_NUMBER, number.to_bits()),
+            Ok(Some(finite)) => (CONTRIBUTION_NUMBER, finite.to_bits()),
             Ok(None) => (CONTRIBUTION_BLANK, 0),
             Err(error) => (CONTRIBUTION_ERROR, error.slot() as u64),
         },
@@ -2625,7 +2625,7 @@ impl PivotCache {
     /// the source's, read from `source` with `groups`, without the source
     /// rows marked in `value_filtered`.
     fn build_leaving_out(
-        definition: &PivotDefinition,
+        requested: &PivotDefinition,
         source: &impl PivotSource,
         groups: Rc<[FieldGroup]>,
         value_filtered: Vec<bool>,
@@ -2635,15 +2635,15 @@ impl PivotCache {
         let mut headers: Vec<Value> = (0..source.width())
             .map(|field| source.header(field))
             .collect();
-        let plan = ValuePlan::new(definition, &headers[..source_width]);
+        let plan = ValuePlan::new(requested, &headers[..source_width]);
         headers.extend(
-            definition
+            requested
                 .calculated
                 .iter()
                 .map(|field| Value::text(field.name.as_str())),
         );
-        let outputs = definition.values.clone();
-        let mut definition = definition.clone();
+        let outputs = requested.values.clone();
+        let mut definition = requested.clone();
         definition.values = plan.values;
         let values = definition.values.len();
         let mut cache = Self {
@@ -3131,8 +3131,8 @@ impl PivotCache {
             let found = if field >= self.source_width {
                 self.child_shown_as(on_rows, group, level, item)
             } else {
-                let part = key_part(item).map_err(|_error| FormulaError::Ref)?;
-                axis.find(group, key_hash(group, &part), item)
+                let part = key_part(item).ok();
+                part.and_then(|key| axis.find(group, key_hash(group, &key), item))
             };
             group = found.ok_or(FormulaError::Ref)?;
         }

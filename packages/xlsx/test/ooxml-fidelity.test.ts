@@ -178,6 +178,50 @@ describe("raw spec-authored OOXML fidelity", () => {
     ).toEqual(
       expect.arrayContaining(["xl/slicerCaches/slicerCache1.xml", "xl/slicers/slicer1.xml"]),
     );
+
+    // Beside a live PivotTable slicer, Excel repairs the file unless the workbook lists the
+    // PivotTable slicer caches before the table slicer caches, and each list once.
+    const with_pivot = store.exportSnapshot();
+    const pivot_sheet = sheet("report", "Report", [[null]], {
+      rowCount: 30,
+      pivots: [
+        {
+          id: "by-region",
+          name: "By region",
+          source: { range: { sheet: raw, start: { row: 2, col: 0 }, end: { row: 4, col: 1 } } },
+          anchor: { row: 0, col: 0 },
+          rows: [0],
+          columns: [],
+          values: [{ field: 1, aggregation: "SUM" }],
+        },
+      ],
+    });
+    pivot_sheet.order = with_pivot.sheets.length;
+    pivot_sheet.slicers = [
+      {
+        kind: "slicer",
+        id: "pivot-region",
+        name: "Pivot region",
+        anchor: { row: 20, col: 0, offsetX: 0, offsetY: 0, width: 144, height: 192 },
+        pivots: ["by-region"],
+        field: 0,
+      },
+    ];
+    with_pivot.sheets.push(pivot_sheet);
+    const both = await backend.toXlsxWorkbook(with_pivot);
+    expect(packageProblems(both)).toEqual([]);
+    expect(
+      [...partText(both, "xl/workbook.xml").matchAll(/<ext uri="(\{[^}]+\})"/gu)].map(
+        (match) => match[1],
+      ),
+    ).toEqual(["{BBE1A952-AA13-448e-AADC-164F8A28A991}", "{46BE6895-7355-4a93-B00E-2C351335B9C9}"]);
+    // Excel names a new cache after its source field, numbered past the kept table slicer's.
+    expect(partText(both, "xl/slicerCaches/slicerCache2.xml")).toContain(
+      'name="Slicer_Region1" sourceName="Region"',
+    );
+    expect(partText(both, "xl/workbook.xml")).toContain(
+      '<definedName name="Slicer_Region1">#N/A</definedName>',
+    );
     store.dispose();
   });
 
