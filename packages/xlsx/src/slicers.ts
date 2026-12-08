@@ -38,7 +38,7 @@ import {
  */
 
 /** The slicer lists of the workbook and of a worksheet: PivotTable slicers, table slicers and timelines. */
-export type ListKind = "pivot" | "table" | "timeline";
+type ListKind = "pivot" | "table" | "timeline";
 
 /** Relationship ids by the list that names them. */
 export type SlicerLists = Readonly<Partial<Record<ListKind, readonly string[]>>>;
