@@ -16,8 +16,8 @@ use crate::types::{
 
 mod dirty_walk;
 
-pub(super) use dirty_walk::collect_affected_formulas;
-pub(super) use dirty_walk::direct_readers;
+pub(crate) use dirty_walk::always_calculated_formulas;
+pub(super) use dirty_walk::{collect_affected_formulas, direct_readers};
 
 /// Queued formula changes always patch the index below this count. Above it, a
 /// batch changing more than `1 / PATCH_FORMULA_DIVISOR` of the workbook's

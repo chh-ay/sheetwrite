@@ -35,6 +35,8 @@ export interface FormulaValue {
   readonly row: number;
   readonly col: number;
   readonly value: CellScalar;
+  /** Whether Excel calculates the formula always: volatile, circular, or reading such a formula. */
+  readonly calculateAlways?: true;
 }
 
 /** Columns per row in a `SheetDynamicArrays` key; above any sheet's column count. */
@@ -51,6 +53,8 @@ export interface SheetDynamicArrays {
   readonly spills: ReadonlyMap<number, SpillOutput>;
   /** Each formula cell's current value, by `spillKey`; written as its cached `<v>`. */
   readonly values: ReadonlyMap<number, CellScalar>;
+  /** The `spillKey` of each formula cell Excel calculates always, which it stores `ca="1"`. */
+  readonly calculateAlways: ReadonlySet<number>;
   /** Set once a cell is written as a dynamic array. */
   written: boolean;
 }
@@ -131,18 +135,21 @@ export function cellXml(
     const key = spillKey(cell.row, cell.col);
     const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
     const cached = cached_value(spill === undefined ? arrays.values.get(key) : spill.values[0]);
+    // Excel stores a formula it calculates always with `ca`, and an array one
+    // also with `aca`, in this attribute order.
+    const always = arrays.calculateAlways.has(key);
     if (
       spill === undefined &&
       (value.kind !== "formula" || context.arrayFormulas?.has(value.src) !== true)
     ) {
-      return `<c r="${reference}"${style_attribute}${cached.type}><f>${text}</f>${cached.element}</c>`;
+      return `<c r="${reference}"${style_attribute}${cached.type}><f${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;
     const area =
       spill && (spill.rows > 1 || spill.cols > 1)
         ? `${reference}:${cellA1(spill.row + spill.rows - 1, spill.col + spill.cols - 1)}`
         : reference;
-    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
+    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array"${always ? ' aca="1"' : ""} ref="${area}"${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
   }
   // A typed error constant is an error cell, as Excel writes `#N/A` typed in a cell.
   if (value.kind === "error")

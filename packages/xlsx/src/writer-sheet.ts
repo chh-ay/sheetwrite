@@ -718,10 +718,15 @@ export function* writeSheet(
   const by_row = index_sheet_rows(sheet);
   add_spill_values(sheet, by_row, spills, context);
   const values = new Map<number, CellScalar>();
-  for (const { row, col, value } of formulaValues) values.set(spillKey(row, col), value);
+  const calculate_always = new Set<number>();
+  for (const { row, col, value, calculateAlways: always } of formulaValues) {
+    values.set(spillKey(row, col), value);
+    if (always) calculate_always.add(spillKey(row, col));
+  }
   const arrays: SheetDynamicArrays = {
     spills: new Map(spills.map((spill) => [spillKey(spill.row, spill.col), spill])),
     values,
+    calculateAlways: calculate_always,
     written: false,
   };
   const row_metadata = new Map(sheet.rowMeta ?? []);

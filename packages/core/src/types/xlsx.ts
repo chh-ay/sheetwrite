@@ -167,6 +167,11 @@ export interface XlsxFormulaValueExport {
   readonly col: number;
   /** The formula's value, as the grid shows it. */
   readonly value: CellScalar;
+  /**
+   * Whether Excel calculates the formula always: it is volatile, part of a
+   * circular reference, or reads such a formula. Excel stores it `ca="1"`.
+   */
+  readonly calculateAlways?: true;
 }
 
 /**

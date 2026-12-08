@@ -316,14 +316,18 @@ function sheet_spills(
   return spills;
 }
 
-/** Each worksheet's formula and reference values, which Excel files cache in the formula cells. */
+/**
+ * Each worksheet's formula and reference values, which Excel files cache in
+ * the formula cells, and which formulas Excel calculates always.
+ */
 function sheet_formula_values(
   engine: StoreDataEngine,
   sheets: readonly SheetSnapshot[],
 ): Map<SheetId, XlsxFormulaValueExport[]> {
   const values = new Map<SheetId, XlsxFormulaValueExport[]>();
-  for (const sheet of sheets) {
-    if (isDashboard(sheet)) continue;
+  const worksheets = sheets.filter((sheet) => !isDashboard(sheet));
+  const always = engine.alwaysCalculatedCells(worksheets.map((sheet) => sheet.id));
+  for (const sheet of worksheets) {
     const cells: { row: number; col: number }[] = [];
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
@@ -332,10 +336,21 @@ function sheet_formula_values(
       }
     }
     if (cells.length === 0) continue;
+    const pairs = always.get(sheet.id) ?? [];
+    // Keyed by row and column, with room for any sheet's columns.
+    const calculated = new Set<number>();
+    for (let index = 0; index + 1 < pairs.length; index += 2) {
+      calculated.add((pairs[index] ?? 0) * 2 ** 24 + (pairs[index + 1] ?? 0));
+    }
     const resolved = engine.captureResolvedCells(sheet.id, cells);
     values.set(
       sheet.id,
-      cells.map(({ row, col }, index) => ({ row, col, value: resolved[index]?.resolved ?? null })),
+      cells.map(({ row, col }, index) => ({
+        row,
+        col,
+        value: resolved[index]?.resolved ?? null,
+        ...(calculated.has(row * 2 ** 24 + col) ? { calculateAlways: true as const } : {}),
+      })),
     );
   }
   return values;
