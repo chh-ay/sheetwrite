@@ -62,8 +62,8 @@ function DataModelShowcase() {
                 <code>#VALUE!</code> until the key is unique again.
               </li>
               <li>
-                The measure <code>=SUM(Orders[Amount])/COUNT(Orders[Amount])</code> is calculated
-                again for each cell and total, so a total is the mean of all its orders.
+                The DAX measure <code>=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))</code> is
+                calculated again for each cell and total, so a total is the mean of all its orders.
               </li>
               <li>
                 Relationships, measures and model pivots are saved in the workbook, undone and

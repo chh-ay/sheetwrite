@@ -35,12 +35,14 @@ pub(crate) enum Module {
     Dates = 7,
     Database = 8,
     Pivot = 9,
+    /// DAX: the measures of model pivots.
+    Dax = 13,
 }
 
 impl Module {
     #[expect(
         clippy::as_conversions,
-        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 9"
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 13"
     )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
@@ -91,9 +93,9 @@ pub fn take_pending_families() -> u32 {
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Recalculates the formulas that call a family in `mask`, and the pivot
-    /// tables when `mask` holds the pivot family, after the loader made
-    /// those families resident. Their dependents follow, as after an edit.
+    /// Recalculates the formulas that call a family in `mask`, and the model
+    /// pivots when `mask` holds the DAX family, after the loader made those
+    /// families resident. Their dependents follow, as after an edit.
     #[wasm_bindgen(js_name = recalculateFamilies)]
     pub fn recalculate_families(&mut self, mask: u32) {
         self.reset_recalculation();
@@ -117,6 +119,9 @@ impl CellStore {
             }
         }
         self.recompute_seed_sheets(&seeds);
+        if mask & Module::Dax.bit() != 0 && self.invalidate_model_pivots() {
+            self.settle_pivots();
+        }
     }
 }
 

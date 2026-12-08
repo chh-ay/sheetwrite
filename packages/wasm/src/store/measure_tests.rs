@@ -31,23 +31,27 @@ const COLUMN_TOTALS: u32 = 1 << 1;
 const SUBTOTALS: u32 = 1 << 2;
 const TABULAR: u32 = 1 << 3;
 
-/// Measure formulas over the model, with the scratch-range form the oracle uses.
+/// Measure formulas over the model, with the scratch-range form the oracle
+/// uses. Each is written so that DAX's BLANK for an aggregate of no values
+/// gives what the worksheet formula gives: `COUNTA(...)+0` is 0 in both.
 const MEASURES: [(&str, &str); 5] = [
     (
-        "=SUM(orders[amount])/SUM(orders[qty])",
-        "=SUM(A1:A{n})/SUM(B1:B{n})",
+        "=SUM(orders[qty])/COUNTA(orders[amount])",
+        "=SUM(B1:B{n})/COUNTA(A1:A{n})",
     ),
     (
-        "=MAX(orders[amount])-MIN(orders[amount])",
-        "=MAX(A1:A{n})-MIN(A1:A{n})",
+        "=MAX(orders[qty])-MIN(orders[qty])",
+        "=MAX(B1:B{n})-MIN(B1:B{n})",
     ),
     (
-        "=SUMPRODUCT(orders[amount],orders[qty])",
-        "=SUMPRODUCT(A1:A{n},B1:B{n})",
+        "=SUM(orders[qty])-MIN(orders[qty])",
+        "=SUM(B1:B{n})-MIN(B1:B{n})",
     ),
-    ("=COUNTA(orders[amount])", "=COUNTA(A1:A{n})"),
-    ("=AVERAGE(orders[amount])", "=AVERAGE(A1:A{n})"),
+    ("=COUNTA(orders[amount])+0", "=COUNTA(A1:A{n})+0"),
+    ("=AVERAGE(orders[qty])", "=AVERAGE(B1:B{n})"),
 ];
+/// The measure that counts plus zero, which is 0 over no rows.
+const COUNT_PLUS_ZERO: usize = 3;
 
 #[derive(Clone)]
 enum Amount {
@@ -242,15 +246,16 @@ impl MeasureFixture {
     }
 
     /// Every measure cell equals the same formula over the flattened rows
-    /// that the cell's labels select.
+    /// that the cell's labels select. Over no rows, DAX's aggregates are
+    /// BLANK, so only the count plus zero shows a number.
     fn assert_matches_flattened(&mut self, rows: &[usize], columns: &[usize], flags: u32) {
         let cells = self.measure_cells(rows, columns, flags);
         for cell in &cells {
             let selected = self.select(rows, &cell.row_labels, columns, &cell.col_labels);
-            let expected = if selected.is_empty() {
-                Value::Blank
-            } else {
-                self.oracle(MEASURES[cell.slot].1, &selected)
+            let expected = match (selected.is_empty(), cell.slot) {
+                (true, COUNT_PLUS_ZERO) => Value::Number(0.0),
+                (true, _) => Value::Blank,
+                (false, _) => self.oracle(MEASURES[cell.slot].1, &selected),
             };
             assert_eq!(
                 cell.actual, expected,
@@ -521,7 +526,7 @@ fn measure_errors_show_in_their_cells_and_a_missing_measure_at_the_anchor() {
         .collect();
     assert_eq!(
         errors,
-        [FormulaError::Name, FormulaError::Ref, FormulaError::Value]
+        [FormulaError::Name, FormulaError::Ref, FormulaError::Name]
             .map(Value::Error)
             .to_vec(),
     );
@@ -606,12 +611,13 @@ fn calculate_removes_axis_field_filters() {
                         Value::Number(qty(&own) / qty(&context))
                     }
                 }
-                3 => Value::Number(
+                3 => count_value(
                     context
                         .iter()
                         .filter(|&&row| !matches!(fixture.data[row].amount, Amount::Blank))
-                        .count() as f64,
+                        .count(),
                 ),
+                _ if context.is_empty() => Value::Blank,
                 _ => Value::Number(qty(&context)),
             };
             match (&cell.actual, &expected) {
@@ -634,15 +640,15 @@ fn calculate_removes_axis_field_filters() {
 }
 
 /// Errors inside `CALCULATE` reach the enclosing expression, so `IFERROR`
-/// and `ISERROR` see them as in a cell formula: the error row of the base
-/// table, which `ALL` of the channel brings back, and a division by zero.
-/// `COUNTA` over the error row is that error too, not a count.
+/// and `ISERROR` see them: the error row of the base table, which `ALL` of
+/// the channel brings back, and text where a number must be. `COUNTA` over
+/// the error row is that error too, not a count.
 const CALCULATE_ERROR_MEASURES: [&str; 6] = [
     "=CALCULATE(SUM(orders[amount]), ALL(orders[channel]))",
     "=IFERROR(CALCULATE(SUM(orders[amount]), ALL(orders[channel])), -1)",
     "=ISERROR(CALCULATE(SUM(orders[amount]), ALL(orders[channel])))",
-    "=IFERROR(CALCULATE(SUM(orders[qty])/0, ALL(orders[region])), -2)",
-    "=ISERROR(CALCULATE(SUM(orders[qty])/0, ALL(orders[region])))",
+    "=IFERROR(CALCULATE(SUM(orders[qty]) + \"x\", ALL(orders[region])), -2)",
+    "=ISERROR(CALCULATE(SUM(orders[qty]) + \"x\", ALL(orders[region])))",
     "=CALCULATE(COUNTA(orders[amount]), ALL(orders[channel]))",
 ];
 
@@ -688,7 +694,7 @@ fn errors_inside_calculate_reach_iferror_and_iserror() {
             (1, true) => Value::Number(-1.0),
             (2, error) => Value::Bool(error),
             (3, _) => Value::Number(-2.0),
-            (5, false) => Value::Number(filled as f64),
+            (5, false) => count_value(filled),
             _ => Value::Bool(true),
         };
         errors += usize::from(amount_error && cell.slot == 0);
@@ -699,4 +705,13 @@ fn errors_inside_calculate_reach_iferror_and_iserror() {
         );
     }
     assert!(errors > 0, "some cells see the error row");
+}
+
+/// A count as DAX gives it: BLANK for none.
+const fn count_value(count: usize) -> Value {
+    if count == 0 {
+        Value::Blank
+    } else {
+        Value::Number(crate::convert::f64_from_usize(count))
+    }
 }

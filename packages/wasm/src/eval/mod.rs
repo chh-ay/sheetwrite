@@ -102,14 +102,18 @@ pub(crate) use lookup::LookupStates;
 pub(crate) use matrix::range_from_ast as static_range;
 use matrix::{argument_range, range_from_ast, EvalMatrix};
 pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_resource_stats};
-#[cfg(feature = "analysis")]
-pub(crate) use operators::comparison;
 pub(crate) use random::RandomSource;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
 use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
+#[cfg(feature = "analysis")]
+pub(crate) use value::compare_text_case_insensitive;
+#[cfg(feature = "analysis")]
+pub(crate) use value::number_from_text;
+#[cfg(feature = "analysis")]
+pub(crate) use value::text_from_value;
 use value::{bool_from_value, cached_formula_value, compare_values};
 pub(crate) use wildcard::Wildcard;
 
@@ -1395,7 +1399,7 @@ impl CellStore {
     fn eval_analysis_node_family(&self, ast: &Ast, pass: &EvalPass<'_>) -> EvalResult {
         match ast {
             Ast::Parameter { depth, index, .. } => {
-                analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
+                analysis::lambda::parameter_value(pass.results.call_frame(), *depth, *index)
             }
             Ast::RegexPattern(pattern) => Value::text(pattern.text()),
             _ => Value::Error(calc_reason::CalcReason::Lambda.error()),
@@ -1759,7 +1763,6 @@ impl CellStore {
                 // An array parameter's values go straight into the accumulator.
                 #[cfg(feature = "analysis")]
                 if let Some(read) = analysis::lambda::read_parameter_values(
-                    self,
                     pass.results.call_frame(),
                     arg,
                     &mut |value| {
@@ -2017,12 +2020,6 @@ impl CellStore {
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
         let mut fold = ReductionFold::new(func)?;
-        #[cfg(feature = "analysis")]
-        if let Some(folded) =
-            analysis::lambda::fold_row_parameters(self, pass.results.call_frame(), args, &mut fold)
-        {
-            return Some(folded.map_or_else(Value::Error, |()| fold.finish()));
-        }
         let mut ranges = Vec::with_capacity(args.len());
         for arg in args {
             ranges.push(range_from_ast(arg, self.name_scope(sheet))?);

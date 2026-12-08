@@ -1,295 +1,165 @@
-//! Measures of the data model, evaluated in the filter context of each
-//! pivot cell. Core sends them with the relationships (`setRelationships`),
-//! so they share its storage; see [`Relationship::is_measure`].
+//! Measures of the data model in model pivots. Core sends them with the
+//! relationships (`setRelationships`), so they share its storage; see
+//! [`Relationship::is_measure`]. Each measure is a DAX formula ([`crate::dax`]),
+//! evaluated in the filter context of each pivot cell.
 //!
-//! A measure reads columns of any model table. Base-table columns see the
-//! base rows of the cell. Another table `T` sees its rows whose values match
-//! the cell's labels and report filters on the fields `T` reaches through
-//! many-to-one relationships; other fields put no condition on `T`, so
-//! filters flow from the one side to the many side only.
-//!
-//! `CALCULATE(expression, filter, …)` evaluates its expression in a changed
-//! copy of that context; see [`ContextEdit`]. Every table it reads, the base
-//! table included, then finds its rows as another table does.
+//! A cell's context is one level per row item, column item and report
+//! filter. The base table's rows under every level are the cell's rows in
+//! the pivot cache. Another table, or a context that `CALCULATE` changed,
+//! finds its rows here: from the cache's groups when a `CALCULATE` only
+//! removes inner axis levels of the base table, otherwise from a sorted
+//! index of the table's rows by their items at the levels that apply.
 
+use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use rustc_hash::FxHasher;
+use rustc_hash::{FxHashMap, FxHasher};
 
-use super::model_source::{model_routes, ModelSource};
-use super::relationships::{ColumnRef, KeyColumn, Relationship};
+use super::relationships::{ColumnRef, Relationship};
 use super::CellStore;
-use crate::calc::{parse, Ast, CmpOp, Func, StructuredRef, TableSection};
+use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::dax::bind::{MeasureSource, Program};
+use crate::dax::eval::Evaluator;
+use crate::dax::filter::{CellFilter, CellIdentity, RowSet, ValueKey};
+use crate::dax::model::{Activation, ColumnId, Model, Route, TableIndex};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
-use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Shapes, Slot};
-use crate::eval::{ast_produces_array, comparison, ConditionalPlace};
-use crate::formula_slots::FormulaResults;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
 
-/// A measure has no cell of its own: it evaluates at the first sheet's
-/// top-left cell, unshifted.
-const MEASURE_PLACE: ConditionalPlace = ConditionalPlace {
-    sheet: 0,
-    target: (0, 0),
-    shift: (0, 0),
-};
-
-/// A measure resolved once per pivot pass: its formula with each model
-/// column replaced by a local name, and the columns those names stand for.
-struct PreparedMeasure {
-    expression: Ast,
-    columns: Vec<StructuredRef>,
-    /// For each column, its table's index in the pass's table list.
-    tables: Vec<usize>,
-    /// For each column, the expression that reads it: 0 for the measure's
-    /// own expression, `k + 1` for calculation `k`.
-    owners: Vec<usize>,
-    calculations: Vec<Calculation>,
-    /// Whether every column is on the base table (table index 0).
-    base_only: bool,
-    /// Whether any column is on the base table. A cell without base rows
-    /// stays blank for such a measure, as an aggregate of no rows is blank
-    /// in Excel's data model.
-    reads_base: bool,
+/// Where one level of a pivot cell's context comes from.
+#[derive(Clone, Copy, Debug)]
+enum LevelPlace {
+    /// Axis level `level` of the rows (`on_rows`) or the columns.
+    Axis { on_rows: bool, level: usize },
+    /// Report filter `index` of the definition.
+    Filter { index: usize },
 }
 
-/// One `CALCULATE` of a prepared measure. Its value depends only on the
-/// rows of its table slots, so a pivot update evaluates it once per
-/// distinct set of those rows, and the measure's expression reads it by
-/// `name`.
-struct Calculation {
-    expression: Ast,
-    /// The table slot its columns read: [`NO_SLOT`] for none and
-    /// [`MANY_SLOTS`] for several. Only a calculation over one slot is
-    /// shared between cells, keyed by that slot's row set.
-    slot: usize,
+/// One level of a pivot cell's context, with the model column it filters.
+#[derive(Clone, Copy, Debug)]
+struct Level {
+    place: LevelPlace,
+    column: ColumnId,
 }
 
-/// [`Calculation::slot`] of a calculation that reads no column. Slot 0 is
-/// the base table in the cell's own context, which no calculation reads.
-const NO_SLOT: usize = 0;
-/// [`Calculation::slot`] of a calculation over several table slots.
-const MANY_SLOTS: usize = usize::MAX;
-
-/// The prefix of the local name of a column in a prepared measure, followed
-/// by the column's index. Measure formulas may not use names, so it cannot
-/// meet one of the user's.
-const COLUMN_PREFIX: &str = "_measure_column_";
-/// The prefix of the local name of a calculation, followed by its index.
-const CALCULATION_PREFIX: &str = "_measure_calculate_";
-
-fn column_name(index: usize) -> String {
-    format!("{COLUMN_PREFIX}{index}")
+/// A key for the rows of one table under some levels, shared by every
+/// cell of an update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct IndexKey {
+    table: TableIndex,
+    levels: u64,
+    activation: Activation,
 }
 
-/// The rows of one non-base table `T` that pass the pivot's report filters
-/// on fields `T` reaches, with their keys at the reachable axis levels.
-#[derive(Default)]
+/// The rows of one table that pass the report filters among some levels,
+/// with their keys at the axis levels among them, ordered so that a cell's
+/// rows are one run.
+#[derive(Debug, Default)]
 struct RelatedRows {
-    /// Reachable row-axis levels, then column-axis levels, in level order.
-    levels: Vec<(bool, usize)>,
-    /// Data rows of `T` that pass the filters and have no key error.
+    /// The axis levels, in level order.
+    axis: Vec<Level>,
+    /// Data rows of the table that pass the filters and have no key error.
     rows: Vec<u32>,
-    /// `levels.len()` keys per entry of `rows`, row-major.
+    /// `axis.len()` keys per entry of `rows`, row-major.
     keys: Vec<KeyPart>,
-    /// The levels a cell at `depths` constrains: those above its row and
-    /// column depths.
+    /// The axis levels a cell at `depths` constrains, as indices into `axis`.
     active: Vec<usize>,
     /// One entry per row: the 32-bit hash of its keys at `active` above its
-    /// index into `rows`, sorted, so a cell's candidate rows are one range
-    /// in ascending row order.
+    /// index into `rows`, sorted.
     order: Vec<u64>,
-    /// The axis depths `order` was sorted for.
-    depths: Option<(usize, usize)>,
-    /// Counts the sorts of `order`, so a row set's identity names one sort.
-    sorts: u32,
-    /// The keys of the cell [`RelatedRows::locate`] found.
-    wanted: Vec<KeyPart>,
-    /// The position in `order` of that cell's first row, or `u32::MAX`.
-    first: u32,
+    depths: Option<CellDepths>,
+}
+
+/// The row and column depths of a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CellDepths {
+    rows: usize,
+    columns: usize,
+}
+
+/// The depths of a pivot cache's group pair whose rows a `CALCULATE`
+/// that removes only inner axis levels reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AxisDepths {
+    rows: u32,
+    columns: u32,
+}
+
+/// One level of a context and the route from an indexed table to it.
+#[derive(Debug)]
+struct LevelRoute {
+    level: Level,
+    route: Route,
 }
 
 impl RelatedRows {
-    /// The keys of entry `index` of `rows` at the active levels.
-    fn active_keys(&self, index: u32) -> impl Iterator<Item = &KeyPart> {
-        let start = index as usize * self.levels.len();
+    fn active_keys(&self, index: usize) -> impl Iterator<Item = &KeyPart> {
+        let start = index * self.axis.len();
         self.active
             .iter()
             .map(move |&level| &self.keys[start + level])
     }
 
     /// Orders the rows by the hash of the levels that cells at `depths`
-    /// constrain. Depths that constrain the same levels keep the order.
-    fn sort_for(&mut self, depths: (usize, usize)) {
+    /// constrain.
+    fn sort_for(&mut self, depths: CellDepths) {
         if self.depths == Some(depths) {
             return;
         }
-        let active: Vec<usize> = (0..self.levels.len())
-            .filter(|&index| {
-                let (on_rows, level) = self.levels[index];
-                level < if on_rows { depths.0 } else { depths.1 }
+        self.depths = Some(depths);
+        let active: Vec<usize> = (0..self.axis.len())
+            .filter(|&index| match self.axis[index].place {
+                LevelPlace::Axis {
+                    on_rows: true,
+                    level,
+                } => level < depths.rows,
+                LevelPlace::Axis {
+                    on_rows: false,
+                    level,
+                } => level < depths.columns,
+                LevelPlace::Filter { .. } => false,
             })
             .collect();
-        let sorted = self.depths.is_some() && active == self.active;
-        self.depths = Some(depths);
-        if sorted {
+        if active == self.active && !self.order.is_empty() {
             return;
         }
         self.active = active;
-        self.sorts += 1;
-        let mut order: Vec<u64> = (0..self.rows.len() as u32)
-            .map(|index| (u64::from(keys_hash(self.active_keys(index))) << 32) | u64::from(index))
+        let mut order: Vec<u64> = (0..self.rows.len())
+            .map(|index| {
+                (u64::from(keys_hash(self.active_keys(index))) << 32)
+                    | u64::from(u32_from_usize(index))
+            })
             .collect();
         order.sort_unstable();
         self.order = order;
     }
 
-    /// Finds the rows of `T` visible in the cell of `groups`: the entries
-    /// of `order` with the hash of the cell's labels at the active levels
-    /// whose keys equal those labels. Returns the identity of that row set:
-    /// the current sort in the high half and the position of its first
-    /// entry in `order` (`u32::MAX` for none) in the low half, so two cells
-    /// with one identity see the same rows. [`RelatedRows::collect`] lists them.
-    #[inline(never)]
-    fn locate(&mut self, cache: &PivotCache, groups: (u32, u32)) -> u64 {
-        self.sort_for((
-            cache.group_depth(true, groups.0),
-            cache.group_depth(false, groups.1),
-        ));
-        self.wanted.clear();
-        self.first = u32::MAX;
-        let sorts = u64::from(self.sorts) << 32;
-        for &index in &self.active {
-            let (on_rows, level) = self.levels[index];
-            let group = if on_rows { groups.0 } else { groups.1 };
-            match key_part(&cache.path_label(on_rows, group, level)) {
-                Ok(key) => self.wanted.push(key),
-                Err(_) => return sorts | u64::from(u32::MAX),
-            }
-        }
-
-        let hash = keys_hash(self.wanted.iter());
-        let start = self
-            .order
-            .partition_point(|&entry| entry < u64::from(hash) << 32);
-        if let Some(position) = self.order[start..]
+    /// The rows whose keys at the active levels are `wanted`, ascending.
+    fn find(&self, wanted: &[KeyPart]) -> Rc<[u32]> {
+        let hash = u64::from(keys_hash(wanted.iter()));
+        let start = self.order.partition_point(|&entry| entry >> 32 < hash);
+        let mut found: Vec<u32> = self.order[start..]
             .iter()
-            .take_while(|&&entry| (entry >> 32) as u32 == hash)
-            .position(|&entry| self.active_keys(entry as u32).eq(self.wanted.iter()))
-        {
-            self.first = (start + position) as u32;
-        }
-        sorts | u64::from(self.first)
-    }
-
-    /// The rows [`RelatedRows::locate`] found, ascending.
-    fn collect(&self, out: &mut Vec<u32>) {
-        out.clear();
-        let Some(&first) = self.order.get(self.first as usize) else {
-            return;
-        };
-        for &entry in self.order[self.first as usize..]
-            .iter()
-            .take_while(|&&entry| entry >> 32 == first >> 32)
-        {
-            let index = entry as u32;
-            if self.active_keys(index).eq(self.wanted.iter()) {
-                out.push(self.rows[index as usize]);
-            }
-        }
+            .take_while(|&&entry| entry >> 32 == hash)
+            .map(|&entry| usize_from_u32(low_half(entry)))
+            .filter(|&index| self.active_keys(index).eq(wanted.iter()))
+            .map(|index| self.rows[index])
+            .collect();
+        found.sort_unstable();
+        found.into()
     }
 }
 
-/// The axis depths a slot's `CALCULATE` keeps when the pivot cache's groups
-/// give its rows (see [`kept_depths`]); `None` when they do not.
-type KeptDepths = Option<(u32, u32)>;
-/// For a kept slot in the current cell: the entry of the grouped rows and
-/// the run of the cell's ancestor pair in it, `None` when it has no rows.
-type CellRun = (usize, Option<usize>);
-/// The identity half of a kept slot's cell that has no rows.
-const NO_RUN: u64 = 0xFFFF_FFFF;
-
-/// A table slot and its rows in the current cell, shared by the columns of
-/// that table a measure reads.
-type SlotRows = (usize, Rc<[u32]>);
-
-/// Lists the rows of every table slot other than the base that the
-/// expression `owner` of `measure` reads (see [`CellStore::measure_family`]),
-/// except the slots whose rows are a group of the pivot cache (`kept`).
-fn collect_rows(
-    measure: &PreparedMeasure,
-    owner: usize,
-    related: &[RelatedRows],
-    kept: &[KeptDepths],
-    visible: &mut [Vec<u32>],
-) {
-    for (&slot, &reader) in measure.tables.iter().zip(&measure.owners) {
-        if reader == owner && slot > 0 && kept[slot].is_none() {
-            related[slot - 1].collect(&mut visible[slot - 1]);
-        }
-    }
-}
-
-/// The axis depths a `CALCULATE` keeps when its rows are those of a group
-/// pair of the pivot cache: it changes the context of the base table, has
-/// no comparison, removes no report filter, and on each axis removes every
-/// level from some depth down. `None` for any other edit.
-fn kept_depths(cache: &PivotCache, fields: &[ColumnRef], edit: &ContextEdit) -> KeptDepths {
-    let definition = cache.definition();
-    let removed = |field: usize| {
-        fields
-            .get(field)
-            .is_some_and(|column| edit.removed.contains(column))
-    };
-    if !edit.predicates.is_empty()
-        || definition
-            .filters
-            .iter()
-            .any(|filter| removed(filter.field))
-    {
-        return None;
-    }
-    let kept = |levels: &[usize]| -> Option<u32> {
-        let depth = levels
-            .iter()
-            .position(|&field| removed(field))
-            .unwrap_or(levels.len());
-        levels[depth..]
-            .iter()
-            .all(|&field| removed(field))
-            .then_some(depth as u32)
-    };
-    Some((kept(&definition.rows)?, kept(&definition.columns)?))
-}
-
-/// For a slot whose `CALCULATE` keeps `keep` depths: the entry of
-/// `ancestors` grouped at the cell's kept depths, built when first met, and
-/// the run of the cell's ancestor pair in it (`None` when it has no rows).
-#[inline(never)]
-fn kept_run(
-    cache: &PivotCache,
-    ancestors: &mut Vec<AncestorRows>,
-    keep: (u32, u32),
-    groups: (u32, u32),
-) -> CellRun {
-    let depths = (
-        keep.0.min(cache.group_depth(true, groups.0) as u32),
-        keep.1.min(cache.group_depth(false, groups.1) as u32),
-    );
-    let entry = ancestors
-        .iter()
-        .position(|grouped| grouped.depths() == depths)
-        .unwrap_or_else(|| {
-            ancestors.push(cache.ancestor_rows(depths));
-            ancestors.len() - 1
-        });
-    (entry, ancestors[entry].run(cache, groups))
-}
-
-fn calculation_name(index: usize) -> String {
-    format!("{CALCULATION_PREFIX}{index}")
+/// The low 32 bits of an order entry: an index into `rows`.
+const fn low_half(entry: u64) -> u32 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "keeps the low 32 bits on purpose"
+    )]
+    let low = entry as u32;
+    low
 }
 
 fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
@@ -297,86 +167,364 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
     for key in keys {
         key.hash(&mut hasher);
     }
-    hasher.finish() as u32
+    low_half(hasher.finish())
 }
 
-/// The measures of one model pivot, prepared for an update: each value's
-/// prepared measure or its error, and for each table slot (slot 0 is the
-/// base table in the cell's own context) the ancestor depths whose rows it
-/// keeps, or the rows of its related table.
-struct MeasurePass {
-    prepared: Vec<Result<PreparedMeasure, FormulaError>>,
-    kept: Vec<KeptDepths>,
-    /// The rows of each slot after the base; a kept slot's are empty.
-    related: Vec<RelatedRows>,
+/// The current cell of an update.
+#[derive(Debug, Default)]
+struct CurrentCell {
+    groups: (u32, u32),
+    rows: Rc<[u32]>,
+    /// Whether a cell was entered yet.
+    entered: bool,
 }
 
-impl CellStore {
-    /// Prepares each value's measure once for an update of a model pivot
-    /// whose base table is `base` and whose model fields are `fields`, and
-    /// reads the rows each table slot sees. A measure over a table whose
-    /// rows cannot be read gets that error.
-    fn prepare_measure_pass(
-        &self,
-        cache: &PivotCache,
-        base: &str,
+/// The cell filter of a model pivot: its levels, and the current cell's
+/// items at them.
+struct PivotCells<'p, 'm> {
+    model: &'p Model<'m>,
+    cache: &'p PivotCache,
+    base: TableIndex,
+    levels: Vec<Level>,
+    current: RefCell<CurrentCell>,
+    indexes: RefCell<FxHashMap<IndexKey, RelatedRows>>,
+    /// The cache's rows grouped at kept depths, one entry per pair met.
+    ancestors: RefCell<Vec<AncestorRows>>,
+}
+
+/// More levels than a context's bit set holds; such a pivot's measures show
+/// `#VALUE!`.
+const MAX_LEVELS: usize = 64;
+
+impl<'p, 'm> PivotCells<'p, 'm> {
+    fn new(
+        model: &'p Model<'m>,
+        cache: &'p PivotCache,
+        base: TableIndex,
         fields: &[ColumnRef],
-    ) -> MeasurePass {
-        // Each slot is a table read in one filter context; slot 0 is the
-        // base table in the cell's own context.
-        let mut slots = vec![(base.to_owned(), 0)];
-        let mut contexts = vec![ContextEdit::default()];
-        let mut prepared: Vec<Result<PreparedMeasure, FormulaError>> = cache
-            .values()
-            .iter()
-            .map(|value| {
-                self.prepare_pivot_measure(value.measure.as_deref(), &mut slots, &mut contexts)
-            })
-            .collect();
-        // A CALCULATE over the base table that only removes inner axis
-        // levels sees the rows of the cell's ancestor group pair at the kept
-        // depths, which the pivot cache already groups.
-        let kept: Vec<KeptDepths> = slots
-            .iter()
-            .map(|(table, context)| {
-                (*context > 0 && table == base)
-                    .then(|| kept_depths(cache, fields, &contexts[*context]))
-                    .flatten()
-            })
-            .collect();
-        let mut related = Vec::with_capacity(slots.len() - 1);
-        for (index, (table, context)) in slots.iter().enumerate().skip(1) {
-            if kept[index].is_some() {
-                related.push(RelatedRows::default());
-                continue;
-            }
-            match self.related_rows(cache, table, fields, &contexts[*context]) {
-                Ok(rows) => related.push(rows),
-                // A measure over a table whose rows cannot be read shows the error.
-                Err(error) => {
-                    related.push(RelatedRows::default());
-                    for measure in &mut prepared {
-                        if measure
-                            .as_ref()
-                            .is_ok_and(|ready| ready.tables.contains(&index))
-                        {
-                            *measure = Err(error);
-                        }
-                    }
-                }
+    ) -> Result<Self, FormulaError> {
+        let definition = cache.definition();
+        let column_of = |field: usize| {
+            fields
+                .get(field)
+                .and_then(|reference| model.column_by_ref(reference))
+                .ok_or(FormulaError::Ref)
+        };
+        let mut levels = Vec::new();
+        for (on_rows, axis) in [(true, &definition.rows), (false, &definition.columns)] {
+            for (level, &field) in axis.iter().enumerate() {
+                levels.push(Level {
+                    place: LevelPlace::Axis { on_rows, level },
+                    column: column_of(field)?,
+                });
             }
         }
-        MeasurePass {
-            prepared,
-            kept,
-            related,
+        for (index, filter) in definition.filters.iter().enumerate() {
+            levels.push(Level {
+                place: LevelPlace::Filter { index },
+                column: column_of(filter.field)?,
+            });
+        }
+        if levels.len() > MAX_LEVELS {
+            return Err(FormulaError::Value);
+        }
+        Ok(Self {
+            model,
+            cache,
+            base,
+            levels,
+            current: RefCell::new(CurrentCell::default()),
+            indexes: RefCell::new(FxHashMap::default()),
+            ancestors: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// Makes `cell` the current cell; `true` when its groups changed.
+    fn enter(&self, cell: &MeasureCell<'_>) -> bool {
+        let mut current = self.current.borrow_mut();
+        if current.entered && current.groups == cell.groups {
+            return false;
+        }
+        current.entered = true;
+        current.groups = cell.groups;
+        current.rows = cell.rows.into();
+        true
+    }
+
+    fn bits(&self, keep: impl Fn(&Level) -> bool) -> u64 {
+        self.levels
+            .iter()
+            .enumerate()
+            .filter(|(_, level)| keep(level))
+            .fold(0, |bits, (index, _)| bits | 1 << index)
+    }
+
+    fn depths(&self) -> CellDepths {
+        let groups = self.current.borrow().groups;
+        CellDepths {
+            rows: self.cache.group_depth(true, groups.0),
+            columns: self.cache.group_depth(false, groups.1),
         }
     }
 
+    /// The axis depths kept when `kept` holds every report filter and, on
+    /// each axis, the levels above some depth; `None` otherwise.
+    fn kept_depths(&self, kept: u64) -> Option<AxisDepths> {
+        let filters_kept = self.levels.iter().enumerate().all(|(index, level)| {
+            matches!(level.place, LevelPlace::Axis { .. }) || kept & 1 << index != 0
+        });
+        if !filters_kept {
+            return None;
+        }
+        let definition = self.cache.definition();
+        Some(AxisDepths {
+            rows: self.kept_axis_depth(kept, true, definition.rows.len())?,
+            columns: self.kept_axis_depth(kept, false, definition.columns.len())?,
+        })
+    }
+
+    /// The depth of one axis above which `kept` holds every level and from
+    /// which it holds none; `None` when a kept level follows a removed one.
+    fn kept_axis_depth(&self, kept: u64, on_rows: bool, width: usize) -> Option<u32> {
+        let mut depth = None;
+        for (index, level) in self.levels.iter().enumerate() {
+            let LevelPlace::Axis {
+                on_rows: axis,
+                level: position,
+            } = level.place
+            else {
+                continue;
+            };
+            let is_kept = kept & 1 << index != 0;
+            match (axis == on_rows, depth, is_kept) {
+                (true, None, false) => depth = Some(position),
+                (true, Some(_), true) => return None,
+                (false, _, _) | (true, None, true) | (true, Some(_), false) => {}
+            }
+        }
+        Some(u32_from_usize(depth.unwrap_or(width)))
+    }
+
+    /// The base rows of the cell's ancestor pair at kept depths `keep`.
+    fn ancestor_rows(&self, keep: AxisDepths) -> Rc<[u32]> {
+        let groups = self.current.borrow().groups;
+        let depth = self.depths();
+        let depths = (
+            keep.rows.min(u32_from_usize(depth.rows)),
+            keep.columns.min(u32_from_usize(depth.columns)),
+        );
+        let mut ancestors = self.ancestors.borrow_mut();
+        let entry = ancestors
+            .iter()
+            .position(|grouped| grouped.depths() == depths)
+            .unwrap_or_else(|| {
+                ancestors.push(self.cache.ancestor_rows(depths));
+                ancestors.len() - 1
+            });
+        ancestors[entry]
+            .run(self.cache, groups)
+            .map_or_else(|| Rc::from([]), |run| ancestors[entry].rows(run).into())
+    }
+
+    /// The rows of `table` that pass the report filters among `levels`,
+    /// with their keys at the axis levels among them.
+    fn build_index(&self, key: IndexKey) -> Result<RelatedRows, FormulaError> {
+        let mut related = RelatedRows::default();
+        let mut routes = Vec::new();
+        for (index, level) in self.levels.iter().enumerate() {
+            if key.levels & 1 << index == 0 {
+                continue;
+            }
+            let route = self
+                .model
+                .route(key.table, level.column.table, key.activation)
+                .ok_or(FormulaError::Ref)?;
+            routes.push(LevelRoute {
+                level: *level,
+                route,
+            });
+        }
+        let mut folded = String::new();
+        for row in 0..self.model.table(key.table).rows {
+            let start = related.keys.len();
+            if self.index_row(row, &routes, &mut related.keys, &mut folded) {
+                related.rows.push(row);
+            } else {
+                related.keys.truncate(start);
+            }
+        }
+        related.axis = routes
+            .iter()
+            .map(|entry| entry.level)
+            .filter(|level| matches!(level.place, LevelPlace::Axis { .. }))
+            .collect();
+        Ok(related)
+    }
+
+    /// Appends `row`'s keys at the axis levels of `routes` to `keys`; `false`
+    /// when a report filter drops the row or a key is an error.
+    fn index_row(
+        &self,
+        row: u32,
+        routes: &[LevelRoute],
+        keys: &mut Vec<KeyPart>,
+        folded: &mut String,
+    ) -> bool {
+        let definition = self.cache.definition();
+        routes.iter().all(|LevelRoute { level, route }| {
+            let value = match self.model.follow(route, row) {
+                Ok(Some(target)) => self.model.value(level.column, target),
+                Ok(None) => Value::Blank,
+                Err(error) => Value::Error(error),
+            };
+            match level.place {
+                LevelPlace::Filter { index } => definition.filters[index].keeps(&value, folded),
+                LevelPlace::Axis { .. } => key_part(&value).map(|part| keys.push(part)).is_ok(),
+            }
+        })
+    }
+
+    /// The current cell's keys at the active axis levels of `related`;
+    /// `None` when a label is an error, which no row matches.
+    fn wanted(&self, related: &RelatedRows) -> Option<Vec<KeyPart>> {
+        let groups = self.current.borrow().groups;
+        related
+            .active
+            .iter()
+            .map(|&index| match related.axis[index].place {
+                LevelPlace::Axis { on_rows, level } => {
+                    let group = if on_rows { groups.0 } else { groups.1 };
+                    key_part(&self.cache.path_label(on_rows, group, level)).ok()
+                }
+                LevelPlace::Filter { .. } => None,
+            })
+            .collect()
+    }
+}
+
+impl CellFilter for PivotCells<'_, '_> {
+    fn all_levels(&self) -> u64 {
+        self.bits(|_| true)
+    }
+
+    fn levels_of(&self, removed: impl Fn(ColumnId) -> bool) -> u64 {
+        self.bits(|level| removed(level.column))
+    }
+
+    fn rows(
+        &self,
+        table: TableIndex,
+        kept: u64,
+        activation: Activation,
+    ) -> Result<Option<RowSet>, FormulaError> {
+        let reached = self.bits(|level| {
+            self.model
+                .route(table, level.column.table, activation)
+                .is_some()
+        });
+        let levels = kept & reached;
+        if levels == 0 {
+            return Ok(None);
+        }
+        if table == self.base && activation == Activation::MODEL {
+            if levels == reached {
+                return Ok(Some(RowSet::listed(Rc::clone(&self.current.borrow().rows))));
+            }
+            if let Some(keep) = self.kept_depths(kept) {
+                return Ok(Some(RowSet::listed(self.ancestor_rows(keep))));
+            }
+        }
+        let key = IndexKey {
+            table,
+            levels,
+            activation,
+        };
+        if !self.indexes.borrow().contains_key(&key) {
+            let built = self.build_index(key)?;
+            self.indexes.borrow_mut().insert(key, built);
+        }
+        let depths = self.depths();
+        let mut indexes = self.indexes.borrow_mut();
+        let Some(related) = indexes.get_mut(&key) else {
+            return Ok(None);
+        };
+        related.sort_for(depths);
+        let rows = self
+            .wanted(related)
+            .map_or_else(|| Rc::from([]), |wanted| related.find(&wanted));
+        Ok(Some(RowSet::listed(rows)))
+    }
+
+    fn admits_blank_row(&self, table: TableIndex, kept: u64, activation: Activation) -> bool {
+        let groups = self.current.borrow().groups;
+        let depths = self.depths();
+        let blank = key_part(&Value::Blank).ok();
+        let mut folded = String::new();
+        self.levels.iter().enumerate().all(|(index, level)| {
+            if kept & 1 << index == 0
+                || self
+                    .model
+                    .route(table, level.column.table, activation)
+                    .is_none()
+            {
+                return true;
+            }
+            match level.place {
+                LevelPlace::Axis {
+                    on_rows: true,
+                    level: depth,
+                } if depth < depths.rows => {
+                    key_part(&self.cache.path_label(true, groups.0, depth)).ok() == blank
+                }
+                LevelPlace::Axis {
+                    on_rows: false,
+                    level: depth,
+                } if depth < depths.columns => {
+                    key_part(&self.cache.path_label(false, groups.1, depth)).ok() == blank
+                }
+                LevelPlace::Axis { .. } => true,
+                LevelPlace::Filter { index } => {
+                    self.cache.definition().filters[index].keeps(&Value::Blank, &mut folded)
+                }
+            }
+        })
+    }
+
+    fn identity(&self, kept: u64) -> CellIdentity {
+        let groups = self.current.borrow().groups;
+        let depths = self.depths();
+        let keys = self
+            .levels
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| kept & 1 << index != 0)
+            .filter_map(|(_, level)| match level.place {
+                LevelPlace::Axis {
+                    on_rows: true,
+                    level: depth,
+                } if depth < depths.rows => {
+                    Some(ValueKey::of(&self.cache.path_label(true, groups.0, depth)))
+                }
+                LevelPlace::Axis {
+                    on_rows: false,
+                    level: depth,
+                } if depth < depths.columns => {
+                    Some(ValueKey::of(&self.cache.path_label(false, groups.1, depth)))
+                }
+                LevelPlace::Axis { .. } => Some(None),
+                LevelPlace::Filter { .. } => None,
+            })
+            .map(|key| key.unwrap_or(ValueKey::Blank))
+            .collect();
+        CellIdentity { keys }
+    }
+}
+
+impl CellStore {
     /// Measure values of one model pivot's output as `(offset, value)`
-    /// cells. Each formula is prepared once; bound values live only for one
-    /// cell. `fields` are the pivot's model fields.
-    #[inline(never)]
+    /// cells. `fields` are the pivot's model fields. The cells show
+    /// `#GETTING_DATA` until the DAX family is resident; its arrival
+    /// recalculates the model pivots.
     pub(super) fn pivot_measure_cells(
         &self,
         cache: &PivotCache,
@@ -384,100 +532,81 @@ impl CellStore {
         base: &str,
         fields: &[ColumnRef],
     ) -> Vec<(usize, Value)> {
-        let MeasurePass {
-            prepared,
-            kept,
-            mut related,
-        } = self.prepare_measure_pass(cache, base, fields);
-        let include_empty = prepared
-            .iter()
-            .any(|measure| measure.as_ref().is_ok_and(|ready| !ready.base_only));
-
-        let mut cells = Vec::new();
-        let mut visible = vec![Vec::new(); related.len()];
-        // The identity of each slot's rows in the current cell, and the
-        // calculation values found so far in this update, sorted by measure,
-        // calculation and row-set identity. Cells that see the same rows, such
-        // as every region of one quarter under ALL of the region, share one
-        // evaluation; the values are freed with the update.
-        let mut identities = vec![u64::MAX; related.len()];
-        let mut known: Vec<KnownValue> = Vec::new();
-        // Rows grouped by ancestors, one entry per pair of kept depths met,
-        // and for each kept slot the entry and run of the current cell.
-        let mut ancestors: Vec<AncestorRows> = Vec::new();
-        let mut runs: Vec<CellRun> = vec![(0, None); related.len()];
-        let mut current = None;
-        cache.visit_measure_cells(layout, include_empty, &mut |cell: &MeasureCell<'_>| {
-            let measure = match &prepared[cell.slot] {
-                Ok(measure) if measure.reads_base && cell.rows.is_empty() => return,
-                Ok(measure) => measure,
-                Err(error) => return cells.push((cell.offset, Value::Error(*error))),
-            };
-            if current != Some(cell.groups) {
-                current = Some(cell.groups);
-                for (index, table) in related.iter_mut().enumerate() {
-                    let identity = if let Some(keep) = kept[index + 1] {
-                        let (entry, run) = kept_run(cache, &mut ancestors, keep, cell.groups);
-                        runs[index] = (entry, run);
-                        (entry as u64) << 32 | run.map_or(NO_RUN, |position| position as u64)
-                    } else {
-                        table.locate(cache, cell.groups)
-                    };
-                    // A new sort gives new identities; drop the old values.
-                    if identity >> 32 != identities[index] >> 32 {
-                        known.clear();
-                    }
-                    identities[index] = identity;
-                }
-            }
-            let mut calculated = Vec::with_capacity(measure.calculations.len());
-            for (index, calculation) in measure.calculations.iter().enumerate() {
-                let key =
-                    (calculation.slot != NO_SLOT && calculation.slot != MANY_SLOTS).then(|| {
-                        CalculationKey {
-                            slot: cell.slot,
-                            calculation: index,
-                            rows: identities[calculation.slot - 1],
-                        }
-                    });
-                let found =
-                    key.map(|slot_key| known.binary_search_by_key(&slot_key, |entry| entry.key));
-                if let Some(Ok(position)) = found {
-                    calculated.push(known[position].value.clone());
-                    continue;
-                }
-                collect_rows(measure, index + 1, &related, &kept, &mut visible);
-                let rows_of = |table: usize| {
-                    if kept[table].is_some() {
-                        let (entry, run) = runs[table - 1];
-                        run.map_or(&[][..], |position| ancestors[entry].rows(position))
-                    } else {
-                        visible[table - 1].as_slice()
-                    }
-                };
-                let value = self.measure_family(measure, index + 1, &rows_of, &[]);
-                if let (Some(slot_key), Some(Err(position))) = (key, found) {
-                    known.insert(
-                        position,
-                        KnownValue {
-                            key: slot_key,
-                            value: value.clone(),
-                        },
-                    );
-                }
-                calculated.push(value);
-            }
-
-            collect_rows(measure, 0, &related, &kept, &mut visible);
-            let rows_of = |table: usize| {
-                table
-                    .checked_sub(1)
-                    .map_or(cell.rows, |index| visible[index].as_slice())
-            };
-            let value = self.measure_family(measure, 0, &rows_of, &calculated);
-            cells.push((cell.offset, value));
+        if crate::families::is_resident(crate::families::Module::Dax) {
+            return dax_measure_cells_family(self, cache, layout, base, fields);
+        }
+        let mut output = Vec::new();
+        cache.visit_measure_cells(layout, true, &mut |cell: &MeasureCell<'_>| {
+            output.push((cell.offset, Value::Error(FormulaError::Loading)));
         });
-        cells
+        output
+    }
+}
+
+/// The DAX family's entry: [`CellStore::pivot_measure_cells`] once the
+/// family is resident. The `_family` suffix keeps wasm-opt from inlining
+/// it, so its visitor closure, and the evaluator that closure calls, stay
+/// in the family.
+#[inline(never)]
+fn dax_measure_cells_family(
+    store: &CellStore,
+    cache: &PivotCache,
+    layout: &PivotLayout,
+    base: &str,
+    fields: &[ColumnRef],
+) -> Vec<(usize, Value)> {
+    let relationships = store
+        .relationships
+        .as_deref()
+        .map_or(&[][..], Vec::as_slice);
+    let model = Model::build(store, relationships);
+    let mut program = Program::new(store.measure_sources());
+    let prepared = store.prepare_measures(cache, &model, &mut program);
+    let cells = model
+        .table_by_id(base)
+        .ok_or(FormulaError::Ref)
+        .and_then(|table| PivotCells::new(&model, cache, table, fields));
+    let mut evaluator = cells
+        .as_ref()
+        .ok()
+        .map(|filter| Evaluator::new(&model, &program, filter));
+    let mut output = Vec::new();
+    cache.visit_measure_cells(layout, true, &mut |cell: &MeasureCell<'_>| {
+        let value = match (&cells, evaluator.as_mut(), &prepared[cell.slot]) {
+            (Err(error), _, _) | (Ok(_), _, Err(error)) => Value::Error(*error),
+            (Ok(filter), Some(active), Ok(measure)) => measure_cell(filter, active, cell, *measure),
+            (Ok(_), None, Ok(_)) => Value::Error(FormulaError::Ref),
+        };
+        output.push((cell.offset, value));
+    });
+    output
+}
+
+impl CellStore {
+    /// The measure index of each pivot value, bound with every measure it
+    /// reaches, or the error a cell of it shows.
+    fn prepare_measures(
+        &self,
+        cache: &PivotCache,
+        model: &Model<'_>,
+        program: &mut Program,
+    ) -> Vec<Result<u32, FormulaError>> {
+        cache
+            .values()
+            .iter()
+            .map(|value| {
+                let id = value.measure.as_deref().ok_or(FormulaError::Ref)?;
+                let index = self
+                    .measures()
+                    .position(|measure| measure.id == id)
+                    .map(u32_from_usize)
+                    .ok_or(FormulaError::Ref)?;
+                program
+                    .bind_measure(model, index)
+                    .map(|_| index)
+                    .map_err(crate::dax::DaxError::formula_error)
+            })
+            .collect()
     }
 
     /// The measure with `id`, if core sent one.
@@ -493,634 +622,38 @@ impl CellStore {
             .filter(|record| record.is_measure())
     }
 
-    /// The measure of one pivot value, prepared for a pass whose table
-    /// slots are `slots` (the base in the cell's context first); slots it
-    /// reads are appended, and its `CALCULATE` edits to `contexts`.
-    ///
-    /// Errors: a missing measure, table or column, or an unknown measure
-    /// name, is `#REF!`; a formula that does not parse is `#NAME?`; a cycle
-    /// of measure references, an unsupported `CALCULATE` filter and any
-    /// reference other than a qualified data column or a measure name is
-    /// `#VALUE!`.
-    #[inline(never)]
-    fn prepare_pivot_measure(
-        &self,
-        id: Option<&str>,
-        slots: &mut Vec<(String, usize)>,
-        contexts: &mut Vec<ContextEdit>,
-    ) -> Result<PreparedMeasure, FormulaError> {
-        let measure = id
-            .and_then(|measure_id| self.measure_by_id(measure_id))
-            .ok_or(FormulaError::Ref)?;
-        let mut stack = Vec::new();
-        let inlined = self.inlined_measure(measure, &mut stack)?;
-        // Resolved as a cell formula at A1, so names resolve too and a
-        // defined name is refused below.
-        let mut expression = self.resolve_parsed_formula(inlined, 0, 0, 0)?;
-        let first_context = contexts.len();
-        let mut reads = MeasureReads {
-            columns: Vec::new(),
-            contexts: &mut *contexts,
-            calculations: Vec::new(),
-        };
-        self.name_columns(&mut expression, 0, &mut reads)?;
-        let MeasureReads {
-            columns: read,
-            calculations: calculated,
-            ..
-        } = reads;
-
-        let mut columns = Vec::with_capacity(read.len());
-        let mut tables = Vec::with_capacity(read.len());
-        let mut owners = Vec::with_capacity(read.len());
-        // Each CALCULATE adds one context, so context `first_context + k` is
-        // that of calculation `k`.
-        let mut calculations: Vec<Calculation> = calculated
-            .into_iter()
-            .map(|(_, expression)| Calculation {
-                expression,
-                slot: NO_SLOT,
+    /// Every measure as the DAX binder reads it, in [`CellStore::measures`] order.
+    fn measure_sources(&self) -> Vec<MeasureSource> {
+        self.measures()
+            .map(|measure| MeasureSource {
+                name: measure.to.column.as_str().into(),
+                formula: measure.from.column.as_str().into(),
             })
-            .collect();
-        for (column, context) in read {
-            let table_id = &self
-                .bindings
-                .tables
-                .get(column.table)
-                .ok_or(FormulaError::Ref)?
-                .id;
-            let slot = slots
-                .iter()
-                .position(|slot| slot.0 == *table_id && slot.1 == context)
-                .unwrap_or_else(|| {
-                    slots.push((table_id.clone(), context));
-                    slots.len() - 1
-                });
-            let owner = context
-                .checked_sub(first_context)
-                .map_or(0, |index| index + 1);
-            if let Some(calculation) = owner.checked_sub(1).map(|index| &mut calculations[index]) {
-                if calculation.slot != slot {
-                    calculation.slot = if calculation.slot == NO_SLOT {
-                        slot
-                    } else {
-                        MANY_SLOTS
-                    };
-                }
-            }
-            tables.push(slot);
-            columns.push(column);
-            owners.push(owner);
-        }
-        number_parameters(&mut expression, 0, &owners, calculations.len());
-        for (index, calculation) in calculations.iter_mut().enumerate() {
-            number_parameters(&mut calculation.expression, index + 1, &owners, 0);
-        }
-        Ok(PreparedMeasure {
-            expression,
-            columns,
-            base_only: tables.iter().all(|&table| table == 0),
-            reads_base: tables.contains(&0),
-            tables,
-            owners,
-            calculations,
-        })
-    }
-
-    /// The parsed formula of `measure` with every `[Name]` reference to
-    /// another measure replaced by that measure's formula, before any
-    /// reference resolves. `stack` holds the measures being inlined.
-    fn inlined_measure<'a>(
-        &'a self,
-        measure: &'a Relationship,
-        stack: &mut Vec<&'a str>,
-    ) -> Result<Ast, FormulaError> {
-        if self.table_by_id(&measure.from.table).is_none() {
-            return Err(FormulaError::Ref);
-        }
-        if stack.contains(&measure.id.as_str()) {
-            return Err(FormulaError::Value);
-        }
-
-        #[expect(clippy::map_err_ignore, reason = "an unparsable column is #NAME?")]
-        let mut expression = parse(&measure.from.column).map_err(|_| FormulaError::Name)?;
-        stack.push(&measure.id);
-        let inlined = self.inline_references(&mut expression, stack);
-        stack.pop();
-        inlined.map(|()| expression)
-    }
-
-    fn inline_references<'a>(
-        &'a self,
-        expression: &mut Ast,
-        stack: &mut Vec<&'a str>,
-    ) -> Result<(), FormulaError> {
-        match expression {
-            Ast::UnresolvedStructured(reference)
-                if reference.table_name.is_none() && reference.section == TableSection::Body =>
-            {
-                let name = reference.column_name.to_lowercase();
-                let measure = self
-                    .measures()
-                    .find(|measure| measure.to.column.to_lowercase() == name)
-                    .ok_or(FormulaError::Ref)?;
-                *expression = self.inlined_measure(measure, stack)?;
-                Ok(())
-            }
-            Ast::Func(_, arguments, _) => arguments
-                .iter_mut()
-                .try_for_each(|argument| self.inline_references(argument, stack)),
-            Ast::UnknownFunc(call) => call
-                .args
-                .iter_mut()
-                .try_for_each(|argument| self.inline_references(argument, stack)),
-            Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                self.inline_references(left, stack)?;
-                self.inline_references(right, stack)
-            }
-            Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-                self.inline_references(inner, stack)
-            }
-            Ast::Num(_)
-            | Ast::Str(_)
-            | Ast::Bool(_)
-            | Ast::Error(_)
-            | Ast::Missing
-            | Ast::Parameter { .. }
-            | Ast::Lambda(_)
-            | Ast::RegexPattern(_)
-            | Ast::Name(_)
-            | Ast::DefinedName(..)
-            | Ast::UnresolvedStructured(_)
-            | Ast::Structured(_)
-            | Ast::Cell(..)
-            | Ast::SheetCell(..)
-            | Ast::AbsCell(..)
-            | Ast::Range(..)
-            | Ast::SheetRange(..)
-            | Ast::AbsRange(..)
-            | Ast::SheetSpan(_)
-            | Ast::InvalidRef
-            | Ast::LetSlot { .. }
-            | Ast::LetName { .. }
-            | Ast::Array { .. } => Ok(()),
-        }
-    }
-
-    /// The rows of `table` and their keys at the axis levels whose fields it
-    /// reaches, filtered by the reachable report filters, all as `edit`
-    /// changes them: removed columns put no condition on the rows, and its
-    /// comparisons on reachable columns must hold.
-    fn related_rows(
-        &self,
-        cache: &PivotCache,
-        table: &str,
-        fields: &[ColumnRef],
-        edit: &ContextEdit,
-    ) -> Result<RelatedRows, FormulaError> {
-        let reachable: Vec<&str> = model_routes(self, table)
-            .iter()
-            .map(|route| route.0)
-            .collect();
-        let reaches = |column: &ColumnRef| reachable.contains(&column.table.as_str());
-        let applies = |field: usize| {
-            fields
-                .get(field)
-                .is_some_and(|column| reaches(column) && !edit.removed.contains(column))
-        };
-        let definition = cache.definition();
-        // One model source over `table`: the level fields, the filters, then
-        // the comparisons.
-        let mut levels = Vec::new();
-        let mut columns = Vec::new();
-        for (on_rows, axis) in [(true, &definition.rows), (false, &definition.columns)] {
-            for (level, &field) in axis.iter().enumerate() {
-                if applies(field) {
-                    levels.push((on_rows, level));
-                    columns.push(fields[field].clone());
-                }
-            }
-        }
-        let mut filters = Vec::new();
-        for filter in &definition.filters {
-            if applies(filter.field) {
-                filters.push(filter);
-                columns.push(fields[filter.field].clone());
-            }
-        }
-        let mut predicates = Vec::new();
-        for predicate in &edit.predicates {
-            if reaches(&predicate.column) {
-                predicates.push(predicate);
-                columns.push(predicate.column.clone());
-            }
-        }
-        let source = ModelSource::build(self, table, &columns)?;
-        let definition_table = self.table_by_id(table).ok_or(FormulaError::Ref)?;
-        let count = definition_table
-            .columns
-            .first()
-            .map_or(0, |column| KeyColumn::at(definition_table, column).rows);
-
-        let mut related = RelatedRows {
-            levels,
-            ..RelatedRows::default()
-        };
-        let mut folded = String::new();
-        let checked = related.levels.len() + filters.len();
-        'rows: for row in 0..count as usize {
-            for (index, filter) in filters.iter().enumerate() {
-                let value = source.value(row, related.levels.len() + index);
-                if !filter.keeps(&value, &mut folded) {
-                    continue 'rows;
-                }
-            }
-            for (index, Predicate { op, wanted, .. }) in predicates.iter().enumerate() {
-                let value = source.value(row, checked + index);
-                if comparison(*op, &value, wanted) != Value::Bool(true) {
-                    continue 'rows;
-                }
-            }
-            let start = related.keys.len();
-            for field in 0..related.levels.len() {
-                if let Ok(key) = key_part(&source.value(row, field)) {
-                    related.keys.push(key)
-                } else {
-                    related.keys.truncate(start);
-                    continue 'rows;
-                }
-            }
-            related.rows.push(row as u32);
-        }
-        Ok(related)
-    }
-
-    /// Evaluates the expression of a prepared measure that `owner` names
-    /// (numbered as in [`PreparedMeasure::owners`]), binding each
-    /// of its column names to the settled values of its table's rows in the
-    /// cell (`rows_of(table)`), as LAMBDA binds parameters. The measure's
-    /// own expression also reads the `calculated` values. A measure returns
-    /// one value, so an array result is `#VALUE!`.
-    #[inline(never)]
-    fn measure_family<'r>(
-        &self,
-        measure: &PreparedMeasure,
-        owner: usize,
-        rows_of: &dyn Fn(usize) -> &'r [u32],
-        calculated: &[Value],
-    ) -> Value {
-        let mut slots = Vec::with_capacity(measure.columns.len() + calculated.len());
-        // Columns of one table slot share its row list.
-        let mut shared: Vec<SlotRows> = Vec::new();
-        for (index, column) in measure.columns.iter().enumerate() {
-            if measure.owners[index] == owner {
-                let table = measure.tables[index];
-                let rows = if let Some((_, rows)) = shared.iter().find(|(read, _)| *read == table) {
-                    Rc::clone(rows)
-                } else {
-                    let rows: Rc<[u32]> = rows_of(table).into();
-                    shared.push((table, Rc::clone(&rows)));
-                    rows
-                };
-                slots.push(Slot::Rows {
-                    sheet: column.sheet,
-                    col: column.col,
-                    first_row: column.row_start,
-                    rows,
-                });
-            }
-        }
-        // A calculated value reads as one value, blanks and errors included,
-        // as the CALCULATE it stands for.
-        if owner == 0 {
-            slots.extend(calculated.iter().cloned().map(Slot::Value));
-        }
-
-        let expression = match owner {
-            0 => &measure.expression,
-            nested => &measure.calculations[nested - 1].expression,
-        };
-        let mut results = FormulaResults::default();
-        bind_slots(&mut results, slots);
-        let value = if ast_produces_array(
-            expression,
-            Shapes::of(results.call_frame(), self.name_scope(0)),
-        ) {
-            Value::Error(FormulaError::Value)
-        } else {
-            self.eval_conditional_ast(expression, MEASURE_PLACE, &mut results)
-        };
-        unbind_slots(&mut results);
-        value
+            .collect()
     }
 }
 
-/// The name of the function that evaluates its expression in a changed
-/// filter context, as DAX `CALCULATE` does.
-const CALCULATE: &str = "CALCULATE";
-/// The `CALCULATE` filter that removes every filter on one column.
-const ALL: &str = "ALL";
-
-/// A change `CALCULATE` makes to the filter context of a cell.
-#[derive(Default)]
-struct ContextEdit {
-    /// Columns whose filters are removed: their axis levels and report
-    /// filters. Every compared column is here too, as a comparison
-    /// replaces the filters on its column.
-    removed: Vec<ColumnRef>,
-    /// Comparisons each row must pass, with the column on the left.
-    predicates: Vec<Predicate>,
-}
-
-/// A comparison each row must pass under `CALCULATE`.
-struct Predicate {
-    /// The compared column, on the left.
-    column: ColumnRef,
-    op: CmpOp,
-    /// The value on the right.
-    wanted: Value,
-}
-
-/// Which calculation of which cell slot over which row set a value is for.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct CalculationKey {
-    slot: usize,
-    calculation: usize,
-    /// The identity of the slot's rows in the current cell.
-    rows: u64,
-}
-
-/// A calculation value found in one measure update.
-struct KnownValue {
-    key: CalculationKey,
-    value: Value,
-}
-
-impl CellStore {
-    /// The stable table and column ids of a bound model column.
-    fn column_ref(&self, column: &StructuredRef) -> Result<ColumnRef, FormulaError> {
-        let table = self
-            .bindings
-            .tables
-            .get(column.table)
-            .ok_or(FormulaError::Ref)?;
-        let id = &table.column_at(column.col).ok_or(FormulaError::Ref)?.id;
-        Ok(ColumnRef {
-            table: table.id.clone(),
-            column: id.clone(),
-        })
+/// Measure `measure` in `cell`'s context, after moving `cells` to it.
+fn measure_cell(
+    cells: &PivotCells<'_, '_>,
+    evaluator: &mut Evaluator<'_, '_, PivotCells<'_, '_>>,
+    cell: &MeasureCell<'_>,
+    measure: u32,
+) -> Value {
+    if cells.enter(cell) {
+        evaluator.next_cell();
     }
+    shown(evaluator.measure(measure))
 }
 
-/// Whether a reference is a qualified data column, the only column
-/// reference a measure accepts.
-fn is_data_column(reference: &StructuredRef) -> bool {
-    reference.qualified && reference.section == TableSection::Body
-}
-
-/// `op` with its operands swapped: `value < column` is `column > value`.
-const fn swapped(op: CmpOp) -> CmpOp {
-    match op {
-        CmpOp::Lt => CmpOp::Gt,
-        CmpOp::Gt => CmpOp::Lt,
-        CmpOp::Le => CmpOp::Ge,
-        CmpOp::Ge => CmpOp::Le,
-        same @ (CmpOp::Eq | CmpOp::Ne) => same,
-    }
-}
-
-/// What naming the columns of a measure collects: the distinct columns with
-/// the filter context each is read in, the context edit of each `CALCULATE`
-/// (appended to the caller's), and each `CALCULATE`'s inner expression with
-/// its context.
-struct MeasureReads<'a> {
-    columns: Vec<(StructuredRef, usize)>,
-    contexts: &'a mut Vec<ContextEdit>,
-    calculations: Vec<(usize, Ast)>,
-}
-
-impl MeasureReads<'_> {
-    /// The index of the column `reference` read in `context`, added when it
-    /// is new.
-    fn column_index(&mut self, reference: &StructuredRef, context: usize) -> usize {
-        let columns = &mut self.columns;
-        columns
-            .iter()
-            .position(|(column, read_in)| {
-                column.table == reference.table
-                    && column.col == reference.col
-                    && *read_in == context
-            })
-            .unwrap_or_else(|| {
-                columns.push((*reference, context));
-                columns.len() - 1
-            })
-    }
-}
-
-impl CellStore {
-    /// Checks the references of a resolved measure and replaces each model
-    /// column with its local name, collecting into `reads` the distinct
-    /// columns with the filter context they are read in (0 is the cell's own
-    /// context; each `CALCULATE` adds one to its contexts). A reference that
-    /// did not resolve is `#REF!`; a measure has no cell position, so cell,
-    /// range, name and position-dependent references are `#VALUE!`, as is a
-    /// `CALCULATE` inside another.
-    fn name_columns(
-        &self,
-        expression: &mut Ast,
-        context: usize,
-        reads: &mut MeasureReads<'_>,
-    ) -> Result<(), FormulaError> {
-        match expression {
-            Ast::Structured(reference) if is_data_column(reference) => {
-                let index = reads.column_index(reference, context);
-                *expression = Ast::Name(column_name(index).into_boxed_str());
-                Ok(())
-            }
-            Ast::UnresolvedStructured(reference)
-                if reference.table_name.is_some() && reference.section == TableSection::Body =>
-            {
-                Err(FormulaError::Ref)
-            }
-            Ast::UnknownFunc(call) if call.name.eq_ignore_ascii_case(CALCULATE) => {
-                if context != 0 || call.args.is_empty() {
-                    return Err(FormulaError::Value);
-                }
-                reads.contexts.push(self.calculate_family(&call.args[1..])?);
-                let inner_context = reads.contexts.len() - 1;
-                let mut inner = std::mem::replace(&mut call.args[0], Ast::Missing);
-                self.name_columns(&mut inner, inner_context, reads)?;
-                *expression =
-                    Ast::Name(calculation_name(reads.calculations.len()).into_boxed_str());
-                reads.calculations.push((inner_context, inner));
-                Ok(())
-            }
-            Ast::Func(
-                Func::Offset
-                | Func::Indirect
-                | Func::Row
-                | Func::Column
-                | Func::Cell
-                | Func::AnchorArray,
-                ..,
-            )
-            | Ast::Parameter { .. }
-            | Ast::Lambda(_)
-            | Ast::RegexPattern(_)
-            | Ast::Name(_)
-            | Ast::DefinedName(..)
-            | Ast::UnresolvedStructured(_)
-            | Ast::Structured(_)
-            | Ast::Cell(..)
-            | Ast::SheetCell(_)
-            | Ast::AbsCell(..)
-            | Ast::Range(..)
-            | Ast::SheetRange(_)
-            | Ast::AbsRange(..)
-            | Ast::SheetSpan(_)
-            | Ast::InvalidRef
-            | Ast::Error(_)
-            | Ast::LetSlot { .. }
-            | Ast::LetName { .. } => Err(FormulaError::Value),
-            Ast::Func(_, arguments, _) => arguments
-                .iter_mut()
-                .try_for_each(|argument| self.name_columns(argument, context, reads)),
-            Ast::UnknownFunc(call) => call
-                .args
-                .iter_mut()
-                .try_for_each(|argument| self.name_columns(argument, context, reads)),
-            Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                self.name_columns(left, context, reads)?;
-                self.name_columns(right, context, reads)
-            }
-            Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-                self.name_columns(inner, context, reads)
-            }
-            Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Missing | Ast::Array(_) => Ok(()),
+/// A measure value as a pivot cell shows it: DAX's infinities and NaN,
+/// which a cell cannot hold, as `#DIV/0!` and `#NUM!`.
+fn shown(value: Value) -> Value {
+    match value {
+        Value::Number(number) if number.is_nan() => Value::Error(FormulaError::Num),
+        Value::Number(number) if number.is_infinite() => Value::Error(FormulaError::DivZero),
+        Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+            value
         }
     }
-
-    /// The context edit of `CALCULATE`'s filter arguments, following DAX
-    /// `CALCULATE`: `ALL(Table[Column])` removes the filters on a column,
-    /// and a comparison of one column with a value replaces them. The value
-    /// may not read columns and is evaluated once. Any other filter is
-    /// `#VALUE!`.
-    #[inline(never)]
-    fn calculate_family(&self, filters: &[Ast]) -> Result<ContextEdit, FormulaError> {
-        let mut edit = ContextEdit::default();
-        for filter in filters {
-            let (column, op, value) = match filter {
-                Ast::UnknownFunc(call) if call.name.eq_ignore_ascii_case(ALL) => {
-                    match call.args.as_ref() {
-                        [Ast::Structured(column)] if is_data_column(column) => {
-                            edit.removed.push(self.column_ref(column)?);
-                            continue;
-                        }
-                        _ => return Err(FormulaError::Value),
-                    }
-                }
-                Ast::Cmp(op, left, right, _) => match (&**left, &**right) {
-                    (Ast::Structured(column), value) => (column, *op, value),
-                    (value, Ast::Structured(column)) => (column, swapped(*op), value),
-                    _ => return Err(FormulaError::Value),
-                },
-                Ast::Num(_)
-                | Ast::Str(_)
-                | Ast::Bool(_)
-                | Ast::Error(_)
-                | Ast::Missing
-                | Ast::Parameter { .. }
-                | Ast::Lambda(_)
-                | Ast::RegexPattern(_)
-                | Ast::Name(_)
-                | Ast::DefinedName(..)
-                | Ast::UnresolvedStructured(_)
-                | Ast::Structured(_)
-                | Ast::Cell(..)
-                | Ast::SheetCell(..)
-                | Ast::AbsCell(..)
-                | Ast::Range(..)
-                | Ast::SheetRange(..)
-                | Ast::AbsRange(..)
-                | Ast::SheetSpan(_)
-                | Ast::InvalidRef
-                | Ast::Func(..)
-                | Ast::UnknownFunc(..)
-                | Ast::Bin(..)
-                | Ast::Neg(..)
-                | Ast::Pos(..)
-                | Ast::Percent(..)
-                | Ast::LetSlot { .. }
-                | Ast::LetName { .. }
-                | Ast::Array { .. } => return Err(FormulaError::Value),
-            };
-            if !is_data_column(column) {
-                return Err(FormulaError::Value);
-            }
-
-            // Checked in a nested context, so a column or a CALCULATE in the
-            // value is refused.
-            let mut checked = value.clone();
-            let mut reads = MeasureReads {
-                columns: Vec::new(),
-                contexts: &mut Vec::new(),
-                calculations: Vec::new(),
-            };
-            self.name_columns(&mut checked, 1, &mut reads)?;
-            if !reads.columns.is_empty() {
-                return Err(FormulaError::Value);
-            }
-            let result =
-                self.eval_conditional_ast(&checked, MEASURE_PLACE, &mut FormulaResults::default());
-            if let Value::Error(error) = result {
-                return Err(error);
-            }
-            let filtered = self.column_ref(column)?;
-            edit.removed.push(filtered.clone());
-            edit.predicates.push(Predicate {
-                column: filtered,
-                op,
-                wanted: result,
-            });
-        }
-        Ok(edit)
-    }
-}
-
-/// Turns the local names of a prepared expression into parameters of its
-/// cell's call: expression `owner` (see [`PreparedMeasure::owners`]) binds
-/// its columns in order, then, for the measure's own, the `calculated`
-/// values of its calculations.
-fn number_parameters(ast: &mut Ast, owner: usize, owners: &[usize], calculated: usize) {
-    let read_here = |read_by: &&usize| **read_by == owner;
-    let columns = owners.iter().filter(read_here).count();
-    let index_of = |local: &str| -> Option<usize> {
-        if let Some(digits) = local.strip_prefix(COLUMN_PREFIX) {
-            let column: usize = digits.parse().ok()?;
-            (*owners.get(column)? == owner)
-                .then(|| owners[..column].iter().filter(read_here).count())
-        } else {
-            let calculation: usize = local.strip_prefix(CALCULATION_PREFIX)?.parse().ok()?;
-            (calculation < calculated).then_some(columns + calculation)
-        }
-    };
-    rename(ast, &index_of);
-}
-
-fn rename<F: Fn(&str) -> Option<usize>>(ast: &mut Ast, index_of: &F) {
-    if let Ast::Name(name) = ast {
-        if let Some(index) = index_of(name) {
-            *ast = Ast::Parameter {
-                depth: 0,
-                index: index as u16,
-                name: std::mem::take(name),
-            };
-        }
-        return;
-    }
-    ast.fold_children_mut(&mut |child| {
-        rename(child, index_of);
-        false
-    });
 }

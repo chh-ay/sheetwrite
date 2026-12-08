@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { expect, gridCellTexts, test } from "./fixtures.js";
 import { downloadShowcaseXlsx } from "./xlsx-parts.js";
 
@@ -34,6 +36,34 @@ test("the model pivot regroups by related fields and reports broken keys", async
   await expect(products.getByText("1 order without a match")).toBeVisible();
 });
 
+const MONEY = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+
+/**
+ * The DAX measure `DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))` in the
+ * pivot's grand total equals the total revenue over the order count that the
+ * GETPIVOTDATA reads show: the same WASM engine computes it in every browser.
+ */
+async function expect_average_order(page: Page): Promise<void> {
+  await page.goto("/showcases/data-model/");
+  const revenue = page.getByTestId("model-read-Revenue");
+  await expect(revenue).toHaveText(/^\$[\d,]+$/, { timeout: 30_000 });
+  const total = Number(((await revenue.textContent()) ?? "").replaceAll(/[$,]/gu, ""));
+  const orders = Number(
+    ((await page.getByTestId("model-read-Orders").textContent()) ?? "").replaceAll(",", ""),
+  );
+  await expect
+    .poll(() => gridCellTexts(page), { timeout: 10_000 })
+    .toContain(MONEY.format(Math.round(total / orders)));
+}
+
+test("@portability a DAX measure computes in the model pivot", async ({ page }) => {
+  await expect_average_order(page);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -45,6 +75,10 @@ test.describe("on a phone", () => {
       (field) => field.scrollWidth - field.clientWidth,
     );
     expect(hidden_width).toBeLessThanOrEqual(0);
+  });
+
+  test("@portability a DAX measure computes in the model pivot", async ({ page }) => {
+    await expect_average_order(page);
   });
 });
 

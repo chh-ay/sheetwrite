@@ -123,7 +123,7 @@ const MEASURE = {
   id: "average-order",
   name: "Average order",
   table: "orders",
-  formula: "=SUM(Orders[Amount])/COUNT(Orders[Amount])",
+  formula: "=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))",
 } as const;
 
 /** The related-table fields the pivot can group its rows by. */
