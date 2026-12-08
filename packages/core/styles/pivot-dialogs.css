@@ -13,14 +13,14 @@
 .sheetwrite-pivot-preview {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--sheetwrite-text-sm);
+  font-size: var(--sheetwrite-text-label);
   font-variant-numeric: tabular-nums;
 }
 
 .sheetwrite-pivot-preview th,
 .sheetwrite-pivot-preview td {
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   text-align: end;
   white-space: nowrap;
 }
@@ -34,13 +34,13 @@
 
 /* The header and Grand Total rows, bold on a raised fill, as a pivot's header row stands out. */
 .sheetwrite-pivot-preview th {
-  background: var(--sheetwrite-color-raised);
-  font-weight: 600;
+  background: var(--sheetwrite-color-surface-subtle);
+  font-weight: var(--sheetwrite-weight-strong);
 }
 
 /* An option under the choice it belongs to, as Excel indents them: Field
    Settings' compact form and subtotals at the top under outline form, and
    the Sort dialog's "by" lists under Ascending and Descending. */
 .sheetwrite-pivot-suboption {
-  margin-inline-start: calc(var(--sheetwrite-control-height) * 0.75);
+  margin-inline-start: calc(var(--sheetwrite-size-control) * 0.75);
 }

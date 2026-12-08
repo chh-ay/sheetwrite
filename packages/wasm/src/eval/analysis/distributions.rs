@@ -280,7 +280,9 @@ fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> Form
     let upper = number_arg(values, bound_index + 1, Some(1.0))?;
     ensure(alpha > 0.0 && beta > 0.0 && upper > lower)?;
     if is_inverse {
-        ensure(input > 0.0 && input <= 1.0)?;
+        // A probability of 1 is #NUM!, though the page allows it
+        // (verified in Excel 16.0.20625).
+        ensure(input > 0.0 && input < 1.0)?;
         Ok(lower + (upper - lower) * beta_inverse(input, alpha, beta)?)
     } else {
         ensure(input >= lower && input <= upper)?;
@@ -835,7 +837,7 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> Formula
 /// interval shrinks every time. A cumulative probability within rounding
 /// error of `criterion` meets it, so exact cases such as 1/16 for no
 /// successes in 4 fair trials stop there.
-#[allow(
+#[expect(
     clippy::while_float,
     reason = "a bisection: every step moves `upper` down or `lower` to the next double, so it ends"
 )]

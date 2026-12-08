@@ -616,7 +616,7 @@ function render_slicer(
       type: "button",
       className: "sheetwrite-button sheetwrite-dashboard-slicer-clear",
       "data-variant": "ghost",
-      "data-size": "sm",
+      "data-density": "compact",
     },
     "Clear",
   );

@@ -1780,7 +1780,7 @@ export class OverlayPainter {
         {
           type: "button",
           className: "sheetwrite-icon-button sheetwrite-auto-fill-options",
-          "data-size": "sm",
+          "data-density": "compact",
           title: "Auto Fill Options",
           "aria-label": "Auto Fill Options",
           "aria-haspopup": "menu",

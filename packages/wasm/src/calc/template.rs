@@ -164,6 +164,13 @@ impl Drop for FormulaTemplatesHold {
     }
 }
 
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        variant_size_differences,
+        reason = "one lookup result per ingested formula, returned and matched at once; boxing the tree would allocate on every hit"
+    )
+)]
 enum Lookup {
     /// The formula's tree, built from a kept formula, and what its parse
     /// would find.
@@ -535,16 +542,13 @@ impl Template {
                     SiteValue::Cell(row, column, flags)
                 }
                 RefSite::Range((first_start, first_end), (last_start, last_end)) => {
-                    let Some(CellRef { row, column, flags }) =
+                    let Some(start_cell) =
                         same_then_cell(text, (text_at, first_start), body, &mut body_at)
                     else {
                         return false;
                     };
-                    let Some(CellRef {
-                        row: end_row,
-                        column: end_column,
-                        flags: end_flags,
-                    }) = same_then_cell(text, (first_end, last_start), body, &mut body_at)
+                    let Some(end_cell) =
+                        same_then_cell(text, (first_end, last_start), body, &mut body_at)
                     else {
                         return false;
                     };
@@ -555,7 +559,7 @@ impl Template {
                         last_row: r1,
                         last_column: c1,
                         flags: range_flags,
-                    } = normalize_range(row, column, flags, end_row, end_column, end_flags);
+                    } = normalize_range(start_cell, end_cell);
                     SiteValue::Range(r0, c0, r1, c1, range_flags)
                 }
             };

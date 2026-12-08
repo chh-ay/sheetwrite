@@ -155,7 +155,7 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     let coupons = Coupons::find(settlement, maturity, frequency);
 
     Ok(if function == Function::COUPDAYBS {
-        basis.days_before_settlement(coupons)
+        basis.days(coupons.excel_previous(), coupons.settlement)
     } else if function == Function::COUPDAYS {
         basis.period_days(coupons.previous, coupons.next, frequency)
     } else if function == Function::COUPDAYSNC {
@@ -163,8 +163,9 @@ fn coupon(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     } else if function == Function::COUPNCD {
         coupons.next.serial()
     } else if function == Function::COUPPCD {
-        coupons.previous.serial()
+        coupons.excel_previous().serial()
     } else {
+        ensure(!coupons.starts_before_excel_dates())?;
         coupons.remaining
     })
 }
@@ -191,6 +192,7 @@ fn accrued_interest(values: &FuncAccumulator) -> FormulaResult<f64> {
         frequency,
         basis,
     };
+    ensure(!schedule.reaches_before_excel_dates(issue))?;
 
     let periods = if settlement <= first_interest {
         schedule.first_period_share(issue, settlement)
@@ -221,6 +223,18 @@ impl Schedule {
 
     const fn is_month_end(&self) -> bool {
         self.anchor.is_last_day_of_month()
+    }
+
+    /// Whether the quasi-coupon period that holds `issue` starts before
+    /// serial 0, which makes ACCRINT #NUM! (verified in Excel 16.0.20625).
+    fn reaches_before_excel_dates(&self, issue: Date) -> bool {
+        let months = self.months();
+        let is_month_end = self.is_month_end();
+        let mut start = self.anchor;
+        while start > issue {
+            start = start.add_months(-months, is_month_end);
+        }
+        start < Date::DAY_ZERO
     }
 
     /// The coupon periods from `issue` to `end`, where `end` is on or
@@ -335,6 +349,7 @@ impl Bond {
         ensure(settlement < maturity)?;
 
         let coupons = Coupons::find(settlement, maturity, frequency);
+        ensure(!coupons.starts_before_excel_dates())?;
         let bond = Self {
             rate,
             redemption,
@@ -433,6 +448,7 @@ fn duration(values: &FuncAccumulator, is_modified: bool) -> FormulaResult<f64> {
     ensure(settlement < maturity && rate >= 0.0 && annual_yield >= 0.0)?;
 
     let coupons = Coupons::find(settlement, maturity, frequency);
+    ensure(!coupons.starts_before_excel_dates())?;
     let period_days = basis.period_days(coupons.previous, coupons.next, frequency);
     let remaining = 1.0 - basis.days_before_settlement(coupons) / period_days;
     let last_time = remaining + coupons.remaining - 1.0;
@@ -509,7 +525,8 @@ fn interest_at_maturity(values: &FuncAccumulator, is_price: bool) -> FormulaResu
         yield_or_price > 0.0
     };
 
-    ensure(settlement < maturity && rate >= 0.0 && is_valid_quote)?;
+    // The issue must come before settlement (verified in Excel 16.0.20625).
+    ensure(issue < settlement && settlement < maturity && rate >= 0.0 && is_valid_quote)?;
 
     let year_days = basis.year_days(issue, settlement);
     let issue_to_maturity = basis.days(issue, maturity) / year_days;

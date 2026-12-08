@@ -1657,20 +1657,20 @@ async function walk_theme_control(page: Page, touch: boolean): Promise<void> {
     page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" }),
   );
   await press(page.getByRole("group", { name: "Corners" }).getByRole("button", { name: "Square" }));
-  await expect(code).toContainText("--sheetwrite-py: 0.3em;");
-  await expect(code).toContainText("--sheetwrite-radius-policy: 0;");
+  await expect(code).toContainText("--sheetwrite-unit: 3px;");
+  await expect(code).toContainText("--sheetwrite-radius-scale: 0;");
   const tokens = await page
     .locator(".sheetwrite-shell")
     .first()
     .evaluate((shell) => {
       const style = getComputedStyle(shell);
       return {
-        py: style.getPropertyValue("--sheetwrite-py").trim(),
-        radius: style.getPropertyValue("--sheetwrite-radius-policy").trim(),
+        unit: style.getPropertyValue("--sheetwrite-unit").trim(),
+        radius: style.getPropertyValue("--sheetwrite-radius-scale").trim(),
         accent: style.getPropertyValue("--sheetwrite-color-accent").trim(),
       };
     });
-  expect(tokens.py).toBe("0.3em");
+  expect(tokens.unit).toBe("3px");
   expect(tokens.radius).toBe("0");
   expect(tokens.accent).not.toBe("");
 }

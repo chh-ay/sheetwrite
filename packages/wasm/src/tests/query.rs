@@ -292,7 +292,7 @@ fn multi_filter_kinds_match_resolved_cell_values() {
     let mut limited = store.distinct_values(sheet, 0, 2);
     assert_eq!(limited.take_kinds().len(), 2);
     assert_eq!(
-        store.sort_rows_multi(sheet, &[0], &[], &[u32::MAX, 1, 0]),
+        store.sort_rows_multi(sheet, &[0], &[], &[u32::MAX, 1, 0], &[], Vec::new()),
         vec![0, 1]
     );
     assert_eq!(store.data_edge_ordered(sheet, &[0, 1], 0, 0, 0, 1), 0);
@@ -394,7 +394,7 @@ fn fill_mixed_distinct_column(store: &mut CellStore, sheet: usize) {
     store.recompute(sheet);
 }
 
-fn distinct_number_bits(column: &mut crate::query::DistinctColumn) -> Vec<u64> {
+fn distinct_number_bits(column: &mut DistinctColumn) -> Vec<u64> {
     column
         .take_numbers()
         .into_iter()
