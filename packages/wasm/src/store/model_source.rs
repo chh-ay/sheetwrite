@@ -104,15 +104,16 @@ impl<'a> ModelSource<'a> {
                 table: routes[field.route].0,
             })
             .collect();
+        let items = model_items(store, base, &item_fields, definition);
         let first_row = base_table.row_start + u32::from(base_table.header_row);
         let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
         Ok(Self {
             store,
-            items: model_items(store, base, &item_fields, definition),
-            base_rows: usize_from_u32(end.saturating_sub(first_row)),
             fields,
             hops,
             dependencies: dependencies.into(),
+            base_rows: usize_from_u32(end.saturating_sub(first_row)),
+            items,
         })
     }
 

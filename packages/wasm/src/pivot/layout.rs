@@ -927,7 +927,7 @@ impl PivotCache {
 
     /// Leaves out of every later layout the groups flagged in `rows` and
     /// `columns`, indexed by group id: a model pivot's items whose every
-    /// measure is BLANK, which Excel's PivotTable does not list. Empty
+    /// measure is BLANK, which Excel's pivot table does not list. Empty
     /// flags leave out nothing.
     pub(crate) fn leave_out_blank_items(&mut self, rows: Vec<bool>, columns: Vec<bool>) {
         self.blank_items = HiddenGroups { rows, columns };
@@ -935,13 +935,13 @@ impl PivotCache {
 
     /// The number of groups on the row axis (`on_rows`) or the column axis,
     /// the grand total included: group ids are below it.
-    pub(crate) fn axis_groups(&self, on_rows: bool) -> usize {
+    pub(crate) const fn axis_groups(&self, on_rows: bool) -> usize {
         self.axis(on_rows).groups.len()
     }
 
     /// The number of fields on the row axis (`on_rows`) or the column axis:
     /// a leaf group is this deep.
-    pub(crate) fn axis_width(&self, on_rows: bool) -> usize {
+    pub(crate) const fn axis_width(&self, on_rows: bool) -> usize {
         self.axis(on_rows).width
     }
 

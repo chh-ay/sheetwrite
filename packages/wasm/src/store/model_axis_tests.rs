@@ -1,7 +1,7 @@
-//! Which items a model pivot lists, checked against Excel's PivotTable over
+//! Which items a model pivot lists, checked against Excel's pivot table over
 //! its own data model: each expected output is what Microsoft 365 Excel
 //! 16.0.20625 on Windows showed for the same model, fields and measure,
-//! read through COM from the PivotTable's range. Sales relate to customers
+//! read through COM from the pivot table's range. Sales relate to customers
 //! and to days; `c9` and day 8 match no row, customer `c4` (West) and week
 //! 3 have no sales.
 
@@ -11,14 +11,24 @@ use super::CellStore;
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::types::Value;
 
-/// Sales: customer, day and quantity.
-const SALES: [(&str, f64, f64); 6] = [
-    ("c1", 1.0, 2.0),
-    ("c2", 2.0, 1.0),
-    ("c1", 4.0, 3.0),
-    ("c3", 4.0, 4.0),
-    ("c9", 1.0, 5.0),
-    ("c2", 8.0, 6.0),
+/// One sale: customer, day and quantity.
+struct Sale {
+    customer: &'static str,
+    day: f64,
+    qty: f64,
+}
+
+const fn sale(customer: &'static str, day: f64, qty: f64) -> Sale {
+    Sale { customer, day, qty }
+}
+
+const SALES: [Sale; 6] = [
+    sale("c1", 1.0, 2.0),
+    sale("c2", 2.0, 1.0),
+    sale("c1", 4.0, 3.0),
+    sale("c3", 4.0, 4.0),
+    sale("c9", 1.0, 5.0),
+    sale("c2", 8.0, 6.0),
 ];
 const CUSTOMERS: [(&str, &str); 4] = [
     ("c1", "North"),
@@ -57,10 +67,10 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
         CUSTOMERS.len(),
     );
     install_table(&mut store, days, "Days", &["Day", "Week"], DAYS.len());
-    for (row, (customer, day, qty)) in SALES.iter().enumerate() {
-        store.set_string(sales, row + 1, 0, customer, 0);
-        store.set_number(sales, row + 1, 1, *day, 0);
-        store.set_number(sales, row + 1, 2, *qty, 0);
+    for (row, entry) in SALES.iter().enumerate() {
+        store.set_string(sales, row + 1, 0, entry.customer, 0);
+        store.set_number(sales, row + 1, 1, entry.day, 0);
+        store.set_number(sales, row + 1, 2, entry.qty, 0);
     }
     for (row, (id, region)) in CUSTOMERS.iter().enumerate() {
         store.set_string(customers, row + 1, 0, id, 0);
@@ -141,61 +151,28 @@ fn text(label: &str) -> Value {
     Value::text(label)
 }
 
-fn number(value: f64) -> Value {
+const fn number(value: f64) -> Value {
     Value::Number(value)
 }
 
-/// Regions down and weeks across, as Excel lists them for the units sold:
-/// the blank week of day 8 and the blank region of `c9` show, West and
-/// week 3, which sold nothing, do not. Method: the whole output against
-/// Excel's PivotTable range.
+/// Regions down and weeks across for a measure BLANK at seven units or
+/// fewer: Excel keeps a row or column while one of its cells, totals
+/// included, is not BLANK, so South, the blank region, week 2 and the blank
+/// week leave, although sales reach them, and North and week 1 stay for
+/// their totals. Method: the whole output against Excel's pivot table
+/// range.
 #[test]
-fn regions_by_week_list_the_items_excel_lists() {
-    let (store, output) = install_model("=SUM(Sales[Qty])", &[REGION], &[WEEK]);
-    let blank = Value::Blank;
+fn items_whose_every_cell_is_blank_leave() {
+    let (store, output) = install_model(
+        "=IF(SUM(Sales[Qty]) > 7, SUM(Sales[Qty]))",
+        &[REGION],
+        &[WEEK],
+    );
     let excel = vec![
-        vec![
-            text("Measure"),
-            text("Column Labels"),
-            blank.clone(),
-            blank.clone(),
-            blank.clone(),
-        ],
-        vec![
-            text("Row Labels"),
-            number(1.0),
-            number(2.0),
-            text("(blank)"),
-            text("Grand Total"),
-        ],
-        vec![
-            text("North"),
-            number(2.0),
-            number(7.0),
-            blank.clone(),
-            number(9.0),
-        ],
-        vec![
-            text("South"),
-            number(1.0),
-            blank.clone(),
-            number(6.0),
-            number(7.0),
-        ],
-        vec![
-            text("(blank)"),
-            number(5.0),
-            blank.clone(),
-            blank,
-            number(5.0),
-        ],
-        vec![
-            text("Grand Total"),
-            number(8.0),
-            number(7.0),
-            number(6.0),
-            number(21.0),
-        ],
+        vec![text("Measure"), text("Column Labels"), Value::Blank],
+        vec![text("Row Labels"), number(1.0), text("Grand Total")],
+        vec![text("North"), Value::Blank, number(9.0)],
+        vec![text("Grand Total"), number(8.0), number(21.0)],
     ];
     assert_eq!(output_grid(&store, output), excel);
 }

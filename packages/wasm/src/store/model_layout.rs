@@ -1,5 +1,5 @@
 //! The layout of a model pivot whose values are measures, with the items
-//! Excel's PivotTable over its data model lists (#1446): an item stays when
+//! Excel's pivot table over its data model lists (#1446): an item stays when
 //! some measure is not BLANK in one of its cells, and its parents stay with
 //! it; every other item is left out. The source lists the candidate items
 //! (see `model_items`), the measures decide.
@@ -39,7 +39,7 @@ impl CellStore {
         let measures_only = !cache.values().is_empty()
             && cache.values().iter().all(|value| value.measure.is_some());
         let left_out = measures_only.then(|| blank_items(cache, &values)).flatten();
-        let Some((rows, columns)) = left_out else {
+        let Some(LeftOut { rows, columns }) = left_out else {
             let measures = values
                 .into_iter()
                 .map(|cell| (cell.offset, cell.value))
@@ -62,19 +62,25 @@ impl CellStore {
     }
 }
 
-/// The row and column groups to leave out, flagged by group id: every
-/// group with no value that is not BLANK, unless a group under it has one.
-/// `None` when every group keeps a value.
-fn blank_items(cache: &PivotCache, values: &[MeasureValue]) -> Option<(Vec<bool>, Vec<bool>)> {
+/// Groups a layout leaves out, flagged by group id on each axis.
+struct LeftOut {
+    rows: Vec<bool>,
+    columns: Vec<bool>,
+}
+
+/// The row and column groups to leave out: every group with no value that
+/// is not BLANK, unless a group under it has one. `None` when every group
+/// keeps a value.
+fn blank_items(cache: &PivotCache, values: &[MeasureValue]) -> Option<LeftOut> {
     let mut kept_rows = vec![false; cache.axis_groups(true)];
     let mut kept_columns = vec![false; cache.axis_groups(false)];
     for cell in values.iter().filter(|cell| cell.value != Value::Blank) {
         keep_with_parents(cache, true, cell.groups.0, &mut kept_rows);
         keep_with_parents(cache, false, cell.groups.1, &mut kept_columns);
     }
-    let rows = left_out(cache, true, &kept_rows);
-    let columns = left_out(cache, false, &kept_columns);
-    (rows.contains(&true) || columns.contains(&true)).then_some((rows, columns))
+    let rows = groups_left_out(cache, true, &kept_rows);
+    let columns = groups_left_out(cache, false, &kept_columns);
+    (rows.contains(&true) || columns.contains(&true)).then_some(LeftOut { rows, columns })
 }
 
 /// Flags `group` and its parents as kept in `kept`. The depth bounds the
@@ -92,7 +98,7 @@ fn keep_with_parents(cache: &PivotCache, on_rows: bool, group: u32, kept: &mut [
 
 /// The groups of one axis not in `kept`, except the grand total; none on
 /// an axis without fields, where the grand total is the only group.
-fn left_out(cache: &PivotCache, on_rows: bool, kept: &[bool]) -> Vec<bool> {
+fn groups_left_out(cache: &PivotCache, on_rows: bool, kept: &[bool]) -> Vec<bool> {
     if cache.axis_width(on_rows) == 0 {
         return Vec::new();
     }

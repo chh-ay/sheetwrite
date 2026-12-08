@@ -49,7 +49,7 @@ const CUSTOMERS: [(&str, &str); 4] = [
     ("c4", "West"),
 ];
 
-/// The pivot's rows, as Excel's PivotTable over its own model lists them:
+/// The pivot's rows, as Excel's pivot table over its own model lists them:
 /// the orders of unmatched customers under a blank region, North, South,
 /// West, whose customer has no orders but where some measures are not
 /// blank, and the grand total.
@@ -370,7 +370,7 @@ fn measures_match_excel_data_model() {
     }
 }
 
-/// Excel's PivotTable over its model lists every item of a row field whose
+/// Excel's pivot table over its model lists every item of a row field whose
 /// measures are not all BLANK: items of the field's table that no order
 /// reaches, such as West, and the blank region of unmatched keys; an item
 /// whose every measure is BLANK is left out. Method: one-measure pivots of
@@ -378,12 +378,10 @@ fn measures_match_excel_data_model() {
 /// the same model and measure through COM.
 #[test]
 fn pivot_rows_are_the_items_whose_measure_is_not_blank() {
-    let cases: [(usize, &[&str]); 3] = [
-        (0, &["North", "South", "(blank)", "Grand Total"]),
-        (6, &["North", "Grand Total"]),
-        (8, &["North", "South", "West", "Grand Total"]),
-    ];
-    for (measure, labels) in cases {
+    let units = ["North", "South", "(blank)", "Grand Total"];
+    let notes = ["North", "Grand Total"];
+    let customers = ["North", "South", "West", "Grand Total"];
+    for (measure, labels) in [(0, &units[..]), (6, &notes[..]), (8, &customers[..])] {
         let fixture = Fixture::new(std::slice::from_ref(&MEASURES[measure]));
         let shown: Vec<Value> = fixture.rows(1).into_iter().map(|row| row.label).collect();
         let expected: Vec<Value> = labels.iter().map(|label| Value::text(*label)).collect();

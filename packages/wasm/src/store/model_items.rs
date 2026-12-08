@@ -1,4 +1,4 @@
-//! The item combinations a model pivot lists, as Excel's PivotTable over
+//! The item combinations a model pivot lists, as Excel's pivot table over
 //! its data model lists them (#1446): every item of an axis field's table,
 //! the blank item of a table that some key fails to match, and across
 //! tables every combination. Each combination becomes a source row after
