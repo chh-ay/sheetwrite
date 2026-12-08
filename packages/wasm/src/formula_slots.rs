@@ -29,14 +29,14 @@ const SLOT_PAGE_LEN: usize = BITS_PER_WORD;
 /// of one eighth from the last, so a large store keeps the same bounded
 /// slack. A small store takes several steps at once, until its capacity at
 /// least doubles, so loading copies the array a few times instead of tens.
-fn location_capacity_after(len: usize) -> usize {
-    let target = if len < DOUBLING_SLOT_LIMIT {
-        len.saturating_mul(2).max(SLOT_PAGE_LEN)
+fn location_capacity_after(length: usize) -> usize {
+    let target = if length < DOUBLING_SLOT_LIMIT {
+        length.saturating_mul(2).max(SLOT_PAGE_LEN)
     } else {
-        len + 1
+        length + 1
     };
 
-    let mut capacity = len;
+    let mut capacity = length;
     while capacity < target {
         capacity = capacity.saturating_add((capacity / SLOT_GROWTH_DIVISOR).max(MIN_SLOT_GROWTH));
     }

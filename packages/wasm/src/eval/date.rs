@@ -429,11 +429,11 @@ fn text_part<'s>(
         b'_' => return (b" ", next_end - index),
         b'*' => (index..index, next_end - index),
         _ => {
-            let len = code[index + 1..]
+            let length = code[index + 1..]
                 .iter()
                 .position(|next| CODE_BYTES.contains(next))
                 .map_or(code.len() - index, |offset| offset + 1);
-            (index..index + len, len)
+            (index..index + length, length)
         }
     };
     (&section[shown], used)

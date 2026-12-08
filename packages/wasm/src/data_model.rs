@@ -327,13 +327,13 @@ impl KeyIndex {
             return (position != NO_MATCH).then_some(position as usize);
         }
         let mut base = 0;
-        let mut len = keys.len();
-        while len > 1 {
-            let half = len / 2;
+        let mut length = keys.len();
+        while length > 1 {
+            let half = length / 2;
             if keys[base + half] <= number {
                 base += half;
             }
-            len -= half;
+            length -= half;
         }
         (keys[base] == number).then_some(base)
     }
