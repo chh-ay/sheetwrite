@@ -89,6 +89,8 @@ export interface WorkbookWriteHook {
   readonly contentTypeDefaults?: readonly { extension: string; contentType: string }[];
   /** Books of the kept external link parts, in the order formulas number them. */
   readonly externalBooks?: readonly string[];
+  /** The names of the kept slicer and timeline caches, lower-cased, which new caches avoid. */
+  readonly slicerCacheNames?: ReadonlySet<string>;
   /**
    * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`,
    * which the writer wraps in `<pivotCaches>` and `<externalReferences>`, and
@@ -501,7 +503,7 @@ function* write_workbook_parts(
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
   });
-  const slicers = prepareSlicers(snapshot, ordered, pivots, context);
+  const slicers = prepareSlicers(snapshot, ordered, pivots, hook?.slicerCacheNames, context);
   const metadata_name = metadata_sheet_name(snapshot);
   const overrides: ContentTypeOverride[] = [
     { part: "xl/workbook.xml", contentType: WORKBOOK_CONTENT },

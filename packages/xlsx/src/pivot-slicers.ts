@@ -393,18 +393,20 @@ function attribute(name: string, value: string | number): string {
 }
 
 /**
- * A defined name Excel accepts for a cache: letters, digits and underscores
- * after a prefix, unique among this save's caches. `workbook_names` holds the
- * workbook's own names, lower-cased: an imported cache's `#N/A` name comes
- * back as one, and the cache takes it again.
+ * The defined name of a cache as Excel names it: the prefix, then the name of
+ * the source field with each character a name cannot hold as `_`, numbered
+ * from 1 when this save or a kept cache already has it (`Slicer_Region`,
+ * `Slicer_Region1`). `workbook_names` holds the workbook's own names,
+ * lower-cased: an imported cache's `#N/A` name comes back as one, and the
+ * cache takes it again, since Excel numbered it the same way.
  */
 function cache_name(
   prefix: string,
-  name: string,
+  source_name: string,
   used: Set<string>,
   workbook_names: ReadonlySet<string>,
 ): { readonly name: string; readonly isWorkbookName: boolean } {
-  const stem = `${prefix}${name.replace(/[^\p{L}\p{N}_]/gu, "_")}`;
+  const stem = `${prefix}${source_name.replace(/[^\p{L}\p{N}_]/gu, "_")}`;
   let unique = stem;
   for (let suffix = 1; used.has(unique.toLowerCase()); suffix++) unique = `${stem}${suffix}`;
   used.add(unique.toLowerCase());
@@ -514,6 +516,8 @@ export function prepareSlicers(
   snapshot: WorkbookSnapshot,
   ordered: readonly SheetSnapshot[],
   pivots: PivotWrite | undefined,
+  /** The names of kept caches, lower-cased. */
+  kept_cache_names: ReadonlySet<string> | undefined,
   context: XlsxCodecContext,
 ): SlicerWrite | undefined {
   if (!pivots || !ordered.some((sheet) => (sheet.slicers?.length ?? 0) > 0)) return undefined;
@@ -524,7 +528,7 @@ export function prepareSlicers(
   for (const [index, sheet] of ordered.entries()) {
     for (const pivot of sheet.pivots ?? []) owners.set(pivot.id, { tab: index + 1, pivot });
   }
-  const used_names = new Set<string>();
+  const used_names = new Set<string>(kept_cache_names);
   const parts: ZipPart[] = [];
   const overrides: ContentTypeOverride[] = [];
   const workbook_relationships: Relationship[] = [];
@@ -570,7 +574,7 @@ export function prepareSlicers(
       const is_slicer = slicer.kind === "slicer";
       const cache = cache_name(
         is_slicer ? "Slicer_" : "NativeTimeline_",
-        slicer.name,
+        source_name,
         used_names,
         workbook_names,
       );
