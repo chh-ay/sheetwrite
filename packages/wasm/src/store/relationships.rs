@@ -36,11 +36,17 @@ pub(crate) struct ColumnRef {
     pub(crate) column: String,
 }
 
+/// The `to.table` of a calculated column's record. A table ID is never a
+/// lone NUL; twin of `CALCULATED_COLUMN_RECORD` in
+/// `packages/core/src/store/data-engine.ts`.
+pub(crate) const CALCULATED_COLUMN: &str = "\u{0}";
+
 /// One relationship: `from` is the many side, `to` the one side.
 ///
-/// A record whose `to.table` is empty is a measure of the data model,
-/// sent in the same payload: `from.table` is its home table, `from.column`
-/// its formula and `to.column` its name.
+/// The same payload carries the data model's measures and calculated
+/// columns. A record whose `to.table` is empty is a measure, and one whose
+/// `to.table` is [`CALCULATED_COLUMN`] is a calculated column: `from.table`
+/// is its home table, `from.column` its formula and `to.column` its name.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Relationship {
     pub(crate) id: String,
@@ -53,6 +59,16 @@ pub(crate) struct Relationship {
 impl Relationship {
     pub(crate) const fn is_measure(&self) -> bool {
         self.to.table.is_empty()
+    }
+
+    pub(crate) fn is_calculated_column(&self) -> bool {
+        self.to.table == CALCULATED_COLUMN
+    }
+
+    /// Whether the record joins two table columns: neither a measure nor a
+    /// calculated column.
+    pub(crate) fn is_link(&self) -> bool {
+        !self.is_measure() && !self.is_calculated_column()
     }
 }
 
@@ -106,13 +122,14 @@ impl KeyColumn {
 
 #[wasm_bindgen]
 impl CellStore {
-    /// Replaces every relationship and measure with the packed definitions:
-    /// five strings each, `[id, fromTable, fromColumn, toTable, toColumn]`,
-    /// by stable table and column IDs, or `[id, homeTable, formula, "",
-    /// name]` for a measure. `inactive` lists the record indices of the
-    /// inactive relationships, which filters follow only where a measure's
-    /// `USERELATIONSHIP` turns them on. Returns `false`, changing nothing,
-    /// for a malformed payload.
+    /// Replaces every relationship, measure and calculated column with the
+    /// packed definitions: five strings each, `[id, fromTable, fromColumn,
+    /// toTable, toColumn]`, by stable table and column IDs, `[id, homeTable,
+    /// formula, "", name]` for a measure, or `[id, homeTable, formula, "\0",
+    /// name]` for a calculated column. `inactive` lists the record indices
+    /// of the inactive relationships, which filters follow only where a
+    /// measure's `USERELATIONSHIP` turns them on. Returns `false`, changing
+    /// nothing, for a malformed payload.
     #[wasm_bindgen(js_name = setRelationships)]
     pub fn set_relationships(&mut self, strings: Vec<String>, inactive: Vec<u32>) -> bool {
         if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
@@ -194,7 +211,7 @@ impl CellStore {
         let Some(relationship) = self.relationships.as_deref().and_then(|relationships| {
             relationships
                 .iter()
-                .find(|candidate| !candidate.is_measure() && candidate.id == id)
+                .find(|candidate| candidate.is_link() && candidate.id == id)
         }) else {
             return Vec::new();
         };

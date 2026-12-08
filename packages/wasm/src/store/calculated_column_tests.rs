@@ -1,0 +1,105 @@
+//! Calculated columns in a model pivot, checked against Excel's own data
+//! model. Microsoft 365 Excel 16.0.20625 on Windows returned each column's
+//! row values for the same model through COM, as DAX `ADDCOLUMNS` queries
+//! (a calculated column is its formula in each row's context, with no
+//! filter), and each pivot value as the equivalent `SUMMARIZECOLUMNS`
+//! query with an iterator. `NoTransition`'s pivot values are sums of its
+//! row values, 15 in every row; an iterator would see the region filter,
+//! which a calculated column does not.
+
+use super::dax_measure_tests::{assert_excel_values, measure, ExcelMeasure, Fixture};
+use crate::types::{FormulaError, Value};
+
+/// The calculated columns: `[table, name, formula]`.
+const COLUMNS: [[&str; 3]; 6] = [
+    // Excel's rows: 20, 20, 15, 28, 5.
+    ["orders", "Revenue", "=Orders[Qty] * [Price]"],
+    // North, South, North, North, BLANK.
+    ["orders", "Region", "=RELATED(Customers[Region])"],
+    // small, small, big, big, big.
+    ["orders", "Big", "=IF([Qty] > 2, \"big\", \"small\")"],
+    // c1 5, c2 1, c3 4, c4 BLANK.
+    ["customers", "CustomerQty", "=CALCULATE(SUM(Orders[Qty]))"],
+    // A measure reference turns the row into filters too: 5, 1, 4, BLANK.
+    ["customers", "UnitsMeasure", "=[Units]"],
+    // Without CALCULATE the row filters nothing: 15 in every row.
+    ["customers", "NoTransition", "=SUM(Orders[Qty])"],
+];
+
+const NONE: Option<f64> = None;
+
+/// Measures over the calculated columns, by a blank region, North, South
+/// and the grand total. `Units` is the measure `UnitsMeasure` names.
+const MEASURES: [ExcelMeasure; 7] = [
+    measure(
+        "Units",
+        "=SUM(Orders[Qty])",
+        [Some(5.0), Some(9.0), Some(1.0), Some(15.0)],
+    ),
+    measure(
+        "Calc Revenue",
+        "=SUM(Orders[Revenue])",
+        [Some(5.0), Some(63.0), Some(20.0), Some(88.0)],
+    ),
+    measure(
+        "Big Orders",
+        "=COUNTROWS(FILTER(Orders, Orders[Big] = \"big\"))",
+        [Some(1.0), Some(2.0), NONE, Some(3.0)],
+    ),
+    measure(
+        "North Orders",
+        "=COUNTROWS(FILTER(Orders, Orders[Region] = \"North\"))",
+        [NONE, Some(3.0), NONE, Some(3.0)],
+    ),
+    measure(
+        "Customer Qty",
+        "=SUM(Customers[CustomerQty])",
+        [NONE, Some(9.0), Some(1.0), Some(10.0)],
+    ),
+    measure(
+        "Units Column",
+        "=SUM(Customers[UnitsMeasure])",
+        [NONE, Some(9.0), Some(1.0), Some(10.0)],
+    ),
+    measure(
+        "No Transition",
+        "=SUM(Customers[NoTransition])",
+        [NONE, Some(30.0), Some(15.0), Some(60.0)],
+    ),
+];
+
+#[test]
+fn calculated_columns_match_excel_data_model() {
+    assert_excel_values(&MEASURES, &COLUMNS);
+}
+
+/// Columns that reach each other are an error in every row, as Excel's
+/// data model refuses a circular dependency, and a column that names a
+/// column its table lacks is `#REF!`; neither stops the pivot.
+#[test]
+fn calculated_column_cycles_and_bad_names_show_errors() {
+    let columns = [
+        ["customers", "Loop", "=[Back] + 1"],
+        ["customers", "Back", "=[Loop]"],
+        ["customers", "Missing", "=[Nowhere]"],
+    ];
+    let measures = [
+        measure("Loop Sum", "=SUM(Customers[Loop])", [NONE; 4]),
+        measure("Missing Sum", "=SUM(Customers[Missing])", [NONE; 4]),
+        measure("Units", "=SUM(Orders[Qty])", [NONE; 4]),
+    ];
+    let fixture = Fixture::new(&measures, &columns);
+    let rows = fixture.rows(measures.len());
+    let total = rows
+        .last()
+        .map(|row| row.values.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        total,
+        vec![
+            Value::Error(FormulaError::Value),
+            Value::Error(FormulaError::Ref),
+            Value::Number(15.0),
+        ]
+    );
+}

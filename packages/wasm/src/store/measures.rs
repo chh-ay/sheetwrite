@@ -657,7 +657,7 @@ impl CellStore {
     }
 
     /// Every measure as the DAX binder reads it, in [`CellStore::measures`] order.
-    fn measure_sources(&self) -> Vec<MeasureSource> {
+    pub(crate) fn measure_sources(&self) -> Vec<MeasureSource> {
         self.measures()
             .map(|measure| MeasureSource {
                 name: measure.to.column.as_str().into(),

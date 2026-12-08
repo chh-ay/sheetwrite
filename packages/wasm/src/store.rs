@@ -38,6 +38,8 @@ mod always_calculated;
 mod always_calculated_tests;
 mod blocks;
 #[cfg(all(test, feature = "analysis"))]
+mod calculated_column_tests;
+#[cfg(all(test, feature = "analysis"))]
 mod dax_measure_tests;
 mod external_links;
 mod hidden_rows;
