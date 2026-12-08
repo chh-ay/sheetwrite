@@ -223,7 +223,7 @@ enum FormulaSlot {
 
 // A vacant slot holds its link without adding bytes per live formula.
 const _: () = assert!(
-    std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>(),
+    size_of::<FormulaSlot>() == size_of::<Option<FormulaEntry>>(),
     "FormulaSlot outgrew Option<FormulaEntry>: measure, then change this check"
 );
 
@@ -330,7 +330,7 @@ struct ReferenceUsers {
 
 impl ReferenceUsers {
     fn add_memory_stats(&self, formulas: &mut crate::memory::MemoryOwnerStats) {
-        formulas.add_payload(std::mem::size_of::<Self>(), std::mem::size_of::<Self>());
+        formulas.add_payload(size_of::<Self>(), size_of::<Self>());
         formulas.add_hash_table::<FormulaId, Vec<String>>(
             self.missing_sheets.len(),
             self.missing_sheets.capacity(),

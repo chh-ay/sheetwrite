@@ -404,7 +404,7 @@ fn add_pred_memory(metadata: &mut MemoryOwnerStats, pred: &CondPred) {
         }
         CondPred::Scale(points) => metadata.add_vec::<Threshold>(points.len(), points.capacity()),
         CondPred::Areas(rule) => {
-            let rule_bytes = std::mem::size_of::<AreaRule>();
+            let rule_bytes = size_of::<AreaRule>();
             metadata.add_payload(rule_bytes, rule_bytes);
             metadata.add_vec::<[u32; 4]>(rule.areas.len(), rule.areas.len());
             add_pred_memory(metadata, &rule.pred);
@@ -798,7 +798,7 @@ const _: () = assert!(
 
 /// Room for the style dictionary after the cell sections: a window holds a
 /// handful of styles, so appending it does not move the buffer.
-const STYLE_DICT_RESERVE_BYTES: usize = 16 * std::mem::size_of::<u32>();
+const STYLE_DICT_RESERVE_BYTES: usize = 16 * size_of::<u32>();
 
 impl WindowCells {
     /// `None` when the window's byte length overflows `usize`.
@@ -1205,7 +1205,7 @@ fn cell_text<'a>(
 const WINDOW_PACKED_MAGIC: u32 = 0x3157_4e53;
 /// Version 2 lists the rules that reach the window before the masks.
 const WINDOW_PACKED_VERSION: u32 = 2;
-const WINDOW_PACKED_HEADER_BYTES: usize = 10 * std::mem::size_of::<u32>();
+const WINDOW_PACKED_HEADER_BYTES: usize = 10 * size_of::<u32>();
 
 /// A bulk window of resolved cells, row-major over `n_rows x n_cols`.
 #[derive(Debug)]
@@ -1250,7 +1250,7 @@ impl WindowView {
     /// valid only within that epoch (see `CellStore::string_pool_epoch`).
     #[wasm_bindgen(js_name = stringPoolEpoch)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1263,7 +1263,7 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nRows)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1276,7 +1276,7 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nCols)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]

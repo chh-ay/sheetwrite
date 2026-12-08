@@ -19,7 +19,7 @@ const MAX_FORMULA_TEXT_CHARS: usize = 8_192;
 const ABSOLUTE_ADDRESS: i32 = 1;
 
 impl CellStore {
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
@@ -64,7 +64,7 @@ impl CellStore {
     /// The top-left cell of a reference argument. A deleted reference is
     /// `#REF!`; any other value is `#VALUE!`, after its own error, as Excel
     /// reports a non-reference argument.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "three Ast variants exist only with the analysis feature, so a full list differs by build; the last arm hands every other expression to range_from_ast, which finds no range in a non-reference"
     )]
@@ -388,11 +388,11 @@ fn value_information(func: Func, value: Value) -> Value {
 impl CellStore {
     /// The `IS*` tests, `TYPE`, `N`, `T`, and the cell information functions.
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
-    #[allow(
+    #[expect(
         clippy::cognitive_complexity,
         reason = "one flat match over the IS functions, TYPE, N and T; moving N and T's top-left read out would need a sixth argument"
     )]

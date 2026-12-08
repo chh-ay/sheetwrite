@@ -81,75 +81,101 @@ fn calculate(function: Function, arguments: &FuncAccumulator) -> FormulaResult<f
         Function::DOLLARDE | Function::DOLLARFR => {
             dollar_fraction(arguments, function == Function::DOLLARDE)
         }
-        Function::ISPMT => {
-            require_arity(arguments, 4, 4)?;
-            let rate = number_arg(arguments, 0, None)?;
-            let period = number_arg(arguments, 1, None)?;
-            let periods = number_arg(arguments, 2, None)?;
-            let present = number_arg(arguments, 3, None)?;
-            if periods == 0.0 {
-                return Err(FormulaError::DivZero);
-            }
-            Ok(present * rate * (period / periods - 1.0))
-        }
+        Function::ISPMT => interest_payment(arguments),
         Function::EFFECT | Function::NOMINAL => {
-            require_arity(arguments, 2, 2)?;
-            let rate = number_arg(arguments, 0, None)?;
-            let whole_periods = integer_arg(arguments, 1, None)?;
-            if rate <= 0.0 || whole_periods < 1 {
-                return Err(FormulaError::Num);
-            }
-            let periods = whole_periods as f64;
-            Ok(if function == Function::EFFECT {
-                (periods * (rate / periods).ln_1p()).exp_m1()
-            } else {
-                periods * (rate.ln_1p() / periods).exp_m1()
-            })
+            annual_rate(arguments, function == Function::EFFECT)
         }
-        Function::RRI | Function::PDURATION => {
-            require_arity(arguments, 3, 3)?;
-            let rate_or_periods = number_arg(arguments, 0, None)?;
-            let present = number_arg(arguments, 1, None)?;
-            let future = number_arg(arguments, 2, None)?;
-            if rate_or_periods <= 0.0 {
-                return Err(FormulaError::Num);
-            }
-            if function == Function::RRI {
-                if present == 0.0 {
-                    return Err(FormulaError::DivZero);
-                }
-                if future / present < 0.0 {
-                    return Err(FormulaError::Num);
-                }
-            } else if present <= 0.0 || future <= 0.0 {
-                return Err(FormulaError::Num);
-            }
-            Ok(if function == Function::RRI {
-                ((future / present).ln() / rate_or_periods).exp_m1()
-            } else {
-                (future.ln() - present.ln()) / rate_or_periods.ln_1p()
-            })
-        }
-        Function::SLN | Function::SYD => {
-            let arity = if function == Function::SLN { 3 } else { 4 };
-            require_arity(arguments, arity, arity)?;
-            let cost = number_arg(arguments, 0, None)?;
-            let salvage = number_arg(arguments, 1, None)?;
-            let life = number_arg(arguments, 2, None)?;
-            if function == Function::SLN {
-                if life == 0.0 {
-                    return Err(FormulaError::DivZero);
-                }
-                Ok((cost - salvage) / life)
-            } else {
-                let period = number_arg(arguments, 3, None)?;
-                if life <= 0.0 || period <= 0.0 || period > life {
-                    return Err(FormulaError::Num);
-                }
-                Ok((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
-            }
-        }
+        Function::RRI => growth_rate(arguments),
+        Function::PDURATION => growth_duration(arguments),
+        Function::SLN => straight_line(arguments),
+        Function::SYD => sum_of_years(arguments),
     }
+}
+
+/// ISPMT(rate, period, periods, present): the interest of one period of a
+/// loan with even principal payments.
+fn interest_payment(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 4, 4)?;
+    let rate = number_arg(arguments, 0, None)?;
+    let period = number_arg(arguments, 1, None)?;
+    let periods = number_arg(arguments, 2, None)?;
+    let present = number_arg(arguments, 3, None)?;
+    if periods == 0.0 {
+        return Err(FormulaError::DivZero);
+    }
+    Ok(present * rate * (period / periods - 1.0))
+}
+
+/// `EFFECT(nominal_rate, periods)` or `NOMINAL(effect_rate, periods)`.
+fn annual_rate(arguments: &FuncAccumulator, is_effect: bool) -> FormulaResult<f64> {
+    require_arity(arguments, 2, 2)?;
+    let rate = number_arg(arguments, 0, None)?;
+    let whole_periods = integer_arg(arguments, 1, None)?;
+    if rate <= 0.0 || whole_periods < 1 {
+        return Err(FormulaError::Num);
+    }
+    let periods = whole_periods as f64;
+    Ok(if is_effect {
+        (periods * (rate / periods).ln_1p()).exp_m1()
+    } else {
+        periods * (rate.ln_1p() / periods).exp_m1()
+    })
+}
+
+/// RRI(periods, present, future): the rate that grows present into future.
+fn growth_rate(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 3, 3)?;
+    let periods = number_arg(arguments, 0, None)?;
+    let present = number_arg(arguments, 1, None)?;
+    let future = number_arg(arguments, 2, None)?;
+    if periods <= 0.0 {
+        return Err(FormulaError::Num);
+    }
+    if present == 0.0 {
+        return Err(FormulaError::DivZero);
+    }
+    if future / present < 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok(((future / present).ln() / periods).exp_m1())
+}
+
+/// PDURATION(rate, present, future): the periods that grow present into
+/// future.
+fn growth_duration(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 3, 3)?;
+    let rate = number_arg(arguments, 0, None)?;
+    let present = number_arg(arguments, 1, None)?;
+    let future = number_arg(arguments, 2, None)?;
+    if rate <= 0.0 || present <= 0.0 || future <= 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok((future.ln() - present.ln()) / rate.ln_1p())
+}
+
+/// SLN(cost, salvage, life).
+fn straight_line(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 3, 3)?;
+    let cost = number_arg(arguments, 0, None)?;
+    let salvage = number_arg(arguments, 1, None)?;
+    let life = number_arg(arguments, 2, None)?;
+    if life == 0.0 {
+        return Err(FormulaError::DivZero);
+    }
+    Ok((cost - salvage) / life)
+}
+
+/// SYD(cost, salvage, life, period).
+fn sum_of_years(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 4, 4)?;
+    let cost = number_arg(arguments, 0, None)?;
+    let salvage = number_arg(arguments, 1, None)?;
+    let life = number_arg(arguments, 2, None)?;
+    let period = number_arg(arguments, 3, None)?;
+    if life <= 0.0 || period <= 0.0 || period > life {
+        return Err(FormulaError::Num);
+    }
+    Ok((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
 }
 
 fn periods(arguments: &FuncAccumulator) -> FormulaResult<f64> {

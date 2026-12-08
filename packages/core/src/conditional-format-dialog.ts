@@ -13,27 +13,8 @@ import type { DialogSurface } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
+import { nestedDialogHost } from "./nested-dialog-host.js";
 import type { CellBorders, CellStyle } from "./types/cell.js";
-
-/**
- * A host for a dialog opened from inside another, as Format Cells from a
- * rule dialog: the grid's own host would close the outer dialog when it
- * opens. The inner one is added to `closers`, for the outer one to close as
- * it closes, and gives the focus back to `focus`.
- */
-export function nestedDialogHost(
-  host: DialogSurface,
-  closers: Set<() => void>,
-  focus: () => void,
-): DialogSurface {
-  return {
-    host: host.host,
-    theme: () => host.theme(),
-    icons: () => host.icons(),
-    returnFocus: focus,
-    adopt: (close) => closers.add(close),
-  };
-}
 
 /**
  * Open Format Cells, nested in a rule dialog, on a rule's format `style`.

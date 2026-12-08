@@ -393,7 +393,7 @@ impl CellStore {
             .unwrap_or_else(Value::Error)
     }
 
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
@@ -701,7 +701,7 @@ impl CellStore {
 
         let RawCells { kinds, payloads } = sources.raw();
         let mut payload_bytes = total
-            .checked_mul(std::mem::size_of::<Value>())
+            .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
         for col in col_start..=col_end {
             let column = data.cells.idx(row_start, col);
@@ -777,7 +777,7 @@ impl CellStore {
             return Ok(None);
         }
         let mut payload_bytes = total
-            .checked_mul(std::mem::size_of::<Value>())
+            .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
         for col in col_start..col_start + cols {
             let end = cells.idx(row_start + rows - 1, col) + 1;

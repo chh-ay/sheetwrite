@@ -297,7 +297,7 @@ fn rows<'a>(grid: &'a [Vec<&'a str>]) -> Vec<&'a [&'a str]> {
 /// The D-function examples, numeric and non-empty counts, DGET, field and
 /// criteria errors, and error, empty and text fields.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn database_functions() {
     let examples = orchard_with(&[
@@ -471,7 +471,7 @@ const SALES: &[&[&str]] = &[
 /// value columns, relative totals with PERCENTOF or a two-parameter LAMBDA,
 /// and their errors.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn group_and_pivot_functions() {
     assert_results_on(

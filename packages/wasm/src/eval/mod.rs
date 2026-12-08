@@ -424,10 +424,26 @@ impl<'a> LiteralSources<'a> {
     }
 }
 
-/// One LET binding: its name, its expression, how many earlier bindings its
-/// expression can see, the slot its value is kept in, and how many LAMBDAs
-/// enclose it inside the expansion.
-type LetBinding<'a> = (&'a str, &'a Ast, usize, u32, u16);
+/// One LET binding in scope during an expansion.
+#[derive(Clone, Copy)]
+struct LetBinding<'a> {
+    name: &'a str,
+    expression: &'a Ast,
+    /// How many earlier bindings its expression can see.
+    visible: usize,
+    /// The slot its value is kept in.
+    slot: u32,
+    /// How many LAMBDAs enclose it inside the expansion.
+    bound_in: u16,
+}
+
+/// The state of one LET expansion: the bindings in scope, the nodes written
+/// so far (bounded by `LET_EXPANDED_NODE_LIMIT`), and the next free slot.
+struct LetExpansion<'a> {
+    bindings: Vec<LetBinding<'a>>,
+    nodes: usize,
+    next_slot: u32,
+}
 
 /// A LET call expanded into one expression tree.
 pub(super) struct ExpandedLet {
@@ -439,64 +455,18 @@ pub(super) struct ExpandedLet {
 
 /// Expands a LET call into one expression tree.
 pub(super) fn expand_let_ast(args: &[Ast]) -> FormulaResult<ExpandedLet> {
-    let mut bindings = Vec::new();
-    bindings.try_reserve(args.len() / 2)?;
-    let mut nodes = 0usize;
-    let mut next_slot = 0u32;
-    let ast = expand_let_args(args, &mut bindings, &mut nodes, &mut next_slot, 0)?;
+    let mut expansion = LetExpansion::with_capacity(args.len() / 2)?;
+    let ast = expansion.expand_args(args, 0)?;
     Ok(ExpandedLet {
         ast,
-        slots: next_slot,
+        slots: expansion.next_slot,
     })
 }
 
 /// Expands every LET reachable from `ast`, for the analysis passes that read
 /// the expansion: dependency collection, volatility and array bounds.
 pub(crate) fn expand_let_reachable_ast(ast: &Ast) -> Result<Ast, FormulaError> {
-    let mut bindings = Vec::new();
-    bindings.try_reserve(4)?;
-    let mut nodes = 0usize;
-    let mut next_slot = 0u32;
-    expand_let_node(ast, &mut bindings, &mut nodes, &mut next_slot, 0)
-}
-
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "two Ast variants exist only with the analysis feature, so a full list differs by build; every node other than a name rejects the LET"
-)]
-fn expand_let_args<'a>(
-    args: &'a [Ast],
-    bindings: &mut Vec<LetBinding<'a>>,
-    nodes: &mut usize,
-    next_slot: &mut u32,
-    lambdas: u16,
-) -> Result<Ast, FormulaError> {
-    if args.len() < 3 || args.len().is_multiple_of(2) || args.len() / 2 > LET_BINDING_LIMIT {
-        return Err(FormulaError::Value);
-    }
-    let original_len = bindings.len();
-    for pair in args[..args.len() - 1].as_chunks::<2>().0 {
-        // A resolved LET keeps each binding's name in its `LetName`.
-        let name = match &pair[0] {
-            Ast::Name(name) => name.as_ref(),
-            Ast::LetName { name, .. } => &**name,
-            _ => {
-                bindings.truncate(original_len);
-                return Err(FormulaError::Value);
-            }
-        };
-        if !valid_let_name(name) {
-            bindings.truncate(original_len);
-            return Err(FormulaError::Value);
-        }
-        let visible = bindings.len();
-        let slot = *next_slot;
-        *next_slot = next_slot.checked_add(1).ok_or(FormulaError::Num)?;
-        bindings.push((name, &pair[1], visible, slot, lambdas));
-    }
-    let result = expand_let_node(&args[args.len() - 1], bindings, nodes, next_slot, lambdas);
-    bindings.truncate(original_len);
-    result
+    LetExpansion::with_capacity(4)?.expand_node(ast, 0)
 }
 
 pub(super) fn valid_let_name(name: &str) -> bool {
@@ -507,27 +477,9 @@ pub(super) fn valid_let_name(name: &str) -> bool {
         && chars.all(|ch| ch == '_' || ch == '.' || ch.is_ascii_alphanumeric())
 }
 
-fn count_let_node(nodes: &mut usize) -> Result<(), FormulaError> {
-    *nodes = nodes.checked_add(1).ok_or(FormulaError::Num)?;
-    if *nodes > LET_EXPANDED_NODE_LIMIT {
-        Err(FormulaError::Num)
-    } else {
-        Ok(())
-    }
-}
-
-/// Expands the LET bindings `ast` uses. `lambdas` counts the LAMBDAs around
-/// `ast` inside the expansion: a binding copied under more LAMBDAs than it
-/// was written under has its parameter uses reach that many further out.
-fn expand_let_node<'a>(
-    ast: &'a Ast,
-    bindings: &mut Vec<LetBinding<'a>>,
-    nodes: &mut usize,
-    next_slot: &mut u32,
-    lambdas: u16,
-) -> Result<Ast, FormulaError> {
-    // A resolved use expands like the name it keeps.
-    let used_name = match ast {
+/// The LET name `ast` uses, kept by a resolved use as well as a plain name.
+fn used_let_name(ast: &Ast) -> Option<&str> {
+    match ast {
         Ast::Name(name) => Some(name.as_ref()),
         Ast::LetName { name, .. } => Some(&**name),
         Ast::Num(_)
@@ -557,104 +509,172 @@ fn expand_let_node<'a>(
         | Ast::Array { .. } => None,
         #[cfg(feature = "analysis")]
         Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
-    };
-    if let Some(name) = used_name {
-        if let Some((_, expression, visible, slot, bound_in)) = bindings
+    }
+}
+
+impl<'a> LetExpansion<'a> {
+    fn with_capacity(bindings: usize) -> Result<Self, FormulaError> {
+        let mut list = Vec::new();
+        list.try_reserve(bindings)?;
+        Ok(Self {
+            bindings: list,
+            nodes: 0,
+            next_slot: 0,
+        })
+    }
+
+    /// The innermost binding in scope named `name`, ignoring case.
+    fn binding(&self, name: &str) -> Option<LetBinding<'a>> {
+        self.bindings
             .iter()
             .rev()
-            .find(|(binding, ..)| binding.eq_ignore_ascii_case(name))
+            .find(|binding| binding.name.eq_ignore_ascii_case(name))
             .copied()
-        {
-            let hidden = bindings.split_off(visible);
-            let expanded = expand_let_node(expression, bindings, nodes, next_slot, bound_in);
-            bindings.extend(hidden);
-            let mut result = expanded?;
-            shift_parameters(&mut result, lambdas - bound_in);
+    }
+
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "two Ast variants exist only with the analysis feature, so a full list differs by build; every node other than a name rejects the LET"
+    )]
+    fn expand_args(&mut self, args: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
+        if args.len() < 3 || args.len().is_multiple_of(2) || args.len() / 2 > LET_BINDING_LIMIT {
+            return Err(FormulaError::Value);
+        }
+        let original_len = self.bindings.len();
+        for pair in args[..args.len() - 1].as_chunks::<2>().0 {
+            // A resolved LET keeps each binding's name in its `LetName`.
+            let name = match &pair[0] {
+                Ast::Name(name) => name.as_ref(),
+                Ast::LetName { name, .. } => &**name,
+                _ => {
+                    self.bindings.truncate(original_len);
+                    return Err(FormulaError::Value);
+                }
+            };
+            if !valid_let_name(name) {
+                self.bindings.truncate(original_len);
+                return Err(FormulaError::Value);
+            }
+            let binding = LetBinding {
+                name,
+                expression: &pair[1],
+                visible: self.bindings.len(),
+                slot: self.next_slot,
+                bound_in: lambdas,
+            };
+            self.next_slot = self.next_slot.checked_add(1).ok_or(FormulaError::Num)?;
+            self.bindings.push(binding);
+        }
+        let result = self.expand_node(&args[args.len() - 1], lambdas);
+        self.bindings.truncate(original_len);
+        result
+    }
+
+    fn count_node(&mut self) -> Result<(), FormulaError> {
+        self.nodes = self.nodes.checked_add(1).ok_or(FormulaError::Num)?;
+        if self.nodes > LET_EXPANDED_NODE_LIMIT {
+            Err(FormulaError::Num)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// `binding`'s expression expanded where it was written, with only the
+    /// bindings it can see, then moved under `lambdas` LAMBDAs.
+    fn expand_binding(
+        &mut self,
+        binding: LetBinding<'a>,
+        lambdas: u16,
+    ) -> Result<Ast, FormulaError> {
+        let hidden = self.bindings.split_off(binding.visible);
+        let expanded = self.expand_node(binding.expression, binding.bound_in);
+        self.bindings.extend(hidden);
+        let mut result = expanded?;
+        shift_parameters(&mut result, lambdas - binding.bound_in);
+        Ok(result)
+    }
+
+    /// Expands the LET bindings `ast` uses. `lambdas` counts the LAMBDAs
+    /// around `ast` inside the expansion: a binding copied under more LAMBDAs
+    /// than it was written under has its parameter uses reach that many
+    /// further out.
+    fn expand_node(&mut self, ast: &'a Ast, lambdas: u16) -> Result<Ast, FormulaError> {
+        // A resolved use expands like the name it keeps.
+        if let Some(binding) = used_let_name(ast).and_then(|name| self.binding(name)) {
+            let expression = self.expand_binding(binding, lambdas)?;
             return Ok(Ast::LetSlot {
-                slot,
-                expression: Box::new(result),
+                slot: binding.slot,
+                expression: Box::new(expression),
             });
         }
-    }
-    count_let_node(nodes)?;
-    #[cfg(feature = "analysis")]
-    if let Ast::UnknownFunc(call) = ast {
-        let crate::calc::UnknownCall { name, args } = &**call;
-        if let Some((_, expression, visible, _, bound_in)) = bindings
-            .iter()
-            .rev()
-            .find(|(binding, ..)| binding.eq_ignore_ascii_case(name))
-            .copied()
-        {
-            let hidden = bindings.split_off(visible);
-            let expanded_callee = expand_let_node(expression, bindings, nodes, next_slot, bound_in);
-            bindings.extend(hidden);
-            let mut callee = expanded_callee?;
-            shift_parameters(&mut callee, lambdas - bound_in);
-            let mut invocation = vec![callee];
-            invocation.extend(
-                args.iter()
-                    .map(|argument| expand_let_node(argument, bindings, nodes, next_slot, lambdas))
-                    .collect::<Result<Vec<_>, _>>()?,
-            );
-            return Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
-                name: analysis::lambda::CALL.into(),
-                args: invocation.into(),
-            })));
-        }
-    }
-    let expand =
-        |arg: &'a Ast,
-         bindings: &mut Vec<LetBinding<'a>>,
-         nodes: &mut usize,
-         next_slot: &mut u32| { expand_let_node(arg, bindings, nodes, next_slot, lambdas) };
-    Ok(match ast {
-        // The body sits one LAMBDA deeper; the expansion is this tree's own
-        // definition.
+        self.count_node()?;
         #[cfg(feature = "analysis")]
-        Ast::Lambda(definition) => {
-            let body = expand_let_node(&definition.body, bindings, nodes, next_slot, lambdas + 1)?;
-            Ast::Lambda(std::rc::Rc::new(crate::calc::LambdaDefinition {
-                parameters: definition.parameters.clone(),
-                body,
-            }))
+        if let Ast::UnknownFunc(call) = ast {
+            if let Some(binding) = self.binding(&call.name) {
+                return self.expand_bound_call(binding, &call.args, lambdas);
+            }
         }
-        Ast::Func(Func::Let, args, _) => {
-            return expand_let_args(args, bindings, nodes, next_slot, lambdas)
-        }
-        Ast::Func(func, args, _) => Ast::call(
-            *func,
-            args.iter()
-                .map(|arg| expand(arg, bindings, nodes, next_slot))
-                .collect::<Result<Vec<_>, _>>()?
-                .into(),
-        ),
-        Ast::UnknownFunc(call) => Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
-            name: call.name.clone(),
-            args: call
-                .args
-                .iter()
-                .map(|arg| expand(arg, bindings, nodes, next_slot))
-                .collect::<Result<Vec<_>, _>>()?
-                .into(),
-        })),
-        Ast::Bin(op, left, right, _) => Ast::bin(
-            *op,
-            Box::new(expand(left, bindings, nodes, next_slot)?),
-            Box::new(expand(right, bindings, nodes, next_slot)?),
-        ),
-        Ast::Cmp(op, left, right, _) => Ast::cmp(
-            *op,
-            Box::new(expand(left, bindings, nodes, next_slot)?),
-            Box::new(expand(right, bindings, nodes, next_slot)?),
-        ),
-        Ast::Neg(inner, _) => Ast::neg(Box::new(expand(inner, bindings, nodes, next_slot)?)),
-        Ast::Pos(inner, _) => Ast::pos(Box::new(expand(inner, bindings, nodes, next_slot)?)),
-        Ast::Percent(inner, _) => {
-            Ast::percent(Box::new(expand(inner, bindings, nodes, next_slot)?))
-        }
-        other => other.clone(),
-    })
+        self.expand_children(ast, lambdas)
+    }
+
+    /// A call of a LET-bound LAMBDA by its name, as a call of the expanded
+    /// LAMBDA with the expanded arguments.
+    #[cfg(feature = "analysis")]
+    fn expand_bound_call(
+        &mut self,
+        binding: LetBinding<'a>,
+        args: &'a [Ast],
+        lambdas: u16,
+    ) -> Result<Ast, FormulaError> {
+        let mut invocation = vec![self.expand_binding(binding, lambdas)?];
+        invocation.extend(self.expand_list(args, lambdas)?);
+        Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
+            name: analysis::lambda::CALL.into(),
+            args: invocation.into(),
+        })))
+    }
+
+    fn expand_list(&mut self, args: &'a [Ast], lambdas: u16) -> Result<Vec<Ast>, FormulaError> {
+        args.iter()
+            .map(|arg| self.expand_node(arg, lambdas))
+            .collect()
+    }
+
+    /// `ast` with each child expanded.
+    fn expand_children(&mut self, ast: &'a Ast, lambdas: u16) -> Result<Ast, FormulaError> {
+        Ok(match ast {
+            // The body sits one LAMBDA deeper; the expansion is this tree's own
+            // definition.
+            #[cfg(feature = "analysis")]
+            Ast::Lambda(definition) => {
+                let body = self.expand_node(&definition.body, lambdas + 1)?;
+                Ast::Lambda(std::rc::Rc::new(crate::calc::LambdaDefinition {
+                    parameters: definition.parameters.clone(),
+                    body,
+                }))
+            }
+            Ast::Func(Func::Let, args, _) => return self.expand_args(args, lambdas),
+            Ast::Func(func, args, _) => Ast::call(*func, self.expand_list(args, lambdas)?.into()),
+            Ast::UnknownFunc(call) => Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
+                name: call.name.clone(),
+                args: self.expand_list(&call.args, lambdas)?.into(),
+            })),
+            Ast::Bin(op, left, right, _) => Ast::bin(
+                *op,
+                Box::new(self.expand_node(left, lambdas)?),
+                Box::new(self.expand_node(right, lambdas)?),
+            ),
+            Ast::Cmp(op, left, right, _) => Ast::cmp(
+                *op,
+                Box::new(self.expand_node(left, lambdas)?),
+                Box::new(self.expand_node(right, lambdas)?),
+            ),
+            Ast::Neg(inner, _) => Ast::neg(Box::new(self.expand_node(inner, lambdas)?)),
+            Ast::Pos(inner, _) => Ast::pos(Box::new(self.expand_node(inner, lambdas)?)),
+            Ast::Percent(inner, _) => Ast::percent(Box::new(self.expand_node(inner, lambdas)?)),
+            other => other.clone(),
+        })
+    }
 }
 
 /// Makes the parameter uses in `ast` that reach outside it reach `by`
@@ -1370,7 +1390,7 @@ impl CellStore {
     /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func_family`].
     #[cfg(feature = "analysis")]
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "`eval_ast` sends only LAMBDA parameters, LAMBDAs and REGEX patterns here"
     )]
@@ -1506,7 +1526,7 @@ impl CellStore {
     /// optimizing tier. wasm-opt inlines one-caller functions after LLVM, so
     /// `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`, and the
     /// suffix keeps these out of line too.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every function without its own arm takes the generic path; listing the 200 other Func variants adds nothing"
     )]
@@ -1715,11 +1735,11 @@ impl CellStore {
     /// [`Self::eval_func_family`] keeps a small frame for the calls it
     /// finishes itself, such as `IF` and `SUM` over one range.
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "forwards the arguments of `eval_func_family` unchanged"
     )]
-    #[allow(
+    #[expect(
         clippy::cognitive_complexity,
         clippy::too_many_lines,
         reason = "the argument loop `eval_func_family` held, moved out of line whole; helpers per argument kind would add a call per argument"

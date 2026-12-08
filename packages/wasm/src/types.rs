@@ -452,7 +452,7 @@ pub(crate) enum FormulaValueKind {
 
 /// Values, cell references and operators only, with no function, range,
 /// name, array or LET anywhere in the tree.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not plain"
 )]
@@ -484,10 +484,6 @@ fn ast_is_volatile(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a call of a volatile function.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is a call"
-)]
 const fn calls_volatile(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -535,7 +531,7 @@ fn any_with_names(
 /// Whether the formula's own tree has a LET. A defined name's LET is in the
 /// name's formula, which evaluates it there. Inline, as
 /// [`ast_is_volatile`] is: each rewrite of a formula asks.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
 )]
@@ -554,10 +550,6 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a spill or runtime reference.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is such a call"
-)]
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -644,12 +636,12 @@ pub(crate) struct FormulaEntry {
 // One per stored formula, in every workbook's formula table.
 #[cfg(target_arch = "wasm32")]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 64,
+    size_of::<FormulaEntry>() == 64,
     "FormulaEntry changed size: measure, then update this number"
 );
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 104,
+    size_of::<FormulaEntry>() == 104,
     "FormulaEntry changed size: measure, then update this number"
 );
 
@@ -814,11 +806,12 @@ impl FormulaEntry {
         // name or array: every flag below stays clear, and its reads are the
         // only metadata that needs a walk.
         if ast_is_plain(&ast) {
+            let reads = ReadSet::from_ast(&ast, names);
             let mut entry = Self {
-                flags: 0,
-                reads: ReadSet::from_ast(&ast, names),
                 ast: Some(ast),
                 source,
+                reads,
+                flags: 0,
             };
             entry.set_flag(Self::NAME_REFS, features.names);
             entry.set_source_error(missing_local.then_some(FormulaError::Ref));
@@ -833,10 +826,10 @@ impl FormulaEntry {
         let (reads, volatile) = formula_metadata(&ast, names, contains_let, features.names);
 
         let mut entry = Self {
-            flags: 0,
             ast: None,
             source,
             reads,
+            flags: 0,
         };
 
         entry.set_volatile(volatile);
@@ -926,12 +919,12 @@ impl FormulaEntry {
             RefFlags::default(),
         );
         Self {
+            ast: Some(ast),
+            source: String::new(),
             reads: ReadSet {
                 cells: vec![target],
                 ranges: Vec::new(),
             },
-            ast: Some(ast),
-            source: String::new(),
             flags: Self::REFERENCE,
         }
     }
@@ -944,7 +937,7 @@ impl FormulaEntry {
         self.flags & Self::REFERENCE != 0
     }
 
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other formula has no target cell"
     )]
@@ -1062,9 +1055,9 @@ impl FormulaEntry {
     pub(crate) fn rebound(&mut self, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.take()?;
         let features = ParseFeatures {
-            detached_sheets: true,
-            table_refs: self.uses_tables(),
             names: self.uses_names(),
+            table_refs: self.uses_tables(),
+            detached_sheets: true,
             #[cfg(feature = "analysis")]
             pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()
@@ -1184,21 +1177,21 @@ impl FormulaEntry {
             self.reads
                 .cells
                 .len()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
             self.reads
                 .cells
                 .capacity()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
         );
         out.add_payload(
             self.reads
                 .ranges
                 .len()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
             self.reads
                 .ranges
                 .capacity()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
         );
         if let Some(ast) = &self.ast {
             ast.heap_memory_stats(out);
@@ -1252,7 +1245,7 @@ use std::hash::{Hash, Hasher};
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
 /// Pool ids by the hash of their text.
-#[allow(
+#[expect(
     clippy::disallowed_types,
     reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
 )]
@@ -1300,7 +1293,7 @@ impl StringStorage {
     }
 
     /// Text for a pool id; `None` when out of range. O(1), allocation-free.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "pool text is valid UTF-8 by construction; a checked `str` slice measured 35 instead of 23 native instructions per read"
     )]
@@ -1374,7 +1367,7 @@ impl StringStorage {
     }
 
     pub(crate) const fn retained_bytes(&self) -> usize {
-        self.bytes.len() + self.spans.len() * std::mem::size_of::<PoolSpan>()
+        self.bytes.len() + self.spans.len() * size_of::<PoolSpan>()
     }
 
     /// A new pool that holds only the strings `marks` marks, with the map
@@ -1391,7 +1384,7 @@ impl StringStorage {
             .filter(|(_, marked)| **marked)
             .map(|(span, _)| span.len as usize)
             .sum::<usize>();
-        let live_bytes = live_utf8 + live_count * std::mem::size_of::<PoolSpan>();
+        let live_bytes = live_utf8 + live_count * size_of::<PoolSpan>();
 
         if !force
             && (self.retained_bytes() <= live_bytes.saturating_mul(2)

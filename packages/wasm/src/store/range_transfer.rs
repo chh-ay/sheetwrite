@@ -26,7 +26,7 @@ impl RangeSnapshot {
             out.u32(*row);
             out.u32(*col);
             // Captured entries hold written text, so no names are needed.
-            super::transfer::write_formula(&mut out, entry, sheet, &WrittenNames::NONE);
+            transfer::write_formula(&mut out, entry, sheet, &WrittenNames::NONE);
         }
 
         out.0
@@ -109,8 +109,8 @@ impl CellStore {
             kind,
             payload,
             style,
-            strings,
             formulas,
+            strings,
         })
     }
 }
@@ -312,19 +312,19 @@ impl RangeSnapshot {
     #[must_use]
     pub fn byte_length(&self) -> usize {
         self.kind.len()
-            + self.payload.len() * std::mem::size_of::<u64>()
-            + self.style.len() * std::mem::size_of::<u32>()
+            + self.payload.len() * size_of::<u64>()
+            + self.style.len() * size_of::<u32>()
             + self.strings.retained_bytes()
             + self.strings.index_memory_stats().logical_bytes
             + self
                 .formulas
                 .iter()
                 .map(|SnapshotFormula { entry, .. }| {
-                    std::mem::size_of::<(u32, u32)>()
+                    size_of::<(u32, u32)>()
                         + if entry.is_formula() {
                             entry.captured_source().len()
                         } else {
-                            std::mem::size_of::<AbsCellKey>()
+                            size_of::<AbsCellKey>()
                         }
                 })
                 .sum::<usize>()
