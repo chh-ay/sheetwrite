@@ -18,6 +18,8 @@
 
 pub(crate) mod bind;
 pub(crate) mod eval;
+#[cfg(test)]
+mod excel_text_tests;
 pub(crate) mod filter;
 mod fold;
 mod lexer;

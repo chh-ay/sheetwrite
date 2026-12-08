@@ -152,6 +152,7 @@ it("writes the data model as Excel's own, or keeps it in metadata when DAX canno
   );
   for (const [formula, written] of [
     ['=CALCULATE(SUM(Orders[Amount]), Customers[Region]="West")', true],
+    ["=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))", true],
     ["=SUMPRODUCT(Orders[Amount])", false],
   ] as const) {
     const measure = { id: "west", name: "West", table: "orders", formula };
