@@ -46,7 +46,7 @@ impl CellStore {
         let mut cache = MatchCache::new();
 
         for &col_u in cols {
-            let col = col_u as usize;
+            let col = usize_from_u32(col_u);
             if col >= s.cells.n_cols() {
                 continue;
             }
@@ -59,7 +59,7 @@ impl CellStore {
                     index: base + row,
                 };
                 if find.cell_matches(cell, &mut cache) {
-                    pairs.push((row as u32, col_u));
+                    pairs.push((u32_from_usize(row), col_u));
                 }
             }
         }
@@ -215,7 +215,7 @@ impl MatchCache {
         id: u32,
         needle: TextNeedle<'_>,
     ) -> bool {
-        let slot = (id as usize) & (MATCH_CACHE_SLOTS - 1);
+        let slot = (usize_from_u32(id)) & (MATCH_CACHE_SLOTS - 1);
         if self.tag[slot] == id {
             return self.hit[slot];
         }

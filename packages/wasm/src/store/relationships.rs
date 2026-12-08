@@ -2,6 +2,7 @@
 //! and their key checks. Core admits the structure (tables, no cycle); the
 //! engine checks the key values, which change with the cells.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::CellStore;
@@ -95,7 +96,7 @@ impl KeyColumn {
         let first_row = table.row_start + u32::from(table.header_row);
         let end = table.row_end + 1 - u32::from(table.totals_row);
         Self {
-            sheet: table.sheet as usize,
+            sheet: usize_from_u32(table.sheet),
             first_row,
             rows: end.saturating_sub(first_row),
             col: column.col,
@@ -232,7 +233,7 @@ impl CellStore {
                     .iter()
                     .filter(|&&target| target == NO_MATCH || target == KEY_ERROR)
                     .count();
-                [STATUS_OK, NO_ROW, NO_ROW, unmatched as u32]
+                [STATUS_OK, NO_ROW, NO_ROW, u32_from_usize(unmatched)]
             }
             Err(RelationshipError::MissingTable) => [STATUS_MISSING_TABLE, NO_ROW, NO_ROW, 0],
             Err(RelationshipError::MissingColumn) => [STATUS_MISSING_COLUMN, NO_ROW, NO_ROW, 0],
@@ -267,8 +268,8 @@ impl CellStore {
         settled_cell_value(
             &self.sheets[column.sheet],
             &self.strings,
-            (column.first_row + row) as usize,
-            column.col as usize,
+            usize_from_u32(column.first_row + row),
+            usize_from_u32(column.col),
             &self.formula_slots,
         )
     }
@@ -277,7 +278,10 @@ impl CellStore {
     /// the string pool; a settled value would copy it into a new `Rc<str>`.
     fn key_cell(&self, column: KeyColumn, row: u32) -> KeyCell<'_> {
         let cells = &self.sheets[column.sheet].cells;
-        let (sheet_row, col) = ((column.first_row + row) as usize, column.col as usize);
+        let (sheet_row, col) = (
+            usize_from_u32(column.first_row + row),
+            usize_from_u32(column.col),
+        );
         if cells.contains_cell(sheet_row, col) && cells.is_loaded(sheet_row, col) {
             let index = cells.idx(sheet_row, col);
             if cells.source_kind_at(index) == KIND_STRING {
@@ -287,7 +291,7 @@ impl CellStore {
                 }
             }
         }
-        KeyCell::Value(self.key_value(column, sheet_row as u32 - column.first_row))
+        KeyCell::Value(self.key_value(column, u32_from_usize(sheet_row) - column.first_row))
     }
 
     /// Checks both key columns of `relationship` and maps each many-side

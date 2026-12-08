@@ -2,6 +2,7 @@
 //! order.
 
 use super::*;
+use crate::convert::isize_from_i32;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -32,9 +33,9 @@ impl CellStore {
 
         let vertical = d_row != 0;
         let (position, limit, step) = if vertical {
-            (row, s.cells.row_count(), d_row.signum() as isize)
+            (row, s.cells.row_count(), isize_from_i32(d_row.signum()))
         } else {
-            (col, s.cells.n_cols(), d_col.signum() as isize)
+            (col, s.cells.n_cols(), isize_from_i32(d_col.signum()))
         };
 
         // Column-major layout: vertical scans walk a contiguous column slice,
@@ -51,7 +52,7 @@ impl CellStore {
         let last = limit - 1;
         let next = position as isize + step;
         if next < 0 || next as usize > last {
-            return if step < 0 { 0 } else { last as u32 };
+            return if step < 0 { 0 } else { u32_from_usize(last) };
         }
         let next_index = next as usize;
 
@@ -60,7 +61,7 @@ impl CellStore {
             loop {
                 let ahead = p as isize + step;
                 if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                    return p as u32;
+                    return u32_from_usize(p);
                 }
                 p = ahead as usize;
             }
@@ -76,7 +77,7 @@ impl CellStore {
         if step < 0 {
             0
         } else {
-            last as u32
+            u32_from_usize(last)
         }
     }
 
@@ -106,18 +107,23 @@ impl CellStore {
             return 0;
         }
         if d_row == 0 {
-            return self.data_edge(sheet, order[row] as usize, col, 0, d_col);
+            return self.data_edge(sheet, usize_from_u32(order[row]), col, 0, d_col);
         }
         // A cell is occupied as `dataEdge` decides: a formula is data whatever
         // it returns, as in Excel.
         let occupied = |view: usize| {
             order.get(view).is_some_and(|&r| {
-                let data_row = r as usize;
+                let data_row = usize_from_u32(r);
                 data_row < data.cells.row_count()
                     && data.cells.kind_at(col * data.cells.row_count() + data_row) != KIND_EMPTY
             })
         };
-        edge_scan(row, order.len(), d_row.signum() as isize, occupied) as u32
+        u32_from_usize(edge_scan(
+            row,
+            order.len(),
+            d_row.signum() as isize,
+            occupied,
+        ))
     }
 }
 

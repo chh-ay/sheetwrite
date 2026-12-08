@@ -1,6 +1,7 @@
 //! A paged sheet's memory transfer: the page records, clean pages, dirty
 //! overlay, calculated blocks and pins, written and read in one fixed order.
 
+use crate::convert::usize_from_u32;
 #[cfg(any(target_arch = "wasm32", test))]
 use std::cell::Cell;
 
@@ -46,7 +47,7 @@ impl PagedStorage {
     fn write_clean_transfer(&self, out: &mut Writer) {
         let mut free = vec![false; self.clean.len()];
         for &id in &self.free_clean {
-            free[id as usize] = true;
+            free[usize_from_u32(id)] = true;
         }
         out.usize(self.clean.len());
         for (page, is_free) in self.clean.iter().zip(free) {
@@ -212,7 +213,7 @@ impl PagedStorage {
         let mut free = vec![false; self.clean.len()];
         for &id in &self.free_clean {
             *free
-                .get_mut(id as usize)
+                .get_mut(usize_from_u32(id))
                 .ok_or("invalid transferred free page")? = true;
         }
         // Only a free page may arrive without its rows.

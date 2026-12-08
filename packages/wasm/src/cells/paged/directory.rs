@@ -2,6 +2,7 @@
 //! paged storage's three directories uses.
 
 use super::NONE;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::memory::MemoryOwnerStats;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
@@ -36,7 +37,7 @@ impl Directory {
 
         match leaves.get(block >> LEAF_SHIFT) {
             None | Some(&NONE) => NONE,
-            Some(&leaf) => self.leaves[leaf as usize * LEAF_IDS + (block & (LEAF_IDS - 1))],
+            Some(&leaf) => self.leaves[usize_from_u32(leaf) * LEAF_IDS + (block & (LEAF_IDS - 1))],
         }
     }
 
@@ -59,12 +60,12 @@ impl Directory {
             } else {
                 self.leaves.resize(self.leaves.len() + LEAF_IDS, NONE);
                 self.leaf_ids.push(0);
-                (self.leaf_ids.len() - 1) as u32
+                u32_from_usize(self.leaf_ids.len() - 1)
             };
             leaves[leaf_index] = leaf;
         }
 
-        let leaf = leaves[leaf_index] as usize;
+        let leaf = usize_from_u32(leaves[leaf_index]);
         let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
         self.leaf_ids[leaf] += u32::from(*entry == NONE);
         *entry = id;
@@ -74,7 +75,7 @@ impl Directory {
     /// leaf's last.
     pub(super) fn clear(&mut self, col: usize, block: usize) {
         let leaf_index = block >> LEAF_SHIFT;
-        let leaf = self.columns[col][leaf_index] as usize;
+        let leaf = usize_from_u32(self.columns[col][leaf_index]);
         let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
         if *entry == NONE {
             return;
@@ -85,7 +86,7 @@ impl Directory {
 
         if self.leaf_ids[leaf] == 0 {
             self.columns[col][leaf_index] = NONE;
-            self.free_leaves.push(leaf as u32);
+            self.free_leaves.push(u32_from_usize(leaf));
         }
     }
 

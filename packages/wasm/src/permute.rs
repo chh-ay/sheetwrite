@@ -7,6 +7,7 @@
 //! source-replacement path that packed block writes use, so this module does
 //! not depend on how the store keeps formulas.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use rustc_hash::FxHashMap;
 
 use wasm_bindgen::prelude::*;
@@ -133,7 +134,7 @@ impl CellStore {
         count: u32,
         to: u32,
     ) -> Vec<u32> {
-        let edited = sheet as u32;
+        let edited = u32_from_usize(sheet);
         self.formula_losses(&|_, _, _| false, &|ast, formula_sheet| {
             move_refs(ast, edited, formula_sheet, columns, (from, count, to)) && {
                 move_refs(ast, edited, formula_sheet, columns, (to, count, from));
@@ -173,7 +174,7 @@ impl CellStore {
 
         let mut losses = Vec::new();
         for (target, &source) in order.iter().enumerate() {
-            let source_offset = source as usize;
+            let source_offset = usize_from_u32(source);
             let row_delta = target as i32 - source_offset as i32;
             for col_offset in 0..cols {
                 let row = start_row + source_offset;
@@ -183,7 +184,7 @@ impl CellStore {
                 };
                 let moved = sort_formula(&text, row_delta);
                 if sort_formula(&moved, -row_delta) != text {
-                    losses.push((source_offset * cols + col_offset) as u32);
+                    losses.push(u32_from_usize(source_offset * cols + col_offset));
                 }
             }
         }
@@ -232,7 +233,7 @@ impl CellStore {
         }
 
         [region.top, region.left, region.bottom, region.right]
-            .map(|edge| edge as u32)
+            .map(u32_from_usize)
             .to_vec()
     }
 }
@@ -314,7 +315,7 @@ impl CellStore {
                 self.read_moved_cell(
                     block.sheet,
                     [
-                        (block.start_row + source as usize, col),
+                        (block.start_row + usize_from_u32(source), col),
                         (block.start_row + target, col),
                     ],
                     row_delta,
@@ -353,7 +354,7 @@ impl CellStore {
             for row in 0..rows {
                 self.read_moved_cell(
                     sheet,
-                    [(row, start + source as usize), (row, start + target)],
+                    [(row, start + usize_from_u32(source)), (row, start + target)],
                     0,
                     &mut column,
                 );
@@ -468,7 +469,11 @@ impl CellStore {
 
         let start = from.min(to);
         let span = from.max(to) + count - start;
-        let block = (from as u32, count as u32, to as u32);
+        let block = (
+            u32_from_usize(from),
+            u32_from_usize(count),
+            u32_from_usize(to),
+        );
         let (rect_start, rect_size) = if columns {
             ((0, start), (rows, span))
         } else {
@@ -486,7 +491,7 @@ impl CellStore {
             return BLOCK_RESOURCE_LIMIT;
         }
 
-        self.move_references(sheet as u32, columns, block);
+        self.move_references(u32_from_usize(sheet), columns, block);
         let order = moved_order(start, span, block);
         let written = rect_size.0 == 0
             || rect_size.1 == 0
@@ -513,7 +518,7 @@ impl CellStore {
     fn source_entry(&self, sheet: usize, key: (u32, u32), moved: MovedSource) -> FormulaEntry {
         match moved {
             MovedSource::Formula(text) => {
-                self.parse_formula_entry(&text, sheet as u32, key.0, key.1)
+                self.parse_formula_entry(&text, u32_from_usize(sheet), key.0, key.1)
             }
             MovedSource::Reference(target) => FormulaEntry::reference(target),
         }
@@ -525,8 +530,8 @@ impl CellStore {
 fn moved_order(start: usize, span: usize, (from, count, to): (u32, u32, u32)) -> Vec<u32> {
     let mut order = vec![0; span];
     for source in 0..span {
-        let target = moved_index((start + source) as u32, from, count, to) as usize - start;
-        order[target] = source as u32;
+        let target = usize_from_u32(moved_index((start + source) as u32, from, count, to)) - start;
+        order[target] = u32_from_usize(source);
     }
     order
 }

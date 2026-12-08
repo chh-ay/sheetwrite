@@ -6,7 +6,7 @@
 
 use super::pivot_tests::output_options;
 use super::*;
-use crate::convert::{f64_from_usize, usize_from_u32};
+use crate::convert::f64_from_usize;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
 

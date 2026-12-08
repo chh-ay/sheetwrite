@@ -6,6 +6,7 @@
 //! a short month clamps stays clamped.
 
 use super::super::super::date::{date_parts, date_serial, days_from_civil, YearMonthDay};
+use crate::convert::{f64_nearest_from_i64, i64_saturating_from_f64, u8_saturating_from_f64};
 use crate::types::FormulaError;
 
 const MONTHS_PER_YEAR: i64 = 12;
@@ -40,7 +41,7 @@ impl Basis {
             return Err(FormulaError::Num);
         }
 
-        Ok(match basis as u8 {
+        Ok(match u8_saturating_from_f64(basis) {
             0 => Self::UsThirty,
             1 => Self::ActualActual,
             2 => Self::Actual360,
@@ -238,7 +239,8 @@ impl Coupons {
             previous,
             settlement,
             next,
-            remaining: elapsed_months as f64 * frequency / MONTHS_PER_YEAR as f64,
+            remaining: f64_nearest_from_i64(elapsed_months) * frequency
+                / f64_nearest_from_i64(MONTHS_PER_YEAR),
         }
     }
 
@@ -257,7 +259,7 @@ impl Coupons {
 }
 
 pub(crate) const fn period_months(frequency: f64) -> i64 {
-    MONTHS_PER_YEAR / frequency as i64
+    MONTHS_PER_YEAR / i64_saturating_from_f64(frequency)
 }
 
 pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
@@ -266,7 +268,7 @@ pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
 
 /// The days from `start` to `end` in the real calendar.
 fn real_days(start: Date, end: Date) -> f64 {
-    (end.calendar_day() - start.calendar_day()) as f64
+    f64_nearest_from_i64(end.calendar_day() - start.calendar_day())
 }
 
 /// US 30/360 days. A start date on the 31st or on the last day of February
@@ -308,7 +310,7 @@ const fn days_360(start: Date, start_day: i64, end: Date, end_day: i64) -> f64 {
     let years = end.year - start.year;
     let months = end.month - start.month;
 
-    (years * 360 + months * DAYS_PER_30_360_MONTH + end_day - start_day) as f64
+    f64_nearest_from_i64(years * 360 + months * DAYS_PER_30_360_MONTH + end_day - start_day)
 }
 
 /// The actual/actual year length. An interval inside one calendar year has
@@ -334,7 +336,7 @@ fn actual_year_days(start: Date, end: Date) -> f64 {
         };
 
         // Real days, so 1900 has 365 (verified in Excel 16.0.20625).
-        return real_days(first, after_last) / years as f64;
+        return real_days(first, after_last) / f64_nearest_from_i64(years);
     }
 
     if holds_leap_day(start, end) {

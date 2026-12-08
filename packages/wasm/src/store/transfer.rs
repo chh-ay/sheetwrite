@@ -27,7 +27,7 @@ fn write_names(out: &mut Writer, names: &FxHashMap<String, usize>) {
 #[inline(never)]
 fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<u32> {
     let handle = input.u32()?;
-    if handle as usize >= sheets {
+    if usize_from_u32(handle) >= sheets {
         return Err("invalid transferred sheet handle".into());
     }
 
@@ -37,7 +37,7 @@ fn sheet_handle(input: &mut Reader<'_>, sheets: usize) -> TransferResult<u32> {
 #[cfg(any(target_arch = "wasm32", test))]
 fn read_names(input: &mut Reader<'_>, sheets: usize) -> TransferResult<FxHashMap<String, usize>> {
     (0..input.count()?)
-        .map(|_| Ok((input.text()?, sheet_handle(input, sheets)? as usize)))
+        .map(|_| Ok((input.text()?, usize_from_u32(sheet_handle(input, sheets)?))))
         .collect()
 }
 
@@ -160,7 +160,7 @@ impl CellStore {
                 source,
                 ReadSet { cells, ranges },
                 features,
-                self.name_scope(sheet as usize),
+                self.name_scope(usize_from_u32(sheet)),
             )
         });
         entry.set_source_error(source_error);
@@ -181,7 +181,7 @@ impl CellStore {
         let order = (0..input.count()?)
             .map(|_| {
                 let handle = sheet_handle(input, sheets)?;
-                let index = handle as usize;
+                let index = usize_from_u32(handle);
                 if !self.sheet_alive[index] || std::mem::replace(&mut placed[index], true) {
                     return Err("invalid transferred tab order".to_owned());
                 }
@@ -321,7 +321,8 @@ impl CellStore {
             for _ in 0..input.count()? {
                 let row = input.u32()?;
                 let col = input.u32()?;
-                let entry = store.read_transfer_formula(&mut input, sheet as u32, row, col)?;
+                let entry =
+                    store.read_transfer_formula(&mut input, u32_from_usize(sheet), row, col)?;
                 data.formulas
                     .insert((row, col), entry, sheet, &mut store.formula_slots);
             }
@@ -449,7 +450,12 @@ impl CellStore {
             for ((row, col), entry) in data.formulas.iter(&self.formula_slots) {
                 out.u32(row);
                 out.u32(col);
-                write_formula(&mut out, entry, sheet as u32, &self.written_names());
+                write_formula(
+                    &mut out,
+                    entry,
+                    u32_from_usize(sheet),
+                    &self.written_names(),
+                );
             }
         }
 

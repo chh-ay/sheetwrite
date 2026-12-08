@@ -30,7 +30,7 @@ impl PoolIdStamps {
     /// Marks `id`; true when it was not marked yet.
     #[inline]
     pub(super) fn insert(&mut self, id: u32) -> bool {
-        let index = id as usize;
+        let index = usize_from_u32(id);
         let word = index / STAMP_WORD_BITS;
         if word >= self.words.len() {
             self.grow_to(word);
@@ -47,7 +47,7 @@ impl PoolIdStamps {
     /// Whether `id` is marked.
     #[inline]
     pub(super) fn contains(&self, id: u32) -> bool {
-        let index = id as usize;
+        let index = usize_from_u32(id);
         self.words
             .get(index / STAMP_WORD_BITS)
             .is_some_and(|bits| bits & (1u64 << (index % STAMP_WORD_BITS)) != 0)
@@ -81,13 +81,13 @@ impl PoolIdSlots {
     /// The slot of `id`. A new id takes `next` unless `full`, when it has none.
     #[inline]
     fn slot(&mut self, id: u32, next: usize, full: bool) -> Option<usize> {
-        let index = id as usize;
+        let index = usize_from_u32(id);
         if index >= self.slots.len() {
             self.grow_to(index);
         }
         let stored = self.slots.get_mut(index)?;
         if *stored != 0 {
-            return Some(*stored as usize - 1);
+            return Some(usize_from_u32(*stored) - 1);
         }
         if full {
             return None;
@@ -154,7 +154,7 @@ impl CellStore {
             Some(listed) => {
                 let in_range = listed
                     .iter()
-                    .map(|&row| row as usize)
+                    .map(|&row| usize_from_u32(row))
                     .filter(|row| range.contains(row));
                 distinct_over(self, data, col, in_range, reach)
             }
@@ -163,7 +163,7 @@ impl CellStore {
         };
         QUERY_STATS.with(|stats| {
             let mut current = stats.get();
-            current[1] = current[1].saturating_add(out.text_lengths.len() as u64);
+            current[1] = current[1].saturating_add(u64_from_usize(out.text_lengths.len()));
             stats.set(current);
         });
         out
@@ -284,7 +284,7 @@ impl<'a> DistinctScan<'a> {
         if self.reach.counted {
             self.id_slots
                 .slots
-                .get(id as usize)
+                .get(usize_from_u32(id))
                 .is_some_and(|&stored| stored != 0)
         } else {
             stamp_marked(&self.id_stamps.words, id)
@@ -477,7 +477,7 @@ fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
 /// Whether the [`PoolIdStamps`] words `marks` hold the mark of `id`.
 #[inline]
 fn stamp_marked(marks: &[u64], id: u32) -> bool {
-    let index = id as usize;
+    let index = usize_from_u32(id);
     marks
         .get(index / STAMP_WORD_BITS)
         .is_some_and(|&bits| (bits >> (index % STAMP_WORD_BITS)) & 1 != 0)
@@ -499,10 +499,10 @@ fn count_listed_text_run(
             return offset;
         }
         let stored = slots
-            .get(payload_str_id(payload) as usize)
+            .get(usize_from_u32(payload_str_id(payload)))
             .copied()
             .unwrap_or_default();
-        let Some(rows_holding) = (stored as usize)
+        let Some(rows_holding) = (usize_from_u32(stored))
             .checked_sub(1)
             .and_then(|slot| counts.get_mut(slot))
         else {
@@ -601,7 +601,7 @@ impl DistinctColumn {
             .iter()
             .map(|&units| {
                 let mut piece = String::new();
-                let mut left = units as usize;
+                let mut left = usize_from_u32(units);
                 while left > 0 {
                     let Some(next) = chars.next() else { break };
                     left = left.saturating_sub(next.len_utf16());

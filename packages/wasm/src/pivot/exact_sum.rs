@@ -3,6 +3,8 @@
 
 /// One carry unit, 2^1022. Partials stay below it, so a two-sum of two
 /// partials stays below 2^1024 and never overflows.
+use crate::convert::f64_nearest_from_i64;
+
 const CARRY_UNIT: f64 = f64::from_bits(0x7FD0_0000_0000_0000);
 /// A sum of numbers past this many carry units is past the number range:
 /// the partials add less than one unit, and 4 units are 2^1024.
@@ -130,7 +132,7 @@ impl ExactSum {
             return round_partials(&spilled.partials);
         }
         if spilled.carry.unsigned_abs() > MAX_FINITE_CARRY {
-            return f64::INFINITY.copysign(spilled.carry as f64);
+            return f64::INFINITY.copysign(f64_nearest_from_i64(spilled.carry));
         }
 
         // Add the carry back one unit at a time. The running sum moves
@@ -138,7 +140,7 @@ impl ExactSum {
         // overflows unless the result does. The copy is rare: only a sum
         // past one carry unit (2^1022) reads this path, and only numbers near
         // the overflow limit reach it.
-        let unit = CARRY_UNIT.copysign(spilled.carry as f64);
+        let unit = CARRY_UNIT.copysign(f64_nearest_from_i64(spilled.carry));
         let mut partials = spilled.partials.clone();
         for _ in 0..spilled.carry.unsigned_abs() {
             let start_count = partials.len();

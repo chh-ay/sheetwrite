@@ -21,6 +21,7 @@
 //! in a copy for that cell ([`NameView::Placed`]). Every other definition is
 //! read as it is stored, by every formula that uses it.
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -1094,7 +1095,7 @@ impl NameTable {
             return;
         };
         if let Some(QualifiedUse { name, sheet }) = entry.qualified() {
-            let Some(sheet_name) = sheets.get(sheet as usize) else {
+            let Some(sheet_name) = sheets.get(usize_from_u32(sheet)) else {
                 // No sheet names to write with, or the sheet is removed.
                 out.push_str(if sheet == NO_SHEET {
                     "#REF!"
@@ -1291,7 +1292,7 @@ impl CellStore {
             return None;
         }
         let sheet = self.sheet_handle(&sheet_name)?;
-        if self.sheet_alive.get(sheet as usize) != Some(&true) {
+        if self.sheet_alive.get(usize_from_u32(sheet)) != Some(&true) {
             return None;
         }
         self.bindings
@@ -1302,7 +1303,7 @@ impl CellStore {
     /// The defined names of a formula on `sheet`, for its walks and its
     /// evaluation.
     pub(crate) const fn name_scope(&self, sheet: usize) -> NameScope<'_> {
-        NameScope::new(&self.bindings, sheet as u32)
+        NameScope::new(&self.bindings, u32_from_usize(sheet))
     }
 
     /// Add to `changed` the names whose formula has a table reference: a
@@ -1381,7 +1382,8 @@ impl CellStore {
                 else {
                     continue;
                 };
-                let callable = |id: NameId| self.bindings.names.holds_formula(id, sheet as u32);
+                let callable =
+                    |id: NameId| self.bindings.names.holds_formula(id, u32_from_usize(sheet));
                 match name_use(ast, &ids, &changed, &callable) {
                     NameUse::None => {}
                     NameUse::Read => users.push((formula, false)),
@@ -1716,11 +1718,11 @@ impl CellStore {
         let definition = NamedRangeRef {
             name: name.to_owned(),
             scope: name_scope,
-            sheet: sheet as u32,
-            row_start: row_start as u32,
-            col_start: col_start as u32,
-            row_end: row_end as u32,
-            col_end: col_end as u32,
+            sheet: u32_from_usize(sheet),
+            row_start: u32_from_usize(row_start),
+            col_start: u32_from_usize(col_start),
+            row_end: u32_from_usize(row_end),
+            col_end: u32_from_usize(col_end),
         };
         let changed = vec![key.clone()];
         self.bindings
@@ -1769,7 +1771,7 @@ impl CellStore {
         };
         if self
             .sheet_alive
-            .get(sheet_scope as usize)
+            .get(usize_from_u32(sheet_scope))
             .copied()
             .unwrap_or_default()
         {

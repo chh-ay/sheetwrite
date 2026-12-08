@@ -2,6 +2,7 @@
 //! array operators.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 #[test]
 fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources() {
@@ -45,7 +46,7 @@ fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources()
 
 #[test]
 fn whole_sheet_aggregates_read_every_row_and_only_copied_ranges_return_num() {
-    let rows = calc::SHEET_ROWS as usize;
+    let rows = usize_from_u32(calc::SHEET_ROWS);
     let mut store = CellStore::new();
     let sheet = store.add_sheet(7, rows);
     store.set_number(sheet, 0, 0, 1.0, 0);

@@ -19,6 +19,7 @@
 //! 16.0.20625). Their [`ValueArgs`] say so with
 //! [`ValueArgs::refusing_ranges`].
 
+use crate::convert::usize_from_u32;
 use std::rc::Rc;
 
 use crate::calc::{ArrayLiteral, Ast, Func};
@@ -33,7 +34,7 @@ use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The bit of [`ValueArgs`] that stands for its argument and every later one.
-const LAST_ARGUMENT_BIT: usize = u8::BITS as usize - 1;
+const LAST_ARGUMENT_BIT: usize = usize_from_u32(u8::BITS) - 1;
 
 /// The arguments of a function that take one value: bit `i` of `positions`
 /// for argument `i`, and the highest bit for that argument and every later

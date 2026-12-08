@@ -6,6 +6,7 @@
 
 use super::pivot_tests::output_options;
 use super::*;
+use crate::convert::f64_from_usize;
 use crate::eval::settled_cell_value;
 use crate::types::Value;
 
@@ -99,7 +100,7 @@ impl Customer {
             .map(|(index, region)| Self {
                 id: format!("C{index}"),
                 region,
-                credit: (index * 10 + 5) as f64,
+                credit: f64_from_usize(index * 10 + 5),
             })
             .collect()
     }
@@ -122,8 +123,8 @@ impl Order {
                 } else {
                     format!("c{}", row * 5 % 12)
                 },
-                month: (row % MONTHS as usize + 1) as f64,
-                amount: (row * 3 % 17 + 1) as f64,
+                month: f64_from_usize(row % MONTHS as usize + 1),
+                amount: f64_from_usize(row * 3 % 17 + 1),
             })
             .collect()
     }
@@ -262,15 +263,19 @@ impl Fixture {
             (0.0, 1.0)
         };
         numbers.extend([0.0, 0.0, 1.0, down, 1.0, across]);
-        numbers.push(VALUES.len() as f64);
+        numbers.push(f64_from_usize(VALUES.len()));
         for index in 0..VALUES.len() {
-            numbers.extend([(measure_strings + index) as f64, MEASURE_VALUE, NO_NAME]);
+            numbers.extend([
+                f64_from_usize(measure_strings + index),
+                MEASURE_VALUE,
+                NO_NAME,
+            ]);
         }
-        numbers.extend([2.0, 0.0, KEPT_REGIONS.len() as f64]);
+        numbers.extend([2.0, 0.0, f64_from_usize(KEPT_REGIONS.len())]);
         for index in 0..KEPT_REGIONS.len() {
-            numbers.extend([FILTER_TEXT, (region_strings + index) as f64]);
+            numbers.extend([FILTER_TEXT, f64_from_usize(region_strings + index)]);
         }
-        numbers.extend([1.0, KEPT_MONTHS.len() as f64]);
+        numbers.extend([1.0, f64_from_usize(KEPT_MONTHS.len())]);
         for month in KEPT_MONTHS {
             numbers.extend([FILTER_NUMBER, month]);
         }
@@ -323,7 +328,7 @@ impl Fixture {
         };
         match measure {
             CREDIT | LATE_CREDIT => Value::Number(credit),
-            COUNT => Value::Number(visible.len() as f64),
+            COUNT => Value::Number(f64_from_usize(visible.len())),
             SHARE => {
                 let cell_amounts = self.amounts(in_cell);
                 if cell_amounts.is_empty() {
@@ -366,7 +371,7 @@ impl Fixture {
                 if big.is_empty() {
                     Value::Blank
                 } else {
-                    Value::Number(big.len() as f64)
+                    Value::Number(f64_from_usize(big.len()))
                 }
             }
             // DAX nests CALCULATE: the inner one sees the cell's context.
@@ -389,8 +394,8 @@ impl Fixture {
     fn assert_matches(&self) {
         let status = self.store.pivot_status(self.output);
         assert_eq!(status[0], 0, "the pivot shows output");
-        let (rows, cols) = (status[3] as usize, status[4] as usize);
-        let (header_rows, page_rows) = (status[5] as usize, status[7] as usize);
+        let (rows, cols) = (usize_from_u32(status[3]), usize_from_u32(status[4]));
+        let (header_rows, page_rows) = (usize_from_u32(status[5]), usize_from_u32(status[7]));
         let mut checked = 0;
         // The report filter rows, "Column Labels", the column labels, then
         // the value captions. Each value's grand total column is headed

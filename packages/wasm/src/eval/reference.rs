@@ -21,6 +21,10 @@
 //! before evaluation, so consumers that accept only a written reference
 //! (ROWS, SUMIF, INDEX, ...) see one.
 
+use crate::convert::{
+    f64_from_usize, f64_nearest_from_i64, i64_from_usize, i64_saturating_from_f64, u32_from_usize,
+    usize_from_u32,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -270,7 +274,9 @@ impl CellStore {
             _ => return Err(FormulaError::Ref),
         };
 
-        if range.row_end as usize >= SPILL_MAX_ROWS || range.col_end as usize >= SPILL_MAX_COLS {
+        if usize_from_u32(range.row_end) >= SPILL_MAX_ROWS
+            || usize_from_u32(range.col_end) >= SPILL_MAX_COLS
+        {
             return Err(FormulaError::Ref);
         }
 
@@ -293,9 +299,9 @@ impl CellStore {
     ) -> Value {
         match self.runtime_range(func, arguments, at, pass) {
             Ok(range) if is_single_cell(range) => self.eval_at(
-                EvalAt::new(range.sheet as usize, at.depth + 1),
-                range.row_start as usize,
-                range.col_start as usize,
+                EvalAt::new(usize_from_u32(range.sheet), at.depth + 1),
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
                 pass,
             ),
             Ok(_) => Value::Error(FormulaError::Value),
@@ -504,10 +510,12 @@ impl CellStore {
                 Some(expression) => {
                     let value = self.eval_ast(expression, sheet, pass, depth + 1);
                     let number = number_from_value(&value)?.trunc();
-                    if number < i64::MIN as f64 || number >= i64::MAX as f64 {
+                    if number < f64_nearest_from_i64(i64::MIN)
+                        || number >= f64_nearest_from_i64(i64::MAX)
+                    {
                         return Err(FormulaError::Ref);
                     }
-                    Ok(number as i64)
+                    Ok(i64_saturating_from_f64(number))
                 }
             }
         };
@@ -529,8 +537,8 @@ impl CellStore {
         let col_end = col.checked_add(width - 1).ok_or(FormulaError::Ref)?;
         if row < 0
             || col < 0
-            || row_end >= SPILL_MAX_ROWS as i64
-            || col_end >= SPILL_MAX_COLS as i64
+            || row_end >= i64_from_usize(SPILL_MAX_ROWS)
+            || col_end >= i64_from_usize(SPILL_MAX_COLS)
         {
             return Err(FormulaError::Ref);
         }
@@ -601,7 +609,7 @@ impl CellStore {
             ));
         }
         let (row, col) = current_formula_origin().unwrap_or_default();
-        let entry = self.parse_formula_entry(source, sheet as u32, row, col);
+        let entry = self.parse_formula_entry(source, u32_from_usize(sheet), row, col);
         entry
             .ast
             .as_ref()
@@ -626,7 +634,7 @@ impl CellStore {
             None => (formula_sheet, text),
         };
         let (row, col) = current_formula_origin().unwrap_or_default();
-        let entry = self.parse_formula_entry(name, sheet as u32, row, col);
+        let entry = self.parse_formula_entry(name, u32_from_usize(sheet), row, col);
         match entry.ast.as_ref()? {
             Ast::Structured(_) => range_from_ast(entry.ast.as_ref()?, self.name_scope(sheet)),
             Ast::DefinedName(id, _) => self.name_scope(sheet).read(*id).range(),
@@ -703,7 +711,7 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
         let position = text.parse::<i64>().map_err(|_| FormulaError::Ref)?;
         position.checked_sub(1).ok_or(FormulaError::Ref)?
     };
-    if coordinate < 0 || coordinate >= limit as i64 {
+    if coordinate < 0 || coordinate >= i64_from_usize(limit) {
         return Err(FormulaError::Ref);
     }
     Ok(coordinate as u32)
@@ -829,7 +837,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         if let Some(range) = range_from_ast(&arguments[0], self.name_scope(sheet)) {
-            if self.sheets.get(range.sheet as usize).is_none() {
+            if self.sheets.get(usize_from_u32(range.sheet)).is_none() {
                 return Err(FormulaError::Ref);
             }
             let (start, end) = if is_rows {
@@ -841,9 +849,9 @@ impl CellStore {
         }
         let matrix = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
         Ok(Value::number(if is_rows {
-            matrix.rows as f64
+            f64_from_usize(matrix.rows)
         } else {
-            matrix.cols as f64
+            f64_from_usize(matrix.cols)
         }))
     }
 

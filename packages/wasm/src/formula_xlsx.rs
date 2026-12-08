@@ -7,6 +7,7 @@
 //! beside the lexer, not in the workbook transport.
 
 use crate::calc::{lookup_func, parse, parse_a1, Ast, Func, TableSection, Tok};
+use crate::convert::usize_from_u32;
 use crate::eval::{ast_produces_array, value_args, Shapes};
 use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::store::names::{Bindings, NameScope};
@@ -1022,7 +1023,7 @@ fn batch_source<'a>(
     end: u32,
     ascii: bool,
 ) -> Result<&'a str, &'static str> {
-    let end_utf16 = end as usize;
+    let end_utf16 = usize_from_u32(end);
     let (start_byte, start_utf16) = *previous;
     if end_utf16 < start_utf16 {
         return Err("XLSX formula ends must be nondecreasing");

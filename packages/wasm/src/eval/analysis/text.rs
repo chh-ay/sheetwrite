@@ -1,4 +1,7 @@
 //! Text functions for the full engine. Regex uses the bounded `regex-lite` syntax.
+use crate::convert::{
+    f64_nearest_from_i64, i64_from_usize, i64_saturating_from_f64, u64_from_usize,
+};
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use std::rc::Rc;
 
@@ -91,12 +94,15 @@ impl Context<'_, '_> {
         index: usize,
         default: i64,
     ) -> Result<i64, FormulaError> {
-        let number =
-            number_from_value(&self.scalar(arguments, index, Value::number(default as f64)))?;
-        if number < i64::MIN as f64 || number >= i64::MAX as f64 {
+        let number = number_from_value(&self.scalar(
+            arguments,
+            index,
+            Value::number(f64_nearest_from_i64(default)),
+        ))?;
+        if number < f64_nearest_from_i64(i64::MIN) || number >= f64_nearest_from_i64(i64::MAX) {
             return Err(FormulaError::Value);
         }
-        Ok(number.trunc() as i64)
+        Ok(i64_saturating_from_f64(number.trunc()))
     }
 
     fn boolean(
@@ -337,7 +343,7 @@ fn before_after(
     if text.is_empty() {
         return empty_text_before_after(context, arguments, delimiters, instance);
     }
-    if instance == 0 || instance.unsigned_abs() > text.chars().count() as u64 {
+    if instance == 0 || instance.unsigned_abs() > u64_from_usize(text.chars().count()) {
         return Err(FormulaError::Value);
     }
     let is_before = function == Function::TEXTBEFORE;
@@ -659,14 +665,14 @@ fn regex_scalar(
     let replacement = context.text(arguments, 2, "")?;
     let occurrence = context.integer(arguments, 3, 0)?;
     let selected = if occurrence < 0 {
-        (regex.find_iter(&text).count() as i64).checked_add(occurrence)
+        (i64_from_usize(regex.find_iter(&text).count())).checked_add(occurrence)
     } else {
         occurrence.checked_sub(1)
     };
     let mut output = String::new();
     let mut offset = 0;
     for (index, captures) in regex.captures_iter(&text).enumerate() {
-        if occurrence != 0 && selected != Some(index as i64) {
+        if occurrence != 0 && selected != Some(i64_from_usize(index)) {
             continue;
         }
         let matched = captures.get(0).ok_or(FormulaError::Value)?;

@@ -67,7 +67,7 @@ fn table_columns(
         columns.push(TableColumn {
             id: column_id,
             name: column_name,
-            col: col_start as u32 + column_index as u32,
+            col: u32_from_usize(col_start) + u32_from_usize(column_index),
         });
     }
     Some(columns)
@@ -142,11 +142,11 @@ impl CellStore {
         let definition = Table {
             id: id.to_owned(),
             name: name.to_owned(),
-            sheet: sheet as u32,
-            row_start: row_start as u32,
-            col_start: col_start as u32,
-            row_end: row_end as u32,
-            col_end: col_end as u32,
+            sheet: u32_from_usize(sheet),
+            row_start: u32_from_usize(row_start),
+            col_start: u32_from_usize(col_start),
+            row_end: u32_from_usize(row_end),
+            col_end: u32_from_usize(col_end),
             header_row,
             totals_row,
             columns,

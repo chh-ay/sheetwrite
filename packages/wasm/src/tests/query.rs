@@ -2,6 +2,7 @@
 //! style ids.
 
 use super::*;
+use crate::convert::{f64_from_usize, f64_nearest_from_i64, u32_from_usize, usize_from_u32};
 
 #[test]
 fn numeric_sort_radix_boundary_matches_comparison_contract() {
@@ -16,25 +17,25 @@ fn numeric_sort_radix_boundary_matches_comparison_contract() {
             3 => -f64::MIN_POSITIVE,
             4 => f64::MAX,
             5 => -f64::MAX,
-            _ => (row as i64 - 2_048) as f64,
+            _ => f64_nearest_from_i64(row as i64 - 2_048),
         })
         .collect();
     for (row, &value) in values.iter().enumerate() {
         store.set_number(sheet, row, 0, value, 0);
     }
 
-    let mut expected: Vec<u32> = (0..rows as u32).collect();
+    let mut expected: Vec<u32> = (0..u32_from_usize(rows)).collect();
     expected.sort_unstable_by(|&left, &right| {
-        values[left as usize]
-            .partial_cmp(&values[right as usize])
+        values[usize_from_u32(left)]
+            .partial_cmp(&values[usize_from_u32(right)])
             .unwrap()
             .then_with(|| left.cmp(&right))
     });
     assert_eq!(store.sort_rows(sheet, 0, true), expected);
 
     expected.sort_unstable_by(|&left, &right| {
-        values[right as usize]
-            .partial_cmp(&values[left as usize])
+        values[usize_from_u32(right)]
+            .partial_cmp(&values[usize_from_u32(left)])
             .unwrap()
             .then_with(|| left.cmp(&right))
     });
@@ -215,9 +216,15 @@ fn range_style_remap_bounds_output_by_distinct_ids_and_rejects_invalid_tables() 
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 4);
     for row in 0..4 {
-        store.set_number(sheet, row, 0, row as f64, 4);
-        store.set_number(sheet, row, 1, row as f64, if row % 2 == 0 { 7 } else { 4 });
-        store.set_number(sheet, row, 2, row as f64, 7);
+        store.set_number(sheet, row, 0, f64_from_usize(row), 4);
+        store.set_number(
+            sheet,
+            row,
+            1,
+            f64_from_usize(row),
+            if row % 2 == 0 { 7 } else { 4 },
+        );
+        store.set_number(sheet, row, 2, f64_from_usize(row), 7);
     }
 
     assert_eq!(store.range_style_ids(sheet, 0, 0, 3, 2), vec![4, 7]);
@@ -327,7 +334,7 @@ fn custom_filters_match_as_countif_criteria() {
             &[u8::from(any)],
             &[],
             &[0],
-            &[criteria.len() as u32],
+            &[u32_from_usize(criteria.len())],
             &[],
             criteria.iter().map(|text| (*text).to_owned()).collect(),
         )
@@ -501,17 +508,18 @@ fn match_cache_handles_repeats_eviction_and_collisions() {
     // Unique column: a colliding/evicting cache must still equal a brute scan.
     let expected: Vec<u32> = (0..rows)
         .filter(|r| format!("item{r}").contains('7'))
-        .map(|r| r as u32)
+        .map(u32_from_usize)
         .collect();
     assert_eq!(store.filter_rows(sheet, 0, "7"), expected);
 
-    let tokyo: Vec<u32> = (0..rows).step_by(3).map(|r| r as u32).collect();
+    let tokyo: Vec<u32> = (0..rows).step_by(3).map(u32_from_usize).collect();
     assert_eq!(store.filter_rows(sheet, 1, "tokyo"), tokyo);
 }
 
 /// "Values" filter coverage: the per-column lookup must keep the same rows as
 /// the linear scan, including NaN, `-0.0`, blanks, booleans and text.
 mod value_set_filter {
+    use crate::convert::u32_from_usize;
     use crate::*;
 
     /// [`crate::query::VALUE_SET_TRUE`]: the view layer's picked `TRUE`.
@@ -559,8 +567,8 @@ mod value_set_filter {
             &[0],
             &[u8::from(include_blank)],
             &[],
-            &[numbers.len() as u32],
-            &[texts.len() as u32],
+            &[u32_from_usize(numbers.len())],
+            &[u32_from_usize(texts.len())],
             numbers,
             texts.iter().map(|text| (*text).to_owned()).collect(),
         )
@@ -652,7 +660,7 @@ mod dense_reader_fast_paths {
         let order: Vec<u32> = [3, 0, 1, 2, 12, 4, 5, 6, 7, 8, 9, 10, 11, 13]
             .into_iter()
             .collect();
-        let last_view = (order.len() - 1) as u32;
+        let last_view = u32_from_usize(order.len() - 1);
         let cases = [
             (0, 1, 1),
             (1, 1, 3),

@@ -4,6 +4,7 @@ use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
+use crate::convert::{f64_from_usize, f64_nearest_from_i64, usize_saturating_from_f64};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -114,7 +115,7 @@ fn annual_rate(arguments: &FuncAccumulator, is_effect: bool) -> FormulaResult<f6
     if rate <= 0.0 || whole_periods < 1 {
         return Err(FormulaError::Num);
     }
-    let periods = whole_periods as f64;
+    let periods = f64_nearest_from_i64(whole_periods);
     Ok(if is_effect {
         (periods * (rate / periods).ln_1p()).exp_m1()
     } else {
@@ -257,7 +258,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f6
         return Err(FormulaError::Num);
     }
     if is_fixed {
-        let month = integer_arg(arguments, 4, Some(12))? as f64;
+        let month = f64_nearest_from_i64(integer_arg(arguments, 4, Some(12))?);
         let whole_period = period.trunc();
         if month < 1.0
             || month > MONTHS_PER_YEAR
@@ -367,7 +368,7 @@ fn modified_return(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     if cash_count < 2 || negative_present == 0.0 || positive_future == 0.0 {
         return Err(FormulaError::DivZero);
     }
-    let last_period = (cash_count - 1) as f64;
+    let last_period = f64_from_usize(cash_count - 1);
     Ok((-positive_future / negative_present).powf(1.0 / last_period) - 1.0)
 }
 
@@ -417,12 +418,12 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     if rate <= -1.0 || (!is_internal && rate <= 0.0) {
         return Err(FormulaError::Num);
     }
-    let date_count = (last_date - first_date) as usize + 1;
+    let date_count = usize_saturating_from_f64(last_date - first_date) + 1;
     // Cache one power per day of the date span only when the span is dense, with at least
     // two cash flows per day. Otherwise one power per cash flow costs less.
     let mut cached_powers = (date_count <= cash_flows.len() / 2).then(|| {
         let years = (0..date_count)
-            .map(|days| days as f64 / DAYS_PER_YEAR)
+            .map(|days| f64_from_usize(days) / DAYS_PER_YEAR)
             .collect::<Vec<_>>();
         (years, vec![0.0; date_count])
     });
@@ -522,7 +523,7 @@ fn discounted_cached(
             Value::Number(number) => number.trunc(),
             Value::Text(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => 0.0,
         };
-        let year_index = (date - first_date) as usize;
+        let year_index = usize_saturating_from_f64(date - first_date);
         let discounted_cash = cash / powers[year_index];
         present += discounted_cash;
         derivative -= years[year_index] * discounted_cash / (1.0 + rate);

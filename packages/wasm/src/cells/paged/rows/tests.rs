@@ -2,6 +2,7 @@
 
 use super::super::tests::{source, Residency};
 use super::super::{PagedStorage, SourceCell, NONE};
+use crate::convert::{f64_from_usize, u32_from_usize, u64_from_usize};
 use crate::tests::support::xorshift as next;
 use crate::types::KIND_NUMBER;
 
@@ -65,7 +66,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
     dirty.sort_unstable();
     let coordinates: Vec<f64> = dirty
         .into_iter()
-        .flat_map(|(row, col)| [row as f64, col as f64])
+        .flat_map(|(row, col)| [f64_from_usize(row), f64_from_usize(col)])
         .collect();
     assert_eq!(storage.dirty_coordinates(), coordinates);
     assert_eq!(
@@ -127,10 +128,11 @@ fn row_and_column_edits_keep_loaded_cells_styles_and_revision_ownership() {
                     if next(&mut seed, 3) == 0 {
                         continue;
                     }
-                    let revision = (next(&mut seed, 3) == 0).then(|| 1 + next(&mut seed, 3) as u64);
+                    let revision =
+                        (next(&mut seed, 3) == 0).then(|| 1 + u64_from_usize(next(&mut seed, 3)));
                     let cell = ModelCell {
-                        payload: next(&mut seed, 1000) as u64,
-                        style: next(&mut seed, 4) as u32,
+                        payload: u64_from_usize(next(&mut seed, 1000)),
+                        style: u32_from_usize(next(&mut seed, 4)),
                         revision,
                     };
                     let source = SourceCell::new(KIND_NUMBER, cell.payload, cell.style);

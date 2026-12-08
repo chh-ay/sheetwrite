@@ -1,5 +1,6 @@
 //! RAND and RANDBETWEEN, and the generator behind them.
 
+use crate::convert::f64_nearest_from_u64;
 use std::cell::Cell;
 use std::ops::RangeInclusive;
 
@@ -17,7 +18,7 @@ const MIX_MULTIPLIER_2: u64 = 0x94D0_49BB_1331_11EB;
 /// A unit draw keeps the top 53 bits, the binary64 significand width, so
 /// every result is an exact multiple of 2^-53 and strictly below 1.
 const UNIT_BITS: u32 = 53;
-const UNIT_SCALE: f64 = 1.0 / (1u64 << UNIT_BITS) as f64;
+const UNIT_SCALE: f64 = 1.0 / f64_nearest_from_u64(1u64 << UNIT_BITS);
 
 /// Native builds start from this seed, so Rust tests are deterministic.
 #[cfg(not(target_arch = "wasm32"))]
@@ -51,7 +52,7 @@ impl SplitMix64 {
 
     /// A uniform draw in `[0, 1)`.
     pub(crate) fn next_unit(&mut self) -> f64 {
-        (self.next_u64() >> (u64::BITS - UNIT_BITS)) as f64 * UNIT_SCALE
+        f64_nearest_from_u64(self.next_u64() >> (u64::BITS - UNIT_BITS)) * UNIT_SCALE
     }
 }
 
@@ -161,6 +162,7 @@ impl CellStore {
 #[cfg(test)]
 mod tests {
     use super::{draw_between, SplitMix64};
+    use crate::convert::usize_saturating_from_f64;
     use crate::types::FormulaError;
 
     const SAMPLE_DRAWS: usize = 10_000;
@@ -172,7 +174,7 @@ mod tests {
         for _ in 0..SAMPLE_DRAWS {
             let value = draw_between(generator.next_unit(), -2.0, 2.0).expect("finite interval");
             assert_eq!(value, value.trunc());
-            seen[(value + 2.0) as usize] = true;
+            seen[usize_saturating_from_f64(value + 2.0)] = true;
         }
 
         assert_eq!(seen, [true; 5]);

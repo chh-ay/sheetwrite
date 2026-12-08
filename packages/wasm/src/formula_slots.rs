@@ -3,14 +3,14 @@
 use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection};
-use crate::convert::{div_floor, rem_floor};
+use crate::convert::{div_floor, rem_floor, u32_from_usize, usize_from_u32};
 use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::types::{
     AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
 };
 
 const NO_FREE_SLOT: u32 = u32::MAX;
-const BITS_PER_WORD: usize = u64::BITS as usize;
+const BITS_PER_WORD: usize = usize_from_u32(u64::BITS);
 /// Pass order entries kept between passes: 16 KB, enough for the formulas
 /// a typical edit reaches, so those passes allocate no order list.
 const RETAINED_ORDER_CAPACITY: usize = 4096;
@@ -54,7 +54,7 @@ impl FormulaId {
     /// Locate dense state without hashing a cell address.
     #[inline]
     pub(crate) const fn index(self) -> usize {
-        self.0 as usize
+        usize_from_u32(self.0)
     }
 
     /// The id as a 32-bit integer, for packed sort keys.
@@ -177,9 +177,9 @@ impl Iterator for FormulaBitIds<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             if self.remaining != 0 {
-                let bit = self.remaining.trailing_zeros() as usize;
+                let bit = usize_from_u32(self.remaining.trailing_zeros());
                 self.remaining &= self.remaining - 1;
-                return Some(FormulaId((self.base - BITS_PER_WORD + bit) as u32));
+                return Some(FormulaId(u32_from_usize(self.base - BITS_PER_WORD + bit)));
             }
 
             self.remaining = *self.words.next()?;
@@ -382,14 +382,14 @@ impl FormulaStore {
                 matches!(self.slot(id), Some(FormulaSlot::Vacant(_)))
                     && self.locations.get(id.index()).is_some()
             }
-            None => self.locations.len() < NO_FREE_SLOT as usize,
+            None => self.locations.len() < usize_from_u32(NO_FREE_SLOT),
         }
     }
 
     /// Every occupied slot with its location, for invariant checks.
     #[cfg(test)]
     pub(crate) fn occupied(&self) -> impl Iterator<Item = (FormulaId, AbsCellKey)> + '_ {
-        (0..self.locations.len() as u32)
+        (0..u32_from_usize(self.locations.len()))
             .map(FormulaId)
             .filter_map(|id| Some((id, self.location(id).filter(|_| self.get(id).is_some())?)))
     }
@@ -749,7 +749,7 @@ impl FormulaWork {
     /// Select formula addresses; the dirty walk expands literal source seeds.
     pub(crate) fn select(&mut self, sheets: &[crate::sheet::SheetData], key: AbsCellKey) {
         if let Some(id) = sheets
-            .get(key.sheet as usize)
+            .get(usize_from_u32(key.sheet))
             .and_then(|sheet| sheet.formulas.id(key.local()))
         {
             self.insert(id);
@@ -943,10 +943,10 @@ struct RangeSum {
 
 impl RangeSums {
     fn get(&self, group: usize) -> Option<Result<f64, FormulaError>> {
-        let slot = *self.slots.get(group)? as usize;
+        let slot = usize_from_u32(*self.slots.get(group)?);
         self.sums
             .get(slot)
-            .filter(|stored| stored.group as usize == group)
+            .filter(|stored| usize_from_u32(stored.group) == group)
             .map(|stored| stored.sum)
     }
 
@@ -958,9 +958,9 @@ impl RangeSums {
         let Some(slot) = self.slots.get_mut(group) else {
             return;
         };
-        *slot = self.sums.len() as u32;
+        *slot = u32_from_usize(self.sums.len());
         self.sums.push(GroupSum {
-            group: group as u32,
+            group: u32_from_usize(group),
             sum,
         });
     }

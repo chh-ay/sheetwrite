@@ -1,6 +1,7 @@
 //! Unicode code-point text functions with bounded output growth.
 
 use crate::calc::Func;
+use crate::convert::f64_from_usize;
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::functions::{bool_arg, integer_arg, require_arity, text_arg, FuncAccumulator};
@@ -18,7 +19,7 @@ const MAX_SEARCH_STEPS: usize = 4_000_000;
 pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> {
     let result = match func {
         Func::Len => unary_text(values, |text| {
-            Ok(Value::number(text.chars().count() as f64))
+            Ok(Value::number(f64_from_usize(text.chars().count())))
         }),
         Func::Left => left_right(values, false),
         Func::Right => left_right(values, true),
@@ -451,7 +452,7 @@ fn find_search(values: &FuncAccumulator, case_sensitive: bool) -> Value {
         return Value::Error(FormulaError::Value);
     }
     match literal_find(&haystack, &needle, start) {
-        Ok(Some(index)) => Value::number((index + 1) as f64),
+        Ok(Some(index)) => Value::number(f64_from_usize(index + 1)),
         Ok(None) => Value::Error(FormulaError::Value),
         Err(error) => Value::Error(error),
     }
@@ -482,7 +483,7 @@ fn wildcard_search(haystack: &str, pattern: &str, start: usize) -> Value {
     match found {
         Ok(Some(offset)) => {
             let position = start + haystack[start_byte..offset].chars().count() + 1;
-            Value::number(position as f64)
+            Value::number(f64_from_usize(position))
         }
         Ok(None) => Value::Error(FormulaError::Value),
         Err(error) => Value::Error(error),

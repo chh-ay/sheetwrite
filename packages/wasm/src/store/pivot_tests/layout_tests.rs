@@ -71,9 +71,9 @@ fn installed_grid(
 
     let status = store.pivot_status(output);
     assert_eq!(status[STATUS_ERROR], 0, "the pivot computes");
-    (0..status[STATUS_ROWS] as usize)
+    (0..usize_from_u32(status[STATUS_ROWS]))
         .map(|row| {
-            (0..status[STATUS_COLS] as usize)
+            (0..usize_from_u32(status[STATUS_COLS]))
                 .map(|col| {
                     if store.get_cell(output, row, col).kind() == KIND_EMPTY {
                         String::new()
@@ -442,7 +442,7 @@ fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
     assert_eq!(store.pivot_expand_buttons(output, 0, 0, 3), [1, 0, 0, 1]);
 
     // A collapsed East shows one row with its total and keeps its rows.
-    let collapsed = [1.0, LAYOUT_REGION as f64, 0.0, 1.0, ITEM_TEXT, 1.0];
+    let collapsed = [1.0, f64_from_usize(LAYOUT_REGION), 0.0, 1.0, ITEM_TEXT, 1.0];
     let payload = PivotPayload {
         row_levels: &compact,
         collapsed: &collapsed,
@@ -468,7 +468,7 @@ fn pivot_manual_item_order_puts_listed_items_first() {
     // West, then East; North is not listed and follows.
     let order = [
         1.0,
-        LAYOUT_REGION as f64,
+        f64_from_usize(LAYOUT_REGION),
         2.0,
         ITEM_TEXT,
         1.0,

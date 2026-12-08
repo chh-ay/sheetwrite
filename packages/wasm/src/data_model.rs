@@ -11,6 +11,7 @@
 //! into one byte buffer with end offsets, and one parallel `Vec<u32>` of
 //! rows. There is no hash map and no per-key allocation.
 
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32, usize_saturating_from_f64};
 use std::cmp::Ordering;
 
 use crate::types::Value;
@@ -148,7 +149,7 @@ impl KeyIndex {
                 Key::Number(number) => numbers.push(number),
                 Key::Text(key_text) => {
                     fold_into(key_text, &mut text);
-                    text_ends.push(text.len() as u32);
+                    text_ends.push(u32_from_usize(text.len()));
                 }
                 Key::Blank | Key::Other => continue,
             }
@@ -184,7 +185,7 @@ impl KeyIndex {
         // id: many-side keys repeat, and equal text shares one id, so each
         // distinct key is searched once.
         let mut by_pool_id: Vec<u32> = Vec::new();
-        let mut map = Vec::with_capacity(rows as usize);
+        let mut map = Vec::with_capacity(usize_from_u32(rows));
         for row in 0..rows {
             let cell = values(row);
             if matches!(cell, KeyCell::Value(Value::Error(_))) {
@@ -197,7 +198,7 @@ impl KeyIndex {
             let target = match (&key, &cell) {
                 (Key::Blank, _) => BLANK_KEY,
                 (_, KeyCell::Text(_, id)) => {
-                    let slot = *id as usize;
+                    let slot = usize_from_u32(*id);
                     if slot >= by_pool_id.len() {
                         by_pool_id.resize(slot + 1, UNSEARCHED);
                     }
@@ -216,10 +217,16 @@ impl KeyIndex {
     /// Sorts number keys with their rows; equal keys keep row order.
     fn sorted_numbers(numbers: Vec<f64>, rows: Vec<u32>) -> Self {
         let order = sorted_entries(numbers.len(), &|left, right| {
-            numbers[left as usize].total_cmp(&numbers[right as usize])
+            numbers[usize_from_u32(left)].total_cmp(&numbers[usize_from_u32(right)])
         });
-        let sorted_numbers: Vec<f64> = order.iter().map(|&entry| numbers[entry as usize]).collect();
-        let sorted_rows = order.iter().map(|&entry| rows[entry as usize]).collect();
+        let sorted_numbers: Vec<f64> = order
+            .iter()
+            .map(|&entry| numbers[usize_from_u32(entry)])
+            .collect();
+        let sorted_rows = order
+            .iter()
+            .map(|&entry| rows[usize_from_u32(entry)])
+            .collect();
         let dense = dense_positions(&sorted_numbers);
         Self {
             numbers: sorted_numbers,
@@ -236,9 +243,9 @@ impl KeyIndex {
             let start = if entry == 0 {
                 0
             } else {
-                ends[entry as usize - 1]
+                ends[usize_from_u32(entry) - 1]
             };
-            &text[start as usize..ends[entry as usize] as usize]
+            &text[usize_from_u32(start)..usize_from_u32(ends[entry as usize])]
         };
         let order = sorted_entries(ends.len(), &|left, right| key(left).cmp(key(right)));
 
@@ -246,12 +253,15 @@ impl KeyIndex {
         let mut sorted_ends = Vec::with_capacity(ends.len());
         for &entry in &order {
             sorted.extend_from_slice(key(entry));
-            sorted_ends.push(sorted.len() as u32);
+            sorted_ends.push(u32_from_usize(sorted.len()));
         }
         Self {
             text: sorted,
             text_ends: sorted_ends,
-            rows: order.iter().map(|&entry| rows[entry as usize]).collect(),
+            rows: order
+                .iter()
+                .map(|&entry| rows[usize_from_u32(entry)])
+                .collect(),
             ..Self::default()
         }
     }
@@ -263,7 +273,7 @@ impl KeyIndex {
         } else {
             self.text_ends[position - 1]
         };
-        &self.text[start as usize..self.text_ends[position] as usize]
+        &self.text[usize_from_u32(start)..usize_from_u32(self.text_ends[position])]
     }
 
     /// Equal keys are adjacent after the sort, so one pass finds the first
@@ -319,12 +329,12 @@ impl KeyIndex {
 
         if !self.dense.is_empty() {
             let offset = number - keys[0];
-            let in_range = offset >= 0.0 && offset < self.dense.len() as f64;
+            let in_range = offset >= 0.0 && offset < f64_from_usize(self.dense.len());
             if !in_range || offset.fract() != 0.0 {
                 return None;
             }
-            let position = self.dense[offset as usize];
-            return (position != NO_MATCH).then_some(position as usize);
+            let position = self.dense[usize_saturating_from_f64(offset)];
+            return (position != NO_MATCH).then_some(usize_from_u32(position));
         }
         let mut base = 0;
         let mut length = keys.len();
@@ -373,14 +383,14 @@ fn dense_positions(numbers: &[f64]) -> Vec<u32> {
     };
 
     let span = last - first;
-    let compact = span < (numbers.len() * DENSE_SLOTS_PER_KEY) as f64;
+    let compact = span < f64_from_usize(numbers.len() * DENSE_SLOTS_PER_KEY);
     if !compact || numbers.iter().any(|number| number.fract() != 0.0) {
         return Vec::new();
     }
 
     let mut dense = vec![NO_MATCH; span as usize + 1];
     for (position, &number) in numbers.iter().enumerate() {
-        dense[(number - first) as usize] = position as u32;
+        dense[usize_saturating_from_f64(number - first)] = u32_from_usize(position);
     }
     dense
 }
@@ -392,7 +402,7 @@ fn dense_positions(numbers: &[f64]) -> Vec<u32> {
 /// extra memory, and about 0.5 KB of code for both key kinds. A slice sort
 /// instance (`sort_unstable_by`) adds about 9 KB to the engine.
 fn sorted_entries(count: usize, compare: &dyn Fn(u32, u32) -> Ordering) -> Vec<u32> {
-    let mut order: Vec<u32> = (0..count as u32).collect();
+    let mut order: Vec<u32> = (0..u32_from_usize(count)).collect();
     let less = |left: u32, right: u32| compare(left, right).then(left.cmp(&right)).is_lt();
 
     for start in (0..count / 2).rev() {
@@ -444,10 +454,10 @@ mod tests {
 
     fn build(one: &[Value], many: &[Value]) -> Result<KeyIndex, KeyProblem> {
         KeyIndex::build(
-            one.len() as u32,
-            |row| KeyCell::Value(one[row as usize].clone()),
-            many.len() as u32,
-            |row| KeyCell::Value(many[row as usize].clone()),
+            u32_from_usize(one.len()),
+            |row| KeyCell::Value(one[usize_from_u32(row)].clone()),
+            u32_from_usize(many.len()),
+            |row| KeyCell::Value(many[usize_from_u32(row)].clone()),
         )
         .map(|keyed| keyed.index)
     }

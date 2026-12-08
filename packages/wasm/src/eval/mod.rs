@@ -60,6 +60,7 @@ mod text_tests;
 mod value;
 mod wildcard;
 
+use crate::convert::{u32_from_usize, u64_from_usize, usize_from_u32};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -337,7 +338,7 @@ pub(crate) fn calculated_slot(strings: &mut StringStorage, value: &Value) -> (u8
         Value::Text(text) => (KIND_STRING, encode_str_id(strings.intern(text))),
         Value::Bool(flag) => (KIND_BOOL, encode_num(f64::from(*flag))),
         Value::Blank => (KIND_EMPTY, 0),
-        Value::Error(error) => (KIND_ERROR, error.slot() as u64),
+        Value::Error(error) => (KIND_ERROR, u64_from_usize(error.slot())),
     }
 }
 
@@ -469,7 +470,7 @@ fn address_text(
     a1: bool,
     sheet: Option<&str>,
 ) -> Result<String, FormulaError> {
-    if row >= SHEET_ROWS as usize || col >= SHEET_COLS as usize {
+    if row >= usize_from_u32(SHEET_ROWS) || col >= usize_from_u32(SHEET_COLS) {
         return Err(FormulaError::Value);
     }
     let mut output = String::new();
@@ -485,7 +486,7 @@ fn address_text(
             output.push('$');
         }
         // The check above keeps the column inside the sheet, so it fits in `u32`.
-        write_col(col as u32, &mut output);
+        write_col(u32_from_usize(col), &mut output);
         if row_absolute {
             output.push('$');
         }
@@ -523,9 +524,12 @@ struct SpillChange {
 /// The bounding range of some cells of one sheet, or `None` without cells.
 fn cells_bounds(sheet: usize, cells: &[(u32, u32)]) -> Option<CellRange> {
     let (&(row, col), rest) = cells.split_first()?;
-    let first = CellRange::new(sheet as u32, row, col, row, col);
+    let first = CellRange::new(u32_from_usize(sheet), row, col, row, col);
     Some(rest.iter().fold(first, |bounds, &(row, col)| {
-        range_union(bounds, CellRange::new(sheet as u32, row, col, row, col))
+        range_union(
+            bounds,
+            CellRange::new(u32_from_usize(sheet), row, col, row, col),
+        )
     }))
 }
 
@@ -819,9 +823,9 @@ impl CellStore {
         if pass.results.is_settled(id) {
             let (row, col) = key.local();
             return self.eval_at(
-                EvalAt::new(key.sheet as usize, depth),
-                row as usize,
-                col as usize,
+                EvalAt::new(usize_from_u32(key.sheet), depth),
+                usize_from_u32(row),
+                usize_from_u32(col),
                 pass,
             );
         }
@@ -861,7 +865,7 @@ impl CellStore {
             return Value::Error(FormulaError::Ref);
         };
 
-        let sheet = key.sheet as usize;
+        let sheet = usize_from_u32(key.sheet);
         let local = key.local();
         match self.formula_slots.get(id) {
             Some(entry) => match &entry.ast {
@@ -942,17 +946,17 @@ impl CellStore {
                 let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
                 self.eval_at(
                     EvalAt::new(sheet, depth + 1),
-                    placed_row as usize,
-                    placed_col as usize,
+                    usize_from_u32(placed_row),
+                    usize_from_u32(placed_col),
                     pass,
                 )
             }
             Ast::AbsCell(sheet_ref, row, col, flags) => {
                 let (placed_row, placed_col) = placed_cell(*row, *col, *flags);
                 self.eval_at(
-                    EvalAt::new(sheet_ref.handle as usize, depth + 1),
-                    placed_row as usize,
-                    placed_col as usize,
+                    EvalAt::new(usize_from_u32(sheet_ref.handle), depth + 1),
+                    usize_from_u32(placed_row),
+                    usize_from_u32(placed_col),
                     pass,
                 )
             }
@@ -994,9 +998,9 @@ impl CellStore {
                 Value::Error(FormulaError::Name)
             }
             Ast::Structured(reference) if reference.row_start == reference.row_end => self.eval_at(
-                EvalAt::new(reference.sheet as usize, depth + 1),
-                reference.row_start as usize,
-                reference.col as usize,
+                EvalAt::new(usize_from_u32(reference.sheet), depth + 1),
+                usize_from_u32(reference.row_start),
+                usize_from_u32(reference.col),
                 pass,
             ),
             Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
@@ -1163,9 +1167,9 @@ impl CellStore {
     ) -> EvalResult {
         if range.row_start == range.row_end && range.col_start == range.col_end {
             self.eval_at(
-                EvalAt::new(range.sheet as usize, depth + 1),
-                range.row_start as usize,
-                range.col_start as usize,
+                EvalAt::new(usize_from_u32(range.sheet), depth + 1),
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
                 pass,
             )
         } else {
@@ -1717,26 +1721,26 @@ impl CellStore {
             return Err(FormulaError::Num);
         }
 
-        let sheet = range.sheet as usize;
+        let sheet = usize_from_u32(range.sheet);
         let Some(s) = self.sheets.get(sheet) else {
             return Err(FormulaError::Ref);
         };
         if s.cells.row_count() == 0
             || s.cells.n_cols() == 0
-            || range.row_start as usize >= s.cells.row_count()
-            || range.col_start as usize >= s.cells.n_cols()
+            || usize_from_u32(range.row_start) >= s.cells.row_count()
+            || usize_from_u32(range.col_start) >= s.cells.n_cols()
         {
             return Err(FormulaError::Ref);
         }
 
-        let row_start = range.row_start as usize;
-        let col_start = range.col_start as usize;
-        let row_end = (range.row_end as usize).min(s.cells.row_count() - 1);
-        let col_end = (range.col_end as usize).min(s.cells.n_cols() - 1);
+        let row_start = usize_from_u32(range.row_start);
+        let col_start = usize_from_u32(range.col_start);
+        let row_end = (usize_from_u32(range.row_end)).min(s.cells.row_count() - 1);
+        let col_end = (usize_from_u32(range.col_end)).min(s.cells.n_cols() - 1);
 
         let row_len = row_end - row_start + 1;
         let col_len = col_end - col_start + 1;
-        let total = (row_len as u64).saturating_mul(col_len as u64);
+        let total = (u64_from_usize(row_len)).saturating_mul(u64_from_usize(col_len));
         if total > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
