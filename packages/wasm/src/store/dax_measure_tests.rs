@@ -288,7 +288,15 @@ fn install_pivot(store: &mut CellStore, output: usize, measures: usize) {
     store.recompute_changed();
 }
 
-fn install_table(store: &mut CellStore, sheet: usize, id: &str, columns: &[&str], rows: usize) {
+/// A table named `id` over `rows` data rows below a header of `columns` at
+/// the top left of `sheet`.
+pub(super) fn install_table(
+    store: &mut CellStore,
+    sheet: usize,
+    id: &str,
+    columns: &[&str],
+    rows: usize,
+) {
     let names: Vec<String> = columns.iter().map(|name| (*name).to_owned()).collect();
     assert!(
         store.set_table(
@@ -311,7 +319,8 @@ fn install_table(store: &mut CellStore, sheet: usize, id: &str, columns: &[&str]
     }
 }
 
-fn settled(store: &CellStore, sheet: usize, row: usize, col: usize) -> Value {
+/// The settled value of a cell.
+pub(super) fn settled(store: &CellStore, sheet: usize, row: usize, col: usize) -> Value {
     settled_cell_value(
         &store.sheets[sheet],
         &store.strings,

@@ -82,6 +82,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             }
             TableFunction::Values => self.listed(ids, context, BlankRow::Listed),
             TableFunction::Distinct => self.listed(ids, context, BlankRow::Left),
+            TableFunction::Dates(dates) => self.dates_table(dates, ids, context),
         }
     }
 
@@ -271,7 +272,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
                 | TableFunction::AllExcept
                 | TableFunction::Filter
                 | TableFunction::Values
-                | TableFunction::Distinct,
+                | TableFunction::Distinct
+                | TableFunction::Dates(_),
                 _,
             ) => Err(FormulaError::Value),
         }
@@ -324,14 +326,23 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             FilterArgument::Remove(function, arguments) => {
                 self.remove_filters(*function, program.arguments(*arguments), &mut inner)
             }
-            FilterArgument::Add(_) => Ok(()),
+            FilterArgument::Add(_) | FilterArgument::Dates(_) => Ok(()),
         });
         if let Err(error) = removed {
             return Value::Error(error);
         }
         for argument in added {
-            if let FilterArgument::Add(filter) = argument {
-                inner.replace(self.model, self.cell, filter);
+            match argument {
+                FilterArgument::Add(filter) => inner.replace(self.model, self.cell, filter),
+                FilterArgument::Dates(filter) => {
+                    // Dates replace every filter on their date table, as in
+                    // Excel's model: a month name filter does not cut a year
+                    // to date down to that month.
+                    let table = filter.table();
+                    inner.remove(self.model, self.cell, |column| column.table == table);
+                    inner.replace(self.model, self.cell, filter);
+                }
+                FilterArgument::Remove(..) => {}
             }
         }
         let frames = std::mem::take(&mut self.frames);
@@ -360,6 +371,10 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             if comparison(operator).is_some() {
                 return self.comparison_filter(id, context);
             }
+        }
+        if let Expr::Call(Function::Table(TableFunction::Dates(_)), _) = expression {
+            let table = self.table(id, context)?;
+            return table_filter(&table).map(FilterArgument::Dates);
         }
         if self.program.is_table(id) || self.is_table_variable(id) {
             let table = self.table(id, context)?;
@@ -575,6 +590,9 @@ enum FilterArgument {
     /// `ALL` or `ALLEXCEPT` with its arguments, applied after context transition.
     Remove(TableFunction, Arguments),
     Add(Filter),
+    /// The dates of a time-intelligence function, which replace every filter
+    /// on their table.
+    Dates(Filter),
 }
 
 /// Whether `VALUES`, `ALL` or `DISTINCT` lists a table's blank row.
