@@ -6,6 +6,7 @@ use std::mem::MaybeUninit;
 
 use crate::calc::Func;
 use crate::cells::payload_num;
+use crate::convert::excel_integer;
 use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
@@ -814,10 +815,7 @@ pub(super) fn integer_arg_inline(
         Some(value) => number_from_value(value)?,
         None => return default.ok_or(FormulaError::Value),
     };
-    if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
-        return Err(FormulaError::Num);
-    }
-    Ok(number.trunc() as i64)
+    excel_integer(number)
 }
 
 pub(super) fn bool_arg(

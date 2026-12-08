@@ -2030,6 +2030,74 @@ function saved_output_block(
 }
 
 /**
+ * `sheet` with the output `blocks` of its pivots added as cells. Excel
+ * repairs a worksheet that holds two records for one cell by removing cells
+ * ("Removed Records: Cell information"), so an output cell over a cell that
+ * holds only a style takes its place and keeps that style under the output's
+ * number format, as the grid shows the pivot. A cell that holds a value is
+ * user data: it stays, and the output cell there is not written.
+ */
+function with_output_cells(sheet: SheetSnapshot, blocks: readonly CellBlock[]): SheetSnapshot {
+  // Cells outside the sheet are not written, so in-sheet positions key them.
+  const width = sheet.columns.length;
+  const position = (block: CellBlock, cell: SnapshotCell): number | undefined => {
+    const row = block.startRow + cell.rowOffset;
+    const col = block.startCol + cell.colOffset;
+    return row < sheet.rowCount && col < width ? row * width + col : undefined;
+  };
+
+  const outputs = new Map<number, SnapshotCell>();
+  for (const block of blocks) {
+    for (const cell of block.cells) {
+      const at = position(block, cell);
+      if (at !== undefined) outputs.set(at, cell);
+    }
+  }
+  const area: CellRect = {
+    r0: Math.min(...blocks.map((block) => block.startRow)),
+    c0: Math.min(...blocks.map((block) => block.startCol)),
+    r1: Math.max(...blocks.map((block) => block.startRow + block.rowCount - 1)),
+    c1: Math.max(...blocks.map((block) => block.startCol + block.colCount - 1)),
+  };
+
+  // Each output cell a sheet cell covers: the cell it is written as, or null where a value stays.
+  const covered = new Map<SnapshotCell, SnapshotCell | null>();
+  const cells = sheet.cells.map((block) => {
+    if (
+      block.startRow > area.r1 ||
+      block.startRow + block.rowCount <= area.r0 ||
+      block.startCol > area.c1 ||
+      block.startCol + block.colCount <= area.c0
+    ) {
+      return block;
+    }
+    const kept = block.cells.filter((cell) => {
+      const at = position(block, cell);
+      const output = at === undefined ? undefined : outputs.get(at);
+      if (output === undefined) return true;
+      if (cell.value.kind !== "literal" || cell.value.value !== null) {
+        covered.set(output, null);
+        return true;
+      }
+      const style = cell.style && { ...cell.style, ...output.style };
+      covered.set(output, style ? { ...output, style } : output);
+      return false;
+    });
+    return kept.length === block.cells.length ? block : { ...block, cells: kept };
+  });
+  if (covered.size === 0) return { ...sheet, cells: [...sheet.cells, ...blocks] };
+
+  const written = blocks.map((block) => ({
+    ...block,
+    cells: block.cells.flatMap((cell) => {
+      const replacement = covered.get(cell);
+      return replacement === null ? [] : [replacement ?? cell];
+    }),
+  }));
+  return { ...sheet, cells: [...cells, ...written] };
+}
+
+/**
  * The `dataField` of a value field: its summary, number format and Show
  * Values As, Excel 2010's in an `x14:dataField`. Excel writes base field and
  * base item 0 when a calculation reads neither.
@@ -2541,7 +2609,7 @@ export function preparePivots(
     parts,
     withSavedOutput: (sheet) => {
       const blocks = saved_blocks.get(sheet.id);
-      return blocks ? { ...sheet, cells: [...sheet.cells, ...blocks] } : sheet;
+      return blocks ? with_output_cells(sheet, blocks) : sheet;
     },
     nativeIds: native_ids,
     pivotCacheIds: pivot_cache_ids,

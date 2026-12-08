@@ -1032,6 +1032,120 @@
   margin-inline-end: var(--sheetwrite-space-2);
 }
 
+/* A field's box: the text box, a number field's unit after it, and Excel's
+   spin buttons, each a whole target (24 px, 44 px on a touch screen). */
+.sheetwrite-ribbon-field-box {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-1);
+}
+
+.sheetwrite-ribbon-field-unit {
+  min-width: var(--sheetwrite-space-2);
+  color: var(--sheetwrite-color-muted);
+}
+
+.sheetwrite-ribbon-spin {
+  min-width: var(--sheetwrite-control-height);
+}
+
+.sheetwrite-chevron[data-direction="up"]::before {
+  rotate: 180deg;
+}
+
+/* A popup that holds fields (a folded group's, More's) lays them on one
+   grid: every label in the first column, lined up, and every box in the
+   second, one width, so a column of Height and Width boxes reads as a form.
+   Its other controls, and each group's heading over a divider, span both. */
+.sheetwrite-ribbon-group-popup:has(.sheetwrite-ribbon-field) {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-content: start;
+  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+}
+
+.sheetwrite-ribbon-group-popup:has(.sheetwrite-ribbon-field) > *,
+.sheetwrite-ribbon-group-popup
+  :is(.sheetwrite-ribbon-group-body, .sheetwrite-ribbon-row):has(.sheetwrite-ribbon-field)
+  > :not(.sheetwrite-ribbon-row, .sheetwrite-ribbon-field) {
+  grid-column: 1 / -1;
+}
+
+/* Qualified twice, so it outranks a folded flow group's own popup layout below. */
+.sheetwrite-ribbon-popup.sheetwrite-ribbon-group-popup
+  :is(.sheetwrite-ribbon-more-section, .sheetwrite-ribbon-group-body, .sheetwrite-ribbon-row):has(
+    .sheetwrite-ribbon-field
+  ) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-rows: none;
+  grid-auto-rows: auto;
+  grid-template-columns: subgrid;
+  align-items: center;
+  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  min-height: 0;
+}
+
+.sheetwrite-ribbon-group-popup
+  :is(.sheetwrite-ribbon-group-body, .sheetwrite-ribbon-row)
+  > .sheetwrite-ribbon-field {
+  display: contents;
+}
+
+.sheetwrite-ribbon-group-popup .sheetwrite-ribbon-field > .sheetwrite-label {
+  grid-column: 1;
+}
+
+.sheetwrite-ribbon-group-popup .sheetwrite-ribbon-field-box {
+  grid-column: 2;
+  display: flex;
+}
+
+.sheetwrite-ribbon-group-popup .sheetwrite-ribbon-field-box > .sheetwrite-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sheetwrite-ribbon-group-popup:has(.sheetwrite-ribbon-field)
+  .sheetwrite-ribbon-more-section
+  > .sheetwrite-heading {
+  grid-column: 1 / -1;
+  padding: var(--sheetwrite-space-2) 0 0;
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  color: var(--sheetwrite-color-ink);
+  font-size: var(--sheetwrite-text-sm);
+}
+
+.sheetwrite-ribbon-group-popup:has(.sheetwrite-ribbon-field)
+  .sheetwrite-ribbon-more-section:is(:first-child, .sheetwrite-dialog-header + *)
+  > .sheetwrite-heading {
+  padding-top: 0;
+  border-top: none;
+}
+
+/* On a phone a popup with fields fills the screen under a dialog's header
+   (ribbon-popup.ts), as the filter dropdown does: the boxes take the width
+   the labels leave, and the sheet scrolls under its header. */
+.sheetwrite-ribbon-popup[data-layout="screen"] {
+  grid-template-columns: max-content minmax(0, 1fr);
+  max-width: none;
+  max-height: none;
+  padding: 0 var(--sheetwrite-space-4) var(--sheetwrite-space-4);
+  overflow: auto;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: var(--sheetwrite-text-md);
+}
+
+.sheetwrite-ribbon-popup[data-layout="screen"] > .sheetwrite-dialog-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--sheetwrite-z-overlay);
+  margin-inline: calc(-1 * var(--sheetwrite-space-4));
+  background: var(--sheetwrite-color-surface);
+}
+
 /* A one-field form (Link, Note) or a placement form (PivotTable). */
 .sheetwrite-ribbon-form {
   display: grid;
