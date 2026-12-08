@@ -178,6 +178,50 @@ describe("raw spec-authored OOXML fidelity", () => {
     ).toEqual(
       expect.arrayContaining(["xl/slicerCaches/slicerCache1.xml", "xl/slicers/slicer1.xml"]),
     );
+
+    // Beside a live PivotTable slicer, Excel repairs the file unless the workbook lists the
+    // PivotTable slicer caches before the table slicer caches, and each list once.
+    const with_pivot = store.exportSnapshot();
+    const pivot_sheet = sheet("report", "Report", [[null]], {
+      rowCount: 30,
+      pivots: [
+        {
+          id: "by-region",
+          name: "By region",
+          source: { range: { sheet: raw, start: { row: 2, col: 0 }, end: { row: 4, col: 1 } } },
+          anchor: { row: 0, col: 0 },
+          rows: [0],
+          columns: [],
+          values: [{ field: 1, aggregation: "SUM" }],
+        },
+      ],
+    });
+    pivot_sheet.order = with_pivot.sheets.length;
+    pivot_sheet.slicers = [
+      {
+        kind: "slicer",
+        id: "pivot-region",
+        name: "Pivot region",
+        anchor: { row: 20, col: 0, offsetX: 0, offsetY: 0, width: 144, height: 192 },
+        pivots: ["by-region"],
+        field: 0,
+      },
+    ];
+    with_pivot.sheets.push(pivot_sheet);
+    const both = await backend.toXlsxWorkbook(with_pivot);
+    expect(packageProblems(both)).toEqual([]);
+    expect(
+      [...partText(both, "xl/workbook.xml").matchAll(/<ext uri="(\{[^}]+\})"/gu)].map(
+        (match) => match[1],
+      ),
+    ).toEqual(["{BBE1A952-AA13-448e-AADC-164F8A28A991}", "{46BE6895-7355-4a93-B00E-2C351335B9C9}"]);
+    // Excel names a new cache after its source field, numbered past the kept table slicer's.
+    expect(partText(both, "xl/slicerCaches/slicerCache2.xml")).toContain(
+      'name="Slicer_Region1" sourceName="Region"',
+    );
+    expect(partText(both, "xl/workbook.xml")).toContain(
+      '<definedName name="Slicer_Region1">#N/A</definedName>',
+    );
     store.dispose();
   });
 
@@ -198,6 +242,52 @@ describe("raw spec-authored OOXML fidelity", () => {
       { code: "unsupported-feature", name: "Broken" },
     ]);
     store.dispose();
+  });
+
+  it("drops a cell formula Excel refuses at entry and keeps the cell's value, on import and export", async () => {
+    await initSheetwrite();
+    // Excel 16.0 refuses these at entry and removes them from a file it opens.
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(
+      one_sheet(
+        '<sheetData><row r="1"><c r="A1"><f>COUNTIF(1,1)</f><v>5</v></c><c r="B1" t="e"><f>ABS(1,2)</f><v>#VALUE!</v></c><c r="C1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData>',
+      ),
+      { onWarning: on_warning },
+    );
+    expect(valuesOf(imported)).toEqual([
+      literal(5),
+      { kind: "error", error: "#VALUE!" },
+      formula("=SUM(1,2)"),
+    ]);
+    expect(warnings.map(({ code, cell }) => ({ code, cell }))).toEqual([
+      { code: "formula-loss", cell: "A1" },
+      { code: "formula-loss", cell: "B1" },
+    ]);
+
+    // The values a store gives the two formulas, as core passes them to the writer.
+    const exported = collectWarnings();
+    const bytes = await backend.toXlsxWorkbook(
+      book([sheet("s", "Sheet1", [[formula("=ROW(1)"), formula("=SUM(1,2)")]])]),
+      { onWarning: exported.onWarning },
+      {
+        formulaValues: new Map([
+          [
+            "s",
+            [
+              { row: 0, col: 0, value: "#VALUE!" },
+              { row: 0, col: 1, value: 3 },
+            ],
+          ],
+        ]),
+      },
+    );
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(
+      '<c r="A1" t="e"><v>#VALUE!</v></c><c r="B1"><f>SUM(1,2)</f><v>3</v></c>',
+    );
+    expect(exported.warnings.map(({ code, cell }) => ({ code, cell }))).toEqual([
+      { code: "formula-loss", cell: "A1" },
+    ]);
+    expect(packageProblems(bytes)).toEqual([]);
   });
 
   it("accepts Strict namespaces and relationship types", async () => {

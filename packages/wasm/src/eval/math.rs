@@ -403,7 +403,7 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
                 .checked_div(divisor)
                 .and_then(|part| part.checked_mul(value))
             {
-                Some(value) => value,
+                Some(multiple) => multiple,
                 None => return Value::Error(FormulaError::Num),
             };
         } else {

@@ -14,6 +14,7 @@ import caseMapping from "./fixtures/external-case-mapping.json" with { type: "js
 import {
   BASE_STYLES_BODY,
   PACKAGE_REL,
+  packageProblems,
   rawXlsx,
   type RawXlsxOptions,
   rawZip,
@@ -476,6 +477,37 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(warnings).toEqual([]);
   });
 
+  // Excel does not keep `<dimension>` in sync with its data validations: a
+  // rule below the last row with data lies outside the saved dimension.
+  const validation_below_dimension = (sqref: string) =>
+    one_sheet(
+      `<dimension ref="A1:Z1"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><dataValidations count="1"><dataValidation type="whole" operator="greaterThan" sqref="${sqref}"><formula1>0</formula1></dataValidation></dataValidations>`,
+    );
+
+  it("keeps a validation below the saved dimension, growing the sheet to hold it", async () => {
+    const sheet = sheetAt(await backend.fromXlsxWorkbook(validation_below_dimension("A2:A30")));
+    expect(sheet.validationRules).toEqual([
+      expect.objectContaining({
+        range: expect.objectContaining({ start: { row: 1, col: 0 }, end: { row: 29, col: 0 } }),
+      }),
+    ]);
+    expect(sheet.rowCount).toBeGreaterThanOrEqual(30);
+  });
+
+  it("clamps a validation that runs past the sheet limits to the last row", async () => {
+    const sheet = sheetAt(
+      await backend.fromXlsxWorkbook(validation_below_dimension("A2:A1048576"), {
+        resourceLimits: { maxRowsPerSheet: 100 },
+      }),
+    );
+    expect(sheet.validationRules).toEqual([
+      expect.objectContaining({
+        range: expect.objectContaining({ start: { row: 1, col: 0 }, end: { row: 99, col: 0 } }),
+      }),
+    ]);
+    expect(sheet.rowCount).toBe(100);
+  });
+
   it("ports cases 36-37: imports multi-author comments with exact whitespace and newlines", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const comments = `<?xml version="1.0"?><comments xmlns="${TRANSITIONAL_MAIN}"><authors><author>Cuke</author><author>Not Cuke</author></authors><commentList><comment ref="A1" authorId="0"><text><r><rPr><b/></rPr><t xml:space="preserve"> Cuke:\nFirst Comment </t></r></text></comment><comment ref="D1" authorId="0"><text><t xml:space="preserve">trailing </t></text></comment><comment ref="A2" authorId="1"><text><t xml:space="preserve"> both \n spaced </t></text></comment></commentList></comments>`;
@@ -837,21 +869,48 @@ describe("column types of an imported sheet", () => {
     ]);
   });
 
-  // A `text` column is Excel's Text format, `@`, so typed numbers stay text.
+  // Excel's Text format `@` makes everything typed into a cell text, formulas
+  // too, so a column gets it only when its number format is `@`. A `text`
+  // column without one is General in Excel, and Sheetwrite's metadata keeps
+  // its type.
   // https://support.microsoft.com/en-us/office/available-number-formats-in-excel-0afe8f52-97db-41f1-b972-4b46e9f1e8d2
-  it("writes a text column in the Text format and reads it back as text", async () => {
-    const orders = sheet("orders", "Orders", [["007", 5]], {
+  it("writes a text column in General unless its number format is Text", async () => {
+    const orders = sheet("orders", "Orders", [["007", "008", 5]], {
       columns: [
         { key: "id", header: "A", width: 80, type: "text" },
-        { key: "qty", header: "B", width: 80, type: "general" },
+        { key: "code", header: "B", width: 80, type: "text", numberFormat: "@" },
+        { key: "qty", header: "C", width: 80, type: "general" },
       ],
     });
-    const imported = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(book([orders])));
+    const written = await backend.toXlsxWorkbook(book([orders]));
+    const cell_xfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/u.exec(
+      partText(written, "xl/styles.xml"),
+    )?.[1];
+    const formats = [...(cell_xfs ?? "").matchAll(/<xf numFmtId="(\d+)"/gu)].map(
+      (match) => match[1],
+    );
+    const column_format = (col: number) => {
+      const style = new RegExp(`<col min="${col}"[^>]*style="(\\d+)"`, "u").exec(
+        partText(written, "xl/worksheets/sheet1.xml"),
+      )?.[1];
+      return style === undefined ? "0" : formats[Number(style)];
+    };
+    expect([column_format(1), column_format(2), column_format(3)]).toEqual(["0", "49", "0"]);
+    expect(packageProblems(written)).toEqual([]);
+
+    const imported = await backend.fromXlsxWorkbook(written);
     expect(sheetAt(imported).columns.map((column) => [column.type, column.numberFormat])).toEqual([
+      ["text", undefined],
       ["text", "@"],
       ["general", undefined],
     ]);
-    expect(valuesOf(imported)).toEqual([literal("007"), literal(5)]);
+    expect(valuesOf(imported)).toEqual([literal("007"), literal("008"), literal(5)]);
+    // Excel's view, without the metadata: the stored text stays text.
+    expect(valuesOf(await backend.fromXlsxWorkbook(withoutSidecar(written)))).toEqual([
+      literal("007"),
+      literal("008"),
+      literal(5),
+    ]);
   });
 });
 

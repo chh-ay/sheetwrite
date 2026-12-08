@@ -297,7 +297,7 @@
   },
   "INDEX": {
     "summary": "The value or reference at a row and column of a range.",
-    "syntax": "INDEX(array, row_num, [column_num])"
+    "syntax": "INDEX(array, row_num, [column_num], [area_num])"
   },
   "MATCH": {
     "summary": "The position of a value in a row or column.",

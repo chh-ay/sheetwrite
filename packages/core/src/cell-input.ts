@@ -157,8 +157,8 @@ export function formulaBarText(
  * - in a `general` column, the entry reads as Excel's General format reads it:
  *   numbers, percentages, amounts, dates and times, and `'` keeps text;
  * - text longer than one character beginning with `=` becomes a formula;
- * - one of Excel's seven error constants (`CELL_ERROR_CODES`), such as
- *   `#N/A` in any letter case, becomes that error value;
+ * - one of Excel's error constants (`CELL_ERROR_CODES`), such as `#N/A` in
+ *   any letter case, becomes that error value;
  * - in a `number`, `currency` or `date` column a finite numeric string becomes a
  *   number literal (in a `date` column, that number is the date serial);
  * - in a `date` column a recognized date string ({@link parseDateInput}) becomes

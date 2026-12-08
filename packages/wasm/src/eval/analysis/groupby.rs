@@ -7,7 +7,7 @@ use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
-use crate::calc::{parse, Ast, Func};
+use crate::calc::{lookup_func, Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
@@ -418,9 +418,7 @@ impl Aggregator {
             } else {
                 1
             };
-            let Ast::Func(function, ..) =
-                parse(&format!("={label}(0)")).map_err(|_| FormulaError::Value)?
-            else {
+            let Some(function) = lookup_func(&label) else {
                 return Err(FormulaError::Value);
             };
             let arguments = ["values", "total"][..arity]

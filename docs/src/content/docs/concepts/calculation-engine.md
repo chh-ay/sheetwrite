@@ -16,7 +16,7 @@ primary module holds storage, recalculation, and the standard math, lookup,
 text, logic, date and dynamic array functions. Statistics, finance, `LAMBDA`,
 `GROUPBY` and `PIVOTBY`, pivot tables, the data model and the other areas are
 families that load the first time a formula needs them; until a family
-arrives, the formula shows `#LOADING!` (see [below](#paged-data-and-loading)).
+arrives, the formula shows `#GETTING_DATA` (see [below](#paged-data-and-values-still-loading)).
 Node loads every family with the engine. See
 [Engine families](/docs/start/engine-families/) and the
 [analysis formulas guide](/docs/features/formulas/analysis-formulas/).
@@ -57,27 +57,29 @@ shrinks. When one spill reads another, the engine calculates them in dependency
 order, so the reader always sees current values. Spills that read each other
 show `#CYCLE!`. See [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spills/#dynamic-arrays-and-spills).
 
-## Paged data and `#LOADING!`
+## Paged data and values still loading
 
 With a windowed datasource, only some rows are in memory. A formula that reads
-cells that are not loaded yet has the value `#LOADING!` and calculates again
+cells that are not loaded yet has the value `#GETTING_DATA` and calculates again
 when they arrive. On screen the grid paints a grey placeholder bar instead of
-the text, while `getCell` returns `#LOADING!` (see
+the text, while `getCell` returns `#GETTING_DATA` (see
 [Cells that have not loaded](/docs/frameworks/lifecycle/#cells-that-have-not-loaded)).
+A `#GETTING_DATA` typed into a cell waits for nothing, so it shows its text, as
+in Excel, or a run of `#` when the column is too narrow.
 For visible formulas, the Grid asks the engine which same-sheet cells
 they read and loads those cells with the window, within a cell budget. `INDEX`
 that returns one cell waits only for that cell, not for the rest of its area. See
 [Cells that visible formulas read](/docs/features/data/datasources/#cells-that-visible-formulas-read).
 
 A formula that calls a function of an [engine family](/docs/start/engine-families/)
-that has not loaded yet shows `#LOADING!` the same way. The family starts
+that has not loaded yet shows `#GETTING_DATA` the same way. The family starts
 loading after the commit that entered the formula, or when the workbook loads,
 and the formula calculates again when it arrives.
 
 ## Errors are values
 
 A formula error is a result, not an exception: `#DIV/0!`, `#N/A`, `#NAME?`,
-`#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, `#CYCLE!`, and `#LOADING!`.
+`#NULL!`, `#REF!`, `#VALUE!`, `#NUM!`, `#SPILL!`, `#CALC!`, `#CYCLE!`, and `#GETTING_DATA`.
 Errors flow to dependent formulas, and `IFERROR` can replace them. An unknown
 function returns `#NAME?`, and its source stays in the document, so a later
 engine version can calculate it. See [Scalars, coercion, and errors](/docs/features/formulas/authoring-and-references/#scalars-coercion-and-errors).

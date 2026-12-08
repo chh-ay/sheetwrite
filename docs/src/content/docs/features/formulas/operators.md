@@ -131,7 +131,7 @@ Other spaces are not operators. Spaces around other operators, after commas, bef
 
 ### Implicit intersection in XLSX files
 
-A formula that an XLSX file does not mark as a dynamic array is a legacy formula. Excel reads it with implicit intersection and shows `@` where that applies, and Sheetwrite reads it the same way. `=A1:A10` imports as `=@A1:A10`, `=INDEX(A1:A10,B1)` as `=@INDEX(A1:A10,B1)` and `=SUM(A1:A3*B1:B3)` as `=SUM(@A1:A3*@B1:B3)`. An argument that Excel reads as an array, such as each argument of `SUMPRODUCT` or the vectors of `LOOKUP`, gets no `@`. Excel's `_xlfn.SINGLE(A1:A10)` imports as `@A1:A10`.
+A formula that an XLSX file does not mark as a dynamic array is a legacy formula. Excel reads it with implicit intersection and shows `@` where that applies, and Sheetwrite reads it the same way. `=A1:A10` imports as `=@A1:A10`, `=INDEX(A1:A10,B1)` as `=@INDEX(A1:A10,B1)` and `=SUM(A1:A3*B1:B3)` as `=SUM(@A1:A3*@B1:B3)`. An argument that Excel reads as an array, such as each argument of `SUMPRODUCT` or the vectors of `LOOKUP`, gets no `@`. `TRANSPOSE`'s argument is not one of them: `=SUM(TRANSPOSE(A1:B2))` imports as `=SUM(TRANSPOSE(@A1:B2))`, which Excel computes as `#VALUE!`. Excel's `_xlfn.SINGLE(A1:A10)` imports as `@A1:A10`.
 
 Export does the reverse. A formula that reads a range as an array where Excel would intersect it, such as `=SUM(A1:A3*B1:B3)`, is written as a dynamic array, so Excel computes the same result. In any other formula, an `@` that Excel would show anyway is left out, and every other `@` is written as `_xlfn.SINGLE`.
 

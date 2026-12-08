@@ -341,6 +341,7 @@ impl<'a> Reader<'a> {
         self.array()
     }
 
+    #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
     pub(crate) fn text(&mut self) -> TransferResult<String> {
         String::from_utf8(self.bytes()?).map_err(|_| "invalid transfer UTF-8".into())
     }

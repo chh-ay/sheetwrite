@@ -337,10 +337,7 @@ pub(crate) enum Ast {
 
 // Every node of every parsed formula is an `Ast`; large or rare variants are
 // boxed to keep it at this size on wasm32 and native targets alike.
-const _: () = assert!(
-    std::mem::size_of::<Ast>() == 24,
-    "Ast changed size: measure, then update this number"
-);
+assert_size!(Ast, 24);
 // The node shape lives in the padding of the call and operator variants.
 const _: () = assert!(
     std::mem::size_of::<NodeShape>() == 1,

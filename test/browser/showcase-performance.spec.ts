@@ -276,7 +276,7 @@ test.describe("on a phone", () => {
   });
 });
 
-/** A landmark row's period is #LOADING! until its page loads, never a stale value, then the period. */
+/** A landmark row's period is #GETTING_DATA until its page loads, never a stale value, then the period. */
 async function assert_loaded_period_without_stale_flash(page: Page, row: number): Promise<void> {
   const expected_period = `FY${2024 + (Math.floor(row / 12) % 5)} P${String((row % 12) + 1).padStart(2, "0")}`;
   for (let sample = 0; sample < 8; sample += 1) {
@@ -285,7 +285,7 @@ async function assert_loaded_period_without_stale_flash(page: Page, row: number)
       const addr = { sheet: "scale", row: target_row, col: 0 };
       return { state: store?.getCellLoadState?.(addr), value: store?.getCell(addr).resolved };
     }, row);
-    expect(value).toBe(state === "unloaded" ? "#LOADING!" : expected_period);
+    expect(value).toBe(state === "unloaded" ? "#GETTING_DATA" : expected_period);
     await page.waitForTimeout(20);
   }
   await expect.poll(() => resolved(page, row, 0), { timeout: 20_000 }).toBe(expected_period);
