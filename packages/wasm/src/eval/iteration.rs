@@ -18,6 +18,7 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashSet;
 
+use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
@@ -196,15 +197,17 @@ impl CellStore {
     /// to one cell owns no range and iterates like any scalar formula.
     fn is_scalar_formula(&self, key: AbsCellKey) -> bool {
         let local = key.local();
-        self.sheets.get(usize_from_u32(key.sheet)).is_some_and(|sheet| {
-            sheet
-                .formulas
-                .get(local, &self.formula_slots)
-                .is_some_and(|entry| {
-                    !entry.produces_array()
-                        || (entry.has_spill_refs() && sheet.spill.installed(local).is_none())
-                })
-        })
+        self.sheets
+            .get(usize_from_u32(key.sheet))
+            .is_some_and(|sheet| {
+                sheet
+                    .formulas
+                    .get(local, &self.formula_slots)
+                    .is_some_and(|entry| {
+                        !entry.produces_array()
+                            || (entry.has_spill_refs() && sheet.spill.installed(local).is_none())
+                    })
+            })
     }
 
     /// Settles the formulas that the depth walk marked `#CYCLE!`. A circular

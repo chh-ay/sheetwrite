@@ -18,6 +18,7 @@
 use std::ptr;
 
 use crate::calc::{Ast, Func};
+use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -337,7 +338,10 @@ impl LetFrame {
 
     /// Keeps the value of `slot` of the expanded LET being evaluated.
     pub(crate) fn remember_expanded(&mut self, slot: u32, value: EvalResult) {
-        if let Some(entry) = self.values.get_mut(self.expanded_base + usize_from_u32(slot)) {
+        if let Some(entry) = self
+            .values
+            .get_mut(self.expanded_base + usize_from_u32(slot))
+        {
             *entry = Some(value);
         }
     }

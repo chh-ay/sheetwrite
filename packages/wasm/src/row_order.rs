@@ -2,6 +2,8 @@
 //! source row offset `order[i]`. Core keeps it as base64 text in the
 //! operation and passes the decoded values here.
 
+use crate::convert::usize_from_u32;
+
 /// Marks a target that no source row reached yet.
 const UNSET: u32 = u32::MAX;
 

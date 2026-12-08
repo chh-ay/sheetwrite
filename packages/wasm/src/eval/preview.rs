@@ -18,6 +18,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::calc::{Ast, Func, NameId};
 use crate::cells::{encode_num, encode_str_id};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::store::names::shapes;
 use crate::store::CellStore;

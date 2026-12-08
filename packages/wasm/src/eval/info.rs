@@ -7,7 +7,7 @@
 use super::matrix::{optional_ast, range_from_ast};
 use super::{address_text, current_formula_origin, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
-use crate::convert::f64_from_usize;
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::store::CellStore;
 use crate::types::{cell_key, AbsCellKey, EvalResult, FormulaError, Value};
 
@@ -94,9 +94,10 @@ impl CellStore {
 
         let target = usize_from_u32(range.sheet);
         let in_bounds = self.sheet_alive.get(target).copied().unwrap_or_default()
-            && self.sheets[target]
-                .cells
-                .contains_cell(usize_from_u32(range.row_start), usize_from_u32(range.col_start));
+            && self.sheets[target].cells.contains_cell(
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+            );
         if !in_bounds {
             return Err(FormulaError::Ref);
         }
@@ -122,7 +123,10 @@ impl CellStore {
         let EvalAt { sheet, depth } = at;
         let cell = self.reference_cell(reference, sheet, pass, depth)?;
         let data = &self.sheets[usize_from_u32(cell.sheet)];
-        if !data.cells.is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.col)) {
+        if !data
+            .cells
+            .is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.col))
+        {
             return Err(FormulaError::Loading);
         }
 
@@ -261,7 +265,9 @@ impl CellStore {
         let target = match args {
             [] => sheet,
             [Ast::InvalidRef] => return Err(FormulaError::Ref),
-            [Ast::SheetSpan(span)] => usize_from_u32(*span.sheets.first().ok_or(FormulaError::Ref)?),
+            [Ast::SheetSpan(span)] => {
+                usize_from_u32(*span.sheets.first().ok_or(FormulaError::Ref)?)
+            }
             [value] => match range_from_ast(value, self.name_scope(sheet)) {
                 Some(range) => usize_from_u32(range.sheet),
                 None => match self.eval_ast(value, sheet, pass, depth + 1) {
@@ -278,7 +284,7 @@ impl CellStore {
         self.tab_order()
             .iter()
             .position(|&handle| usize_from_u32(handle) == target)
-            .map(|index| Value::number(f64_from_usize((index + 1))))
+            .map(|index| Value::number(f64_from_usize(index + 1)))
             .ok_or(FormulaError::Ref)
     }
 

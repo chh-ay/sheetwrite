@@ -6,6 +6,8 @@
 //! depends on the locale; they sort after the documented characters by
 //! their lowercase code point.
 
+use crate::convert::usize_from_u32;
+
 /// Space, then punctuation, in the documented order. All of them rank after
 /// the digits.
 const PUNCTUATION_ORDER: &[u8] = b" !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>";
@@ -16,11 +18,21 @@ const LETTER_COUNT: u8 = 26;
 /// Control characters keep their code (0 to 31) and sort first.
 const FIRST_DIGIT_RANK: u8 = 32;
 const FIRST_PUNCTUATION_RANK: u8 = FIRST_DIGIT_RANK + 10;
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "const: TryFrom is not const, and the list holds 32 characters"
+)]
 const FIRST_LETTER_RANK: u8 = FIRST_PUNCTUATION_RANK + PUNCTUATION_ORDER.len() as u8;
 const DELETE_RANK: u8 = FIRST_LETTER_RANK + LETTER_COUNT;
 
 const ASCII_RANKS: [u8; ASCII_COUNT] = ascii_ranks();
 
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "const fn: From and TryFrom are not const, and every code is ASCII, below 128"
+)]
 const fn ascii_ranks() -> [u8; ASCII_COUNT] {
     let mut ranks = [0u8; ASCII_COUNT];
 
@@ -82,7 +94,7 @@ pub(crate) fn push_collation_key(text: &str, arena: &mut Vec<u8>) -> bool {
         }
 
         if character.is_ascii() {
-            arena.push(ASCII_RANKS[character as usize]);
+            arena.push(ASCII_RANKS[usize_from_u32(u32::from(character))]);
             continue;
         }
 

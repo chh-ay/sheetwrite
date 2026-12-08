@@ -17,6 +17,7 @@
 use super::matrix::EvalMatrix;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
 use crate::calc::{parse, Ast};
+use crate::convert::u32_from_usize;
 use crate::store::names::NameScope;
 use crate::types::{FormulaError, Value};
 use rustc_hash::FxHashMap;
@@ -376,8 +377,10 @@ mod javascript {
                 text_ends: Vec::new(),
             };
             for argument in arguments {
-                flat.shapes
-                    .extend([u32_from_usize(argument.rows()), u32_from_usize(argument.cols())]);
+                flat.shapes.extend([
+                    u32_from_usize(argument.rows()),
+                    u32_from_usize(argument.cols()),
+                ]);
                 for value in argument.values() {
                     flat.push(value);
                 }
@@ -573,7 +576,7 @@ mod tests {
 
         // The 2 x 2 block stays counted while the host function runs, and the
         // count returns to its start once the call ends.
-        let block_bytes = (4 * std::mem::size_of::<Value>()) as u64;
+        let block_bytes = u64::try_from(4 * std::mem::size_of::<Value>()).unwrap();
         assert!(live_bytes.get() >= before + block_bytes);
         assert_eq!(matrix_resource_stats()[0], before);
     }
