@@ -140,12 +140,12 @@
   overflow: hidden;
   white-space: nowrap;
   color: var(--sheetwrite-color-text-tertiary);
-  padding-inline: var(--sheetwrite-space-md);
+  padding-inline: var(--sheetwrite-pad-inline);
 }
 
 .sheetwrite-shell-mode {
   flex: none;
-  margin-inline-end: var(--sheetwrite-space-md);
+  margin-inline-end: var(--sheetwrite-pad-inline);
 }
 
 /* A block, so the last part left after selection-status.ts drops the others

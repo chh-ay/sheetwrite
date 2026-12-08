@@ -122,23 +122,15 @@
      area, or the tier's own. */
   --sheetwrite-pad-inline: var(--sheetwrite-tier-pad, calc(var(--sheetwrite-space-unit) * 2.5));
 
-  /* Size tiers. A control is the tier's height (data-density sets the
-     tier), never shorter than one line and a little air, and on a touch
-     screen the pointer's whole target. Compact is 24 at a 13 px body
-     (the ribbon, toolbars, dense lists), standard 32. */
-  --sheetwrite-size-compact: var(
-    --sheetwrite-target-dense,
-    calc(var(--sheetwrite-unit-length) * 6)
-  );
+  /* Size tiers. A control is the tier's height, the pointer's target (data-
+     density sets the tier): 32 px standard and 24 px compact (the ribbon,
+     toolbars, dense lists), and on a touch screen the whole target. Larger
+     text or a larger unit grows it past that: it is never shorter than a
+     line between two small spaces. */
+  --sheetwrite-size-compact: var(--sheetwrite-target-dense, 24px);
   --sheetwrite-size-control: max(
-    var(
-      --sheetwrite-target,
-      var(
-        --sheetwrite-tier-control,
-        var(--sheetwrite-target-fine, calc(var(--sheetwrite-unit-length) * 8))
-      )
-    ),
-    calc(1lh + 2 * var(--sheetwrite-space-2xs))
+    var(--sheetwrite-target, var(--sheetwrite-tier-control, var(--sheetwrite-target-fine, 32px))),
+    calc(1lh + 2 * var(--sheetwrite-space-sm))
   );
   /* A menu or list row; a touch screen makes it the whole target. */
   --sheetwrite-size-row: var(
