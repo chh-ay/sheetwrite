@@ -516,6 +516,47 @@ describe("XLSX pivot tables", () => {
     expect(report.pivots).toEqual([{ ...pivot, savedOutput: fresh }]);
     expect(cell_count(report)).toBe(0);
   });
+
+  // Excel's location covers the report body that the export writes as cells,
+  // with the offsets of its first header row, data row and data column. The
+  // offsets are Excel 16.0.20625's own, saved from the same layouts built in
+  // Excel: a one-cell location over written cells shows #SPILL! in Excel.
+  it.each([
+    ["row labels", pivot_on({}), [1, 1, 1]],
+    ["row and column labels", pivot_on({ columns: [1] }), [1, 2, 1]],
+    [
+      "two values",
+      pivot_on({
+        values: [
+          { field: 2, aggregation: "SUM" },
+          { field: 2, aggregation: "COUNT" },
+        ],
+      }),
+      [0, 1, 1],
+    ],
+    ["two tabular row fields", pivot_on({ rows: [0, 1], layout: "tabular" }), [1, 1, 2]],
+  ] as const)(
+    "writes the location of a pivot with %s over its output",
+    async (_, pivot, offsets) => {
+      const store = SheetwriteStore.fromSnapshot(authored([pivot]));
+      const result = store.getPivotResult("report", pivot.id);
+      expect(result?.status).toBe("ok");
+      const saved = await toXlsxWorkbook(store);
+      store.dispose();
+      const location =
+        /<location ref="([A-Z]+\d+(?::[A-Z]+\d+)?)" firstHeaderRow="(\d+)" firstDataRow="(\d+)" firstDataCol="(\d+)"/u.exec(
+          partText(saved, TABLE_ONE),
+        );
+      const last = `${String.fromCharCode(64 + (result?.cols ?? 0))}${result?.rows ?? 0}`;
+      expect(location?.slice(1).map((part, index) => (index === 0 ? part : Number(part)))).toEqual([
+        `A1:${last}`,
+        ...offsets,
+      ]);
+      // Excel 2010's setting that leaves out the Values row, as Sheetwrite lays the output out.
+      expect(partText(saved, TABLE_ONE)).toContain('hideValuesRow="1"');
+      expect(packageProblems(saved)).toEqual([]);
+    },
+  );
 });
 
 describe("XLSX pivot value number formats", () => {
@@ -912,6 +953,8 @@ describe("XLSX worksheet slicers and timelines", () => {
     expect(partText(saved, "xl/workbook.xml")).toContain(
       '<definedName name="Slicer_Region">#N/A</definedName>',
     );
+    // Excel keeps a pivot's slicers and timelines only when the pivot is newer than Excel 2007's.
+    expect(packageProblems(saved)).toEqual([]);
     const report = sheetNamed(await fromXlsxWorkbook(saved), "Report");
     expect(report.pivots).toEqual([pivot]);
     expect(report.slicers).toEqual(slicers);

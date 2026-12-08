@@ -220,10 +220,91 @@ function table_issues(part: string, table: XmlElement, facts: CacheFacts): strin
   return issues.map((issue) => `${part}: ${issue}`);
 }
 
+/** The column number of `letters`, A = 1. */
+function column_number(letters: string): number {
+  return [...letters].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0);
+}
+
+/** The letters of column `number`, 1 = A. */
+function column_letters(number: number): string {
+  let letters = "";
+  for (let rest = number; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((rest - 1) % 26)) + letters;
+  }
+  return letters;
+}
+
+/** The references of the cells a worksheet part writes. */
+function written_cells(files: Files, part: string): Set<string> {
+  const xml = new TextDecoder().decode(files[part] ?? new Uint8Array());
+  return new Set([...xml.matchAll(/<c r="([A-Z]+\d+)"/gu)].map((match) => match[1] ?? ""));
+}
+
+/**
+ * The problems of a table's `<location>` on a sheet that writes `cells`.
+ * Excel lays a refreshed pivot out over its whole report body, so a one-cell
+ * location (left for the reading application to lay out) must have no
+ * written output beside it, which Excel shows as #SPILL!. A larger location
+ * holds its first data row and column, the header row at or above the data.
+ */
+function location_issues(table: XmlElement, cells: ReadonlySet<string>): string[] {
+  const location = xmlChild(table, "location");
+  const match = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/u.exec(
+    location ? (xmlAttribute(location, "ref") ?? "") : "",
+  );
+  if (!location || !match) return ["has no location range"];
+  const [, first_col = "", first_row = "", last_col, last_row] = match;
+  if (last_col === undefined || last_row === undefined) {
+    const right = `${column_letters(column_number(first_col) + 1)}${first_row}`;
+    const below = `${first_col}${Number(first_row) + 1}`;
+    return cells.has(right) || cells.has(below)
+      ? ["its location is one cell, but the sheet writes its output beside it"]
+      : [];
+  }
+  const rows = Number(last_row) - Number(first_row) + 1;
+  const cols = column_number(last_col) - column_number(first_col) + 1;
+  const header_row = Number(xmlAttribute(location, "firstHeaderRow"));
+  const data_row = Number(xmlAttribute(location, "firstDataRow"));
+  const data_col = Number(xmlAttribute(location, "firstDataCol"));
+  const issues: string[] = [];
+  if (!(data_row < rows && data_col < cols)) {
+    issues.push("its first data cell is outside its location");
+  }
+  if (!(header_row <= data_row)) issues.push("its first header row is below its first data row");
+  return issues;
+}
+
+/**
+ * The problems of the PivotTables, by name, that the workbook's slicer and
+ * timeline caches connect: each must be updated in a version after Excel
+ * 2007 (3), or Excel treats it as a pivot in compatibility mode and drops its
+ * slicers and timelines without a repair.
+ */
+function slicer_version_issues(files: Files, tables: ReadonlyMap<string, XmlElement>): string[] {
+  const issues: string[] = [];
+  for (const relationship of partRelationships(files, "xl/workbook.xml").values()) {
+    if (!/\/(?:slicerCache|timelineCache)$/u.test(relationship.type)) continue;
+    const cache = partXml(files, relationship.target);
+    const connected = cache && xmlChild(cache, "pivotTables");
+    for (const entry of connected ? xmlChildren(connected, "pivotTable") : []) {
+      const name = xmlAttribute(entry, "name") ?? "";
+      const table = tables.get(name);
+      const version = Number((table && xmlAttribute(table, "updatedVersion")) ?? 0);
+      if (table && version <= 3) {
+        issues.push(
+          `${relationship.target}: PivotTable ${name} was last updated in version ${version}, so Excel drops the slicer`,
+        );
+      }
+    }
+  }
+  return issues;
+}
+
 /**
  * The PivotTable problems of a package: each workbook pivot cache resolves to a cache
  * definition, each worksheet pivot table to the cache its `cacheId` names, and each cache and
- * table holds what the other indexes.
+ * table holds what the other indexes. Each table's location covers its written output, and
+ * each table a slicer or timeline connects is updated after Excel 2007.
  */
 export function pivotPartProblems(files: Files): string[] {
   const workbook = partXml(files, "xl/workbook.xml");
@@ -248,13 +329,17 @@ export function pivotPartProblems(files: Files): string[] {
     issues.push(...checked.issues);
     caches.set(cache_id, { part: relationship.target, facts: checked.facts });
   }
-
+  const tables = new Map<string, XmlElement>();
   for (const sheet of workbookSheets(files, workbook)) {
+    let cells: Set<string> | undefined;
     for (const relationship of partRelationships(files, sheet.part).values()) {
       if (!relationship.type.endsWith("/pivotTable")) continue;
       const part = relationship.target;
       const table = partXml(files, part);
       if (!table) continue;
+      tables.set(xmlAttribute(table, "name") ?? "", table);
+      cells ??= written_cells(files, sheet.part);
+      issues.push(...location_issues(table, cells).map((issue) => `${part}: ${issue}`));
       const cache_id = xmlAttribute(table, "cacheId") ?? "";
       const cache = caches.get(cache_id);
       const cache_parts = [...partRelationships(files, part).values()]
@@ -272,5 +357,5 @@ export function pivotPartProblems(files: Files): string[] {
       issues.push(...table_issues(part, table, cache.facts));
     }
   }
-  return issues;
+  return [...issues, ...slicer_version_issues(files, tables)];
 }
