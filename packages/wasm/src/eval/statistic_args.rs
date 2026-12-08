@@ -165,8 +165,8 @@ impl StatisticArgs {
         for index in 0..values.arg_count() {
             let entries = values.arg(index).unwrap_or_default();
             args.start_arg();
-            if let Some(arg) = &mut args.current {
-                arg.cells = entries.len();
+            if let Some(argument) = &mut args.current {
+                argument.cells = entries.len();
             }
             for entry in entries {
                 args.push_value(&entry.value, entry.from_range);
@@ -260,9 +260,9 @@ impl StatisticArgs {
     /// Whether an argument is one empty cell, given alone rather than inside
     /// a larger range.
     pub(super) fn has_lone_empty_cell(&self) -> bool {
-        self.args
-            .iter()
-            .any(|arg| arg.cells == 1 && !arg.missing && matches!(arg.first, Value::Blank))
+        self.args.iter().any(|argument| {
+            argument.cells == 1 && !argument.missing && matches!(argument.first, Value::Blank)
+        })
     }
 
     fn start(&self, index: usize) -> usize {

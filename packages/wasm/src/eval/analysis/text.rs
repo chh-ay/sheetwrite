@@ -373,7 +373,7 @@ fn before_after(
 /// negative instance is #VALUE! (verified in Excel 16.0.20625).
 fn empty_text_before_after(
     context: &mut Context<'_, '_>,
-    args: &[Ast],
+    arguments: &[Ast],
     delimiters: &[String],
     instance: i64,
 ) -> Result<Value, FormulaError> {
@@ -383,13 +383,13 @@ fn empty_text_before_after(
     if delimiters.iter().any(String::is_empty) {
         return Ok(Value::text(""));
     }
-    not_found(context, args)
+    not_found(context, arguments)
 }
 
 /// The `if_not_found` argument of TEXTBEFORE and TEXTAFTER, or #N/A.
-fn not_found(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<Value, FormulaError> {
-    if optional_ast(args, 5).is_some() {
-        Ok(context.scalar(args, 5, Value::Blank))
+fn not_found(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<Value, FormulaError> {
+    if optional_ast(arguments, 5).is_some() {
+        Ok(context.scalar(arguments, 5, Value::Blank))
     } else {
         Err(FormulaError::Na)
     }

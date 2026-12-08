@@ -278,8 +278,7 @@ fn sum_product(values: &FuncAccumulator) -> Value {
     // An empty cell given alone is #VALUE!, while an empty cell inside a
     // larger range counts as 0: `SUMPRODUCT(A1)` of an empty A1 is #VALUE!
     // (verified in Excel 16.0.20625).
-    if shape == (1, 1) && (0..values.arg_count()).any(|argument| is_empty_value(values, argument))
-    {
+    if shape == (1, 1) && (0..values.arg_count()).any(|argument| is_empty_value(values, argument)) {
         return Value::Error(FormulaError::Value);
     }
 
@@ -394,7 +393,7 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
                 .checked_div(divisor)
                 .and_then(|part| part.checked_mul(value))
             {
-                Some(value) => value,
+                Some(multiple) => multiple,
                 None => return Value::Error(FormulaError::Num),
             };
         } else {
