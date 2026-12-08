@@ -5,10 +5,8 @@
 //! evaluation.
 
 use std::cmp::Ordering;
-use std::collections::hash_map::DefaultHasher;
 
 use rustc_hash::FxHashMap;
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, RangeFlags, Shape, SheetRef};
@@ -24,15 +22,17 @@ use super::matrix::{
     intersection_range, optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS,
     UNKNOWN_SIZE_PRECHARGE,
 };
-use super::range_view::{RowReader, ValueRows};
+use super::range_view::ValueRows;
 use super::reference::{RewriteAt, RewriteScope};
 use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values, number_from_value};
 use super::{expand_let_ast, ExpandedLet};
 use super::{placed_cell, EvalAt, EvalPass};
 
+mod items;
 mod produces;
 
+use items::{item_hash, items_equal};
 pub(crate) use produces::ast_produces_array;
 pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
@@ -1605,85 +1605,6 @@ fn runtime_reference_bound(
     }
 }
 
-/// The hash of UNIQUE item `item`: a row, or a column when `by_col`. A row
-/// is read as one slice, a column value by value. A number hashes `-0` as
-/// `0` and text hashes case-folded, so equal numbers and texts that differ
-/// only in case hash alike.
-fn item_hash(array: RowReader<'_>, item: usize, by_col: bool) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    if by_col {
-        for row in 0..array.shape().0 {
-            hash_item_value(array.value(row, item), &mut hasher);
-        }
-    } else {
-        for value in array.row(item) {
-            hash_item_value(Some(value), &mut hasher);
-        }
-    }
-    hasher.finish()
-}
-
-fn hash_item_value(value: Option<&Value>, hasher: &mut DefaultHasher) {
-    match value {
-        Some(Value::Number(number)) => {
-            0u8.hash(hasher);
-            let bits = if *number == 0.0 { 0 } else { number.to_bits() };
-            bits.hash(hasher);
-        }
-        Some(Value::Text(text)) => {
-            1u8.hash(hasher);
-            for character in text.chars().flat_map(char::to_lowercase) {
-                character.hash(hasher);
-            }
-        }
-        Some(Value::Bool(flag)) => {
-            2u8.hash(hasher);
-            flag.hash(hasher);
-        }
-        Some(Value::Blank) => 3u8.hash(hasher),
-        Some(Value::Error(error)) => {
-            4u8.hash(hasher);
-            error.slot().hash(hasher);
-        }
-        None => 5u8.hash(hasher),
-    }
-}
-
-fn items_equal(
-    array: RowReader<'_>,
-    left_index: usize,
-    right_index: usize,
-    by_col: bool,
-) -> Result<bool, FormulaError> {
-    if !by_col {
-        for (left, right) in array.row(left_index).iter().zip(array.row(right_index)) {
-            if !item_values_equal(left, right)? {
-                return Ok(false);
-            }
-        }
-        return Ok(true);
-    }
-    for row in 0..array.shape().0 {
-        let left = array.value(row, left_index).ok_or(FormulaError::Ref)?;
-        let right = array.value(row, right_index).ok_or(FormulaError::Ref)?;
-        if !item_values_equal(left, right)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Excel's UNIQUE keeps an empty cell apart from 0, "" and FALSE, which
-/// compare equal to it elsewhere; [`hash_item_value`] buckets it apart too.
-fn item_values_equal(left: &Value, right: &Value) -> Result<bool, FormulaError> {
-    Ok(match (left, right) {
-        (Value::Error(left_error), Value::Error(right_error)) => left_error == right_error,
-        (Value::Error(_), _) | (_, Value::Error(_)) => false,
-        (Value::Blank, other) | (other, Value::Blank) => matches!(other, Value::Blank),
-        _ => compare_values(left, right)? == Ordering::Equal,
-    })
-}
-
 /// TRIMRANGE trim mode bits; [`CellStore::eval_trim_range`] gives the modes.
 const TRIM_LEADING: u8 = 1;
 const TRIM_TRAILING: u8 = 2;
@@ -1736,8 +1657,10 @@ mod tests {
     /// on a hash collision.
     #[test]
     fn unique_equality_agrees_with_its_hash() {
-        use super::{hash_item_value, item_values_equal, DefaultHasher, Hasher};
+        use super::items::{hash_item_value, item_values_equal};
         use crate::types::Value;
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::Hasher;
 
         let hash = |value: &Value| {
             let mut hasher = DefaultHasher::new();
