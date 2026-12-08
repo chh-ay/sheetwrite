@@ -12,6 +12,7 @@ import type {
 import {
   CHART_AUTOMATIC_AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
@@ -57,8 +58,6 @@ import type { ZipPart } from "./zip.js";
 /** Axis ids are local to one chart part; each axis names the other as its crossing axis. */
 const CATEGORY_AXIS_ID = 1;
 const VALUE_AXIS_ID = 2;
-/** Excel's default doughnut hole, as a percentage of the radius. */
-const DOUGHNUT_HOLE_PERCENT = 50;
 
 /**
  * `c:smooth` of a line or scatter series: Smoothed line. It is written either
@@ -468,8 +467,11 @@ function chart_xml(
     // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
     xml.append('<c:marker val="1"/>');
   }
-  if (chart.kind === "doughnut")
-    xml.append(`<c:firstSliceAng val="0"/><c:holeSize val="${DOUGHNUT_HOLE_PERCENT}"/>`);
+  if (chart.kind === "doughnut") {
+    xml.append(
+      `<c:firstSliceAng val="0"/><c:holeSize val="${chart.holeSize ?? CHART_AUTOMATIC_HOLE_SIZE}"/>`,
+    );
+  }
   if (!circular) xml.append(`<c:axId val="${CATEGORY_AXIS_ID}"/><c:axId val="${VALUE_AXIS_ID}"/>`);
   xml.append(`</c:${plot}>`);
 

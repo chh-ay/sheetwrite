@@ -1683,11 +1683,10 @@ fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
             Value::Bool(_) => FIELD_BOOL,
             Value::Text(_) | Value::Blank | Value::Error(_) => continue,
         };
-        if seen == FIELD_BLANK {
-            seen = kind;
-        } else if seen != kind {
+        if seen != FIELD_BLANK && seen != kind {
             return (FIELD_MIXED, 0);
         }
+        seen = kind;
     }
     if seen != FIELD_NUMBER {
         return (seen, 0);

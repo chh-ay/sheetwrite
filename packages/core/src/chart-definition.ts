@@ -61,6 +61,8 @@ const MAX_LEGACY_STYLE = 48;
 const MAX_GAP_WIDTH = 500;
 /** Excel's Series Overlap runs from -100 to 100%. */
 const MAX_OVERLAP = 100;
+/** Excel's Doughnut Hole Size runs from 1 to 90%. */
+const MAX_HOLE_SIZE = 90;
 /** Excel's font sizes run from 1 to 400 points. */
 const MAX_FONT_POINTS = 400;
 const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/i;
@@ -237,6 +239,10 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       : null,
   overlap: (value) =>
     Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
+  holeSize: (value) =>
+    Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_HOLE_SIZE
+      ? value
+      : null,
   deletedLegendEntries: legend_entries,
   plotArea: shape,
 };
