@@ -1235,9 +1235,8 @@ impl CellStore {
         for definition in definitions {
             let kept = previous
                 .iter_mut()
-                .find(|pivot| {
-                    pivot
-                        .as_ref()
+                .find(|slot| {
+                    slot.as_ref()
                         .is_some_and(|pivot| pivot.saved.id == definition.id)
                 })
                 .and_then(Option::take);
@@ -2202,8 +2201,9 @@ impl CellStore {
     ) -> bool {
         pivot.layout = None;
         pivot.error = Some(error);
-        let (changed, attempt) = self.show_output_error(owner, pivot.saved.anchor, error, attempt);
-        pivot.attempt = attempt;
+        let (changed, shown_attempt) =
+            self.show_output_error(owner, pivot.saved.anchor, error, attempt);
+        pivot.attempt = shown_attempt;
         changed
     }
 

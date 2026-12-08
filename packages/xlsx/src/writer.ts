@@ -44,6 +44,7 @@ import {
   validateCodecSnapshot,
   type XlsxCodecContext,
 } from "./resources.js";
+import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
 import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
@@ -88,15 +89,17 @@ export interface WorkbookWriteHook {
   readonly contentTypeDefaults?: readonly { extension: string; contentType: string }[];
   /** Books of the kept external link parts, in the order formulas number them. */
   readonly externalBooks?: readonly string[];
+  /** The names of the kept slicer and timeline caches, lower-cased, which new caches avoid. */
+  readonly slicerCacheNames?: ReadonlySet<string>;
   /**
-   * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`;
-   * the writer wraps them in `<pivotCaches>` and `<externalReferences>`, and
-   * writes `extensions`, whole `<ext>` elements, in the workbook `<extLst>`.
+   * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`,
+   * which the writer wraps in `<pivotCaches>` and `<externalReferences>`, and
+   * the slicer caches it lists in the workbook `<extLst>`.
    */
   workbookXml?(ids: readonly string[]): {
     pivotCaches?: readonly string[];
     externalReferences?: readonly string[];
-    extensions?: readonly string[];
+    slicerLists?: SlicerLists;
   };
   /** Called for every written sheet; `firstTableId` is the part id of its first table. */
   sheet?(
@@ -106,8 +109,8 @@ export interface WorkbookWriteHook {
     | {
         relationships?: readonly ExtraRelationship[];
         beforeLegacyDrawing?(ids: readonly string[]): string;
-        /** Whole `<ext>` elements for the worksheet `<extLst>`. */
-        extensions?(ids: readonly string[]): readonly string[];
+        /** The slicer and timeline parts the worksheet `<extLst>` lists. */
+        slicerLists?(ids: readonly string[]): SlicerLists;
       }
     | undefined;
   cellRows?(sheet: SheetSnapshot): Iterable<{ row: number; cells: readonly AbsoluteCell[] }>;
@@ -500,7 +503,7 @@ function* write_workbook_parts(
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
   });
-  const slicers = prepareSlicers(snapshot, ordered, pivots, context);
+  const slicers = prepareSlicers(snapshot, ordered, pivots, hook?.slicerCacheNames, context);
   const metadata_name = metadata_sheet_name(snapshot);
   const overrides: ContentTypeOverride[] = [
     { part: "xl/workbook.xml", contentType: WORKBOOK_CONTENT },
@@ -684,7 +687,10 @@ function* write_workbook_parts(
       context,
       pivot_caches,
       external_references,
-      [...(workbook_extra?.extensions ?? []), ...(slicers?.workbookExtensions(slicer_ids) ?? [])],
+      slicerListExtensions("workbook", [
+        workbook_extra?.slicerLists,
+        slicers?.workbookLists(slicer_ids),
+      ]),
       [...(slicers?.definedNames ?? []), ...query_table_names],
     ),
   };
