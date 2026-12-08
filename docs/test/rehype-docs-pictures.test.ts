@@ -37,7 +37,7 @@ test("a placed diagram follows its heading, and the page imports the picture and
       "## What happens on an edit",
       "## Spills",
       "Text.",
-      "## Paged data and loading",
+      "## Paged data and values still loading",
       "## Errors are values",
       "## Volatile functions",
     ].join("\n\n"),

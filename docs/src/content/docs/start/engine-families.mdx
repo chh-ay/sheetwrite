@@ -36,7 +36,7 @@ Brotli. The [function catalog](/docs/reference/formula-functions/) lists every f
 ## While a family loads
 
 A formula that calls a function of a family that has not loaded shows `#GETTING_DATA`, with the faint
-loading bar that a cell of [paged data](/docs/concepts/calculation-engine/#paged-data-and-gettingdata)
+loading bar that a cell of [paged data](/docs/concepts/calculation-engine/#paged-data-and-values-still-loading)
 shows. `getCell` returns the `#GETTING_DATA` error value. The family starts loading at once:
 Sheetwrite asks for the families that new formulas need after each commit, and for the families
 of a workbook's formulas when the workbook loads. Families load in parallel. When a family
