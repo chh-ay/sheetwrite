@@ -502,7 +502,7 @@ export function FirstGridFigure(): JSX.Element {
 export function EngineFamiliesFigure(): JSX.Element {
   return (
     <FanFigure
-      note="A formula whose family is still loading shows `#LOADING!`, then calculates."
+      note="A formula whose family is still loading shows `#GETTING_DATA`, then calculates."
       source={{
         title: "Primary module",
         code: ["@sheetwrite/wasm"],
@@ -511,7 +511,7 @@ export function EngineFamiliesFigure(): JSX.Element {
       text={{
         title: "One engine, loaded by family",
         description:
-          "@sheetwrite/wasm is one engine: a primary module with storage, recalculation and the standard functions, and thirteen families that load the first time a formula needs them. The function families are stats, finance, engineering, math, array, lambda, text, dates and database; pivot holds pivot tables and the data model; xlsx, memory and functions hold XLSX formula conversion, memory statistics and host functions. A formula whose family is still loading shows #LOADING!, then calculates. Node loads every family with the engine.",
+          "@sheetwrite/wasm is one engine: a primary module with storage, recalculation and the standard functions, and thirteen families that load the first time a formula needs them. The function families are stats, finance, engineering, math, array, lambda, text, dates and database; pivot holds pivot tables and the data model; xlsx, memory and functions hold XLSX formula conversion, memory statistics and host functions. A formula whose family is still loading shows #GETTING_DATA, then calculates. Node loads every family with the engine.",
       }}
       tiles={[
         {

@@ -135,8 +135,8 @@ type CellValue =
   | { kind: "formula"; src: string }; // authoritative source; "=" is optional at storage
 ```
 
-An error value is one of Excel's seven error constants (`CELL_ERROR_CODES`):
-`#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` and `#N/A`. It is what
+An error value is one of Excel's error constants (`CELL_ERROR_CODES`):
+`#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#N/A`, `#SPILL!`, `#CALC!` and `#GETTING_DATA`. It is what
 a user gets by typing `#N/A` into a cell, as in Excel: formulas read it as an
 error (`ISNA` is `TRUE`, `SUM` returns `#N/A`). The text `"#N/A"` is a literal.
 `getCell(addr).error` names the error constant a cell holds; its `resolved`

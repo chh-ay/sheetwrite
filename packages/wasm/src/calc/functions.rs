@@ -241,7 +241,9 @@ const fn ascii_upper(byte: u8) -> u8 {
     }
 }
 
-fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
+/// How a registered upper-case function name sorts against `input`, a name
+/// in any letter case: by length, then byte by byte as upper case.
+pub(super) fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
     let length_order = registered.len().cmp(&input.len());
 
     if length_order != Ordering::Equal {
@@ -311,6 +313,24 @@ macro_rules! define_function_registry {
                 Func::Single => "SINGLE",
                 #[cfg(feature = "analysis")]
                 Func::Analysis(id) => crate::eval::analysis::name(id),
+            }
+        }
+
+        /// The index of `func`'s argument shape in `signatures::PROFILES`,
+        /// found from its name at compile time; 0 checks nothing.
+        #[cfg_attr(
+            not(feature = "analysis"),
+            expect(
+                clippy::missing_const_for_fn,
+                reason = "with the analysis feature it reads the family table, which a const fn cannot"
+            )
+        )]
+        pub(super) fn func_profile(func: Func) -> u8 {
+            match func {
+                $(Func::$variant => const { super::signatures::profile_of($canonical) },)+
+                Func::AnchorArray | Func::Union | Func::Intersect | Func::Single => 0,
+                #[cfg(feature = "analysis")]
+                Func::Analysis(id) => crate::eval::analysis::profile(id),
             }
         }
     };
