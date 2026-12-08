@@ -17,6 +17,7 @@
 use std::cell::Cell;
 
 mod cols;
+mod directory;
 mod rows;
 mod transfer;
 
@@ -24,13 +25,11 @@ use super::{DirtyRowWrite, SourceCell, MAX_PAGE_CHUNK_ROWS};
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::graph::DirtyRect;
 use crate::memory::{
-    MemoryOwnerStats, StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
+    StoreMemoryStats, FORMULAS, PAGED_DIRTY_BITMAPS, PAGED_INDEXES, PAGED_KINDS,
     PAGED_LOADED_BITMAPS, PAGED_PAYLOADS, PAGED_STYLES,
 };
-use crate::transfer::Writer;
-#[cfg(any(target_arch = "wasm32", test))]
-use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, KIND_EMPTY};
+use directory::Directory;
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -98,117 +97,6 @@ fn allocate<T>(slab: &mut Vec<T>, free: &mut Vec<u32>, value: T) -> u32 {
 
     slab.push(value);
     (slab.len() - 1) as u32
-}
-
-/// log2 of the block ids in one directory leaf.
-const LEAF_SHIFT: u32 = 6;
-/// Block ids per directory leaf: 256 B of ids.
-const LEAF_IDS: usize = 1 << LEAF_SHIFT;
-
-/// Maps (column, block) to a slab id or [`NONE`] through two levels:
-/// `columns[col][block / LEAF_IDS]` names a leaf of [`LEAF_IDS`] ids in
-/// `leaves`. A column's leaf list grows only to its highest touched block, and
-/// a leaf is freed when its last id clears, so the directory follows the live
-/// blocks rather than the extent a scroll has passed.
-#[derive(Default)]
-struct Directory {
-    columns: Vec<Vec<u32>>,
-    leaves: Vec<u32>,
-    /// Live ids per leaf.
-    leaf_ids: Vec<u32>,
-    free_leaves: Vec<u32>,
-}
-
-impl Directory {
-    #[inline]
-    fn get(&self, col: usize, block: usize) -> u32 {
-        let Some(leaves) = self.columns.get(col) else {
-            return NONE;
-        };
-
-        match leaves.get(block >> LEAF_SHIFT) {
-            None | Some(&NONE) => NONE,
-            Some(&leaf) => self.leaves[leaf as usize * LEAF_IDS + (block & (LEAF_IDS - 1))],
-        }
-    }
-
-    fn set(&mut self, col: usize, block: usize, id: u32) {
-        if self.columns.len() <= col {
-            self.columns.resize_with(col + 1, Vec::new);
-        }
-
-        let leaf_index = block >> LEAF_SHIFT;
-        let leaves = &mut self.columns[col];
-        if leaves.len() <= leaf_index {
-            leaves.resize(leaf_index + 1, NONE);
-        }
-
-        if leaves[leaf_index] == NONE {
-            let leaf = if let Some(reused) = self.free_leaves.pop() {
-                reused
-            } else {
-                self.leaves.resize(self.leaves.len() + LEAF_IDS, NONE);
-                self.leaf_ids.push(0);
-                (self.leaf_ids.len() - 1) as u32
-            };
-            leaves[leaf_index] = leaf;
-        }
-
-        let leaf = leaves[leaf_index] as usize;
-        let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
-        self.leaf_ids[leaf] += u32::from(*entry == NONE);
-        *entry = id;
-    }
-
-    fn clear(&mut self, col: usize, block: usize) {
-        let leaf_index = block >> LEAF_SHIFT;
-        let leaf = self.columns[col][leaf_index] as usize;
-        let entry = &mut self.leaves[leaf * LEAF_IDS + (block & (LEAF_IDS - 1))];
-        if *entry == NONE {
-            return;
-        }
-
-        *entry = NONE;
-        self.leaf_ids[leaf] -= 1;
-
-        if self.leaf_ids[leaf] == 0 {
-            self.columns[col][leaf_index] = NONE;
-            self.free_leaves.push(leaf as u32);
-        }
-    }
-
-    fn add_memory_stats(&self, owner: &mut MemoryOwnerStats) {
-        owner.add_vec::<Vec<u32>>(self.columns.len(), self.columns.capacity());
-        for leaves in &self.columns {
-            owner.add_vec::<u32>(leaves.len(), leaves.capacity());
-        }
-        owner.add_vec::<u32>(self.leaves.len(), self.leaves.capacity());
-        owner.add_vec::<u32>(self.leaf_ids.len(), self.leaf_ids.capacity());
-        owner.add_vec::<u32>(self.free_leaves.len(), self.free_leaves.capacity());
-    }
-
-    fn write_transfer(&self, out: &mut Writer) {
-        out.usize(self.columns.len());
-        for leaves in &self.columns {
-            out.ints(leaves);
-        }
-        out.ints(&self.leaves);
-        out.ints(&self.leaf_ids);
-        out.ints(&self.free_leaves);
-    }
-
-    #[cfg(any(target_arch = "wasm32", test))]
-    fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
-        let columns = (0..input.count()?)
-            .map(|_| input.ints())
-            .collect::<TransferResult<_>>()?;
-        Ok(Self {
-            columns,
-            leaves: input.ints()?,
-            leaf_ids: input.ints()?,
-            free_leaves: input.ints()?,
-        })
-    }
 }
 
 /// One source cell of paged storage as a read finds it: its scalar and

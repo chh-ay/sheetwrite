@@ -9,7 +9,7 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 use std::rc::Rc;
 
-use crate::calc::{Ast, Func, RangeFlags, Shape, SheetRef};
+use crate::calc::{Ast, Func, RangeFlags, SheetRef};
 #[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -34,92 +34,11 @@ mod produces;
 
 use items::{item_hash, items_equal};
 pub(crate) use produces::ast_produces_array;
+pub(crate) use produces::call_shape;
 pub(crate) use produces::node_shape;
 pub(crate) use produces::produces_array_with;
+pub(super) use produces::static_integer;
 pub(crate) use produces::Shapes;
-
-pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
-    match ast? {
-        Ast::Num(value)
-            if value.is_finite() && *value >= i64::MIN as f64 && *value <= i64::MAX as f64 =>
-        {
-            Some(value.trunc() as i64)
-        }
-        Ast::Neg(inner, _) => static_integer(Some(inner)).and_then(i64::checked_neg),
-        Ast::Pos(inner, _) => static_integer(Some(inner)),
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::Cell(..)
-        | Ast::SheetCell(..)
-        | Ast::AbsCell(..)
-        | Ast::Range(..)
-        | Ast::SheetRange(..)
-        | Ast::AbsRange(..)
-        | Ast::SheetSpan(_)
-        | Ast::InvalidRef
-        | Ast::Func(..)
-        | Ast::UnknownFunc(..)
-        | Ast::Bin(..)
-        | Ast::Cmp(..)
-        | Ast::Percent(..)
-        | Ast::LetSlot { .. }
-        | Ast::LetName { .. }
-        | Ast::Array { .. } => None,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => None,
-    }
-}
-
-/// The [`Shape`] of a call of `func` with `args`, decided once when the call
-/// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm:
-/// OFFSET, INDIRECT, `A1#` and a family with array hooks are decided when
-/// asked, the array functions are arrays, LET and the branch functions are
-/// arrays when an argument is, INDEX when it selects a whole row or column,
-/// and every other function when an argument that takes one value is.
-pub(crate) fn call_shape(func: Func, arguments: &[Ast]) -> Shape {
-    match func {
-        Func::AnchorArray | Func::Offset | Func::Indirect => Shape::Dynamic,
-        #[cfg(feature = "analysis")]
-        Func::Analysis(id) if super::analysis::family(id).array.is_some() => Shape::Dynamic,
-        Func::Intersect
-        | Func::Filter
-        | Func::Sort
-        | Func::Unique
-        | Func::Transpose
-        | Func::Sequence
-        | Func::Take
-        | Func::Drop
-        | Func::ChooseCols
-        | Func::ChooseRows
-        | Func::TrimRange => Shape::Array,
-        Func::Let
-        | Func::If
-        | Func::IfError
-        | Func::IfNa
-        | Func::Ifs
-        | Func::Switch
-        | Func::Choose => Shape::any(arguments.iter().map(node_shape)),
-        Func::Index if index_selects_whole_axis(arguments) => Shape::Array,
-        Func::Index => Shape::Scalar,
-        _ => {
-            let value_args = super::lift::value_args(func);
-            Shape::any(
-                arguments
-                    .iter()
-                    .enumerate()
-                    .filter(|&(index, _)| value_args.takes(index))
-                    .map(|(_, argument)| node_shape(argument)),
-            )
-        }
-    }
-}
 
 fn sequence_shape(arguments: &[Ast]) -> FormulaResult<ArrayShape> {
     if arguments.is_empty() || arguments.len() > 4 {
