@@ -407,6 +407,9 @@ struct Pivot {
     /// them rebuild it, and output over any of them shows `#SPILL!`. No key
     /// index or row map is kept.
     related: Option<Box<[SourceRect]>>,
+    /// The digest of the item combinations the cache holds after its base
+    /// rows (see `model_items`); `None` without them.
+    items: Option<u64>,
     /// The layout of the installed output.
     layout: Option<PivotLayout>,
     error: Option<FormulaError>,
@@ -437,6 +440,7 @@ impl Pivot {
             cache: None,
             source: None,
             related: None,
+            items: None,
             layout: None,
             error: None,
             attempt: None,
@@ -1549,12 +1553,14 @@ impl CellStore {
             *related = rects.into_boxed_slice();
         }
 
-        // Item combinations follow the model's tables, so they build anew.
+        // Other item combinations shift the rows after the base rows.
+        let items = source
+            .model
+            .as_ref()
+            .and_then(|model| model.items.as_ref())
+            .map(|items| items.digest);
         let updated = pivot.source == Some(rect)
-            && source
-                .model
-                .as_ref()
-                .is_none_or(|model| model.items.is_none())
+            && pivot.items == items
             && pivot
                 .pending
                 .apply(pivot.cache.as_mut(), &pivot.saved.definition, &source);
@@ -1563,6 +1569,7 @@ impl CellStore {
             // `None` when the build fails.
             pivot.cache = None;
             pivot.source = Some(rect);
+            pivot.items = items;
             let mut cache = PivotCache::build(&pivot.saved.definition, &source)?;
             cache.name_measures(|id| {
                 self.measure_by_id(id)

@@ -6,9 +6,11 @@
 //! reach; the layout then leaves out the items whose every measure is
 //! BLANK (see `model_layout`).
 
-use rustc_hash::FxHashSet;
+use std::hash::{Hash, Hasher};
 
-use super::relationships::KeyColumn;
+use rustc_hash::{FxHashSet, FxHasher};
+
+use super::relationships::{KeyColumn, Relationship};
 use super::CellStore;
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
@@ -27,6 +29,25 @@ pub(super) struct ItemField<'a> {
     pub(super) table: &'a str,
 }
 
+/// A relationship whose many-side rows the model source has already mapped
+/// to one-side rows or markers, so the search reads its markers instead of
+/// mapping the keys again.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MappedRelationship<'a> {
+    pub(super) relationship: &'a Relationship,
+    pub(super) rows: &'a [u32],
+}
+
+/// What the item search reads: the store, the base table, the model fields
+/// and the relationships already mapped.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ItemSource<'a> {
+    pub(super) store: &'a CellStore,
+    pub(super) base: &'a str,
+    pub(super) fields: &'a [ItemField<'a>],
+    pub(super) mapped: &'a [MappedRelationship<'a>],
+}
+
 /// The combinations of a model pivot's items, one source row each.
 #[derive(Debug, Default)]
 pub(super) struct ModelItems {
@@ -36,6 +57,9 @@ pub(super) struct ModelItems {
     width: usize,
     /// The combinations, row-major, `width` values each.
     values: Vec<Value>,
+    /// A hash of the combinations: a cache built with combinations of
+    /// another digest must build again.
+    pub(super) digest: u64,
 }
 
 impl ModelItems {
@@ -66,15 +90,13 @@ struct TableItems<'a> {
     tuples: Vec<Value>,
 }
 
-/// The item combinations of a pivot over `base` with model `fields`;
-/// `None` when the base rows already reach every item Excel lists, or past
+/// The item combinations of a pivot over `source`; `None` when the base
+/// rows already reach every item Excel lists, or past
 /// [`MAX_ITEM_COMBINATIONS`]. Only a pivot whose every value is a measure
 /// lists items its rows do not reach: an aggregate of a column is BLANK
 /// without rows.
 pub(super) fn model_items(
-    store: &CellStore,
-    base: &str,
-    fields: &[ItemField<'_>],
+    source: &ItemSource<'_>,
     definition: &PivotDefinition,
 ) -> Option<ModelItems> {
     let measures_only = !definition.values.is_empty()
@@ -93,10 +115,12 @@ pub(super) fn model_items(
         return None;
     }
     let mut tables: Vec<TableItems<'_>> = Vec::new();
-    for &field in &axis {
-        let table = fields.get(field)?.table;
+    let filters = definition.filters.iter().map(|filter| filter.field);
+    for field in axis.iter().copied().chain(filters) {
+        let table = source.fields.get(field)?.table;
         match tables.iter_mut().find(|items| items.table == table) {
-            Some(items) => items.fields.push(field),
+            Some(items) if !items.fields.contains(&field) => items.fields.push(field),
+            Some(_) => {}
             None => tables.push(TableItems {
                 table,
                 fields: vec![field],
@@ -104,35 +128,25 @@ pub(super) fn model_items(
             }),
         }
     }
-    if let [only] = tables.as_slice() {
-        if only.table == base && !has_blank_row(store, base) {
-            return None;
-        }
-    }
-    for filter in &definition.filters {
-        let table = fields.get(filter.field)?.table;
-        if axis.contains(&filter.field) {
-            continue;
-        }
-        match tables.iter_mut().find(|items| items.table == table) {
-            Some(items) => items.fields.push(filter.field),
-            None => tables.push(TableItems {
-                table,
-                fields: vec![filter.field],
-                tuples: Vec::new(),
-            }),
-        }
+    let axis_tables = tables
+        .iter()
+        .filter(|items| items.fields.iter().any(|field| axis.contains(field)));
+    if axis_tables.clone().count() == 1
+        && axis_tables.clone().all(|items| items.table == source.base)
+        && !has_blank_row(source, source.base)
+    {
+        return None;
     }
     let mut combinations = 1_usize;
     for items in &mut tables {
-        items.tuples = table_tuples(store, fields, &items.fields, items.table, definition)?;
+        items.tuples = table_tuples(source, &items.fields, items.table, definition)?;
         let count = crate::convert::div_floor(items.tuples.len(), items.fields.len());
         combinations = combinations.checked_mul(count)?;
         if combinations > MAX_ITEM_COMBINATIONS {
             return None;
         }
     }
-    Some(cross_join(&tables, fields.len(), combinations))
+    Some(cross_join(&tables, source.fields.len(), combinations))
 }
 
 /// The distinct tuples of `table`'s rows at `columns` (model field
@@ -142,8 +156,7 @@ pub(super) fn model_items(
 /// only report filters keeps one passing tuple, which every combination
 /// shares; `None` when none passes.
 fn table_tuples(
-    store: &CellStore,
-    fields: &[ItemField<'_>],
+    source: &ItemSource<'_>,
     columns: &[usize],
     table: &str,
     definition: &PivotDefinition,
@@ -151,19 +164,21 @@ fn table_tuples(
     let only_filters = columns
         .iter()
         .all(|field| !definition.rows.contains(field) && !definition.columns.contains(field));
-    let rows = fields.get(*columns.first()?)?.column.rows;
+    let rows = source.fields.get(*columns.first()?)?.column.rows;
     let mut seen: FxHashSet<Vec<KeyPart>> = FxHashSet::default();
+    let mut keys: Vec<KeyPart> = Vec::with_capacity(columns.len());
     let mut tuples = Vec::new();
     let mut folded = String::new();
-    let blank_row = has_blank_row(store, table).then_some(None);
+    let blank_row = has_blank_row(source, table).then_some(None);
     for row in (0..rows).map(Some).chain(blank_row) {
+        // A repeated tuple costs its keys only.
+        if !row_keys(source, columns, row, &mut keys) || seen.contains(keys.as_slice()) {
+            continue;
+        }
+        seen.insert(keys.clone());
         let tuple: Vec<Value> = columns
             .iter()
-            .map(|&field| {
-                row.map_or(Value::Blank, |found| {
-                    store.key_value(fields[field].column, found)
-                })
-            })
+            .map(|&field| cell_value(source, field, row))
             .collect();
         let passes = definition.filters.iter().all(|filter| {
             columns
@@ -171,10 +186,7 @@ fn table_tuples(
                 .position(|&field| field == filter.field)
                 .is_none_or(|position| filter.keeps(&tuple[position], &mut folded))
         });
-        let Ok(keys) = tuple.iter().map(key_part).collect::<Result<Vec<_>, _>>() else {
-            continue;
-        };
-        if passes && seen.insert(keys) {
+        if passes {
             tuples.extend(tuple);
             if only_filters {
                 break;
@@ -182,6 +194,31 @@ fn table_tuples(
         }
     }
     (!tuples.is_empty()).then_some(tuples)
+}
+
+/// Field `field` of data row `row`, or BLANK for the blank row (`None`).
+fn cell_value(source: &ItemSource<'_>, field: usize, row: Option<u32>) -> Value {
+    row.map_or(Value::Blank, |found| {
+        source.store.key_value(source.fields[field].column, found)
+    })
+}
+
+/// Fills `keys` with the group keys of `row` at `columns`; `false` when one
+/// holds an error, which no item lists.
+fn row_keys(
+    source: &ItemSource<'_>,
+    columns: &[usize],
+    row: Option<u32>,
+    keys: &mut Vec<KeyPart>,
+) -> bool {
+    keys.clear();
+    for &field in columns {
+        match key_part(&cell_value(source, field, row)) {
+            Ok(key) => keys.push(key),
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
 /// Every combination of one tuple per table, the first table's tuples
@@ -208,29 +245,46 @@ fn cross_join(tables: &[TableItems<'_>], field_count: usize, combinations: usize
         }
         values.extend(row.iter().rev().flat_map(|tuple| tuple.iter().cloned()));
     }
+    let mut hasher = FxHasher::default();
+    positions.hash(&mut hasher);
+    for value in &values {
+        key_part(value).ok().hash(&mut hasher);
+    }
     ModelItems {
         positions,
         width,
         values,
+        digest: hasher.finish(),
     }
 }
 
 /// Whether a key of a relationship into `table`, active or not, matches
 /// no row of it, so `table` has the blank row that DAX relates such keys
-/// to and Excel lists as "(blank)".
-fn has_blank_row(store: &CellStore, table: &str) -> bool {
-    store
+/// to and Excel lists as "(blank)". A relationship the model source has
+/// mapped is read from its map; any other is mapped here.
+fn has_blank_row(source: &ItemSource<'_>, table: &str) -> bool {
+    let unmatched = |rows: &[u32]| {
+        rows.iter()
+            .any(|&row| matches!(row, NO_MATCH | BLANK_KEY | KEY_ERROR))
+    };
+    source
+        .store
         .relationships
         .as_deref()
         .into_iter()
         .flatten()
         .filter(|relationship| !relationship.is_measure() && relationship.to.table == table)
         .any(|relationship| {
-            store.relationship_rows(relationship).is_ok_and(|mapped| {
-                mapped
-                    .rows
-                    .iter()
-                    .any(|&row| matches!(row, NO_MATCH | BLANK_KEY | KEY_ERROR))
-            })
+            match source
+                .mapped
+                .iter()
+                .find(|mapped| std::ptr::eq(mapped.relationship, relationship))
+            {
+                Some(mapped) => unmatched(mapped.rows),
+                None => source
+                    .store
+                    .relationship_rows(relationship)
+                    .is_ok_and(|mapping| unmatched(&mapping.rows)),
+            }
         })
 }

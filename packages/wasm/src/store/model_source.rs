@@ -5,7 +5,7 @@
 //! through it. The index is freed once its map is built, and the maps live
 //! only as long as the source; nothing is kept between recomputes.
 
-use super::model_items::{model_items, ItemField, ModelItems};
+use super::model_items::{model_items, ItemField, ItemSource, MappedRelationship, ModelItems};
 use super::pivots::SourceRect;
 use super::relationships::{
     ColumnRef, KeyColumn, Relationship, RelationshipError, RelationshipRows,
@@ -104,7 +104,23 @@ impl<'a> ModelSource<'a> {
                 table: routes[field.route].0,
             })
             .collect();
-        let items = model_items(store, base, &item_fields, definition);
+        let mapped: Vec<MappedRelationship<'_>> = routes
+            .iter()
+            .zip(&hops)
+            .filter_map(|(route, hop)| {
+                Some(MappedRelationship {
+                    relationship: route.2?,
+                    rows: &hop.as_ref()?.rows,
+                })
+            })
+            .collect();
+        let source = ItemSource {
+            store,
+            base,
+            fields: &item_fields,
+            mapped: &mapped,
+        };
+        let items = model_items(&source, definition);
         let first_row = base_table.row_start + u32::from(base_table.header_row);
         let end = base_table.row_end + 1 - u32::from(base_table.totals_row);
         Ok(Self {
