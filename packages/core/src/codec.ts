@@ -15,6 +15,13 @@ export {
   isCellPatternStyle,
   sanitizeGradientFill,
 } from "./cell-style-fields.js";
+export {
+  CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_POINTS,
+  CHART_AUTOMATIC_OVERLAP,
+} from "./chart-automatic.js";
 export { CHART_PALETTES } from "./chart-definition.js";
 export {
   chartCssColor,
@@ -53,6 +60,7 @@ export {
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
 export { formatNumber } from "./number-format.js";
+export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,

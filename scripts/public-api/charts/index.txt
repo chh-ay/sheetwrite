@@ -42,7 +42,10 @@ interface ChartDefinition
       | "top"
       | "right"
       | "bottom"
-      | "left";
+      | "left"
+      | "topRight";
+    legendOverlay?: boolean;
+    deletedLegendEntries?: number[];
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];

@@ -17,6 +17,6 @@ The [Data model showcase](https://www.sheetwrite.dev/showcases/data-model/) has 
 Expected:
 
 - Excel opens the file without a repair message.
-- `Report` holds the pivot's values, with the measure `Average order`, as plain cells: Excel shows no PivotTable there.
+- `Report` holds the pivot's values, with the measure `Average order`, as plain cells: Excel shows no PivotTable there. `GETPIVOTDATA` in column H shows `#REF!`, because no PivotTable is there.
 - `Orders` holds the table `Orders`, and `Lookups` the tables `Products` and `Regions`.
-- Excel lists no relationship, no data model table and no measure.
+- Excel lists the relationships `Orders[Product] → Products[Product ID]` and `Orders[Region] → Regions[Code]`, the model tables `Orders`, `Products` and `Regions`, and the measure `Average order`, whose formula is `SUM(Orders[Amount])/COUNT(Orders[Amount])`.

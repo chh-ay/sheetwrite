@@ -4,6 +4,7 @@
 // Label Options and Number, under Excel's names. Each change is ONE
 // `grid.setChart`, so one undo step.
 
+import { resolveChartView } from "../charts-live.js";
 import { h } from "../dom.js";
 import { dropdown, type DropdownOption } from "../dropdown.js";
 import type {
@@ -34,6 +35,7 @@ export type ChartFormatElement =
   | "x"
   | "y"
   | "dataLabels"
+  | "legend"
   | `series-${number}`;
 
 const MISSING_CHART = "This chart no longer exists.";
@@ -122,6 +124,7 @@ function element_options(chart: ChartDefinition): DropdownOption[] {
           ["y", bar ? "Vertical (Category) Axis" : "Vertical (Value) Axis"],
         ] as DropdownOption[])),
     ["dataLabels", "Data Labels"],
+    ...(chart.legend === "none" ? [] : ([["legend", "Legend"]] as DropdownOption[])),
     ...chart.series.map((series, index): DropdownOption => [
       `series-${index}`,
       `Series "${series.name ?? `Series${index + 1}`}"`,
@@ -134,6 +137,7 @@ function pane_title(element: ChartFormatElement): string {
   if (element === "chartArea") return "Format Chart Area";
   if (element === "plotArea") return "Format Plot Area";
   if (element === "dataLabels") return "Format Data Labels";
+  if (element === "legend") return "Format Legend";
   if (element === "x" || element === "y") return "Format Axis";
   return "Format Data Series";
 }
@@ -182,7 +186,10 @@ export function formatChartPanel(
           target.append(h("p", "sheetwrite-panel-note", MISSING_CHART));
           return;
         }
-        target.append(...element_sections(chart, element, commit, reopen));
+        // The series names the chart shows, read from their cells.
+        const names =
+          resolveChartView(grid.store, ref.sheet, ref.id)?.series.map((entry) => entry.name) ?? [];
+        target.append(...element_sections(chart, element, commit, reopen, names));
       };
       build(body);
       return grid.on("change", () => rebuildPanel(body, build));
@@ -197,6 +204,7 @@ function element_sections(
   element: ChartFormatElement,
   commit: Commit,
   pick: (element: ChartFormatElement) => void,
+  names: readonly string[],
 ): HTMLElement[] {
   const options = element_section(chart, element, pick);
   if (element === "chartArea" || element === "plotArea") {
@@ -206,6 +214,7 @@ function element_sections(
   }
   if (element === "x" || element === "y")
     return [options, ...axis_sections(chart, element, commit)];
+  if (element === "legend") return [options, ...legend_sections(chart, commit, names)];
   if (element === "dataLabels") {
     return [
       options,
@@ -247,6 +256,67 @@ function element_sections(
     ),
   );
   return [options, ...sections];
+}
+
+/** Format Legend › Legend Options: Excel's positions, in its order. */
+const LEGEND_POSITION_OPTIONS: readonly DropdownOption[] = [
+  ["top", "Top"],
+  ["bottom", "Bottom"],
+  ["left", "Left"],
+  ["right", "Right"],
+  ["topRight", "Top Right"],
+];
+
+/**
+ * Format Legend: Legend Options, with Legend Position and Show the legend
+ * without overlapping the chart, and a check box per series for its entry,
+ * as Excel deletes a selected entry. A pie's entries name its slices, which
+ * the pane cannot read, so they keep their entries.
+ */
+function legend_sections(
+  chart: ChartDefinition,
+  commit: Commit,
+  names: readonly string[],
+): HTMLElement[] {
+  const options = panelSection("Legend Options");
+  const position = panelField(
+    "Legend Position",
+    dropdown(LEGEND_POSITION_OPTIONS, chart.legend ?? "bottom"),
+    "legend-position",
+  );
+  position.control.addEventListener("change", () => {
+    const legend = position.control.value as NonNullable<ChartDefinition["legend"]>;
+    position.setError(commit((target) => ({ ...target, legend })));
+  });
+  const beside = panelCheckbox(
+    "Show the legend without overlapping the chart",
+    chart.legendOverlay !== true,
+    "legend-beside",
+  );
+  beside.box.addEventListener("change", () => {
+    commit((target) => with_key(target, "legendOverlay", beside.box.checked ? undefined : true));
+  });
+  options.append(position.element, beside.element);
+  if (chart.kind === "pie" || chart.kind === "doughnut") return [options];
+
+  const entries = panelSection("Legend Entries");
+  chart.series.forEach((series, index) => {
+    const deleted = chart.deletedLegendEntries?.includes(index) === true;
+    const row = panelCheckbox(
+      names[index] ?? series.name ?? `Series${index + 1}`,
+      !deleted,
+      `legend-entry-${index}`,
+    );
+    row.box.addEventListener("change", () => {
+      commit((target) => {
+        const rest = (target.deletedLegendEntries ?? []).filter((entry) => entry !== index);
+        const next = row.box.checked ? rest : [...rest, index].sort((left, right) => left - right);
+        return with_key(target, "deletedLegendEntries", next.length === 0 ? undefined : next);
+      });
+    });
+    entries.append(row.element);
+  });
+  return [options, entries];
 }
 
 /** Excel's Chart Options list at the top of the pane. */

@@ -74,6 +74,17 @@ const flag: FieldCheck = (value) => (typeof value === "boolean" ? value : null);
 const color: FieldCheck = (value) =>
   value === "none" || (typeof value === "string" && CHART_COLOR.test(value)) ? value : null;
 const format_code: FieldCheck = (value) => (valid_chart_text(value) && value !== "" ? value : null);
+/** Deleted legend entries: ascending indices of series or slices, a fresh copy. */
+const legend_entries: FieldCheck = (value) => {
+  if (!Array.isArray(value) || value.length > MAX_CHART_POINTS) return null;
+  const entries: number[] = [];
+  for (const entry of value) {
+    if (!Number.isInteger(entry) || entry < (entries.at(-1) ?? -1) + 1 || entry >= MAX_CHART_POINTS)
+      return null;
+    entries.push(entry);
+  }
+  return entries;
+};
 
 /** Copy the fields of `source` that `checks` names; false when one is invalid. */
 function copy_fields(
@@ -193,10 +204,19 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       ? value
       : null,
   chartArea: shape,
+  legendOverlay: flag,
+  deletedLegendEntries: legend_entries,
   plotArea: shape,
 };
 
-const LEGEND_POSITIONS: ReadonlySet<unknown> = new Set(["none", "top", "right", "bottom", "left"]);
+const LEGEND_POSITIONS: ReadonlySet<unknown> = new Set([
+  "none",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "topRight",
+]);
 const CHART_KEYS = new Set([
   "id",
   "kind",
