@@ -696,6 +696,158 @@ function draw_category_labels(
   }
 }
 
+/** Pixels between a data table cell's text and its borders. */
+const TABLE_CELL_PADDING = 3;
+/** One data table row: a line of text and its padding. */
+const TABLE_ROW_HEIGHT = LINE_HEIGHT + 2 * TABLE_CELL_PADDING;
+/** The share of the chart's width the series names of a data table may take. */
+const TABLE_NAMES_MAX_SHARE = 0.3;
+/** The kinds Excel draws a data table for. */
+const TABLE_KINDS: ReadonlySet<ChartKind> = new Set(["column", "bar", "line", "area"]);
+
+/** A data table measured for its chart: Chart Elements › Data Table. */
+interface DataTable {
+  /** The width of the column of series names left of the plot area. */
+  names_width: number;
+  /** The height of the category row and the series rows. */
+  height: number;
+  /** The series of each row, top down: a bar chart lists them bottom up, as its bars stack. */
+  order: number[];
+  legend_keys: boolean;
+}
+
+/** The chart's data table, measured for a chart `width` wide; null when it shows none. */
+function data_table(view: ChartView, width: number): DataTable | null {
+  const table = view.chart.dataTable;
+  if (table === undefined || !TABLE_KINDS.has(view.chart.kind) || view.series.length === 0) {
+    return null;
+  }
+
+  const legend_keys = table.legendKeys === true;
+  const key_width = legend_keys ? LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP : 0;
+  const widest = Math.max(...view.series.map((entry) => text_width(entry.name)));
+  const order = view.series.map((_, index) => index);
+  if (view.chart.kind === "bar") order.reverse();
+  return {
+    names_width: Math.min(
+      // Rounded up, so the widest name fits whatever the float error.
+      Math.ceil(widest + key_width + 2 * TABLE_CELL_PADDING),
+      width * TABLE_NAMES_MAX_SHARE,
+    ),
+    height: (view.series.length + 1) * TABLE_ROW_HEIGHT,
+    order,
+    legend_keys,
+  };
+}
+
+/**
+ * Draw `table` from `top` down, as Excel 16.0.20625 draws a data table: the
+ * category row over the plot area's width, one column per category, then a
+ * row per series that starts with its name, and its key, left of the plot
+ * area. The corner left of the category row stays empty and unbordered.
+ */
+function draw_data_table(
+  context: DrawContext,
+  table: DataTable,
+  plot: Box,
+  top: number,
+  labels: readonly string[],
+): void {
+  const { chart, series } = context.view;
+  const group = context.svg.element(
+    "g",
+    { class: "sheetwrite-chart-data-table", "font-size": FONT_SIZE },
+    context.root,
+  );
+  const band = (plot.right - plot.left) / Math.max(1, labels.length);
+  const left = plot.left - table.names_width;
+  const bottom = top + table.height;
+  // A cell too narrow for even an ellipsis stays empty.
+  const cell = (text: string, column: number, row: number): void => {
+    const fitted = fit_text(text, band - 2 * TABLE_CELL_PADDING);
+    if (fitted === "") return;
+    context.svg.text(
+      fitted,
+      {
+        x: plot.left + (column + 0.5) * band,
+        y: top + (row + 0.5) * TABLE_ROW_HEIGHT,
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+      },
+      group,
+    );
+  };
+
+  labels.forEach((label, column) => cell(label, column, 0));
+  table.order.forEach((series_index, position) => {
+    const entry = series[series_index];
+    if (entry === undefined) return;
+    const row = position + 1;
+    const center = top + (row + 0.5) * TABLE_ROW_HEIGHT;
+    let x = left + TABLE_CELL_PADDING;
+    if (table.legend_keys) {
+      context.svg.element(
+        "rect",
+        {
+          x,
+          y: center - LEGEND_SWATCH_SIZE / 2,
+          width: LEGEND_SWATCH_SIZE,
+          height: LEGEND_SWATCH_SIZE,
+          fill: swatch_color(chart, series_index),
+        },
+        group,
+      );
+      x += LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP;
+    }
+    context.svg.text(
+      fit_text(entry.name, plot.left - TABLE_CELL_PADDING - x),
+      { x, y: center, "dominant-baseline": "central" },
+      group,
+    );
+    labels.forEach((_, column) => {
+      const value = entry.values[column];
+      if (value === null || value === undefined) return;
+      const format = entry.numberFormats[column] ?? null;
+      cell(format_value(value, format, entry.numberLocale), column, row);
+    });
+  });
+
+  // Excel 16.0.20625's parts: the outline goes around the values, around
+  // the series names, and under the category row; Horizontal and Vertical
+  // are the lines inside, between the series rows and the categories.
+  const format = chart.dataTable;
+  const header_bottom = top + TABLE_ROW_HEIGHT;
+  const path: string[] = [];
+  if (format?.outline !== false) {
+    path.push(
+      `M${plot.left} ${top}H${plot.right}V${bottom}H${left}V${header_bottom}H${plot.right}`,
+      `M${plot.left} ${top}V${bottom}`,
+    );
+  }
+  if (format?.horizontalBorders !== false) {
+    for (let row = 2; row <= table.order.length; row += 1) {
+      path.push(`M${left} ${top + row * TABLE_ROW_HEIGHT}H${plot.right}`);
+    }
+  }
+  if (format?.verticalBorders !== false) {
+    for (let column = 1; column < labels.length; column += 1) {
+      path.push(`M${plot.left + column * band} ${top}V${bottom}`);
+    }
+  }
+  if (path.length > 0) {
+    context.svg.element(
+      "path",
+      {
+        d: path.join(""),
+        fill: "none",
+        stroke: GRID_LINE_COLOR,
+        class: "sheetwrite-chart-data-table-borders",
+      },
+      group,
+    );
+  }
+}
+
 /** One group of an outer category level: the categories `start` to `end - 1`. */
 interface CategoryGroup {
   start: number;
@@ -1392,6 +1544,9 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     level_source.categoryLevels.length > 0 &&
     chart.axes?.multiLevelLabels !== false;
   const tiers = has_tiers ? category_tiers(level_source, count) : null;
+  // A data table's names sit left of the plot area and its rows under it.
+  const table = data_table(context.view, region.right - region.left);
+  const names_right = region.left + (table?.names_width ?? 0);
 
   if (horizontal) {
     const category_width = Math.min(
@@ -1399,7 +1554,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
     );
     const outer_width = (tiers?.outer.length ?? 0) * (LINE_HEIGHT + AXIS_LABEL_GAP);
-    const left = region.left + outer_width + category_width + AXIS_LABEL_GAP;
+    const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
     // The last label is centered on the plot's right edge, so half of it is past the plot.
     const value = horizontal_value_ticks(
       value_min,
@@ -1412,7 +1567,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       left,
       right: region.right - value.widest / 2,
       top: region.top,
-      bottom: region.bottom - LINE_HEIGHT - AXIS_LABEL_GAP,
+      bottom: region.bottom - LINE_HEIGHT - AXIS_LABEL_GAP - (table?.height ?? 0),
     };
     if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
@@ -1436,6 +1591,8 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     } else {
       draw_category_labels(context, labels, plot, true, category_width);
     }
+    if (table)
+      draw_data_table(context, table, plot, plot.bottom + LINE_HEIGHT + AXIS_LABEL_GAP, labels);
     return;
   }
 
@@ -1444,18 +1601,21 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     boundedTickScale(tickScale(value_min, value_max, value_count, true), value_format, value_count),
     value_label,
   );
-  const left = region.left + value.widest + AXIS_LABEL_GAP;
+  const left = Math.max(region.left + value.widest + AXIS_LABEL_GAP, names_right);
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
   const scatter =
     kind === "scatter" ? scatter_x_ticks(series, region.right, left, category_format ?? {}) : null;
   const right = region.right - (scatter ? scatter.ticks.widest / 2 : 0);
   const max_rotated = (region.bottom - region.top) * CATEGORY_LABEL_MAX_SHARE;
-  const layout = tiers ? tier_layout(tiers, (right - left) / count, false, max_rotated) : null;
+  // A data table's category row takes the place of the category labels.
+  const layout =
+    tiers && !table ? tier_layout(tiers, (right - left) / count, false, max_rotated) : null;
+  const below = table ? table.height : layout ? tier_extent(layout) : LINE_HEIGHT + AXIS_LABEL_GAP;
   const plot = {
     left,
     right,
     top: region.top + FONT_SIZE / 2,
-    bottom: region.bottom - (layout ? tier_extent(layout) : LINE_HEIGHT + AXIS_LABEL_GAP),
+    bottom: region.bottom - below,
   };
   if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
@@ -1480,7 +1640,8 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   }
 
   draw_baseline(context, plot, baseline_pixel(axis), false);
-  if (tiers && layout) draw_category_tiers(context, tiers, layout, plot, false);
+  if (table) draw_data_table(context, table, plot, plot.bottom, labels);
+  else if (tiers && layout) draw_category_tiers(context, tiers, layout, plot, false);
   else draw_category_labels(context, labels, plot, false, 0);
 }
 

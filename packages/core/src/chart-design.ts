@@ -12,7 +12,13 @@ import type {
 } from "./types/chart.js";
 
 /** The elements of Excel's Chart Elements button and Add Chart Element menu. */
-export type ChartElement = "axisTitles" | "chartTitle" | "dataLabels" | "gridlines" | "legend";
+export type ChartElement =
+  | "axisTitles"
+  | "chartTitle"
+  | "dataLabels"
+  | "dataTable"
+  | "gridlines"
+  | "legend";
 
 /** Excel's placeholder texts for a new chart title and axis title. */
 const CHART_TITLE_TEXT = "Chart Title";
@@ -44,8 +50,8 @@ type QuickLayout = readonly [
 /**
  * Excel 16.0.20625's Layout 1 onward for each kind, read back from
  * `Chart.ApplyLayout` (the chart-quick-layouts-and-styles check). Bar charts
- * have 10 and area charts 8. Layout 5 of the column, bar, line and area
- * charts also adds a data table, which Sheetwrite's charts don't draw.
+ * have 10 and area charts 8. Layout 5 of the kinds with a data table also
+ * adds one, with legend keys (`DATA_TABLE_LAYOUT`).
  */
 const QUICK_LAYOUTS: Readonly<Record<ChartKind, readonly QuickLayout[]>> = {
   column: [
@@ -134,6 +140,17 @@ function is_round(kind: ChartKind): boolean {
   return kind === "pie" || kind === "doughnut";
 }
 
+/** The kinds Excel 16.0.20625 draws a data table for: `HasDataTable` stays false on the others. */
+const DATA_TABLE_KINDS: ReadonlySet<ChartKind> = new Set(["column", "bar", "line", "area"]);
+
+/** Whether a chart of `kind` can show a data table, as Chart Elements › Data Table offers it. */
+export function chartHasDataTable(kind: ChartKind): boolean {
+  return DATA_TABLE_KINDS.has(kind);
+}
+
+/** The Quick Layout that adds a data table with legend keys, and every other one removes. */
+const DATA_TABLE_LAYOUT = 5;
+
 /** The Quick Layouts of a chart of `kind`, as Layout 1 onward. */
 export function quickLayoutCount(kind: ChartKind): number {
   return QUICK_LAYOUTS[kind].length;
@@ -207,6 +224,10 @@ export function applyQuickLayout(chart: ChartDefinition, number: number): ChartD
     legend,
     axes: compact_axes(axes),
     dataLabels: preset_labels(labels),
+    dataTable:
+      number === DATA_TABLE_LAYOUT && chartHasDataTable(chart.kind)
+        ? { legendKeys: true }
+        : undefined,
   });
   return with_preset_gridlines(laid_out, value_gridlines, category_gridlines);
 }
@@ -224,6 +245,8 @@ export function hasChartElement(chart: ChartDefinition, element: ChartElement): 
       return chart.axes?.[value_axis(chart.kind)]?.majorGridlines !== false;
     case "legend":
       return chart.legend !== "none";
+    case "dataTable":
+      return chart.dataTable !== undefined;
   }
 }
 
@@ -257,6 +280,11 @@ export function setChartElement(
     case "legend":
       // Excel shows a legend on the right when the box is checked.
       return with_fields(chart, { legend: on ? "right" : "none" });
+    case "dataTable":
+      // Excel's box adds the table with legend keys.
+      return with_fields(chart, {
+        dataTable: on && chartHasDataTable(chart.kind) ? { legendKeys: true } : undefined,
+      });
   }
 }
 
