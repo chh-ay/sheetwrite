@@ -1448,8 +1448,9 @@ export function paintFrame(
       // painter chooses the relevant side after resolving alignment. Numbers
       // and custom renderers deliberately keep their own cell bounds, and a
       // filter header cell keeps its text in its box. Text centered across a
-      // selection, a number too, covers the empty cells to its right that have
-      // that alignment, as in Excel.
+      // selection, a number too, covers the blank cells to its right that have
+      // that alignment, as in Excel; a cell holding empty text is not blank
+      // and ends the run (verified in Excel 16.0.20625).
       let spill_x = x;
       let spill_right = x + cw;
       if (
@@ -1466,7 +1467,7 @@ export function paintFrame(
             view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
           if (
             next_col !== view.cols[k - 1]! + 1 ||
-            !empty_value(view.values[next]) ||
+            view.values[next] != null ||
             next_align !== "centerAcrossSelection"
           )
             break;

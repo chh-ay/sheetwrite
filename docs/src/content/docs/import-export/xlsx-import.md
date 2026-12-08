@@ -141,7 +141,7 @@ A file Sheetwrite wrote for a workbook without a default font imports without on
 
 ## Warnings
 
-`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. Do not assume that a successful import was lossless.
+`onWarning` receives `XlsxWorkbookWarning` with `code`, `message`, and optional `sheet`, `cell`, `name` and `part`. Rich-text flattening uses `rich-text`; unsupported conditional rules use `format-loss`; dropped unmodelled features use structured warnings such as `unsupported-feature`. A cell formula Excel refuses at entry, such as `=COUNTIF(1,1)` or `=SUM()`, or one that does not parse, is dropped with a `formula-loss` warning and the cell keeps the value the file saved, as Excel does when it opens such a file. Do not assume that a successful import was lossless.
 
 Supported native hyperlinks, conditional formats, tables, validation and notes are not all dropped merely because a file lacks Sheetwrite metadata. Unsupported content still produces warnings. The [checked compatibility results](/docs/reference/compatibility-results/) distinguish evaluated, preserved, flattened, warning and unsupported behavior by file and producer.
 
