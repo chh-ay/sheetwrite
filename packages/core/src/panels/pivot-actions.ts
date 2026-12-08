@@ -9,6 +9,7 @@
 import { cellA1 } from "../a1.js";
 import { serialToDate } from "../date-serial.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
+import { AGGREGATION_LABELS, pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { sourceFieldSpan } from "../pivot-source-cells.js";
 import { storeEngine } from "../store/engine-registry.js";
@@ -36,7 +37,6 @@ import {
 } from "./pivot-group-model.js";
 import { movedPivotItem } from "./pivot-item-order.js";
 import {
-  AGGREGATION_LABELS,
   type PivotPlacement,
   placeField,
   removeField,
@@ -82,8 +82,7 @@ function value_caption(grid: Grid, cell: PivotCell, index: number): string {
     const model = grid.store.getWorkbook().dataModel;
     return model?.measures?.find((measure) => measure.id === value.measure)?.name ?? "";
   }
-  const word = AGGREGATION_LABELS.find(([key]) => key === value.aggregation)?.[1] ?? "";
-  return `${word} of ${source_names(grid, cell)[value.field] ?? ""}`;
+  return pivotValueCaption(value.aggregation, source_names(grid, cell)[value.field] ?? "");
 }
 
 /** Where the field `cell` names sits in the pivot's areas, or null. */

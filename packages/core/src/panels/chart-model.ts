@@ -4,6 +4,7 @@
 import { MAX_CHART_POINTS, MAX_CHART_SERIES } from "../chart-definition.js";
 import { scanColumnValues, scanRowValues } from "../data-window-reads.js";
 import { numberFormatDateKind } from "../number-format-kind.js";
+import { pivotValueCaption } from "../pivot-calculations.js";
 import { cellRange, normalizedRange } from "../store/ranges.js";
 import type { CellScalar } from "../types/cell.js";
 import type { ChartAnchor, ChartDefinition, ChartKind, ChartSeries } from "../types/chart.js";
@@ -12,7 +13,6 @@ import type { Sheet } from "../types/document.js";
 import type { PivotValueField } from "../types/pivot.js";
 import type { Store } from "../types/store.js";
 import type { VisibleCells } from "../visible-cells.js";
-import { AGGREGATION_LABELS } from "./pivot-model.js";
 
 /** Size of a new chart in CSS pixels; Excel's default chart is 5 by 3 inches. */
 export const DEFAULT_CHART_WIDTH = 480;
@@ -453,8 +453,7 @@ export function pivotValueCaptions(
   return values.map((value) => {
     if (value.name !== undefined) return value.name;
     if ("measure" in value) return measureName(value.measure) ?? value.measure;
-    const aggregation = AGGREGATION_LABELS.find(([key]) => key === value.aggregation)?.[1];
-    return `${aggregation ?? value.aggregation} of ${fieldName(value.field)}`;
+    return pivotValueCaption(value.aggregation, fieldName(value.field));
   });
 }
 

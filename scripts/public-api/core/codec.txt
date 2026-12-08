@@ -229,6 +229,9 @@ function labelToCol
 function mapPredicateFormulas
   (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
 
+function pivotValueCaption
+  (aggregation: PivotAggregation, fieldName: string): string
+
 function pivotValueNumberFormat
   (value: PivotValueField): string
     | undefined

@@ -2967,7 +2967,9 @@ impl PivotCache {
     }
 
     /// The child of `parent` at axis level `level` whose item, as the output
-    /// shows it, equals `item` without case.
+    /// shows it or by its key, equals `item` without case: a sort scope read
+    /// from Excel names a grouped item by its key (the year 2027), one made
+    /// here by its text.
     fn child_shown_as(
         &self,
         on_rows: bool,
@@ -2980,10 +2982,12 @@ impl PivotCache {
             .zip(&self.axis(on_rows).groups)
             .find_map(|(group, entry)| {
                 let shown = self.shown_label(on_rows, level, entry.label.clone());
+                let matches = |candidate: &Value| {
+                    key_part(candidate).is_ok() && compare_group_values(candidate, item).is_eq()
+                };
                 (entry.parent == parent
                     && entry.rows > 0
-                    && key_part(&shown).is_ok()
-                    && compare_group_values(&shown, item).is_eq())
+                    && (matches(&shown) || matches(&entry.label)))
                 .then_some(group)
             })
     }
