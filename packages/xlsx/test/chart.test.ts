@@ -12,6 +12,7 @@ import {
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 
+import { drawnLine, drawnMarker } from "../src/chart-format-xml.js";
 import { xlsxAddon } from "../src/index.js";
 import { packageProblems } from "./raw-opc.js";
 import {
@@ -132,6 +133,32 @@ function authored(): WorkbookSnapshot {
   ]);
 }
 
+/**
+ * `snapshot` as a file without the sidecar reads: each line and scatter
+ * series carries the line and marker it draws, which the writer writes so
+ * that Excel draws them too.
+ */
+function as_written(snapshot: WorkbookSnapshot): WorkbookSnapshot {
+  return {
+    ...snapshot,
+    sheets: snapshot.sheets.map((entry) => ({
+      ...entry,
+      charts: entry.charts?.map((chart) =>
+        chart.kind === "line" || chart.kind === "scatter"
+          ? {
+              ...chart,
+              series: chart.series.map((series) => ({
+                ...series,
+                line: drawnLine(chart.kind, series.line),
+                marker: drawnMarker(chart.kind, series.marker),
+              })),
+            }
+          : chart,
+      ),
+    })),
+  };
+}
+
 /** Without the sidecar the sheet gets a new ID, so compare ranges by sheet name instead. */
 function portable(snapshot: WorkbookSnapshot, sheet_name: string): unknown {
   const names = new Map(snapshot.sheets.map((entry) => [entry.id, entry.name]));
@@ -155,7 +182,9 @@ describe("native XLSX charts", () => {
     const bytes = await toXlsxWorkbook(snapshot);
     const restored = await fromXlsxWorkbook(withoutSidecar(bytes));
 
-    expect(portable(restored, "O'Brien sales")).toEqual(portable(snapshot, "O'Brien sales"));
+    expect(portable(restored, "O'Brien sales")).toEqual(
+      portable(as_written(snapshot), "O'Brien sales"),
+    );
     expect(packageProblems(bytes)).toEqual([]);
     const parts = partNames(bytes);
     expect(parts.filter((part) => /^xl\/charts\/[^/]*chart[^/]*\.xml$/.test(part))).toHaveLength(
@@ -178,6 +207,33 @@ describe("native XLSX charts", () => {
     const restored = await fromXlsxWorkbook(await toXlsxWorkbook(snapshot));
 
     expect(sheetAt(restored).charts).toEqual(sheetAt(snapshot).charts);
+  });
+
+  // Excel 16.0.20625 reads each of these elements' absence its own way: on
+  // opening a file without them it rounds the corners, smooths line and
+  // scatter series, gives them its automatic markers and a 3 pt line, draws a
+  // scatter line, inverts negative bars and lays bars out at gap width 150.
+  it("writes the corners, smoothing, markers, lines and bar layout Sheetwrite draws", async () => {
+    const bytes = await toXlsxWorkbook(authored());
+    const chart = (kind: ChartKind) =>
+      partText(bytes, `xl/charts/sheetwrite-chart1-${KINDS.indexOf(kind) + 1}.xml`);
+    const series = (kind: ChartKind) => chart(kind).split("<c:ser>").slice(1);
+
+    for (const kind of KINDS) expect(chart(kind)).toContain('<c:roundedCorners val="0"/>');
+    for (const kind of ["line", "scatter"] as const) {
+      for (const entry of series(kind)) expect(entry).toContain('<c:smooth val="0"/></c:ser>');
+    }
+    const [, line_other = ""] = series("line");
+    expect(line_other).toContain('<a:ln w="19050">');
+    expect(line_other).toContain('<c:marker><c:symbol val="none"/></c:marker>');
+    expect(chart("line")).toContain('<c:marker val="1"/><c:axId');
+    const [, scatter_other = ""] = series("scatter");
+    expect(scatter_other).toContain("<a:noFill/></a:ln>");
+    expect(scatter_other).toContain('<c:marker><c:symbol val="circle"/><c:size val="5"/>');
+    for (const kind of ["column", "bar"] as const) {
+      for (const entry of series(kind)) expect(entry).toContain('<c:invertIfNegative val="0"/>');
+      expect(chart(kind)).toContain('<c:gapWidth val="219"/><c:overlap val="-27"/>');
+    }
   });
 
   it("writes no drawing or chart part for a workbook without charts", async () => {
@@ -230,8 +286,9 @@ describe("native XLSX charts", () => {
 
     expect(chart?.kind).toBe("line");
     expect(chart?.series).toEqual([
-      { name: "1st Column", values: range(source.id, 0, 0, 5, 0) },
-      { name: "2nd Column", values: range(source.id, 0, 1, 5, 1) },
+      // The file has no markers, so Excel draws its automatic ones.
+      { name: "1st Column", values: range(source.id, 0, 0, 5, 0), marker: {} },
+      { name: "2nd Column", values: range(source.id, 0, 1, 5, 1), marker: {} },
     ]);
     // `xdr:rowOff` 19049 EMU is 2 px at 9525 EMU per pixel.
     expect(chart?.anchor).toMatchObject({ row: 0, col: 0, offsetX: 0 });
@@ -259,7 +316,7 @@ describe("native XLSX charts", () => {
     expect(warnings.filter((warning) => warning.part?.includes("chart"))).toEqual([]);
     expect(packageProblems(saved)).toEqual([]);
     expect(portable(await fromXlsxWorkbook(withoutSidecar(saved)), owner.name)).toEqual(
-      portable(snapshot, owner.name),
+      portable(as_written(snapshot), owner.name),
     );
     store.dispose();
   });

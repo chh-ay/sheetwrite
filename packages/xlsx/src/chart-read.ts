@@ -8,7 +8,7 @@ import type {
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { labelToCol, sheetNameKey } from "@sheetwrite/core/codec";
+import { CHART_AUTOMATIC_LEGEND, labelToCol, sheetNameKey } from "@sheetwrite/core/codec";
 
 import {
   CHART_COLORS_CONTENT,
@@ -19,6 +19,8 @@ import {
   readChartColors,
   readChartLabels,
   readDataTable,
+  drawnLine,
+  drawnMarker,
   readSeriesFormat,
   readShape,
 } from "./chart-format-xml.js";
@@ -451,13 +453,45 @@ interface DrawingRead {
 /** Native anchors may differ from the authored pixels by DrawingML rounding (LibreOffice uses 1/100 mm). */
 const ANCHOR_ROUNDING_PIXELS = 0.5;
 
+/** Whether two flat records hold the same fields with the same values. */
+function same_fields(left: object | undefined, right: object): boolean {
+  if (left === undefined) return false;
+  const entries = Object.entries(left);
+  return (
+    entries.length === Object.keys(right).length &&
+    entries.every(([key, value]) => (right as Record<string, unknown>)[key] === value)
+  );
+}
+
 /**
  * Restore what DrawingML cannot hold from the chart Sheetwrite wrote: its
  * omitted legend default, and its subpixel anchor while the native anchor
  * still matches it. Native content wins everywhere else.
  */
 function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): void {
-  if (authored.legend === undefined && chart.legend === DEFAULT_LEGEND) delete chart.legend;
+  // Sheetwrite wrote a legend without a position on the right before 0.8.0, and at the bottom since.
+  if (
+    authored.legend === undefined &&
+    (chart.legend === CHART_AUTOMATIC_LEGEND || chart.legend === DEFAULT_LEGEND)
+  ) {
+    delete chart.legend;
+  }
+  // The writer writes the line and marker a series draws when it has none, and wrote no marker
+  // before 0.8.0, which reads as automatic; both read back as none.
+  for (const [index, series] of chart.series.entries()) {
+    const source = authored.series[index];
+    if (source?.line === undefined && same_fields(series.line, drawnLine(chart.kind, undefined))) {
+      delete series.line;
+    }
+    const { marker } = series;
+    if (
+      source?.marker === undefined &&
+      marker !== undefined &&
+      (Object.keys(marker).length === 0 || same_fields(marker, drawnMarker(chart.kind, undefined)))
+    ) {
+      delete series.marker;
+    }
+  }
 
   const { anchor } = chart;
   const close = (left: number, right: number) => Math.abs(left - right) <= ANCHOR_ROUNDING_PIXELS;
