@@ -1888,23 +1888,7 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
         fixture.store.pivot_status(fixture.model_output)[0],
         ref_error
     );
-    assert!(fixture.store.set_relationships(
-        [
-            "r1",
-            "orders",
-            "customer",
-            "customers",
-            "id",
-            "r2",
-            "customers",
-            "region",
-            "regions",
-            "id"
-        ]
-        .map(String::from)
-        .to_vec(),
-        Vec::new(),
-    ));
+    fixture.relate_tables();
     fixture.assert_equal();
 
     // Malformed field indices must not access memory outside the virtual source.
