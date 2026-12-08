@@ -9,6 +9,11 @@ use super::distributions::{ensure, f_probability, gamma_probability, normal_cdf,
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     CHISQ_TEST = "CHISQ.TEST",
     CHITEST,
     F_TEST = "F.TEST",

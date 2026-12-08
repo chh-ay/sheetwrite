@@ -19,6 +19,7 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     ARRAYTOTEXT,
     DOLLAR,
     FIXED,

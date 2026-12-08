@@ -96,11 +96,7 @@ impl Lexer<'_> {
                 (Some(character), _) if character.is_whitespace() => {
                     self.advance();
                 }
-                (Some('/'), Some('/')) => {
-                    while self.peek().is_some_and(|character| character != '\n') {
-                        self.advance();
-                    }
-                }
+                (Some('/'), Some('/')) => self.skip_line_comment(),
                 (Some('/'), Some('*')) => {
                     self.offset += 2;
                     let end = self
@@ -111,6 +107,29 @@ impl Lexer<'_> {
                     self.offset += end + 2;
                 }
                 _ => return Ok(()),
+            }
+        }
+    }
+
+    /// Moves to the end of a `//` comment's line, leaving the line feed.
+    fn skip_line_comment(&mut self) {
+        while self.peek().is_some_and(|character| character != '\n') {
+            self.advance();
+        }
+    }
+
+    /// Moves past the rest of an identifier: its parts and the dots between
+    /// parts, as in `Table.SelectRows`.
+    fn identifier_rest(&mut self) {
+        loop {
+            match (self.peek(), self.peek_at(1)) {
+                (Some(part), _) if is_identifier_part(part) => {
+                    self.advance();
+                }
+                (Some('.'), Some(next)) if is_identifier_start(next) => {
+                    self.advance();
+                }
+                _ => break,
             }
         }
     }
@@ -234,18 +253,7 @@ impl Lexer<'_> {
             Token::Identifier(self.text_literal()?)
         } else if character == '#' || is_identifier_start(character) {
             self.advance();
-            // Regular identifiers may contain dots between parts, as in `Table.SelectRows`.
-            loop {
-                match (self.peek(), self.peek_at(1)) {
-                    (Some(part), _) if is_identifier_part(part) => {
-                        self.advance();
-                    }
-                    (Some('.'), Some(next)) if is_identifier_start(next) => {
-                        self.advance();
-                    }
-                    _ => break,
-                }
-            }
+            self.identifier_rest();
 
             Token::Identifier(
                 self.text
@@ -314,6 +322,21 @@ impl Parser<'_> {
 
     fn is_keyword(&self, keyword: &str) -> bool {
         matches!(self.peek(), Some(Token::Identifier(found)) if found == keyword)
+    }
+
+    /// Moves past the tokens of a member that does not parse, to its
+    /// terminating `;` at bracket depth zero.
+    fn skip_to_member_end(&mut self) {
+        let mut nesting = 0usize;
+        while let Some(token) = self.peek() {
+            match token {
+                Token::Symbol("(" | "[" | "{") => nesting += 1,
+                Token::Symbol(")" | "]" | "}") => nesting = nesting.saturating_sub(1),
+                Token::Symbol(";") if nesting == 0 => break,
+                Token::Symbol(_) | Token::Identifier(_) | Token::Text(_) | Token::Number(_) => {}
+            }
+            self.position += 1;
+        }
     }
 
     fn expect(&mut self, symbol: &str) -> Result<(), &'static str> {
@@ -655,17 +678,7 @@ pub(crate) fn parse_section(text: &str) -> Result<Vec<Member>, &'static str> {
         if body.is_err() {
             parser.position = body_start;
             parser.depth = 0;
-            let mut nesting = 0usize;
-            while let Some(token) = parser.peek() {
-                match token {
-                    Token::Symbol("(" | "[" | "{") => nesting += 1,
-                    Token::Symbol(")" | "]" | "}") => nesting = nesting.saturating_sub(1),
-                    Token::Symbol(";") if nesting == 0 => break,
-                    Token::Symbol(_) | Token::Identifier(_) | Token::Text(_) | Token::Number(_) => {
-                    }
-                }
-                parser.position += 1;
-            }
+            parser.skip_to_member_end();
         }
 
         let end = tokens.get(parser.position).ok_or("syntax")?.1.end;

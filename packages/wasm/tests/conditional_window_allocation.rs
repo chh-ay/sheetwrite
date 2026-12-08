@@ -27,7 +27,7 @@ struct CountingAllocator;
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: every call forwards to `System` unchanged and only counts.
-#[allow(unsafe_code, reason = "the test replaces the global allocator")]
+#[expect(unsafe_code, reason = "the test replaces the global allocator")]
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
