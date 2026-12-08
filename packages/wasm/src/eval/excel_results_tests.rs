@@ -8,11 +8,17 @@
 use crate::store::CellStore;
 use crate::tests::support::{assert_formulas, assert_results_on, shown, write_cells};
 
+// The engineering, statistics, finance and array functions exist only in the
+// analysis engine, and so do their tests.
+#[cfg(feature = "analysis")]
 mod array_tests;
+#[cfg(feature = "analysis")]
 mod engineering_tests;
+#[cfg(feature = "analysis")]
 mod finance_tests;
 mod lifting_tests;
 mod math_tests;
+#[cfg(feature = "analysis")]
 mod statistics_tests;
 mod text_date_tests;
 
