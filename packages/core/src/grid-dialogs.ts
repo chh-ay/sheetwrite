@@ -23,6 +23,8 @@ export interface GridTableCommands {
   resize(table: WorkbookTable): void;
   /** Table Design › Header Row or Total Row: `table` gains or loses the row. */
   setRow(table: WorkbookTable, part: "header" | "total", on: boolean): void;
+  /** Data › Filter in `table` without a header row: the header row comes back with its buttons. */
+  filterHeader(table: WorkbookTable): void;
   /**
    * What draws a table's cells in the grid's theme: `table-styles.ts`, which
    * loads on first use. Its result is null for no style or a custom one.

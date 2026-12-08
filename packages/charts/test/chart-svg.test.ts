@@ -474,6 +474,42 @@ describe("renderChartSvg", () => {
         render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-plot-area"),
       ).toBe(null);
     });
+
+    // As Excel 16.0.20625 draws Chart Elements › Data Table.
+    it("draws a data table under the plot: categories, then a row per series with its key", () => {
+      const OTHER = seriesView("Other", [1, null, 4], { categories: ["Jan", "Feb", "Mar"] });
+      const svg = render(
+        chartView("column", [SALES, OTHER], { dataTable: { legendKeys: true, outline: false } }),
+      );
+      const table = svg.querySelector(".sheetwrite-chart-data-table");
+
+      expect(svg.querySelector(".sheetwrite-chart-category-axis")).toBe(null);
+      expect(texts(svg, ".sheetwrite-chart-data-table text")).toEqual([
+        "Jan",
+        "Feb",
+        "Mar",
+        "Sales",
+        "3",
+        "5",
+        "2",
+        "Other",
+        "1",
+        "4",
+      ]);
+      expect(table?.querySelectorAll("rect")).toHaveLength(2);
+      // No outline, as Excel draws it: one line between the two series rows
+      // and two between the three categories, none under the category row.
+      expect(table?.querySelector("path")?.getAttribute("d")?.match(/M/g)).toHaveLength(3);
+
+      const bars = render(chartView("bar", [SALES, OTHER], { dataTable: {} }));
+      expect(texts(bars, ".sheetwrite-chart-data-table text").slice(3, 5)).toEqual(["Other", "1"]);
+      expect(bars.querySelectorAll(".sheetwrite-chart-data-table rect")).toHaveLength(0);
+      expect(
+        render(chartView("pie", [SALES], { dataTable: {} })).querySelector(
+          ".sheetwrite-chart-data-table",
+        ),
+      ).toBe(null);
+    });
   });
 });
 

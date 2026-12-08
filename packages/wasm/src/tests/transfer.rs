@@ -2,6 +2,7 @@
 //! text, sparse blocks and saved pivot text.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 /// Joined text, its UTF-16 lengths and the cells it must produce.
 #[cfg(not(feature = "analysis"))]
@@ -21,7 +22,7 @@ fn saved_pivot_text_survives_hostile_utf16_lengths() {
         let sheet = store.add_sheet(1, expected.len());
         assert!(store.set_saved_pivots(
             sheet,
-            &[0, 0, expected.len() as u32, 1],
+            &[0, 0, u32_from_usize(expected.len()), 1],
             &vec![KIND_STRING; expected.len()],
             &vec![0.0; expected.len()],
             text.into(),
@@ -125,7 +126,7 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
             &[1],
             vec!["=A1*3".to_owned()],
             &[2],
-            &[sheet as u32, 0, 1],
+            &[u32_from_usize(sheet), 0, 1],
         ),
         0
     );
@@ -137,14 +138,17 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
     assert!(store.formula_source(sheet, 1, 0).is_none());
     assert_eq!(
         store.reference_target(sheet, 1, 0),
-        Some(vec![sheet as u32, 0, 1])
+        Some(vec![u32_from_usize(sheet), 0, 1])
     );
 
     let sources = store.capture_sources(sheet, 0, 0, 2, 2).unwrap();
     assert_eq!(sources.formula_offsets(), vec![1]);
     assert_eq!(sources.formula_sources(), vec!["=A1*3"]);
     assert_eq!(sources.reference_offsets(), vec![2]);
-    assert_eq!(sources.reference_targets(), vec![sheet as u32, 0, 1]);
+    assert_eq!(
+        sources.reference_targets(),
+        vec![u32_from_usize(sheet), 0, 1]
+    );
 
     let reordered = store
         .capture_sources_for_rows(sheet, &[1, 0], &[1, 0])
@@ -152,7 +156,10 @@ fn mixed_block_owns_formula_and_reference_sources_and_recomputes_once() {
     assert_eq!(reordered.formula_offsets(), vec![2]);
     assert_eq!(reordered.formula_sources(), vec!["=A1*3"]);
     assert_eq!(reordered.reference_offsets(), vec![1]);
-    assert_eq!(reordered.reference_targets(), vec![sheet as u32, 0, 1]);
+    assert_eq!(
+        reordered.reference_targets(),
+        vec![u32_from_usize(sheet), 0, 1]
+    );
     assert!(store.capture_sources_for_rows(sheet, &[2], &[0]).is_none());
 
     assert_eq!(
@@ -185,7 +192,7 @@ fn sparse_block_reads_packed_text_for_string_entries_only() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(1, 4);
     let text = "héllo日本";
-    let split = "héllo".len() as u32;
+    let split = u32_from_usize("héllo".len());
 
     // Entries in offset order 3, 0, 1: a string, a number, a string.
     assert_eq!(
@@ -199,7 +206,7 @@ fn sparse_block_reads_packed_text_for_string_entries_only() {
             &[KIND_STRING, KIND_NUMBER, KIND_STRING],
             &[0.0, 7.0, 0.0],
             text.as_bytes(),
-            &[0, split, text.len() as u32],
+            &[0, split, u32_from_usize(text.len())],
             &[0, 0, 0],
             &[],
             Vec::new(),

@@ -3,9 +3,10 @@
 // on the worksheet's. They apply when they are called; the header's dropdown
 // is in `autofilter-actions.ts`, which loads on first use.
 
+import { tableCommandsOf } from "./grid-dialogs.js";
 import { currentRegion } from "./sort-target.js";
 import { EMPTY_TABLE_AUTO_FILTER, tableHidesRows } from "./store/autofilter.js";
-import { rangeContains } from "./store/ranges.js";
+import { rangeContains, rangesIntersect } from "./store/ranges.js";
 import { clearTableFiltersPatch, tableColumnFilterPatch } from "./store/view-patches.js";
 import type { ColumnFilter } from "./types/cell.js";
 import type { CellAddress, Range } from "./types/coordinates.js";
@@ -27,16 +28,38 @@ export interface AutoFilterCommandsHost {
 }
 
 /**
+ * Whether `range`, a selection of several cells, covers part of a table and
+ * cells outside it. Excel 16.0.20625 greys out Data › Filter then, and
+ * Ctrl+Shift+L does nothing, with no message.
+ */
+export function selectionStraddlesTable(sheet: Sheet, range: Range | null): boolean {
+  if (range === null) return false;
+  const corner = (cell: Range["start"]) => ({ sheet: range.sheet, ...cell });
+  return (sheet.tables ?? []).some(
+    (table) =>
+      rangesIntersect(table.range, range) &&
+      !(
+        rangeContains(table.range, corner(range.start)) &&
+        rangeContains(table.range, corner(range.end))
+      ),
+  );
+}
+
+/**
  * Data › Filter (Ctrl+Shift+L). In a table it turns the table's AutoFilter
- * off, which removes its filters and shows every row, or on, as Excel does.
- * Elsewhere it turns the worksheet's off when there is one, else on for the
- * range Excel picks.
+ * off, which removes its filters and shows every row, or on, as Excel does;
+ * in a table without a header row it turns the header row back on, with
+ * its buttons (verified in Excel 16.0.20625). Elsewhere it turns the
+ * worksheet's off when there is one, else on for the range Excel picks.
  */
 export function toggleAutoFilter(host: AutoFilterCommandsHost): void {
+  if (selectionStraddlesTable(host.sheet(), host.selectedRange())) return;
   const table = focus_table(host);
   if (table) {
-    // A table without a header row has nowhere to show the buttons.
-    if (!table.headerRow) return;
+    if (!table.headerRow) {
+      tableCommandsOf(host.grid)?.filterHeader(table);
+      return;
+    }
     host.commit({
       op: "updateTable",
       sheet: table.range.sheet,

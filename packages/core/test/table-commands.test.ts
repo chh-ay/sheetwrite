@@ -212,6 +212,9 @@ describe("Create Table", () => {
   it("makes the current region a table with headers in place of the sheet's AutoFilter, and refuses one that overlaps it", async () => {
     const { grid, host, store } = mount();
     grid.setAutoFilter({ sheet: "s1", start: { row: 0, col: 0 }, end: { row: 2, col: 1 } });
+    const sales_filter = { kind: "compare", op: "gt", value: 0 } as const;
+    grid.setColumnFilter(1, sales_filter);
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 0, col: 0 } });
     grid.actions.createTable();
     const dialog = await create_table_dialog(host);
     expect(dialog.querySelector<HTMLInputElement>("input.sheetwrite-input")?.value).toBe(
@@ -232,8 +235,10 @@ describe("Create Table", () => {
       ],
       style: { name: "TableStyleMedium2", showRowStripes: true },
     });
-    // The table's own AutoFilter takes the place of the sheet's over it.
+    // The table's own AutoFilter takes the place of the sheet's over it, and
+    // keeps its filters (verified in Excel 16.0.20625).
     expect(table?.autoFilter).toBeDefined();
+    expect(table?.columns[1]?.filter).toEqual(sales_filter);
     expect(grid.getAutoFilter()).toBeNull();
     // One step: Undo removes the table and brings the sheet's AutoFilter back.
     grid.undo();

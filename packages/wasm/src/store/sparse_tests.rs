@@ -1,6 +1,7 @@
 //! Sparse writes preserve scalar source replacement and paged admission rules.
 
 use super::*;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
 /// Formula evaluations that `recalculate` runs.
 fn evaluations(recalculate: impl FnOnce()) -> usize {
@@ -14,7 +15,7 @@ fn doubling_sheet() -> (CellStore, usize) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(2, 100);
     for row in 0..100 {
-        store.set_number(sheet, row, 0, row as f64, 0);
+        store.set_number(sheet, row, 0, f64_from_usize(row), 0);
         store.set_formula(sheet, row, 1, &format!("=A{}*2", row + 1), 0);
     }
     store.commit_sources();
@@ -284,7 +285,7 @@ fn sparse_page_load_skips_dirty_sources_and_keeps_mixed_entry_sources() {
             &[2],
             vec!["=B1*2".into()],
             &[3],
-            &[sheet as u32, 1, 0],
+            &[u32_from_usize(sheet), 1, 0],
         ),
         BLOCK_OK
     );
@@ -295,7 +296,7 @@ fn sparse_page_load_skips_dirty_sources_and_keeps_mixed_entry_sources() {
     assert_eq!(store.formula_source(sheet, 1, 0).as_deref(), Some("=B1*2"));
     assert_eq!(
         store.reference_target(sheet, 1, 1),
-        Some(vec![sheet as u32, 1, 0])
+        Some(vec![u32_from_usize(sheet), 1, 0])
     );
     assert_eq!(store.get_cell(sheet, 1, 0).num(), 12.0);
     assert_eq!(store.get_cell(sheet, 1, 1).num(), 12.0);
@@ -324,9 +325,7 @@ fn sparse_literal_page_load_writes_paged_columns_and_keeps_edited_cells() {
             2,
             offsets,
             &vec![KIND_NUMBER; offsets.len()],
-            &(1..=offsets.len())
-                .map(|value| value as f64)
-                .collect::<Vec<_>>(),
+            &(1..=offsets.len()).map(f64_from_usize).collect::<Vec<_>>(),
             &[],
             &[0],
             &vec![9; offsets.len()],
@@ -363,7 +362,7 @@ fn packed_page_load_writes_paged_columns_and_updates_edited_cells() {
     store.set_formula(sheet, 2, 1, "=1+1", 0);
     let rows = 10;
     let cells = rows * 2;
-    let numbers: Vec<f64> = (0..cells).map(|offset| offset as f64).collect();
+    let numbers: Vec<f64> = (0..cells).map(f64_from_usize).collect();
     store.begin_page_load();
     let status = store.set_column_block_packed(
         sheet,

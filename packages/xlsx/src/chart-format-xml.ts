@@ -4,6 +4,7 @@ import type {
   ChartColors,
   ChartDash,
   ChartDataLabels,
+  ChartDataTable,
   ChartDefinition,
   ChartKind,
   ChartLabelPosition,
@@ -255,6 +256,17 @@ export function axisNumberFormatXml(axis: ChartAxis | undefined): string {
     : `<c:numFmt formatCode="${escapeXml(axis.numberFormat)}" sourceLinked="0"/>`;
 }
 
+/**
+ * A chart's `c:dTable`, as Excel 16.0.20625 writes it: all four flags, the
+ * borders on unless turned off and the legend keys off unless on. Empty for
+ * a chart without a data table.
+ */
+export function dataTableXml(table: ChartDataTable | undefined): string {
+  if (table === undefined) return "";
+  const flag = (on: boolean): number => (on ? 1 : 0);
+  return `<c:dTable><c:showHorzBorder val="${flag(table.horizontalBorders !== false)}"/><c:showVertBorder val="${flag(table.verticalBorders !== false)}"/><c:showOutline val="${flag(table.outline !== false)}"/><c:showKeys val="${flag(table.legendKeys === true)}"/></c:dTable>`;
+}
+
 /** The Chart Colors part of a chart whose palette is `colors`. */
 export function chartColorsXml(colors: ChartColors): string {
   const { method, colors: themes } = chartPaletteStyle(colors);
@@ -478,6 +490,21 @@ export function readAxis(axis: XmlElement | undefined, value: boolean): ChartAxi
     majorGridlines: major === value ? undefined : major,
     minorGridlines: xmlChild(axis, "minorGridlines") ? true : undefined,
   });
+}
+
+/**
+ * A plot area's `c:dTable` as a data table: a border only when it is off,
+ * the legend keys only when they are on. A flag the file leaves out is off.
+ */
+export function readDataTable(table: XmlElement | undefined): ChartDataTable | undefined {
+  if (!table) return undefined;
+  const on = (name: string): boolean => boolean_of(xmlChild(table, name)) === true;
+  return {
+    ...(on("showKeys") ? { legendKeys: true } : {}),
+    ...(on("showHorzBorder") ? {} : { horizontalBorders: false }),
+    ...(on("showVertBorder") ? {} : { verticalBorders: false }),
+    ...(on("showOutline") ? {} : { outline: false }),
+  };
 }
 
 /** The palette a Chart Colors part names; undefined for Colorful Palette 1 and unknown palettes. */

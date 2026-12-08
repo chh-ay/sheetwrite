@@ -43,6 +43,7 @@ interface ChartDefinition
       | "right"
       | "bottom"
       | "left";
+    dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
     pivot?: string;

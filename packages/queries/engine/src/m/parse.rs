@@ -9,6 +9,8 @@
 
 use std::ops::Range;
 
+use crate::convert::f64_from_u64;
+
 /// Nesting deeper than this is rejected, so hostile text cannot exhaust the stack.
 const MAX_DEPTH: usize = 128;
 /// Bounds the work for one section document.
@@ -170,7 +172,7 @@ impl Lexer<'_> {
 
             let hex = self.text.get(digits..self.offset).ok_or("syntax")?;
             return u64::from_str_radix(hex, HEX_RADIX)
-                .map(|value| value as f64)
+                .map(f64_from_u64)
                 .ok()
                 .ok_or("syntax");
         }

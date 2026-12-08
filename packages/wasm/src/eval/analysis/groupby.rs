@@ -2,6 +2,7 @@
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
+use super::super::calc_reason::CalcReason;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
@@ -832,7 +833,7 @@ pub(crate) fn evaluate_matrix(
         }
     }
     if included.is_empty() {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     check_placements(
         included.len(),
