@@ -19,6 +19,7 @@ import {
   readChartColors,
   readChartLabels,
   readDataTable,
+  readLegend,
   drawnLine,
   drawnMarker,
   readSeriesFormat,
@@ -60,7 +61,6 @@ const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
 const A1_RANGE =
   /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?$/i;
-const LEGEND_POSITIONS = { t: "top", r: "right", b: "bottom", l: "left" } as const;
 /** Excel draws a legend on the right when `c:legendPos` is omitted. */
 const DEFAULT_LEGEND = "right";
 /** The bar groupings the chart model draws; stacked charts stay preserved. */
@@ -301,16 +301,18 @@ function read_definition(
 
   const title = chart_text(xmlChild(chart, "title"));
   const legend_node = xmlChild(chart, "legend");
-  const position = value_of(legend_node, "legendPos");
-  const legend: ChartDefinition["legend"] = legend_node
-    ? (Object.entries(LEGEND_POSITIONS).find(([code]) => code === position)?.[1] ?? DEFAULT_LEGEND)
-    : "none";
+  // Slices are not counted here; only a bar chart's entries are numbered from the end.
+  const legend_count =
+    kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
+  const legend = legend_node
+    ? readLegend(legend_node, kind, legend_count)
+    : { legend: "none" as const };
   const axes = read_axes(plot_area, plot, kind);
   return {
     id,
     anchor,
     series,
-    legend,
+    ...legend,
     ...format,
     ...(title === undefined ? {} : { title }),
     ...(axes ? { axes } : {}),

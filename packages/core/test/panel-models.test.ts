@@ -99,6 +99,20 @@ describe("values of a chart over a pivot", () => {
     }
   });
 
+  it("accepts Top Right, an overlaid legend and ascending deleted legend entries", () => {
+    const legend = { legend: "topRight", legendOverlay: true, deletedLegendEntries: [0, 2] };
+    expect(sanitizeChartDefinition({ ...chart, ...legend })).toMatchObject(legend);
+    for (const invalid of [
+      { ...chart, legend: "corner" },
+      { ...chart, legendOverlay: 1 },
+      { ...chart, deletedLegendEntries: [2, 0] },
+      { ...chart, deletedLegendEntries: [1, 1] },
+      { ...chart, deletedLegendEntries: [-1] },
+    ]) {
+      expect(sanitizeChartDefinition(invalid)).toBeNull();
+    }
+  });
+
   it("fills the category levels from the outer row fields, outermost first", () => {
     // Year, then region, then segment, in tabular layout: a repeated outer label is blank.
     const output = {

@@ -112,7 +112,7 @@ step and returns the transaction result, so a rejected chart reports why.
 | `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
 | `title` | Text above the chart. Without it, the chart has no title. |
 | `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. See [Format a chart](#format-a-chart). |
-| `legend` | `none`, `top`, `right`, `bottom` or `left`. |
+| `legend` | `none`, `top`, `right`, `bottom`, `left` or `topRight` (Top Right). |
 | `anchor` | The top-left cell (`row`, `col`), the offset from that cell, and the size, all in CSS pixels. |
 | `series` | One entry for each series: `values`, optional `categories`, a `name` or a `nameRange`, and its format. |
 | `pivot` | The ID of a pivot on the same sheet. The chart then shows that pivot, as an Excel PivotChart does, and `series` is empty. See [Charts over pivots](#charts-over-pivots). |
@@ -141,6 +141,8 @@ automatic format. The names follow Excel's Format pane.
 | `legacyStyle` | — | The chart's `c:style`, 1 to 48, which XLSX keeps as it is. |
 | `dataLabels` | Chart Elements › Data Labels | `{ value, category, seriesName, percent, position, numberFormat }`; every series shows them. |
 | `dataTable` | Chart Elements › Data Table | `{ legendKeys, horizontalBorders, verticalBorders, outline }`: the values in a table under the plot area, a column per category and a row per series, which replaces the category labels. Column, bar, line and area charts only. Absent borders are drawn. XLSX writes and reads it as `c:dTable`. |
+| `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
+| `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a bar chart. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
 | `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines }`. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash }` for the line. |
