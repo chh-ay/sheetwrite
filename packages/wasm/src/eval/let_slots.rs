@@ -18,6 +18,7 @@
 use std::ptr;
 
 use crate::calc::{Ast, Func};
+use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -315,7 +316,7 @@ impl LetFrame {
     pub(crate) fn open_expanded(&mut self, slots: u32) -> usize {
         let enclosing = self.expanded_base;
         self.expanded_base = self.values.len();
-        let len = self.expanded_base + slots as usize;
+        let len = self.expanded_base + usize_from_u32(slots);
         self.values.resize(len, None);
         self.bindings.resize(len, ptr::null());
         enclosing
@@ -330,14 +331,17 @@ impl LetFrame {
     /// The value of `slot` of the expanded LET being evaluated, once known.
     pub(crate) fn expanded_value(&self, slot: u32) -> Option<EvalResult> {
         self.values
-            .get(self.expanded_base + slot as usize)
+            .get(self.expanded_base + usize_from_u32(slot))
             .cloned()
             .flatten()
     }
 
     /// Keeps the value of `slot` of the expanded LET being evaluated.
     pub(crate) fn remember_expanded(&mut self, slot: u32, value: EvalResult) {
-        if let Some(entry) = self.values.get_mut(self.expanded_base + slot as usize) {
+        if let Some(entry) = self
+            .values
+            .get_mut(self.expanded_base + usize_from_u32(slot))
+        {
             *entry = Some(value);
         }
     }
@@ -372,7 +376,7 @@ impl LetFrame {
         let Some(base) = self.resolved_base else {
             return;
         };
-        let index = base + slot as usize;
+        let index = base + usize_from_u32(slot);
         if self.values.len() <= index {
             self.values.resize(index + 1, None);
             self.bindings.resize(index + 1, ptr::null());
@@ -383,7 +387,7 @@ impl LetFrame {
 
     /// The value of resolved `slot`, once its binding has been evaluated.
     pub(crate) fn resolved_value(&self, slot: u32) -> Option<EvalResult> {
-        let index = self.resolved_base? + slot as usize;
+        let index = self.resolved_base? + usize_from_u32(slot);
         self.values.get(index).cloned().flatten()
     }
 
@@ -392,7 +396,7 @@ impl LetFrame {
         let Some(base) = self.resolved_base else {
             return;
         };
-        if let Some(entry) = self.values.get_mut(base + slot as usize) {
+        if let Some(entry) = self.values.get_mut(base + usize_from_u32(slot)) {
             *entry = Some(value);
         }
     }
@@ -408,7 +412,7 @@ impl LetFrame {
         reason = "the pass-wide LET frame outlives each formula's borrow of its tree, so it keeps raw pointers to binding expressions, not references; see the type's safety notes"
     )]
     pub(crate) unsafe fn binding<'tree>(&self, slot: u32) -> Option<&'tree Ast> {
-        let index = self.resolved_base? + slot as usize;
+        let index = self.resolved_base? + usize_from_u32(slot);
         let pointer = *self.bindings.get(index)?;
         // SAFETY: a non-null pointer points into the tree of the formula
         // being evaluated, which the caller keeps borrowed (type notes).

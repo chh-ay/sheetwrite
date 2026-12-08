@@ -9,6 +9,7 @@ import {
   clearFilters,
   filterBySelection,
   reapplyFilter,
+  selectionStraddlesTable,
   setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
@@ -1328,6 +1329,10 @@ export class GridImpl implements Grid {
         this.load_command(import("./table-commands.js"), ({ tableRowCommand: set_row }) => {
           if (!this.lifetime.closed) set_row(this.cell_commands(), table, part, on);
         }),
+      filterHeader: (table) =>
+        this.load_command(import("./table-commands.js"), ({ tableFilterHeaderCommand: filter }) => {
+          if (!this.lifetime.closed) filter(this.cell_commands(), table);
+        }),
       regions: async () => {
         const { tableRegion: table_region } = await import("./table-styles.js");
         return (table) => table_region(table, this.theme);
@@ -1754,11 +1759,19 @@ export class GridImpl implements Grid {
       // table's and of a pivot's fields, as in Excel.
       filterHeaders: () => {
         const spans: FilterHeaderSpan[] = [];
-        for (const { autoFilter: auto_filter } of filterScopes(this.sheet())) {
+        for (const { autoFilter: auto_filter, hiddenButtons: hidden } of filterScopes(
+          this.sheet(),
+        )) {
           const range = auto_filter?.range;
           const row = range ? this.to_view_row(range.start.row) : null;
-          if (range && row !== null)
+          if (!range || row === null) continue;
+          if (!hidden) {
             spans.push({ row, start: range.start.col, end: range.end.col });
+            continue;
+          }
+          for (let col = range.start.col; col <= range.end.col; col++) {
+            if (!hidden.has(col)) spans.push({ row, start: col, end: col });
+          }
         }
         for (const button of this.pivot_field_buttons()) {
           const view_row = this.to_view_row(button.row);
@@ -4864,13 +4877,22 @@ export class GridImpl implements Grid {
     if (!Number.isFinite(zoom)) return;
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
     if (next === this.zoom) return;
-    // The split bars stay where they are in the window, as Excel's xSplit and
-    // ySplit, and every pane keeps its first cell at the new zoom.
+    // Every pane keeps its first cell at the new zoom, and the split bars
+    // move with the cells, so each leading pane keeps its rows and columns
+    // (Excel 16.0.20625 doubles xSplit and ySplit at 200%).
+    const ratio = next / this.zoom;
     const split = this.geometry.split();
     const top_left = split ? this.with_top_left_cell(split).topLeftCell : undefined;
+    if (split) {
+      this.splits.set(this.active_sheet, {
+        ...split,
+        x: Math.round(split.x * ratio),
+        y: Math.round(split.y * ratio),
+      });
+    }
     const view = this.geometry.splitView;
-    view.top *= next / this.zoom;
-    view.left *= next / this.zoom;
+    view.top *= ratio;
+    view.left *= ratio;
     this.geometry.paneVersion += 1;
     this.zoom = next;
     this.sheet_zooms.set(this.active_sheet, next);
@@ -4944,8 +4966,9 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Excel's View › Split, in the split bars' chunk. Frozen panes give way
-   * first, as Excel keeps one or the other.
+   * Excel's View › Split, in the split bars' chunk. Over frozen panes it
+   * only unfreezes, leaving one pane, as Excel 16.0.20625 does: it keeps one
+   * or the other and does not split at the active cell then.
    */
   private toggle_split(): void {
     const focus = this.selection.focusCell;
@@ -4954,6 +4977,7 @@ export class GridImpl implements Grid {
       if (!focus || isDashboard(this.sheet())) return;
       if (this.geometry.frozenRowCount() > 0 || this.geometry.frozenColumnCount() > 0) {
         this.setFrozen(0, 0);
+        return;
       }
     }
     this.with_split_bars((bars) => {
@@ -6003,7 +6027,10 @@ export class GridImpl implements Grid {
     }
     if (command === "filter") {
       return {
-        disabled: this.read_only || isDashboard(this.sheet()),
+        disabled:
+          this.read_only ||
+          isDashboard(this.sheet()) ||
+          selectionStraddlesTable(this.sheet(), this.auto_filter().selectedRange()),
         activity: this.sheet().autoFilter ? "active" : "inactive",
       };
     }

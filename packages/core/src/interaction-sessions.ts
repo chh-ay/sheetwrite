@@ -1219,7 +1219,7 @@ export class InteractionSessions {
       underline === "double" || underline === "doubleAccounting" ? "double" : "",
     ];
     return {
-      align: cellAlign(style, shown, column.type, this.deps.geometry.rightToLeft),
+      align: cellAlign(style, shown, column.type),
       font: fontFor(theme, style, this.deps.zoom()),
       color: style.color ?? theme.fg,
       decoration: lines.filter(Boolean).join(" ") || "none",

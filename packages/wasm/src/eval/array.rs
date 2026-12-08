@@ -17,6 +17,7 @@ use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
+use super::calc_reason::CalcReason;
 use super::expand_let_ast;
 use super::index::index_selects_whole_axis;
 use super::lookup::{integer_arg, option_code};
@@ -135,7 +136,7 @@ fn sequence_shape(args: &[Ast]) -> Result<(usize, usize, usize), FormulaError> {
 
 fn transformed_axis_bound(size: usize, requested: i64, drop: bool) -> Result<usize, FormulaError> {
     if requested == 0 {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     let magnitude = usize::try_from(requested.unsigned_abs()).unwrap_or(usize::MAX);
     let selected = magnitude.min(size);
@@ -145,7 +146,7 @@ fn transformed_axis_bound(size: usize, requested: i64, drop: bool) -> Result<usi
         selected
     };
     if output == 0 {
-        Err(FormulaError::Calc)
+        Err(CalcReason::EmptyArray.error())
     } else {
         Ok(output)
     }
@@ -981,7 +982,7 @@ impl CellStore {
         }
         if selected.is_empty() {
             let Some(empty) = optional_ast(args, 2) else {
-                return Err(FormulaError::Calc);
+                return Err(CalcReason::EmptyArray.error());
             };
             return Ok(ValueRows::matrix(EvalMatrix::new(
                 1,
@@ -1183,7 +1184,7 @@ impl CellStore {
             .filter_map(|(item, count, _)| (!exactly_once || count == 1).then_some(item))
             .collect();
         if retained.is_empty() {
-            return Err(FormulaError::Calc);
+            return Err(CalcReason::EmptyArray.error());
         }
         if !by_col {
             return Ok(array.pick(retained.into_iter()));
@@ -1353,7 +1354,7 @@ impl CellStore {
             None => None,
         };
         if rows == 0 || requested_cols == Some(0) {
-            return Err(FormulaError::Calc);
+            return Err(CalcReason::EmptyArray.error());
         }
         let source = self.eval_rows_arg(&args[0], sheet, pass, depth + 1)?;
         let (source_rows, source_cols) = source.shape();

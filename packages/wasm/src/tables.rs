@@ -6,6 +6,7 @@
 use std::cell::Cell;
 
 use crate::calc::{StructuredRef, TableSection};
+use crate::convert::u16_from_usize;
 use crate::store::workbook_name_key;
 use crate::types::AbsCellKey;
 
@@ -156,7 +157,7 @@ impl TableSlots {
         self.slots
             .iter()
             .enumerate()
-            .filter_map(|(slot, table)| Some((slot as u16, table.as_ref()?)))
+            .filter_map(|(slot, table)| Some((u16_from_usize(slot), table.as_ref()?)))
     }
 
     /// Live tables in slot order, to move with a row or column edit. The
@@ -165,7 +166,7 @@ impl TableSlots {
         self.slots
             .iter_mut()
             .enumerate()
-            .filter_map(|(slot, table)| Some((slot as u16, table.as_mut()?)))
+            .filter_map(|(slot, table)| Some((u16_from_usize(slot), table.as_mut()?)))
     }
 
     /// Bind the table reference `written`, for a formula in the cell `at`.
@@ -208,7 +209,7 @@ impl TableSlots {
             self.slots.push(Some(table));
             self.slots.len() - 1
         };
-        index as u16
+        u16_from_usize(index)
     }
 
     /// Put `table` in place of the table in `slot`. Returns the table it

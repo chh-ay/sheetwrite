@@ -32,11 +32,22 @@ describe("Chart Design", () => {
         axes: { y: { majorGridlines: false } },
       },
     ],
+    // The layouts and styles below are Excel 16.0.20625's.
     [
-      "Layout 9 of a line chart keeps its own axis title",
-      applyQuickLayout(chart("line", { title: "Sales", axes: { xTitle: "Month" } }), 9),
+      "Layout 10 of a line chart keeps its own axis title",
+      applyQuickLayout(chart("line", { title: "Sales", axes: { xTitle: "Month" } }), 10),
       { title: "Sales", legend: "right", axes: { xTitle: "Month", yTitle: "Axis Title" } },
     ],
+    [
+      "Layout 4 of a column chart has value labels and no gridlines",
+      applyQuickLayout(chart("column"), 4),
+      {
+        legend: "bottom",
+        dataLabels: { value: true, position: "outsideEnd" },
+        axes: { y: { majorGridlines: false } },
+      },
+    ],
+    ["a bar chart has no Layout 11", applyQuickLayout(chart("bar"), 11), {}],
     [
       "Layout 1 of a pie chart",
       applyQuickLayout(chart("pie", { legend: "bottom" }), 1),
@@ -47,9 +58,24 @@ describe("Chart Design", () => {
       },
     ],
     [
+      "Layout 2 of a pie chart shows the percentage only",
+      applyQuickLayout(chart("pie"), 2),
+      { title: "Chart Title", legend: "top", dataLabels: { percent: true, position: "bestFit" } },
+    ],
+    [
       "Style 2 of a column chart",
       applyChartStyle(chart("column"), 2),
-      { style: 202, dataLabels: { value: true }, axes: { y: { majorGridlines: false } } },
+      {
+        style: 202,
+        legend: "top",
+        dataLabels: { value: true, position: "outsideEnd" },
+        axes: { y: { majorGridlines: false }, x: { majorGridlines: true } },
+      },
+    ],
+    [
+      "Style 9 of a column chart fills the chart area",
+      applyChartStyle(chart("column"), 9),
+      { style: 209, legend: "bottom", chartArea: { fill: "#595959", line: { color: "none" } } },
     ],
     [
       "Change Colors back to Colorful Palette 1",

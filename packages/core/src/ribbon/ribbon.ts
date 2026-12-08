@@ -821,14 +821,29 @@ function is_text_field(target: EventTarget | null): boolean {
 }
 
 /**
- * KeyTips for a tab's collapsed group buttons, in order: Z and the first
- * letter of the name that no earlier name took (ZF for Font), so typing it
- * opens the group and shows its commands' letters. The `ribbon-key-tips`
- * Excel check records the letters Excel gives collapsed groups.
+ * The letters Excel 16.0.20625 gives collapsed groups, after Z (the
+ * `ribbon-key-tips` Excel check): Clipboard is ZL and Cells ZC, not their
+ * first free letters.
+ */
+const COLLAPSED_GROUP_LETTERS: Readonly<Record<string, string>> = {
+  Clipboard: "L",
+  Font: "F",
+  Alignment: "A",
+  Number: "N",
+  Cells: "C",
+};
+
+/**
+ * KeyTips for a tab's collapsed group buttons, in order: Z and the group's
+ * letter in Excel, else the first letter of the name that no other group
+ * took (ZS for Styles), so typing it opens the group and shows its
+ * commands' letters.
  */
 function collapsed_key_tips(labels: readonly string[]): string[] {
-  const used = new Set<string>();
+  const used = new Set(labels.flatMap((label) => COLLAPSED_GROUP_LETTERS[label] ?? []));
   return labels.map((label) => {
+    const recorded = COLLAPSED_GROUP_LETTERS[label];
+    if (recorded !== undefined) return `Z${recorded}`;
     const letter = [...label.toUpperCase()].find(
       (character) => character >= "A" && character <= "Z" && !used.has(character),
     );

@@ -20,7 +20,7 @@ import { conditionalPreviewOf, dialogCodeOf, dialogHostOf } from "../grid-dialog
 import type { IconName } from "../icons/icon-names.js";
 import { selectionRanges } from "../panels/chart-model.js";
 import { selectionCell } from "../selection.js";
-import { rangesIntersect } from "../store/ranges.js";
+import { normalizedRange, rangesIntersect } from "../store/ranges.js";
 import type {
   CellStyle,
   ConditionalDatePeriod,
@@ -77,11 +77,42 @@ function add_rule(
   grid.setConditionalFormats([rule_over(target, when, style), ...sheet_rules(grid)]);
 }
 
+/** Whether `rule` covers exactly `areas`, in any order. */
+function covers_exactly(rule: ConditionalFormatRule, areas: readonly Range[]): boolean {
+  const key = (area: Range): string => {
+    const { start, end } = normalizedRange(area);
+    return `${start.row},${start.col},${end.row},${end.col}`;
+  };
+  const own = [rule.range, ...(rule.ranges ?? [])].map(key).sort();
+  const wanted = areas.map(key).sort();
+  return own.length === wanted.length && own.every((entry, index) => entry === wanted[index]);
+}
+
+/**
+ * A preset over the selection. A data bar replaces a data bar that covers
+ * exactly the selection, in its place, as picking Solid Fill after Gradient
+ * Fill does in Excel 16.0.20625; other presets add a rule.
+ */
 const preset =
   (when: ConditionalFormatPredicate) =>
   (grid: Grid): void => {
     const target = selection_target(grid);
-    if (target !== null) add_rule(grid, target, when);
+    if (target === null) return;
+    const rules = sheet_rules(grid);
+    const replaced =
+      when.kind === "dataBar"
+        ? rules.findIndex(
+            (rule) => rule.when.kind === "dataBar" && covers_exactly(rule, target.areas),
+          )
+        : -1;
+    if (replaced < 0) {
+      add_rule(grid, target, when);
+      return;
+    }
+    const replacement = rule_over(target, when);
+    grid.setConditionalFormats(
+      rules.map((rule, index) => (index === replaced ? replacement : rule)),
+    );
   };
 
 /**
@@ -411,21 +442,51 @@ const icon_item = ([set, label]: readonly [ConditionalIconSetName, string]): Rib
   });
 };
 
-/** Every rule without the selected cells, as Excel's Clear Rules from Selected Cells. */
+/**
+ * The areas a rule keeps after Clear Rules from Selected Cells, in Excel's
+ * order: each area's pieces from top to bottom, then left and right. When
+ * `single_cell_last`, a first piece of one cell goes last, so A1:A8 without
+ * A2 leaves `A3:A8,A1`.
+ */
+function kept_areas(
+  areas: readonly Range[],
+  cuts: readonly Range[],
+  single_cell_last: boolean,
+): Range[] {
+  const pieces = areas.flatMap((area) => subtractRanges(area, cuts));
+  const [first, ...rest] = pieces;
+  const moves_last =
+    single_cell_last &&
+    first !== undefined &&
+    rest.length > 0 &&
+    first.start.row === first.end.row &&
+    first.start.col === first.end.col;
+  return moves_last ? [...rest, first] : pieces;
+}
+
+/**
+ * Every rule without the selected cells, as Excel's Clear Rules from
+ * Selected Cells. Excel keeps the rules over the same cells in one block,
+ * and a block that holds a data bar or a colour scale lists a first area of
+ * one cell last, for every rule in it (verified in Excel 16.0.20625).
+ */
 function clear_selected(grid: Grid): void {
   const target = selection_target(grid);
   if (target === null) return;
+  const before = sheet_rules(grid);
   const rules: ConditionalFormatRule[] = [];
-  for (const rule of sheet_rules(grid)) {
+  for (const rule of before) {
     const areas = [rule.range, ...(rule.ranges ?? [])];
     if (!areas.some((area) => target.areas.some((cut) => rangesIntersect(area, cut)))) {
       rules.push(rule);
       continue;
     }
-    const kept = ruleOverAreas(
-      rule,
-      areas.flatMap((area) => subtractRanges(area, target.areas)),
+    const single_cell_last = before.some(
+      (other) =>
+        (other.when.kind === "dataBar" || other.when.kind === "colorScale") &&
+        covers_exactly(other, areas),
     );
+    const kept = ruleOverAreas(rule, kept_areas(areas, target.areas, single_cell_last));
     if (kept !== undefined) rules.push(kept);
   }
   grid.setConditionalFormats(rules);

@@ -26,11 +26,11 @@ Expected, as Sheetwrite does:
 - Step 2: the split goes. Then the window splits into four equal panes.
 - Step 3: only a vertical bar, left of column E.
 - Step 4: the vertical bar goes.
-- Step 5: the wheel scrolls the pane under the pointer.
+- Step 5: the wheel scrolls the active pane, wherever the pointer is.
 - Step 6: the top pane scrolls to keep the active cell in it; the bottom pane does not move.
 - Step 7: each bar goes when it leaves the cells.
-- Step 8: Freeze Panes freezes at the split; Split then removes the freeze and splits at the active cell.
+- Step 8: Freeze Panes freezes at the split; Split then removes the freeze and leaves one pane.
 - Step 9: the split shows, but the app has no command to move or remove it.
-- Step 10: the bars stay where they are in the window, and each pane still starts at the cell it started at, now twice as large.
+- Step 10: each pane still starts at the cell it started at, now twice as large, and the bars move with the cells, so the top-left pane keeps its rows and columns.
 
-If Excel scrolls the active pane with the wheel instead of the pane under the pointer, freezes at the active cell in step 8, shows no panes in step 9, or moves the bars or the panes' first cells in step 10, write that down. Sheetwrite then follows Excel.
+Excel 16.0.20625 did each of these; write down any step where Excel differs. Sheetwrite then follows Excel.

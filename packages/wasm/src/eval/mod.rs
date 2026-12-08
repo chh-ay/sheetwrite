@@ -5,6 +5,7 @@ pub(crate) mod analysis;
 mod areas;
 mod array;
 mod branches;
+mod calc_reason;
 mod criteria;
 #[cfg(feature = "host-functions")]
 pub(crate) mod custom;
@@ -82,7 +83,7 @@ pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_arra
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
-pub(crate) use dependency::{build_dep_index, DepIndex};
+pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,
@@ -1337,7 +1338,7 @@ impl CellStore {
                 analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
             }
             Ast::RegexPattern(pattern) => Value::text(pattern.text()),
-            _ => Value::Error(FormulaError::Calc),
+            _ => Value::Error(calc_reason::CalcReason::Lambda.error()),
         }
     }
 

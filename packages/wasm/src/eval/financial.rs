@@ -55,12 +55,7 @@ fn fv(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 
 fn pmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 5)?;
-    let rate = number_arg(values, 0, None)?;
-    let periods = number_arg(values, 1, None)?;
-    let present_value = number_arg(values, 2, None)?;
-    let future_value = number_arg(values, 3, Some(0.0))?;
-    let timing = payment_timing(values, 4)?;
-    pmt_value(rate, periods, present_value, future_value, timing)
+    pmt_value(Loan::read(number_arg(values, 0, None)?, values, 1)?)
 }
 
 fn npv(values: &FuncAccumulator) -> Result<f64, FormulaError> {
@@ -123,42 +118,75 @@ fn irr(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 
 fn rate(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 3, 6)?;
-    let periods = number_arg(values, 0, None)?;
-    let payment = number_arg(values, 1, None)?;
-    let present_value = number_arg(values, 2, None)?;
-    let future_value = number_arg(values, 3, Some(0.0))?;
-    let timing = payment_timing(values, 4)?;
+    let terms = RateTerms {
+        periods: number_arg(values, 0, None)?,
+        payment: number_arg(values, 1, None)?,
+        present_value: number_arg(values, 2, None)?,
+        future_value: number_arg(values, 3, Some(0.0))?,
+        timing: payment_timing(values, 4)?,
+    };
     let guess = number_arg(values, 5, Some(0.1))?;
-    if periods <= 0.0 || (payment == 0.0 && present_value == 0.0 && future_value == 0.0) {
+    if terms.periods <= 0.0
+        || (terms.payment == 0.0 && terms.present_value == 0.0 && terms.future_value == 0.0)
+    {
         return Err(FormulaError::Num);
     }
-    solve_root(guess, |x| {
-        rate_sample(periods, payment, present_value, future_value, timing, x)
-    })
+    solve_root(guess, |x| rate_sample(terms, x))
 }
 
 fn ipmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 4, 6)?;
     let rate = number_arg(values, 0, None)?;
     let period = number_arg(values, 1, None)?;
-    let periods = number_arg(values, 2, None)?;
-    let present_value = number_arg(values, 3, None)?;
-    let future_value = number_arg(values, 4, Some(0.0))?;
-    let timing = payment_timing(values, 5)?;
-    ipmt_value(rate, period, periods, present_value, future_value, timing)
+    ipmt_value(Loan::read(rate, values, 2)?, period)
 }
 
 fn ppmt(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 4, 6)?;
     let rate = number_arg(values, 0, None)?;
     let period = number_arg(values, 1, None)?;
-    let periods = number_arg(values, 2, None)?;
-    let present_value = number_arg(values, 3, None)?;
-    let future_value = number_arg(values, 4, Some(0.0))?;
-    let timing = payment_timing(values, 5)?;
-    let interest = ipmt_value(rate, period, periods, present_value, future_value, timing)?;
-    let payment = pmt_value(rate, periods, present_value, future_value, timing)?;
+    let loan = Loan::read(rate, values, 2)?;
+    let interest = ipmt_value(loan, period)?;
+    let payment = pmt_value(loan)?;
     finite(payment - interest)
+}
+
+/// The terms PMT, IPMT and PPMT share: the rate per period, the number of
+/// periods, the present and future values, and whether payments fall at the
+/// start of each period.
+#[derive(Clone, Copy)]
+struct Loan {
+    rate: f64,
+    periods: f64,
+    present_value: f64,
+    future_value: f64,
+    timing: bool,
+}
+
+impl Loan {
+    /// The loan at `rate` whose periods, present value, future value and
+    /// timing are the arguments from `periods` on, read in argument order so
+    /// the first error among them is the result.
+    fn read(rate: f64, values: &FuncAccumulator, periods: usize) -> Result<Self, FormulaError> {
+        Ok(Self {
+            rate,
+            periods: number_arg(values, periods, None)?,
+            present_value: number_arg(values, periods + 1, None)?,
+            future_value: number_arg(values, periods + 2, Some(0.0))?,
+            timing: payment_timing(values, periods + 3)?,
+        })
+    }
+}
+
+/// The terms RATE solves for: everything a loan has but its rate, and the
+/// payment instead.
+#[derive(Clone, Copy)]
+struct RateTerms {
+    periods: f64,
+    payment: f64,
+    present_value: f64,
+    future_value: f64,
+    timing: bool,
 }
 
 fn payment_timing(values: &FuncAccumulator, index: usize) -> Result<bool, FormulaError> {
@@ -231,13 +259,14 @@ fn fv_value(
     finite(-(present_value * growth + payment * timing_factor * annuity))
 }
 
-fn pmt_value(
-    rate: f64,
-    periods: f64,
-    present_value: f64,
-    future_value: f64,
-    timing: bool,
-) -> Result<f64, FormulaError> {
+fn pmt_value(loan: Loan) -> Result<f64, FormulaError> {
+    let Loan {
+        rate,
+        periods,
+        present_value,
+        future_value,
+        timing,
+    } = loan;
     let (growth, annuity) = periodic_terms(rate, periods)?;
     let timing_factor = if timing { 1.0 + rate } else { 1.0 };
     let denominator = timing_factor * annuity;
@@ -247,18 +276,18 @@ fn pmt_value(
     finite(-(future_value + present_value * growth) / denominator)
 }
 
-fn ipmt_value(
-    rate: f64,
-    period: f64,
-    periods: f64,
-    present_value: f64,
-    future_value: f64,
-    timing: bool,
-) -> Result<f64, FormulaError> {
+fn ipmt_value(loan: Loan, period: f64) -> Result<f64, FormulaError> {
+    let Loan {
+        rate,
+        periods,
+        present_value,
+        timing,
+        ..
+    } = loan;
     if period < 1.0 || period > periods || periods < 1.0 {
         return Err(FormulaError::Num);
     }
-    let payment = pmt_value(rate, periods, present_value, future_value, timing)?;
+    let payment = pmt_value(loan)?;
     if timing && period == 1.0 {
         return Ok(0.0);
     }
@@ -324,14 +353,14 @@ fn irr_sample(cashflows: &[f64], x: f64) -> Result<RootSample, FormulaError> {
     RootSample::new(value, scale)
 }
 
-fn rate_sample(
-    periods: f64,
-    payment: f64,
-    present_value: f64,
-    future_value: f64,
-    timing: bool,
-    x: f64,
-) -> Result<RootSample, FormulaError> {
+fn rate_sample(terms: RateTerms, x: f64) -> Result<RootSample, FormulaError> {
+    let RateTerms {
+        periods,
+        payment,
+        present_value,
+        future_value,
+        timing,
+    } = terms;
     if x == 0.0 {
         let payment_term = payment * periods;
         let value = present_value + future_value + payment_term;

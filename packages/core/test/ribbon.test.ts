@@ -886,6 +886,21 @@ it("applies Excel's conditional-format presets from submenus, and clears rules f
     },
   ]);
 
+  // Verified in Excel 16.0.20625: Solid Fill over the same cells replaces the
+  // gradient data bar instead of adding a second one.
+  menu.open();
+  press(menu.row("Data Bars"));
+  press(menu.row("Blue Data Bar (Solid Fill)"));
+  expect(menu.rules().map((rule) => rule.when)).toEqual([
+    {
+      kind: "dataBar",
+      min: { type: "autoMin" },
+      max: { type: "autoMax" },
+      color: "#638EC6",
+      gradient: false,
+    },
+  ]);
+
   // A new rule comes first, as Excel puts it at the top of Manage Rules.
   menu.open();
   press(menu.row("Color Scales"));
@@ -900,14 +915,16 @@ it("applies Excel's conditional-format presets from submenus, and clears rules f
     ],
   });
 
-  // Clearing A2 leaves each rule over A1 and A3, as one rule.
+  // Clearing A2 leaves each rule over A1 and A3, as one rule. Verified in
+  // Excel 16.0.20625: a data bar or colour scale lists a first area of one
+  // cell last, so Applies to reads A3,A1.
   select(1, 0);
   menu.open();
   press(menu.row("Clear Rules"));
   press(menu.row("Clear Rules from Selected Cells"));
   expect(menu.rules().map((rule) => [rule.range, rule.ranges])).toEqual([
-    [area(0, 0), [area(2, 0)]],
-    [area(0, 0), [area(2, 0)]],
+    [area(2, 0), [area(0, 0)]],
+    [area(2, 0), [area(0, 0)]],
   ]);
 
   menu.open();

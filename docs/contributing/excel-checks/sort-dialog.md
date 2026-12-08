@@ -20,6 +20,6 @@ Expected (what Sheetwrite does):
 
 - Step 2: the Column box is empty and **My data has headers** is checked.
 - Step 3: the new level's Column box is empty; for `Qty` the Order choices are Smallest to Largest and Largest to Smallest.
-- Step 4: the dialog stays open with "'Qty' is being sorted by values more than once. Delete the duplicate sort condition and try again."
+- Step 4: the dialog stays open with "Qty is being sorted by values more than once.  Delete the duplicate sort criteria and try again."
 - Step 5: the new level appears right under the selected one. With no level left, OK closes the dialog and sorts nothing.
 - Step 6: the built-in list's entries are greyed out and Add and Delete are unavailable. The Order list holds A to Z, Z to A, `Sun, Mon, Tue, Wed, Thu, Fri, Sat`, `Sat, Fri, Thu, Wed, Tue, Mon, Sun` and Custom List…. After the new list, A2:A4 reads `fig`, `fig`, `apple`, and **Custom lists** shows `fig, apple` with Delete available; delete it afterwards ("List will be permanently deleted.").

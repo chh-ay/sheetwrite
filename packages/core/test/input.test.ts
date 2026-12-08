@@ -398,7 +398,7 @@ describe("pointer input: touch policy", () => {
         expect(rules_at(store, 1, 2)).toEqual([]);
       });
 
-      it("keeps the target's rules for Fill Without Formatting only", () => {
+      it("keeps the target's rules only for Fill Formatting Only", () => {
         const { grid, store, scroller, workbook, host } = make_grid();
         store.applyTransaction({
           patches: [
@@ -411,11 +411,12 @@ describe("pointer input: touch policy", () => {
         const before = store.getCell(at(2)).resolved;
 
         fill_drag({ scroller, workbook }, [1, 1], [2, 1]);
+        // Verified in Excel 16.0.20625: a cell's validation goes with its
+        // value, not its formats.
         choose(host, "Fill Without Formatting");
-        expect([store.getCell(at(2)).resolved, rules_at(store, 2)]).toEqual(["Apple", [other]]);
-        // Excel counts a cell's validation with its formats.
+        expect([store.getCell(at(2)).resolved, rules_at(store, 2)]).toEqual(["Apple", [fruit]]);
         choose(host, "Fill Formatting Only");
-        expect([store.getCell(at(2)).resolved, rules_at(store, 2)]).toEqual([before, [fruit]]);
+        expect([store.getCell(at(2)).resolved, rules_at(store, 2)]).toEqual([before, [other]]);
       });
     });
 

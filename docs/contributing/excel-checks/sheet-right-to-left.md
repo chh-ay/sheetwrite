@@ -17,7 +17,7 @@ Sheetwrite's Page Layout › Sheet Right-to-Left shows a sheet as Excel does. Mi
 
 Expected (what Sheetwrite does):
 
-- Step 2: `42` at the left of A1, `Total` at the left of A2, `שלום` at the right of A3 and `12 مرحبا` at the right of A4.
+- Step 2: `42` at the right of A1, `Total` at the left of A2, `שלום` at the right of A3 and `12 مرحبا` at the right of A4.
 - Step 3: `Total` at the left of A2.
 - Step 4: Right Arrow makes A1 active; Left Arrow then makes B1 active again.
 - Step 5: the handle is at the lower left of C2, and C3:C5 hold 3, 4 and 5.
