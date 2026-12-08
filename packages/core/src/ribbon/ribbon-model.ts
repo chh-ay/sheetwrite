@@ -10,7 +10,7 @@
 
 import { BUILT_IN_COMMANDS, type BuiltInCommandName } from "../built-in-commands.js";
 import { chartsInstalled } from "../chart-backend.js";
-import { CHART_KINDS } from "../chart-kinds.js";
+import { CHART_KINDS, type ChartType } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import {
   ACCOUNTING_FORMAT,
@@ -41,7 +41,6 @@ import { queryCommandsOf } from "../query-commands.js";
 import { selectionCell } from "../selection.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { CellTextRotation } from "../types/cell.js";
-import type { ChartKind } from "../types/chart.js";
 import type { BorderPreset, CommandFlags, Grid, GridCommandName } from "../types/grid.js";
 import { xlsxImportCommand } from "../workbook-io.js";
 import { commandSets } from "./command-sets.js";
@@ -410,11 +409,11 @@ const table: RibbonButtonSpec = {
   description: "Table: organize and analyze related data",
 };
 
-/** Inserts a chart of `kind` from the selection; the panel code loads on first use. */
+/** Inserts a chart of `type` from the selection; the panel code loads on first use. */
 const insert_chart_of =
-  (kind: ChartKind) =>
+  (type: ChartType) =>
   async (grid: Grid): Promise<boolean> =>
-    (await loadPanels(grid)).insertChart(grid, kind);
+    (await loadPanels(grid)).insertChart(grid, type);
 
 /** Insert › Filters › Slicer opens the Insert Slicers list. */
 const insert_slicer = async (grid: Grid): Promise<void> =>
@@ -451,8 +450,12 @@ const chart: RibbonMenuSpec = {
   icon: "chart",
   availability: "edit",
   large: true,
-  run: insert_chart_of("column"),
-  items: CHART_KINDS.map(({ kind, label, icon }) => ({ label, icon, run: insert_chart_of(kind) })),
+  run: insert_chart_of({ kind: "column" }),
+  items: CHART_KINDS.map(({ kind, grouping, label, icon }) => ({
+    label,
+    icon,
+    run: insert_chart_of(grouping === undefined ? { kind } : { kind, grouping }),
+  })),
   available: chartsInstalled,
 };
 

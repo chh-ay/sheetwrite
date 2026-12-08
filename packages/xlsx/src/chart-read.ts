@@ -15,6 +15,8 @@ import {
   CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_STACKED_GAP_WIDTH,
+  CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
   labelToCol,
@@ -31,7 +33,6 @@ import {
   readChartColors,
   readChartLabels,
   readDataTable,
-  legendBottomUp,
   readLegend,
   drawnLine,
   drawnMarker,
@@ -77,8 +78,13 @@ const A1_RANGE =
   /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?$/i;
 /** Excel draws a legend on the right when `c:legendPos` is omitted. */
 const DEFAULT_LEGEND = "right";
-/** The bar groupings the chart model draws; stacked charts stay preserved. */
-const MODELLED_GROUPINGS: Readonly<Record<string, true>> = { standard: true, clustered: true };
+/** `c:grouping` values and the model's `grouping` for each; Clustered and Standard have none. */
+const GROUPINGS: Readonly<Record<string, ChartDefinition["grouping"] | null>> = {
+  standard: null,
+  clustered: null,
+  stacked: "stacked",
+  percentStacked: "percentStacked",
+};
 /** `c14:style` names `c:style` plus this. */
 const LEGACY_STYLE_OFFSET = 100;
 /** ECMA-376's `c:style` runs from 1 to 48. */
@@ -239,7 +245,7 @@ function read_series(
 
 function chart_kind(plot: XmlElement): ChartKind | undefined {
   const grouping = value_of(plot, "grouping");
-  if (grouping !== undefined && !MODELLED_GROUPINGS[grouping]) return undefined;
+  if (grouping !== undefined && !Object.hasOwn(GROUPINGS, grouping)) return undefined;
 
   switch (xmlLocalName(plot.name)) {
     case "barChart":
@@ -347,6 +353,9 @@ function read_definition(
 
   const data_labels = readChartLabels(plot);
   const legacy_style = read_legacy_style(root);
+  // Stacked and 100% Stacked; a scatter, pie or doughnut has none.
+  const grouping = GROUPINGS[value_of(plot, "grouping") ?? "standard"] ?? null;
+  const stacked = grouping !== null && kind !== "scatter" && kind !== "pie" && kind !== "doughnut";
   // Gap Width and Series Overlap of a column or bar chart, where they differ from Excel's default.
   // Without the elements, Excel draws a gap width of 150 and no overlap.
   const gap_width = Number(value_of(plot, "gapWidth") ?? ABSENT_GAP_WIDTH);
@@ -355,10 +364,12 @@ function read_definition(
     ...(Number.isInteger(gap_width) &&
     gap_width >= 0 &&
     gap_width <= 500 &&
-    gap_width !== CHART_AUTOMATIC_GAP_WIDTH
+    gap_width !== (stacked ? CHART_AUTOMATIC_STACKED_GAP_WIDTH : CHART_AUTOMATIC_GAP_WIDTH)
       ? { gapWidth: gap_width }
       : {}),
-    ...(Number.isInteger(overlap) && Math.abs(overlap) <= 100 && overlap !== CHART_AUTOMATIC_OVERLAP
+    ...(Number.isInteger(overlap) &&
+    Math.abs(overlap) <= 100 &&
+    overlap !== (stacked ? CHART_AUTOMATIC_STACKED_OVERLAP : CHART_AUTOMATIC_OVERLAP)
       ? { overlap }
       : {}),
   };
@@ -376,6 +387,7 @@ function read_definition(
     ...styles,
     ...(legacy_style === undefined ? {} : { legacyStyle: legacy_style }),
     ...(data_labels === undefined ? {} : { dataLabels: data_labels }),
+    ...(stacked ? { grouping } : {}),
   };
   const series: ChartSeries[] = [];
   const entries = pivot?.pivot === undefined ? xmlChildren(plot, "ser") : [];
@@ -405,7 +417,11 @@ function read_definition(
     kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
   const axes = read_axes(plot_area, plot, kind, points);
   const legend = legend_node
-    ? readLegend(legend_node, legendBottomUp({ kind, ...(axes ? { axes } : {}) }), legend_count)
+    ? readLegend(
+        legend_node,
+        { kind, ...(axes ? { axes } : {}), ...(stacked ? { grouping } : {}) },
+        legend_count,
+      )
     : { legend: "none" as const };
   return {
     id,
