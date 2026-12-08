@@ -420,7 +420,10 @@ fn install_model() -> (CellStore, usize) {
             entry.name.into(),
         ]);
     }
-    assert!(store.set_relationships(model), "the model installs");
+    assert!(
+        store.set_relationships(model, Vec::new()),
+        "the model installs"
+    );
     for index in 0..MEASURES.len() {
         let strings = ["pivot", "Sales", "Dates", "MonthNo", "Year"]
             .map(String::from)

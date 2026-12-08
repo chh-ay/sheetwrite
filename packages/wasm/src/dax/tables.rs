@@ -350,7 +350,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
                     inner.remove(self.model, self.cell, |column| column.table == table);
                     inner.replace(self.model, self.cell, filter);
                 }
-                FilterArgument::Remove(..) => {}
+                FilterArgument::Remove(..) | FilterArgument::Activate(_) => {}
             }
         }
         let frames = std::mem::take(&mut self.frames);
