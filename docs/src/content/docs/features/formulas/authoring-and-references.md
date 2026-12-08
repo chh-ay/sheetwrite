@@ -236,9 +236,11 @@ from Excel, whose recursion allowance depends on the parameter count (about
 1024 divided by parameters plus one).
 
 XLSX keeps formula names in native `definedName` elements. Cells and names use
-the same engine conversion rule: import removes Excel's future-function and
-parameter prefixes; export writes `_xlfn.` for future functions, `_xlfn._xlws.`
-for `FILTER` and `SORT`, and `_xlpm.` for `LET` bindings and `LAMBDA` parameters.
+the same engine conversion rule: import removes Excel's future-function,
+parameter and eta prefixes; export writes `_xlfn.` for future functions,
+`_xlfn._xlws.` for `FILTER` and `SORT`, `_xlpm.` for `LET` bindings and `LAMBDA`
+parameters, and `_xleta.` for a function passed by its name, such as `SUM` in
+`=GROUPBY(A2:A9,B2:B9,SUM)`, which Excel otherwise reads as an undefined name.
 The converter also maps `A1#` to `_xlfn.ANCHORARRAY(A1)`. Text literals, sheet
 names, and table column names are not changed.
 
