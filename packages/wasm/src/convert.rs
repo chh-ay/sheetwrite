@@ -67,6 +67,7 @@ pub(crate) const fn f64_from_usize(value: usize) -> f64 {
 
 /// Widens a day serial or a whole number of days to `f64`: exact for every
 /// value below 2^53, far past any date.
+#[cfg(feature = "analysis")]
 #[inline(always)]
 pub(crate) const fn f64_from_i64(value: i64) -> f64 {
     #[expect(

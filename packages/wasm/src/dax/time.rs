@@ -89,8 +89,12 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
     }
 
     /// A whole-number argument, such as `DATEADD`'s count.
-    fn whole_number(&mut self, id: Option<ExprId>, context: &Context) -> Result<i64, FormulaError> {
-        let id = id.ok_or(FormulaError::Value)?;
+    fn whole_number(
+        &mut self,
+        argument: Option<ExprId>,
+        context: &Context,
+    ) -> Result<i64, FormulaError> {
+        let id = argument.ok_or(FormulaError::Value)?;
         match self.scalar(id, context) {
             Value::Number(number) => crate::convert::excel_integer(number),
             Value::Error(error) => Err(error),
@@ -100,8 +104,12 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
 
     /// A year end such as `"6/30"`: the month and day a fiscal year ends;
     /// December 31 when left out.
-    fn year_end(&mut self, id: Option<ExprId>, context: &Context) -> Result<YearEnd, FormulaError> {
-        let Some(id) = id else {
+    fn year_end(
+        &mut self,
+        argument: Option<ExprId>,
+        context: &Context,
+    ) -> Result<YearEnd, FormulaError> {
+        let Some(id) = argument else {
             return Ok(YearEnd::CALENDAR);
         };
         match self.scalar(id, context) {
@@ -142,7 +150,7 @@ enum Interval {
 impl Interval {
     /// `DATEADD`'s interval as the binder numbers it: the days or months of
     /// one step, 0 for a day.
-    fn of(code: i64) -> Result<Self, FormulaError> {
+    const fn of(code: i64) -> Result<Self, FormulaError> {
         match code {
             0 => Ok(Self::Days),
             1 => Ok(Self::Months(1)),
@@ -314,6 +322,6 @@ fn whole_day(serial: f64) -> Option<i64> {
         .flatten()
 }
 
-fn serial_value(date: i64) -> Value {
+const fn serial_value(date: i64) -> Value {
     Value::Number(crate::convert::f64_from_i64(date))
 }

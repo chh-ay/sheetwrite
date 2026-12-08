@@ -683,13 +683,13 @@ impl Binder<'_, '_> {
             arguments.get(2).map(|id| self.syntax.node(*id)),
             Some(Node::Text(_))
         ) && period == Period::Year;
-        let (filter, year_end) = if third_is_year_end {
+        let (filter_argument, year_end_argument) = if third_is_year_end {
             (None, arguments.get(2))
         } else {
             (arguments.get(2), arguments.get(3))
         };
         let mut dates_arguments = vec![column];
-        if let Some(&year_end) = year_end {
+        if let Some(&year_end) = year_end_argument {
             dates_arguments.push(self.bind(year_end)?);
         }
         let period_dates = Expr::Call(
@@ -697,7 +697,7 @@ impl Binder<'_, '_> {
             self.program.push_arguments(&dates_arguments),
         );
         let mut calculate_arguments = vec![expression, self.program.push(period_dates)];
-        if let Some(&filter) = filter {
+        if let Some(&filter) = filter_argument {
             calculate_arguments.push(self.bind(filter)?);
         }
         Ok(Expr::Call(

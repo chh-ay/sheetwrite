@@ -14,8 +14,11 @@ use crate::types::{FormulaError, Value};
 const FIRST_DAY: f64 = 45_658.0;
 /// Days in 2025 and 2026.
 const DAYS: usize = 730;
+/// A sale's year, month, day and amount.
+type Sale = (i64, i64, i64, f64);
+
 /// Sales: year, month, day and amount.
-const SALES: [(i64, i64, i64, f64); 11] = [
+const SALES: [Sale; 11] = [
     (2025, 1, 5, 10.0),
     (2025, 1, 20, 5.0),
     (2025, 2, 3, 7.0),
@@ -440,10 +443,14 @@ fn install_model() -> (CellStore, usize) {
     (store, first_output)
 }
 
-/// Excel's value at a pivot cell: `month` and `year` are the row and column
-/// labels, `None` for a grand total.
-fn excel_value(entry: &ExcelMeasure, month: Option<usize>, year: Option<usize>) -> Value {
-    let found = match (month, year) {
+/// Excel's value at a pivot cell: `month_label` and `year_label` are the row
+/// and column labels, `None` for a grand total.
+fn excel_value(
+    entry: &ExcelMeasure,
+    month_label: Option<usize>,
+    year_label: Option<usize>,
+) -> Value {
+    let found = match (month_label, year_label) {
         (Some(month), Some(year)) => entry.months[month - 1][year - 2025],
         (None, Some(year)) => entry.years[year - 2025],
         (Some(month), None) => match &entry.month_totals {
