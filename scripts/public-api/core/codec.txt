@@ -247,6 +247,11 @@ function labelToCol
 function mapPredicateFormulas
   (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
 
+function numberFormatDateKind
+  (format: string | undefined): "date"
+    | "time"
+    | null
+
 function pivotValueNumberFormat
   (value: PivotValueField): string
     | undefined

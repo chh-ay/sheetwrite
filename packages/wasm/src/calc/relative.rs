@@ -124,29 +124,6 @@ pub(crate) fn translate_name_refs(ast: &mut Ast, row: u32, col: u32) {
     translate_relative_refs_inner(ast, translation);
 }
 
-/// A coordinate moved by `delta` unless it is absolute. Past the sheet it is
-/// `None`, or with `wrap` the coordinate it reaches from the other edge.
-fn translated_coordinate(
-    value: u32,
-    delta: i64,
-    absolute: bool,
-    axis: Axis,
-    wrap: bool,
-) -> Option<u32> {
-    if absolute {
-        return Some(value);
-    }
-    let shifted = i64::from(value).checked_add(delta)?;
-    let translated = if wrap {
-        shifted.rem_euclid(i64::from(axis.len()))
-    } else {
-        shifted
-    };
-    u32::try_from(translated)
-        .ok()
-        .filter(|&index| index < axis.len())
-}
-
 /// Put one axis of a range back in order after a wrapping translation moved
 /// one edge past the other; each edge keeps its `$` marker.
 const fn order_wrapped_edges(start: &mut u32, end: &mut u32, flags: &mut RangeFlags, row: bool) {
@@ -222,15 +199,32 @@ impl<'a> RangeCorners<'a> {
 }
 
 impl Translation {
-    /// The row `value` after this translation; see [`translated_coordinate`].
+    /// The row `value` after this translation; see [`Self::coordinate`].
     fn row(self, value: u32, absolute: bool) -> Option<u32> {
-        translated_coordinate(value, self.row_delta, absolute, Axis::Row, self.wrap)
+        self.coordinate(value, self.row_delta, absolute, Axis::Row)
     }
 
-    /// The column `value` after this translation; see
-    /// [`translated_coordinate`].
+    /// The column `value` after this translation; see [`Self::coordinate`].
     fn col(self, value: u32, absolute: bool) -> Option<u32> {
-        translated_coordinate(value, self.col_delta, absolute, Axis::Col, self.wrap)
+        self.coordinate(value, self.col_delta, absolute, Axis::Col)
+    }
+
+    /// A coordinate on `axis` moved by `delta` unless it is absolute. Past
+    /// the sheet it is `None`, or with `wrap` the coordinate it reaches from
+    /// the other edge.
+    fn coordinate(self, value: u32, delta: i64, absolute: bool, axis: Axis) -> Option<u32> {
+        if absolute {
+            return Some(value);
+        }
+        let shifted = i64::from(value).checked_add(delta)?;
+        let translated = if self.wrap {
+            shifted.rem_euclid(i64::from(axis.len()))
+        } else {
+            shifted
+        };
+        u32::try_from(translated)
+            .ok()
+            .filter(|&index| index < axis.len())
     }
 
     /// Move the cell reference at (`row`, `col`) in place. Returns false,
