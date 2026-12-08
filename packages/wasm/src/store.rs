@@ -1558,12 +1558,11 @@ impl CellStore {
         );
         // A snapshot or datasource page load recalculates the whole sheet; a
         // remote edit recalculates the readers of its cell.
-        if hydrating && !self.remote_load {
-            sheet_data.formulas.mark_all_dirty();
-        } else if hydrating {
-            sheet_data.formulas.mark_remote_cells_dirty([key]);
-        } else if !prepared_rect {
-            sheet_data.formulas.mark_cell_dirty(key);
+        match (hydrating, self.remote_load) {
+            (true, false) => sheet_data.formulas.mark_all_dirty(),
+            (true, true) => sheet_data.formulas.mark_remote_cells_dirty([key]),
+            (false, _) if !prepared_rect => sheet_data.formulas.mark_cell_dirty(key),
+            (false, _) => {}
         }
         true
     }
