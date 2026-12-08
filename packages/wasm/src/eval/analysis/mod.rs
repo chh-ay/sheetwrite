@@ -429,7 +429,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: regression::NAMES,
         module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
         value_args: |id| regression::value_args(regression::Function::of(id)),
         evaluate: Some(scalar_hook!(regression_scalar: regression::evaluate)),
         evaluate_ast: None,

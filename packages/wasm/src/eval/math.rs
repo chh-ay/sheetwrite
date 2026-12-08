@@ -275,13 +275,23 @@ fn sum_product(values: &FuncAccumulator) -> Value {
             return Value::Error(FormulaError::Value);
         }
     }
+    // An empty cell given alone is #VALUE!, while an empty cell inside a
+    // larger range counts as 0: `SUMPRODUCT(A1)` of an empty A1 is #VALUE!
+    // (verified in Excel 16.0.20625).
+    if shape == (1, 1) && (0..values.arg_count()).any(|argument| is_empty_value(values, argument))
+    {
+        return Value::Error(FormulaError::Value);
+    }
 
     let mut total = 0.0;
     for item in 0..length {
         let mut product = 1.0;
         for argument in 0..values.arg_count() {
             let entry = &values.arg(argument).expect("validated argument")[item];
-            let number = match aggregate_number(&entry.value, entry.from_range) {
+            // Every entry that is not a number counts as 0, a text or
+            // logical value given directly too: `SUMPRODUCT("2",3)` is 0
+            // (verified in Excel 16.0.20625).
+            let number = match aggregate_number(&entry.value, true) {
                 Ok(Some(number)) => number,
                 Ok(None) => 0.0,
                 Err(error) => return Value::Error(error),
@@ -297,6 +307,13 @@ fn sum_product(values: &FuncAccumulator) -> Value {
         }
     }
     Value::number(total)
+}
+
+/// Whether the argument at `index` holds one empty value.
+fn is_empty_value(values: &FuncAccumulator, index: usize) -> bool {
+    values
+        .arg(index)
+        .is_some_and(|entries| matches!(entries, [entry] if matches!(entry.value, Value::Blank)))
 }
 
 fn log(values: &FuncAccumulator) -> Value {

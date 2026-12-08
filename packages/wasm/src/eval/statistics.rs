@@ -249,6 +249,12 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
 
 fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
+    // An empty cell given alone is #VALUE!, while empty cells inside a range
+    // are skipped: `MODE.SNGL(A1,2,2)` of an empty A1 is #VALUE! (verified in
+    // Excel 16.0.20625).
+    if values.has_lone_empty_cell() {
+        return Err(FormulaError::Value);
+    }
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
     if numbers.len() < 2 {
         return Err(FormulaError::Na);

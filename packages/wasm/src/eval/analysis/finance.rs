@@ -388,7 +388,9 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult 
         if is_internal { 2 } else { 0 },
         is_internal.then_some(XIRR_DEFAULT_GUESS),
     )?;
-    if rate <= -1.0 {
+    // XNPV's rate must be positive: a rate of 0 or below is #NUM! (verified
+    // in Excel 16.0.20625). XIRR's guess only has to stay above -1.
+    if rate <= -1.0 || (!is_internal && rate <= 0.0) {
         return Err(FormulaError::Num);
     }
     let date_count = (last_date - first_date) as usize + 1;

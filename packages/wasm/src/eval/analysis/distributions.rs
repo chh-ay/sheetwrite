@@ -254,7 +254,9 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
             let upper = number_arg(values, bound_index + 1, Some(1.0))?;
             ensure(alpha > 0.0 && beta > 0.0 && upper > lower)?;
             if is_inverse {
-                ensure(x > 0.0 && x <= 1.0)?;
+                // A probability of 1 is #NUM!, though the page allows it
+                // (verified in Excel 16.0.20625).
+                ensure(x > 0.0 && x < 1.0)?;
                 Ok(lower + (upper - lower) * beta_inverse(x, alpha, beta)?)
             } else {
                 ensure(x >= lower && x <= upper)?;

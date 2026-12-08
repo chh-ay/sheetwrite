@@ -7479,7 +7479,6 @@
         "status": "implemented",
         "paths": [
           "packages/wasm/src/eval/analysis/bytes.rs",
-          "packages/wasm/src/eval/analysis/bytes/width.rs",
           "packages/wasm/src/eval/analysis/bytes/baht.rs"
         ]
       },

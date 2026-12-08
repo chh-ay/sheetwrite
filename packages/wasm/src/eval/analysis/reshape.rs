@@ -658,7 +658,10 @@ fn wrap(
     inputs: &Inputs,
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
-    if source.rows != 1 && source.cols != 1 {
+    // An empty cell given alone is #VALUE!: `WRAPCOLS(A1,3)` of an empty A1
+    // (verified in Excel 16.0.20625).
+    let is_lone_empty_cell = matches!(source.values.as_slice(), [Value::Blank]);
+    if (source.rows != 1 && source.cols != 1) || is_lone_empty_cell {
         return Err(FormulaError::Value);
     }
     let wrap_count = match evaluation.scalar(1) {

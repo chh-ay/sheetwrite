@@ -468,6 +468,11 @@ fn legacy_statistics_names() {
         ("=VARP(Data!D1:D3,Data!A1)", "4"),
         ("=ZTEST(Data!D2:D3,1)", "#N/A"),
         ("=CHITEST(Data!A1:A3,Data!B1:B2)", "#N/A"),
+        // Verified in Excel 16.0.20625.
+        ("=BETAINV(1,8,10)", "#NUM!"),
+        ("=PERCENTILE(Data!D2,0.3)", "#NUM!"),
+        ("=QUARTILE(Data!D2,1)", "#NUM!"),
+        ("=PERCENTRANK(Data!D2,2)", "#N/A"),
     ]);
 }
 
@@ -594,7 +599,6 @@ fn distribution_functions() {
         ("=T.INV.2T(1,3)", "0"),
         ("=ABS(BETA.INV(1E-20,1,1)-1E-20)<=1E-32", "TRUE"),
         ("=NORM.S.INV(0.5)", "0"),
-        ("=BETA.INV(1,2,4,3,8)", "8"),
         ("=ABS(GAMMA(-0.5)+2*SQRT(PI()))<=1E-13", "TRUE"),
         ("=ABS(BINOM.DIST(2.9,4.8,0.5,0)-0.375)<=1E-14", "TRUE"),
         ("=POISSON.DIST(0,0,1)", "1"),
@@ -637,6 +641,8 @@ fn distribution_functions() {
         ("=GAMMA(-2)", "#NUM!"),
         ("=GAMMALN(0)", "#NUM!"),
         ("=NORM.S.INV(0)", "#NUM!"),
+        // Verified in Excel 16.0.20625: a probability of 1 is refused.
+        ("=BETA.INV(1,8,10,1,3)", "#NUM!"),
     ]);
 }
 
@@ -724,7 +730,7 @@ fn descriptive_statistics() {
             // Text in a referenced data cell is ignored, which leaves no data.
             ("=TRIMMEAN(A2,0.2)", "#NUM!"),
             ("=PERCENTILE.EXC(A2,0.5)", "#NUM!"),
-            ("=PERCENTRANK.INC(A2,1)", "#NUM!"),
+            ("=PERCENTRANK.INC(A2,1)", "#N/A"),
             ("=RANK.AVG(9,{1,2})", "#N/A"),
             ("=SLOPE({1,2},{1})", "#N/A"),
             ("=SLOPE({1,2},{3,3})", "#DIV/0!"),
@@ -856,6 +862,33 @@ fn security_functions() {
         ("=VDB(2400,300,10,2,1)", "#NUM!"),
         ("=AMORDEGRC(2400,39679,39813,300,1,0.22)", "#NUM!"),
         ("=AMORLINC(2400,39679,39813,300,1,0.15,2)", "#NUM!"),
+        // Verified in Excel 16.0.20625: serial 0 is a settlement date, a
+        // coupon date before 1900 stops at serial 0 in COUPPCD and COUPDAYBS
+        // while COUPDAYS counts the real period, and the functions that
+        // need the whole schedule are #NUM!. The actual year length counts
+        // 1900 as 365 days.
+        ("=COUPPCD(1,DATE(2011,11,15),2,1)", "0"),
+        ("=COUPDAYBS(1,DATE(2011,11,15),2,1)", "1"),
+        ("=COUPDAYBS(59,DATE(2011,11,15),2,0)", "58"),
+        ("=COUPDAYS(0,DATE(2011,11,15),2,1)", "181"),
+        ("=COUPDAYS(0,DATE(2011,11,15),2,3)", "182.5"),
+        ("=COUPDAYSNC(0,DATE(2011,11,15),2,0)", "135"),
+        ("=COUPNCD(0,DATE(2011,11,15),2,1)", "136"),
+        ("=COUPNUM(61,DATE(2011,11,15),2,1)", "#NUM!"),
+        ("=PRICE(1,DATE(2011,1,15),0.05,0.06,100,2,1)", "#NUM!"),
+        ("=ACCRINT(2,DATE(2011,1,15),DATE(2011,5,1),0.1,1000,2,0)", "#NUM!"),
+        ("=DISC(0,DATE(2011,1,15),97,100,1)", "~0.000270162043071"),
+        ("=DISC(61,DATE(2011,1,15),97,100,1)", "~0.000270568983946"),
+        ("=ACCRINTM(0,DATE(2011,1,15),0.1,1000,1)", "~11104.4466717188"),
+        // Verified in Excel 16.0.20625: the issue must come before settlement.
+        (
+            "=PRICEMAT(DATE(2008,2,15),DATE(2008,4,13),DATE(2008,2,15),0.061,0.061,0)",
+            "#NUM!",
+        ),
+        (
+            "=YIELDMAT(DATE(2008,3,15),DATE(2008,11,3),DATE(2008,4,8),0.0625,100.0123,0)",
+            "#NUM!",
+        ),
     ]);
 }
 
@@ -970,6 +1003,16 @@ fn finance_functions() {
             ("=XIRR(A1:A2,B1:B2,-1)", "#NUM!"),
             ("=XIRR(A1:A2,B1:B2,10^100)", "#NUM!"),
             ("=FVSCHEDULE(1,J1:J2)", "#DIV/0!"),
+            // Verified in Excel 16.0.20625: XNPV's rate must be positive,
+            // and a salvage above the cost depreciates the whole difference
+            // in the first period.
+            ("=XNPV(0,{-100,110},{39448,39508})", "#NUM!"),
+            ("=XNPV(-0.1,{-100,110},{39448,39508})", "#NUM!"),
+            ("=VDB(0,300,10,0,1)", "-300"),
+            ("=VDB(100,300,10,0,0.5)", "-100"),
+            ("=VDB(100,300,10,2,3)", "0"),
+            ("=VDB(250,300,10,0,10)", "-50"),
+            ("=VDB(100,300,10,0,1,2,TRUE)", "0"),
         ],
     );
 }
@@ -1027,6 +1070,9 @@ fn analysis_math_functions() {
             "=SERIESSUM(PI()/4,0,2,{1,-0.5,0.0416666666666667,-0.00138888888888889})",
             "~0.707103",
         ),
+        // Verified in Excel 16.0.20625: each term is x^power as POWER gives it.
+        ("=SERIESSUM(0,0,1,{1,2})", "#NUM!"),
+        ("=SERIESSUM(0,1,1,{1,2})", "0"),
     ]);
 }
 
@@ -1168,6 +1214,10 @@ fn math_functions() {
             ("=EVEN(9223372036854775808)", "#NUM!"),
             ("=ODD(-9223372036854775808)", "#NUM!"),
             ("=MROUND(1E308,1E-308)=1E308", "TRUE"),
+            // Verified in Excel 16.0.20625: a text or logical value given
+            // directly counts as 0.
+            ("=SUMPRODUCT(\"2\",3)", "0"),
+            ("=SUMPRODUCT(TRUE)", "0"),
         ],
     );
 }
@@ -1457,6 +1507,19 @@ fn date_and_time_functions() {
             ("=YEARFRAC(DATE(2023,2,28),DATE(2024,2,28),1)", "1±1E-15"),
             ("=DAYS360(DATE(2023,2,28),DATE(2024,2,28))", "358"),
             ("=DAYS360(DATE(2024,1,31),DATE(2024,2,29),TRUE)", "29"),
+            // Verified in Excel 16.0.20625: EDATE and EOMONTH count February
+            // 1900 as 28 days, and serial 0 is 1900-01-00.
+            ("=EOMONTH(1,1)", "59"),
+            ("=EOMONTH(60,0)", "59"),
+            ("=EOMONTH(0,0)", "31"),
+            ("=EOMONTH(0,1)", "59"),
+            ("=EDATE(31,1)", "59"),
+            ("=EDATE(60,0)", "59"),
+            ("=EDATE(60,1)", "89"),
+            ("=EDATE(90,-1)", "59"),
+            ("=EDATE(0,1)", "31"),
+            ("=WEEKNUM(1,21)", "52"),
+            ("=WEEKNUM(8,21)", "1"),
         ],
     );
 }
@@ -1498,6 +1561,10 @@ fn calendar_functions() {
             ("=DATEDIF(1,2,\"Q\")", "#NUM!"),
             ("=ISOWEEKNUM(-1)", "#NUM!"),
             ("=NETWORKDAYS.INTL(1,5,1,B1)", "#NUM!"),
+            // Verified in Excel 16.0.20625: serial 1 is a Sunday.
+            ("=ISOWEEKNUM(1)", "52"),
+            ("=ISOWEEKNUM(8)", "1"),
+            ("=ISOWEEKNUM(0)", "52"),
         ],
     );
 }
@@ -1527,7 +1594,7 @@ fn analysis_text_functions() {
             (r#"=TEXTAFTER("éÉend","é",2,1)"#, "end"),
             (r#"=TEXTBEFORE("abc","",-1)"#, "abc"),
             (r#"=TEXTAFTER("abc","",-1)"#, ""),
-            (r#"=TEXTBEFORE("","x")"#, ""),
+            (r#"=TEXTBEFORE("","x")"#, "#N/A"),
             (r#"=TEXTBEFORE("a","x",,,, "missing")"#, "missing"),
             (r#"=TEXTAFTER("a-b","-",,,,1/0)"#, "b"),
             // An array of delimiters: the first match of any of them counts.
@@ -1629,8 +1696,17 @@ fn analysis_text_functions() {
                 r#"=ARRAYTOTEXT(TEXTSPLIT("aXbxc","x",,FALSE,1),1)"#,
                 r#"{"a","b","c"}"#,
             ),
-            ("=ARRAYTOTEXT(B1:C2,1)", r#"{"say ""hi""",2;TRUE,""}"#),
+            ("=ARRAYTOTEXT(B1:C2,1)", r#"{"say ""hi""",2;TRUE,}"#),
             ("=ARRAYTOTEXT(B1:C2)", "say \"hi\", 2, TRUE, "),
+            // Verified in Excel 16.0.20625: empty text, and a single error.
+            (r#"=TEXTSPLIT("",",")"#, "#VALUE!"),
+            (r#"=TEXTAFTER(""," ")"#, "#N/A"),
+            (r#"=TEXTBEFORE(""," ",,,1)"#, "#N/A"),
+            (r#"=TEXTAFTER("","")"#, ""),
+            (r#"=TEXTAFTER(""," ",,,,"none")"#, "none"),
+            (r#"=TEXTAFTER(""," ",-1)"#, "#VALUE!"),
+            ("=ARRAYTOTEXT(1/0,1)", "#DIV/0!"),
+            ("=ARRAYTOTEXT({1,2}/0)", "#DIV/0!, #DIV/0!"),
         ],
     );
 }
@@ -2326,9 +2402,10 @@ fn lookup_and_array_functions_follow_the_microsoft_rules() {
     ]);
 }
 
-/// The byte functions count one byte per character; ASC and DBCS change
-/// character width, splitting and joining voiced katakana and leaving
-/// other text alone; BAHTTEXT shows the example of its Microsoft page.
+/// The byte functions count one byte per character, and ASC and DBCS return
+/// their text unchanged, as Excel does when the editing language is not a
+/// double-byte one (verified in Excel 16.0.20625); BAHTTEXT shows the
+/// example of its Microsoft page.
 #[cfg(feature = "analysis")]
 #[test]
 fn byte_width_and_baht_functions() {
@@ -2336,12 +2413,11 @@ fn byte_width_and_baht_functions() {
         ("=LENB(Data!D2)", "1"),
         ("=LEFTB(Data!A3&\"ab\",2)", "3a"),
         ("=FINDB(\"x\",Data!D2)", "1"),
-        ("=DBCS(Data!D2)", "ｘ"),
+        ("=DBCS(Data!D2)", "x"),
         ("=ASC(DBCS(Data!D2&Data!A1))", "x1"),
-        ("=ASC(\"ガパヴァン\")", "ｶﾞﾊﾟｳﾞｧﾝ"),
-        ("=DBCS(\"ｶﾞﾊﾟｳﾞｧﾝ\")", "ガパヴァン"),
-        ("=DBCS(\"ｱﾞ\")", "ア゛"),
-        ("=ASC(\"日本 ヰ\")", "日本 ヰ"),
+        ("=ASC(\"ガパヴァン\")", "ガパヴァン"),
+        ("=DBCS(\"ｶﾞﾊﾟｳﾞｧﾝ\")", "ｶﾞﾊﾟｳﾞｧﾝ"),
+        ("=ASC(\"ＡＢＣ１２３\")", "ＡＢＣ１２３"),
         ("=DBCS(\"日本\")", "日本"),
         ("=BAHTTEXT(1234)", "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน"),
     ]);
@@ -2432,6 +2508,36 @@ fn a_formula_that_reads_an_empty_cell_holds_0() {
         ("=COUNTBLANK(Data!F1:F2)", "2"),
         ("=TRANSPOSE(Data!F1)", "0"),
         ("=SORT(Data!F1)", "0"),
+        // Verified in Excel 16.0.20625: an empty cell given alone where an
+        // array goes is #VALUE! to these functions.
+        ("=SUMPRODUCT(Data!F1)", "#VALUE!"),
+        ("=SUMPRODUCT(Data!A1,Data!F1)", "#VALUE!"),
+        ("=SUMPRODUCT(Data!F1:F2)", "0"),
+        ("=MODE.SNGL(Data!F1,2,2)", "#VALUE!"),
+        ("=MODE.SNGL(Data!F1:F2,2,2)", "2"),
+        ("=EOMONTH(Data!F1,0)", "31"),
+        #[cfg(feature = "analysis")]
+        ("=MODE(Data!F1,2,2)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=MODE.MULT(Data!F1,2,2)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=WRAPCOLS(Data!F1,3)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=WRAPROWS(Data!F1,3)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=ARRAYTOTEXT(Data!F1)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=VALUETOTEXT(Data!F1,1)", ""),
+        #[cfg(feature = "analysis")]
+        ("=TEXTSPLIT(Data!F1,\",\")", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=TEXTAFTER(Data!F1,\"x\")", "#N/A"),
+        #[cfg(feature = "analysis")]
+        ("=SERIESSUM(Data!F1,0,1,{1,2})", "#NUM!"),
+        #[cfg(feature = "analysis")]
+        ("=XNPV(Data!F1,{-100,110},{39448,39508})", "#NUM!"),
+        #[cfg(feature = "analysis")]
+        ("=VDB(Data!F1,300,10,0,1)", "-300"),
         #[cfg(feature = "analysis")]
         ("=LAMBDA(cell,cell)(Data!F1)", "0"),
     ]);
@@ -2528,6 +2634,13 @@ fn text_applies_the_number_format_codes() {
         ("=TEXT(40944,\"ddd, dd\")", "Sun, 05"),
         ("=TEXT(0.5,\"h:mm AM/PM\")", "12:00 PM"),
         ("=TEXT(0.75,\"h:mm:ss A/P\")", "6:00:00 P"),
+        // Verified in Excel 16.0.20625: AM/PM shows in capitals however it is
+        // written, while A/P keeps each letter's case.
+        ("=TEXT(0.75,\"h:mm am/pm\")", "6:00 PM"),
+        ("=TEXT(0.25,\"h:mm Am/Pm\")", "6:00 AM"),
+        ("=TEXT(0.75,\"h am/pm mm\")", "6 PM 00"),
+        ("=TEXT(0.25,\"h:mm a/P\")", "6:00 a"),
+        ("=TEXT(0.75,\"h:mm a/P\")", "6:00 P"),
         ("=TEXT(TIME(13,5,9),\"h:m:s\")", "13:5:9"),
         (
             "=TEXT(TIME(1,2,3)+0.5/86400,\"hh:mm:ss.00\")",

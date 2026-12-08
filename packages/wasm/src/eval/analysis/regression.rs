@@ -47,6 +47,17 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
+/// PERCENTILE, QUARTILE and PERCENTRANK read their data as PERCENTILE.INC
+/// does: text in a one-cell reference is skipped, so `PERCENTILE(A1,0.3)` is
+/// #NUM! when A1 holds text (verified in Excel 16.0.20625). See
+/// [`super::Family::reference_cells`].
+pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
+    matches!(
+        function,
+        Function::PERCENTILE | Function::QUARTILE | Function::PERCENTRANK
+    )
+}
+
 const STATS_ROWS: usize = 5;
 const PROBABILITY_TOLERANCE: f64 = 1e-12;
 const QR_DEPENDENCE_FACTOR: f64 = 64.0;
@@ -487,7 +498,13 @@ fn modes(evaluation: &mut Evaluation<'_, '_>, args: &[Ast]) -> Result<EvalMatrix
         let names = evaluation.store.name_scope(evaluation.sheet);
         let from_range =
             is_reference(arg, names) || ast_produces_array(arg, evaluation.pass.shapes(names));
-        for value in &evaluation.matrix(arg)?.values {
+        let matrix = evaluation.matrix(arg)?;
+        // An empty cell given alone is #VALUE!, as in MODE.SNGL (verified in
+        // Excel 16.0.20625).
+        if matches!(matrix.values.as_slice(), [Value::Blank]) {
+            return Err(FormulaError::Value);
+        }
+        for value in &matrix.values {
             if let Some(number) = aggregate_number(value, from_range)? {
                 // -0 and 0 are the same value.
                 numbers.push(number + 0.0);

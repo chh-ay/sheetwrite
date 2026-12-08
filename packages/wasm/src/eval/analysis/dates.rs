@@ -1,6 +1,6 @@
 //! Extra calendar functions for the full engine.
 
-use super::super::date::{date_parts, date_serial};
+use super::super::date::{date_parts, date_serial, iso_week_number};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
@@ -82,7 +82,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> DateResult {
         }
         Function::ISOWEEKNUM => {
             require_arity(values, 1, 1)?;
-            iso_week(serial_arg(values, 0)?)
+            iso_week_number(serial_arg(values, 0)?)
         }
         Function::NETWORKDAYS_INTL | Function::WORKDAY_INTL => {
             require_arity(values, 2, 4)?;
@@ -208,33 +208,6 @@ fn workday_offset(start: i64, offset: i64, weekend: &[bool; 7], holidays: &[i64]
         }
     }
     Ok(start + direction * low)
-}
-
-fn iso_week(serial: i64) -> DateResult {
-    // Remove the false leap day before computing the Gregorian week.
-    let gregorian_serial = if serial <= 60 { serial + 1 } else { serial };
-    let thursday = gregorian_serial + 3 - weekday(gregorian_serial) as i64;
-    let calendar_thursday = if thursday <= 60 {
-        thursday - 1
-    } else {
-        thursday
-    };
-    let iso_year = date_parts(calendar_thursday as f64)
-        .ok_or(FormulaError::Num)?
-        .0;
-    let january_fourth = if iso_year == 1899 {
-        // DATE treats years below 1900 as offsets from 1900.
-        date_serial(1900, 1, 4)? as i64 + 1 - DAYS_COMMON_YEAR
-    } else {
-        let serial = date_serial(iso_year, 1, 4)? as i64;
-        if serial < 60 {
-            serial + 1
-        } else {
-            serial
-        }
-    };
-    let first_monday = january_fourth - weekday(january_fourth) as i64;
-    Ok((gregorian_serial - first_monday) / DAYS_PER_WEEK + 1)
 }
 
 fn datedif(start: i64, end: i64, unit: &str) -> DateResult {

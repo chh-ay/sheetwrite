@@ -304,12 +304,11 @@ fn before_after(
     let instance = context.integer(args, 2, 1)?;
     let insensitive = mode(context, args, 3)?;
     let match_end = mode(context, args, 4)?;
-    if instance == 0 || (!text.is_empty() && instance.unsigned_abs() > text.chars().count() as u64)
-    {
-        return Err(FormulaError::Value);
-    }
     if text.is_empty() {
-        return Ok(Value::text(""));
+        return empty_text_before_after(context, args, delimiters, instance);
+    }
+    if instance == 0 || instance.unsigned_abs() > text.chars().count() as u64 {
+        return Err(FormulaError::Value);
     }
     let is_before = function == Function::TEXTBEFORE;
     // An empty delimiter matches at once.
@@ -364,7 +363,32 @@ fn before_after(
         } else {
             text[end..].to_string()
         })
-    } else if optional_ast(args, 5).is_some() {
+    } else {
+        not_found(context, args)
+    }
+}
+
+/// TEXTBEFORE and TEXTAFTER of empty text: only an empty delimiter matches,
+/// giving empty text, and the end of the text never counts as one. A
+/// negative instance is #VALUE! (verified in Excel 16.0.20625).
+fn empty_text_before_after(
+    context: &mut Context<'_, '_>,
+    args: &[Ast],
+    delimiters: &[String],
+    instance: i64,
+) -> Result<Value, FormulaError> {
+    if instance <= 0 {
+        return Err(FormulaError::Value);
+    }
+    if delimiters.iter().any(String::is_empty) {
+        return Ok(Value::text(""));
+    }
+    not_found(context, args)
+}
+
+/// The `if_not_found` argument of TEXTBEFORE and TEXTAFTER, or #N/A.
+fn not_found(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<Value, FormulaError> {
+    if optional_ast(args, 5).is_some() {
         Ok(context.scalar(args, 5, Value::Blank))
     } else {
         Err(FormulaError::Na)
@@ -404,7 +428,9 @@ fn fixed(
 }
 
 /// Writes `value` at the end of `output`, so ARRAYTOTEXT builds one string, not one per
-/// cell. Only a number allocates, in `general_text`.
+/// cell. Only a number allocates, in `general_text`. A blank writes nothing in either
+/// format: `VALUETOTEXT(A1,1)` of an empty A1 is empty text (verified in Excel
+/// 16.0.20625).
 fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), FormulaError> {
     match value {
         Value::Text(text) if strict => {
@@ -419,7 +445,6 @@ fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), For
         }
         Value::Text(text) => output.push_str(text),
         Value::Error(error) => output.push_str(error.sentinel()),
-        Value::Blank if strict => output.push_str("\"\""),
         Value::Number(number) if number.is_finite() => {
             output.push_str(&general_text(*number));
         }
@@ -442,7 +467,7 @@ fn to_text(
         serialize(&mut output, &context.scalar(args, 0, Value::Blank), strict)?;
         return text_value(output);
     }
-    let matrix = context.matrix(&args[0])?;
+    let matrix = array_to_text_source(context, &args[0])?;
     let mut output = String::new();
     if strict {
         output.push('{');
@@ -469,6 +494,30 @@ fn to_text(
         output.push('}');
     }
     text_value(output)
+}
+
+/// The values ARRAYTOTEXT writes. A single value, or a single cell, gives
+/// its own error, and an empty one is #VALUE!: `ARRAYTOTEXT(1/0)` is #DIV/0!
+/// while `ARRAYTOTEXT({1,2}/0)` writes the errors as text (verified in Excel
+/// 16.0.20625).
+fn array_to_text_source(
+    context: &mut Context<'_, '_>,
+    source: &Ast,
+) -> Result<EvalMatrix, FormulaError> {
+    let names = context.store.name_scope(context.sheet);
+    let is_single_value = range_from_ast(source, names).map_or_else(
+        || !context.is_array(source),
+        |range| range.row_start == range.row_end && range.col_start == range.col_end,
+    );
+    let matrix = context.matrix(source)?;
+    if is_single_value {
+        match matrix.values.first() {
+            Some(Value::Error(error)) => return Err(*error),
+            Some(Value::Blank) => return Err(FormulaError::Value),
+            Some(Value::Number(_) | Value::Text(_) | Value::Bool(_)) | None => {}
+        }
+    }
+    Ok(matrix)
 }
 
 /// The compiled program for a REGEX call's pattern. A literal pattern uses
@@ -647,6 +696,11 @@ fn checked_matrix(
 fn text_split(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<EvalMatrix, FormulaError> {
     arity(args, 2, 6)?;
     let text = context.text(args, 0, "")?;
+    // Excel splits no empty text: `TEXTSPLIT("",",")` is #VALUE! (verified
+    // in Excel 16.0.20625).
+    if text.is_empty() {
+        return Err(FormulaError::Value);
+    }
     let columns = context.delimiters(args, 1)?;
     let rows = context.delimiters(args, 2)?;
     if columns.is_empty() && rows.is_empty() {

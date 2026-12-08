@@ -303,8 +303,10 @@ fn percent_rank(
     exclusive: bool,
     significance: i64,
 ) -> NumberResult {
+    // No data is #N/A, as for a target outside the data (verified in Excel
+    // 16.0.20625).
     if numbers.is_empty() {
-        return Err(FormulaError::Num);
+        return Err(FormulaError::Na);
     }
     // Rank needs only the count below the target and its two neighbours.
     // A scan avoids sorting and does not allocate a position buffer.
