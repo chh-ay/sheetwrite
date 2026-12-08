@@ -38,10 +38,11 @@ pub(crate) fn u32_from_usize(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// Narrows a small count or index, such as a pivot level or a function's
-/// argument position, to `u16`. Callers keep these far below `u16::MAX`, so a
-/// larger value is a bug: debug builds stop on it, and release builds
-/// saturate rather than wrap.
+/// Narrows a small count or index, such as a pivot level, to `u16`. Callers
+/// keep these far below `u16::MAX`, so a larger value is a bug: debug builds
+/// stop on it, and release builds saturate rather than wrap. Only the full
+/// engine's pivots use it so far.
+#[cfg(feature = "analysis")]
 #[inline(always)]
 pub(crate) fn u16_from_usize(value: usize) -> u16 {
     debug_assert!(
