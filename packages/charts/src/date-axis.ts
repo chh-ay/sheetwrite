@@ -2,7 +2,7 @@ import type { ChartAxis, ChartSeriesView } from "@sheetwrite/core";
 import { dateToSerial, numberFormatDateKind, serialToDate } from "@sheetwrite/core/codec";
 
 /** The base unit of a date axis: Format Axis › Axis Options › Base Unit. */
-export type DateUnit = "days" | "months" | "years";
+type DateUnit = "days" | "months" | "years";
 
 /** A date axis: each category's slot, the slot count, the base unit and each slot's label. */
 export interface DateSlots {
