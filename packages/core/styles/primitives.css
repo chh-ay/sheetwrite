@@ -1083,6 +1083,14 @@ button.sheetwrite-chip:hover {
   white-space: nowrap;
 }
 
+/* A menu leads with its labels: an enabled row's icon and submenu arrow are
+   muted, as its shortcut hint is. A disabled row's take its disabled ink. */
+.sheetwrite-menu
+  .sheetwrite-row:not([aria-disabled="true"])
+  > :is(.sheetwrite-icon-slot, .sheetwrite-chevron) {
+  color: var(--sheetwrite-color-text-tertiary);
+}
+
 /* A table row in a panel: the cells take the control height. */
 tr.sheetwrite-row {
   display: table-row;
