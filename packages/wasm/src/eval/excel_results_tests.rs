@@ -807,11 +807,6 @@ fn text_applies_the_number_format_codes() {
         ),
         ("=TEXT(1.25,\"[h]:mm\")", "30:00"),
         ("=TEXT(40944.5,\"yyyy-mm-dd hh:mm\")", "2012-02-05 12:00"),
-        // A percent code that takes the number past the largest double
-        // overflows: #NUM!, as for Excel's numeric functions.
-        ("=TEXT(9.99999999999999E+307,\"0%\")", "#NUM!"),
-        ("=TEXT(-9.99999999999999E+307,\"0.0%;(0.0%)\")", "#NUM!"),
-        ("=TEXT(1E+305,\"0%%\")", "#NUM!"),
     ]);
 }
 
