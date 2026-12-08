@@ -6,6 +6,7 @@ use std::mem::MaybeUninit;
 
 use crate::calc::Func;
 use crate::cells::payload_num;
+use crate::convert::excel_integer;
 use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
@@ -134,7 +135,7 @@ impl FuncAccumulator {
         }
         self.values
             .try_reserve(additional)
-            .map_err(|_| FormulaError::Num)
+            .map_err(FormulaError::from)
     }
 
     /// Inlined, as are `push` and `finish_arg_with_missing`: every argument
@@ -155,7 +156,7 @@ impl FuncAccumulator {
         if self.values.len() >= RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
         }
-        self.values.try_reserve(1).map_err(|_| FormulaError::Num)?;
+        self.values.try_reserve(1)?;
         self.values.push(FuncValue { value, from_range });
         Ok(())
     }
@@ -180,9 +181,9 @@ impl FuncAccumulator {
             return Err(FormulaError::Value);
         }
         self.args[self.arg_count].write(FuncArg {
-            end: u32::try_from(self.values.len()).map_err(|_| FormulaError::Num)?,
-            rows: u32::try_from(rows).map_err(|_| FormulaError::Num)?,
-            cols: u32::try_from(cols).map_err(|_| FormulaError::Num)?,
+            end: u32::try_from(self.values.len())?,
+            rows: u32::try_from(rows)?,
+            cols: u32::try_from(cols)?,
             missing,
         });
         self.arg_count += 1;
@@ -814,10 +815,7 @@ pub(super) fn integer_arg_inline(
         Some(value) => number_from_value(value)?,
         None => return default.ok_or(FormulaError::Value),
     };
-    if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
-        return Err(FormulaError::Num);
-    }
-    Ok(number.trunc() as i64)
+    excel_integer(number)
 }
 
 pub(super) fn bool_arg(
@@ -866,7 +864,7 @@ pub(super) fn numeric_entries<'a>(
     let mut numbers = Vec::new();
     let (_, upper_bound) = iter.size_hint();
     if let Some(upper) = upper_bound {
-        numbers.try_reserve(upper).map_err(|_| FormulaError::Num)?;
+        numbers.try_reserve(upper)?;
     }
     for entry in iter {
         if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
