@@ -8,12 +8,12 @@ it("reports raw colours, lengths, durations and z-indexes, and accepts token rea
       color: #fff;
       border: 1px solid rgb(0 0 0 / 10%);
       outline-color: white;
-      padding: 0 calc(var(--sheetwrite-space-2) * 2);
-      height: calc(2 * var(--sheetwrite-space-2) + 1lh);
+      padding: 0 calc(var(--sheetwrite-space-sm) * 2);
+      height: calc(2 * var(--sheetwrite-space-sm) + 1lh);
       width: 100%;
       transition: opacity 120ms;
       z-index: 3;
-      --sheetwrite-py: 0.25em;
+      --sheetwrite-unit: 3px;
       background: var(--sheetwrite-color-surface) url("data:image/svg+xml,%23000") no-repeat;
       font-family: "Segoe UI", system-ui;
     }
@@ -47,7 +47,7 @@ it("skips the tokens file and the part of a file a migration slice still owns", 
 });
 
 it("checks the docs sheets against the docs tokens, with the docs inputs exempt", () => {
-  const css = ".a { --sw-py: 0.2em; --sheetwrite-py: 0.2em; padding: var(--sw-py) 4px; }";
+  const css = ".a { --sw-py: 0.2em; --sheetwrite-unit: 0.2em; padding: var(--sw-py) 4px; }";
   expect(findRawCssValues(css, DOCS_ROOT.inputs).map(({ reason }) => reason)).toEqual([
     "length 0.2em",
     "length 4px",

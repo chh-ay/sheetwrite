@@ -16,7 +16,7 @@ const CSV_OPTION_COUNT: usize = 3;
 /// A thrown failure carries stable codes and coordinates, never source data.
 #[wasm_bindgen(js_name = QueryFailure)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -43,7 +43,7 @@ impl QueryFailure {
 
     /// Zero-based failed step, if execution had reached a step.
     #[wasm_bindgen(getter, js_name = step)]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm-bindgen cannot export a const fn"
     )]
@@ -53,7 +53,7 @@ impl QueryFailure {
 
     /// Zero-based input row, if the failure belongs to a specific row.
     #[wasm_bindgen(getter, js_name = row)]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm-bindgen cannot export a const fn"
     )]
@@ -92,7 +92,7 @@ pub(crate) fn error(issue: Diagnostic) -> JsValue {
 /// An output column owns each lane until its matching take method moves it out.
 #[wasm_bindgen(js_name = QueryColumn)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -193,7 +193,7 @@ impl QueryColumn {
 /// Packed column types pair with interleaved id/name strings; no row objects are needed.
 #[wasm_bindgen(js_name = QuerySchema)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -239,7 +239,7 @@ impl QuerySchema {
 /// A batch owns columns until execution consumes it or takeColumn transfers one out.
 #[wasm_bindgen(js_name = QueryBatch)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -252,7 +252,7 @@ pub struct QueryBatch {
 impl QueryBatch {
     /// Row count is explicitly u32, matching the flat index format.
     #[wasm_bindgen(constructor)]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm-bindgen cannot export a const fn"
     )]
@@ -287,7 +287,7 @@ impl QueryBatch {
 
     /// Scalar row count does not transfer the column buffers.
     #[wasm_bindgen(getter, js_name = rowCount)]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm-bindgen cannot export a const fn"
     )]
@@ -331,8 +331,8 @@ impl QueryBatch {
     fn from_batch(batch: Batch) -> Result<Self, Diagnostic> {
         let rows = flat_index(batch.row_count())?;
         Ok(Self {
-            rows,
             columns: batch.columns.into_iter().map(Some).collect(),
+            rows,
         })
     }
 }
@@ -341,7 +341,7 @@ impl QueryBatch {
 /// runner; dropping it frees them, and nothing is cached elsewhere.
 #[wasm_bindgen(js_name = QueryRunner)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -375,7 +375,7 @@ impl QueryRunner {
 
     /// Host-owned bytes enter a schema; format options never include a URL or credential.
     #[wasm_bindgen(js_name = parseSource)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a wasm-bindgen export; JavaScript passes each lane as its own argument"
     )]
@@ -430,7 +430,7 @@ impl QueryRunner {
 
     /// Plans arrive as typed code, literal and string lanes; nothing passes through JSON.
     #[wasm_bindgen(js_name = execute)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a wasm-bindgen export; JavaScript passes each lane as its own argument"
     )]

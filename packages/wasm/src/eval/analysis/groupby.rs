@@ -149,7 +149,7 @@ impl Context<'_, '_> {
             return Ok(default);
         };
         let number = number_from_value(&self.scalar(expression))?;
-        if number.fract() != 0.0 || number < i32::MIN as f64 || number > i32::MAX as f64 {
+        if number.fract() != 0.0 || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
             return Err(FormulaError::Value);
         }
         Ok(number as i32)
@@ -468,8 +468,8 @@ impl Aggregator {
                 })
                 .collect();
             return Ok(Self {
-                arity,
                 function: Ast::call(function, arguments),
+                arity,
                 label,
             });
         }

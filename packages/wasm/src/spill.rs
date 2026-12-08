@@ -1240,7 +1240,7 @@ mod tests {
                 kept[row] = !kept[row];
                 store.set_bool(sheet, row, 1, kept[row], 0);
             } else {
-                values[row] = ((seed >> 9) % 5) as f64;
+                values[row] = f64::from((seed >> 9) % 5);
                 store.set_number(sheet, row, 0, values[row], 0);
             }
             store.recompute(sheet);

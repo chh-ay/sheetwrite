@@ -69,7 +69,7 @@ enum Statistic {
     },
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]
@@ -586,6 +586,10 @@ fn paired_result(values: &StatisticArgs, kind: PairedKind) -> Result<f64, Formul
 }
 
 /// One cell of a paired statistic's argument, as the statistic reads it.
+#[expect(
+    variant_size_differences,
+    reason = "a 16-byte `Copy` value per paired cell; boxing the number would allocate per cell"
+)]
 #[derive(Clone, Copy)]
 pub(super) enum PairedCell {
     Number(f64),

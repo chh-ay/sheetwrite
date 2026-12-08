@@ -1250,7 +1250,7 @@ impl WindowView {
     /// valid only within that epoch (see `CellStore::string_pool_epoch`).
     #[wasm_bindgen(js_name = stringPoolEpoch)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1263,7 +1263,7 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nRows)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1276,7 +1276,7 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nCols)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]

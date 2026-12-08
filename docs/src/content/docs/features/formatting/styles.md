@@ -280,7 +280,7 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-toolbar-bg` | Toolbar and ribbon tab row background: their `--sheetwrite-surface` input | theme `headerBg` |
 | `--sheetwrite-toolbar-fg` | Toolbar and ribbon tab row text: their `--sheetwrite-ink` input | theme `headerFg` |
 | `--sheetwrite-menu-hover` | Context-menu item hover background | theme `gridLine` |
-| `--sheetwrite-tab-bg`, `--sheetwrite-tab-fg`, `--sheetwrite-tab-border`, `--sheetwrite-tab-active-fg` | The sheet tab bar's surface, ink, line and accent inputs. Its text is the widget font one step up the type scale (`--sheetwrite-text-lg`) | theme `bg`, `headerFg`, `gridLine` and `selectionBorder` |
+| `--sheetwrite-tab-bg`, `--sheetwrite-tab-fg`, `--sheetwrite-tab-border`, `--sheetwrite-tab-active-fg` | The sheet tab bar's surface, ink, line and accent inputs. Its text is the widget font one step up the type scale (`--sheetwrite-text-subtitle`) | theme `bg`, `headerFg`, `gridLine` and `selectionBorder` |
 | `--sheetwrite-widget-muted` | Secondary text | `--sheetwrite-widget-fg` mixed 62% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-muted-bg` | Dashboard background under its cards | `--sheetwrite-widget-fg` mixed 4% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-error` | Error text and outlines | red mixed 80% with `--sheetwrite-widget-fg` |
@@ -322,38 +322,38 @@ darkBtn.addEventListener("click", () => {
 
 ### Theming and CSS tokens
 
-Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/core/styles/tokens.css`. The rest is derived from them with `calc()`, `max()` and `color-mix()`, so a change to one input reaches every control, menu, panel and dialog. Set an input in your own CSS on any ancestor of the grid, on the grid host, or on one widget:
+Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/core/styles/tokens.css`. The rest is derived from them in two tiers: the scales (space, size, radius, type, elevation and motion) and the color roles with their states (hover, pressed, selected, on and disabled). A change to one input reaches every control, menu, panel and dialog. Set an input in your own CSS on any ancestor of the grid, on the grid host, or on one widget:
 
 | Input | Default | Controls |
 | --- | --- | --- |
-| `--sheetwrite-py` | `0.5em` | Vertical padding: the density. A control is `2 × py` plus one line tall |
-| `--sheetwrite-px` | `0.75em` | Horizontal padding |
-| `--sheetwrite-font-size` | the inherited size (the theme's `font`) | Base of the type scale (ratio `--sheetwrite-type-ratio`, `1.08`) |
-| `--sheetwrite-radius-policy` | `0.375` | Corner radius as a fraction of half a control's height: `0` square, `1` a pill |
-| `--sheetwrite-target-fine` | `32px` | Smallest control with a mouse |
-| `--sheetwrite-target-dense` | `24px` | Smallest dense control (toolbars, dense lists) and chip |
-| `--sheetwrite-target-coarse` | `44px` | Smallest target on a touch screen, also for a name box or formula bar you mount outside the shell. A dialog's buttons, a phone's color swatches and a slicer's values paint a box 8 px smaller inside it |
+| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, check box and corner is made of: spaces are 2, 4, 6, 8, 12, 16, 20 and 24 px at the default. Controls take the targets below, and grow past them when a line and two 6 px spaces (at the default) need more |
+| `--sheetwrite-font-size` | the inherited size (the theme's `font`) | The body text. Captions, labels, subtitles and titles are 11, 12, 14 and 16 px at a 13 px body |
+| `data-density` | `standard` | An attribute on a widget or a `.sheetwrite-scope`: `compact` sets 24 px controls and rows (the ribbon, the toolbar and dense lists use it), `touch` the 44 px touch targets a touch screen gets on its own |
+| `--sheetwrite-radius-scale` | `1` | Multiplies every corner: `0` square, `1.5` softer |
+| `--sheetwrite-radius-mark`, `--sheetwrite-radius-control`, `--sheetwrite-radius-frame`, `--sheetwrite-radius-overlay` | 2, 4, 6 and 8 px | One corner role: marks are checks, chips and rows inside a framed list; controls are buttons, fields and menu rows; frames are lists, cards and group boxes; overlays are dialogs, menus, popovers and tooltips |
+| `--sheetwrite-target-fine` | `32px` | A control's height with a mouse |
+| `--sheetwrite-target-dense` | `24px` | A compact control's height, and the smallest chip |
+| `--sheetwrite-target-coarse` | `44px` | The target on a touch screen, also for a name box or formula bar you mount outside the shell. A dialog's buttons, a phone's color swatches and a slicer's values paint a box 8 px smaller inside it |
 | `--sheetwrite-surface` | the theme's `bg` | Background of controls, menus and panels |
-| `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and muted text |
-| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, pressed and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid host, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
+| `--sheetwrite-ink` | the theme's `fg` | Text, and the base of borders, hover and secondary text |
+| `--sheetwrite-accent` | the theme's `accent` (Sheetwrite green) | Checked, primary, on and focus color. It is the `accent` field of `Theme`: set `--sheetwrite-accent` on the grid host, as you set `--sheetwrite-bg`, or pass `accent` to `setTheme`. To change it inside one widget, set `--sheetwrite-widget-accent` there |
 | `--sheetwrite-line` | the theme's `gridLine` | Dividers and surface borders |
 | `--sheetwrite-danger`, `--sheetwrite-warning`, `--sheetwrite-success` | red, amber, green | Errors, warnings and confirmations |
 
-Hover, pressed, selected, muted text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colors, so cells and chrome stay in step when you change the theme.
+Hover, pressed, selected, secondary text and control borders are the ink mixed over the surface, so they follow a new surface or ink in both themes; the dark theme mixes them stronger, so a state still shows on a near-black surface. The widget variables in the previous section still win where you set them. The canvas paints with the same `Theme` colors, so cells and chrome stay in step when you change the theme.
 
 This makes every control roomier and squarer, and gives the chrome a blue accent on a warm surface:
 
 ```css partial="host-scoped visual override" title="Change the density and the base colors"
 .my-app .sheetwrite {
-  --sheetwrite-py: 0.65em;
-  --sheetwrite-px: 1em;
-  --sheetwrite-radius-policy: 0.2;
+  --sheetwrite-unit: 5px;
+  --sheetwrite-radius-scale: 0.5;
   --sheetwrite-surface: #fffaf3;
   --sheetwrite-accent: #1f6fd1;
 }
 ```
 
-An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-color-*`, `--sheetwrite-control-height` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
+An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-size-*`, `--sheetwrite-text-*`, `--sheetwrite-color-*`, `--sheetwrite-elevation-*` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
 
 `@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it. `.sheetwrite-select` is the button of Sheetwrite's dropdown, holding a `.sheetwrite-label` and a `.sheetwrite-chevron`; its list is a `.sheetwrite-dropdown` menu. The built-in dialogs and panels use no native `<select>`, so the list looks the same in every browser and stays inside the window on a phone.
 

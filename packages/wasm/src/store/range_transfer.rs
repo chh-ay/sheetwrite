@@ -109,8 +109,8 @@ impl CellStore {
             kind,
             payload,
             style,
-            strings,
             formulas,
+            strings,
         })
     }
 }
