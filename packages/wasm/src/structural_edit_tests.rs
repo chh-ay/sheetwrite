@@ -1,7 +1,7 @@
 //! Row and column inserts that the store cannot hold, and growth past the
 //! dense limit into local pages.
 
-use crate::cells::{MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
+use crate::cells::{PagedShape, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS};
 use crate::store::CellStore;
 
 const COLS: usize = 2;
@@ -142,7 +142,13 @@ fn a_paged_sheet_rejects_a_chunk_size_it_cannot_round() {
     let mut store = CellStore::new();
     let oversized_chunk_rows = usize::MAX / 2 + 2;
     assert!(store
-        .try_add_paged_sheet(1, ROWS, oversized_chunk_rows, 0, 0)
+        .try_add_paged_sheet(PagedShape {
+            n_cols: 1,
+            row_count: ROWS,
+            chunk_rows: oversized_chunk_rows,
+            byte_budget: 0,
+            max_dirty_cells: 0,
+        })
         .is_err());
     assert!(store.sheets.is_empty());
 }

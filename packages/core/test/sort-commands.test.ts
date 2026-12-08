@@ -179,3 +179,40 @@ it("the Sort dialog orders a date column Oldest to Newest", async () => {
   expect(order_box.textContent).toBe("Oldest to Newest");
   await answerDialog(host, "Cancel");
 });
+
+/**
+ * Excel 16.0.20625: Order › Custom List… opens Custom Lists; entries typed
+ * under NEW LIST and OK add the list and choose it, the level's orders gain
+ * it and its reverse, and the sort puts the listed text first.
+ */
+it("the Sort dialog sorts by a custom list the user types", async () => {
+  const { grid, host, column, focus } = setup();
+  const changes: string[][][] = [];
+  grid.on("custom-lists-change", ({ lists }) => changes.push(lists));
+  focus(1, 0);
+
+  grid.actions.customSort();
+  const dialog = await elementAdded(host, ".sheetwrite-dialog", HTMLDialogElement);
+  const [column_box, , order_box] = dialog.querySelectorAll<HTMLButtonElement>("[role=combobox]");
+  if (!column_box || !order_box) throw new Error("The Sort dialog has no level");
+  column_box.value = "0";
+  column_box.dispatchEvent(new Event("change"));
+  order_box.value = "custom-list";
+  order_box.dispatchEvent(new Event("change"));
+
+  const lists = await elementAdded(host, ".sheetwrite-custom-lists", HTMLDivElement);
+  const entries = lists.querySelector("textarea");
+  const ok = [...(lists.closest("dialog")?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === "OK",
+  );
+  if (!entries || !ok) throw new Error("Custom Lists has no entries box or OK");
+  entries.value = "fig\npear";
+  ok.click();
+  // The Sort dialog takes the list once the answer settles, as `answerDialog` waits for.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(order_box.textContent).toBe("fig, pear");
+  expect(changes).toEqual([[["fig", "pear"]]]);
+  await answerDialog(host, "OK");
+  expect(column(0)).toEqual(["Name", "fig", "pear", "apple"]);
+});

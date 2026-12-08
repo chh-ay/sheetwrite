@@ -91,7 +91,7 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "a new accumulator leaves its 255 argument slots (about 4 KB) unwritten; only the slots below arg_count, which are written first, are read"
     )]
@@ -495,7 +495,7 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
 /// Inlined into [`apply_func_inline`], as it was before the analysis
 /// families' `apply_func` gave it a second caller.
 #[inline(always)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
 )]
@@ -574,7 +574,7 @@ pub(super) struct ReductionFold {
 
 impl ReductionFold {
     /// The fold for `func`, or `None` when the function needs its values.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
     )]

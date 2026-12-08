@@ -18,17 +18,17 @@
    phone, src/find-bar.ts stacks the bar (data-layout="stacked", below). */
 .sheetwrite-find {
   position: absolute;
-  inset-block-start: var(--sheetwrite-space-3);
-  inset-inline-end: var(--sheetwrite-space-3);
+  inset-block-start: var(--sheetwrite-space-md);
+  inset-inline-end: var(--sheetwrite-space-md);
   z-index: var(--sheetwrite-z-menu);
   display: grid;
-  grid-template-columns: minmax(calc(4 * var(--sheetwrite-control-height)), 1fr) auto;
-  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-1);
+  grid-template-columns: minmax(calc(4 * var(--sheetwrite-size-control)), 1fr) auto;
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-xs);
   /* The field stays beside the first row of buttons when they wrap. */
   align-items: start;
-  max-inline-size: calc(100% - 2 * var(--sheetwrite-space-3));
-  padding: var(--sheetwrite-space-2);
-  border-radius: calc(var(--sheetwrite-radius) + var(--sheetwrite-space-2));
+  max-inline-size: calc(100% - 2 * var(--sheetwrite-space-md));
+  padding: var(--sheetwrite-space-sm);
+  border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg));
   font: var(--sheetwrite-widget-font);
 }
 
@@ -58,7 +58,7 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
 }
 
 /* Stacked, on a narrow grid: the bar spans the grid; the search field takes
@@ -66,7 +66,7 @@
    button of the search row in one row. Grid items follow `order`; the rows
    are `display: contents`, so their children are the items. */
 .sheetwrite-find[data-layout="stacked"] {
-  inset-inline-start: var(--sheetwrite-space-3);
+  inset-inline-start: var(--sheetwrite-space-md);
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -106,12 +106,12 @@
 /* The icon buttons read quieter than the text until pointed at; a toggle
    that is on takes the accent over the primitive's selected fill. */
 .sheetwrite-find-actions > .sheetwrite-icon-button {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 .sheetwrite-find-actions > .sheetwrite-icon-button:hover,
 .sheetwrite-find-actions > .sheetwrite-icon-button[aria-expanded="true"] {
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
 }
 
 .sheetwrite-find-actions > .sheetwrite-icon-button[aria-expanded="true"] {
@@ -120,7 +120,7 @@
 
 /* Close stands apart from the search's own buttons by one gap more. */
 .sheetwrite-find-close {
-  margin-inline-start: var(--sheetwrite-space-1);
+  margin-inline-start: var(--sheetwrite-space-xs);
 }
 
 /* Excel's Options: each label beside its select, the selects one width, then
@@ -129,7 +129,7 @@
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
   align-items: center;
 }
 
@@ -141,22 +141,22 @@
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  column-gap: var(--sheetwrite-space-4);
+  column-gap: var(--sheetwrite-space-lg);
 }
 
 /* Find All and the Replace all preview: a table whose header sticks to the
    top of its list, the "12 cells found" status under it. Rows are dense;
    src/find-bar.ts measures one to place the rest. */
 .sheetwrite-find-results {
-  --sheetwrite-find-columns: 1fr calc(2 * var(--sheetwrite-control-height)) 1.4fr 1.4fr;
+  --sheetwrite-find-columns: 1fr calc(2 * var(--sheetwrite-size-control)) 1.4fr 1.4fr;
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-find-results[data-columns="3"] {
-  --sheetwrite-find-columns: 1fr calc(2 * var(--sheetwrite-control-height)) 2.8fr;
+  --sheetwrite-find-columns: 1fr calc(2 * var(--sheetwrite-size-control)) 2.8fr;
 }
 
 /* Rows and the header share one column template, so values sit under their
@@ -185,12 +185,12 @@
   position: sticky;
   inset-block-start: 0;
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: var(--sheetwrite-inset);
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  margin-inline: var(--sheetwrite-space-xs);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-muted);
-  font-weight: 600;
+  color: var(--sheetwrite-color-text-tertiary);
+  font-weight: var(--sheetwrite-weight-strong);
   cursor: default;
 }
 
@@ -198,12 +198,12 @@
    scope). The rows sit in a spacer inset from the list's border, so their
    corners are concentric with the list's. */
 .sheetwrite-find-results-list {
-  max-block-size: calc(9 * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
+  max-block-size: calc(9 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
 }
 
 .sheetwrite-find-results-rows {
   position: relative;
-  margin: var(--sheetwrite-inset);
+  margin: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-find-results-list:focus-visible {
@@ -212,8 +212,8 @@
 }
 
 .sheetwrite-find-results-status {
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-sm);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
 }
 
 /* Replace all's summary comes first, over its list. */

@@ -1,6 +1,6 @@
 ---
 title: Upgrade to 0.8.0
-description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, replace the deprecated tab style tokens, and review the behavior that changes in 0.8.0.
+description: Move the sync, collaboration and rebase imports to @sheetwrite/core/sync and the chart drawing imports to @sheetwrite/charts/svg, remove @sheetwrite/formulas, preload engine families, await the resource report, install the dashboards and pivots add-ons, replace the deprecated tab style tokens and the density and corner inputs, and review the behavior that changes in 0.8.0.
 added: "0.8.0"
 ---
 
@@ -27,6 +27,7 @@ full.
 | Dashboards showed in every grid | `initSheetwrite({ addons: [dashboardsAddon()] })` |
 | The pivot UI showed in every grid | `initSheetwrite({ addons: [pivotsAddon()] })` |
 | `--sheetwrite-tab-font`, `--sheetwrite-tab-hover-bg`, `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-font`, `--sheetwrite-menu-hover`, `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
+| `--sheetwrite-py`, `--sheetwrite-px`, `--sheetwrite-radius-policy`, `data-size="sm"` | `--sheetwrite-unit`, `--sheetwrite-radius-scale` and the radius roles, `data-density="compact"` |
 
 ## Remove the formulas package
 
@@ -412,7 +413,7 @@ its tabs alone:
 
 | 0.7 | 0.8.0 |
 | --- | --- |
-| `--sheetwrite-tab-font` | `--sheetwrite-widget-font` on `.sheetwrite-tabbar`; the size stays one step up the type scale (`--sheetwrite-text-lg`) |
+| `--sheetwrite-tab-font` | `--sheetwrite-widget-font` on `.sheetwrite-tabbar`; the size stays one step up the type scale (`--sheetwrite-text-subtitle`) |
 | `--sheetwrite-tab-hover-bg` | `--sheetwrite-menu-hover` on `.sheetwrite-tabbar` |
 | `--sheetwrite-tab-active-bg` | `--sheetwrite-widget-selection` on `.sheetwrite-tabbar` |
 
@@ -423,6 +424,43 @@ In the spreadsheet shell, the bar is `.sheetwrite-shell-bottom-row`.
   --sheetwrite-widget-font: 500 14px "Inter", sans-serif;
   --sheetwrite-menu-hover: #eef2ff;
   --sheetwrite-widget-selection: #dbe4ff;
+}
+```
+
+## The density, corner and type inputs are replaced
+
+The stylesheet now builds every length from one unit, in named steps, and
+every corner from a radius scale with a role for each kind of surface. The
+inputs that drove the old formulas are gone; set the new ones instead:
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| `--sheetwrite-py`, `--sheetwrite-px` (padding, the density) | `--sheetwrite-unit` (4 px at a 13 px font): every space, check box and corner is a multiple of it. Controls keep the targets (`--sheetwrite-target-fine`, 32 px); `data-density="compact"` on a widget or a `.sheetwrite-scope` gives 24 px controls |
+| `--sheetwrite-radius-policy` (a fraction of half a control's height) | `--sheetwrite-radius-scale` (`1` by default, `0` square), or one role: `--sheetwrite-radius-mark`, `-control`, `-frame` or `-overlay` (2, 4, 6 and 8 px) |
+| `--sheetwrite-type-ratio` | Nothing: captions, labels, subtitles and titles are 11, 12, 14 and 16 px at a 13 px body (`--sheetwrite-font-size`) |
+| `data-size="sm"` on a primitive or a scope | `data-density="compact"` |
+
+Derived tokens a stylesheet of yours reads were renamed to their tier:
+
+| 0.7 | 0.8.0 |
+| --- | --- |
+| `--sheetwrite-space-1`, `-2`, `-3`, `-4`, `-6`, `-8`, `--sheetwrite-inset` | `--sheetwrite-space-xs`, `-sm`, `-md`, `-lg`, `-2xl`, `-3xl`, `--sheetwrite-space-xs` (also `-2xs`, `-xl`) |
+| `--sheetwrite-text-xs`, `-sm`, `-md`, `-lg`, `-xl` | `--sheetwrite-text-caption`, `-label`, `-body`, `-subtitle`, `-title` |
+| `--sheetwrite-line-height` | `--sheetwrite-leading-tight` (also `--sheetwrite-leading-body`) |
+| `--sheetwrite-control-height`, `--sheetwrite-chip-min`, `--sheetwrite-check-size` | `--sheetwrite-size-control`, `--sheetwrite-size-compact`, `--sheetwrite-size-check` |
+| `--sheetwrite-radius`, `--sheetwrite-radius-surface`, `--sheetwrite-radius-lg` | `var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))`, the frame or overlay role, `var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))` |
+| `--sheetwrite-color-ink`, `-line`, `-raised`, `-muted` | `--sheetwrite-color-text`, `-border-subtle`, `-surface-subtle`, `-text-tertiary` |
+| `--sheetwrite-color-hover`, `-active`, `-selected`, `-pressed` | `--sheetwrite-color-fill-hover`, `-fill-pressed`, `-fill-selected`, `-fill-on` |
+| `--sheetwrite-color-edge`, `-edge-hover`, `-disabled` | `--sheetwrite-color-border-strong`, `-border-strong-hover`, `-border-disabled` |
+| `--sheetwrite-color-on-accent`, `-on-danger`, `-danger-ink`, `-accent-active` | `--sheetwrite-color-text-on-accent`, `-text-on-danger`, `-text-danger`, `-accent-pressed` |
+| `--sheetwrite-shadow-sm`, `-md`, `-lg` | `--sheetwrite-elevation-1`, `-2`, `-3` |
+| `--sheetwrite-ease` | `--sheetwrite-ease-standard` (also `-enter`, `-exit`) |
+
+```css partial="host-scoped visual override" title="Roomier, squarer controls in 0.8.0"
+.my-app .sheetwrite {
+  /* 0.7: --sheetwrite-py: 0.65em; --sheetwrite-px: 1em; --sheetwrite-radius-policy: 0.2; */
+  --sheetwrite-unit: 5px;
+  --sheetwrite-radius-scale: 0.5;
 }
 ```
 

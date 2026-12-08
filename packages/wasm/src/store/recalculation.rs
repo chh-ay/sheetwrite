@@ -113,7 +113,7 @@ impl Recalculation {
 
     /// Logical and retained collector bytes, including its boxed header.
     pub(crate) const fn bytes(&self) -> (usize, usize) {
-        let header = std::mem::size_of::<Self>();
+        let header = size_of::<Self>();
         (
             header + self.rects.len() * 4,
             header + self.rects.capacity() * 4,

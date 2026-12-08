@@ -58,7 +58,6 @@ pub(crate) fn parse_a1(token: &str) -> Option<CellRef> {
     }
     let col = col_number - 1;
     let row = row_index(row_number)?;
-
     (col < SHEET_COLS).then_some(CellRef {
         row,
         column: col,
@@ -77,7 +76,7 @@ fn row_index(row_number: u32) -> Option<u32> {
 /// whole row (`2`).
 #[derive(Clone, Copy)]
 pub(crate) enum AreaEnd {
-    Cell(u32, u32, RefFlags),
+    Cell(CellRef),
     Column(u32, bool),
     Row(u32, bool),
 }
@@ -111,8 +110,8 @@ impl AreaEnd {
     }
 
     pub(super) fn of_name(name: &str) -> Option<Self> {
-        if let Some(CellRef { row, column, flags }) = parse_a1(name) {
-            return Some(Self::Cell(row, column, flags));
+        if let Some(cell) = parse_a1(name) {
+            return Some(Self::Cell(cell));
         }
 
         let absolute = name.starts_with('$');
@@ -133,24 +132,30 @@ impl AreaEnd {
 pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<AreaRef> {
     let whole_axis = |col_abs, row_abs| RefFlags::new(row_abs, col_abs);
     Some(match (start, end) {
-        (AreaEnd::Cell(row, col, flags), AreaEnd::Cell(end_row, end_col, end_flags)) => {
-            normalize_range(row, col, flags, end_row, end_col, end_flags)
-        }
+        (AreaEnd::Cell(first), AreaEnd::Cell(last)) => normalize_range(first, last),
         (AreaEnd::Column(col, col_abs), AreaEnd::Column(end_col, end_abs)) => normalize_range(
-            0,
-            col,
-            whole_axis(col_abs, true),
-            SHEET_ROWS - 1,
-            end_col,
-            whole_axis(end_abs, true),
+            CellRef {
+                row: 0,
+                column: col,
+                flags: whole_axis(col_abs, true),
+            },
+            CellRef {
+                row: SHEET_ROWS - 1,
+                column: end_col,
+                flags: whole_axis(end_abs, true),
+            },
         ),
         (AreaEnd::Row(row, row_abs), AreaEnd::Row(end_row, end_abs)) => normalize_range(
-            row,
-            0,
-            whole_axis(true, row_abs),
-            end_row,
-            SHEET_COLS - 1,
-            whole_axis(true, end_abs),
+            CellRef {
+                row,
+                column: 0,
+                flags: whole_axis(true, row_abs),
+            },
+            CellRef {
+                row: end_row,
+                column: SHEET_COLS - 1,
+                flags: whole_axis(true, end_abs),
+            },
         ),
         _ => return None,
     })
@@ -166,14 +171,20 @@ pub(super) const fn spans_all_cols(col_start: u32, col_end: u32) -> bool {
     col_start == 0 && col_end == SHEET_COLS - 1
 }
 
-pub(super) fn normalize_range(
-    row: u32,
-    col: u32,
-    flags: RefFlags,
-    end_row: u32,
-    end_col: u32,
-    end_flags: RefFlags,
-) -> AreaRef {
+/// The range between two written corners, as top-left and bottom-right
+/// with their `$` markers swapped to match. A whole column's rows and a
+/// whole row's columns are absolute.
+pub(super) fn normalize_range(start: CellRef, end: CellRef) -> AreaRef {
+    let CellRef {
+        row,
+        column: col,
+        flags,
+    } = start;
+    let CellRef {
+        row: end_row,
+        column: end_col,
+        flags: end_flags,
+    } = end;
     let start_flags = RefFlags::new(
         if row <= end_row {
             flags.row_abs()

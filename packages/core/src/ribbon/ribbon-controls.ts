@@ -90,7 +90,7 @@ export function ribbonButton(areaClass = "sheetwrite-ribbon-button"): HTMLButton
     type: "button",
     className: `sheetwrite-button ${areaClass}`,
     "data-variant": "ghost",
-    "data-size": "sm",
+    "data-density": "compact",
   });
   button.addEventListener("mousedown", keep_focus);
   return button;
@@ -394,7 +394,7 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
   const list_id = `sheetwrite-ribbon-list-${combo_serial}`;
   const box = h("div", {
     className: "sheetwrite-field sheetwrite-ribbon-combo",
-    "data-size": "sm",
+    "data-density": "compact",
   });
 
   const input = h("input", {
@@ -995,7 +995,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
     id,
     type: "text",
     className: "sheetwrite-input",
-    "data-size": "sm",
+    "data-density": "compact",
     size: spec.chars,
     spellcheck: false,
   });
@@ -1043,7 +1043,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
           type: "button",
           className: "sheetwrite-icon-button sheetwrite-ribbon-spin",
           "data-variant": "ghost",
-          "data-size": "sm",
+          "data-density": "compact",
           tabIndex: -1,
           "aria-label": `${direction === 1 ? "Increase" : "Decrease"} ${spec.label}`,
         },

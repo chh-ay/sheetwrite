@@ -43,13 +43,15 @@ impl<'a> Merge<'a> {
             }
         }
 
+        let left_rows = sorted_rows(left, &left_keys)?;
+        let right_rows = sorted_rows(right, &right_keys)?;
         Ok(Self {
             left,
             right,
-            left_rows: sorted_rows(left, &left_keys)?,
-            right_rows: sorted_rows(right, &right_keys)?,
             left_keys,
             right_keys,
+            left_rows,
+            right_rows,
         })
     }
 

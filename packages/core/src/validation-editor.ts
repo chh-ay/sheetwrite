@@ -137,7 +137,7 @@ export class ValidationEditor {
 
     const listbox = h("div", {
       className: "sheetwrite-menu sheetwrite-validation-list",
-      "data-size": "sm",
+      "data-density": "compact",
       id: list_id,
       role: "listbox",
       "aria-label": options.rule.inputTitle || "Choices",

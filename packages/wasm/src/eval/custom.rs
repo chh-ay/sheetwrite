@@ -439,7 +439,6 @@ mod javascript {
 
     fn host_function(callback: HostCallback, volatile: bool) -> CustomFunction {
         CustomFunction {
-            volatile,
             implementation: Rc::new(move |arguments| {
                 let flat = FlatArguments::new(arguments);
                 value_from_tagged(callback.invoke(
@@ -451,6 +450,7 @@ mod javascript {
                     &flat.text_ends,
                 ))
             }),
+            volatile,
         }
     }
 
@@ -577,7 +577,7 @@ mod tests {
 
         // The 2 x 2 block stays counted while the host function runs, and the
         // count returns to its start once the call ends.
-        let block_bytes = u64::try_from(4 * std::mem::size_of::<Value>()).unwrap();
+        let block_bytes = u64::try_from(4 * size_of::<Value>()).unwrap();
         assert!(live_bytes.get() >= before + block_bytes);
         assert_eq!(matrix_resource_stats()[0], before);
     }

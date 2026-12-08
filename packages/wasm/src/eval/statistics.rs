@@ -69,7 +69,7 @@ enum Statistic {
     },
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]
@@ -249,6 +249,12 @@ fn median(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
 
 fn mode_sngl(values: &mut StatisticArgs) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
+    // An empty cell given alone is #VALUE!, while empty cells inside a range
+    // are skipped: `MODE.SNGL(A1,2,2)` of an empty A1 is #VALUE! (verified in
+    // Excel 16.0.20625).
+    if values.has_lone_empty_cell() {
+        return Err(FormulaError::Value);
+    }
     let numbers = values.all_numbers(MAX_SELECTION_VALUES)?;
     if numbers.len() < 2 {
         return Err(FormulaError::Na);
@@ -580,6 +586,10 @@ fn paired_result(values: &StatisticArgs, kind: PairedKind) -> Result<f64, Formul
 }
 
 /// One cell of a paired statistic's argument, as the statistic reads it.
+#[expect(
+    variant_size_differences,
+    reason = "a 16-byte `Copy` value per paired cell; boxing the number would allocate per cell"
+)]
 #[derive(Clone, Copy)]
 pub(super) enum PairedCell {
     Number(f64),

@@ -5,7 +5,7 @@ use super::*;
 /// The legacy statistics names: their examples, closed forms worked by
 /// hand, their remarks, and references read like their successors.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn legacy_statistics_names() {
     assert_results(&[
@@ -100,6 +100,11 @@ fn legacy_statistics_names() {
         ("=VARP(Data!D1:D3,Data!A1)", "4"),
         ("=ZTEST(Data!D2:D3,1)", "#N/A"),
         ("=CHITEST(Data!A1:A3,Data!B1:B2)", "#N/A"),
+        // Verified in Excel 16.0.20625.
+        ("=BETAINV(1,8,10)", "#NUM!"),
+        ("=PERCENTILE(Data!D2,0.3)", "#NUM!"),
+        ("=QUARTILE(Data!D2,1)", "#NUM!"),
+        ("=PERCENTRANK(Data!D2,2)", "#N/A"),
     ]);
 }
 
@@ -226,7 +231,6 @@ fn distribution_functions() {
         ("=T.INV.2T(1,3)", "0"),
         ("=ABS(BETA.INV(1E-20,1,1)-1E-20)<=1E-32", "TRUE"),
         ("=NORM.S.INV(0.5)", "0"),
-        ("=BETA.INV(1,2,4,3,8)", "8"),
         ("=ABS(GAMMA(-0.5)+2*SQRT(PI()))<=1E-13", "TRUE"),
         ("=ABS(BINOM.DIST(2.9,4.8,0.5,0)-0.375)<=1E-14", "TRUE"),
         ("=POISSON.DIST(0,0,1)", "1"),
@@ -269,6 +273,8 @@ fn distribution_functions() {
         ("=GAMMA(-2)", "#NUM!"),
         ("=GAMMALN(0)", "#NUM!"),
         ("=NORM.S.INV(0)", "#NUM!"),
+        // Verified in Excel 16.0.20625: a probability of 1 is refused.
+        ("=BETA.INV(1,8,10,1,3)", "#NUM!"),
     ]);
 }
 
@@ -359,7 +365,7 @@ fn descriptive_statistics() {
             // Text in a referenced data cell is ignored, which leaves no data.
             ("=TRIMMEAN(A2,0.2)", "#NUM!"),
             ("=PERCENTILE.EXC(A2,0.5)", "#NUM!"),
-            ("=PERCENTRANK.INC(A2,1)", "#NUM!"),
+            ("=PERCENTRANK.INC(A2,1)", "#N/A"),
             ("=SLOPE({1,2},{1})", "#N/A"),
             ("=SLOPE({1,2},{3,3})", "#DIV/0!"),
             ("=STEYX({1,2},{1,2})", "#DIV/0!"),
