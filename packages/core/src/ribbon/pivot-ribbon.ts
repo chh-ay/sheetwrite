@@ -281,10 +281,11 @@ export const pivotChartMenu = (available: (grid: Grid) => boolean): RibbonMenuSp
     availability: "newDashboard",
     large: true,
     run: insert_of({ kind: "column" }),
-    items: CHART_KINDS.map(({ kind, grouping, label, icon }) => ({
-      label,
-      icon,
-      run: insert_of(grouping === undefined ? { kind } : { kind, grouping }),
+    // A PivotChart plots the pivot's values in one kind, so Combo is not offered.
+    items: CHART_KINDS.filter((type) => type.combo !== true).map((type) => ({
+      label: type.label,
+      icon: type.icon,
+      run: insert_of(type),
     })),
     available: (grid) => chartsInstalled() && available(grid),
   };

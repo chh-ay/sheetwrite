@@ -361,6 +361,35 @@ describe("native XLSX charts", () => {
     expect(restored.find((chart) => chart.kind === "line")).not.toHaveProperty("grouping");
   });
 
+  // Excel 16.0.20625 saves Clustered Column - Line on Secondary Axis as a `c:barChart` and a
+  // `c:lineChart` on a second pair of axes: a value axis at the right that crosses at the
+  // maximum, and a deleted category axis.
+  it("round trips a combo chart's series kinds and secondary axis as Excel's plots", async () => {
+    const snapshot = authored();
+    const column = (sheetAt(snapshot).charts ?? []).find((chart) => chart.kind === "column");
+    if (!column) throw new Error("authored workbook has no column chart");
+    const last = column.series.length - 1;
+    column.series = column.series.map((series, index) =>
+      index === last ? { ...series, kind: "line", secondaryAxis: true } : series,
+    );
+    const bytes = await toXlsxWorkbook(snapshot);
+    const xml = partText(bytes, `xl/charts/sheetwrite-chart1-${KINDS.indexOf("column") + 1}.xml`);
+    expect(xml).toMatch(
+      /<c:barChart>.*<\/c:barChart><c:lineChart>.*<c:axId val="3"\/><c:axId val="4"\/><\/c:lineChart>/,
+    );
+    expect(xml).toMatch(
+      /<c:valAx><c:axId val="4"\/>.*?<c:axPos val="r"\/>.*?<c:crosses val="max"\/>.*?<\/c:valAx><c:catAx><c:axId val="3"\/>.*?<c:delete val="1"\/>/,
+    );
+
+    const restored = (sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? []).find(
+      (chart) => chart.series.some((series) => series.secondaryAxis === true),
+    );
+    expect(restored?.kind).toBe("column");
+    expect(restored?.series[last]).toMatchObject({ kind: "line", secondaryAxis: true });
+    expect(restored?.series[0]).not.toHaveProperty("kind");
+    expect(restored?.series[0]).not.toHaveProperty("secondaryAxis");
+  });
+
   // Excel colors automatic series with the theme part's accents; a workbook without a kept
   // theme part gets one, so Excel draws its charts in the workbook's colors.
   it("imports the workbook theme's colors and writes them where no theme part is kept", async () => {

@@ -5,6 +5,7 @@
 // change is ONE `grid.setChart`, so one undo step.
 
 import { CHART_AUTOMATIC_MARKER_POINTS } from "../chart-automatic.js";
+import { chartSeriesKind } from "../chart-definition.js";
 import { resolveChartView } from "../charts-live.js";
 import { h } from "../dom.js";
 import { dropdown, type DropdownOption } from "../dropdown.js";
@@ -108,6 +109,12 @@ const LINE_STYLE_FIELDS: ReadonlyArray<
       ["miter", "Miter"],
     ],
   ],
+];
+
+/** Series Options › Plot Series On. */
+const PLOT_ON_OPTIONS: readonly DropdownOption[] = [
+  ["primary", "Primary Axis"],
+  ["secondary", "Secondary Axis"],
 ];
 
 /** Marker Options › Built-in › Type. */
@@ -314,27 +321,47 @@ function element_sections(
       ...target,
       series: target.series.map((entry, position) => (position === index ? edit(entry) : entry)),
     }));
-  const line_kind = chart.kind === "line" || chart.kind === "scatter";
-  // Series Options › Series Overlap and Gap Width, which all series of a column or bar chart share.
+  // A combo chart's series takes the options of its own kind.
+  const series_kind = chartSeriesKind(chart, index);
+  const line_kind = series_kind === "line" || series_kind === "scatter";
   const series_options: HTMLElement[] = [];
-  if (chart.kind === "column" || chart.kind === "bar") {
-    const bars = panelSection("Series Options");
-    const percent = (
-      label: string,
-      key: "overlap" | "gapWidth",
-      low: number,
-      high: number,
-    ): HTMLElement =>
-      number_field(label, `series-${key}`, chart[key], (value) =>
-        value !== undefined && (value < low || value > high || !Number.isInteger(value))
-          ? `Enter a whole number from ${low} to ${high}.`
-          : commit((target) => with_key(target, key, value)),
+  // Series Options › Plot Series On, in a column, line or area chart, then
+  // Series Overlap and Gap Width, which all series of a column or bar chart share.
+  const plots_on = chart.kind === "column" || chart.kind === "line" || chart.kind === "area";
+  const bars = series_kind === "column" || series_kind === "bar";
+  if (plots_on || bars) {
+    const options_section = panelSection("Series Options");
+    if (plots_on) {
+      const plot_on = panelField(
+        "Plot Series On",
+        dropdown(PLOT_ON_OPTIONS, series.secondaryAxis === true ? "secondary" : "primary"),
+        "series-axis",
       );
-    bars.append(
-      percent("Series Overlap (%)", "overlap", -100, 100),
-      percent("Gap Width (%)", "gapWidth", 0, 500),
-    );
-    series_options.push(bars);
+      plot_on.control.addEventListener("change", () =>
+        edit_series((entry) =>
+          with_key(entry, "secondaryAxis", plot_on.control.value === "secondary" || undefined),
+        ),
+      );
+      options_section.append(plot_on.element);
+    }
+    if (bars) {
+      const percent = (
+        label: string,
+        key: "overlap" | "gapWidth",
+        low: number,
+        high: number,
+      ): HTMLElement =>
+        number_field(label, `series-${key}`, chart[key], (value) =>
+          value !== undefined && (value < low || value > high || !Number.isInteger(value))
+            ? `Enter a whole number from ${low} to ${high}.`
+            : commit((target) => with_key(target, key, value)),
+        );
+      options_section.append(
+        percent("Series Overlap (%)", "overlap", -100, 100),
+        percent("Gap Width (%)", "gapWidth", 0, 500),
+      );
+    }
+    series_options.push(options_section);
   }
   // Series Options › Doughnut Hole Size, which all rings of a doughnut share.
   if (chart.kind === "doughnut") {
@@ -364,7 +391,7 @@ function element_sections(
     );
     sections.at(-1)?.append(smooth.element);
     sections.push(
-      ...marker_sections(series.marker, chart.kind === "line", (marker) =>
+      ...marker_sections(series.marker, series_kind === "line", (marker) =>
         edit_series((entry) => with_key(entry, "marker", marker)),
       ),
     );
