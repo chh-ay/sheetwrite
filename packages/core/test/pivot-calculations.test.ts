@@ -132,3 +132,17 @@ it("groups dates by years and months, shows values as a share, sums calculated f
   const window = shares.store.getVisibleWindow("data", { start: 1, end: 2 }, [6]);
   expect(window.styles[window.styleIds[0] ?? 0]?.numberFormat).toBe("0.00%");
 });
+
+it("sorts by value in a grouped column's item, as an Excel file names it by its key", () => {
+  // A sort scope read from Excel names a year by its key, 2025. Sorted
+  // ascending by 2025, West (40) comes first and East, which sold nothing
+  // in 2025, last; by the grand total East (30) would come first.
+  const sorted = mount({
+    ...base,
+    anchor: { row: 6, col: 0 },
+    columns: [PIVOT_GROUP_FIELD_BASE],
+    groups: [{ field: 0, dates: { by: "years" } }],
+    sort: [{ axis: "rows", field: 1, descending: false, byValue: { value: 0, column: [2025] } }],
+  });
+  expect(column(sorted, 0)).toEqual(["Sum of Amount", "Row Labels", "West", "East", "Grand Total"]);
+});

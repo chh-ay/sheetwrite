@@ -252,6 +252,9 @@ function numberFormatDateKind
     | "time"
     | null
 
+function pivotValueCaption
+  (aggregation: PivotAggregation, fieldName: string): string
+
 function pivotValueNumberFormat
   (value: PivotValueField): string
     | undefined

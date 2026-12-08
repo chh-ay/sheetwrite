@@ -1002,42 +1002,16 @@ impl CellStore {
             Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
             }
-            Ast::Neg(expr, _) | Ast::Pos(expr, _) | Ast::Percent(expr, _) => {
-                let op = match ast {
-                    Ast::Neg(..) => operators::UnaryOp::Neg,
-                    Ast::Pos(..) => operators::UnaryOp::Pos,
-                    Ast::Num(_)
-                    | Ast::Str(_)
-                    | Ast::Bool(_)
-                    | Ast::Error(_)
-                    | Ast::Missing
-                    | Ast::Name(_)
-                    | Ast::DefinedName(..)
-                    | Ast::UnresolvedStructured(_)
-                    | Ast::Structured(_)
-                    | Ast::Cell(..)
-                    | Ast::SheetCell(..)
-                    | Ast::AbsCell(..)
-                    | Ast::Range(..)
-                    | Ast::SheetRange(..)
-                    | Ast::AbsRange(..)
-                    | Ast::SheetSpan(_)
-                    | Ast::InvalidRef
-                    | Ast::Func(..)
-                    | Ast::UnknownFunc(..)
-                    | Ast::Bin(..)
-                    | Ast::Cmp(..)
-                    | Ast::Percent(..)
-                    | Ast::LetSlot { .. }
-                    | Ast::LetName { .. }
-                    | Ast::Array { .. } => operators::UnaryOp::Percent,
-                    #[cfg(feature = "analysis")]
-                    Ast::Parameter { .. } | Ast::Lambda(_) | Ast::RegexPattern(_) => {
-                        operators::UnaryOp::Percent
-                    }
-                };
-                operators::unary(op, &self.eval_ast(expr, sheet, pass, depth + 1))
-            }
+            // Excel's unary plus returns its operand unchanged: text stays text.
+            Ast::Pos(expr, _) => self.eval_ast(expr, sheet, pass, depth + 1),
+            Ast::Neg(expr, _) => operators::unary(
+                operators::UnaryOp::Neg,
+                &self.eval_ast(expr, sheet, pass, depth + 1),
+            ),
+            Ast::Percent(expr, _) => operators::unary(
+                operators::UnaryOp::Percent,
+                &self.eval_ast(expr, sheet, pass, depth + 1),
+            ),
             Ast::Bin(op, left, right, _) => {
                 let left_value = self.eval_ast(left, sheet, pass, depth + 1);
                 operators::binary(*op, &left_value, || {

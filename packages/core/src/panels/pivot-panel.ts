@@ -11,6 +11,7 @@ import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { isEngineFamilyLoaded } from "../engine.js";
 import { patchSheetId } from "../operation-facts.js";
+import { pivotValueCaption } from "../pivot-calculations.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import { pivotFieldIsDate } from "../pivot-labels.js";
 import { Scope } from "../scope.js";
@@ -45,7 +46,6 @@ import { menuButton, type PanelMenuItem } from "./panel-menu.js";
 import { withAutomaticDateGroups } from "./pivot-group-model.js";
 import { pivotFieldItems } from "./pivot-items.js";
 import {
-  AGGREGATION_LABELS,
   AREA_MENU_NAMES,
   areaFields,
   baseTable,
@@ -803,7 +803,7 @@ function area_section(
       value?.name ??
       measure ??
       (value && "aggregation" in value
-        ? value_caption(value.aggregation, header(field))
+        ? pivotValueCaption(value.aggregation, header(field))
         : header(field));
 
     // A narrow chip cuts its caption with an ellipsis; the tooltip has it whole.
@@ -899,12 +899,6 @@ function area_section(
 
   section.append(list);
   return section;
-}
-
-/** Excel's caption of a value field without a custom name: "Sum of Amount". */
-function value_caption(aggregation: string, field_name: string): string {
-  const word = AGGREGATION_LABELS.find(([key]) => key === aggregation)?.[1] ?? aggregation;
-  return `${word} of ${field_name}`;
 }
 
 /** Up, Down, Beginning and End keep an entry in its area, so it needs no type or values. */
