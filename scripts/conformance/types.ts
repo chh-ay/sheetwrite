@@ -207,6 +207,13 @@ export interface ConformanceCase {
   knownDivergence?: KnownDivergence;
   unsupported?: boolean;
   localCanary?: boolean;
+  /**
+   * Excel refuses the formula when it is entered (a wrong argument count, or
+   * a value where an argument must be a reference) and removes it from a
+   * workbook it opens, so the Excel workbook leaves the check out. Sheetwrite's
+   * formula bar refuses it too; `expected` is what a loaded file's cell shows.
+   */
+  refusedAtEntry?: true;
 }
 
 export interface ConformanceCorpus {

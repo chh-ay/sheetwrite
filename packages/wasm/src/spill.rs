@@ -53,6 +53,12 @@ const NOT_OWNED: (u8, u64) = (u8::MAX, 0);
 const NO_VALUE: (u8, u64) = (u8::MAX, 1);
 
 impl VacatedSpill {
+    /// The range the last [`SpillState::vacate`] removed, `None` when the anchor
+    /// had no spill installed.
+    pub(crate) const fn range(&self) -> Option<SpillRange> {
+        self.range
+    }
+
     fn reset(&mut self, range: Option<SpillRange>) {
         self.range = range;
         self.owned_cells = 0;

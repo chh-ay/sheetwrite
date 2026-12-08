@@ -1,7 +1,7 @@
-//! Formula text to and from XLSX (OOXML) spelling: the `_xlfn.`, `_xlws.`
-//! and `_xlpm.` prefixes, `_xlfn.ANCHORARRAY(A1)` for the spill `A1#` and
-//! `_xlfn.SINGLE(A1:A9)` for the implicit intersection `@A1:A9`; where Excel
-//! reads a formula without dynamic-array metadata with implicit
+//! Formula text to and from XLSX (OOXML) spelling: the `_xlfn.`, `_xlws.`,
+//! `_xlpm.` and `_xleta.` prefixes, `_xlfn.ANCHORARRAY(A1)` for the spill
+//! `A1#` and `_xlfn.SINGLE(A1:A9)` for the implicit intersection `@A1:A9`;
+//! where Excel reads a formula without dynamic-array metadata with implicit
 //! intersection; and the check of which formulas an XLSX file marks as
 //! dynamic arrays. The conversion works on the lexer's tokens, so it lives
 //! beside the lexer, not in the workbook transport.
@@ -12,188 +12,12 @@ use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::store::names::{Bindings, NameScope};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-// MS-XLSX §2.2.3 and §2.2.2 extend ISO/IEC 29500-1 §18.17.2.4:
-// future functions use `_xlfn.`, worksheet-only functions also use `_xlws.`,
-// and LET bindings and LAMBDA parameters use `_xlpm.` (parameter-name).
-// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/5d1b6d44-6fc1-4ecd-8fef-0b27406cc2bf
-// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0
-const FUTURE_FUNCTIONS: &[&str] = &[
-    "ACOT",
-    "ACOTH",
-    "AGGREGATE",
-    "ANCHORARRAY",
-    "ARABIC",
-    "ARRAYTOTEXT",
-    "BASE",
-    "BETA.DIST",
-    "BETA.INV",
-    "BINOM.DIST",
-    "BINOM.DIST.RANGE",
-    "BINOM.INV",
-    "BITAND",
-    "BITLSHIFT",
-    "BITOR",
-    "BITRSHIFT",
-    "BITXOR",
-    "BYCOL",
-    "BYROW",
-    "CEILING.MATH",
-    "CEILING.PRECISE",
-    "CHISQ.DIST",
-    "CHISQ.DIST.RT",
-    "CHISQ.INV",
-    "CHISQ.INV.RT",
-    "CHISQ.TEST",
-    "CHOOSECOLS",
-    "CHOOSEROWS",
-    "COMBINA",
-    "CONCAT",
-    "CONFIDENCE.NORM",
-    "CONFIDENCE.T",
-    "COT",
-    "COTH",
-    "COVARIANCE.P",
-    "COVARIANCE.S",
-    "CSC",
-    "CSCH",
-    "DAYS",
-    "DECIMAL",
-    "DROP",
-    "ERF.PRECISE",
-    "ERFC.PRECISE",
-    "EXPAND",
-    "EXPON.DIST",
-    "F.DIST",
-    "F.DIST.RT",
-    "F.INV",
-    "F.INV.RT",
-    "F.TEST",
-    "FIELDVALUE",
-    "FILTERXML",
-    "FLOOR.MATH",
-    "FLOOR.PRECISE",
-    "FORECAST.ETS",
-    "FORECAST.ETS.CONFINT",
-    "FORECAST.ETS.SEASONALITY",
-    "FORECAST.ETS.STAT",
-    "FORECAST.LINEAR",
-    "FORMULATEXT",
-    "GAMMA",
-    "GAMMA.DIST",
-    "GAMMA.INV",
-    "GAMMALN.PRECISE",
-    "GAUSS",
-    "GROUPBY",
-    "HSTACK",
-    "HYPGEOM.DIST",
-    "IFNA",
-    "IFS",
-    "IMCOSH",
-    "IMCOT",
-    "IMCSC",
-    "IMCSCH",
-    "IMSEC",
-    "IMSECH",
-    "IMSINH",
-    "IMTAN",
-    "ISFORMULA",
-    "ISOMITTED",
-    "ISOWEEKNUM",
-    "LAMBDA",
-    "LET",
-    "LOGNORM.DIST",
-    "LOGNORM.INV",
-    "MAKEARRAY",
-    "MAP",
-    "MAXIFS",
-    "MINIFS",
-    "MODE.MULT",
-    "MODE.SNGL",
-    "MUNIT",
-    "NEGBINOM.DIST",
-    "NORM.DIST",
-    "NORM.INV",
-    "NORM.S.DIST",
-    "NORM.S.INV",
-    "NUMBERVALUE",
-    "PDURATION",
-    "PERCENTILE.EXC",
-    "PERCENTILE.INC",
-    "PERCENTOF",
-    "PERCENTRANK.EXC",
-    "PERCENTRANK.INC",
-    "PERMUTATIONA",
-    "PHI",
-    "PIVOTBY",
-    "POISSON.DIST",
-    "PQSOURCE",
-    "PYTHON_STR",
-    "PYTHON_TYPE",
-    "PYTHON_TYPENAME",
-    "QUARTILE.EXC",
-    "QUARTILE.INC",
-    "QUERYSTRING",
-    "RANDARRAY",
-    "RANK.AVG",
-    "RANK.EQ",
-    "REDUCE",
-    "REGEXEXTRACT",
-    "REGEXREPLACE",
-    "REGEXTEST",
-    "RRI",
-    "SCAN",
-    "SEC",
-    "SECH",
-    "SEQUENCE",
-    "SHEET",
-    "SHEETS",
-    "SKEW.P",
-    "SORTBY",
-    "STDEV.P",
-    "STDEV.S",
-    "SWITCH",
-    "T.DIST",
-    "T.DIST.2T",
-    "T.DIST.RT",
-    "T.INV",
-    "T.INV.2T",
-    "T.TEST",
-    "TAKE",
-    "TEXTAFTER",
-    "TEXTBEFORE",
-    "TEXTJOIN",
-    "TEXTSPLIT",
-    "TOCOL",
-    "TOROW",
-    "UNICHAR",
-    "UNICODE",
-    "UNIQUE",
-    "VALUETOTEXT",
-    "VAR.P",
-    "VAR.S",
-    "VSTACK",
-    "WEBSERVICE",
-    "WEIBULL.DIST",
-    "WRAPCOLS",
-    "WRAPROWS",
-    "XLOOKUP",
-    "XMATCH",
-    "XOR",
-    "Z.TEST",
-];
+/// The error of a batch with more sources than a `u32` index counts.
+const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
 
-fn strip_prefix(name: &str) -> &str {
-    let mut bare = name;
-    for prefix in ["_xlfn.", "_xlws.", "_xlpm."] {
-        if bare
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-        {
-            bare = &bare[prefix.len()..];
-        }
-    }
-    bare
-}
+mod prefixes;
+
+use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
 
 fn identifier<'a>(token: &'a Spanned<'_>) -> Option<&'a str> {
     match &token.tok {
@@ -1028,28 +852,6 @@ fn bindings<'a>(tokens: &'a [Spanned<'_>]) -> Vec<Binding<'a>> {
     bindings
 }
 
-/// The XLSX prefix of a call of the function `bare`: `_xlfn._xlws.` for a
-/// worksheet-only future function, `_xlfn.` for another future function.
-fn future_prefix(bare: &str) -> &'static str {
-    if ["FILTER", "SORT", "PY"]
-        .iter()
-        .any(|function| function.eq_ignore_ascii_case(bare))
-    {
-        "_xlfn._xlws."
-    } else if FUTURE_FUNCTIONS
-        .binary_search_by(|function| {
-            function
-                .bytes()
-                .cmp(bare.bytes().map(|byte| byte.to_ascii_uppercase()))
-        })
-        .is_ok()
-    {
-        "_xlfn."
-    } else {
-        ""
-    }
-}
-
 /// Excel's name for a function that Sheetwrite also calls by a name of its
 /// own: AVG is AVERAGE and POW is POWER, the only names Excel knows.
 const fn excel_function_name(bare: &str) -> &str {
@@ -1170,6 +972,8 @@ fn changed_names_in(source: &str, tokens: &[Spanned<'_>]) -> Option<String> {
             "_xlpm."
         } else if calls {
             future_prefix(bare)
+        } else if is_eta_lambda(tokens, index, bare) {
+            "_xleta."
         } else {
             ""
         };
@@ -1272,8 +1076,7 @@ fn changed_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX changed formula indices are shorter than the batch");
             };
-            *slot = u32::try_from(index)
-                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1386,8 +1189,7 @@ fn export_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX export formula buffers are shorter than the batch");
             };
-            *slot = u32::try_from(index)
-                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1408,10 +1210,7 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
         if is_dynamic_array(source, shapes) {
-            arrays.push(
-                u32::try_from(index)
-                    .map_err(|_overflow| "XLSX formula batch has too many sources")?,
-            );
+            arrays.push(u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?);
         }
     }
     if previous.0 != joined.len() {
@@ -1564,6 +1363,46 @@ mod tests {
             formula_to_xlsx("=AVG(A1:A3)+pow(2,3)+LET(avg,1,avg)"),
             "=AVERAGE(A1:A3)+POWER(2,3)+_xlfn.LET(_xlpm.avg,1,_xlpm.avg)"
         );
+    }
+
+    #[test]
+    fn functions_passed_by_name_are_eta_lambdas() {
+        // Excel reads a function passed by its name only with `_xleta.`; a
+        // cell such as LOG10 and a logical value are no function.
+        let cases = [
+            (
+                "=GROUPBY(A1:B9,C1:C9,SUM)",
+                "=_xlfn.GROUPBY(A1:B9,C1:C9,_xleta.SUM)",
+            ),
+            (
+                "=PIVOTBY(A1:A9,B1:B9,C1:C9,average,0)",
+                "=_xlfn.PIVOTBY(A1:A9,B1:B9,C1:C9,_xleta.average,0)",
+            ),
+            ("=MAP(A1:A3,ABS)", "=_xlfn.MAP(A1:A3,_xleta.ABS)"),
+            (
+                "=LET(f,SUM,f(A1:A3))",
+                "=_xlfn.LET(_xlpm.f,_xleta.SUM,_xlpm.f(A1:A3))",
+            ),
+            (
+                "=INDEX(GROUPBY({\"a\";\"b\"},{1;2},SUM),1,2)=4",
+                "=INDEX(_xlfn.GROUPBY({\"a\";\"b\"},{1;2},_xleta.SUM),1,2)=4",
+            ),
+            ("=SUM(LOG10,TRUE)+Rate", "=SUM(LOG10,TRUE)+Rate"),
+        ];
+        for (plain, xlsx) in cases {
+            assert_eq!(formula_to_xlsx(plain), xlsx);
+            assert_eq!(formula_to_xlsx(xlsx), xlsx);
+            assert_eq!(formula_from_xlsx(xlsx), plain);
+        }
+    }
+
+    #[test]
+    fn trimrange_is_a_future_function() {
+        // Excel 365 stores TRIMRANGE as `_xlfn.TRIMRANGE`; without the prefix
+        // it reads a defined name and shows `#NAME?`.
+        let xlsx = "=ROWS(_xlfn.TRIMRANGE({1;2}))";
+        assert_eq!(formula_to_xlsx("=ROWS(TRIMRANGE({1;2}))"), xlsx);
+        assert_eq!(formula_from_xlsx(xlsx), "=ROWS(TRIMRANGE({1;2}))");
     }
 
     #[test]
