@@ -15,7 +15,6 @@
     "clippy::fn_params_excessive_bools": 26,
     "clippy::inconsistent_struct_constructor": 20,
     "clippy::integer_division": 155,
-    "clippy::map_err_ignore": 58,
     "clippy::min_ident_chars": 160,
     "clippy::modulo_arithmetic": 17,
     "clippy::panic": 5,

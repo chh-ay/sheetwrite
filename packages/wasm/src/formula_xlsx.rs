@@ -12,6 +12,9 @@ use crate::formula_tokens::{lex_tolerant, Spanned};
 use crate::store::names::{Bindings, NameScope};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+/// The error of a batch with more sources than a `u32` index counts.
+const TOO_MANY_SOURCES: &str = "XLSX formula batch has too many sources";
+
 mod prefixes;
 
 use prefixes::{future_prefix, is_eta_lambda, strip_prefix};
@@ -1073,8 +1076,7 @@ fn changed_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX changed formula indices are shorter than the batch");
             };
-            *slot = u32::try_from(index)
-                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1187,8 +1189,7 @@ fn export_formula_batch(
             let Some(slot) = changed_indices.get_mut(formulas.len()) else {
                 return Err("XLSX export formula buffers are shorter than the batch");
             };
-            *slot = u32::try_from(index)
-                .map_err(|_overflow| "XLSX formula batch has too many sources")?;
+            *slot = u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?;
             formulas.push(converted);
         }
     }
@@ -1209,10 +1210,7 @@ fn array_formula_batch(joined: &str, ends: &[u32]) -> Result<Vec<u32>, &'static 
     for (index, &end) in ends.iter().enumerate() {
         let source = batch_source(joined, &mut previous, end, ascii)?;
         if is_dynamic_array(source, shapes) {
-            arrays.push(
-                u32::try_from(index)
-                    .map_err(|_overflow| "XLSX formula batch has too many sources")?,
-            );
+            arrays.push(u32::try_from(index).ok().ok_or(TOO_MANY_SOURCES)?);
         }
     }
     if previous.0 != joined.len() {
