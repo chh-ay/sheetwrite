@@ -205,7 +205,10 @@ type CellErrorCode
     | "#REF!"
     | "#NAME?"
     | "#NUM!"
-    | "#N/A";
+    | "#N/A"
+    | "#SPILL!"
+    | "#CALC!"
+    | "#GETTING_DATA";
 
 type CellFormat
   export type CellFormat = "general"

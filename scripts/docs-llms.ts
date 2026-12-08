@@ -315,7 +315,8 @@ function render_index(
   if (inventory.indexPage !== undefined) {
     lines.push("", "## Public API", "");
     lines.push(
-      `- [${inventory.indexPage.title}](${site_url(inventory.indexPage.route)})${inventory.indexPage.description.length === 0 ? "" : `: ${inventory.indexPage.description}`
+      `- [${inventory.indexPage.title}](${site_url(inventory.indexPage.route)})${
+        inventory.indexPage.description.length === 0 ? "" : `: ${inventory.indexPage.description}`
       }`,
     );
     for (const pkg of manifest.packages) {
