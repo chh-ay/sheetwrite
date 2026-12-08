@@ -819,8 +819,9 @@ function chart_format_workbook(): Snapshot {
 }
 
 /**
- * Check fraction-text-formats: the shared number format cases no Excel capture has confirmed.
- * Each row holds a value shown with its code, the code, Excel's
+ * Check fraction-text-formats: the shared number format cases only Excel
+ * settles, those no Excel capture has confirmed and those Excel 365
+ * confirmed. Each row holds a value shown with its code, the code, Excel's
  * `TEXT(value, code)` in brackets, Sheetwrite's text in brackets, and whether
  * the two are the same.
  */
@@ -828,10 +829,10 @@ function number_format_workbook(): Snapshot {
   const fixture = JSON.parse(
     readFileSync(resolve(import.meta.dir, "../test/fixtures/number-format-cases.json"), "utf8"),
   ) as { cases: [value: number, code: string, shown: string, note: string][] };
-  const unsure = fixture.cases.filter(([, , , note]) => note.startsWith("unsure"));
-  const headers = ["Value", "Format code", "Excel TEXT", "Sheetwrite", "Same?", "Why unsure"];
+  const checked = fixture.cases.filter(([, , , note]) => /^(unsure|Excel 365): /.test(note));
+  const headers = ["Value", "Format code", "Excel TEXT", "Sheetwrite", "Same?", "Note"];
   const cells: SnapshotCell[] = headers.map((header, col) => literal(0, col, header));
-  unsure.forEach(([value, code, shown, note], index) => {
+  checked.forEach(([value, code, shown, note], index) => {
     const row = index + 1;
     cells.push(
       { ...literal(row, 0, value), style: { numberFormat: code } },
@@ -839,7 +840,7 @@ function number_format_workbook(): Snapshot {
       formula(row, 2, `="["&TEXT(A${row + 1},B${row + 1})&"]"`),
       literal(row, 3, `[${shown}]`),
       formula(row, 4, `=EXACT(C${row + 1},D${row + 1})`),
-      literal(row, 5, note.replace(/^unsure: /, "")),
+      literal(row, 5, note),
     );
   });
   return {
@@ -850,7 +851,7 @@ function number_format_workbook(): Snapshot {
         id: "cases",
         name: "Cases",
         order: 0,
-        rowCount: unsure.length + 1,
+        rowCount: checked.length + 1,
         columns: columns(headers.length).map((column, index) => ({
           ...column,
           width: [120, 110, 150, 150, 60, 420][index]!,
@@ -859,7 +860,7 @@ function number_format_workbook(): Snapshot {
           {
             startRow: 0,
             startCol: 0,
-            rowCount: unsure.length + 1,
+            rowCount: checked.length + 1,
             colCount: headers.length,
             cells,
           },

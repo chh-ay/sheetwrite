@@ -305,7 +305,7 @@ type ArrayArguments = (&'static str, u8, u8);
 /// nothing inside them is intersected: SUMPRODUCT's, the matrix and paired
 /// statistics functions', LOOKUP's vectors and INDEX's array (the
 /// array-class parameters of Excel's function table).
-const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
+const ARRAY_ARGUMENTS: [ArrayArguments; 38] = [
     ("AGGREGATE", 2, u8::MAX),
     ("CHISQ.TEST", 0, u8::MAX),
     ("CHITEST", 0, u8::MAX),
@@ -342,7 +342,6 @@ const ARRAY_ARGUMENTS: [ArrayArguments; 39] = [
     ("SUMX2PY2", 0, u8::MAX),
     ("SUMXMY2", 0, u8::MAX),
     ("T.TEST", 0, 1),
-    ("TRANSPOSE", 0, u8::MAX),
     ("TREND", 0, 2),
     ("TTEST", 0, 1),
 ];
@@ -372,7 +371,9 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
         return call;
     }
     let takes_value = match name {
-        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "CONCATENATE" => true,
+        // A legacy TRANSPOSE intersects its argument: Excel shows
+        // `=SUM(TRANSPOSE(@A1:B2))` and computes #VALUE!.
+        "IF" | "CHOOSE" | "SWITCH" | "IFS" | "INDIRECT" | "CONCATENATE" | "TRANSPOSE" => true,
         "INDEX" | "OFFSET" => index > 0,
         _ => func.is_some_and(|known| value_args(known).takes(index)),
     };
@@ -1440,6 +1441,7 @@ mod tests {
                 "=LOOKUP(2,1/(A1:A9<>\"\"),A1:A9)",
             ),
             ("=SUM(_xlfn.SINGLE(A1:A3))", "=SUM(@A1:A3)"),
+            ("=SUM(TRANSPOSE(A1:B2))", "=SUM(TRANSPOSE(@A1:B2))"),
         ];
         without_workbook(|shapes| {
             for (xlsx, shown) in cases {
@@ -1455,6 +1457,9 @@ mod tests {
                 "=SUM(A1:A3*B1:B3)",
                 "=INDEX(A1:A10,B1)",
                 "=A1:A10+@A1:A10",
+                // TRANSPOSE's argument is a value: a legacy formula
+                // intersects it, and Excel shows #VALUE!.
+                "=SUM(TRANSPOSE(A1:B2))",
             ] {
                 assert!(is_dynamic_array(formula, shapes), "{formula}");
             }

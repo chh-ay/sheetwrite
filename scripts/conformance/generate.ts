@@ -1470,9 +1470,10 @@ const NUMBER_FORMAT_CASES_URL = new URL(
 );
 
 /**
- * TEXT with the shared number format cases that no Excel capture has
- * confirmed: those whose note starts with "unsure". An Excel capture of these
- * cases settles them.
+ * TEXT with the shared number format cases only Excel settles: those whose
+ * note starts with "unsure", which no Excel capture has confirmed, and those
+ * whose note starts with "Excel 365", which the Excel check
+ * fraction-text-formats confirmed.
  */
 function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
   const text = supportedInventorySubjects(inventory).find(
@@ -1490,7 +1491,7 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
     cases: [value: number, code: string, shown: string, note: string][];
   };
   return fixture.cases
-    .filter(([, , , note]) => note.startsWith("unsure"))
+    .filter(([, , , note]) => /^(unsure|Excel 365): /.test(note))
     .map(([value, code, shown, note]) =>
       finalized_case({
         id: `formula.text-format.${sha256([value, code]).slice(0, 12)}`,
@@ -1504,7 +1505,7 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
         evidence: {
           kind: "property",
           basis: "documented-semantics",
-          oracle: `TEXT(${value}, "${code}") is "${shown}" by the documented rules; ${note}.`,
+          oracle: `TEXT(${value}, "${code}") is "${shown}"; ${note}.`,
         },
         tolerance: { kind: "exact" },
         inputs: [],
