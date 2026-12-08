@@ -4,7 +4,7 @@
 //! A family's code runs only while its module is resident. The engine asks
 //! before every call into a family: a family that is not resident records
 //! itself in the pending mask, which the loader reads after engine calls to
-//! fetch it, and the formula shows `#LOADING!` until the loader marks the
+//! fetch it, and the formula shows `#GETTING_DATA` until the loader marks the
 //! family resident and recalculates the formulas that call it.
 //!
 //! An instance that was not split (tests, the native build) has every family
@@ -150,7 +150,7 @@ fn calls_family(ast: &Ast, mask: u32, names: NameScope<'_>, depth: usize) -> boo
 /// `wasm-split` moves out of the primary: no measured workload or first-load
 /// profile calls them. The branching built-ins are listed for their array
 /// path only; a family's arrival recalculates every formula that names one,
-/// which also covers the formulas that hid `#LOADING!` behind `IFERROR`.
+/// which also covers the formulas that hid `#GETTING_DATA` behind `IFERROR`.
 const fn builtin_family(func: Func) -> Option<Module> {
     if matches!(
         func,

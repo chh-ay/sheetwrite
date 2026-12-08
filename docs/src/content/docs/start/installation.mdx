@@ -127,7 +127,7 @@ webpack and Next.js need no `IgnorePlugin`; package export conditions keep Node 
 
 ## Engine families
 
-`@sheetwrite/core` installs the one formula engine, `@sheetwrite/wasm`. Every function, pivot table and data model computes with it. The first load holds the engine's primary module; statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and the other areas are families that load the first time a formula needs them, and the formula shows `#LOADING!` until then. Node loads every family with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each function family with examples.
+`@sheetwrite/core` installs the one formula engine, `@sheetwrite/wasm`. Every function, pivot table and data model computes with it. The first load holds the engine's primary module; statistics, finance, `LAMBDA`, `GROUPBY`, pivot tables and the other areas are families that load the first time a formula needs them, and the formula shows `#GETTING_DATA` until then. Node loads every family with the engine. The [analysis formulas guide](/docs/features/formulas/analysis-formulas/) shows each function family with examples.
 
 To load families with the engine, for example every family for a page that shows all of them at once, pass `preload`:
 

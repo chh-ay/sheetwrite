@@ -41,9 +41,28 @@ fn skipped_and_unloaded_window_cells_have_no_style() {
         );
         assert_eq!(
             decoded.strings[usize::try_from(decoded.string_index[1]).unwrap()],
-            "#LOADING!"
+            "#GETTING_DATA"
         );
     }
+}
+
+#[test]
+fn typed_error_constants_keep_their_kind_and_formula_errors_read_as_text() {
+    let mut store = CellStore::new();
+    let sheet = store.add_sheet(1, 2);
+    let loading = u32::try_from(FormulaError::Loading.slot()).unwrap();
+    assert!(store.set_error(sheet, 0, 0, loading, 0));
+    store.set_formula(sheet, 1, 0, "=1/0", 0);
+    store.recompute(sheet);
+    let decoded = decode_window(store.get_window(sheet, 0, 2, &[0]));
+    // A typed `#GETTING_DATA` paints its text; only a value still loading paints a bar.
+    assert_eq!(decoded.kinds, vec![KIND_ERROR, KIND_STRING]);
+    let shown: Vec<&str> = decoded
+        .string_index
+        .iter()
+        .map(|&local| decoded.strings[usize::try_from(local).unwrap()].as_str())
+        .collect();
+    assert_eq!(shown, ["#GETTING_DATA", "#DIV/0!"]);
 }
 
 #[test]

@@ -510,7 +510,7 @@ export function DataSectionDiagram() {
 export function GroupBySpillDiagram() {
   return (
     <FlowFigure
-      note="The first GROUPBY loads the array family; the cell shows `#LOADING!` until it arrives."
+      note="The first GROUPBY loads the array family; the cell shows `#GETTING_DATA` until it arrives."
       steps={[
         { title: "Orders A1:G12", lines: ["Region in column A,", "Revenue in column E"] },
         {
@@ -526,7 +526,7 @@ export function GroupBySpillDiagram() {
       text={{
         title: "A GROUPBY formula spills one row per region",
         description:
-          "Over 12 orders in A1:G12, with the region in column A and revenue in column E, =GROUPBY(A1:A12, E1:E12, SUM) spills East 1550, North 3090, South 2720 and a total of 7360. The first GROUPBY of a page loads the engine's array family, and the cell shows #LOADING! until it arrives.",
+          "Over 12 orders in A1:G12, with the region in column A and revenue in column E, =GROUPBY(A1:A12, E1:E12, SUM) spills East 1550, North 3090, South 2720 and a total of 7360. The first GROUPBY of a page loads the engine's array family, and the cell shows #GETTING_DATA until it arrives.",
       }}
     />
   );

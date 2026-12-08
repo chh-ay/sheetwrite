@@ -96,6 +96,12 @@ const QUARTER = /^(q|qtr|quarter)(\s*)([1-4])$/i;
 const ORDINAL_QUARTER = /^([1-4])(st|nd|rd|th)(\s*)(qtr|quarter)$/i;
 /** Text that starts with an ordinal number, such as `1st` or `1st Period`. */
 const ORDINAL = /^(\d+)(st|nd|rd|th)(?![a-z])(.*)$/is;
+/**
+ * Text that starts with a whole number and a space, such as `1 Apple`: Excel
+ * counts that number up, before any number at the end, and keeps no zero
+ * padding (verified in Excel 16.0.20625).
+ */
+const LEADING_NUMBER = /^(\d+)(\s+\S.*)$/s;
 
 function wrap(offset: number, size: number): number {
   return ((offset % size) + size) % size;
@@ -319,6 +325,15 @@ function counted_text(text: string): CountedText | null {
       },
     };
   }
+  const leading = LEADING_NUMBER.exec(text);
+  if (leading !== null) {
+    const [, leading_digits = "", rest = ""] = leading;
+    return {
+      key: `l${rest}`,
+      number: Number(leading_digits),
+      write: (number) => `${Math.abs(number)}${rest}`,
+    };
+  }
   const trailing = TRAILING_NUMBER.exec(text);
   if (trailing === null) return null;
   const [, prefix = "", trailing_digits = ""] = trailing;
@@ -404,7 +419,8 @@ function text_series(
  * - dates on one day of the month → step by months; numbers with a constant
  *   step → continue the step; other numbers → linear trend;
  * - day and month names → continue the list; quarters → count to 4 and wrap;
- *   text that ends in a number or starts with an ordinal → count up;
+ *   text that starts with an ordinal or a whole number and a space, or ends
+ *   in a number → count up;
  * - formulas → copy the source cells in turn; other text and mixed cells →
  *   repeat, each text with a number counting up once per repeat.
  * `options.swap` (Ctrl-drag) counts one number up and copies a series instead.

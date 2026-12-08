@@ -321,8 +321,24 @@ it("reads each cell as the canvas shows it, in the cell's number format", () => 
   ]);
 });
 
+// Excel 16.0.20625 shows a typed #GETTING_DATA as its text: nothing it waits for arrives.
+it("reads a typed #GETTING_DATA as its text, not as Loading", () => {
+  const { grid, host } = mount();
+  grid.store.applyTransaction({
+    patches: [
+      {
+        op: "set",
+        addr: { sheet: "s1", row: 0, col: 1 },
+        value: { kind: "error", error: "#GETTING_DATA" },
+      },
+    ],
+  });
+  flush_frames();
+  expect(grid_cell(host, 0, 1)?.textContent).toBe("#GETTING_DATA");
+});
+
 for (const [mode, stored] of [
-  ["paged", "#LOADING!"],
+  ["paged", "#GETTING_DATA"],
   ["dense", null],
 ] as const) {
   it(`reports the shown ${mode} rows loading until they arrive, and reads their cells as Loading`, async () => {

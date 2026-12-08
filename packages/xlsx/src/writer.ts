@@ -727,11 +727,15 @@ export async function writeWorkbook(
   hook?: WorkbookWriteHookResolver,
   content?: EngineContent,
 ): Promise<Uint8Array> {
-  const { formulas, arrayFormulas: array_formulas } = await exportWorkbookFormulas(snapshot);
+  const {
+    formulas,
+    arrayFormulas: array_formulas,
+    refusedFormulas: refused_formulas,
+  } = await exportWorkbookFormulas(snapshot);
   return writeZip(
     write_workbook_parts(
       snapshot,
-      { ...context, formulas, arrayFormulas: array_formulas },
+      { ...context, formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas },
       hook,
       content,
     ),
