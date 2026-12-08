@@ -92,11 +92,11 @@ impl CellStore {
             },
         };
 
-        let target = range.sheet as usize;
+        let target = usize_from_u32(range.sheet);
         let in_bounds = self.sheet_alive.get(target).copied().unwrap_or_default()
             && self.sheets[target]
                 .cells
-                .contains_cell(range.row_start as usize, range.col_start as usize);
+                .contains_cell(usize_from_u32(range.row_start), usize_from_u32(range.col_start));
         if !in_bounds {
             return Err(FormulaError::Ref);
         }
@@ -121,12 +121,12 @@ impl CellStore {
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
         let cell = self.reference_cell(reference, sheet, pass, depth)?;
-        let data = &self.sheets[cell.sheet as usize];
-        if !data.cells.is_loaded(cell.row as usize, cell.col as usize) {
+        let data = &self.sheets[usize_from_u32(cell.sheet)];
+        if !data.cells.is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.col)) {
             return Err(FormulaError::Loading);
         }
 
-        let source = cell_key(cell.row as usize, cell.col as usize)
+        let source = cell_key(usize_from_u32(cell.row), usize_from_u32(cell.col))
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .filter(|entry| entry.is_formula())
             .map(|entry| entry.source(&self.written_names()));
@@ -196,7 +196,7 @@ impl CellStore {
         } else {
             let (row, col) = current_formula_origin().ok_or(FormulaError::Value)?;
             AbsCellKey {
-                sheet: sheet as u32,
+                sheet: u32_from_usize(sheet),
                 row,
                 col,
             }
@@ -204,20 +204,20 @@ impl CellStore {
 
         let contents = |pass: &mut EvalPass<'_>| {
             self.eval_at(
-                EvalAt::new(cell.sheet as usize, depth + 1),
-                cell.row as usize,
-                cell.col as usize,
+                EvalAt::new(usize_from_u32(cell.sheet), depth + 1),
+                usize_from_u32(cell.row),
+                usize_from_u32(cell.col),
                 pass,
             )
         };
 
         match info_type.to_ascii_lowercase().as_str() {
             "address" => {
-                let other_sheet = (cell.sheet as usize != sheet)
-                    .then(|| self.sheet_names[cell.sheet as usize].as_str());
+                let other_sheet = (usize_from_u32(cell.sheet) != sheet)
+                    .then(|| self.sheet_names[usize_from_u32(cell.sheet)].as_str());
                 address_text(
-                    cell.row as usize,
-                    cell.col as usize,
+                    usize_from_u32(cell.row),
+                    usize_from_u32(cell.col),
                     ABSOLUTE_ADDRESS,
                     true,
                     other_sheet,
@@ -261,9 +261,9 @@ impl CellStore {
         let target = match args {
             [] => sheet,
             [Ast::InvalidRef] => return Err(FormulaError::Ref),
-            [Ast::SheetSpan(span)] => *span.sheets.first().ok_or(FormulaError::Ref)? as usize,
+            [Ast::SheetSpan(span)] => usize_from_u32(*span.sheets.first().ok_or(FormulaError::Ref)?),
             [value] => match range_from_ast(value, self.name_scope(sheet)) {
-                Some(range) => range.sheet as usize,
+                Some(range) => usize_from_u32(range.sheet),
                 None => match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => return Err(error),
                     Value::Text(name) => self.sheet_named(&name).ok_or(FormulaError::Na)?,
@@ -277,8 +277,8 @@ impl CellStore {
 
         self.tab_order()
             .iter()
-            .position(|&handle| handle as usize == target)
-            .map(|index| Value::number((index + 1) as f64))
+            .position(|&handle| usize_from_u32(handle) == target)
+            .map(|index| Value::number(f64_from_usize((index + 1))))
             .ok_or(FormulaError::Ref)
     }
 
@@ -343,7 +343,7 @@ impl CellStore {
         };
 
         match kind.as_str() {
-            "numfile" => Ok(Value::number(self.tab_order().len() as f64)),
+            "numfile" => Ok(Value::number(f64_from_usize(self.tab_order().len()))),
             "recalc" => Ok(Value::text("Automatic")),
             "directory" | "origin" | "osversion" | "release" | "system" | "memavail"
             | "memused" | "totmem" => Err(FormulaError::Na),
@@ -464,9 +464,9 @@ impl CellStore {
     ) -> Option<Value> {
         let range = range_from_ast(arg, self.name_scope(sheet))?;
         Some(self.eval_at(
-            EvalAt::new(range.sheet as usize, depth + 1),
-            range.row_start as usize,
-            range.col_start as usize,
+            EvalAt::new(usize_from_u32(range.sheet), depth + 1),
+            usize_from_u32(range.row_start),
+            usize_from_u32(range.col_start),
             pass,
         ))
     }

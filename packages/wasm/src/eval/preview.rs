@@ -191,7 +191,7 @@ impl CellStore {
         let &[sheet, row, col] = cell else {
             return None;
         };
-        let preview = self.preview_formula(sheet as usize, row, col, source);
+        let preview = self.preview_formula(usize_from_u32(sheet), row, col, source);
         for (slot, field) in out.iter_mut().zip(preview.fields()) {
             *slot = field;
         }
@@ -238,7 +238,7 @@ impl CellStore {
             3 => TrialValue::Boolean(number != 0.0),
             _ => TrialValue::Blank,
         };
-        let preview = self.preview_formula_with((sheet as usize, row, col), source, value);
+        let preview = self.preview_formula_with((usize_from_u32(sheet), row, col), source, value);
         for (slot, field) in out.iter_mut().zip(preview.fields()) {
             *slot = field;
         }
@@ -263,7 +263,7 @@ impl CellStore {
             TrialValue::Boolean(flag) => (KIND_BOOL, encode_num(f64::from(u8::from(flag)))),
             TrialValue::Text(text) => (KIND_STRING, encode_str_id(self.intern(text))),
         };
-        let (cell_row, cell_col) = (row as usize, col as usize);
+        let (cell_row, cell_col) = (usize_from_u32(row), usize_from_u32(col));
         let Some(saved) = self.sheets.get_mut(sheet).and_then(|data| {
             data.cells
                 .show_dense_trial(cell_row, cell_col, kind, payload)
@@ -444,7 +444,7 @@ impl SafetyWalk<'_> {
             .store
             .bindings
             .names
-            .formula_id(name, self.sheet as u32)
+            .formula_id(name, u32_from_usize(self.sheet))
         {
             // Only walked for what it calls, so its shape is not marked.
             return self.visit(&Ast::DefinedName(id, false), depth + 1);

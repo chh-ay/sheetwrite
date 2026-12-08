@@ -109,18 +109,18 @@ impl StoreMemoryStats {
     pub(crate) fn encode(&self) -> Vec<f64> {
         let mut encoded = Vec::with_capacity(5 + STORE_MEMORY_OWNER_COUNT * 3);
 
-        encoded.push(STORE_MEMORY_SCHEMA_VERSION as f64);
-        encoded.push(STORE_MEMORY_OWNER_COUNT as f64);
-        encoded.push(HASH_TABLE_ESTIMATE_VERSION as f64);
+        encoded.push(f64_from_usize(STORE_MEMORY_SCHEMA_VERSION));
+        encoded.push(f64_from_usize(STORE_MEMORY_OWNER_COUNT));
+        encoded.push(f64_from_usize(HASH_TABLE_ESTIMATE_VERSION));
 
         for owner in &self.owners {
-            encoded.push(owner.logical_bytes as f64);
-            encoded.push(owner.allocated_bytes as f64);
-            encoded.push(owner.entries as f64);
+            encoded.push(f64_from_usize(owner.logical_bytes));
+            encoded.push(f64_from_usize(owner.allocated_bytes));
+            encoded.push(f64_from_usize(owner.entries));
         }
 
-        encoded.push(self.logical_bytes() as f64);
-        encoded.push(self.allocated_bytes() as f64);
+        encoded.push(f64_from_usize(self.logical_bytes()));
+        encoded.push(f64_from_usize(self.allocated_bytes()));
 
         encoded
     }
@@ -177,7 +177,7 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(2, 1000);
         for row in 0..1000 {
-            store.set_number(sheet, row, 0, (row + 1) as f64, 0);
+            store.set_number(sheet, row, 0, f64_from_usize((row + 1)), 0);
         }
         store.set_formula(sheet, 0, 1, "=A1:A1000", 0);
         store.recompute(sheet);

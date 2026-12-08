@@ -13,7 +13,7 @@ const UNSET: u32 = u32::MAX;
 pub(crate) fn order_targets(order: &[u32]) -> Option<Vec<u32>> {
     let mut targets = vec![UNSET; order.len()];
     for (target, &source) in order.iter().enumerate() {
-        let slot = targets.get_mut(source as usize)?;
+        let slot = targets.get_mut(usize_from_u32(source))?;
         if *slot != UNSET {
             return None;
         }

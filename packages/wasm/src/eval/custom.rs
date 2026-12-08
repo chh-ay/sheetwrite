@@ -133,7 +133,7 @@ impl CellStore {
         }
 
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, index as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(index));
             let keys: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)
@@ -214,7 +214,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Value {
         let sheet = at.sheet;
-        let Some(id) = self.bindings.names.formula_id(name, sheet as u32) else {
+        let Some(id) = self.bindings.names.formula_id(name, u32_from_usize(sheet)) else {
             return Value::Error(FormulaError::Name);
         };
         let mut call = Vec::with_capacity(arguments.len() + 1);
@@ -377,7 +377,7 @@ mod javascript {
             };
             for argument in arguments {
                 flat.shapes
-                    .extend([argument.rows() as u32, argument.cols() as u32]);
+                    .extend([u32_from_usize(argument.rows()), u32_from_usize(argument.cols())]);
                 for value in argument.values() {
                     flat.push(value);
                 }
@@ -409,7 +409,7 @@ mod javascript {
             self.text.push_str(text);
             // UTF-16 offsets, because the wrapper slices a JavaScript string.
             let end = self.text_ends.last().copied().unwrap_or_default()
-                + text.encode_utf16().count() as u32;
+                + u32_from_usize(text.encode_utf16().count());
             self.text_ends.push(end);
         }
     }
