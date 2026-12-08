@@ -13,6 +13,7 @@ import {
 } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
+import { writeModelBackup } from "../src/model/container.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -20,6 +21,7 @@ import {
   cellsOf,
   collectWarnings,
   editParts,
+  formula,
   partText,
   range,
   sheet,
@@ -231,6 +233,11 @@ it("writes a model pivot as Excel's own, laid out from the model and showing its
   const table = partText(saved, "xl/pivotTables/pivotTable1.xml");
   expect(table).toContain('<location ref="A7:C9"');
   expect(table).toContain('name="[Orders].[Customer].&amp;[1]"');
+  // Its layout as the output shows it, which Excel's GETPIVOTDATA reads until a refresh.
+  expect(cache).toContain('<sharedItems count="1"><s v="East"/></sharedItems>');
+  expect(table).toContain('<items count="1"><item x="0"/></items>');
+  expect(table).toContain('<rowItems count="2"><i><x/></i><i t="grand"><x/></i></rowItems>');
+  expect(table).toContain('<colItems count="2"><i><x/></i><i i="1"><x v="1"/></i></colItems>');
   // Until Excel lays the pivot out, and where the data model is not loaded, its output shows as cells.
   const texts = cellTexts(saved, "xl/worksheets/sheet1.xml");
   expect([texts.get("A5"), texts.get("A7")]).toEqual(["Customer", "Region"]);
@@ -284,6 +291,56 @@ it("writes the data model as Excel's own, or keeps it in metadata when DAX canno
     // Either way the model reopens from Sheetwrite's metadata.
     expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
   }
+});
+
+it("spells GETPIVOTDATA over a model pivot in Excel's model names, and back in captions", async () => {
+  const pivot: PivotDefinition = {
+    ...by_region,
+    values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
+  };
+  const input = authored(
+    {
+      relationships: [orders_to_customers],
+      measures: [{ id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" }],
+    },
+    [pivot],
+  );
+  const report = sheet(
+    "report",
+    "Report",
+    [
+      [formula('=GETPIVOTDATA("Total",Data!$A$5,"Region","East")')],
+      [formula('=GETPIVOTDATA("Sum of Amount",Data!$A$5)')],
+      [formula('=GETPIVOTDATA("Amount",Data!$A$5,"Region","West")')],
+      // A call that names no model pivot stays as written.
+      [formula('=GETPIVOTDATA("Total",Data!$H$1,"Region","East")')],
+    ],
+    { order: 1 },
+  );
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(
+    { ...input, sheets: [...input.sheets, report] },
+    { onWarning: on_warning },
+  );
+  expect(warnings).toEqual([]);
+
+  // Excel shows #REF! for captions over a pivot on the data model.
+  const xml = partText(saved, "xl/worksheets/sheet2.xml");
+  const formulas = [...xml.matchAll(/<f>([^<]*)<\/f>/gu)].map((match) => match[1]);
+  expect(formulas).toEqual([
+    "GETPIVOTDATA(&quot;[Measures].[Total]&quot;,Data!$A$5,&quot;[Customers].[Region]&quot;,&quot;[Customers].[Region].&amp;[East]&quot;)",
+    "GETPIVOTDATA(&quot;[Measures].[Sum of Amount]&quot;,Data!$A$5)",
+    "GETPIVOTDATA(&quot;[Measures].[Sum of Amount]&quot;,Data!$A$5,&quot;[Customers].[Region]&quot;,&quot;[Customers].[Region].&amp;[West]&quot;)",
+    "GETPIVOTDATA(&quot;Total&quot;,Data!$H$1,&quot;Region&quot;,&quot;East&quot;)",
+  ]);
+
+  const reopened = await fromXlsxWorkbook(saved);
+  expect(cellsOf(reopened, 1).map((cell) => cell.value)).toEqual([
+    formula('=GETPIVOTDATA("Total",Data!$A$5,"Region","East")'),
+    formula('=GETPIVOTDATA("Sum of Amount",Data!$A$5)'),
+    formula('=GETPIVOTDATA("Sum of Amount",Data!$A$5,"Region","West")'),
+    formula('=GETPIVOTDATA("Total",Data!$H$1,"Region","East")'),
+  ]);
 });
 
 it("writes a model pivot's current output as cells, and reopens it as the pivot", async () => {
@@ -526,4 +583,87 @@ it("imports Excel's active relationships between worksheet tables and reports th
     const reported = entry.deleted ? [] : [outside, double_join];
     expect(warnings.map((warning) => warning.message)).toEqual(reported);
   }
+});
+
+it("imports the measures of Excel's model part, as far as the measure language evaluates them", async () => {
+  // The MDX script of Excel's model ([MS-XLDM] 2.2.2): one command per measure.
+  const commands = [
+    "CALCULATE; \nCREATE MEMBER CURRENTCUBE.Measures.[__No measures defined] AS 1, VISIBLE = 0; ",
+    "-- PowerPivot measures command (do not modify manually) --\n\n\nCREATE MEASURE 'Orders'[Total]=SUM(Orders[Amount]);\n",
+    "-- PowerPivot measures command (do not modify manually) --\n\n\nCREATE MEASURE 'Clients'[East total]=CALCULATE([Total], 'Clients'[Region]=\"East\");\n",
+    // A measure Excel made for a pivot's summary belongs to that pivot.
+    "-- Excel measure command (do not modify manually) --\n\n\nCREATE MEASURE [Model].'Orders'[Sum of Amount]=SUM('Orders'[Amount]);\n",
+    "-- PowerPivot measures command (do not modify manually) --\n\n\nCREATE MEASURE 'Orders'[Picked]=SELECTEDVALUE(Orders[Amount]);\n",
+  ];
+  const escaped = (text: string) =>
+    text
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  const script = `<MdxScript><Commands>${commands.map((text) => `<Command><Text>${escaped(text)}</Text></Command>`).join("")}</Commands></MdxScript>`;
+  const cube = "4D1B1E83-0D43-4F41-8C3B-0E3F1A2B3C4D.0.db\\Model.0.cub";
+  const item_data = writeModelBackup({
+    databaseId: "4D1B1E83-0D43-4F41-8C3B-0E3F1A2B3C4D",
+    partitions: [],
+    groups: [
+      {
+        objectClass: 8,
+        id: "MdxScript",
+        name: "MdxScript",
+        objectVersion: 0,
+        folder: cube,
+        objectId: "9C0D1E2F-3A4B-4C5D-8E6F-7A8B9C0D1E2F",
+        files: [
+          { path: `${cube}\\MdxScript.0.scr.xml`, content: new TextEncoder().encode(script) },
+        ],
+      },
+    ],
+  });
+  // Sheetwrite saved Total doubled; Excel's edit wins and the measure keeps its ID.
+  const saved_model = {
+    relationships: [orders_to_customers],
+    measures: [{ id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])*2" }],
+  };
+  const saved = editParts(await toXlsxWorkbook(authored(saved_model)), {
+    "xl/workbook.xml": (xml) =>
+      xml
+        .replace(/<definedNames>.*<\/definedNames>/su, "")
+        .replace(/<extLst>.*<\/extLst>/su, "")
+        .replace("</workbook>", `${DATA_MODEL_EXTENSION}</workbook>`),
+    "xl/connections.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${connection("WorksheetConnection_Orders", "Orders", 1)}${connection("WorksheetConnection_Customers", "Customers", 2)}</connections>`,
+    "xl/model/item.data": item_data,
+  });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const reopened = await fromXlsxWorkbook(withoutSidecar(saved), { onWarning: on_warning });
+
+  // The model table Clients is the worksheet table Customers.
+  const table_names = new Map(
+    (sheetAt(reopened).tables ?? []).map((table) => [table.id, table.name]),
+  );
+  expect(
+    reopened.workbook.dataModel?.measures?.map(({ table, ...measure }) => ({
+      ...measure,
+      table: table_names.get(table),
+    })),
+  ).toEqual([
+    { id: "excel-measure-1", name: "Total", table: "Orders", formula: "=SUM(Orders[Amount])" },
+    {
+      id: "excel-measure-2",
+      name: "East total",
+      table: "Customers",
+      formula: '=CALCULATE([Total], Customers[Region]="East")',
+    },
+  ]);
+  expect(warnings.map((warning) => warning.message)).toContain(
+    "Excel data model measure Picked was not imported because it calls SELECTEDVALUE, which Sheetwrite's measures do not evaluate",
+  );
+
+  const with_metadata = await fromXlsxWorkbook(saved);
+  expect(with_metadata.workbook.dataModel?.measures?.[0]).toEqual({
+    id: "total",
+    name: "Total",
+    table: "orders",
+    formula: "=SUM(Orders[Amount])",
+  });
 });

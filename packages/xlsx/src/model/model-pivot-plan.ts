@@ -136,6 +136,7 @@ class PivotResolver {
         values.push({
           measure: name,
           implicit: false,
+          captions: [value.name || name],
           ...(value.name ? { caption: value.name } : {}),
         });
         continue;
@@ -143,8 +144,14 @@ class PivotResolver {
       if (value.showValuesAs !== undefined) return "a value shows its values as a calculation";
       const field = fields[value.field];
       const measure = field && this.implicit_measure(field, value.aggregation);
-      if (measure === undefined) return `a value summarizes a column by ${value.aggregation}`;
-      values.push({ measure, implicit: true, ...(value.name ? { caption: value.name } : {}) });
+      const column = field && this.model.tables[field.table]?.columns[field.column];
+      if (measure === undefined || !column) {
+        return `a value summarizes a column by ${value.aggregation}`;
+      }
+      // Sheetwrite and Excel caption a summary alike: Sum of Amount. Sheetwrite's
+      // GETPIVOTDATA also takes the column's name.
+      const caption = value.name || `${IMPLICIT[value.aggregation]?.prefix ?? ""} ${column.name}`;
+      values.push({ measure, implicit: true, caption, captions: [caption, column.name] });
     }
     const pages = this.pages(pivot, fields);
     if (typeof pages === "string") return pages;
