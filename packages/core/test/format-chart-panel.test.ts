@@ -187,6 +187,16 @@ describe("Format pane", () => {
     axis.check("font-italic", true);
     expect(read(grid)?.axes?.y).toEqual({ text: { italic: true } });
   });
+
+  it("sets a doughnut's Doughnut Hole Size and refuses one past 90%", () => {
+    const grid = grid_with("doughnut");
+    const format = pane(grid, "series-0");
+
+    format.type("series-holeSize", "95");
+    expect(format.error("series-holeSize")).toBe("Enter a whole number from 1 to 90.");
+    format.type("series-holeSize", "50");
+    expect(read(grid)?.holeSize).toBe(50);
+  });
 });
 
 describe("Chart Elements", () => {

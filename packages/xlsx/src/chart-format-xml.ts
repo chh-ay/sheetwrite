@@ -23,6 +23,7 @@ import {
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_LINE_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
+  CHART_AUTOMATIC_SLICE_BORDER_POINTS,
   CHART_PALETTES,
   type ChartPaletteColor,
   chartPaletteColor,
@@ -349,6 +350,8 @@ const MINOR_GRID_FILL_XML =
 /** Excel's gridlines, axis line and chart area border: 0.75 pt. */
 const GRID_LINE_POINTS = 0.75;
 const GRID_LINE_XML = `<a:ln w="${GRID_LINE_POINTS * EMU_PER_POINT}">${GRID_FILL_XML}</a:ln>`;
+/** Excel's border between pie slices: Background 1, so it reads as a gap. */
+const SLICE_BORDER_XML = `<a:ln w="${CHART_AUTOMATIC_SLICE_BORDER_POINTS * EMU_PER_POINT}"><a:solidFill><a:schemeClr val="lt1"/></a:solidFill></a:ln>`;
 
 /** The `c:spPr` of an axis: no value axis line, and the category axis line in the gridlines' grey. */
 export function axisLineXml(value: boolean): string {
@@ -401,10 +404,12 @@ export function seriesFormatXml(
   if (line) xml += marker_xml(drawnMarker(kind, series?.marker), automatic);
   // Excel draws a negative bar without its fill unless told otherwise.
   else if (kind === "column" || kind === "bar") xml += '<c:invertIfNegative val="0"/>';
-  // A pie's slices each take the palette's next color, as Excel writes them.
+  // A pie's slices each take the palette's next color, as Excel writes them,
+  // with Excel's white border unless the series sets its own.
   if (round) {
+    const slice_border = series?.line === undefined ? SLICE_BORDER_XML : "";
     for (let point = 0; point < points; point++) {
-      xml += `<c:dPt><c:idx val="${point}"/><c:bubble3D val="0"/><c:spPr>${fill_xml(written_color(chart, point))}</c:spPr></c:dPt>`;
+      xml += `<c:dPt><c:idx val="${point}"/><c:bubble3D val="0"/><c:spPr>${fill_xml(written_color(chart, point))}${slice_border}</c:spPr></c:dPt>`;
     }
   }
   return xml + labelsXml(series?.dataLabels, kind, chart.dataLabels?.text, chart.text);

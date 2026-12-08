@@ -12,6 +12,7 @@ import type {
 } from "@sheetwrite/core";
 import {
   CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
@@ -120,6 +121,8 @@ function chart_text(element: XmlElement | undefined): string | undefined {
 
 /** The gap width Excel 16.0.20625 draws for a bar chart without `c:gapWidth`. */
 const ABSENT_GAP_WIDTH = 150;
+/** Excel's Doughnut Hole Size runs from 1 to 90%. */
+const MAX_HOLE_SIZE = 90;
 
 /** The text Excel shows in an axis title that has no text of its own. */
 const AXIS_TITLE_TEXT = "Axis Title";
@@ -359,6 +362,15 @@ function read_definition(
       ? { overlap }
       : {}),
   };
+  // Doughnut Hole Size, where it differs from Excel's 75%.
+  const hole_size = Number(value_of(plot, "holeSize") ?? CHART_AUTOMATIC_HOLE_SIZE);
+  const doughnut =
+    Number.isInteger(hole_size) &&
+    hole_size >= 1 &&
+    hole_size <= MAX_HOLE_SIZE &&
+    hole_size !== CHART_AUTOMATIC_HOLE_SIZE
+      ? { holeSize: hole_size }
+      : {};
   const format = {
     kind,
     ...styles,
@@ -402,6 +414,7 @@ function read_definition(
     ...legend,
     ...format,
     ...(kind === "column" || kind === "bar" ? bars : {}),
+    ...(kind === "doughnut" ? doughnut : {}),
     ...(title === undefined ? {} : { title }),
     ...(text ? { text } : {}),
     ...(title_text_font ? { titleText: title_text_font } : {}),

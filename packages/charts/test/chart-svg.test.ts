@@ -38,6 +38,44 @@ describe("renderChartSvg", () => {
     expect(render(chartView(kind, [SALES])).querySelectorAll(selector)).toHaveLength(count);
   });
 
+  // Excel 16.0.20625 borders each slice with 1.5 pt of the background color.
+  it("borders pie slices with Excel's 1.5 pt gap", () => {
+    const pie = render(chartView("pie", [SALES]));
+    const slices = [...pie.querySelectorAll(".sheetwrite-chart-slice")];
+    expect(slices.length).toBeGreaterThan(0);
+    for (const slice of slices) expect(slice.getAttribute("stroke-width")).toBe("2");
+  });
+
+  // Excel 16.0.20625 draws no automatic labels on a pie, a ring per doughnut series from the
+  // inside out, and a 75% hole without `c:holeSize`.
+  it("draws a pie without automatic labels and a doughnut ring per series at Excel's hole", () => {
+    const pie = render(chartView("pie", [SALES]));
+    expect(pie.querySelectorAll("text:not(title):not(desc)").length).toBe(
+      pie.querySelectorAll(".sheetwrite-chart-legend text").length,
+    );
+
+    const radii = (hole_size?: number) => {
+      const doughnut = render(
+        chartView("doughnut", [seriesView("Inner", [5]), seriesView("Outer", [4])], {
+          ...(hole_size === undefined ? {} : { holeSize: hole_size }),
+        }),
+      );
+      const paths = [...doughnut.querySelectorAll(".sheetwrite-chart-slice")];
+      const found = paths.flatMap((path) =>
+        [...(path.getAttribute("d") ?? "").matchAll(/a([\d.]+) /g)].map((match) =>
+          Number(match[1]),
+        ),
+      );
+      return [...new Set(found)].toSorted((left, right) => left - right);
+    };
+    const ratio = (part: number, whole: number) => Number((part / whole).toFixed(3));
+    const [hole = 0, middle = 0, outer = 1] = radii();
+    expect(ratio(hole, outer)).toBe(0.75);
+    expect(ratio(middle, outer)).toBe(0.875);
+    const [small = 0, , large = 1] = radii(50);
+    expect(ratio(small, large)).toBe(0.5);
+  });
+
   it("lays bars along the category axis for column charts and across it for bar charts", () => {
     const sizes = (kind: ChartKind, name: string) =>
       [...render(chartView(kind, [SALES])).querySelectorAll(".sheetwrite-chart-bar")].map((rect) =>
