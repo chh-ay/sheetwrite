@@ -428,6 +428,13 @@ fn aggregate_function() {
             ("=AGGREGATE(9,8,C1:C2)", "#VALUE!"),
             ("=AGGREGATE(9,6,5)", "#VALUE!"),
             ("=AGGREGATE(9,6)", "#VALUE!"),
+            // Verified in Excel 16.0.20625: the reference form (1 to 13)
+            // refuses an array or a computed value; the array form takes it.
+            ("=AGGREGATE(9,0,{1,2})", "#VALUE!"),
+            ("=AGGREGATE(13,6,{1,2})", "#VALUE!"),
+            ("=AGGREGATE(4,6,C1:C2*1)", "#VALUE!"),
+            ("=AGGREGATE(14,6,B1:B2*1,1)", "82"),
+            ("=AGGREGATE(9,0,OFFSET(B1,0,0,2))", "147"),
         ],
     );
 }
