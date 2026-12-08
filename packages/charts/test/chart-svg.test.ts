@@ -46,10 +46,10 @@ describe("renderChartSvg", () => {
       pie.querySelectorAll(".sheetwrite-chart-legend text").length,
     );
 
-    const radii = (holeSize?: number) => {
+    const radii = (hole_size?: number) => {
       const doughnut = render(
         chartView("doughnut", [seriesView("Inner", [5]), seriesView("Outer", [4])], {
-          ...(holeSize === undefined ? {} : { holeSize }),
+          ...(hole_size === undefined ? {} : { holeSize: hole_size }),
         }),
       );
       const paths = [...doughnut.querySelectorAll(".sheetwrite-chart-slice")];
