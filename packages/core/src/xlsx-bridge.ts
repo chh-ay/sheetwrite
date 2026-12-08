@@ -434,7 +434,9 @@ function sheet_formula_values(
  * }
  * ```
  * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
- *   `exportSnapshot()` is called first.
+ *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ *   loads a temporary engine to find the rows the filter hides; a host with a
+ *   live grid or store should export from it, which skips that step.
  * @param options - A signal that stops the export, resource limits, and a warning callback.
  * @returns The bytes of the `.xlsx` file.
  * @see fromXlsxWorkbook
@@ -467,7 +469,9 @@ export async function toXlsxWorkbook(
  * Stream formula-preserving workbook XLSX with backpressure and cancellation.
  *
  * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
- *   `exportSnapshot()` is called first.
+ *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ *   loads a temporary engine to find the rows the filter hides; a host with a
+ *   live grid or store should export from it, which skips that step.
  * @param options - A signal that stops the export, resource limits, and a warning callback.
  * @returns The `.xlsx` file's bytes, produced as the stream is read; cancelling
  *   the stream stops the export.
