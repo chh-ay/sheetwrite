@@ -16,9 +16,9 @@
 /* Floating objects (charts) over the cells. */
 .sheetwrite-object {
   box-sizing: border-box;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   cursor: move;
   outline: none;
   touch-action: none;
@@ -39,11 +39,11 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  padding: var(--sheetwrite-space-2);
+  padding: var(--sheetwrite-space-sm);
   box-sizing: border-box;
   overflow: hidden;
   font: var(--sheetwrite-font);
-  font-weight: 600;
+  font-weight: var(--sheetwrite-weight-strong);
   text-align: center;
 }
 
@@ -111,17 +111,17 @@
    corner handle, so the pane that clips the chart never cuts it. */
 .sheetwrite-object .sheetwrite-object-edit {
   position: absolute;
-  top: var(--sheetwrite-space-3);
-  right: var(--sheetwrite-space-3);
+  top: var(--sheetwrite-space-md);
+  right: var(--sheetwrite-space-md);
   display: none;
-  box-shadow: var(--sheetwrite-shadow-sm);
+  box-shadow: var(--sheetwrite-elevation-1);
 }
 
 @media (pointer: coarse) {
   .sheetwrite-object[data-selected] .sheetwrite-object-edit {
     display: inline-flex;
     /* Left of the Chart Elements button. */
-    right: calc(var(--sheetwrite-space-3) * 2 + var(--sheetwrite-target));
+    right: calc(var(--sheetwrite-space-md) * 2 + var(--sheetwrite-target));
   }
 }
 
@@ -131,11 +131,11 @@
    one target to its left. */
 .sheetwrite-object .sheetwrite-object-elements {
   position: absolute;
-  top: var(--sheetwrite-space-3);
-  right: var(--sheetwrite-space-3);
+  top: var(--sheetwrite-space-md);
+  right: var(--sheetwrite-space-md);
   display: none;
-  min-width: var(--sheetwrite-target, var(--sheetwrite-chip-min));
-  box-shadow: var(--sheetwrite-shadow-sm);
+  min-width: var(--sheetwrite-target, var(--sheetwrite-size-compact));
+  box-shadow: var(--sheetwrite-elevation-1);
 }
 
 .sheetwrite-object[data-selected] .sheetwrite-object-elements {
@@ -147,7 +147,7 @@
   position: fixed;
   z-index: var(--sheetwrite-z-menu);
   display: grid;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   min-width: calc(var(--sheetwrite-width-sm) / 2);
 }
 
@@ -169,8 +169,8 @@
 /* Bars on a baseline until the charts chunk draws (@sheetwrite/charts). */
 .sheetwrite-chart-skeleton {
   position: absolute;
-  inset: var(--sheetwrite-space-8) var(--sheetwrite-space-6) var(--sheetwrite-space-6);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  inset: var(--sheetwrite-space-3xl) var(--sheetwrite-space-2xl) var(--sheetwrite-space-2xl);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   --sheetwrite-bar: linear-gradient(var(--sheetwrite-skeleton) 0 0);
   background:
     var(--sheetwrite-bar) 5% 100% / 14% 45% no-repeat,
@@ -186,8 +186,8 @@
 .sheetwrite-timeline {
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-1);
-  padding: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-xs);
+  padding: var(--sheetwrite-space-sm);
   box-sizing: border-box;
   font: var(--sheetwrite-font);
   --sheetwrite-slicer-on: color-mix(
@@ -195,7 +195,7 @@
     var(--sheetwrite-slicer-accent) 40%,
     var(--sheetwrite-color-surface)
   );
-  --sheetwrite-slicer-on-ink: var(--sheetwrite-color-ink);
+  --sheetwrite-slicer-on-ink: var(--sheetwrite-color-text);
 }
 
 .sheetwrite-slicer[data-tone="dark"],
@@ -207,15 +207,15 @@
 .sheetwrite-slicer-header {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   min-height: var(--sheetwrite-target);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
 .sheetwrite-slicer-caption {
   flex: 1;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: var(--sheetwrite-weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -228,14 +228,14 @@
   min-width: var(--sheetwrite-target);
   min-height: var(--sheetwrite-target);
   border: var(--sheetwrite-hairline) solid transparent;
-  border-radius: var(--sheetwrite-radius);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background: none;
   color: inherit;
   cursor: pointer;
 }
 
 .sheetwrite-slicer-tool:hover:not(:disabled) {
-  background: var(--sheetwrite-color-hover);
+  background: var(--sheetwrite-color-fill-hover);
 }
 
 .sheetwrite-slicer-tool[aria-pressed="true"] {
@@ -245,7 +245,7 @@
 }
 
 .sheetwrite-slicer-tool:disabled {
-  color: var(--sheetwrite-color-disabled);
+  color: var(--sheetwrite-color-border-disabled);
   cursor: default;
 }
 
@@ -253,7 +253,7 @@
   display: grid;
   flex: 1;
   align-content: start;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   overflow: auto;
 }
 
@@ -262,10 +262,10 @@
   min-width: 0;
   min-height: max(var(--sheetwrite-slicer-button-height), var(--sheetwrite-target));
   overflow: hidden;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -284,7 +284,7 @@
 
 /* An item no row has under the other filters, as Excel dims it. */
 .sheetwrite-slicer-item[data-empty] {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
   border-style: dashed;
 }
 
@@ -292,8 +292,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sheetwrite-space-2);
-  font-size: var(--sheetwrite-text-sm);
+  gap: var(--sheetwrite-space-sm);
+  font-size: var(--sheetwrite-text-label);
 }
 
 /* Time Level: a select drawn as Excel's accent text and chevron. With no
@@ -315,7 +315,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-weight: 600;
+  font-weight: var(--sheetwrite-weight-strong);
   cursor: pointer;
 }
 
@@ -337,11 +337,11 @@
   display: grid;
   flex: 1;
   grid-auto-columns: minmax(
-    max(var(--sheetwrite-target), calc(var(--sheetwrite-space-8) * 2)),
+    max(var(--sheetwrite-target), calc(var(--sheetwrite-space-3xl) * 2)),
     1fr
   );
   grid-auto-flow: column;
-  column-gap: var(--sheetwrite-space-1);
+  column-gap: var(--sheetwrite-space-xs);
   align-items: end;
   overflow-x: auto;
   overflow-y: hidden;
@@ -357,14 +357,14 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   min-height: var(--sheetwrite-target);
   padding: 0;
   border: none;
   background: none;
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
   font: inherit;
-  font-size: var(--sheetwrite-text-xs);
+  font-size: var(--sheetwrite-text-caption);
   text-align: center;
   white-space: nowrap;
   cursor: pointer;
@@ -374,9 +374,9 @@
 .sheetwrite-timeline-period::after {
   content: "";
   order: -1;
-  block-size: var(--sheetwrite-space-4);
+  block-size: var(--sheetwrite-space-lg);
   box-sizing: border-box;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   border-radius: var(--sheetwrite-radius-sm);
 }
 
@@ -385,12 +385,12 @@
   position: absolute;
   bottom: 100%;
   left: 0;
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   white-space: nowrap;
 }
 
 .sheetwrite-timeline-period[aria-selected="true"] {
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
 }
 
 /* A selected period fills its tile with the accent, as Excel's timeline styles do. */
@@ -405,34 +405,34 @@
   position: absolute;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-chart-fields > [data-zone="axis"] {
-  bottom: var(--sheetwrite-space-1);
-  left: var(--sheetwrite-space-1);
+  bottom: var(--sheetwrite-space-xs);
+  left: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-chart-fields > [data-zone="legend"] {
-  top: var(--sheetwrite-space-1);
-  right: var(--sheetwrite-space-1);
+  top: var(--sheetwrite-space-xs);
+  right: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-chart-field {
   display: inline-flex;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   min-height: var(--sheetwrite-target);
-  padding: 0 var(--sheetwrite-space-2);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-raised);
-  color: var(--sheetwrite-color-ink);
+  padding: 0 var(--sheetwrite-space-sm);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
+  background: var(--sheetwrite-color-surface-subtle);
+  color: var(--sheetwrite-color-text);
   font: inherit;
-  font-size: var(--sheetwrite-text-xs);
+  font-size: var(--sheetwrite-text-caption);
   cursor: pointer;
 }
 
 .sheetwrite-chart-field:hover {
-  background: var(--sheetwrite-color-hover);
+  background: var(--sheetwrite-color-fill-hover);
 }

@@ -18,7 +18,7 @@ family_functions! {
 
 /// Whether `ast` calls GETPIVOTDATA anywhere, through the defined names it
 /// reads too.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
 )]

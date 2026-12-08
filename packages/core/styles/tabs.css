@@ -10,34 +10,37 @@
 .sheetwrite-shell {
   --sheetwrite-chrome-tabbar: calc(
     max(
-        var(--sheetwrite-target, var(--sheetwrite-chip-min)),
+        var(--sheetwrite-target, var(--sheetwrite-size-compact)),
         calc(
-          var(--sheetwrite-text-lg) / 2 + var(--sheetwrite-text-lg) * var(--sheetwrite-line-height)
+          var(--sheetwrite-text-subtitle) / 2 + var(--sheetwrite-text-subtitle) *
+            var(--sheetwrite-leading-tight)
         )
       ) +
-      var(--sheetwrite-text-lg) / 4 + var(--sheetwrite-hairline)
+      var(--sheetwrite-text-subtitle) / 4 + var(--sheetwrite-hairline)
   );
 }
 
-/* The grid's tab bar and the shell's bottom row: dense token scopes. grid.ts
-   seeds the --sheetwrite-tab-* colours and reads the height back. */
+/* The grid's tab bar and the shell's bottom row: dense token scopes, at half
+   the spacing with a tab's wide side padding (the compact tier comes from
+   their data-density). grid.ts seeds the --sheetwrite-tab-* colours and
+   reads the height back. */
 .sheetwrite-tabbar,
 .sheetwrite-shell-bottom-row {
-  --sheetwrite-py: 0.25em;
-  --sheetwrite-px: 0.875em;
+  --sheetwrite-tier-space: 0.5;
+  --sheetwrite-tier-pad: calc(var(--sheetwrite-unit-length) * 3);
   --sheetwrite-surface: var(--sheetwrite-tab-bg);
   --sheetwrite-ink: var(--sheetwrite-tab-fg);
   --sheetwrite-line: var(--sheetwrite-tab-border);
   /* The widget accent is the per-area accent override (tokens.css). */
   --sheetwrite-widget-accent: var(--sheetwrite-tab-active-fg);
   box-sizing: border-box;
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   background: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   /* One step above the cell font on the type scale: 13 px cells, a 14 px bar. */
   font: var(--sheetwrite-widget-font);
-  font-size: var(--sheetwrite-text-lg);
-  line-height: var(--sheetwrite-line-height);
+  font-size: var(--sheetwrite-text-subtitle);
+  line-height: var(--sheetwrite-leading-tight);
 }
 
 /* The bar's buttons and fields take its font. */
@@ -54,8 +57,8 @@
   /* The tabs mount after the first paint (src/lazy-ui.ts); until then the
      empty bar keeps their height, so the cells above it do not move. */
   min-height: var(--sheetwrite-chrome-tabbar);
-  gap: var(--sheetwrite-space-1);
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-xs);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-pad-inline);
   overflow-x: auto;
   overflow-y: hidden;
   /* The scroll arrows (sheet-tabs.ts) replace a scrollbar, as in Excel. A
@@ -76,7 +79,7 @@
   display: flex;
   height: 100%;
   flex: 0 0 auto;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   align-items: center;
 }
 
@@ -92,23 +95,23 @@
    so the text keeps its contrast. */
 .sheetwrite-tab {
   position: relative;
-  font-weight: 550;
+  font-weight: var(--sheetwrite-weight-medium);
   box-shadow: inset 0 calc(-1 * var(--sheetwrite-tone-width))
     var(--sheetwrite-tab-color, transparent);
   transition:
-    background-color var(--sheetwrite-duration-fast) var(--sheetwrite-ease),
-    color var(--sheetwrite-duration-fast) var(--sheetwrite-ease);
+    background-color var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard),
+    color var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard);
 }
 
 .sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
-  background-color: var(--sheetwrite-color-hover);
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 /* Qualified so a hover keeps the selected look. */
 .sheetwrite-tab.sheetwrite-tab-active {
-  background-color: var(--sheetwrite-color-selected);
+  background-color: var(--sheetwrite-color-fill-selected);
   color: var(--sheetwrite-color-accent);
-  font-weight: 680;
+  font-weight: var(--sheetwrite-weight-strong);
 }
 
 /* The bar clips what overflows it, so its focus rings draw inside. */
@@ -156,7 +159,7 @@
   flex: none;
   align-self: stretch;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   background-color: var(--sheetwrite-color-surface);
 }
 
@@ -189,7 +192,7 @@
 .sheetwrite-tab-scroll > .sheetwrite-icon-slot {
   display: block;
   height: 1lh;
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
 }
 
 /* Negative margins keep the line box; the centre lands at 0.5ex. */
@@ -215,7 +218,7 @@
   content: "";
   position: absolute;
   inset-block: 0;
-  width: calc(var(--sheetwrite-space-8) + var(--sheetwrite-space-1));
+  width: calc(var(--sheetwrite-space-3xl) + var(--sheetwrite-space-xs));
   pointer-events: none;
 }
 
@@ -224,7 +227,7 @@
   background: linear-gradient(
     to left,
     transparent,
-    var(--sheetwrite-color-surface) var(--sheetwrite-space-8)
+    var(--sheetwrite-color-surface) var(--sheetwrite-space-3xl)
   );
 }
 
@@ -233,7 +236,7 @@
   background: linear-gradient(
     to right,
     transparent,
-    var(--sheetwrite-color-surface) var(--sheetwrite-space-8)
+    var(--sheetwrite-color-surface) var(--sheetwrite-space-3xl)
   );
 }
 
@@ -252,7 +255,7 @@
 .sheetwrite-tab-menu {
   position: fixed;
   z-index: var(--sheetwrite-z-menu);
-  min-width: calc(6 * var(--sheetwrite-control-height));
+  min-width: calc(6 * var(--sheetwrite-size-control));
 }
 
 /* The menus the tab bar opens are surfaces of their own: their rows take the
@@ -267,7 +270,7 @@
 }
 
 .sheetwrite-tab-menu-item-destructive {
-  color: var(--sheetwrite-color-danger-ink);
+  color: var(--sheetwrite-color-text-danger);
 }
 
 .sheetwrite-tab-placeholder {
@@ -279,7 +282,7 @@
 .sheetwrite-tab-input {
   position: absolute;
   min-height: 0;
-  max-width: min(calc(10 * var(--sheetwrite-control-height)), 45vw);
+  max-width: min(calc(10 * var(--sheetwrite-size-control)), 45vw);
 }
 
 .sheetwrite-tab-unhide {
@@ -289,11 +292,11 @@
 }
 
 .sheetwrite-tab-unhide > .sheetwrite-button {
-  max-width: calc(7 * var(--sheetwrite-control-height));
+  max-width: calc(7 * var(--sheetwrite-size-control));
 }
 
 .sheetwrite-tab-unhide > .sheetwrite-button[aria-invalid="true"] {
-  color: var(--sheetwrite-color-danger-ink);
+  color: var(--sheetwrite-color-text-danger);
 }
 
 /* The hidden sheets and the list of all sheets open as popovers; without the
@@ -303,9 +306,9 @@
   position: absolute;
   z-index: var(--sheetwrite-z-menu);
   inset-inline-end: 0;
-  bottom: calc(100% + var(--sheetwrite-space-1));
-  min-width: calc(7 * var(--sheetwrite-control-height));
-  max-height: calc(9 * var(--sheetwrite-control-height));
+  bottom: calc(100% + var(--sheetwrite-space-xs));
+  min-width: calc(7 * var(--sheetwrite-size-control));
+  max-height: calc(9 * var(--sheetwrite-size-row));
 }
 
 .sheetwrite-tab-unhide-menu[popover],
@@ -333,7 +336,7 @@
 .sheetwrite-tab-list-items {
   display: flex;
   flex-direction: column;
-  padding: var(--sheetwrite-inset);
+  padding: var(--sheetwrite-space-xs);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -341,7 +344,7 @@
 .sheetwrite-tab-list-items[data-more-below] {
   mask-image: linear-gradient(
     to bottom,
-    currentColor calc(100% - var(--sheetwrite-control-height)),
+    currentColor calc(100% - var(--sheetwrite-size-control)),
     transparent
   );
 }
@@ -349,7 +352,7 @@
 .sheetwrite-tab-list-items[data-more-above] {
   mask-image: linear-gradient(
     to top,
-    currentColor calc(100% - var(--sheetwrite-control-height)),
+    currentColor calc(100% - var(--sheetwrite-size-control)),
     transparent
   );
 }
@@ -358,8 +361,8 @@
   mask-image: linear-gradient(
     to bottom,
     transparent,
-    currentColor var(--sheetwrite-control-height),
-    currentColor calc(100% - var(--sheetwrite-control-height)),
+    currentColor var(--sheetwrite-size-control),
+    currentColor calc(100% - var(--sheetwrite-size-control)),
     transparent
   );
 }
@@ -367,16 +370,16 @@
 /* The active sheet in the list of all sheets. */
 .sheetwrite-tab-list .sheetwrite-row[aria-current="true"] {
   color: var(--sheetwrite-color-accent);
-  font-weight: 680;
+  font-weight: var(--sheetwrite-weight-strong);
 }
 
 .sheetwrite-tab-error {
   flex: none;
   align-self: center;
-  max-width: min(calc(12 * var(--sheetwrite-control-height)), 50vw);
+  max-width: min(calc(12 * var(--sheetwrite-size-control)), 50vw);
   overflow: hidden;
-  color: var(--sheetwrite-color-danger-ink);
-  font-size: var(--sheetwrite-text-sm);
+  color: var(--sheetwrite-color-text-danger);
+  font-size: var(--sheetwrite-text-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -385,7 +388,7 @@
 .sheetwrite-tab-colors {
   display: grid;
   grid-template-columns: repeat(5, max-content);
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
   min-width: 0;
 }
 
@@ -398,7 +401,7 @@
    across a phone. */
 @media (pointer: coarse) {
   .sheetwrite-tab-colors > .sheetwrite-swatch {
-    width: var(--sheetwrite-control-height);
-    height: var(--sheetwrite-control-height);
+    width: var(--sheetwrite-size-control);
+    height: var(--sheetwrite-size-control);
   }
 }

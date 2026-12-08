@@ -241,6 +241,25 @@ pub(super) struct Definition {
 pub(super) struct SheetFacts(Vec<(u32, NameFacts)>);
 
 impl Definition {
+    /// A name defined by `source`, parsed and sheet-resolved into `ast`, before
+    /// the bind pass fills its expression, shape and facts.
+    fn parsed(name: String, source: String, ast: Ast) -> Self {
+        let positional = is_positional(&ast);
+        Self {
+            name,
+            source,
+            ast,
+            expression: Ast::Missing,
+            positional,
+            nodes: Cell::new(None),
+            follows_names: true,
+            plain: false,
+            reach: NEVER_IN_PLACE,
+            sheet_shapes: None,
+            facts: NameFacts::default(),
+        }
+    }
+
     /// Whether the formula reads differently on some sheet; see
     /// [`Self::sheet_shapes`].
     const fn sheet_shapes(&self) -> bool {
@@ -1098,23 +1117,16 @@ impl NameTable {
         let Some(parts) = self.parts.as_deref() else {
             return;
         };
-        metadata.add_payload(
-            std::mem::size_of::<NameParts>(),
-            std::mem::size_of::<NameParts>(),
-        );
+        metadata.add_payload(size_of::<NameParts>(), size_of::<NameParts>());
         metadata.add_hash_table::<Box<str>, NameId>(parts.ids.len(), parts.ids.capacity());
         for key in parts.ids.keys() {
             metadata.add_payload(key.len(), key.len());
         }
-        let bytes = parts.entries.capacity() * std::mem::size_of::<NameEntry>();
-        metadata.add_payload(
-            parts.entries.len() * std::mem::size_of::<NameEntry>(),
-            bytes,
-        );
+        let bytes = parts.entries.capacity() * size_of::<NameEntry>();
+        metadata.add_payload(parts.entries.len() * size_of::<NameEntry>(), bytes);
         for entry in &parts.entries {
             metadata.add_payload(entry.spelling.len(), entry.spelling.len());
-            let bytes =
-                entry.definitions.capacity() * std::mem::size_of::<(Option<u32>, DefinedName)>();
+            let bytes = entry.definitions.capacity() * size_of::<(Option<u32>, DefinedName)>();
             metadata.add_payload(bytes, bytes);
             for (_, definition) in &entry.definitions {
                 match definition {
@@ -1122,7 +1134,7 @@ impl NameTable {
                         metadata.add_payload(range.name.len(), range.name.capacity());
                     }
                     DefinedName::Formula(formula) => {
-                        let bytes = std::mem::size_of::<Definition>();
+                        let bytes = size_of::<Definition>();
                         metadata.add_payload(bytes, bytes);
                         metadata.add_payload(formula.name.len(), formula.name.capacity());
                         metadata.add_payload(formula.source.len(), formula.source.capacity());
@@ -1206,19 +1218,7 @@ impl CellStore {
         };
 
         let key = workbook_name_key(name);
-        let definition = Definition {
-            name: name.to_owned(),
-            source: source.to_owned(),
-            positional: is_positional(&ast),
-            ast,
-            expression: Ast::Missing,
-            nodes: Cell::new(None),
-            follows_names: true,
-            plain: false,
-            reach: NEVER_IN_PLACE,
-            sheet_shapes: None,
-            facts: NameFacts::default(),
-        };
+        let definition = Definition::parsed(name.to_owned(), source.to_owned(), ast);
         self.bindings.names.insert(
             name_scope,
             key.clone(),
@@ -1661,19 +1661,7 @@ impl CellStore {
             .and_then(|ast| self.resolve_sheets(ast).ok())
             .ok_or("invalid transferred defined name")?;
         let key = workbook_name_key(&name);
-        let definition = Definition {
-            positional: is_positional(&ast),
-            name: name.clone(),
-            source,
-            ast,
-            expression: Ast::Missing,
-            nodes: Cell::new(None),
-            follows_names: true,
-            plain: false,
-            reach: NEVER_IN_PLACE,
-            sheet_shapes: None,
-            facts: NameFacts::default(),
-        };
+        let definition = Definition::parsed(name.clone(), source, ast);
         self.bindings.names.insert(
             scope,
             key,
@@ -1751,7 +1739,7 @@ fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) -> Vec<Form
 
 /// How `ast` uses the names `ids` (or the folded names `keys`, for names it
 /// holds unbound).
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
@@ -1815,7 +1803,7 @@ const fn holds_lambda(_: &Ast) -> bool {
 /// on `formula_sheet` with its relative axes moved by `shift`: an
 /// unqualified reference reads that sheet. The caller keeps every moved
 /// axis in the sheet.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a single cell or range"
 )]
@@ -1864,10 +1852,6 @@ impl<'a> NameUses<'a> {
 /// calls. A name's formula keeps its LET variables as names, so a LET's
 /// variables are in scope from the value after each one to the end of the
 /// LET, as the binder scopes them.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node uses no name"
-)]
 fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     match ast {
         Ast::Name(name) => uses.add(name),
@@ -1910,10 +1894,6 @@ fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
 /// Whether a name's formula reads differently from different cells: it has
 /// a relative row or column, or a table reference, which can name the row
 /// of the cell that uses it.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node has no reference to read"
-)]
 fn is_positional(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(_, _, flags) | Ast::AbsCell(_, _, _, flags) => {

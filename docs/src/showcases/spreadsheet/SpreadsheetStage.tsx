@@ -51,18 +51,18 @@ const ACCENTS: readonly { id: string; label: string; color: SchemeColor | null }
   { id: "orange", label: "Orange", color: { light: "#b8470f", dark: "#f7a26b" } },
 ];
 
-/** Density: `--sheetwrite-py` and `--sheetwrite-px`, the padding every control takes. */
+/** Density: `--sheetwrite-unit`, the step every space and corner is made of. */
 const DENSITIES = [
-  { id: "compact", label: "Compact", py: "0.3em", px: "0.5em" },
-  { id: "default", label: "Default", py: "0.5em", px: "0.75em" },
-  { id: "roomy", label: "Roomy", py: "0.7em", px: "1em" },
+  { id: "compact", label: "Compact", unit: "3px" },
+  { id: "default", label: "Default", unit: "4px" },
+  { id: "roomy", label: "Roomy", unit: "5px" },
 ] as const;
 
-/** `--sheetwrite-radius-policy`: a fraction of half a control's height, 0 square to 1 a pill. */
+/** `--sheetwrite-radius-scale`: multiplies every corner, 0 square, 1 the default. */
 const RADII = [
-  { id: "square", label: "Square", policy: "0" },
-  { id: "default", label: "Default", policy: "0.375" },
-  { id: "round", label: "Round", policy: "1" },
+  { id: "square", label: "Square", scale: "0" },
+  { id: "default", label: "Default", scale: "1" },
+  { id: "round", label: "Round", scale: "2" },
 ] as const;
 
 /**
@@ -168,9 +168,8 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
   // Default sets no token, so each part keeps the inputs the stylesheets give it.
   const frame_style = (): JSX.CSSProperties => ({
     "max-width": frame_width() === null ? undefined : `${frame_width()}px`,
-    "--sheetwrite-py": density().id === "default" ? undefined : density().py,
-    "--sheetwrite-px": density().id === "default" ? undefined : density().px,
-    "--sheetwrite-radius-policy": radius().id === "default" ? undefined : radius().policy,
+    "--sheetwrite-unit": density().id === "default" ? undefined : density().unit,
+    "--sheetwrite-radius-scale": radius().id === "default" ? undefined : radius().scale,
   });
   const select_revenue = () => {
     scenario()?.selectRevenue();
@@ -286,7 +285,7 @@ export function SpreadsheetStage(props: SpreadsheetStageProps) {
               />
               <pre class="sw-spreadsheet-theme__code" data-testid="spreadsheet-theme-code">
                 <code>
-                  {`theme: { accent: "${accent()}" }\n--sheetwrite-py: ${density().py};\n--sheetwrite-px: ${density().px};\n--sheetwrite-radius-policy: ${radius().policy};`}
+                  {`theme: { accent: "${accent()}" }\n--sheetwrite-unit: ${density().unit};\n--sheetwrite-radius-scale: ${radius().scale};`}
                 </code>
               </pre>
             </div>

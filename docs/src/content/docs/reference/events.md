@@ -46,6 +46,7 @@ Framework `onGridChange` / `grid-change` callbacks carry the same committed even
 | `chart-activate` | `ChartRef`, when the user presses Enter on a selected chart, for example to open its editor. |
 | `engine-failed` | `{ error: SheetwriteError }`, once, when the engine stopped after a WASM trap. The grid stays read-only; see [Engine failure](/docs/concepts/error-handling/#engine-failure). |
 | `key-bindings-change` | `{ bindings: KeyBindings }`, after each change in the Keyboard shortcuts panel. `bindings` holds every action whose keys differ from Excel's defaults (`{}` after Reset all); store it and pass it back as `config.keyboard.bindings`. |
+| `custom-lists-change` | `{ lists: string[][] }`, after the user adds, edits or deletes a list in the Sort dialog's Custom Lists. `lists` holds every list of the user's, without Excel's built-in ones; store it and pass it back as `config.customLists`. |
 
 `commitReason` is one of `edit-blur`, `edit-enter`, `edit-tab`, `edit-programmatic`, `paste`, `clear`, `fill`, `structure`, `style`, `replace`, `sort`, `restore`, `undo`, `redo` or `api`. The type still lists `cut`, but no commit has it: a cut changes nothing, and its paste commits as `paste`.
 

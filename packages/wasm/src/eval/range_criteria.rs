@@ -126,6 +126,10 @@ pub(super) enum CriteriaFold {
 
 /// How a criterion answers a finite number cell: one comparison, or the same
 /// answer for every number (text, boolean and pattern criteria).
+#[expect(
+    variant_size_differences,
+    reason = "a 16-byte `Copy` test built once per criterion; boxing the comparison would add a pointer chase per cell"
+)]
 #[derive(Clone, Copy)]
 enum NumberTest {
     Compare(CmpOp, f64),
