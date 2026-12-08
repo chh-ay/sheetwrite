@@ -90,7 +90,7 @@
     /* Danger text sits on the workbench surface, so it uses the demo colour. */
     --sw-si-danger: var(--sw-danger);
     --sw-si-grid-block-size: clamp(28rem, calc(100dvh - 18rem), 40rem);
-    --sheetwrite-font: 500 13px / 1.4 var(--sw-font-body);
+    --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
     --sheetwrite-bg: var(--sw-surface-1);
     --sheetwrite-fg: var(--sw-fg);
     --sheetwrite-grid-line: var(--sw-border);
@@ -101,7 +101,7 @@
     --sheetwrite-search-match: color-mix(in srgb, var(--sw-warning) 25%, transparent);
     --sheetwrite-search-active: var(--sw-warning);
     --sheetwrite-highlight: color-mix(in srgb, var(--sw-accent) 20%, transparent);
-    --sheetwrite-widget-font: 500 13px / 1.4 var(--sw-font-body);
+    --sheetwrite-widget-font: 400 13px / 1.4 var(--sw-font-body);
     --sheetwrite-widget-bg: var(--sw-surface-2);
     --sheetwrite-widget-fg: var(--sw-fg);
     --sheetwrite-widget-muted: var(--sw-fg-muted);
@@ -508,152 +508,18 @@
   }
 }
 
-/* ── Engine chrome: one adaptive instrument ──
-   Unlayered on purpose: core's styles.css and shell.css are unlayered, and
-   unlayered author styles beat anything declared inside @layer components.
-   The --sheetwrite-* tokens these rules read are seeded on .sw-si-workbench
-   above from adaptive --sw-* tokens, so the whole instrument follows the
-   site light/dark theme. */
-
-/* Formula row: a visible, intentional edit strip on the panel surface. */
-.sw-si-workbench .sheetwrite-shell-formula-row {
-  gap: var(--sw-space-2);
-  padding: var(--sw-space-2) var(--sw-space-3);
-  border-bottom: 1px solid var(--sw-border);
-  background: var(--sw-surface-2);
+/* ── Engine chrome ──
+   The workbench restyles no chrome part of its own: its palette reaches the
+   shell, the fields, the sheet tabs and the menus through the theme inputs,
+   so they keep the UI system's states and type. Unlayered, as core's
+   styles are, so the inputs win over core's root defaults. */
+.sw-si-workbench {
+  --sheetwrite-surface: var(--sw-surface-1);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border);
+  --sheetwrite-accent: var(--sw-accent);
 }
 
-.sw-si-workbench .sheetwrite-shell-namebox,
-.sw-si-workbench .sheetwrite-shell-formula {
-  border-color: var(--sw-border-strong);
-  border-radius: var(--sw-radius-inner);
-  background: var(--sw-surface-0);
-  color: var(--sw-fg);
-  transition:
-    border-color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    box-shadow var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-.sw-si-workbench .sheetwrite-shell-namebox {
-  font: var(--sw-weight-semibold) var(--sw-text-eyebrow) / 1 var(--sw-font-mono);
-  color: var(--sw-accent-strong);
-}
-
-.sw-si-workbench :is(.sheetwrite-shell-namebox, .sheetwrite-shell-formula):focus-visible {
-  border-color: var(--sw-accent);
-  outline-offset: calc(-1 * var(--sw-focus-width));
-}
-
-.sw-si-workbench .sheetwrite-shell-namebox[aria-invalid="true"] {
-  border-color: var(--sw-si-danger);
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--sw-danger);
-}
-
-/* Selection status strip under the grid. */
-.sw-si-workbench .sheetwrite-shell-bottom-row {
-  min-height: 2rem;
-  padding: 0 var(--sw-space-3);
-  border-top: 1px solid var(--sw-border);
-  background: var(--sw-surface-2);
-}
-
-.sw-si-workbench .sheetwrite-shell-status {
-  padding-left: 0;
-  color: var(--sw-fg-muted);
-  font: var(--sw-weight-medium) var(--sw-text-caption) / 1 var(--sw-font-mono);
-  opacity: 1;
-}
-
-/* Sheet tabs: compact treatment on the adaptive tab tokens (grid.ts syncs
-   the inline --sheetwrite-tab-* values from the resolved theme) — tabs
-   never shrink below their labels. */
-.sw-si-workbench :is(.sheetwrite-tabbar, .sheetwrite-shell-tabs) {
-  background: var(--sheetwrite-tab-bg);
-  border-color: var(--sheetwrite-tab-border);
-}
-
-.sw-si-workbench .sheetwrite-tab {
-  flex: none;
-  padding-inline: var(--sw-space-3);
-  border-radius: var(--sw-radius-inner);
-  color: var(--sheetwrite-tab-fg);
-  white-space: nowrap;
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-.sw-si-workbench .sheetwrite-tab:has(+ .sheetwrite-tab-close) {
-  padding-inline-end: calc(var(--sw-space-4) * 2);
-}
-
-.sw-si-workbench .sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
-  background: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-2));
-  color: var(--sw-fg-strong);
-}
-
-.sw-si-workbench .sheetwrite-tab:focus-visible {
-  outline: 2px solid var(--sw-accent);
-  outline-offset: -2px;
-}
-
-.sw-si-workbench .sheetwrite-tab-active {
-  background: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-1));
-  color: var(--sheetwrite-tab-active-fg);
-  box-shadow: none;
-}
-
-.sw-si-workbench .sheetwrite-tab-active:focus-visible {
-  outline-offset: calc(-1 * var(--sw-focus-width));
-}
-
-/* Sheet add/remove: plain glyph controls, not filled bubbles. Hover tints
-   the glyph and washes the hit target; a ring appears only for keyboard
-   focus. Hit targets stay 1.5rem square / tab-height. */
-.sw-si-workbench .sheetwrite-tab-close {
-  display: grid;
-  width: 1.5rem;
-  height: 1.5rem;
-  flex: none;
-  align-self: center;
-  place-items: center;
-  margin-inline: calc(var(--sw-space-4) * -2) var(--sw-space-1);
-  padding: 0;
-  border-radius: var(--sw-radius-inner);
-  background: transparent;
-  color: var(--sw-fg-muted);
-  line-height: 1;
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-.sw-si-workbench .sheetwrite-tab-active + .sheetwrite-tab-close {
-  color: var(--sw-fg-muted);
-}
-
-.sw-si-workbench .sheetwrite-tab-close:hover {
-  background: color-mix(in srgb, var(--sw-danger) 14%, transparent);
-  color: var(--sw-si-danger);
-}
-
-.sw-si-workbench .sheetwrite-tab-close:focus-visible {
-  outline: 2px solid var(--sw-accent);
-  outline-offset: -2px;
-}
-
-/* The add-sheet "+" is a .sheetwrite-tab in core's markup: keep it a quiet
-   glyph beside the tabs rather than a labelled-tab lookalike (its hover
-   wash and focus ring come from the shared .sheetwrite-tab rules). */
-.sw-si-workbench .sheetwrite-tab-add {
-  padding-inline: var(--sw-space-2);
-  color: var(--sw-fg-muted);
-}
-
-.sw-si-workbench .sheetwrite-tab-add:hover {
-  color: var(--sw-fg-strong);
-}
 .sw-si-model > summary,
 .sw-si-source-proof > summary {
   list-style: none;
@@ -684,7 +550,7 @@
    and the sheet-tab tokens core derives from the resolved theme (and writes
    inline on the tab bar) follow it. */
 .sw-si-workbench .sw-si-stage .sw-si-grid {
-  --sheetwrite-font: 500 13px / 1.4 var(--sw-font-body);
+  --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
   --sheetwrite-bg: var(--sw-surface-1);
   --sheetwrite-fg: var(--sw-fg);
   --sheetwrite-grid-line: var(--sw-border);
@@ -695,35 +561,6 @@
   --sheetwrite-search-match: color-mix(in srgb, var(--sw-warning) 25%, transparent);
   --sheetwrite-search-active: var(--sw-warning);
   --sheetwrite-highlight: color-mix(in srgb, var(--sw-accent) 20%, transparent);
-}
-
-/* The add-sheet control is a chip on the tab bar, not a stray glyph. */
-.sw-si-workbench :is(.sheetwrite-tab-options-button, .sheetwrite-tab-add) {
-  width: 1.75rem;
-  height: 100%;
-  padding: 0;
-  border: 1px solid var(--sw-border);
-  border-radius: var(--sw-radius-inner);
-  background: transparent;
-  color: var(--sw-fg-muted);
-}
-
-.sw-si-workbench :is(.sheetwrite-tab-options-button, .sheetwrite-tab-add):hover,
-.sw-si-workbench .sheetwrite-tab-options-button[aria-expanded="true"] {
-  border-color: var(--sw-accent);
-  background: var(--sw-surface-2);
-  color: var(--sw-accent-strong);
-}
-
-.sw-si-workbench :is(.sheetwrite-tab-options-button, .sheetwrite-tab-add):focus-visible {
-  outline: 2px solid var(--sw-accent);
-  outline-offset: 1px;
-}
-
-/* Core derives the tab label colour from the canvas header colour, which is the
-   accent here; keep the accent for the active sheet only. */
-.sw-si-workbench .sheetwrite-tab:not(.sheetwrite-tab-active) {
-  color: var(--sw-fg);
 }
 
 /* Log-style panels span their body. */

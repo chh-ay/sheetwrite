@@ -1341,15 +1341,17 @@
   outline-color: var(--sw-accent-ink);
 }
 
-/* Live showcase workbench: one compact host control row, with framework-tinted
-   accents sharing the same restrained dark canvas palette. Core declares its
-   own defaults (including the light toolbar, tab, and widget palette) on the
-   grid root, so the palette is also declared on that root at a more specific
-   selector; otherwise the toolbar and menus keep core's light colours. */
+/* Live showcase workbench: the docs palette reaches the chrome through the
+   theme inputs only (the grid's colours, the widget variables and the
+   chrome's surface, ink, line and accent), so every control, tab and field
+   derives its states from the UI system as a host's would, with no rule of
+   its own. Core declares its own defaults on the grid root, so the palette
+   is also declared on that root at a more specific selector. The type is
+   the system's: regular body text, medium labels from the type tokens. */
 :is(.sw-demo-app, .sw-vanilla-app),
 .sw-showcase-stage__viewport :is(.sw-demo-app, .sw-vanilla-app) .sheetwrite {
   --demo-accent: var(--sw-accent);
-  --sheetwrite-font: 500 13px / 1.4 var(--sw-font-body);
+  --sheetwrite-font: 400 13px / 1.4 var(--sw-font-body);
   --sheetwrite-bg: var(--sw-surface-1);
   --sheetwrite-fg: var(--sw-fg);
   --sheetwrite-grid-line: var(--sw-border);
@@ -1360,7 +1362,7 @@
   --sheetwrite-search-match: color-mix(in srgb, var(--sw-warning) 25%, transparent);
   --sheetwrite-search-active: var(--sw-warning);
   --sheetwrite-highlight: color-mix(in srgb, var(--sw-accent) 20%, transparent);
-  --sheetwrite-widget-font: 500 13px / 1.4 var(--sw-font-body);
+  --sheetwrite-widget-font: 400 13px / 1.4 var(--sw-font-body);
   --sheetwrite-widget-bg: var(--sw-surface-2);
   --sheetwrite-widget-fg: var(--sw-fg);
   --sheetwrite-widget-muted: var(--sw-fg-muted);
@@ -1376,45 +1378,19 @@
   --sheetwrite-tab-fg: var(--sw-fg-muted);
   --sheetwrite-tab-border: var(--sw-border);
   --sheetwrite-tab-active-fg: var(--sw-accent-strong);
+  --sheetwrite-surface: var(--sw-surface-1);
+  --sheetwrite-ink: var(--sw-fg);
+  --sheetwrite-line: var(--sw-border);
+  --sheetwrite-accent: var(--sw-accent);
 }
 
-:is(.sw-demo-app, .sw-vanilla-app) :is(.sheetwrite-toolbar, .sheetwrite-shell-toolbar) {
-  min-height: 2.125rem;
-  padding: var(--sw-space-1) var(--sw-space-2);
-  background: var(--sheetwrite-toolbar-bg);
-  color: var(--sheetwrite-toolbar-fg);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) :is(.sheetwrite-shell-namebox, .sheetwrite-shell-formula) {
-  border-color: var(--sw-border);
-  background: var(--sw-surface-1);
-  color: var(--sw-fg);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app)
-  :is(.sheetwrite-shell-namebox, .sheetwrite-shell-formula):focus-visible {
-  border-color: var(--sw-accent);
-  outline-offset: calc(-1 * var(--sw-focus-width));
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-shell-namebox[aria-invalid="true"] {
-  border-color: var(--sw-danger);
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--sw-danger);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-find {
-  border-color: var(--sw-border-strong);
-  border-radius: var(--sw-radius);
-  background: var(--sw-surface-2);
-  color: var(--sw-fg);
-}
-
-/* Menus, dropdowns and formula help take the demo's raised surface through
-   the primitive inputs, so their derived hover, edge and radius follow. */
+/* Menus, dropdowns, the find bar and formula help take the demo's raised
+   surface through the same inputs, so their derived hover, edge and radius
+   follow. */
 :is(.sw-demo-app, .sw-vanilla-app)
   :is(
     .sheetwrite-context-menu,
+    .sheetwrite-find,
     .sheetwrite-autofilter,
     .sheetwrite-ribbon-popup,
     .sheetwrite-validation-list,
@@ -1424,79 +1400,6 @@
   --sheetwrite-ink: var(--sw-fg);
   --sheetwrite-line: var(--sw-border-strong);
 }
-
-:is(.sw-demo-app, .sw-vanilla-app) :is(.sheetwrite-tabbar, .sheetwrite-shell-tabs) {
-  background: var(--sheetwrite-tab-bg);
-  border-color: var(--sheetwrite-tab-border);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab {
-  padding-inline: var(--sw-space-3);
-  border-radius: var(--sw-radius-inner);
-  color: var(--sheetwrite-tab-fg);
-  transition:
-    color var(--sw-motion-fast) var(--sw-motion-decelerate),
-    background var(--sw-motion-fast) var(--sw-motion-decelerate);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab:has(+ .sheetwrite-tab-close) {
-  padding-inline-end: calc(var(--sw-space-4) * 2);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab:hover:not(.sheetwrite-tab-active) {
-  background: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface-2));
-  color: var(--sw-fg);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-active {
-  background: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface-0));
-  color: var(--sheetwrite-tab-active-fg);
-  box-shadow: none;
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-active:focus-visible {
-  outline-offset: calc(-1 * var(--sw-focus-width));
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-close {
-  display: grid;
-  width: 1.5rem;
-  height: 1.5rem;
-  flex: none;
-  align-self: center;
-  place-items: center;
-  margin-inline: calc(var(--sw-space-4) * -2) var(--sw-space-1);
-  padding: 0;
-  border-radius: var(--sw-radius-inner);
-  color: var(--sw-fg-muted);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-active + .sheetwrite-tab-close {
-  color: var(--sheetwrite-tab-active-fg);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-close:hover {
-  background: color-mix(in srgb, var(--sw-danger) 16%, var(--sw-surface-0));
-  color: var(--sw-danger);
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-add {
-  min-width: 1.875rem;
-  height: 1.625rem;
-  align-self: center;
-  margin-inline-start: 0;
-  padding: 0 var(--sw-space-2);
-  border-left: 1px solid var(--sw-border-strong);
-  border-radius: 0 var(--sw-radius-inner) var(--sw-radius-inner) 0;
-  color: var(--sw-accent-strong);
-  line-height: 1;
-}
-
-:is(.sw-demo-app, .sw-vanilla-app) .sheetwrite-tab-add:hover {
-  background: color-mix(in srgb, var(--sw-accent) 12%, var(--sw-surface-0));
-  color: var(--sw-accent-strong);
-}
-
 @layer components {
   /* Framework colours mark the framework (its demo accent); actions, links
      and selection keep the brand accent on every page. */

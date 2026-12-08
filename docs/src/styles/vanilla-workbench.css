@@ -15,10 +15,10 @@
   --sheetwrite-toolbar-fg: var(--sw-fg-strong);
 }
 
+/* The toolbar keeps its controls on one row and scrolls inside the frame;
+   its spacing is the UI system's. */
 .sw-vw .sheetwrite-shell-toolbar {
   min-width: max-content;
-  gap: var(--sw-space-1);
-  padding-block: var(--sw-space-1-5);
 }
 
 .sw-vw *,
