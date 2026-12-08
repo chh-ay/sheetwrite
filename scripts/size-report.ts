@@ -188,8 +188,12 @@ export interface EngineReport {
   firstLoad: { paths: string[]; brotliBytes: number; budgetBytes: number };
 }
 
-/** `scripts/size-budgets.json`: reviewed evidence, like the benchmark baselines. */
+/**
+ * `scripts/size-budgets.json`: reviewed evidence, like the benchmark baselines.
+ * `reason` records how the current budgets were set.
+ */
 export interface SizeBudgets {
+  reason: string;
   engine: { firstLoadBrotliBytes: number; modules: Record<string, number> };
 }
 
@@ -396,10 +400,10 @@ async function inline_css_imports(path: string): Promise<string> {
 /**
  * Brotli bytes of the primary engine module, each family module and the first
  * load, read from an unpacked `@sheetwrite/wasm`, each with its budget from
- * `scripts/size-budgets.json`. Each module's budget is its size when it was set
- * plus 4 KiB, the per-pull-request engine allowance in
- * docs/contributing/rust.md. A module without a budget, or a budget without a
- * module, fails: a new family needs a reviewed budget.
+ * `scripts/size-budgets.json`. Each budget is the size CI measured on develop
+ * when the budgets were last set, plus a fixed headroom of 2,048 bytes that
+ * pull requests share (docs/contributing/rust.md). A module without a budget,
+ * or a budget without a module, fails: a new family needs a reviewed budget.
  */
 export async function measureEngineModules(
   packageRoot: string,
