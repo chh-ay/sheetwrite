@@ -460,19 +460,26 @@ async function main(): Promise<void> {
   const baseline = JSON.parse(await readFile(baseline_path, "utf8")) as Counts;
   const changes = baseline_changes(counts, baseline);
   const raised = changes.filter(({ was, now }) => now > was);
-  for (const { crate, lint } of raised) {
-    const places = findings.filter((finding) => finding.crate === crate && finding.lint === lint);
-    process.stderr.write(places.map(({ text }) => text).join("\n"));
-  }
-  if (changes.length > 0) {
-    const lines = changes.map(
-      ({ crate, lint, was, now }) => `  ${crate} ${lint}: ${was} -> ${now}`,
-    );
+  const lowered = changes.filter(({ was, now }) => now < was);
+  const list = (entries: typeof changes): string =>
+    entries.map(({ crate, lint, was, now }) => `  ${crate} ${lint}: ${was} -> ${now}`).join("\n");
+  if (raised.length > 0) {
+    for (const { crate, lint } of raised) {
+      const places = findings.filter((finding) => finding.crate === crate && finding.lint === lint);
+      process.stderr.write(places.map(({ text }) => text).join("\n"));
+    }
     throw new Error(
-      `Rust lint counts differ from ${relative(root, baseline_path)}:\n${lines.join("\n")}\n` +
-        (raised.length > 0
-          ? "Fix the new warnings shown above."
-          : "Run `bun scripts/rust-lint.ts --update` to record the lower counts."),
+      `Rust lint counts above ${relative(root, baseline_path)}:\n${list(raised)}\n` +
+        "Fix the new warnings shown above.",
+    );
+  }
+  if (lowered.length > 0) {
+    // Pull requests leave the baseline alone so that two of them never
+    // conflict in it; one `--update` after each merge batch records the
+    // lower counts.
+    process.stderr.write(
+      `${relative(root, baseline_path)} allows more than the code has; ` +
+        `\`--update\` lowers it:\n${list(lowered)}\n`,
     );
   }
 }
