@@ -42,6 +42,7 @@ export const CHART_KIND_LABELS: Readonly<Record<ChartKind, string>> = {
   pie: "Pie",
   doughnut: "Doughnut",
   scatter: "Scatter",
+  radar: "Radar",
 };
 
 /** The kinds whose series can each take their own kind and the secondary axis (Change Chart Type › Combo). */
@@ -270,6 +271,7 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
   overlap: (value) =>
     Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
   grouping: one_of(["stacked", "percentStacked"]),
+  radarFilled: flag,
   holeSize: (value) =>
     Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_HOLE_SIZE
       ? value

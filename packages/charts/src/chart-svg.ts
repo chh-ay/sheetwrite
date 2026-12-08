@@ -121,6 +121,11 @@ const PIE_LABEL_RADIUS_SHARE = 0.65;
 const INSIDE_END_SHARE = 0.8;
 /** A slice narrower than this angle in radians gets no label, because the label would not fit. */
 const MIN_LABELED_SLICE_ANGLE = 0.3;
+/**
+ * How close to straight up, down or sideways a radar spoke is for its
+ * category label to center on it, as the sine or cosine of its angle.
+ */
+const RADAR_LABEL_ALIGN = 0.01;
 /** A 100% stacked chart's value axis reads as percentages. */
 const PERCENT_FORMAT = "0%";
 
@@ -146,6 +151,7 @@ const KIND_NAMES: Readonly<Record<ChartKind, string>> = {
   pie: "Pie",
   doughnut: "Doughnut",
   scatter: "Scatter",
+  radar: "Radar",
 };
 
 interface Box {
@@ -229,15 +235,19 @@ interface Axis {
 /** Data labels sit this many pixels from their point or bar end. */
 const LABEL_OFFSET = 4;
 
-/** Lines and scatter series draw a line, so their color is the line's. */
-function draws_line(kind: ChartKind): boolean {
-  return kind === "line" || kind === "scatter";
+/**
+ * Whether series `index` of `chart` draws a line, so its color is the line's:
+ * a line or scatter series, and a radar series unless the radar is filled.
+ */
+function draws_line(chart: ReadonlyChartDefinition, index: number): boolean {
+  const kind = chartSeriesKind(chart, index);
+  return kind === "line" || kind === "scatter" || (kind === "radar" && chart.radarFilled !== true);
 }
 
 /** The color a series shows in the legend: its fill, or its line's color for a line. */
 function swatch_color(chart: ReadonlyChartDefinition, index: number): string {
   const format = chart.series[index];
-  const own = draws_line(chartSeriesKind(chart, index)) ? format?.line?.color : format?.fill;
+  const own = draws_line(chart, index) ? format?.line?.color : format?.fill;
   return own === undefined || own === "none" ? seriesColor(chart, index) : chartCssColor(own);
 }
 
@@ -565,12 +575,12 @@ function draw_notes(context: DrawContext, box: Box): Box {
   return { ...box, bottom };
 }
 
-/** Whether `entry`'s legend key has a line: every line series, and a scatter series with one. */
+/** Whether `entry`'s legend key has a line: every line or radar line series, and a scatter series with one. */
 function legend_key_has_line(chart: ReadonlyChartDefinition, entry: LegendEntry): boolean {
   const kind = chartSeriesKind(chart, entry.index);
-  if (kind === "line") return true;
+  if (kind !== "scatter") return draws_line(chart, entry.index);
   const line = chart.series[entry.index]?.line;
-  return kind === "scatter" && line !== undefined && line.color !== "none";
+  return line !== undefined && line.color !== "none";
 }
 
 function legend_marker_size(marker: { readonly size?: number } | undefined): number {
@@ -582,7 +592,7 @@ function legend_marker_size(marker: { readonly size?: number } | undefined): num
 
 /** The width of `entry`'s legend key: a line, else a square or a marker. */
 function legend_key_width(chart: ReadonlyChartDefinition, entry: LegendEntry): number {
-  if (!draws_line(chartSeriesKind(chart, entry.index))) return LEGEND_SWATCH_SIZE;
+  if (!draws_line(chart, entry.index)) return LEGEND_SWATCH_SIZE;
   if (legend_key_has_line(chart, entry)) return LEGEND_LINE_KEY_WIDTH;
   return legend_marker_size(chart.series[entry.index]?.marker);
 }
@@ -600,7 +610,7 @@ function draw_legend_key(
   center_y: number,
 ): void {
   const { chart } = context.view;
-  if (!draws_line(chartSeriesKind(chart, entry.index))) {
+  if (!draws_line(chart, entry.index)) {
     context.svg.element(
       "rect",
       {
@@ -2606,6 +2616,184 @@ function draw_pie(context: DrawContext, box: Box): void {
 }
 
 /**
+ * A radar chart, as Excel 16.0.20625 draws one: a spoke per category from the
+ * top, clockwise, a polygon gridline at each value tick, the value labels up
+ * the first spoke and the category labels past the spokes' ends. Each series
+ * is a closed line through its points, broken at a blank, or on a Filled
+ * Radar a filled shape, a later series over an earlier one.
+ */
+function draw_radar(context: DrawContext, box: Box): void {
+  const { chart, series } = context.view;
+  const count = point_count(series);
+  if (count === 0) return;
+  const labels = category_labels(series, count);
+  const value_format = valueAxisFormat(chart) ?? {};
+  const category_hidden = categoryAxisFormat(chart)?.hidden === true;
+  const { value: value_text, category: category_text_style } = context.text;
+  const widest = category_hidden
+    ? 0
+    : Math.max(0, ...labels.map((label) => text_width(label, category_text_style.size)));
+  const label_room = category_hidden ? 0 : category_text_style.line + AXIS_LABEL_GAP;
+  const radius = Math.min(
+    (box.right - box.left) / 2 - widest - AXIS_LABEL_GAP,
+    (box.bottom - box.top) / 2 - label_room,
+  );
+  if (radius * 2 < MIN_PLOT_SIZE) return;
+  const center_x = (box.left + box.right) / 2;
+  const center_y = (box.top + box.bottom) / 2;
+  draw_plot_area(context, {
+    left: center_x - radius,
+    right: center_x + radius,
+    top: center_y - radius,
+    bottom: center_y + radius,
+  });
+
+  // Excel's radar axis ends at the first tick past the data, without headroom.
+  const range = value_range(series);
+  const tick_count = max_tick_count(radius, VERTICAL_TICK_SPACING);
+  const source_format = value_axis_format(series);
+  const format = value_format.numberFormat ?? source_format.format;
+  const ticks = value_ticks(
+    boundedTickScale(
+      tickScale(Math.min(0, range.min), Math.max(0, range.max), tick_count, true, false),
+      value_format,
+      tick_count,
+    ),
+    (tick) => format_value(tick, format, source_format.locale),
+    value_text.size,
+  );
+  const { scale } = ticks;
+  const span = scale.max - scale.min || 1;
+  const angle_of = (index: number) => -Math.PI / 2 + (index * 2 * Math.PI) / count;
+  const point_at = (index: number, value: number) =>
+    polar(center_x, center_y, ((value - scale.min) / span) * radius, angle_of(index));
+  const polygon = (value: number) =>
+    `${Array.from({ length: count }, (_, index) => point_at(index, value))
+      .map(([x, y], index) => `${index === 0 ? "M" : "L"}${x} ${y}`)
+      .join("")}Z`;
+
+  const grid = context.svg.element(
+    "g",
+    { class: "sheetwrite-chart-radar-grid", fill: "none", stroke: GRID_LINE_COLOR },
+    context.root,
+  );
+  if (value_format.majorGridlines !== false) {
+    let d = "";
+    for (const tick of scale.ticks) if (tick !== scale.min) d += polygon(tick);
+    context.svg.element("path", { d }, grid);
+  }
+  if (!category_hidden) {
+    let d = "";
+    for (let index = 0; index < count; index += 1) {
+      const [x, y] = point_at(index, scale.max);
+      d += `M${center_x} ${center_y}L${x} ${y}`;
+    }
+    context.svg.element("path", { class: "sheetwrite-chart-radar-spokes", d }, grid);
+  }
+
+  // The value labels sit left of the first spoke, at their ticks.
+  if (value_format.hidden !== true) {
+    const axis = context.svg.element(
+      "g",
+      {
+        class: "sheetwrite-chart-value-axis",
+        "text-anchor": "end",
+        "dominant-baseline": "central",
+        ...value_text.attributes,
+      },
+      context.root,
+    );
+    scale.ticks.forEach((tick, index) => {
+      const [, y] = point_at(0, tick);
+      context.svg.text(ticks.labels[index] ?? "", { x: center_x - AXIS_LABEL_GAP, y }, axis);
+    });
+  }
+  if (!category_hidden) {
+    const axis = context.svg.element(
+      "g",
+      { class: "sheetwrite-chart-category-axis", ...category_text_style.attributes },
+      context.root,
+    );
+    labels.forEach((label, index) => {
+      const angle = angle_of(index);
+      const [x, y] = polar(center_x, center_y, radius + AXIS_LABEL_GAP, angle);
+      const across = Math.cos(angle);
+      const along = Math.sin(angle);
+      context.svg.text(
+        label,
+        {
+          x,
+          y,
+          "text-anchor":
+            Math.abs(across) < RADAR_LABEL_ALIGN ? "middle" : across > 0 ? "start" : "end",
+          "dominant-baseline":
+            along < -1 + RADAR_LABEL_ALIGN
+              ? "text-after-edge"
+              : along > 1 - RADAR_LABEL_ALIGN
+                ? "text-before-edge"
+                : "central",
+        },
+        axis,
+      );
+    });
+  }
+
+  const filled = chart.radarFilled === true;
+  series.forEach((entry, series_index) => {
+    const format = chart.series[series_index];
+    const color = seriesColor(chart, series_index);
+    const group = context.svg.element("g", { class: "sheetwrite-chart-series" }, context.root);
+    const points: Array<[number, number]> = [];
+    const runs: Array<Array<[number, number]>> = [[]];
+    const placements: LabelPlacement[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const value = entry.values[index] ?? null;
+      if (value === null || !Number.isFinite(value)) {
+        runs.push([]);
+        continue;
+      }
+      const point = point_at(index, value);
+      points.push(point);
+      runs.at(-1)?.push(point);
+      // A label sits just past its point, along the spoke.
+      const [x, y] = polar(
+        center_x,
+        center_y,
+        ((value - scale.min) / span) * radius + LABEL_OFFSET + context.text.labels.size / 2,
+        angle_of(index),
+      );
+      placements.push({ index, x, y, anchor: "middle" });
+    }
+    if (filled) {
+      if (points.length > 0) {
+        context.svg.element(
+          "path",
+          {
+            class: "sheetwrite-chart-area",
+            d: `${path_data(points)}Z`,
+            fill: format?.fill === undefined ? color : chartCssColor(format.fill),
+            ...strokeAttributes(format?.line, null),
+          },
+          group,
+        );
+      }
+    } else {
+      // Without a blank, the line closes back to the first point.
+      const whole = runs.length === 1 && points.length === count;
+      for (const run of whole ? [[...points, ...points.slice(0, 1)]] : runs) {
+        if (run.length > 1) draw_series_line(context, group, run, format, color);
+      }
+      if (format?.marker !== undefined) {
+        draw_markers(context, group, format.marker, swatch_color(chart, series_index), points);
+      }
+    }
+    if (showsLabels(seriesLabels(chart, series_index))) {
+      draw_data_labels(context, series_index, placements, labels);
+    }
+  });
+}
+
+/**
  * Draws a chart view as a standalone SVG element of `size` CSS pixels.
  *
  * Series colors are Excel's: the theme accents in turn, then darker and
@@ -2682,6 +2870,7 @@ export function renderChartSvg(
   box = draw_legend(context, box);
 
   if (is_round(view.chart.kind)) draw_pie(context, box);
+  else if (view.chart.kind === "radar") draw_radar(context, box);
   else draw_cartesian(context, box);
   // An overlaid legend sits in front of the plot, as Excel draws it.
   const legend = view.chart.legendOverlay ? root.querySelector(".sheetwrite-chart-legend") : null;

@@ -16,12 +16,14 @@ export interface ChartKindEntry {
    * Secondary Axis makes it.
    */
   readonly combo?: boolean;
+  /** Insert › Radar's Radar with Markers or Filled Radar; absent for the plain Radar. */
+  readonly radarStyle?: "markers" | "filled";
   readonly label: string;
   readonly icon: IconName;
 }
 
-/** A chart type to insert or switch to: its kind, its Stacked or 100% Stacked type, or Combo. */
-export type ChartType = Pick<ChartKindEntry, "kind" | "grouping" | "combo">;
+/** A chart type to insert or switch to: its kind, its Stacked or 100% Stacked type, Combo, or its radar style. */
+export type ChartType = Pick<ChartKindEntry, "kind" | "grouping" | "combo" | "radarStyle">;
 
 /** Every chart type, in the order the ribbon menu and the type picker list them, as Excel's Insert menus do. */
 export const CHART_KINDS: readonly ChartKindEntry[] = [
@@ -55,37 +57,55 @@ export const CHART_KINDS: readonly ChartKindEntry[] = [
   { kind: "pie", label: CHART_KIND_LABELS.pie, icon: "chartPie" },
   { kind: "doughnut", label: CHART_KIND_LABELS.doughnut, icon: "chartDoughnut" },
   { kind: "scatter", label: CHART_KIND_LABELS.scatter, icon: "chartScatter" },
+  { kind: "radar", label: CHART_KIND_LABELS.radar, icon: "chartRadar" },
+  { kind: "radar", radarStyle: "markers", label: "Radar with Markers", icon: "chartRadarMarkers" },
+  { kind: "radar", radarStyle: "filled", label: "Filled Radar", icon: "chartRadarFilled" },
   { kind: "column", combo: true, label: "Combo", icon: "chartCombo" },
 ];
 
 /**
- * `chart` as chart type `type`: its kind and Stacked type, and for Combo its
- * last series a line on the secondary axis. Any other type clears the
- * series' own kinds and axes, as Change Chart Type does.
+ * `chart` as chart type `type`: its kind and Stacked type, for Combo its last
+ * series a line on the secondary axis, and for a radar its markers or fill.
+ * Any other type clears the series' own kinds and axes, as Change Chart Type
+ * does.
  */
 export function withChartType(chart: ChartDefinition, type: ChartType): ChartDefinition {
-  const { grouping: _grouping, ...rest } = chart;
+  const { grouping: _grouping, radarFilled: _filled, ...rest } = chart;
   const last = chart.series.length - 1;
+  const radar = type.kind === "radar";
   return {
     ...rest,
     kind: type.kind,
     ...(type.grouping === undefined ? {} : { grouping: type.grouping }),
-    series: chart.series.map(({ kind: _kind, secondaryAxis: _secondary, ...series }, index) =>
-      type.combo === true && index === last && last > 0
-        ? { ...series, kind: "line", secondaryAxis: true }
-        : series,
-    ),
+    ...(radar && type.radarStyle === "filled" ? { radarFilled: true } : {}),
+    series: chart.series.map(({ kind: _kind, secondaryAxis: _secondary, ...series }, index) => {
+      if (type.combo === true && index === last && last > 0) {
+        return { ...series, kind: "line", secondaryAxis: true };
+      }
+      if (!radar) return series;
+      // Radar with Markers draws each series's automatic marker; the others draw none.
+      const { marker, ...plain } = series;
+      return type.radarStyle === "markers"
+        ? { ...plain, marker: marker === undefined || marker.symbol === "none" ? {} : marker }
+        : plain;
+    }),
   };
 }
 
 /** Whether `chart` is of chart type `type`: a combo chart is of Combo only. */
 export function isChartType(
-  chart: Pick<ChartDefinition, "kind" | "grouping" | "series">,
+  chart: Pick<ChartDefinition, "kind" | "grouping" | "series" | "radarFilled">,
   type: ChartType,
 ): boolean {
   const combo = chart.series.some(
     (series) => series.kind !== undefined || series.secondaryAxis === true,
   );
   if (type.combo === true) return combo;
-  return !combo && chart.kind === type.kind && chart.grouping === type.grouping;
+  if (combo || chart.kind !== type.kind) return false;
+  if (chart.kind !== "radar") return chart.grouping === type.grouping;
+  if (chart.radarFilled === true) return type.radarStyle === "filled";
+  const markers =
+    chart.series.length > 0 &&
+    chart.series.every((series) => series.marker !== undefined && series.marker.symbol !== "none");
+  return type.radarStyle === (markers ? "markers" : undefined);
 }

@@ -224,7 +224,7 @@ function is_position_literal(element: XmlElement | undefined): boolean {
 function read_series(
   entry: XmlElement,
   index: number,
-  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels">,
+  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels" | "radarFilled">,
   snapshot: WorkbookSnapshot,
 ): ChartSeries | undefined {
   const scatter = chart.kind === "scatter";
@@ -265,6 +265,8 @@ function chart_kind(plot: XmlElement): ChartKind | undefined {
       return "doughnut";
     case "scatterChart":
       return "scatter";
+    case "radarChart":
+      return "radar";
     default:
       return undefined;
   }
@@ -410,6 +412,8 @@ function read_definition(
     ...(legacy_style === undefined ? {} : { legacyStyle: legacy_style }),
     ...(data_labels === undefined ? {} : { dataLabels: data_labels }),
     ...(stacked ? { grouping } : {}),
+    // Filled Radar; a radar of lines draws each series's markers, or none.
+    ...(kind === "radar" && value_of(plot, "radarStyle") === "filled" ? { radarFilled: true } : {}),
   };
   const series: ChartSeries[] = [];
   // Series read in their `c:order` across the plots, each with its plot's kind and axis.

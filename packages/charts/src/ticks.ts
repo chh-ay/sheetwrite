@@ -50,12 +50,15 @@ function rounded_step(span: number, max_ticks: number): { step: number; decimals
 /**
  * Rounded ticks that cover `[dataMin, dataMax]`. With `includeZero`, the axis
  * includes zero unless the data is far from it, so bars and areas have a baseline.
+ * Without `headroom`, the axis ends at the first tick past the data, as
+ * Excel's radar axis does.
  */
 export function tickScale(
   dataMin: number,
   dataMax: number,
   maxTicks: number,
   includeZero: boolean,
+  headroom = true,
 ): TickScale {
   let low = dataMin;
   let high = dataMax;
@@ -85,8 +88,8 @@ export function tickScale(
   // Excel leaves 5% of the data's span past each end that is not zero before it
   // rounds out to the major unit, so a maximum of 8 gets an axis to 9.
   const span = high - low;
-  if (high > 0) high += span * AUTOMATIC_HEADROOM_SHARE;
-  if (low < 0) low -= span * AUTOMATIC_HEADROOM_SHARE;
+  if (headroom && high > 0) high += span * AUTOMATIC_HEADROOM_SHARE;
+  if (headroom && low < 0) low -= span * AUTOMATIC_HEADROOM_SHARE;
 
   const { step, decimals } = rounded_step(high - low, maxTicks);
   const first = Math.floor(low / step + TICK_INDEX_TOLERANCE);

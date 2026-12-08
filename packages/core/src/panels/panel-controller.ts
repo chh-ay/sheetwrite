@@ -14,7 +14,7 @@ import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import type { PlacedPivot } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
-import type { ChartRef } from "../types/chart.js";
+import type { ChartDefinition, ChartRef } from "../types/chart.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
@@ -443,7 +443,7 @@ export function insertChart(grid: Grid, type: ChartType = { kind: "column" }): b
   const owner = sheets.find((candidate) => candidate.id === sheet);
   if (owner === undefined) return false;
 
-  const chart = withChartType(
+  const chart = inserted_chart(
     chartFromRange(
       source,
       chartSourceReader(grid.store, owner, source),
@@ -513,15 +513,17 @@ export function insertPivotChart(grid: Grid, type: ChartType = { kind: "column" 
       {
         op: "setChart",
         sheet,
-        chart: {
-          id,
-          kind: type.kind,
-          ...(type.grouping === undefined ? {} : { grouping: type.grouping }),
-          ...(title === undefined ? {} : { title }),
-          anchor,
-          series: [],
-          pivot: source.pivot,
-        },
+        chart: inserted_chart(
+          {
+            id,
+            kind: type.kind,
+            ...(title === undefined ? {} : { title }),
+            anchor,
+            series: [],
+            pivot: source.pivot,
+          },
+          type,
+        ),
       },
       { op: "setDashboardItem", sheet, item: { id: `chart-${id}`, box, kind: "chart", chart: id } },
     ],
@@ -545,20 +547,31 @@ function insert_worksheet_pivot_chart(grid: Grid, hit: PlacedPivot, type: ChartT
     width: DEFAULT_CHART_WIDTH,
     height: DEFAULT_CHART_HEIGHT,
   };
-  const chart = {
-    id,
-    kind: type.kind,
-    ...(type.grouping === undefined ? {} : { grouping: type.grouping }),
-    ...(title === undefined ? {} : { title }),
-    anchor,
-    series: [],
-    pivot: hit.id,
-  };
+  const chart = inserted_chart(
+    {
+      id,
+      kind: type.kind,
+      ...(title === undefined ? {} : { title }),
+      anchor,
+      series: [],
+      pivot: hit.id,
+    },
+    type,
+  );
   if (grid.setChart(chart, sheet).status !== "applied") return false;
 
   grid.selectChart(id, sheet);
   openChartPanel(grid, { sheet, id });
   return true;
+}
+
+/**
+ * A new chart of `type`: `chart` as that type, and a radar's legend at the
+ * top, where Excel's Insert › Radar puts it.
+ */
+function inserted_chart(chart: ChartDefinition, type: ChartType): ChartDefinition {
+  const typed = withChartType(chart, type);
+  return type.kind === "radar" ? { ...typed, legend: "top" } : typed;
 }
 
 /** Where Insert › PivotTable puts the new pivot. */

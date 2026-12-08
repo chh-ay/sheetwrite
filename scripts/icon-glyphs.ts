@@ -1146,6 +1146,25 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
         "m5.5 10 6-4.5 5 3L20 5",
       ],
     ],
+    // Radar: the dotted web of spokes around a series's shape; with markers
+    // at its points, or the shape filled.
+    ["chartRadar", [guide("M12 3l9 9-9 9-9-9ZM12 3v18M3 12h18"), "M12 6.5l5.5 5.5-5.5 7-6-7Z"]],
+    [
+      "chartRadarMarkers",
+      [
+        guide("M12 3l9 9-9 9-9-9ZM12 3v18M3 12h18"),
+        "M12 6.5l5.5 5.5-5.5 7-6-7Z",
+        bold("M12 6.5h.01M17.5 12h.01M12 19h.01M6 12h.01"),
+      ],
+    ],
+    [
+      "chartRadarFilled",
+      [
+        guide("M12 3l9 9-9 9-9-9ZM12 3v18M3 12h18"),
+        tint("M12 6.5l5.5 5.5-5.5 7-6-7Z"),
+        "M12 6.5l5.5 5.5-5.5 7-6-7Z",
+      ],
+    ],
   ],
   // Sheets: the tab menu. Tabs hang from the sheet's edge, as in the tab bar.
   [

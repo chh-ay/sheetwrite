@@ -508,6 +508,9 @@ function chart_xml(
     else if (kind === "line" || kind === "area")
       xml.append(`<c:grouping val="${stacked ? chart.grouping : "standard"}"/>`);
     else if (kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
+    // Excel writes `marker` for a radar of lines; each series's `c:marker` says what it draws.
+    else if (kind === "radar")
+      xml.append(`<c:radarStyle val="${chart.radarFilled === true ? "filled" : "marker"}"/>`);
     xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
     if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
     else series_xml(chart, snapshot, xml, cell_view, members);
@@ -605,8 +608,10 @@ function chart_xml(
         }),
       );
     }
-    // After the axes, as Excel writes it; a scatter chart has no data table.
-    if (chart.kind !== "scatter") xml.append(dataTableXml(chart.dataTable));
+    // After the axes, as Excel writes it; a scatter or radar chart has no data table.
+    if (chart.kind !== "scatter" && chart.kind !== "radar") {
+      xml.append(dataTableXml(chart.dataTable));
+    }
   }
   xml.append(`${shapeXml(chart.plotArea)}</c:plotArea>`);
 

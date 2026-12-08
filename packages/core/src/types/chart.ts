@@ -1,7 +1,15 @@
 import type { Range, SheetId } from "./coordinates.js";
 
 /** Chart families that the document model supports. */
-export type ChartKind = "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
+export type ChartKind =
+  | "column"
+  | "bar"
+  | "line"
+  | "area"
+  | "pie"
+  | "doughnut"
+  | "scatter"
+  | "radar";
 
 /** The cells a chart reads, or `"#REF!"` once they are deleted, so the chart never silently reads other cells. */
 export type ChartRange = Range | "#REF!";
@@ -351,6 +359,12 @@ export interface ChartDefinition {
    * chart, 1 to 90% of its radius. Absent is Excel's 75%.
    */
   holeSize?: number;
+  /**
+   * Insert › Radar's Filled Radar (XLSX `c:radarStyle val="filled"`): each
+   * series of a radar chart a filled shape instead of a line. Other kinds
+   * ignore it.
+   */
+  radarFilled?: boolean;
   /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
   dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */

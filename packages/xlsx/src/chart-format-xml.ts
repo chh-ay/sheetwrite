@@ -130,10 +130,11 @@ const KIND_POSITIONS: Readonly<Record<ChartKind, readonly ChartLabelPosition[]>>
   pie: ["center", "insideEnd", "outsideEnd", "bestFit"],
   doughnut: [],
   area: [],
+  radar: [],
 };
 
-/** Line and scatter series draw a line, so their automatic color is the line's. */
-const LINE_KINDS: ReadonlySet<ChartKind> = new Set<ChartKind>(["line", "scatter"]);
+/** Line, scatter and radar series draw a line, so their automatic color is the line's; a Filled Radar's do not. */
+const LINE_KINDS: ReadonlySet<ChartKind> = new Set<ChartKind>(["line", "scatter", "radar"]);
 
 /** The automatic color of series or slice `index`: the palette's, or Excel's own when there is none. */
 function automatic_color(
@@ -258,7 +259,10 @@ export function shapeXml(
  * circle of the automatic size otherwise.
  */
 export function drawnMarker(kind: ChartKind, marker: ChartMarker | undefined): ChartMarker {
-  const symbol = marker === undefined && kind === "line" ? "none" : (marker?.symbol ?? "circle");
+  const symbol =
+    marker === undefined && (kind === "line" || kind === "radar")
+      ? "none"
+      : (marker?.symbol ?? "circle");
   if (symbol === "none") return { symbol };
   const { fill, line } = marker ?? {};
   return {
@@ -397,7 +401,7 @@ export function seriesFormatXml(
 ): string {
   const { kind } = chart;
   const round = kind === "pie" || kind === "doughnut";
-  const line = LINE_KINDS.has(kind);
+  const line = LINE_KINDS.has(kind) && !(kind === "radar" && chart.radarFilled === true);
   const automatic = written_color(chart, index);
   const shape = line ? { ...series, line: drawnLine(kind, series?.line) } : series;
   let xml = shapeXml(shape, round ? undefined : automatic, line);
@@ -766,7 +770,7 @@ export function readChartLabels(plot: XmlElement): ChartDataLabels | undefined {
  */
 export function readSeriesFormat(
   series: XmlElement,
-  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels">,
+  chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels" | "radarFilled">,
   index: number,
 ): Pick<ChartSeries, "fill" | "line" | "marker" | "smooth" | "dataLabels"> {
   const automatic = automatic_color(chart, index) ?? {
@@ -776,12 +780,15 @@ export function readSeriesFormat(
   const marker = xmlChild(series, "marker");
   const symbol = value_of(marker, "symbol");
   const size = number_of(marker, "size");
-  const markers = LINE_KINDS.has(chart.kind);
+  const markers =
+    LINE_KINDS.has(chart.kind) && !(chart.kind === "radar" && chart.radarFilled === true);
   const marker_shape = xmlChild(marker ?? series, "spPr");
   const marker_fill = marker ? readShape(marker_shape, automatic, false)?.fill : undefined;
   const marker_line = marker ? readShape(marker_shape, automatic, true)?.line : undefined;
-  // Excel smooths a line or scatter series without `c:smooth`.
-  const smooth = markers && (boolean_of(xmlChild(series, "smooth")) ?? true);
+  // Excel smooths a line or scatter series without `c:smooth`; a radar series has none.
+  const smooth =
+    (chart.kind === "line" || chart.kind === "scatter") &&
+    (boolean_of(xmlChild(series, "smooth")) ?? true);
   return {
     ...readShape(xmlChild(series, "spPr"), automatic, markers),
     ...defined({

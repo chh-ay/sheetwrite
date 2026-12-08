@@ -721,6 +721,18 @@
       "column": 11,
       "row": 11
     },
+    "chartRadar": {
+      "column": 12,
+      "row": 11
+    },
+    "chartRadarMarkers": {
+      "column": 13,
+      "row": 11
+    },
+    "chartRadarFilled": {
+      "column": 14,
+      "row": 11
+    },
     "insertSheet": {
       "column": 0,
       "row": 12
