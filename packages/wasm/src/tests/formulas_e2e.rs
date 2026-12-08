@@ -230,9 +230,9 @@ fn array_operators_broadcast_each_axis_and_keep_element_errors() {
         for (index, expected) in expected.iter().enumerate() {
             let row = index / cols;
             let col = index % cols;
-            if let Ok(expected) = expected.parse::<f64>() {
+            if let Ok(expected_number) = expected.parse::<f64>() {
                 assert_eq!(string(&store, sheet, row, col), None, "{source}");
-                assert_close(number(&store, sheet, row, col), expected);
+                assert_close(number(&store, sheet, row, col), expected_number);
             } else {
                 assert_eq!(
                     string(&store, sheet, row, col).as_deref(),
