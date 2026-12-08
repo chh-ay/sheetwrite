@@ -2,6 +2,7 @@ import type {
   ChartAxis,
   ChartDefinition,
   ChartRange,
+  ChartSeries,
   ChartSeriesView,
   ChartView,
   SheetSnapshot,
@@ -51,11 +52,12 @@ const VALUE_AXIS_ID = 2;
 const DOUGHNUT_HOLE_PERCENT = 50;
 
 /**
- * `c:smooth` of a line or scatter series. Excel smooths a series without
- * one, while the renderer draws straight segments.
+ * `c:smooth` of a line or scatter series: Smoothed line. It is written either
+ * way, because Excel smooths a series without one.
  */
-function smooth_xml(chart: ChartDefinition): string {
-  return chart.kind === "line" || chart.kind === "scatter" ? '<c:smooth val="0"/>' : "";
+function smooth_xml(chart: ChartDefinition, series: ChartSeries | undefined): string {
+  if (chart.kind !== "line" && chart.kind !== "scatter") return "";
+  return `<c:smooth val="${series?.smooth ? 1 : 0}"/>`;
 }
 
 /** One chart to place in a worksheet drawing. */
@@ -269,7 +271,7 @@ function pivot_series_xml(
     if (scatter) xml.append(position_literal(series.values.length));
     else xml.append(pivot_categories_xml(series, link, snapshot));
     xml.append(pivot_values_xml(scatter ? "yVal" : "val", series, index, link, snapshot));
-    xml.append(`${smooth_xml(chart)}</c:ser>`);
+    xml.append(`${smooth_xml(chart, undefined)}</c:ser>`);
   }
 }
 
@@ -333,7 +335,7 @@ function series_xml(
     }
     const values = cache((points) => num_cache(points.values, points.numberFormats));
     xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef", values));
-    xml.append(`${smooth_xml(chart)}</c:ser>`);
+    xml.append(`${smooth_xml(chart, series)}</c:ser>`);
   }
 }
 

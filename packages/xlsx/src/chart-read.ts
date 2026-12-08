@@ -2,6 +2,7 @@ import type {
   ChartAnchor,
   ChartDefinition,
   ChartKind,
+  ChartLine,
   ChartRange,
   ChartSeries,
   DocumentValidationResult,
@@ -516,8 +517,18 @@ function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): 
   // before 0.8.0, which reads as automatic; both read back as none.
   for (const [index, series] of chart.series.entries()) {
     const source = authored.series[index];
+    // The line's written defaults read back as Automatic where the authored line left them so.
     if (source?.line === undefined && same_fields(series.line, drawnLine(chart.kind, undefined))) {
       delete series.line;
+    } else if (series.line !== undefined) {
+      const line: ChartLine = { ...series.line };
+      const drawn = drawnLine(chart.kind, {});
+      for (const key of Object.keys(drawn) as (keyof ChartLine)[]) {
+        if (source?.line?.[key] === undefined && line[key] === drawn[key]) delete line[key];
+      }
+      // An empty authored line still means a line on a scatter series.
+      if (Object.keys(line).length === 0 && source?.line === undefined) delete series.line;
+      else series.line = line;
     }
     const { marker } = series;
     if (

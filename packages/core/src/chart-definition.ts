@@ -111,24 +111,25 @@ function record(checks: FieldChecks, valid = (_copy: Record<string, number>) => 
   };
 }
 
-const SHAPE_CHECKS: FieldChecks = {
-  fill: color,
-  line: record({
-    color,
-    width: (value) =>
-      typeof value === "number" && value >= 0 && value <= MAX_LINE_POINTS ? value : null,
-    dash: one_of([
-      "solid",
-      "roundDot",
-      "squareDot",
-      "dash",
-      "dashDot",
-      "longDash",
-      "longDashDot",
-      "longDashDotDot",
-    ]),
-  }),
-};
+const line = record({
+  color,
+  width: (value) =>
+    typeof value === "number" && value >= 0 && value <= MAX_LINE_POINTS ? value : null,
+  dash: one_of([
+    "solid",
+    "roundDot",
+    "squareDot",
+    "dash",
+    "dashDot",
+    "longDash",
+    "longDashDot",
+    "longDashDotDot",
+  ]),
+  cap: one_of(["flat", "square", "round"]),
+  join: one_of(["round", "bevel", "miter"]),
+  compound: one_of(["single", "double", "thickThin", "thinThick", "triple"]),
+});
+const SHAPE_CHECKS: FieldChecks = { fill: color, line };
 const shape = record(SHAPE_CHECKS);
 const data_labels = record({
   value: flag,
@@ -183,7 +184,10 @@ const SERIES_FORMAT_CHECKS: FieldChecks = {
       value <= MAX_MARKER_POINTS
         ? value
         : null,
+    fill: color,
+    line,
   }),
+  smooth: flag,
   dataLabels: data_labels,
 };
 const CHART_FORMAT_CHECKS: FieldChecks = {
