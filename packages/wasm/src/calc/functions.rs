@@ -299,7 +299,7 @@ macro_rules! define_function_registry {
 
         #[cfg_attr(
             not(feature = "analysis"),
-            allow(
+            expect(
                 clippy::missing_const_for_fn,
                 reason = "with the analysis feature it reads the family table, which a const fn cannot"
             )

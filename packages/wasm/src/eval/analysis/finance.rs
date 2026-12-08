@@ -8,6 +8,7 @@ use crate::convert::{f64_from_usize, f64_nearest_from_i64, usize_saturating_from
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     CUMIPMT,
     CUMPRINC,
     DB,

@@ -885,7 +885,7 @@ pub(super) fn numeric_entries<'a>(
 /// the cell follow the function's rule for ranges, not for typed values.
 #[cfg_attr(
     not(feature = "analysis"),
-    allow(
+    expect(
         clippy::missing_const_for_fn,
         reason = "with the analysis feature it reads the family table, which a const fn cannot"
     )

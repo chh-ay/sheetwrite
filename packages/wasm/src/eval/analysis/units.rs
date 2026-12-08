@@ -13,6 +13,7 @@ use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     CONVERT,
 }
 

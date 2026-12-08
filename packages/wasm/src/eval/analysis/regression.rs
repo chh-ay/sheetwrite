@@ -18,6 +18,11 @@ use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_
 use std::cmp::Ordering;
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     FREQUENCY,
     GROWTH,
     LINEST,

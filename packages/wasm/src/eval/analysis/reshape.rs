@@ -26,6 +26,7 @@ use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     EXPAND,
     HSTACK,
     SORTBY,

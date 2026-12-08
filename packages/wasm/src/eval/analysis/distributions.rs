@@ -6,6 +6,11 @@ use crate::convert::f64_from_usize;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     BETA_DIST = "BETA.DIST",
     BETA_INV = "BETA.INV",
     BINOM_DIST = "BINOM.DIST",

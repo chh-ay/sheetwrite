@@ -15,6 +15,11 @@ use super::distributions::gamma_probability;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     BIN2DEC,
     BIN2HEX,
     BIN2OCT,

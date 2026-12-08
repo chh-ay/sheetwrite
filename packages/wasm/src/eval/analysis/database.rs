@@ -13,6 +13,7 @@ use super::super::value::{compare_text_case_insensitive, plain_number};
 use super::super::{EvalAt, EvalPass, EvalResult};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     DAVERAGE,
     DCOUNT,
     DCOUNTA,

@@ -8,6 +8,11 @@ use crate::convert::{f64_from_usize, f64_nearest_from_i64, usize_saturating_from
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     AVEDEV,
     DEVSQ,
     FORECAST,

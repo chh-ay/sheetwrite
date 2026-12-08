@@ -24,6 +24,7 @@ use crate::convert::u32_saturating_from_f64;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {
+    #[expect(clippy::upper_case_acronyms, reason = "variants spell the Excel names")]
     BESSELI,
     BESSELJ,
     BESSELK,
