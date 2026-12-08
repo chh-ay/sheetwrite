@@ -407,7 +407,7 @@ impl LetFrame {
     ///
     /// The caller must use the reference only while the LET that bound `slot`
     /// is being evaluated; see the type's safety notes.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the pass-wide LET frame outlives each formula's borrow of its tree, so it keeps raw pointers to binding expressions, not references; see the type's safety notes"
     )]
@@ -479,7 +479,7 @@ impl CellStore {
         }
         // SAFETY: a resolved name occurs only inside its LET, which binds the
         // slot before evaluating anything in it and is still being evaluated.
-        #[allow(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
+        #[expect(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
         let Some(expression) = (unsafe { frame.binding(slot) }) else {
             return Value::Error(FormulaError::Name);
         };

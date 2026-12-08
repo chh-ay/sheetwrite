@@ -243,7 +243,7 @@ export class CommandToolbar {
     // A dense token scope: every control inside derives from its inputs.
     this.element = h("div", {
       className: `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`,
-      "data-size": "sm",
+      "data-density": "compact",
       role: "toolbar",
       "aria-label": options.label,
     });

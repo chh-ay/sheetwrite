@@ -6,11 +6,11 @@ use crate::plan::Diagnostic;
 use std::cmp::Ordering;
 
 /// Composite keys compare left to right; null equals null and sorts before every other value.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "the comparator of every key sort and merge; passing each side as a struct made \
-              join and group 3-4% slower in packages/queries/bench.ts on the Mac (Apple \
-              Silicon, Bun)"
+          join and group 3-4% slower in packages/queries/bench.ts on the Mac (Apple \
+          Silicon, Bun)"
 )]
 pub(crate) fn compare_keys(
     left: &Batch,
@@ -39,8 +39,8 @@ pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagn
         for row in 0..batch.row_count() {
             if matches!(batch.value(row_index(*column)?, row)?, Value::Error(_)) {
                 return Err(Diagnostic {
-                    row: Some(row),
                     column: Some(at(&batch.columns, row_index(*column)?)?.id().to_owned()),
+                    row: Some(row),
                     ..Diagnostic::new("key-error")
                 });
             }

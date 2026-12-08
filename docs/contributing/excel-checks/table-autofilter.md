@@ -19,11 +19,11 @@ In a new workbook, type into A1:B6: `Item`, `Qty`; apple, 3; Apricot, 12; banana
 6. Clear Table1's Header Row, select A3 and choose **Data › Filter**. Write down what Excel does.
 7. Save as `table-autofilter-excel.xlsx`.
 
-Expected, as Sheetwrite does it:
+Expected, as Excel 16.0.20625 does it and Sheetwrite does too:
 
 - Step 1: rows 2 and 4 (apple and banana) hide; Apricot, fig and grape show. The row numbers of the table's rows are blue. The status bar says `3 of 5 records found`.
-- Step 2: off shows every row; on again shows the buttons without the filter.
+- Step 2: off hides the buttons and keeps the filter, so rows 2 and 4 stay hidden; on again shows the buttons with the Qty filter still applied.
 - Step 3: the filter is gone after the header row comes back.
-- Step 4: the worksheet's AutoFilter goes and its rows show; the table has its own buttons.
-- Step 5: Excel refuses, as Sheetwrite's `grid.setAutoFilter` does over a table. Write down Excel's message: Sheetwrite should show it.
-- Step 6: nothing changes, as the table has no header row for the buttons.
+- Step 4: the worksheet's AutoFilter becomes the table's own filter and stays, so rows 2 and 4 stay hidden; the table has its own buttons.
+- Step 5: Data › Filter does nothing and shows no message, as Sheetwrite's does over a table and other cells.
+- Step 6: Data › Filter turns the table's header row back on and shows its filter buttons.

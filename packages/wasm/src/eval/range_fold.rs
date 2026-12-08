@@ -293,6 +293,10 @@ fn fold_paged_number_column(
 }
 
 /// How the accumulator reads one `SUM` argument.
+#[expect(
+    variant_size_differences,
+    reason = "a stack value per `SUM` argument; boxing the range would allocate per argument on the common path"
+)]
 enum SumArg {
     Range(CellRange),
     /// A value; `reference` marks a one-cell reference, whose text and
@@ -430,7 +434,7 @@ mod tests {
         store.recompute(sheet);
 
         let number = |row| store.get_cell(sheet, row, 3).num();
-        assert_eq!(number(0), (0..50).sum::<i32>() as f64 - 10.0);
+        assert_eq!(number(0), f64::from((0..50).sum::<i32>()) - 10.0);
         assert_eq!(number(1), 49.0);
         assert_eq!(number(2), 50.0);
         assert_eq!(number(3), 0.0);

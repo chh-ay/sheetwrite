@@ -139,13 +139,7 @@ fn aggregate(
     column: Option<usize>,
     criteria: &CriteriaRows,
 ) -> Value {
-    let mut count = 0usize;
-    let mut total = 0.0;
-    let mut mean = 0.0;
-    let mut squared_deviations = 0.0;
-    let mut product = 1.0;
-    let mut extreme: Option<f64> = None;
-    let mut single = None;
+    let mut tally = DatabaseTally::new();
     for record in database.values[database.cols..].chunks_exact(database.cols) {
         if !criteria.iter().any(|conditions| {
             conditions
@@ -155,29 +149,62 @@ fn aggregate(
             continue;
         }
         let Some(field) = column else {
-            count += 1;
+            tally.count += 1;
             continue;
         };
-        let value = &record[field];
+        if let Err(error) = tally.add(function, &record[field]) {
+            return Value::Error(error);
+        }
+    }
+    tally.finish(function)
+}
+
+/// What a database function has gathered from the matching records so far.
+struct DatabaseTally {
+    /// Matching records, or values the function counts.
+    count: usize,
+    total: f64,
+    /// The running mean and squared deviations of the variance functions.
+    mean: f64,
+    squared_deviations: f64,
+    product: f64,
+    /// The largest value for DMAX, the smallest for DMIN.
+    extreme: Option<f64>,
+    /// DGET's one matching value.
+    single: Option<Value>,
+}
+
+impl DatabaseTally {
+    const fn new() -> Self {
+        Self {
+            count: 0,
+            total: 0.0,
+            mean: 0.0,
+            squared_deviations: 0.0,
+            product: 1.0,
+            extreme: None,
+            single: None,
+        }
+    }
+
+    /// Adds one matching record's field. An error value ends the function
+    /// with that error, and DGET's second match with `#NUM!`.
+    fn add(&mut self, function: Function, value: &Value) -> Result<(), FormulaError> {
         match function {
             Function::DGET => {
-                if single.is_some() {
-                    return Value::Error(FormulaError::Num);
+                if self.single.is_some() {
+                    return Err(FormulaError::Num);
                 }
-                single = Some(value.clone());
-                continue;
+                self.single = Some(value.clone());
+                return Ok(());
             }
             Function::DCOUNTA => {
-                if !matches!(value, Value::Blank) {
-                    count += 1;
-                }
-                continue;
+                self.count += usize::from(!matches!(value, Value::Blank));
+                return Ok(());
             }
             Function::DCOUNT => {
-                if matches!(value, Value::Number(_)) {
-                    count += 1;
-                }
-                continue;
+                self.count += usize::from(matches!(value, Value::Number(_)));
+                return Ok(());
             }
             Function::DAVERAGE
             | Function::DMAX
@@ -190,71 +217,83 @@ fn aggregate(
             | Function::DVARP => {}
         }
         if let Value::Error(error) = value {
-            return Value::Error(*error);
+            return Err(*error);
         }
-        let Value::Number(number) = value else {
-            continue;
-        };
-        count += 1;
+        if let Value::Number(number) = value {
+            self.add_number(function, *number);
+        }
+        Ok(())
+    }
+
+    /// Adds one matching number to the functions that read numbers only.
+    fn add_number(&mut self, function: Function, number: f64) {
+        self.count += 1;
         match function {
-            Function::DSUM | Function::DAVERAGE => total += number,
-            Function::DPRODUCT => product *= number,
+            Function::DSUM | Function::DAVERAGE => self.total += number,
+            Function::DPRODUCT => self.product *= number,
             Function::DMAX => {
-                extreme = Some(extreme.map_or(*number, |previous| previous.max(*number)))
+                self.extreme = Some(self.extreme.map_or(number, |previous| previous.max(number)));
             }
             Function::DMIN => {
-                extreme = Some(extreme.map_or(*number, |previous| previous.min(*number)))
+                self.extreme = Some(self.extreme.map_or(number, |previous| previous.min(number)));
             }
             Function::DSTDEV | Function::DSTDEVP | Function::DVAR | Function::DVARP => {
-                let delta = number - mean;
-                mean += delta / count as f64;
-                squared_deviations += delta * (number - mean);
+                let delta = number - self.mean;
+                self.mean += delta / self.count as f64;
+                self.squared_deviations += delta * (number - self.mean);
             }
-            // These arms `continue` above, so they never reach this match.
+            // `add` returns before it reaches here for these.
             Function::DCOUNT | Function::DCOUNTA | Function::DGET => {}
         }
     }
-    let result = match function {
-        Function::DGET => {
-            return single.map_or(Value::Error(FormulaError::Value), |value| {
-                if matches!(value, Value::Blank) {
-                    Value::number(0.0)
+
+    /// The function's result over everything added.
+    fn finish(self, function: Function) -> Value {
+        let result = match function {
+            Function::DGET => {
+                return self
+                    .single
+                    .map_or(Value::Error(FormulaError::Value), |value| {
+                        if matches!(value, Value::Blank) {
+                            Value::number(0.0)
+                        } else {
+                            value
+                        }
+                    })
+            }
+            Function::DCOUNT | Function::DCOUNTA => self.count as f64,
+            Function::DSUM => self.total,
+            Function::DAVERAGE if self.count != 0 => self.total / self.count as f64,
+            Function::DAVERAGE => return Value::Error(FormulaError::DivZero),
+            Function::DMAX | Function::DMIN => self.extreme.unwrap_or_default(),
+            Function::DPRODUCT => {
+                if self.count == 0 {
+                    0.0
                 } else {
-                    value
+                    self.product
                 }
-            })
+            }
+            Function::DSTDEV | Function::DSTDEVP | Function::DVAR | Function::DVARP => {
+                let sample = matches!(function, Function::DSTDEV | Function::DVAR);
+                if self.count <= usize::from(sample) {
+                    return Value::Error(FormulaError::DivZero);
+                }
+                if !self.squared_deviations.is_finite() {
+                    return Value::Error(FormulaError::Num);
+                }
+                let variance =
+                    self.squared_deviations.max(0.0) / (self.count - usize::from(sample)) as f64;
+                if matches!(function, Function::DSTDEV | Function::DSTDEVP) {
+                    variance.sqrt()
+                } else {
+                    variance
+                }
+            }
+        };
+        if result.is_finite() {
+            Value::number(result)
+        } else {
+            Value::Error(FormulaError::Num)
         }
-        Function::DCOUNT | Function::DCOUNTA => count as f64,
-        Function::DSUM => total,
-        Function::DAVERAGE if count != 0 => total / count as f64,
-        Function::DAVERAGE => return Value::Error(FormulaError::DivZero),
-        Function::DMAX | Function::DMIN => extreme.unwrap_or_default(),
-        Function::DPRODUCT => {
-            if count == 0 {
-                0.0
-            } else {
-                product
-            }
-        }
-        Function::DSTDEV | Function::DSTDEVP | Function::DVAR | Function::DVARP => {
-            let sample = matches!(function, Function::DSTDEV | Function::DVAR);
-            if count <= usize::from(sample) {
-                return Value::Error(FormulaError::DivZero);
-            }
-            if !squared_deviations.is_finite() {
-                return Value::Error(FormulaError::Num);
-            }
-            let variance = squared_deviations.max(0.0) / (count - usize::from(sample)) as f64;
-            if matches!(function, Function::DSTDEV | Function::DSTDEVP) {
-                variance.sqrt()
-            } else {
-                variance
-            }
-        }
-    };
-    if result.is_finite() {
-        Value::number(result)
-    } else {
-        Value::Error(FormulaError::Num)
     }
 }

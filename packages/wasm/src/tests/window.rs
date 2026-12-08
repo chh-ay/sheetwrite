@@ -245,7 +245,7 @@ fn conditional_formula_rules_read_computed_references_once() {
 
 #[test]
 fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
-    let last_row = crate::calc::SHEET_ROWS - 1;
+    let last_row = calc::SHEET_ROWS - 1;
     let mut store = CellStore::new();
     let sheet = store.add_sheet(1, usize_from_u32(last_row) + 1);
     store.set_conditional_rules(

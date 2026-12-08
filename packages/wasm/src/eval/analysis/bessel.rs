@@ -43,11 +43,11 @@ const K_SCALE: f64 = 2.0;
 /// below. The exact constants change the ninth digit.
 const J_START_FACTOR: f64 = 40.0;
 const I_START_FACTOR: f64 = 200.0;
-#[allow(clippy::approx_constant, reason = "chosen to match Excel's results")]
+#[expect(clippy::approx_constant, reason = "chosen to match Excel's results")]
 const TWO_OVER_PI: f64 = 0.636_619_772;
 const PI_OVER_FOUR: f64 = 0.785_398_164;
 const THREE_PI_OVER_FOUR: f64 = 2.356_194_491;
-#[allow(clippy::approx_constant, reason = "chosen to match Excel's results")]
+#[expect(clippy::approx_constant, reason = "chosen to match Excel's results")]
 const EULER_GAMMA: f64 = 0.577_215_66;
 
 /// A downward recurrence multiplies its values by `OVERFLOW_SCALE` when one
