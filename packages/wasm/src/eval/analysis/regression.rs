@@ -287,7 +287,7 @@ fn validate_prediction_resources(
     }
     let input_bytes = input_cells
         .checked_add(new_cells)
-        .and_then(|cells| cells.checked_mul(std::mem::size_of::<Value>()))
+        .and_then(|cells| cells.checked_mul(size_of::<Value>()))
         .ok_or(FormulaError::Num)?;
     EvalMatrix::validate_shape(new_rows, new_cols, 1, input_bytes)?;
     Ok(())
@@ -301,7 +301,7 @@ fn validate_mode_resources(cells: usize) -> Result<(), FormulaError> {
         return Err(FormulaError::Num);
     }
     let workspace = cells
-        .checked_mul(std::mem::size_of::<(u64, usize)>())
+        .checked_mul(size_of::<(u64, usize)>())
         .ok_or(FormulaError::Num)?;
     EvalMatrix::validate_shape((cells / 2).max(1), 1, 1, workspace)?;
     Ok(())
@@ -316,7 +316,7 @@ fn validate_frequency_resources(data_cells: usize, bin_cells: usize) -> Result<(
     }
     let output_rows = bin_cells.checked_add(1).ok_or(FormulaError::Num)?;
     let workspace = (data_cells + bin_cells * 2)
-        .checked_mul(std::mem::size_of::<f64>())
+        .checked_mul(size_of::<f64>())
         .ok_or(FormulaError::Num)?;
     EvalMatrix::validate_shape(output_rows, 1, 1, workspace)?;
     Ok(())
@@ -636,7 +636,7 @@ fn validate_fit_resources(observations: usize, predictors: usize) -> Result<(), 
     let workspace = observations
         .checked_mul(2 * predictors + 3)
         .and_then(|cells| cells.checked_add(2 * predictors * predictors))
-        .and_then(|cells| cells.checked_mul(std::mem::size_of::<f64>()))
+        .and_then(|cells| cells.checked_mul(size_of::<f64>()))
         .ok_or(FormulaError::Num)?;
     EvalMatrix::validate_shape(observations, predictors, 2, workspace)?;
     Ok(())

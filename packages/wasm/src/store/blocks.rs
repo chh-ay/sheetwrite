@@ -845,7 +845,7 @@ impl CellStore {
 
         // Check every text slice before reserving dirty capacity or interning,
         // so a rejected block adds no strings to the append-only pool.
-        #[allow(
+        #[expect(
             clippy::naive_bytecount,
             reason = "one count per block; the engine takes no `bytecount` dependency for it"
         )]

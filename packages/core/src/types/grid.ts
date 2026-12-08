@@ -1051,6 +1051,15 @@ export interface GridConfig {
    * object to lock some actions. See {@link KeyboardSettingsOptions}.
    */
   keyboardSettings?: boolean | KeyboardSettingsOptions;
+  /**
+   * The user's custom lists, each its entries in order, as Excel keeps them
+   * in File › Options › Advanced › Edit Custom Lists. AutoFill continues an
+   * entry of any of them, and the Sort dialog's Order › Custom List… offers
+   * them after Excel's built-in day and month lists. Lists the user adds,
+   * edits or deletes in that dialog arrive in a `custom-lists-change` event;
+   * store them and pass them back here.
+   */
+  customLists?: readonly (readonly string[])[];
 }
 
 /** Per-grid add-on settings, keyed by add-on name. */
@@ -1342,6 +1351,12 @@ export interface GridEvents {
    * all); store it and pass it back as `config.keyboard.bindings`.
    */
   "key-bindings-change": { bindings: KeyBindings };
+  /**
+   * The user added, edited or deleted a list in the Custom Lists dialog.
+   * `lists` holds every list of the user's, Excel's built-in lists left out;
+   * store it and pass it back as `config.customLists`.
+   */
+  "custom-lists-change": { lists: string[][] };
 }
 
 /**

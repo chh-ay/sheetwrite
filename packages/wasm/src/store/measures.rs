@@ -576,14 +576,16 @@ impl CellStore {
         for (index, calculation) in calculations.iter_mut().enumerate() {
             number_parameters(&mut calculation.expression, index + 1, &owners, 0);
         }
+        let base_only = tables.iter().all(|&table| table == 0);
+        let reads_base = tables.contains(&0);
         Ok(PreparedMeasure {
             expression,
             columns,
-            base_only: tables.iter().all(|&table| table == 0),
-            reads_base: tables.contains(&0),
             tables,
             owners,
             calculations,
+            base_only,
+            reads_base,
         })
     }
 

@@ -424,7 +424,7 @@ impl CellStore {
     /// Walks the criteria functions over their ranges instead of
     /// materializing them. `None` keeps the materialized path, which also
     /// handles computed arguments, missing arguments and dynamic arrays.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
     )]
@@ -673,7 +673,7 @@ impl CellStore {
     }
 
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]

@@ -1,22 +1,22 @@
 {
-  "reason": "Develop's sizes from CI's Delivery Size at 2864bd306 (first load 419,800 B, primary 407,828 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1695 and #1644, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
+  "reason": "Develop's sizes from CI's Delivery Size at 95226db2a (first load 421,377 B, primary 409,351 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1700, #1703, #1709, #1710 and #1711, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 421848,
+    "firstLoadBrotliBytes": 423425,
     "modules": {
-      "primary": 409876,
-      "stats": 26584,
-      "finance": 14917,
-      "engineering": 15074,
-      "math": 15895,
-      "array": 22138,
-      "lambda": 10266,
-      "text": 34676,
-      "dates": 4988,
-      "database": 4807,
-      "pivot": 111599,
-      "xlsx": 13310,
-      "memory": 27452,
-      "functions": 4281
+      "primary": 411399,
+      "stats": 26838,
+      "finance": 15806,
+      "engineering": 15083,
+      "math": 16174,
+      "array": 22339,
+      "lambda": 10045,
+      "text": 34784,
+      "dates": 4860,
+      "database": 4871,
+      "pivot": 111817,
+      "xlsx": 13328,
+      "memory": 27455,
+      "functions": 4295
     }
   }
 }
