@@ -20,6 +20,7 @@
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
+use crate::convert::{excel_integer, f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::eval::number_format::{round_decimal, Rounding};
 use crate::float_text::NumberText;
 use crate::types::{FormulaError, Value};
@@ -418,7 +419,7 @@ impl<'a, 'r> Parser<'a, 'r> {
                 self.operands.push(target);
                 self.operands.len() - 1
             });
-        Ok(Node::Operand(index as u32))
+        Ok(Node::Operand(u32_from_usize(index)))
     }
 }
 
@@ -433,7 +434,7 @@ fn is_name_part(character: char) -> bool {
 fn evaluate(node: &Node, operand: &dyn Fn(usize) -> Value) -> Value {
     match node {
         Node::Constant(value) => value.clone(),
-        Node::Operand(index) => operand(*index as usize),
+        Node::Operand(index) => operand(usize_from_u32(*index)),
         Node::Negate(inner) => map_number(evaluate(inner, operand), |number| -number),
         Node::Percent(inner) => map_number(evaluate(inner, operand), |number| number / PERCENT),
         Node::Binary(operator, left, right) => binary(
@@ -603,7 +604,7 @@ fn call(function: Function, arguments: &[Node], operand: &dyn Fn(usize) -> Value
         Function::RoundUp => round_with(&argument(0), &argument(1), Rounding::Away),
         Function::Sum => over_numbers(arguments.len(), argument, |numbers| numbers.iter().sum()),
         Function::Average => over_numbers(arguments.len(), argument, |numbers| {
-            numbers.iter().sum::<f64>() / numbers.len() as f64
+            numbers.iter().sum::<f64>() / f64_from_usize(numbers.len())
         }),
         Function::Max => over_numbers(arguments.len(), argument, |numbers| {
             numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max)
@@ -659,7 +660,11 @@ fn round_with(number: &Value, places: &Value, rounding: Rounding) -> Value {
             Value::Error(FormulaError::Num)
         }
         (Ok(rounded), Ok(digits)) => {
-            Value::number(round_decimal(rounded, digits.trunc() as i32, rounding))
+            // ROUND_PLACES bounds `digits`, so its whole part fits in i32.
+            match excel_integer(digits).map(i32::try_from) {
+                Ok(Ok(places)) => Value::number(round_decimal(rounded, places, rounding)),
+                Ok(Err(_)) | Err(_) => Value::Error(FormulaError::Num),
+            }
         }
         (Err(error), _) | (_, Err(error)) => Value::Error(error),
     }

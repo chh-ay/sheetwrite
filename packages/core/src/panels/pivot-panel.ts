@@ -42,6 +42,7 @@ import {
   rejectionMessage,
 } from "./panel-dom.js";
 import { menuButton, type PanelMenuItem } from "./panel-menu.js";
+import { withAutomaticDateGroups } from "./pivot-group-model.js";
 import { pivotFieldItems } from "./pivot-items.js";
 import {
   AGGREGATION_LABELS,
@@ -191,6 +192,8 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
   /**
    * `pivot` with `field` placed in `to`, or null when nothing changes. A new
    * filter that would keep more values than the limit is refused with a message.
+   * A date field the list puts on Rows or Columns gets Excel's automatic
+   * grouping.
    */
   const place = (
     pivot: PivotDefinition,
@@ -208,7 +211,8 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       refresh(true);
       return null;
     }
-    const type = fields.find((candidate) => candidate.index === field)?.type;
+    const source_field = fields.find((candidate) => candidate.index === field);
+    const type = source_field?.type;
     // Only a new value field reads the kind, for its default aggregation.
     const kind =
       to === "values" && from === null && type !== undefined
@@ -222,7 +226,18 @@ function render_pivot_panel(body: HTMLElement, grid: Grid, sheet: SheetId, id: s
       from,
       at,
     );
-    return next === pivot ? null : next;
+    if (next === pivot) return null;
+    const automatic = source_field?.automaticDateGroups ?? [];
+    const is_new_on_axis = from === null && (to === "rows" || to === "columns");
+    if (
+      is_new_on_axis &&
+      automatic.length > 0 &&
+      type !== undefined &&
+      field_kind(pivot, field, type) === "date"
+    ) {
+      return withAutomaticDateGroups(next, field, automatic);
+    }
+    return next;
   };
 
   /** The focus key of the menu of the entry `field` became in `to`. */

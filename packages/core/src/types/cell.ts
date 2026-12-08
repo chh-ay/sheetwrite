@@ -455,7 +455,8 @@ export type CellScalar = string | number | boolean | null;
 
 /**
  * An error constant a user can type into a cell, as in Excel: `#NULL!`,
- * `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`.
+ * `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#N/A`, `#SPILL!`,
+ * `#CALC!` or `#GETTING_DATA`.
  */
 export type CellErrorCode =
   | "#NULL!"
@@ -464,7 +465,10 @@ export type CellErrorCode =
   | "#REF!"
   | "#NAME?"
   | "#NUM!"
-  | "#N/A";
+  | "#N/A"
+  | "#SPILL!"
+  | "#CALC!"
+  | "#GETTING_DATA";
 
 /**
  * A cell's persisted input: a literal, an error constant, a cross-reference,

@@ -15,7 +15,7 @@ import {
 import { conditionalDraw } from "./conditional-draw-slot.js";
 import { conditionalDrawing } from "./conditional-draw.js";
 import { EXCEL_TEXT_LAYOUT } from "./excel-text-layout.js";
-import { KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
+import { KIND_ERROR, KIND_NUMBER, KIND_STRING, NO_STRING } from "./store/wire-tags.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
   CellRenderer,
@@ -170,6 +170,9 @@ function unpack_packed_view(msg: PackedPaintData, state: WorkerRuntimeState): Vi
         const local_id = msg.stringLocalIds[i] ?? -1;
         state.valuesScratch[i] = local_id >= 0 ? (local_strings[local_id] ?? null) : null;
       }
+    } else if (msg.valueKinds[i] === KIND_ERROR) {
+      // A typed error constant: its sentinel, as a formula's error.
+      state.valuesScratch[i] = local_strings[msg.stringLocalIds[i] ?? -1] ?? null;
     } else {
       state.valuesScratch[i] = null;
     }
@@ -182,6 +185,8 @@ function unpack_packed_view(msg: PackedPaintData, state: WorkerRuntimeState): Vi
     cols: msg.cols,
     values: state.valuesScratch,
     styleIds: msg.styleIds,
+    // The paint tells a typed `#GETTING_DATA` from a value still loading by its kind.
+    valueKinds: msg.valueKinds,
     styles: msg.styles,
   };
 }

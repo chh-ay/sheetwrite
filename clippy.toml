@@ -46,6 +46,7 @@ doc-valid-idents = [
   "GROUPBY",
   "PIVOTBY",
   "JavaScript",
+  "ToolPak",
   "JavaScriptCore",
   "TypeScript",
   "WebAssembly",
