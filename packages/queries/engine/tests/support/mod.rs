@@ -23,10 +23,6 @@ pub(crate) fn column(id: &str, name: &str, column_type: ColumnType) -> ColumnSpe
 }
 
 /// Input records always pass through the production schema converter.
-#[allow(
-    clippy::unwrap_used,
-    reason = "a test fixture; a source that does not parse fails the test"
-)]
 pub(crate) fn json_batch(bytes: &[u8], columns: Vec<ColumnSpec>) -> Batch {
     let source = SourceSpec::Json {
         columns,
