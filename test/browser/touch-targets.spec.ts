@@ -474,6 +474,17 @@ test.describe("on a touch screen", () => {
     );
     expect(new Set(header_tops).size).toBe(1);
     expect(too_small_for_touch(await hit_areas(page, controls))).toEqual([]);
+    // The rows are compact; the selected one expands to its Applies to
+    // field, a whole target as well.
+    const first_rule = manager.getByRole("row").nth(1);
+    await first_rule.click();
+    const applies = first_rule.getByRole("textbox", { name: "Applies to" });
+    await expect(applies).toBeVisible();
+    await expect
+      .poll(async () => (await applies.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(44);
+    // Measured once the row has finished growing.
+    await expect.poll(async () => too_small_for_touch(await hit_areas(page, controls))).toEqual([]);
     // New Rule's colour boxes, under a colour scale, are whole targets too.
     await manager.getByRole("button", { name: "New Rule…" }).click();
     const editor = page.getByRole("dialog", { name: "New Formatting Rule" });

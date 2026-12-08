@@ -62,6 +62,7 @@ export {
 } from "./hyperlink.js";
 export { sheetNameKey } from "./name-key.js";
 export { formatNumber } from "./number-format.js";
+export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
