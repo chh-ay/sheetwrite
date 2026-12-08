@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
@@ -39,7 +39,24 @@ pub(super) struct RangeView<'a> {
 /// Dense literal cells, as one row slice of kinds and payloads per column.
 pub(super) struct LiteralColumns<'a> {
     pub(super) rows: usize,
-    pub(super) columns: Vec<(&'a [u8], &'a [u64])>,
+    pub(super) columns: Vec<LiteralColumn<'a>>,
+}
+
+/// One column of a literal range: kind bytes and payloads, row by row.
+#[derive(Clone, Copy)]
+pub(super) struct LiteralColumn<'a> {
+    pub(super) kinds: &'a [u8],
+    pub(super) payloads: &'a [u64],
+}
+
+impl LiteralColumn<'_> {
+    /// The column cut to its first `rows` rows, when it has them.
+    pub(super) fn first_rows(self, rows: usize) -> Option<Self> {
+        Some(Self {
+            kinds: self.kinds.get(..rows)?,
+            payloads: self.payloads.get(..rows)?,
+        })
+    }
 }
 
 impl<'a> RangeView<'a> {
@@ -113,7 +130,10 @@ impl<'a> RangeView<'a> {
 
         for col in self.col_start..self.col_start + self.cols {
             let column = self.data.cells.dense_column(col)?;
-            let (column_kinds, payloads) = column.raw_slices();
+            let RawCells {
+                kinds: column_kinds,
+                payloads,
+            } = column.raw_slices();
             let kinds = column_kinds.get(rows.clone())?;
 
             // One OR over the column decides it without a branch per cell; see
@@ -122,7 +142,10 @@ impl<'a> RangeView<'a> {
                 return None;
             }
 
-            columns.push((kinds, payloads.get(rows.clone())?));
+            columns.push(LiteralColumn {
+                kinds,
+                payloads: payloads.get(rows.clone())?,
+            });
         }
 
         Some(LiteralColumns {
@@ -205,7 +228,7 @@ impl<'a> RangeView<'a> {
         pass: &mut EvalPass<'_>,
         sink: &mut impl NumberSink,
     ) -> Result<(), FormulaError> {
-        let (kinds, payloads) = literals.sources.raw();
+        let RawCells { kinds, payloads } = literals.sources.raw();
         for row in self.row_start..self.row_start + self.rows {
             for col in self.col_start..self.col_start + self.cols {
                 let index = self.data.cells.idx(row, col);
@@ -262,9 +285,14 @@ impl<'a> RangeView<'a> {
         other: &Self,
         mut visit: impl FnMut(Option<f64>, Option<f64>),
     ) -> Option<Result<(), FormulaError>> {
-        let (left_kinds, left_payloads) = LiteralSources::new(self.data, self.depth)?.sources.raw();
-        let (right_kinds, right_payloads) =
-            LiteralSources::new(other.data, other.depth)?.sources.raw();
+        let RawCells {
+            kinds: left_kinds,
+            payloads: left_payloads,
+        } = LiteralSources::new(self.data, self.depth)?.sources.raw();
+        let RawCells {
+            kinds: right_kinds,
+            payloads: right_payloads,
+        } = LiteralSources::new(other.data, other.depth)?.sources.raw();
         let strings = &self.store.strings;
 
         let mut right_cells = other.cells();
@@ -342,7 +370,7 @@ impl<'a> RangeView<'a> {
                 }
 
                 let index = self.data.cells.idx(row, col);
-                let literal = literals.and_then(|(kinds, payloads)| {
+                let literal = literals.and_then(|RawCells { kinds, payloads }| {
                     literal_number(&self.store.strings, kinds, payloads, index)
                         .map(|number| (number, kinds.get(index).copied()))
                 });

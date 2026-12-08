@@ -1,7 +1,9 @@
 use super::*;
+use crate::cells::StyledCell;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
+use crate::types::CellKey;
 
 const RANGE_TAG: u32 = 0x32484d53;
 
@@ -21,7 +23,7 @@ impl RangeSnapshot {
         out.strings(&self.strings);
         out.usize(self.formulas.len());
 
-        for (row, col, entry) in &self.formulas {
+        for SnapshotFormula { row, col, entry } in &self.formulas {
             out.u32(*row);
             out.u32(*col);
             // Captured entries hold written text, so no names are needed.
@@ -97,7 +99,7 @@ impl CellStore {
                     .ok_or("history column overflow")?,
             )?;
 
-            formulas.push((row, col, entry));
+            formulas.push(SnapshotFormula { row, col, entry });
         }
 
         input.finish()?;
@@ -212,8 +214,16 @@ pub struct RangeSnapshot {
     pub(super) kind: Vec<u8>,
     pub(super) payload: Vec<u64>,
     style: Vec<u32>,
-    formulas: Vec<(u32, u32, FormulaEntry)>,
+    formulas: Vec<SnapshotFormula>,
     pub(super) strings: StringStorage,
+}
+
+/// One formula cell of a [`RangeSnapshot`], at a row and column from the
+/// range's first cell.
+pub(super) struct SnapshotFormula {
+    row: u32,
+    col: u32,
+    entry: FormulaEntry,
 }
 
 /// A summary: the snapshot holds every cell of the block.
@@ -237,7 +247,7 @@ impl RangeSnapshot {
     pub fn formula_offsets(&self) -> Vec<u32> {
         let mut offsets = Vec::new();
 
-        for (row, col, entry) in &self.formulas {
+        for SnapshotFormula { row, col, entry } in &self.formulas {
             if entry.is_formula() {
                 offsets.push(*row);
                 offsets.push(*col);
@@ -254,7 +264,7 @@ impl RangeSnapshot {
     pub fn reference_offsets(&self) -> Vec<u32> {
         let mut offsets = Vec::new();
 
-        for (row, col, entry) in &self.formulas {
+        for SnapshotFormula { row, col, entry } in &self.formulas {
             if entry.is_reference() {
                 offsets.push(*row);
                 offsets.push(*col);
@@ -271,7 +281,7 @@ impl RangeSnapshot {
     pub fn reference_targets(&self) -> Vec<u32> {
         let mut targets = Vec::new();
 
-        for (_, _, entry) in &self.formulas {
+        for SnapshotFormula { entry, .. } in &self.formulas {
             if let Some(target) = entry.reference_target(0) {
                 targets.push(target.sheet);
                 targets.push(target.row);
@@ -310,7 +320,7 @@ impl RangeSnapshot {
             + self
                 .formulas
                 .iter()
-                .map(|(_, _, entry)| {
+                .map(|SnapshotFormula { entry, .. }| {
                     std::mem::size_of::<(u32, u32)>()
                         + if entry.is_formula() {
                             entry.captured_source().len()
@@ -327,8 +337,8 @@ impl RangeSnapshot {
     pub fn formula_sources(&self) -> Vec<String> {
         self.formulas
             .iter()
-            .filter(|(_, _, entry)| entry.is_formula())
-            .map(|(_, _, entry)| entry.captured_source().to_owned())
+            .filter(|formula| formula.entry.is_formula())
+            .map(|formula| formula.entry.captured_source().to_owned())
             .collect()
     }
 }
@@ -633,12 +643,10 @@ impl CellStore {
                     && sheet_row < r0 + rows
                     && sheet_col >= c0
                     && sheet_col < c0 + cols)
-                    .then(|| {
-                        (
-                            (sheet_row - r0) as u32,
-                            (sheet_col - c0) as u32,
-                            entry.captured(&self.written_names()),
-                        )
+                    .then(|| SnapshotFormula {
+                        row: (sheet_row - r0) as u32,
+                        col: (sheet_col - c0) as u32,
+                        entry: entry.captured(&self.written_names()),
                     })
             })
             .collect();
@@ -677,7 +685,7 @@ impl CellStore {
 
         let mut sources =
             FxHashMap::with_capacity_and_hasher(snapshot.formulas.len(), FxBuildHasher);
-        for (row, col, entry) in &snapshot.formulas {
+        for SnapshotFormula { row, col, entry } in &snapshot.formulas {
             let Some(key) = cell_key(r0 + *row as usize, c0 + *col as usize) else {
                 return false;
             };
@@ -730,15 +738,15 @@ impl CellStore {
                 let offset = col * snapshot.rows + row;
                 let payload = snapshot.payload[offset];
                 let id = payload_str_id(payload);
-                (
-                    snapshot.kind[offset],
-                    if id == NO_STRING {
+                StyledCell {
+                    kind: snapshot.kind[offset],
+                    payload: if id == NO_STRING {
                         payload
                     } else {
                         encode_str_id(string_ids[id as usize])
                     },
-                    snapshot.style[offset],
-                )
+                    style: snapshot.style[offset],
+                }
             },
         )
     }
@@ -758,8 +766,8 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        sources: FxHashMap<(u32, u32), FormulaEntry>,
-        cell: impl Fn(usize, usize) -> (u8, u64, u32),
+        sources: FxHashMap<CellKey, FormulaEntry>,
+        cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         if let Some(rect) = DirtyRect::new(
             start.0,
@@ -783,8 +791,8 @@ impl CellStore {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        mut sources: FxHashMap<(u32, u32), FormulaEntry>,
-        cell: impl Fn(usize, usize) -> (u8, u64, u32),
+        mut sources: FxHashMap<CellKey, FormulaEntry>,
+        cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         // A literal-only block needs no per-cell source decision when the
         // storage takes it whole: write storage column by column, then retire
@@ -827,7 +835,11 @@ impl CellStore {
                 } else {
                     None
                 };
-                let (kind, payload, style) = cell(row_offset, col_offset);
+                let StyledCell {
+                    kind,
+                    payload,
+                    style,
+                } = cell(row_offset, col_offset);
                 if !self.replace_prepared_cell_source(CellSourceWrite {
                     sheet,
                     row,

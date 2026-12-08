@@ -94,6 +94,8 @@ perf = { level = "deny", priority = -1 }
 complexity = { level = "deny", priority = -1 }
 style = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
+# Named types instead of nested generics and tuples (#1636).
+type_complexity = "deny"
 
 # Lints with warnings left warn while they are fixed (#1636);
 # scripts/rust-lint-baseline.json holds their counts.
@@ -102,7 +104,6 @@ expect_used = "warn"
 panic = "warn"
 too_many_arguments = "warn"
 too_many_lines = "warn"
-type_complexity = "warn"
 
 # Number conversions go through `convert.rs`, the one home of `as`, so every
 # cast that can truncate, wrap, lose sign or lose precision says how it does.

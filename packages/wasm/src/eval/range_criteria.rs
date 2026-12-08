@@ -2,7 +2,7 @@
 
 use super::criteria::{Criterion, IfExtreme, IfSum};
 use super::range_reader::RangeReader;
-use super::range_view::LiteralColumns;
+use super::range_view::{LiteralColumn, LiteralColumns};
 use super::EvalPass;
 
 use crate::calc::CmpOp;
@@ -224,12 +224,12 @@ impl<'c> CellTest<'c> {
     fn mask_column(
         &self,
         strings: &StringStorage,
-        (kinds, payloads): LiteralColumn<'_>,
+        LiteralColumn { kinds, payloads }: LiteralColumn<'_>,
         mask: &mut [u64],
         first: bool,
     ) {
         let (operand, [below, equal, above]) = self.number_answers();
-        let mut texts: [Option<(u32, bool)>; 2] = [None; 2];
+        let mut texts: [Option<TextAnswer>; 2] = [None; 2];
         let mut next_text = 0;
         let chunks = kinds.chunks(MASK_ROWS).zip(payloads.chunks(MASK_ROWS));
         for (word, (kinds, payloads)) in mask.iter_mut().zip(chunks) {
@@ -246,12 +246,15 @@ impl<'c> CellTest<'c> {
                         || (number > operand && above)
                 } else if kind == KIND_STRING {
                     let id = payload_str_id(payload);
-                    let known = texts.iter().flatten().find(|&&(text, _)| text == id);
-                    if let Some(&(_, answer)) = known {
-                        answer
+                    let known = texts.iter().flatten().find(|known| known.id == id);
+                    if let Some(&TextAnswer { matched, .. }) = known {
+                        matched
                     } else {
                         let answer = self.matches(strings, kind, payload);
-                        texts[next_text] = Some((id, answer));
+                        texts[next_text] = Some(TextAnswer {
+                            id,
+                            matched: answer,
+                        });
                         next_text ^= 1;
                         answer
                     }
@@ -269,8 +272,12 @@ impl<'c> CellTest<'c> {
 /// Rows per word of a match mask.
 const MASK_ROWS: usize = u64::BITS as usize;
 
-/// One column of a literal range: kind bytes and payloads, row by row.
-type LiteralColumn<'a> = (&'a [u8], &'a [u64]);
+/// A text cell's answer to a criterion, kept by its string pool id.
+#[derive(Clone, Copy)]
+struct TextAnswer {
+    id: u32,
+    matched: bool,
+}
 
 /// The value the sum and extreme folds see for a literal cell. They skip
 /// text, so a text cell reads as blank instead of copying its string.
@@ -360,7 +367,7 @@ impl CellStore {
                 let row = word * MASK_ROWS + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
 
-                let Some((kinds, payloads)) = values else {
+                let Some(LiteralColumn { kinds, payloads }) = values else {
                     return Value::Error(FormulaError::Value);
                 };
                 let (kind, payload) = (kinds[row], payloads[row]);
@@ -391,15 +398,14 @@ impl CellStore {
 
 /// The first column of `columns` cut to `rows` rows, when it has them.
 fn column_rows<'a>(columns: &LiteralColumns<'a>, rows: usize) -> Option<LiteralColumn<'a>> {
-    let &(kinds, payloads) = columns.columns.first()?;
-    Some((kinds.get(..rows)?, payloads.get(..rows)?))
+    columns.columns.first()?.first_rows(rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::KERNEL_CALLS;
 
-    use crate::eval::range_reader::LITERAL_COLUMNS_OFF;
+    use crate::eval::range_reader::{CellResult, LITERAL_COLUMNS_OFF};
     use crate::store::CellStore;
     use crate::tests::support::shown;
 
@@ -485,8 +491,8 @@ mod tests {
         sources
     }
 
-    /// Each formula's result, as kind, number and text.
-    fn results(literal_columns: bool) -> Vec<(u8, u64, Option<String>)> {
+    /// Each formula's result.
+    fn results(literal_columns: bool) -> Vec<CellResult> {
         LITERAL_COLUMNS_OFF.with(|off| off.set(!literal_columns));
         let (mut store, sheet) = mixed_store();
         let sources = formulas();
@@ -498,10 +504,7 @@ mod tests {
         LITERAL_COLUMNS_OFF.with(|off| off.set(false));
 
         (0..sources.len())
-            .map(|index| {
-                let cell = store.get_cell(sheet, index % ROWS, 6 + index / ROWS);
-                (cell.kind(), cell.num().to_bits(), cell.string())
-            })
+            .map(|index| CellResult::from(store.get_cell(sheet, index % ROWS, 6 + index / ROWS)))
             .collect()
     }
 

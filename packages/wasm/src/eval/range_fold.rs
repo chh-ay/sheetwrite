@@ -10,7 +10,7 @@ use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
-use crate::cells::{payload_num, CellStorage};
+use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
@@ -197,7 +197,7 @@ impl CellStore {
             return Ok(false);
         };
 
-        let (kinds, payloads) = sources.raw();
+        let RawCells { kinds, payloads } = sources.raw();
         let row_start = range.row_start as usize;
         let col_start = range.col_start as usize;
 
@@ -264,7 +264,7 @@ fn fold_paged_number_column(
     let mut start = column.start;
     while start < column.end {
         let run = cells.run(start, column.end);
-        let (kinds, _) = run.clean_sources()?;
+        let kinds = run.clean_sources()?.kinds;
         if kinds
             .iter()
             .any(|&kind| kind != KIND_EMPTY && kind != KIND_NUMBER)
@@ -278,8 +278,8 @@ fn fold_paged_number_column(
     while start < column.end {
         let run = cells.run(start, column.end);
         let folded = match run.clean_sources()? {
-            ([], _) => Some(Ok(())),
-            (kinds, payloads) => fold.push_number_column(kinds, payloads),
+            RawCells { kinds: [], .. } => Some(Ok(())),
+            RawCells { kinds, payloads } => fold.push_number_column(kinds, payloads),
         };
         match folded {
             Some(Ok(())) => {}

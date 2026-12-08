@@ -48,7 +48,15 @@ fn reference_start(tokens: &[Spanned<'_>], cell: usize) -> Option<usize> {
     Some(token.start)
 }
 
-fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<(usize, usize, usize)> {
+/// The reference inside an `_xlfn.ANCHORARRAY(...)` call, as byte offsets.
+struct AnchorReference {
+    /// The reference text.
+    reference: std::ops::Range<usize>,
+    /// Where the call's closing `)` ends.
+    call_end: usize,
+}
+
+fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<AnchorReference> {
     if !matches!(tokens.get(function + 1)?.tok, Ok(Tok::LParen)) {
         return None;
     }
@@ -61,7 +69,10 @@ fn anchor_reference(tokens: &[Spanned<'_>], function: usize) -> Option<(usize, u
     let start = reference_start(tokens, cell)?;
     let end = tokens.get(cell)?;
     let close = tokens.get(cell + 1)?;
-    matches!(close.tok, Ok(Tok::RParen)).then_some((start, end.end, close.end))
+    matches!(close.tok, Ok(Tok::RParen)).then_some(AnchorReference {
+        reference: start..end.end,
+        call_end: close.end,
+    })
 }
 
 /// Append unchanged source text before a rewritten token, starting the output on the first change.
@@ -741,11 +752,11 @@ fn changed_names_from_xlsx(source: &str) -> Option<String> {
             continue;
         }
         if name.eq_ignore_ascii_case("_xlfn.ANCHORARRAY") {
-            if let Some((start, end, close)) = anchor_reference(&tokens, index) {
+            if let Some(anchor) = anchor_reference(&tokens, index) {
                 let output = changed_output(&mut result, source, previous, token.start);
-                output.push_str(&source[start..end]);
+                output.push_str(&source[anchor.reference]);
                 output.push('#');
-                previous = close;
+                previous = anchor.call_end;
                 continue;
             }
         }

@@ -63,6 +63,14 @@ pub(crate) struct DepIndex {
     has_formula_dependencies: bool,
 }
 
+/// An exact edge to add or remove: a formula `reader` reads cell `source`.
+#[derive(Clone, Copy)]
+struct EdgeChange {
+    source: AbsCellKey,
+    reader: FormulaId,
+    added: bool,
+}
+
 /// The exact readers of one source column.
 struct ExactColumn {
     sheet: u32,
@@ -453,7 +461,11 @@ impl DepIndex {
         let mut range_additions = Vec::new();
         for (formula, reads) in &pending {
             self.pending_ids.remove(*formula);
-            exact_changes.extend(reads.cells.iter().map(|&cell| (cell, *formula, false)));
+            exact_changes.extend(reads.cells.iter().map(|&cell| EdgeChange {
+                source: cell,
+                reader: *formula,
+                added: false,
+            }));
             range_removals.extend(reads.ranges.iter().map(|&range| (range, *formula)));
 
             let Some(entry) = slots.get(*formula) else {
@@ -469,7 +481,11 @@ impl DepIndex {
                     .cells
                     .iter()
                     .any(|&cell| formula_exists(sheets, cell));
-            exact_changes.extend(entry.reads.cells.iter().map(|&cell| (cell, *formula, true)));
+            exact_changes.extend(entry.reads.cells.iter().map(|&cell| EdgeChange {
+                source: cell,
+                reader: *formula,
+                added: true,
+            }));
             range_additions.extend(entry.reads.ranges.iter().map(|&range| (range, *formula)));
         }
 
@@ -477,20 +493,29 @@ impl DepIndex {
         self.patch_ranges(&mut range_removals, &mut range_additions);
     }
 
-    /// Rewrites each band touched by `changes` once: `(source, reader, added)`.
-    fn patch_exact(&mut self, changes: &mut [(AbsCellKey, FormulaId, bool)]) {
+    /// Rewrites each band touched by `changes` once.
+    fn patch_exact(&mut self, changes: &mut [EdgeChange]) {
         // (sheet, col, row, added, reader) order: by the last two, then
         // stably by the cell.
-        sort_by_key96(changes, |&(_, reader, added)| {
-            u128::from(added) << 32 | u128::from(reader.raw())
+        sort_by_key96(changes, |change| {
+            u128::from(change.added) << 32 | u128::from(change.reader.raw())
         });
-        sort_by_key96(changes, |&(cell, ..)| key96(cell.sheet, cell.col, cell.row));
+        sort_by_key96(changes, |change| {
+            key96(change.source.sheet, change.source.col, change.source.row)
+        });
         let mut edges = Vec::new();
         for run in changes.chunk_by(|a, b| {
-            (a.0.sheet, a.0.col, a.0.row / FORMULA_INDEX_PAGE_ROWS)
-                == (b.0.sheet, b.0.col, b.0.row / FORMULA_INDEX_PAGE_ROWS)
+            (
+                a.source.sheet,
+                a.source.col,
+                a.source.row / FORMULA_INDEX_PAGE_ROWS,
+            ) == (
+                b.source.sheet,
+                b.source.col,
+                b.source.row / FORMULA_INDEX_PAGE_ROWS,
+            )
         }) {
-            let first = run[0].0;
+            let first = run[0].source;
             let band = first.row / FORMULA_INDEX_PAGE_ROWS;
             let column = match self
                 .exact
@@ -517,7 +542,12 @@ impl DepIndex {
                 self.exact_sources -= stored.sources.len();
 
                 // The removals of a run sort before its additions.
-                for &(cell, reader, added) in run {
+                for &EdgeChange {
+                    source: cell,
+                    reader,
+                    added,
+                } in run
+                {
                     if added {
                         stored.add_edge(cell.row, reader);
                     } else {
@@ -537,8 +567,8 @@ impl DepIndex {
             // The run is sorted by row, then removals before additions, then
             // reader: search in that order.
             let removed = |row: u32, reader: FormulaId| {
-                run.binary_search_by(|&(cell, removed, added)| {
-                    (cell.row, added, removed).cmp(&(row, false, reader))
+                run.binary_search_by(|change| {
+                    (change.source.row, change.added, change.reader).cmp(&(row, false, reader))
                 })
                 .is_ok()
             };
@@ -556,8 +586,8 @@ impl DepIndex {
             }
             edges.extend(
                 run.iter()
-                    .filter(|change| change.2)
-                    .map(|&(cell, reader, _)| (cell.row, reader)),
+                    .filter(|change| change.added)
+                    .map(|change| (change.source.row, change.reader)),
             );
             edges.sort_unstable();
 
@@ -1353,14 +1383,11 @@ impl<'a> EdgeCursor<'a> {
     ) -> Self {
         match node {
             DependencyNode::Formula(position) => {
-                let (cells, ranges): (&'a [AbsCellKey], &'a [CellRange]) =
-                    slots.get(formulas[position].1).map_or((&[], &[]), |entry| {
-                        (&entry.reads.cells, &entry.reads.ranges)
-                    });
+                let reads = slots.get(formulas[position].1).map(|entry| &entry.reads);
                 Self {
                     node,
-                    cells,
-                    ranges,
+                    cells: reads.map_or(&[], |found| &*found.cells),
+                    ranges: reads.map_or(&[], |found| &*found.ranges),
                     range: None,
                     next: 0,
                 }
@@ -1826,13 +1853,27 @@ mod tests {
 
     type IntervalRow = (u32, u32, usize, u32);
 
+    /// The sorted readers of one source cell.
+    #[derive(Debug, PartialEq)]
+    struct SourceReaders {
+        source: AbsCellKey,
+        readers: Vec<FormulaId>,
+    }
+
+    /// The sorted readers of one range group.
+    #[derive(Debug, PartialEq)]
+    struct RangeReaders {
+        range: CellRange,
+        readers: Vec<FormulaId>,
+    }
+
     /// Everything a rebuild derives from the entries. Reader order carries no
     /// meaning, so reader lists are compared sorted.
     #[derive(Debug, PartialEq)]
     struct IndexContents {
-        exact: Vec<(AbsCellKey, Vec<FormulaId>)>,
+        exact: Vec<SourceReaders>,
         exact_sources: usize,
-        ranges: Vec<(CellRange, Vec<FormulaId>)>,
+        ranges: Vec<RangeReaders>,
         intervals: Vec<[Vec<IntervalRow>; 2]>,
         formulas: usize,
         dynamic_array_formulas: usize,
@@ -1864,11 +1905,9 @@ mod tests {
             .iter()
             .flat_map(|column| {
                 column.bands.iter().flat_map(move |band| {
-                    band.edges().map(move |(row, readers)| {
-                        (
-                            AbsCellKey::new(column.sheet as usize, row, column.col),
-                            sorted_readers(readers),
-                        )
+                    band.edges().map(move |(row, readers)| SourceReaders {
+                        source: AbsCellKey::new(column.sheet as usize, row, column.col),
+                        readers: sorted_readers(readers),
                     })
                 })
             })
@@ -1878,11 +1917,9 @@ mod tests {
             exact,
             exact_sources: index.exact_sources,
             ranges: (0..index.range_groups.len())
-                .map(|group| {
-                    (
-                        index.range_groups[group].range,
-                        sorted_readers(index.group_readers(group)),
-                    )
+                .map(|group| RangeReaders {
+                    range: index.range_groups[group].range,
+                    readers: sorted_readers(index.group_readers(group)),
                 })
                 .collect(),
             intervals: index
