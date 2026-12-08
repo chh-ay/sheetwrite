@@ -140,9 +140,9 @@ impl PatternIndex {
     /// Replaces the literal pattern arguments of the REGEX calls in `ast`
     /// with shared pattern nodes.
     pub(crate) fn bind(&mut self, ast: &mut Ast) {
-        if let Ast::Func(Func::Analysis(id), args, _) = ast {
+        if let Ast::Func(Func::Analysis(id), arguments, _) = ast {
             if is_regex_function(*id) {
-                self.bind_pattern(args);
+                self.bind_pattern(arguments);
             }
         }
         ast.fold_children_mut(&mut |child| {
@@ -162,8 +162,8 @@ impl PatternIndex {
         }
     }
 
-    fn bind_pattern(&mut self, args: &mut [Ast]) {
-        let Some(argument) = args.get_mut(PATTERN_ARGUMENT) else {
+    fn bind_pattern(&mut self, arguments: &mut [Ast]) {
+        let Some(argument) = arguments.get_mut(PATTERN_ARGUMENT) else {
             return;
         };
         let Ast::Str(text) = argument else {
