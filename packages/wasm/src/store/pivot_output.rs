@@ -125,8 +125,8 @@ impl CellStore {
             .spill
             .vacate(anchor, &mut data.cells, &mut vacated_spill);
         let mut changed: Vec<CellKey> = Vec::new();
-        if let Some(vacated_range) = vacated_range.filter(|&vacated| vacated != range) {
-            changed.extend(data.spill.anchors_colliding_with(anchor, vacated_range));
+        if let Some(vacated) = vacated_range.filter(|&vacated| vacated != range) {
+            changed.extend(data.spill.anchors_colliding_with(anchor, vacated));
         }
         let vacated_cells = |changed: &mut Vec<CellKey>| {
             changed.extend(vacated_spill.cleared_outside(None));
@@ -213,8 +213,8 @@ impl CellStore {
         let data = &mut self.sheets[owner];
         let vacated_range = data.spill.installed(anchor);
         let mut changed = data.spill.clear(anchor, &mut data.cells);
-        if let Some(vacated_range) = vacated_range {
-            changed.extend(data.spill.anchors_colliding_with(anchor, vacated_range));
+        if let Some(vacated) = vacated_range {
+            changed.extend(data.spill.anchors_colliding_with(anchor, vacated));
         }
         changed
     }

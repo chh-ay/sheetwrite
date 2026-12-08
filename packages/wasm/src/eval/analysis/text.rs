@@ -6,6 +6,7 @@ use regex_lite::{Captures, Regex};
 
 use super::super::regex_patterns::build_regex;
 
+use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
@@ -32,8 +33,10 @@ family_functions! {
 /// The arguments of `function` that take one value. The delimiter of
 /// TEXTBEFORE and TEXTAFTER is not lifted: Excel reads an array there as a
 /// list of delimiters to match any of, as in TEXTSPLIT
-/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array; REGEXEXTRACT and
-/// TEXTSPLIT return arrays of their own.
+/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array. REGEXEXTRACT
+/// and TEXTSPLIT return arrays of their own, and an array of texts lifts
+/// them: each element keeps the top-left value of its own result (verified
+/// in Excel 16.0.20625).
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::DOLLAR
@@ -42,7 +45,8 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::REGEXTEST
         | Function::VALUETOTEXT => ValueArgs::ALL,
         Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
-        Function::ARRAYTOTEXT | Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::NONE,
+        Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::at(&[0]),
+        Function::ARRAYTOTEXT => ValueArgs::NONE,
     }
 }
 const MAX_TEXT_CHARS: usize = 32_767;
@@ -521,6 +525,7 @@ fn append_replacement(
             append_text(output, "$")?;
             continue;
         }
+        #[expect(clippy::map_err_ignore, reason = "a bad capture number is #VALUE!")]
         let index = replacement[..reference_length]
             .parse::<usize>()
             .map_err(|_| FormulaError::Value)?;
@@ -662,7 +667,7 @@ fn text_split(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<EvalMatrix,
         parts.push(row_columns);
     }
     if parts.is_empty() || column_count == 0 {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     let cells = EvalMatrix::validate_shape(parts.len(), column_count, 1, 0)?;
     let mut values = Vec::with_capacity(cells);

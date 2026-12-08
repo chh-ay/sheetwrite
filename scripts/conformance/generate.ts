@@ -214,7 +214,10 @@ const CATEGORY_ASSERTIONS_BY_OPERATOR: Readonly<
   union: {
     empty: "AND(COUNT((C1,C2))=0,SUM((C1,C2))=0)",
     mixed: "AND(SUM((C1,C2))=0,COUNTA((C1,C2))=1)",
-    error: "AND(ISERROR(SUM((C1,1/0))),ISERROR((C1,C2)),ISERROR(INDEX((C1,C2),1,1,3)))",
+    // OFFSET returns a reference, so Excel accepts this union at entry; it
+    // refuses `(C1,1/0)`, a value beside the comma.
+    error:
+      "AND(ISERROR(SUM((C1,OFFSET(C1,1/0,0)))),ISERROR((C1,C2)),ISERROR(INDEX((C1,C2),1,1,3)))",
     boundary: "AND(AREAS((C1,C1))=2,INDEX((D1,C1),1,1,2)=0,SUM((C1,C1))=0)",
     "range-array": "AND(SUM((C1:C2,C1))=4,AREAS((C1:C2,C1:C2))=2)",
   },
@@ -394,12 +397,13 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     "range-array": 'AND(ROWS(HYPERLINK(C1:C2,"Docs"))=2,INDEX(HYPERLINK(C1:C2,"Docs"),2)="Docs")',
   },
   // Random results cannot equal a baseline call, so each category pins an
-  // interval with one integer instead.
+  // interval with one integer instead. RANDBETWEEN came from the Analysis
+  // ToolPak, which refuses a reference to more than one cell.
   RANDBETWEEN: {
     empty: "RANDBETWEEN(C1,0)=0",
     mixed: "RANDBETWEEN(C1,2)=2",
     boundary: "RANDBETWEEN(C1,C1)=0",
-    "range-array": "AND(ROWS(RANDBETWEEN(C1:C2,6))=2,NOT(ISERROR(RANDBETWEEN(C1:C2,6))))",
+    "range-array": "ISERROR(RANDBETWEEN(C1:C2,6))",
   },
   // A range in the selecting argument or the lookup value gives one result
   // for each cell.
@@ -415,18 +419,27 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   HLOOKUP: { "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2" },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
-  // and corpus inputs are literals.
+  // and corpus inputs are literals. Each takes only a reference, so the error
+  // reaches it through OFFSET: Excel refuses `ISFORMULA(1/0)` at entry.
   FORMULATEXT: {
     empty: "ISNA(FORMULATEXT(C1))",
     mixed: "ISNA(FORMULATEXT(C1))",
+    error: "ISERROR(FORMULATEXT(OFFSET(A1,1/0,0)))",
     boundary: "ISNA(FORMULATEXT(C1))",
     "range-array": "ISNA(FORMULATEXT(C1:C2))",
   },
   ISFORMULA: {
     empty: "ISFORMULA(C1)=FALSE",
     mixed: "ISFORMULA(C1)=FALSE",
+    error: "ISERROR(ISFORMULA(OFFSET(A1,1/0,0)))",
     boundary: "ISFORMULA(C1)=FALSE",
     "range-array": "ISFORMULA(C1:C2)=FALSE",
+  },
+  // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)` and
+  // `LAMBDA(C1:C2,…)` at entry, so the input goes in the calculation.
+  LAMBDA: {
+    error: "ISERROR(LAMBDA(x,x+1/0)(1))",
+    "range-array": "LAMBDA(x,ROWS(C1:C2)*x)(1)=2",
   },
   CELL: {
     empty: 'CELL("type",C1)="b"',
@@ -489,15 +502,6 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   BETAINV: {
     "range-array": "NOT(ISERROR(INDEX(BETAINV(C1:C2,8,10,1,3),1)))",
-  },
-  BIN2DEC: {
-    "range-array": "NOT(ISERROR(INDEX(BIN2DEC(C1:C2),1)))",
-  },
-  BIN2HEX: {
-    "range-array": "NOT(ISERROR(INDEX(BIN2HEX(C1:C2,4),1)))",
-  },
-  BIN2OCT: {
-    "range-array": "NOT(ISERROR(INDEX(BIN2OCT(C1:C2,3),1)))",
   },
   BYCOL: {
     boundary: "BYCOL(C1,LAMBDA(array,MAX(array)))=0",
@@ -585,13 +589,17 @@ const REFUSED_ARGUMENT_CATEGORY: Readonly<
 /**
  * Functions whose first argument must be a reference. Excel refuses the
  * error category's call, which gives it `1/0`, when the formula is entered
- * (`=COUNTIF(1/0,">1")`); Sheetwrite's formula bar refuses it too, and a
- * loaded file's cell shows #VALUE!.
+ * (`=COUNTIF(1/0,">1")`) and removes it from a workbook it opens, so these
+ * checks stay out of the Excel workbook; Sheetwrite's formula bar refuses
+ * them too, and a loaded file's cell shows #VALUE!.
  */
 const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
-  "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS".split(
-    " ",
-  ),
+  [
+    "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS",
+    "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP",
+  ]
+    .join(" ")
+    .split(" "),
 );
 
 /** The input each category passes to the function it checks. */
@@ -619,7 +627,7 @@ const DIRECT_ERROR_EXPECTATIONS: Readonly<
     ),
   ),
   mixed: new Set(
-    "IF NOT IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH DROP IRR AMORDEGRC AMORLINC AVEDEV BETA.INV BETAINV BIN2DEC BIN2HEX BIN2OCT BINOM.DIST.RANGE CHIINV CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV F.INV.RT F.TEST FINDB FINV FISHER FTEST GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH HARMEAN INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MDETERM MINVERSE MIRR MMULT MODE MODE.MULT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTILE.EXC PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REGEXEXTRACT RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR Z.TEST ZTEST".split(
+    "IF NOT IFS DATEVALUE SUMIFS AVERAGEIF AVERAGEIFS MATCH VLOOKUP HLOOKUP XLOOKUP FILTER FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH DROP IRR AGGREGATE AMORDEGRC AMORLINC AVEDEV BETA.INV BETAINV BIN2DEC BIN2HEX BIN2OCT BINOM.DIST.RANGE CHIINV CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHITEST CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DEVSQ DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV F.INV.RT F.TEST FINDB FINV FISHER FTEST GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH HARMEAN INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MDETERM MINVERSE MIRR MMULT MODE MODE.MULT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTILE.EXC PERCENTRANK.EXC PERCENTRANK.INC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REGEXEXTRACT RSQ SEARCHB SKEW SKEW.P SLOPE SORTBY STDEV STDEVP STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.INV.2T T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TINV TREND TRIMMEAN TTEST VAR VARP VDB XIRR Z.TEST ZTEST".split(
       " ",
     ),
   ),
@@ -629,7 +637,7 @@ const DIRECT_ERROR_EXPECTATIONS: Readonly<
     ),
   ),
   "range-array": new Set(
-    "DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH IRR AGGREGATE AMORDEGRC AMORLINC BINOM.DIST.RANGE CHISQ.INV CHISQ.TEST CHITEST COMBIN CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV FINDB FISHER GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MAKEARRAY MDETERM MINVERSE MIRR MMULT MODE MODE.MULT MUNIT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTRANK.EXC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REDUCE REGEXEXTRACT RSQ SCAN SEARCHB SKEW SKEW.P SLOPE SORTBY STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TEXTSPLIT TREND TTEST VDB XIRR".split(
+    "DATEVALUE SUMIFS AVERAGEIFS MATCH VLOOKUP XLOOKUP FILTER SUMPRODUCT FIND SEARCH TIMEVALUE RANK.EQ CORREL COVARIANCE.S COVARIANCE.P MAXIFS MINIFS XMATCH IRR AGGREGATE AMORDEGRC AMORLINC BINOM.DIST.RANGE CHISQ.INV CHISQ.TEST CHITEST COMBIN CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T COVAR DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP F.INV FINDB FISHER GAMMA.INV GAMMAINV GETPIVOTDATA GROUPBY GROWTH INTERCEPT KURT LAMBDA LINEST LOGEST LOGINV LOGNORM.INV MDETERM MINVERSE MIRR MMULT MODE MODE.MULT NORM.INV NORM.S.INV NORMINV NORMSINV ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PEARSON PERCENTRANK.EXC PERMUT PIVOTBY PROB QUARTILE.EXC RANK.AVG RECEIVED REGEXEXTRACT RSQ SCAN SEARCHB SKEW SKEW.P SLOPE SORTBY STEYX SUMX2MY2 SUMX2PY2 SUMXMY2 T.INV T.TEST TBILLEQ TBILLPRICE TBILLYIELD TEXTAFTER TEXTBEFORE TREND TTEST VDB XIRR MROUND QUOTIENT ISEVEN ISODD EDATE EOMONTH WEEKNUM YEARFRAC WORKDAY NETWORKDAYS WORKDAY.INTL NETWORKDAYS.INTL CUMIPMT CUMPRINC DOLLARDE DOLLARFR EFFECT NOMINAL FVSCHEDULE XNPV FACTDOUBLE SERIESSUM SQRTPI BIN2DEC BIN2HEX BIN2OCT DEC2BIN DEC2HEX DEC2OCT HEX2BIN HEX2DEC HEX2OCT OCT2BIN OCT2DEC OCT2HEX DELTA GESTEP ERF ERF.PRECISE ERFC ERFC.PRECISE COMPLEX IMABS IMAGINARY IMARGUMENT IMCONJUGATE IMCOS IMCOSH IMCOT IMCSC IMCSCH IMDIV IMEXP IMLN IMLOG10 IMLOG2 IMPOWER IMREAL IMSEC IMSECH IMSIN IMSINH IMSQRT IMSUB IMTAN BESSELI BESSELJ BESSELK BESSELY CONVERT ACCRINT ACCRINTM COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD DISC DURATION INTRATE MDURATION PRICE PRICEDISC PRICEMAT YIELD YIELDDISC YIELDMAT".split(
       " ",
     ),
   ),
@@ -818,6 +826,8 @@ interface CategoryFormula {
   oracle: string;
   /** The result when it is not the property's `TRUE`. */
   expected?: ConformanceCase["expected"];
+  /** Excel refuses the formula at entry; see `ConformanceCase.refusedAtEntry`. */
+  refusedAtEntry?: true;
 }
 
 /**
@@ -840,6 +850,7 @@ function zero_argument_formula(
       oracle:
         "Excel refuses an argument to a function that takes none when the formula is entered; Sheetwrite flags the call and the cell shows #VALUE!.",
       expected: { type: "error", error: "#VALUE!" },
+      refusedAtEntry: true,
     };
   }
   const property = CATEGORY_ASSERTIONS_BY_FUNCTION[name]?.[category];
@@ -898,6 +909,7 @@ function category_formula(
       oracle:
         "Excel refuses a value where the argument must be a reference when the formula is entered; Sheetwrite's formula bar refuses it too, and the cell of a loaded file shows #VALUE!.",
       expected: { type: "error", error: "#VALUE!" },
+      refusedAtEntry: true,
     };
   }
   const direct_override =
@@ -1005,6 +1017,7 @@ function generated_formula_cases(inventory: FormulaInventory, count: number): Co
       formula: property.formula,
       target: "D4",
       expected: property.expected ?? { type: "boolean", value: true },
+      ...(property.refusedAtEntry === true ? { refusedAtEntry: true as const } : {}),
       observations: [],
     });
   });
@@ -1449,9 +1462,10 @@ const NUMBER_FORMAT_CASES_URL = new URL(
 );
 
 /**
- * TEXT with the shared number format cases that no Excel capture has
- * confirmed: those whose note starts with "unsure". An Excel capture of these
- * cases settles them.
+ * TEXT with the shared number format cases only Excel settles: those whose
+ * note starts with "unsure", which no Excel capture has confirmed, and those
+ * whose note starts with "Excel 365", which the Excel check
+ * fraction-text-formats confirmed.
  */
 function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
   const text = supportedInventorySubjects(inventory).find(
@@ -1469,7 +1483,7 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
     cases: [value: number, code: string, shown: string, note: string][];
   };
   return fixture.cases
-    .filter(([, , , note]) => note.startsWith("unsure"))
+    .filter(([, , , note]) => /^(unsure|Excel 365): /.test(note))
     .map(([value, code, shown, note]) =>
       finalized_case({
         id: `formula.text-format.${sha256([value, code]).slice(0, 12)}`,
@@ -1483,7 +1497,7 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
         evidence: {
           kind: "property",
           basis: "documented-semantics",
-          oracle: `TEXT(${value}, "${code}") is "${shown}" by the documented rules; ${note}.`,
+          oracle: `TEXT(${value}, "${code}") is "${shown}"; ${note}.`,
         },
         tolerance: { kind: "exact" },
         inputs: [],

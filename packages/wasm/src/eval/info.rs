@@ -7,6 +7,7 @@
 use super::matrix::{optional_ast, range_from_ast};
 use super::{address_text, current_formula_origin, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
+use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::types::{cell_key, AbsCellKey, EvalResult, FormulaError, Value};
 
@@ -318,7 +319,7 @@ impl CellStore {
             _ => return Err(FormulaError::Value),
         };
 
-        Ok(Value::number(count as f64))
+        Ok(Value::number(f64_from_usize(count)))
     }
 
     /// `INFO(type_text)`, for the types that do not depend on the program

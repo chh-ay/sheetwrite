@@ -6,6 +6,7 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::super::array::ast_produces_array;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
@@ -23,6 +24,17 @@ family_functions! {
 /// MDETERM returns one number. The other functions return arrays.
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::MDETERM
+}
+
+/// The arguments of `function` that take one value: MUNIT's size, so a
+/// range there runs MUNIT once for each cell and each element keeps the
+/// top-left 1 of its own matrix (verified in Excel 16.0.20625). The other
+/// functions take arrays.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::MUNIT => ValueArgs::at(&[0]),
+        Function::MDETERM | Function::MINVERSE | Function::MMULT => ValueArgs::NONE,
+    }
 }
 
 struct Context<'a, 'p> {
@@ -55,9 +67,7 @@ impl Context<'_, '_> {
             .store
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
         let mut numbers = Vec::new();
-        numbers
-            .try_reserve_exact(matrix.values.len())
-            .map_err(|_| FormulaError::Num)?;
+        numbers.try_reserve_exact(matrix.values.len())?;
         for value in &matrix.values {
             numbers.push(matrix_number(value)?);
         }
@@ -206,9 +216,7 @@ pub(crate) fn evaluate_matrix(
         _ => return Err(FormulaError::Value),
     };
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(numbers.len())
-        .map_err(|_| FormulaError::Num)?;
+    values.try_reserve_exact(numbers.len())?;
     for number in numbers {
         values.push(Value::number(number));
     }
@@ -317,9 +325,7 @@ fn check_work(rows: usize, inner: usize, cols: usize) -> Result<(), FormulaError
 
 fn zeros(length: usize) -> Result<Vec<f64>, FormulaError> {
     let mut numbers = Vec::new();
-    numbers
-        .try_reserve_exact(length)
-        .map_err(|_| FormulaError::Num)?;
+    numbers.try_reserve_exact(length)?;
     numbers.resize(length, 0.0);
     Ok(numbers)
 }

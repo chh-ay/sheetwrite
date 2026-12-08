@@ -107,7 +107,7 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
 | `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
+| `#GETTING_DATA` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#GETTING_DATA`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
@@ -229,16 +229,18 @@ grid.applyTransaction({
 });
 ```
 
-Named `LAMBDA` calls load the engine's `lambda` family, and show `#LOADING!`
+Named `LAMBDA` calls load the engine's `lambda` family, and show `#GETTING_DATA`
 until it arrives.
 Recursive named functions stop after 64 nested calls with `#NUM!`. This differs
 from Excel, whose recursion allowance depends on the parameter count (about
 1024 divided by parameters plus one).
 
 XLSX keeps formula names in native `definedName` elements. Cells and names use
-the same engine conversion rule: import removes Excel's future-function and
-parameter prefixes; export writes `_xlfn.` for future functions, `_xlfn._xlws.`
-for `FILTER` and `SORT`, and `_xlpm.` for `LET` bindings and `LAMBDA` parameters.
+the same engine conversion rule: import removes Excel's future-function,
+parameter and eta prefixes; export writes `_xlfn.` for future functions,
+`_xlfn._xlws.` for `FILTER` and `SORT`, `_xlpm.` for `LET` bindings and `LAMBDA`
+parameters, and `_xleta.` for a function passed by its name, such as `SUM` in
+`=GROUPBY(A2:A9,B2:B9,SUM)`, which Excel otherwise reads as an undefined name.
 The converter also maps `A1#` to `_xlfn.ANCHORARRAY(A1)`. Text literals, sheet
 names, and table column names are not changed.
 

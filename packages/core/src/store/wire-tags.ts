@@ -25,7 +25,7 @@ export const ERROR_SENTINELS: readonly string[] = [
   "#N/A",
   "#SPILL!",
   "#CALC!",
-  "#LOADING!",
+  "#GETTING_DATA",
   "#NULL!",
 ];
 

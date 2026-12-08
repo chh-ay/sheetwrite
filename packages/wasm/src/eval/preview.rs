@@ -18,6 +18,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::calc::{Ast, Func, NameId};
 use crate::cells::{encode_num, encode_str_id};
+use crate::convert::usize_from_u32;
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::store::names::shapes;
 use crate::store::CellStore;
@@ -196,6 +197,31 @@ impl CellStore {
             *slot = field;
         }
         preview.text
+    }
+
+    /// The sub-type an Excel file keeps beside a `#CALC!` result: why the
+    /// formula `source` in the cell `[sheet, row, col]` returns `#CALC!`, as a
+    /// preview evaluates it (1 a nested array, 3 an empty array, 24 a LAMBDA
+    /// that nothing called). 0 when the formula only passes on another
+    /// cell's `#CALC!`, which Excel marks propagated, or when its preview
+    /// does not show `#CALC!`. An XLSX export asks for each formula that
+    /// shows `#CALC!`.
+    #[wasm_bindgen(js_name = calcErrorSubType)]
+    #[must_use]
+    pub fn calc_error_sub_type(&self, cell: &[u32], source: &str) -> u8 {
+        let &[sheet, row, col] = cell else {
+            return 0;
+        };
+        // A reason left by an earlier evaluation is not this formula's.
+        super::calc_reason::take_calc_reason();
+        let preview = self.preview_formula(usize_from_u32(sheet), row, col, source);
+        let reason = super::calc_reason::take_calc_reason();
+        let shows_calc = preview.kind == FormulaPreviewKind::Error
+            && preview.text.as_deref() == Some(FormulaError::Calc.sentinel());
+        if !shows_calc {
+            return 0;
+        }
+        reason.map_or(0, u8::from)
     }
 }
 

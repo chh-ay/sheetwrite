@@ -348,9 +348,14 @@ In the grid, **PivotTable Analyze › Group Selection** or **Group Field**, or
 - **Ungroup** gives a date or number field back in its place. On a group's
   name it removes that group, and with the last one the grouped field.
 
-`getPivotFields` reports, for each number field, the parts that Excel's
-automatic date grouping would add when the field goes to Rows or Columns, as
-`automaticDateGroups`. The field list does not add them.
+A date field that the field list puts on Rows or Columns groups as Excel's
+automatic date grouping does: dates in two or more years by **Years**,
+**Quarters** and **Months**, dates in two or more months of one year by
+**Months** and **Days**, and dates in one month not at all. Each part is a
+grouped field of its own (**Months (Date)**), above the date field, with
+its items collapsed. The groups keep Auto bounds, so a refresh regroups the
+new dates. `getPivotFields` reports these parts for each number field as
+`automaticDateGroups`.
 
 ## Calculated fields
 
@@ -944,6 +949,16 @@ The report layout is each pivot field's `compact`, `outline`, `subtotalTop`,
 every row field. Repeat All Item Labels is Excel 2010's
 `fillDownLabelsDefault`, and a field's own Repeat item labels its
 `fillDownLabels`.
+
+A pivot's `location` is its report body as the export writes it in cells, with
+the offsets of its first header row, first data row and first data column, as
+Excel saves a PivotTable it built. A pivot without computed output gets a
+one-cell location, which Excel lays out when it refreshes the cache on load.
+Each pivot sets Excel 2010's `hideValuesRow`, so no row holds the Values
+field's own label, as in Sheetwrite's output. Pivots and caches are written as
+created and updated in the current Excel version (8), as Excel saves them.
+Excel treats a pivot last updated in Excel 2007 (version 3) as one in
+compatibility mode and drops its slicers and timelines.
 
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
 removes them from ordinary source cells. No engine shows those values: the

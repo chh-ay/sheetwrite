@@ -215,3 +215,66 @@ fn parse_col_rejects_empty_and_row_qualified_text() {
     assert_eq!(parse_col(""), None);
     assert_eq!(parse_col("A1"), None);
 }
+
+/// The parser refuses the calls Excel refuses at entry and takes the ones it
+/// takes. Each formula was entered in Excel 16.0.20625 through COM: wrong
+/// argument counts, incomplete pairs and values where a reference must be
+/// are refused; references, omitted arguments and complete pairs are not.
+#[test]
+fn calls_excel_refuses_at_entry_do_not_parse() {
+    for source in [
+        "=ABS()",
+        "=ABS(1,2)",
+        "=SUM()",
+        "=IF(1)",
+        "=NOW(1)",
+        "=CHOOSE(1)",
+        "=COUNTIF(A1:A2)",
+        "=COUNTIFS(A1,A1,A1,A1,A1)",
+        "=SUMIFS(A1,A1,A1,A1,A1,A1)",
+        "=IFS(A1,A1,A1)",
+        "=COUNTIF(1,1)",
+        "=COUNTIF({1,2},1)",
+        "=SUMIF(A1:A2,1,{1,2})",
+        "=COUNTBLANK(1)",
+        "=ROW({1})",
+        "=COLUMN(1)",
+        "=SUMIFS(A1:A2,{1,2},1)",
+        "=COUNTIFS(A1,A1,1,A1)",
+        "=OFFSET({1},0,0)",
+        "=SUBTOTAL(9,1)",
+        "=CELL(A1,1)",
+    ] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    // These functions come with the analysis functions.
+    #[cfg(feature = "analysis")]
+    for source in [
+        "=TEXTSPLIT(A1)",
+        "=REDUCE(A1,A1)",
+        "=RANK(1,{1,2})",
+        "=DSUM({1},1,A1:A2)",
+        "=AGGREGATE(A1,A1,A1,A1,1)",
+    ] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    for source in [
+        "=SUM(A1)",
+        "=IF(A1,A1)",
+        "=COUNTIF(A1,A1)",
+        "=COUNTIFS(A1,A1,A1,A1)",
+        "=SUMIFS(A1,A1,A1)",
+        "=SWITCH(A1,A1,A1,A1)",
+        "=SORTBY(A1,A1)",
+        "=SORTBY(A1,A1,A1,A1,A1)",
+        "=GETPIVOTDATA(A1,A1,A1)",
+        "=DSUM(A1:A2,1,{1})",
+        "=INDEX(1,1)",
+        "=ROWS(1)",
+        "=AGGREGATE(9,0,1)",
+        "=AGGREGATE(A1,A1,1,1)",
+        "=BYROW(A1)",
+    ] {
+        assert!(parse(source).is_ok(), "{source} should parse");
+    }
+}

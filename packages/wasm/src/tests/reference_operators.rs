@@ -194,8 +194,8 @@ fn a_three_d_reference_aggregates_the_same_cells_on_every_sheet_of_the_span() {
         store.set_formula(summary, row % 3, row / 3, formula, 0);
     }
     store.recompute(summary);
-    for (row, (formula, expected)) in cases.iter().enumerate() {
-        let (row, col) = (row % 3, row / 3);
+    for (index, (formula, expected)) in cases.iter().enumerate() {
+        let (row, col) = (index % 3, index / 3);
         let actual = string(&store, summary, row, col)
             .unwrap_or_else(|| number(&store, summary, row, col).to_string());
         assert_eq!(&actual, expected, "{formula}");

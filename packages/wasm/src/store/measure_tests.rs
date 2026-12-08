@@ -585,10 +585,10 @@ fn calculate_removes_axis_field_filters() {
                 _ => Value::Number(qty(&context)),
             };
             match (&cell.actual, &expected) {
-                (Value::Number(actual), Value::Number(expected)) => {
+                (Value::Number(actual_number), Value::Number(expected_number)) => {
                     assert!(
-                        (actual - expected).abs() < 1e-9,
-                        "measure {} at {:?}: {actual} vs {expected}",
+                        (actual_number - expected_number).abs() < 1e-9,
+                        "measure {} at {:?}: {actual_number} vs {expected_number}",
                         cell.slot,
                         cell.at
                     );

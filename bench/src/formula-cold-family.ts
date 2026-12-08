@@ -7,7 +7,7 @@
  *   SHEETWRITE_BENCH_ENGINE=cold-family bun run src/formula-cold-family.ts <case>
  *
  * A formula records the families it needs while they are missing, shows
- * `#LOADING!`, and recalculates once `families.loadPending()` brings them. An
+ * `#GETTING_DATA`, and recalculates once `families.loadPending()` brings them. An
  * engine call outside a formula (pivots, XLSX conversion, memory state) is
  * refused instead, and its caller loads the family, as core does.
  */

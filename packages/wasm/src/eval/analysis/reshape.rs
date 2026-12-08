@@ -10,6 +10,7 @@
 use std::cmp::Ordering;
 
 use super::super::array::{ast_produces_array, Shapes};
+use super::super::calc_reason::CalcReason;
 use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
@@ -459,9 +460,7 @@ impl Inputs {
             return Err(FormulaError::Num);
         }
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         let bytes = self
             .bytes
             .checked_add(cells * size_of::<Value>())
@@ -553,7 +552,7 @@ fn flatten(
         }
     }
     if values.values.is_empty() {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     let (rows, cols) = if function == Function::TOCOL {
         (values.values.len(), 1)

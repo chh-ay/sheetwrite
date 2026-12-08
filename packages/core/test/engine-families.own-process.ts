@@ -22,7 +22,7 @@ if (process.env.SHEETWRITE_ENGINE_FAMILIES !== "lazy") {
   throw new Error("Run this file with SHEETWRITE_ENGINE_FAMILIES=lazy; see own-process.test.ts");
 }
 
-const LOADING = "#LOADING!";
+const LOADING = "#GETTING_DATA";
 
 /** The next change event of `store` that a commit did not send: a family arrived. */
 function family_arrival(store: SheetwriteStore): Promise<ChangeEvent> {
@@ -68,7 +68,7 @@ describe("engine families", () => {
     expect(loaded_at_setup).toBe(true);
   });
 
-  it("shows #LOADING! until a formula's family arrives, then its value after one change event", async () => {
+  it("shows #GETTING_DATA until a formula's family arrives, then its value after one change event", async () => {
     expect(isEngineFamilyLoaded("stats")).toBe(false);
     const store = new SheetwriteStore(makeWorkbook(2));
     const addr = { sheet: "s1", row: 0, col: 0 };

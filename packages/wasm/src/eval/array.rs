@@ -12,10 +12,12 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, RangeFlags, Shape, SheetRef};
+#[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{FormulaError, Value};
 
+use super::calc_reason::CalcReason;
 use super::expand_let_ast;
 use super::index::index_selects_whole_axis;
 use super::lookup::{integer_arg, option_code};
@@ -27,6 +29,13 @@ use super::range_view::{RowReader, ValueRows};
 use super::reference::{RewriteAt, RewriteScope};
 use super::value::{bool_from_value, compare_values, number_from_value};
 use super::{placed_cell, EvalAt, EvalPass};
+
+mod produces;
+
+pub(crate) use produces::ast_produces_array;
+pub(crate) use produces::node_shape;
+pub(crate) use produces::produces_array_with;
+pub(crate) use produces::Shapes;
 
 pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     match ast? {
@@ -67,201 +76,8 @@ pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     }
 }
 
-/// What shape checks know about LAMBDA parameters and the named LAMBDAs
-/// they call; the default engine has no LAMBDA, so it knows nothing and
-/// costs nothing. A defined name's own shape is marked on its use
-/// ([`Ast::DefinedName`]), so no check reads it.
-#[cfg(feature = "analysis")]
-pub(crate) use super::analysis::lambda::Shapes;
-
-#[cfg(not(feature = "analysis"))]
-#[derive(Clone, Copy)]
-pub(crate) struct Shapes<'a>(std::marker::PhantomData<&'a ()>);
-
-#[cfg(not(feature = "analysis"))]
-impl<'a> Shapes<'a> {
-    /// A formula's own shape, outside every call. `_names` serves the
-    /// analysis engine's named LAMBDA calls; this engine has none.
-    pub(crate) const fn top(_names: NameScope<'a>) -> Self {
-        Self(std::marker::PhantomData)
-    }
-}
-
-/// Whether `ast` evaluates to an array. A LAMBDA parameter's shape comes
-/// from `shapes`: [`Shapes::top`] outside every call. A value, a cell or a
-/// written range, what most arguments are, is decided inline; every other
-/// node takes [`node_produces_array`].
-#[inline]
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node takes the full walk; listing them here would only repeat it"
-)]
-pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
-        Ast::Range(..) | Ast::AbsRange(..) => true,
-        _ => node_produces_array(ast, shapes),
-    }
-}
-
-/// [`ast_produces_array`] for the argument checks of every built-in call:
-/// a value, a cell, a written range, or a call or operator whose [`Shape`]
-/// was decided when it was built answers inline, and `shapes` is built only
-/// for any other node. On the full engine a [`Shapes`] is a call frame and
-/// scope written to the stack, not a free marker.
-#[inline]
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node takes the full walk; listing them here would only repeat it"
-)]
-pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes<'a>) -> bool {
-    match ast {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
-        Ast::Range(..) | Ast::AbsRange(..) => true,
-        Ast::Func(_, _, shape)
-        | Ast::Bin(_, _, _, shape)
-        | Ast::Cmp(_, _, _, shape)
-        | Ast::Neg(_, shape)
-        | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape)
-            if shape.get() != Shape::Dynamic =>
-        {
-            shape.get() == Shape::Array
-        }
-        _ => node_produces_array(ast, shapes()),
-    }
-}
-
-/// [`ast_produces_array`] of any other node. A call or operator whose
-/// [`Shape`] was decided when it was built answers without a walk; the
-/// rest are decided here.
-fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Func(_, _, shape)
-        | Ast::Bin(_, _, _, shape)
-        | Ast::Cmp(_, _, _, shape)
-        | Ast::Neg(_, shape)
-        | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape)
-            if shape.get() != Shape::Dynamic =>
-        {
-            shape.get() == Shape::Array
-        }
-        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect | Func::Intersect, ..) => true,
-        // LAMBDA parameters, calls and the analysis functions whose shape is
-        // decided when asked take one call out of line.
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::UnknownFunc(_) | Ast::Func(Func::Analysis(_), ..) => {
-            analysis_produces_array_family(ast, _shapes)
-        }
-        Ast::DefinedName(_, produces_array) => *produces_array,
-        Ast::Structured(reference) => reference.row_start != reference.row_end,
-        Ast::Range(..) | Ast::AbsRange(..) | Ast::Array(_) => true,
-        Ast::LetSlot { expression, .. } => ast_produces_array(expression, _shapes),
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            ast_produces_array(left, _shapes) || ast_produces_array(right, _shapes)
-        }
-        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-            ast_produces_array(inner, _shapes)
-        }
-        Ast::Func(
-            Func::Filter
-            | Func::Sort
-            | Func::Unique
-            | Func::Transpose
-            | Func::Sequence
-            | Func::Take
-            | Func::Drop
-            | Func::ChooseCols
-            | Func::ChooseRows
-            | Func::TrimRange,
-            ..,
-        ) => true,
-        Ast::Func(Func::Let, args, _) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
-        Ast::Func(Func::Index, args, _) => index_selects_whole_axis(args),
-        // A selecting argument that is an array lifts the call; an array in
-        // another argument is what the call can return.
-        Ast::Func(
-            Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
-            args,
-            _,
-        ) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
-        // A function that takes one value, given an array there.
-        Ast::Func(func, args, _) => super::lift::lifts(*func, args, _shapes),
-        _ => false,
-    }
-}
-
-/// [`node_produces_array`] of a LAMBDA parameter, a call of a name and an
-/// analysis function call whose shape is decided when asked: a family with
-/// array hooks, or an argument whose shape is. Out of line, so the checks of
-/// built-in calls stay as small as on the default engine; the suffix keeps
-/// wasm-opt from inlining it back.
-#[cfg(feature = "analysis")]
-#[inline(never)]
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "only LAMBDA parameters, calls of a name and analysis calls reach here"
-)]
-fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
-            super::analysis::lambda::produces_array(
-                super::analysis::lambda::Invocation::Call,
-                &call.args,
-                shapes,
-            )
-        }
-        Ast::Func(func @ Func::Analysis(id), args, _) => {
-            super::analysis::array_hooks(*id, args, shapes).is_some()
-                || super::lift::lifts(*func, args, shapes)
-        }
-        _ => false,
-    }
-}
-
-/// The [`Shape`] of `ast` as far as the tree decides it: the shape a call or
-/// operator was built with, and for any other node the one its kind gives.
-/// A node that binding or a rewrite can still turn into an array (a name, a
-/// structured or detached reference, a LET name, a LAMBDA parameter, an
-/// unknown call) is [`Shape::Dynamic`].
-pub(crate) fn node_shape(ast: &Ast) -> Shape {
-    match ast {
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Cell(..)
-        | Ast::AbsCell(..)
-        | Ast::SheetCell(_)
-        | Ast::InvalidRef => Shape::Scalar,
-        Ast::Range(..) | Ast::AbsRange(..) | Ast::Array(_) => Shape::Array,
-        Ast::Func(_, _, shape)
-        | Ast::Bin(_, _, _, shape)
-        | Ast::Cmp(_, _, _, shape)
-        | Ast::Neg(_, shape)
-        | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape) => shape.get(),
-        Ast::LetSlot { expression, .. } => node_shape(expression),
-        Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::SheetRange(_)
-        | Ast::SheetSpan(_)
-        | Ast::UnknownFunc(_)
-        | Ast::LetName { .. } => Shape::Dynamic,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } => Shape::Dynamic,
-        #[cfg(feature = "analysis")]
-        Ast::Lambda(_) | Ast::RegexPattern(_) => Shape::Scalar,
-    }
-}
-
 /// The [`Shape`] of a call of `func` with `args`, decided once when the call
-/// is built ([`Ast::call`]). It follows [`node_produces_array`] arm by arm:
+/// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm:
 /// OFFSET, INDIRECT, `A1#` and a family with array hooks are decided when
 /// asked, the array functions are arrays, LET and the branch functions are
 /// arrays when an argument is, INDEX when it selects a whole row or column,
@@ -312,15 +128,15 @@ fn sequence_shape(args: &[Ast]) -> Result<(usize, usize, usize), FormulaError> {
     if requested_rows <= 0 || requested_cols <= 0 {
         return Err(FormulaError::Value);
     }
-    let rows = usize::try_from(requested_rows).map_err(|_| FormulaError::Num)?;
-    let cols = usize::try_from(requested_cols).map_err(|_| FormulaError::Num)?;
+    let rows = usize::try_from(requested_rows)?;
+    let cols = usize::try_from(requested_cols)?;
     let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
     Ok((rows, cols, cells))
 }
 
 fn transformed_axis_bound(size: usize, requested: i64, drop: bool) -> Result<usize, FormulaError> {
     if requested == 0 {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     let magnitude = usize::try_from(requested.unsigned_abs()).unwrap_or(usize::MAX);
     let selected = magnitude.min(size);
@@ -330,7 +146,7 @@ fn transformed_axis_bound(size: usize, requested: i64, drop: bool) -> Result<usi
         selected
     };
     if output == 0 {
-        Err(FormulaError::Calc)
+        Err(CalcReason::EmptyArray.error())
     } else {
         Ok(output)
     }
@@ -445,15 +261,15 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
                 let names = self.name_scope(formula_sheet);
-                if let Some(hooks) = super::analysis::array_hooks(*id, args, pass.shapes(names)) {
-                    return Some(runtime_reference_bound(
-                        ast,
-                        (hooks.bound)(self, *id, args, formula_sheet, pass),
-                        names,
-                    ));
+                if super::lift::lifts(*func, args, pass.shapes(names)) {
+                    return Some(self.lifted_bound(ast, formula_sheet, pass));
                 }
-                super::lift::lifts(*func, args, pass.shapes(names))
-                    .then(|| self.lifted_bound(ast, formula_sheet, pass))
+                let hooks = super::analysis::array_hooks(*id, args, pass.shapes(names))?;
+                Some(runtime_reference_bound(
+                    ast,
+                    (hooks.bound)(self, *id, args, formula_sheet, pass),
+                    names,
+                ))
             }
             Ast::Range(..)
             | Ast::AbsRange(..)
@@ -667,12 +483,16 @@ impl CellStore {
                 Err(FormulaError::Loading)
             }
             #[cfg(feature = "analysis")]
-            Ast::Func(Func::Analysis(id), args, _) => {
-                match super::analysis::array_hooks(*id, args, pass.shapes(self.name_scope(sheet))) {
-                    Some(hooks) => {
-                        (hooks.evaluate)(self, *id, args, EvalAt::new(sheet, depth + 1), pass)
-                    }
-                    None => self.eval_lifted_family(ast, sheet, pass, depth + 1)?,
+            // An array in a value argument lifts even a function that returns
+            // an array of its own (TEXTSPLIT, MUNIT, MAKEARRAY): each element
+            // keeps the top-left value of its own result, as SEQUENCE does.
+            Ast::Func(func @ Func::Analysis(id), args, _) => {
+                let shapes = pass.shapes(self.name_scope(sheet));
+                if super::lift::lifts(*func, args, shapes) {
+                    self.eval_lifted_family(ast, sheet, pass, depth + 1)?
+                } else {
+                    let hooks = super::analysis::array_hooks(*id, args, shapes)?;
+                    (hooks.evaluate)(self, *id, args, EvalAt::new(sheet, depth + 1), pass)
                 }
             }
             Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(..) => {
@@ -916,10 +736,10 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
                 let shapes = pass.shapes(self.name_scope(formula_sheet));
+                if super::lift::lifts(*func, args, shapes) {
+                    return self.lifted_shape(*func, args, formula_sheet, pass);
+                }
                 let Some(hooks) = super::analysis::array_hooks(*id, args, shapes) else {
-                    if super::lift::lifts(*func, args, shapes) {
-                        return self.lifted_shape(*func, args, formula_sheet, pass);
-                    }
                     return Err(FormulaError::Value);
                 };
                 let (rows, cols, cells) = (hooks.shape)(self, *id, args, formula_sheet, pass)?;
@@ -1162,7 +982,7 @@ impl CellStore {
         }
         if selected.is_empty() {
             let Some(empty) = optional_ast(args, 2) else {
-                return Err(FormulaError::Calc);
+                return Err(CalcReason::EmptyArray.error());
             };
             return Ok(ValueRows::matrix(EvalMatrix::new(
                 1,
@@ -1364,7 +1184,7 @@ impl CellStore {
             .filter_map(|(item, count, _)| (!exactly_once || count == 1).then_some(item))
             .collect();
         if retained.is_empty() {
-            return Err(FormulaError::Calc);
+            return Err(CalcReason::EmptyArray.error());
         }
         if !by_col {
             return Ok(array.pick(retained.into_iter()));
@@ -1397,9 +1217,7 @@ impl CellStore {
         EvalMatrix::validate_shape(source.cols, source.rows, 2, 0)?;
         source.validate_copies(2)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(source.values.len())
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(source.values.len())?;
         for row in 0..source.cols {
             for col in 0..source.rows {
                 values.push(source.values[col * source.cols + row].clone());
@@ -1445,9 +1263,7 @@ impl CellStore {
         let cols = trimmed_span(source.cols, first_col, last_col, trim_cols);
         let mut values = Vec::new();
 
-        values
-            .try_reserve_exact((rows.end - rows.start) * (cols.end - cols.start))
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact((rows.end - rows.start) * (cols.end - cols.start))?;
 
         for row in rows.clone() {
             for col in cols.clone() {
@@ -1502,15 +1318,13 @@ impl CellStore {
         if requested_rows <= 0 || requested_cols <= 0 {
             return Err(FormulaError::Value);
         }
-        let rows = usize::try_from(requested_rows).map_err(|_| FormulaError::Num)?;
-        let cols = usize::try_from(requested_cols).map_err(|_| FormulaError::Num)?;
+        let rows = usize::try_from(requested_rows)?;
+        let cols = usize::try_from(requested_cols)?;
         let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
         let start = number_from_value(&scalar(2, Value::Number(1.0), pass))?;
         let step = number_from_value(&scalar(3, Value::Number(1.0), pass))?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for index in 0..cells {
             let value = start + step * index as f64;
             if !value.is_finite() {
@@ -1540,7 +1354,7 @@ impl CellStore {
             None => None,
         };
         if rows == 0 || requested_cols == Some(0) {
-            return Err(FormulaError::Calc);
+            return Err(CalcReason::EmptyArray.error());
         }
         let source = self.eval_rows_arg(&args[0], sheet, pass, depth + 1)?;
         let (source_rows, source_cols) = source.shape();
@@ -1587,9 +1401,7 @@ impl CellStore {
         // `ValueRows` spans only whole rows, so a column cut is copied.
         let matrix = source.into_matrix();
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for row in row_start..row_start + output_rows {
             for col in col_start..col_start + output_cols {
                 values.push(matrix.values[row * matrix.cols + col].clone());
@@ -1625,9 +1437,7 @@ impl CellStore {
         };
         EvalMatrix::validate_shape(selector_shape.0, selector_shape.1, 0, index_bytes)?;
         let mut indices = Vec::new();
-        indices
-            .try_reserve_exact(selector_count)
-            .map_err(|_| FormulaError::Num)?;
+        indices.try_reserve_exact(selector_count)?;
         for ast in &args[1..] {
             let index = integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
             if index == 0 {
@@ -1658,7 +1468,7 @@ impl CellStore {
             if normalized >= dimension {
                 return Err(FormulaError::Value);
             }
-            *index = i32::try_from(normalized).map_err(|_| FormulaError::Num)?;
+            *index = i32::try_from(normalized)?;
         }
         if rows_axis {
             return Ok(source.pick(indices.into_iter().map(|row| row as usize)));
@@ -1667,9 +1477,7 @@ impl CellStore {
         // `ValueRows` picks only rows, so chosen columns are copied.
         let matrix = source.into_matrix();
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for row in 0..matrix.rows {
             for &col in &indices {
                 values.push(matrix.values[row * matrix.cols + col as usize].clone());

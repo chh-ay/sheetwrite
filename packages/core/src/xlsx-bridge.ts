@@ -316,7 +316,31 @@ function sheet_spills(
   return spills;
 }
 
-/** Each worksheet's formula and reference values, which Excel files cache in the formula cells. */
+/** Columns per row in a blocked-spill key; above any sheet's column count. */
+const BLOCKED_SPILL_KEY_COLUMNS = 2 ** 24;
+
+/** The rows and columns each blocked spill of `sheet` would cover, by its anchor's key. */
+function blocked_spills(
+  engine: StoreDataEngine,
+  sheet: SheetId,
+): Map<number, { rows: number; cols: number }> {
+  const blocked = new Map<number, { rows: number; cols: number }>();
+  const ranges = engine.blockedSpillRanges(sheet);
+  for (let index = 0; index < ranges.length; index += 4) {
+    const [row = 0, col = 0, row_end = 0, col_end = 0] = ranges.subarray(index, index + 4);
+    blocked.set(row * BLOCKED_SPILL_KEY_COLUMNS + col, {
+      rows: row_end - row + 1,
+      cols: col_end - col + 1,
+    });
+  }
+  return blocked;
+}
+
+/**
+ * Each worksheet's formula and reference values, which Excel files cache in
+ * the formula cells, with why a formula shows `#SPILL!` or `#CALC!`, which
+ * they keep beside the error.
+ */
 function sheet_formula_values(
   engine: StoreDataEngine,
   sheets: readonly SheetSnapshot[],
@@ -324,18 +348,36 @@ function sheet_formula_values(
   const values = new Map<SheetId, XlsxFormulaValueExport[]>();
   for (const sheet of sheets) {
     if (isDashboard(sheet)) continue;
-    const cells: { row: number; col: number }[] = [];
+    const cells: { row: number; col: number; formula: string | undefined }[] = [];
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
-        if (cell.value.kind === "literal") continue;
-        cells.push({ row: block.startRow + cell.rowOffset, col: block.startCol + cell.colOffset });
+        if (cell.value.kind !== "formula" && cell.value.kind !== "ref") continue;
+        cells.push({
+          row: block.startRow + cell.rowOffset,
+          col: block.startCol + cell.colOffset,
+          formula: cell.value.kind === "formula" ? cell.value.src : undefined,
+        });
       }
     }
     if (cells.length === 0) continue;
     const resolved = engine.captureResolvedCells(sheet.id, cells);
+    let blocked: Map<number, { rows: number; cols: number }> | undefined;
     values.set(
       sheet.id,
-      cells.map(({ row, col }, index) => ({ row, col, value: resolved[index]?.resolved ?? null })),
+      cells.map(({ row, col, formula }, index): XlsxFormulaValueExport => {
+        const value = resolved[index]?.resolved ?? null;
+        if (value === "#SPILL!" && formula !== undefined) {
+          blocked ??= blocked_spills(engine, sheet.id);
+          const spill = blocked.get(row * BLOCKED_SPILL_KEY_COLUMNS + col);
+          return spill ? { row, col, value, blockedSpill: spill } : { row, col, value };
+        }
+        if (value === "#CALC!" && formula !== undefined) {
+          const source = formula.startsWith("=") ? formula : `=${formula}`;
+          const sub_type = engine.calcErrorSubType({ sheet: sheet.id, row, col }, source);
+          return sub_type > 0 ? { row, col, value, calcSubType: sub_type } : { row, col, value };
+        }
+        return { row, col, value };
+      }),
     );
   }
   return values;

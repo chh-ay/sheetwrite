@@ -110,7 +110,7 @@ Before its rows arrive, a cell shows a static placeholder bar in both storage mo
 
 ## Cells that visible formulas read
 
-A visible formula can read cells outside the visible window. For example, a variance column can read a plan column far to the right. The grid asks the engine which same-sheet cells the painted formulas read, also through other formulas, and requests those cells with the window. This includes frozen bands, overscan, and merge anchors reached by the paint plan. The formula then resolves instead of staying `#LOADING!`.
+A visible formula can read cells outside the visible window. For example, a variance column can read a plan column far to the right. The grid asks the engine which same-sheet cells the painted formulas read, also through other formulas, and requests those cells with the window. This includes frozen bands, overscan, and merge anchors reached by the paint plan. The formula then resolves instead of staying `#GETTING_DATA`.
 
 - One shared 32,768-cell budget bounds dependency loading across these roots. A whole-column read does not load the full column in one window.
 - The painted cells and their bounded dependency closure stay protected from clean-cache eviction while visible.

@@ -44,6 +44,13 @@ pub(crate) struct ParseFeatures {
     pub(crate) regex: bool,
 }
 
+/// A formula parsed with its sheets and tables bound, and the resolution
+/// steps it still needs.
+pub(crate) struct ParsedFormula {
+    pub(crate) ast: Ast,
+    pub(crate) features: ParseFeatures,
+}
+
 /// Binary operator levels, loosest first. A comparison does not chain.
 const COMPARISON: u8 = 1;
 const CONCATENATION: u8 = 2;
@@ -374,6 +381,7 @@ impl<'a> Parser<'a, '_> {
                 _ => return Err("Use , ; or } between the values of an array constant.".into()),
             }
         }
+        #[expect(clippy::map_err_ignore, reason = "only a width past u32 fails")]
         let width =
             u32::try_from(cols).map_err(|_| "The array constant is too wide.".to_owned())?;
         Ok(Ast::Array(Box::new(ArrayLiteral {
@@ -549,6 +557,13 @@ impl<'a> Parser<'a, '_> {
             return Err(TOO_MANY_ARGUMENTS.into());
         }
         self.close_paren()?;
+        // A built-in function's call that Excel refuses at entry, as typed
+        // entry refuses it: a wrong argument count or a value where a
+        // reference must be.
+        let call_args = self.args.get(first..).unwrap_or(&[]);
+        if let Some(refusal) = func.and_then(|found| signatures::entry_refusal(found, call_args)) {
+            return Err(refusal);
+        }
         let args: Box<[Ast]> = self.args.drain(first..).collect();
         Ok(if let Some(known) = func {
             Ast::call(known, args)
@@ -845,21 +860,27 @@ pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
 /// [`parse_with_features`], binding sheet names to their stable handles,
 /// placing 3-D references and binding table references while the tree is
 /// built. During ingest, a formula of the same shape as one parsed before
-/// it gets a copy of that tree instead of a parse (`template`).
+/// it gets a copy of that tree instead of a parse (`template`). A formula
+/// that does not parse is `#VALUE!`; its caller stores the error, not the
+/// parser's message.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the store keeps #VALUE! for a formula that does not parse, not the message"
+)]
 pub(crate) fn parse_bound_with_features(
     src: &str,
     resolve: &SheetResolver<'_>,
     place_span: &SpanPlacer<'_>,
     bind_table: &TableBinder<'_>,
-) -> ParseResult {
-    parse_source(
-        src,
-        Some(SheetBinding {
-            resolve,
-            place_span,
-            bind_table,
-        }),
-    )
+) -> Result<ParsedFormula, FormulaError> {
+    let binding = SheetBinding {
+        resolve,
+        place_span,
+        bind_table,
+    };
+    parse_source(src, Some(binding))
+        .map(|(ast, features)| ParsedFormula { ast, features })
+        .map_err(|_| FormulaError::Value)
 }
 
 /// Formula text without its surrounding space and leading `=`.

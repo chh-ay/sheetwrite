@@ -681,14 +681,15 @@ fn r1c1_axis(text: &str, origin: u32, limit: usize) -> Result<u32, FormulaError>
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
     {
+        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 offset is #REF!")]
+        let offset = relative.parse::<i64>().map_err(|_| FormulaError::Ref)?;
         i64::from(origin)
-            .checked_add(relative.parse::<i64>().map_err(|_| FormulaError::Ref)?)
+            .checked_add(offset)
             .ok_or(FormulaError::Ref)?
     } else {
-        text.parse::<i64>()
-            .map_err(|_| FormulaError::Ref)?
-            .checked_sub(1)
-            .ok_or(FormulaError::Ref)?
+        #[expect(clippy::map_err_ignore, reason = "a non-numeric R1C1 index is #REF!")]
+        let position = text.parse::<i64>().map_err(|_| FormulaError::Ref)?;
+        position.checked_sub(1).ok_or(FormulaError::Ref)?
     };
     if coordinate < 0 || coordinate >= limit as i64 {
         return Err(FormulaError::Ref);

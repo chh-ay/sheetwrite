@@ -178,6 +178,50 @@ describe("raw spec-authored OOXML fidelity", () => {
     ).toEqual(
       expect.arrayContaining(["xl/slicerCaches/slicerCache1.xml", "xl/slicers/slicer1.xml"]),
     );
+
+    // Beside a live PivotTable slicer, Excel repairs the file unless the workbook lists the
+    // PivotTable slicer caches before the table slicer caches, and each list once.
+    const with_pivot = store.exportSnapshot();
+    const pivot_sheet = sheet("report", "Report", [[null]], {
+      rowCount: 30,
+      pivots: [
+        {
+          id: "by-region",
+          name: "By region",
+          source: { range: { sheet: raw, start: { row: 2, col: 0 }, end: { row: 4, col: 1 } } },
+          anchor: { row: 0, col: 0 },
+          rows: [0],
+          columns: [],
+          values: [{ field: 1, aggregation: "SUM" }],
+        },
+      ],
+    });
+    pivot_sheet.order = with_pivot.sheets.length;
+    pivot_sheet.slicers = [
+      {
+        kind: "slicer",
+        id: "pivot-region",
+        name: "Pivot region",
+        anchor: { row: 20, col: 0, offsetX: 0, offsetY: 0, width: 144, height: 192 },
+        pivots: ["by-region"],
+        field: 0,
+      },
+    ];
+    with_pivot.sheets.push(pivot_sheet);
+    const both = await backend.toXlsxWorkbook(with_pivot);
+    expect(packageProblems(both)).toEqual([]);
+    expect(
+      [...partText(both, "xl/workbook.xml").matchAll(/<ext uri="(\{[^}]+\})"/gu)].map(
+        (match) => match[1],
+      ),
+    ).toEqual(["{BBE1A952-AA13-448e-AADC-164F8A28A991}", "{46BE6895-7355-4a93-B00E-2C351335B9C9}"]);
+    // Excel names a new cache after its source field, numbered past the kept table slicer's.
+    expect(partText(both, "xl/slicerCaches/slicerCache2.xml")).toContain(
+      'name="Slicer_Region1" sourceName="Region"',
+    );
+    expect(partText(both, "xl/workbook.xml")).toContain(
+      '<definedName name="Slicer_Region1">#N/A</definedName>',
+    );
     store.dispose();
   });
 
@@ -198,6 +242,52 @@ describe("raw spec-authored OOXML fidelity", () => {
       { code: "unsupported-feature", name: "Broken" },
     ]);
     store.dispose();
+  });
+
+  it("drops a cell formula Excel refuses at entry and keeps the cell's value, on import and export", async () => {
+    await initSheetwrite();
+    // Excel 16.0 refuses these at entry and removes them from a file it opens.
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(
+      one_sheet(
+        '<sheetData><row r="1"><c r="A1"><f>COUNTIF(1,1)</f><v>5</v></c><c r="B1" t="e"><f>ABS(1,2)</f><v>#VALUE!</v></c><c r="C1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData>',
+      ),
+      { onWarning: on_warning },
+    );
+    expect(valuesOf(imported)).toEqual([
+      literal(5),
+      { kind: "error", error: "#VALUE!" },
+      formula("=SUM(1,2)"),
+    ]);
+    expect(warnings.map(({ code, cell }) => ({ code, cell }))).toEqual([
+      { code: "formula-loss", cell: "A1" },
+      { code: "formula-loss", cell: "B1" },
+    ]);
+
+    // The values a store gives the two formulas, as core passes them to the writer.
+    const exported = collectWarnings();
+    const bytes = await backend.toXlsxWorkbook(
+      book([sheet("s", "Sheet1", [[formula("=ROW(1)"), formula("=SUM(1,2)")]])]),
+      { onWarning: exported.onWarning },
+      {
+        formulaValues: new Map([
+          [
+            "s",
+            [
+              { row: 0, col: 0, value: "#VALUE!" },
+              { row: 0, col: 1, value: 3 },
+            ],
+          ],
+        ]),
+      },
+    );
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(
+      '<c r="A1" t="e"><v>#VALUE!</v></c><c r="B1"><f>SUM(1,2)</f><v>3</v></c>',
+    );
+    expect(exported.warnings.map(({ code, cell }) => ({ code, cell }))).toEqual([
+      { code: "formula-loss", cell: "A1" },
+    ]);
+    expect(packageProblems(bytes)).toEqual([]);
   });
 
   it("accepts Strict namespaces and relationship types", async () => {
@@ -702,6 +792,60 @@ describe("raw spec-authored OOXML fidelity", () => {
     expect(partText(exported, "xl/worksheets/sheet1.xml")).toContain('t="e"><v>#N/A</v>');
     expect(valuesOf(await round_trip(bytes))).toEqual([
       { kind: "error", error: "#DIV/0!" },
+      { kind: "error", error: "#N/A" },
+    ]);
+
+    // Excel 16.0 saves a typed #SPILL! and #CALC! as #VALUE! with a rich
+    // value that holds the error (errorType 8 and 13), and a typed
+    // #GETTING_DATA as #N/A.
+    const richdata = "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata";
+    const relationships = "http://schemas.microsoft.com/office/2017/06/relationships";
+    const excel = one_sheet(
+      '<sheetData><row r="1"><c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e" vm="2"><v>#VALUE!</v></c></row></sheetData>',
+      {
+        workbookRelationships:
+          `<Relationship Id="rId8" Type="${TRANSITIONAL_REL}/sheetMetadata" Target="metadata.xml"/>` +
+          `<Relationship Id="rId9" Type="${relationships}/rdRichValue" Target="richData/rdrichvalue.xml"/>` +
+          `<Relationship Id="rId10" Type="${relationships}/rdRichValueStructure" Target="richData/rdrichvaluestructure.xml"/>`,
+        extraFiles: {
+          "xl/metadata.xml": `<metadata xmlns="${TRANSITIONAL_MAIN}" xmlns:xlrd="${richdata}"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="2"><bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="0"/></ext></extLst></bk><bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="1"/></ext></extLst></bk></futureMetadata><valueMetadata count="2"><bk><rc t="1" v="0"/></bk><bk><rc t="1" v="1"/></bk></valueMetadata></metadata>`,
+          "xl/richData/rdrichvalue.xml": `<rvData xmlns="${richdata}" count="2"><rv s="0"><v>8</v><v>0</v></rv><rv s="0"><v>13</v><v>0</v></rv></rvData>`,
+          "xl/richData/rdrichvaluestructure.xml": `<rvStructures xmlns="${richdata}" count="1"><s t="_error"><k n="errorType" t="i"/><k n="subType" t="i"/></s></rvStructures>`,
+        },
+        extraOverrides: [
+          '<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>',
+          '<Override PartName="/xl/richData/rdrichvalue.xml" ContentType="application/vnd.ms-excel.rdrichvalue+xml"/>',
+          '<Override PartName="/xl/richData/rdrichvaluestructure.xml" ContentType="application/vnd.ms-excel.rdrichvaluestructure+xml"/>',
+        ],
+      },
+    );
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(excel, { onWarning: on_warning });
+    expect(warnings).toEqual([]);
+    expect(valuesOf(imported)).toEqual([
+      { kind: "error", error: "#SPILL!" },
+      { kind: "error", error: "#CALC!" },
+    ]);
+    const typed = book([
+      sheet("s", "Typed", [
+        [
+          { kind: "error", error: "#SPILL!" },
+          { kind: "error", error: "#CALC!" },
+          { kind: "error", error: "#GETTING_DATA" },
+        ],
+      ]),
+    ]);
+    const written = await backend.toXlsxWorkbook(typed);
+    expect(partText(written, "xl/worksheets/sheet1.xml")).toContain(
+      '<c r="A1" t="e" vm="1"><v>#VALUE!</v></c><c r="B1" t="e" vm="2"><v>#VALUE!</v></c><c r="C1" t="e"><v>#N/A</v></c>',
+    );
+    expect(partText(written, "xl/richData/rdrichvalue.xml")).toContain(
+      '<rv s="0"><v>8</v><v>0</v></rv><rv s="0"><v>13</v><v>0</v></rv>',
+    );
+    expect(packageProblems(written)).toEqual([]);
+    expect(valuesOf(await backend.fromXlsxWorkbook(written))).toEqual([
+      { kind: "error", error: "#SPILL!" },
+      { kind: "error", error: "#CALC!" },
       { kind: "error", error: "#N/A" },
     ]);
   });

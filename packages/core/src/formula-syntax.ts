@@ -77,16 +77,25 @@ const OPEN_ENDED: ReadonlySet<RawKind> = new Set(["op", "colon", "bang", "comma"
  * `text` with the closing parentheses added when only they are missing at
  * the end. Otherwise the first problem Excel refuses the formula for: a
  * syntax error, a call of a known function with the wrong number of
- * arguments, or a value where an argument must be a reference
- * (`=COUNTIF(1,">0")`). Excel stores nothing and says "There's a problem
- * with this formula". Without `functions`, argument counts are not checked.
+ * arguments, a value where an argument must be a reference
+ * (`=COUNTIF(1,">0")`), a LAMBDA parameter that is not a name, or a value
+ * in a union (`=SUM((A1,1))`). Excel stores nothing and says "There's a
+ * problem with this formula". Without `functions`, argument counts are not
+ * checked.
  */
 export function formulaEntry(
   text: string,
   functions: ReadonlyMap<string, FormulaFunctionMetadata> = NO_FUNCTIONS,
 ): string | FormulaDiagnostic {
   const entry = parsed_entry(text);
-  if (typeof entry !== "string") return entry;
+  if (typeof entry !== "string") {
+    // The engine refuses a call Excel refuses at entry with the message the
+    // call's own diagnostic has, which marks the call instead of its `)`.
+    const same = call_problems(formulaTokens(text), functions).find(
+      (problem) => problem.refused && problem.diagnostic.message === entry.message,
+    );
+    return same?.diagnostic ?? entry;
+  }
 
   const refused = call_problems(formulaTokens(entry), functions).find((problem) => problem.refused);
   return refused === undefined ? entry : refused.diagnostic;
@@ -171,15 +180,36 @@ export function scanCalls(
   return { calls, open };
 }
 
-/** Minimum and maximum argument counts that a function's argument metadata allows. */
-function arity(args: readonly FormulaArgumentMetadata[]): { min: number; max: number } {
+/**
+ * The argument counts a function's argument metadata allows, as the engine
+ * checks them (`calc/signatures.rs`): a required pair counts two, and
+ * `pairsOffset`, when set, is the count of the other arguments, which the
+ * argument count minus it must leave even. Pairs must be complete only when
+ * every other argument is required and given once.
+ */
+function arity(args: readonly FormulaArgumentMetadata[]): {
+  min: number;
+  max: number;
+  pairsOffset: number | undefined;
+} {
   let min = 0;
   for (const argument of args) {
-    if (argument.optional !== true) min += 1;
+    if (argument.optional !== true) min += argument.paired === true ? 2 : 1;
   }
 
   const repeats = args.some((argument) => argument.repeating === true);
-  return { min, max: repeats ? Number.POSITIVE_INFINITY : args.length };
+  const pair = args.findIndex((argument) => argument.paired === true);
+  const complete_pairs =
+    pair >= 0 &&
+    args.every(
+      (argument, index) =>
+        argument.optional !== true && (index === pair || argument.repeating !== true),
+    );
+  return {
+    min,
+    max: repeats ? Number.POSITIVE_INFINITY : args.length,
+    pairsOffset: complete_pairs ? args.length - 1 : undefined,
+  };
 }
 
 function argument_word(count: number): string {
@@ -191,25 +221,81 @@ function mark(token: RawToken, message: string): FormulaDiagnostic {
 }
 
 /**
- * The arguments that must be references, by function and argument index.
- * Excel refuses a formula that gives one of them a value, such as
- * `=COUNTIF(1/0,">1")`, `=ROW(1)` or `=OFFSET(1,0,0)`.
+ * Whether argument `index` of a call to a function with argument metadata
+ * `args` must be a reference. Excel refuses a formula that gives one a value,
+ * such as `=COUNTIF(1/0,">1")`, `=ROW(1)` or a RANK whose `ref` is an array
+ * constant, and removes it from a workbook it opens. From the repeating
+ * argument on, a pair's first argument is every second index.
  */
-const REFERENCE_ARGUMENTS: Readonly<Record<string, (index: number) => boolean>> = {
-  COUNTIF: (index) => index === 0,
-  SUMIF: (index) => index === 0 || index === 2,
-  AVERAGEIF: (index) => index === 0 || index === 2,
-  COUNTIFS: (index) => index % 2 === 0,
-  SUMIFS: (index) => index === 0 || index % 2 === 1,
-  AVERAGEIFS: (index) => index === 0 || index % 2 === 1,
-  MAXIFS: (index) => index === 0 || index % 2 === 1,
-  MINIFS: (index) => index === 0 || index % 2 === 1,
-  COUNTBLANK: (index) => index === 0,
-  ROW: (index) => index === 0,
-  COLUMN: (index) => index === 0,
-  AREAS: (index) => index === 0,
-  OFFSET: (index) => index === 0,
-};
+function refuses_value(args: readonly FormulaArgumentMetadata[], index: number): boolean {
+  const repeat = args.findIndex((argument) => argument.repeating === true);
+  if (repeat < 0 || index < repeat) return args[index]?.refusesValues === true;
+  const refuses = args[repeat]?.refusesValues;
+  return refuses === true || (refuses === "first" && (index - repeat) % 2 === 0);
+}
+
+/** A problem Excel refuses at entry, marking the tokens from `first` to `last`. */
+function refused_span(first: RawToken, last: RawToken, message: string): CallProblem {
+  return {
+    diagnostic: { from: first.from, to: last.to, message, incomplete: false },
+    refused: true,
+  };
+}
+
+/**
+ * The LAMBDA parameters of `call` that are not one name, such as `1/0` or
+ * `C1:C2`. Excel refuses them at entry and removes them from a workbook it
+ * opens.
+ */
+function lambda_parameter_problems(tokens: readonly RawToken[], call: CallSpan): CallProblem[] {
+  const args = call_arguments(tokens, call.open);
+  return args.slice(0, -1).flatMap((arg) => {
+    const [first] = arg;
+    const last = arg.at(-1);
+    if (first === undefined || last === undefined) return [];
+    return arg.length === 1 && first.kind === "ident"
+      ? []
+      : [refused_span(first, last, "LAMBDA needs a name here, such as x, not a value.")];
+  });
+}
+
+/**
+ * The unions in `tokens` with a value beside a comma, such as `(C1,1/0)`:
+ * the comma inside parentheses that are not a call joins references only,
+ * and Excel refuses a value there at entry. Parentheses right after a `)`
+ * call a LAMBDA, as in `=LAMBDA(a,b,a+b)(1,2)`.
+ */
+function union_problems(tokens: readonly RawToken[]): CallProblem[] {
+  const problems: CallProblem[] = [];
+  const groups: { open: number; union: boolean }[] = [];
+  for (const [index, token] of tokens.entries()) {
+    if (token.kind === "lparen" || token.kind === "lbrace") {
+      groups.push({
+        open: index,
+        union:
+          token.kind === "lparen" &&
+          !isCallName(tokens, index - 1) &&
+          tokens[index - 1]?.kind !== "rparen",
+      });
+    } else if (token.kind === "rparen" || token.kind === "rbrace") {
+      const group = groups.pop();
+      if (group?.union !== true) continue;
+      const areas = call_arguments(tokens, group.open);
+      if (areas.length < 2) continue;
+      const value = areas.find(
+        (area) => area.length > 0 && area.every((part) => VALUE_KINDS.has(part.kind)),
+      );
+      const first = value?.[0];
+      const last = value?.at(-1);
+      if (first !== undefined && last !== undefined) {
+        problems.push(
+          refused_span(first, last, "A union needs references beside its commas, not a value."),
+        );
+      }
+    }
+  }
+  return problems;
+}
 
 /** Token kinds a value written in the formula is made of; a reference needs a name, a cell or a call. */
 const VALUE_KINDS: ReadonlySet<RawKind> = new Set([
@@ -255,12 +341,14 @@ interface CallProblem {
 }
 
 /**
- * Unknown functions, wrong argument counts and values where a reference must
- * be. A called name that the formula also uses bare is a LET or LAMBDA
- * parameter, so it is not unknown. An argument count is checked only after
- * the call's `)`, so a call that is still being typed is not short of
- * arguments, and only for a function in `functions`. Excel refuses the last
- * two at entry; an unknown name is stored and shows #NAME?.
+ * Unknown functions, wrong argument counts, incomplete pairs and values
+ * where a reference must be. A called name that the formula also uses bare
+ * is a LET or LAMBDA parameter, so it is not unknown. Arguments are checked
+ * only after the call's `)`, so a call that is still being typed is not
+ * short of arguments, and only for a function in `functions`, whose
+ * metadata comes from the same inventory as the engine's checks. Excel
+ * refuses all but the first at entry; an unknown name is stored and shows
+ * #NAME?.
  */
 function call_problems(
   tokens: readonly RawToken[],
@@ -275,28 +363,7 @@ function call_problems(
 
   for (const call of scanCalls(tokens).calls) {
     const key = call.name.text.toUpperCase();
-    const takes_reference = REFERENCE_ARGUMENTS[key];
-    if (call.closed && takes_reference !== undefined) {
-      const value = call_arguments(tokens, call.open).find(
-        (arg, index) =>
-          takes_reference(index) &&
-          arg.length > 0 &&
-          arg.every((token) => VALUE_KINDS.has(token.kind)),
-      );
-      const first = value?.[0];
-      const last = value?.at(-1);
-      if (first !== undefined && last !== undefined) {
-        problems.push({
-          diagnostic: {
-            from: first.from,
-            to: last.to,
-            message: `${key} needs a reference here, such as A1:A10, not a value.`,
-            incomplete: false,
-          },
-          refused: true,
-        });
-      }
-    }
+    if (call.closed && key === "LAMBDA") problems.push(...lambda_parameter_problems(tokens, call));
 
     const fn = functions.get(key);
     if (fn === undefined) {
@@ -310,8 +377,22 @@ function call_problems(
     }
     if (!call.closed) continue;
 
+    const value = call_arguments(tokens, call.open).find(
+      (arg, index) =>
+        refuses_value(fn.arguments, index) &&
+        arg.length > 0 &&
+        arg.every((token) => VALUE_KINDS.has(token.kind)),
+    );
+    const first = value?.[0];
+    const last = value?.at(-1);
+    if (first !== undefined && last !== undefined) {
+      problems.push(
+        refused_span(first, last, `${key} needs a reference here, such as A1:A10, not a value.`),
+      );
+    }
+
     const count = call.empty ? 0 : call.commas + 1;
-    const { min, max } = arity(fn.arguments);
+    const { min, max, pairsOffset: pairs_offset } = arity(fn.arguments);
     if (count < min) {
       problems.push({
         diagnostic: mark(call.name, `${key} needs at least ${min} ${argument_word(min)}.`),
@@ -322,16 +403,21 @@ function call_problems(
         diagnostic: mark(call.name, `${key} takes at most ${max} ${argument_word(max)}.`),
         refused: true,
       });
+    } else if (pairs_offset !== undefined && (count - pairs_offset) % 2 !== 0) {
+      problems.push({
+        diagnostic: mark(call.name, `${key} takes its last arguments in pairs.`),
+        refused: true,
+      });
     }
   }
 
-  return problems;
+  return [...problems, ...union_problems(tokens)];
 }
 
 /**
  * Unknown functions, wrong argument counts and values where a reference must
  * be, as formula help marks them (see `call_problems`). Without `functions`,
- * only the reference arguments are checked.
+ * only LAMBDA parameters and unions are checked.
  */
 export function checkCalls(
   tokens: readonly RawToken[],

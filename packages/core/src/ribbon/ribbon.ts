@@ -134,7 +134,7 @@ export class Ribbon {
     this.mode = options.mode ?? "full";
     this.tab_specs = shownTabs(registryTabs(), options.flags ?? {});
 
-    this.popup = new RibbonPopup(host);
+    this.popup = new RibbonPopup(host, options.icons);
     this.context = createCommandContext({
       grid,
       popup: this.popup,
@@ -437,6 +437,7 @@ export class Ribbon {
       role: "group",
       label: spec.label,
       focus: keyboard,
+      sheet: spec.label,
       onClose: () => trigger.before(body),
     });
   }
@@ -682,6 +683,8 @@ export class Ribbon {
       role: "group",
       label: "More groups",
       focus: keyboard,
+      // On a phone, fields show under the tab's name: "Slicer", "Table Design".
+      sheet: this.tab_specs[this.active_tab]?.label ?? "More groups",
       onClose: () => {
         for (const group of folded) group.element.prepend(group.body);
       },

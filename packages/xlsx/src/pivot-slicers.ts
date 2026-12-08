@@ -21,6 +21,7 @@ import { relationshipTypeMatches } from "./opc.js";
 import { samePivotItem } from "./pivot-groups.js";
 import type { PivotWrite, ReadPivotTable } from "./pivot.js";
 import { checkAbort, emitWarning, isAbort, type XlsxCodecContext } from "./resources.js";
+import type { SlicerLists } from "./slicers.js";
 import {
   decodeXstring,
   encodeXstring,
@@ -61,11 +62,6 @@ const SLICER_CACHE_CONTENT = "application/vnd.ms-excel.slicerCache+xml";
 const SLICER_CONTENT = "application/vnd.ms-excel.slicer+xml";
 const TIMELINE_CACHE_CONTENT = "application/vnd.ms-excel.timelineCache+xml";
 const TIMELINE_CONTENT = "application/vnd.ms-excel.timeline+xml";
-/** Ext URIs of the workbook cache lists and worksheet view lists ([MS-XLSX] 2.2.4.11, 2.2.4.12). */
-const SLICER_CACHES_EXT = "{BBE1A952-AA13-448e-AADC-164F8A28A991}";
-const TIMELINE_CACHES_EXT = "{D0CA8CA8-9F24-4464-BF8E-62219DCF47F9}";
-const SLICER_VIEWS_EXT = "{A8765BA9-456A-4dab-B4F3-ACF838C121DE}";
-const TIMELINE_VIEWS_EXT = "{7E03D99C-DC04-49d9-9315-930204A7B6E9}";
 /** Excel's default slicer button height, 0.26 inch, in EMU. */
 const DEFAULT_ROW_HEIGHT_EMU = 241_300;
 const MAX_SLICER_COLUMNS = 20;
@@ -100,6 +96,8 @@ export interface SlicerReadInput {
   /** The PivotTable parts the pivot reader modelled. */
   readonly tables: ReadonlyMap<string, ReadPivotTable>;
   readonly metadata: WorkbookSnapshot | null;
+  /** Grows a sheet so a slicer anchored past its last cell stays inside it. */
+  extendSheet(sheet: SheetSnapshot, row: number, col: number): void;
 }
 
 async function read_part(
@@ -241,7 +239,7 @@ async function shape_anchors(
  */
 export async function readPivotSlicers(
   packageFile: OpcPackage,
-  { snapshot, sheetParts, sheetIds, workbookPart, tables, metadata }: SlicerReadInput,
+  { snapshot, sheetParts, sheetIds, workbookPart, tables, metadata, extendSheet }: SlicerReadInput,
   context: XlsxCodecContext,
 ): Promise<void> {
   if (tables.size === 0) return;
@@ -302,6 +300,8 @@ export async function readPivotSlicers(
         const cache = caches.get(decodeXstring(xmlAttribute(view, "cache") ?? ""));
         const anchor = anchors.get(name);
         if (!cache || !anchor || cache.kind !== xmlLocalName(view.name)) continue;
+        // Excel's sheet holds every cell, so a shape may sit past the last one.
+        extendSheet(sheet, anchor.row, anchor.col);
         const meta = meta_slicers.find(
           (candidate) => candidate.name === name && candidate.kind === cache.kind,
         );
@@ -349,10 +349,10 @@ interface Relationship {
 
 /** What one worksheet writes for its slicers and timelines. */
 export interface SheetSlicerWrite {
-  /** Relationships of its slicers and timelines parts, which `extensions` lists. */
+  /** Relationships of its slicers and timelines parts, which `lists` names. */
   readonly relationships: readonly Relationship[];
-  /** The worksheet `<ext>` elements, for the ids the writer gave `relationships`. */
-  extensions(ids: readonly string[]): string[];
+  /** The ids the writer gave `relationships`, by the worksheet list that names them. */
+  lists(ids: readonly string[]): SlicerLists;
   /** The shapes to place in the sheet's drawing; they have no relationship. */
   readonly shapes: readonly DrawingChart[];
 }
@@ -361,8 +361,8 @@ export interface SheetSlicerWrite {
 export interface SlicerWrite {
   sheet(sheetId: string): SheetSlicerWrite | undefined;
   readonly workbookRelationships: readonly Relationship[];
-  /** The workbook `<ext>` elements, for the ids the writer gave `workbookRelationships`. */
-  workbookExtensions(ids: readonly string[]): string[];
+  /** The ids the writer gave `workbookRelationships`, by the workbook list that names them. */
+  workbookLists(ids: readonly string[]): SlicerLists;
   /** Excel's `#N/A` defined name of each cache, which it requires. */
   readonly definedNames: readonly string[];
   readonly parts: readonly ZipPart[];
@@ -393,18 +393,20 @@ function attribute(name: string, value: string | number): string {
 }
 
 /**
- * A defined name Excel accepts for a cache: letters, digits and underscores
- * after a prefix, unique among this save's caches. `workbook_names` holds the
- * workbook's own names, lower-cased: an imported cache's `#N/A` name comes
- * back as one, and the cache takes it again.
+ * The defined name of a cache as Excel names it: the prefix, then the name of
+ * the source field with each character a name cannot hold as `_`, numbered
+ * from 1 when this save or a kept cache already has it (`Slicer_Region`,
+ * `Slicer_Region1`). `workbook_names` holds the workbook's own names,
+ * lower-cased: an imported cache's `#N/A` name comes back as one, and the
+ * cache takes it again, since Excel numbered it the same way.
  */
 function cache_name(
   prefix: string,
-  name: string,
+  source_name: string,
   used: Set<string>,
   workbook_names: ReadonlySet<string>,
 ): { readonly name: string; readonly isWorkbookName: boolean } {
-  const stem = `${prefix}${name.replace(/[^\p{L}\p{N}_]/gu, "_")}`;
+  const stem = `${prefix}${source_name.replace(/[^\p{L}\p{N}_]/gu, "_")}`;
   let unique = stem;
   for (let suffix = 1; used.has(unique.toLowerCase()); suffix++) unique = `${stem}${suffix}`;
   used.add(unique.toLowerCase());
@@ -497,6 +499,13 @@ function timeline_view_xml(timeline: Timeline, cache: string, source_name: strin
   return `<timeline${attribute("name", timeline.name)}${attribute("cache", cache)}${attribute("caption", timeline.caption ?? source_name)} level="${level}" selectionLevel="${level}"${hidden(timeline.showHeader, "showHeader")}${hidden(timeline.showSelectionLabel, "showSelectionLabel")}${hidden(timeline.showTimeLevel, "showTimeLevel")}${hidden(timeline.showScrollbar, "showHorizontalScrollbar")}${timeline.style ? attribute("style", timeline.style) : ""}/>`;
 }
 
+/** The ids of parts of `kinds`, by list: Excel lists PivotTable slicers apart from table slicers. */
+function lists_of(kinds: readonly SheetSlicer["kind"][], ids: readonly string[]): SlicerLists {
+  const pick = (kind: SheetSlicer["kind"]) =>
+    kinds.flatMap((entry, position) => (entry === kind ? [ids[position] ?? ""] : []));
+  return { pivot: pick("slicer"), timeline: pick("timeline") };
+}
+
 /**
  * Build the parts of every slicer and timeline whose PivotTables were
  * written natively. Returns undefined without any, so a workbook without
@@ -507,6 +516,8 @@ export function prepareSlicers(
   snapshot: WorkbookSnapshot,
   ordered: readonly SheetSnapshot[],
   pivots: PivotWrite | undefined,
+  /** The names of kept caches, lower-cased. */
+  kept_cache_names: ReadonlySet<string> | undefined,
   context: XlsxCodecContext,
 ): SlicerWrite | undefined {
   if (!pivots || !ordered.some((sheet) => (sheet.slicers?.length ?? 0) > 0)) return undefined;
@@ -517,7 +528,7 @@ export function prepareSlicers(
   for (const [index, sheet] of ordered.entries()) {
     for (const pivot of sheet.pivots ?? []) owners.set(pivot.id, { tab: index + 1, pivot });
   }
-  const used_names = new Set<string>();
+  const used_names = new Set<string>(kept_cache_names);
   const parts: ZipPart[] = [];
   const overrides: ContentTypeOverride[] = [];
   const workbook_relationships: Relationship[] = [];
@@ -525,6 +536,18 @@ export function prepareSlicers(
   const defined_names: string[] = [];
   const sheets = new Map<string, SheetSlicerWrite>();
   let cache_number = 0;
+  // Kept slicer and timeline parts keep their names; new parts avoid them.
+  const taken = new Set(
+    (snapshot.workbook.xlsxSource?.parts ?? []).map((part) => part.name.toLowerCase()),
+  );
+  /** The first part `path(number)` from `from` on that no kept or written part takes. */
+  const free_part = (path: (number: number) => string, from: number): string => {
+    let number = from;
+    while (taken.has(path(number).toLowerCase())) number += 1;
+    const part = path(number);
+    taken.add(part.toLowerCase());
+    return part;
+  };
   for (const [index, sheet] of ordered.entries()) {
     if (sheet.kind === "dashboard" || !sheet.slicers?.length) continue;
     const slicer_views: string[] = [];
@@ -551,14 +574,18 @@ export function prepareSlicers(
       const is_slicer = slicer.kind === "slicer";
       const cache = cache_name(
         is_slicer ? "Slicer_" : "NativeTimeline_",
-        slicer.name,
+        source_name,
         used_names,
         workbook_names,
       );
       const { name } = cache;
-      const cache_part = is_slicer
-        ? `xl/slicerCaches/slicerCache${cache_number}.xml`
-        : `xl/timelineCaches/timelineCache${cache_number}.xml`;
+      const cache_part = free_part(
+        (number) =>
+          is_slicer
+            ? `xl/slicerCaches/slicerCache${number}.xml`
+            : `xl/timelineCaches/timelineCache${number}.xml`,
+        cache_number,
+      );
       const xml = is_slicer
         ? slicer_cache_xml(slicer, name, source_name, connected, pivot_cache_id, items)
         : timeline_cache_xml(slicer, name, source_name, connected, pivot_cache_id, items);
@@ -582,9 +609,8 @@ export function prepareSlicers(
     if (shapes.length === 0) continue;
     const relationships: Relationship[] = [];
     const list_kinds: SheetSlicer["kind"][] = [];
-    const number = index + 1;
     if (slicer_views.length > 0) {
-      const part = `xl/slicers/slicer${number}.xml`;
+      const part = free_part((number) => `xl/slicers/slicer${number}.xml`, index + 1);
       parts.push({
         name: part,
         data: utf8.encode(
@@ -592,11 +618,11 @@ export function prepareSlicers(
         ),
       });
       overrides.push({ part, contentType: SLICER_CONTENT });
-      relationships.push({ type: SLICER_REL, target: `../slicers/slicer${number}.xml` });
+      relationships.push({ type: SLICER_REL, target: `../${part.slice("xl/".length)}` });
       list_kinds.push("slicer");
     }
     if (timeline_views.length > 0) {
-      const part = `xl/timelines/timeline${number}.xml`;
+      const part = free_part((number) => `xl/timelines/timeline${number}.xml`, index + 1);
       parts.push({
         name: part,
         data: utf8.encode(
@@ -604,47 +630,20 @@ export function prepareSlicers(
         ),
       });
       overrides.push({ part, contentType: TIMELINE_CONTENT });
-      relationships.push({ type: TIMELINE_REL, target: `../timelines/timeline${number}.xml` });
+      relationships.push({ type: TIMELINE_REL, target: `../${part.slice("xl/".length)}` });
       list_kinds.push("timeline");
     }
     sheets.set(sheet.id, {
       relationships,
       shapes,
-      extensions: (ids) =>
-        list_kinds.map((kind, position) => {
-          const id = escapeXml(ids[position] ?? "");
-          return kind === "slicer"
-            ? `<ext uri="${SLICER_VIEWS_EXT}" xmlns:x14="${X14_NS}"><x14:slicerList><x14:slicer r:id="${id}"/></x14:slicerList></ext>`
-            : `<ext uri="${TIMELINE_VIEWS_EXT}" xmlns:x15="${X15_NS}"><x15:timelineRefs><x15:timelineRef r:id="${id}"/></x15:timelineRefs></ext>`;
-        }),
+      lists: (ids) => lists_of(list_kinds, ids),
     });
   }
   if (parts.length === 0) return undefined;
   return {
     sheet: (sheet_id) => sheets.get(sheet_id),
     workbookRelationships: workbook_relationships,
-    workbookExtensions: (ids) => {
-      const listed = (kind: SheetSlicer["kind"], tag: string) =>
-        workbook_kinds
-          .flatMap((entry, position) =>
-            entry === kind ? [`<${tag} r:id="${escapeXml(ids[position] ?? "")}"/>`] : [],
-          )
-          .join("");
-      const slicer_caches = listed("slicer", "x14:slicerCache");
-      const timeline_caches = listed("timeline", "x15:timelineCacheRef");
-      return [
-        ...(slicer_caches
-          ? [
-              `<ext uri="${SLICER_CACHES_EXT}" xmlns:x14="${X14_NS}"><x14:slicerCaches>${slicer_caches}</x14:slicerCaches></ext>`,
-            ]
-          : []),
-        ...(timeline_caches
-          ? [
-              `<ext uri="${TIMELINE_CACHES_EXT}" xmlns:x15="${X15_NS}"><x15:timelineCacheRefs>${timeline_caches}</x15:timelineCacheRefs></ext>`,
-            ]
-          : []),
-      ];
-    },
+    workbookLists: (ids) => lists_of(workbook_kinds, ids),
     definedNames: defined_names,
     parts,
     overrides,
