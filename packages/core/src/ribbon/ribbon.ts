@@ -553,8 +553,15 @@ export class Ribbon {
       delete tab.dataset.overflow;
       name(tab, tab.dataset.label);
     }
-    // Both widths round to whole pixels, so fractional tab widths can differ by one.
-    const overflows = (): boolean => list.scrollWidth > list.clientWidth + 1;
+    // Exact edges: scrollWidth and clientWidth round to whole pixels, so a
+    // tab that pokes out by a fraction of one would pass for fitting.
+    const overflows = (): boolean => {
+      const box = list.getBoundingClientRect();
+      return [...list.children].some((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5);
+      });
+    };
     this.more_tabs_button.hidden = !overflows();
     for (let index = this.tabs.length - 1; index >= 0 && overflows(); index -= 1) {
       const tab = this.tabs[index];

@@ -5,7 +5,7 @@
 "@sheetwrite/svelte": minor
 ---
 
-The stylesheet's tokens come in tiers. Every space, size and corner is a step of one unit, `--sheetwrite-unit` (4 px at a 13 px font): spaces of 2 to 24 px, 24 px compact and 32 px standard controls, and corners of 2, 4, 6 and 8 px by role (marks, controls, frames and overlays: dialogs and menus are 8 px, where they were up to 19). The type scale has named steps (11, 12, 13, 14 and 16 px at a 13 px body) and weights, every colour role has its hover, pressed, selected, on and disabled state, and the dark theme mixes the states stronger. Elevations are a contact shadow, an ambient one and a faint ring.
+The stylesheet's tokens come in tiers. Every space and corner is a step of one unit, `--sheetwrite-unit` (4 px at a 13 px font): spaces of 2 to 24 px and corners of 2, 4, 6 and 8 px by role (marks, controls, frames and overlays: dialogs and menus are 8 px, where they were up to 19), with controls at the targets (24 px compact, 32 px standard). The type scale has named steps (11, 12, 13, 14 and 16 px at a 13 px body) and weights, every colour role has its hover, pressed, selected, on and disabled state, and the dark theme mixes the states stronger. Elevations are a contact shadow, an ambient one and a faint ring.
 
 Breaking, for hosts that set the CSS inputs (the framework packages re-export core's stylesheets):
 

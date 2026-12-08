@@ -51,7 +51,7 @@ const ACCENTS: readonly { id: string; label: string; color: SchemeColor | null }
   { id: "orange", label: "Orange", color: { light: "#b8470f", dark: "#f7a26b" } },
 ];
 
-/** Density: `--sheetwrite-unit`, the step every space, size and corner is made of. */
+/** Density: `--sheetwrite-unit`, the step every space and corner is made of. */
 const DENSITIES = [
   { id: "compact", label: "Compact", unit: "3px" },
   { id: "default", label: "Default", unit: "4px" },

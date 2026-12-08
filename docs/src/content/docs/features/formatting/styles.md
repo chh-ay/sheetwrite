@@ -326,7 +326,7 @@ Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/c
 
 | Input | Default | Controls |
 | --- | --- | --- |
-| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, size and corner is made of: spaces are 2, 4, 6, 8, 12, 16, 20 and 24 px at the default, a control 32 px |
+| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, check box and corner is made of: spaces are 2, 4, 6, 8, 12, 16, 20 and 24 px at the default. Controls take the targets below, and grow past them when a line and two 6 px spaces (at the default) need more |
 | `--sheetwrite-font-size` | the inherited size (the theme's `font`) | The body text. Captions, labels, subtitles and titles are 11, 12, 14 and 16 px at a 13 px body |
 | `data-density` | `standard` | An attribute on a widget or a `.sheetwrite-scope`: `compact` sets 24 px controls and rows (the ribbon, the toolbar and dense lists use it), `touch` the 44 px touch targets a touch screen gets on its own |
 | `--sheetwrite-radius-scale` | `1` | Multiplies every corner: `0` square, `1.5` softer |

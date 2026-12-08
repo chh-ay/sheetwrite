@@ -435,7 +435,7 @@ inputs that drove the old formulas are gone; set the new ones instead:
 
 | 0.7 | 0.8.0 |
 | --- | --- |
-| `--sheetwrite-py`, `--sheetwrite-px` (padding, the density) | `--sheetwrite-unit` (4 px at a 13 px font): every space, size and corner is a multiple of it. `data-density="compact"` on a widget or a `.sheetwrite-scope` gives 24 px controls |
+| `--sheetwrite-py`, `--sheetwrite-px` (padding, the density) | `--sheetwrite-unit` (4 px at a 13 px font): every space, check box and corner is a multiple of it. Controls keep the targets (`--sheetwrite-target-fine`, 32 px); `data-density="compact"` on a widget or a `.sheetwrite-scope` gives 24 px controls |
 | `--sheetwrite-radius-policy` (a fraction of half a control's height) | `--sheetwrite-radius-scale` (`1` by default, `0` square), or one role: `--sheetwrite-radius-mark`, `-control`, `-frame` or `-overlay` (2, 4, 6 and 8 px) |
 | `--sheetwrite-type-ratio` | Nothing: captions, labels, subtitles and titles are 11, 12, 14 and 16 px at a 13 px body (`--sheetwrite-font-size`) |
 | `data-size="sm"` on a primitive or a scope | `data-density="compact"` |
