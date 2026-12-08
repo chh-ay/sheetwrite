@@ -668,3 +668,50 @@ it("imports the measures of Excel's model part, as far as the measure language e
     formula: "=SUM(Orders[Amount])",
   });
 });
+
+it("writes an inactive relationship as Excel does, and reads it back from Excel's model part", async () => {
+  // Excel 16.0.20625 lists only active relationships in workbook.xml; an inactive one is in
+  // item.data's table definitions, and no measure group refers to it.
+  const inactive: TableRelationship = { ...orders_to_customers, active: false };
+  const data_model = {
+    relationships: [inactive],
+    measures: [
+      {
+        id: "by-customer",
+        name: "By customer",
+        table: "orders",
+        formula:
+          "=CALCULATE(SUM(Orders[Amount]), USERELATIONSHIP(Orders[Customer], Customers[ID]))",
+      },
+    ],
+  };
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(authored(data_model), { onWarning: on_warning });
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  expect(partText(saved, "[Content_Types].xml").includes("model+data")).toBe(true);
+  expect(partText(saved, "xl/workbook.xml").includes("<x15:modelRelationship ")).toBe(false);
+
+  const from_excel = await fromXlsxWorkbook(withoutSidecar(saved));
+  // Without Sheetwrite's metadata the tables have new IDs; compare by name.
+  const tables = sheetAt(from_excel).tables ?? [];
+  const named = ({ table, column }: TableRelationship["from"]) => {
+    const found = tables.find((candidate) => candidate.id === table);
+    return `${found?.name}[${found?.columns.find((entry) => entry.id === column)?.name}]`;
+  };
+  expect(
+    from_excel.workbook.dataModel?.relationships.map((relationship) => ({
+      id: relationship.id,
+      from: named(relationship.from),
+      to: named(relationship.to),
+      active: relationship.active,
+    })),
+  ).toEqual([
+    { id: "excel-relationship-1", from: "Orders[Customer]", to: "Customers[ID]", active: false },
+  ]);
+  expect(from_excel.workbook.dataModel?.measures?.[0]?.formula).toBe(
+    data_model.measures[0]?.formula,
+  );
+  expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+});
