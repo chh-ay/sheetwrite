@@ -39,6 +39,15 @@ export type ChartDash =
   | "longDashDot"
   | "longDashDotDot";
 
+/** Format pane › Line › Cap type. */
+export type ChartLineCap = "flat" | "square" | "round";
+
+/** Format pane › Line › Join type. */
+export type ChartLineJoin = "round" | "bevel" | "miter";
+
+/** Format pane › Line › Compound type: Simple, Double, Thick Thin, Thin Thick or Triple. */
+export type ChartLineCompound = "single" | "double" | "thickThin" | "thinThick" | "triple";
+
 /** Format pane › Border (or Line). Absent fields are Automatic. */
 export interface ChartLine {
   /** Solid line color; `"none"` is No line. */
@@ -47,6 +56,12 @@ export interface ChartLine {
   width?: number;
   /** Dash type. */
   dash?: ChartDash;
+  /** Cap type. */
+  cap?: ChartLineCap;
+  /** Join type. */
+  join?: ChartLineJoin;
+  /** Compound type. */
+  compound?: ChartLineCompound;
 }
 
 /** Format pane › Fill and Border of an area: the chart area, the plot area or a series. */
@@ -75,6 +90,10 @@ export interface ChartMarker {
   symbol?: ChartMarkerSymbol;
   /** Size in points, a whole number from 2 to 72. */
   size?: number;
+  /** Marker › Fill: a solid color, or `"none"` for No fill; absent is Automatic. */
+  fill?: ChartColor | "none";
+  /** Marker › Border; absent is Automatic, the series color at 0.75 pt. */
+  line?: ChartLine;
 }
 
 /**
@@ -190,6 +209,11 @@ export interface ChartSeries extends ChartShape {
   categories?: ChartRange;
   /** Markers of a line or scatter series. */
   marker?: ChartMarker;
+  /**
+   * Format Data Series › Line › Smoothed line, on a line or scatter series:
+   * the line runs in curves through its points.
+   */
+  smooth?: boolean;
   /** This series's data labels; they replace the chart's `dataLabels`. */
   dataLabels?: ChartDataLabels;
 }

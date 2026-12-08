@@ -1,7 +1,8 @@
 import {
   type ChartAxis,
   type ChartKind,
-  type ChartMarkerSymbol,
+  type ChartMarker,
+  type ChartSeries,
   type ChartSeriesView,
   type ChartView,
   formatNumber,
@@ -11,6 +12,7 @@ import {
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_BORDER_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
   chartCssColor,
@@ -19,6 +21,7 @@ import {
 import {
   areaAttributes,
   categoryAxisFormat,
+  COMPOUND_STROKES,
   isStrokedSymbol,
   labelText,
   markerPath,
@@ -77,6 +80,10 @@ const MAX_GROUP_LABEL_LINES = 3;
 const AREA_FILL_OPACITY = 0.45;
 const LINE_WIDTH = CHART_AUTOMATIC_LINE_POINTS * POINTS_TO_PIXELS;
 const POINT_RADIUS = 3;
+/** A smoothed line's control points sit a sixth of the neighbouring chord from their point. */
+const SMOOTH_SHARE = 6;
+/** Points per curve segment when a smoothed line is offset for a Compound type. */
+const CURVE_STEPS = 16;
 /** Inner radius of a doughnut as a share of its outer radius. */
 const DOUGHNUT_HOLE_SHARE = 0.5;
 /** Pie labels sit at this share of the radius. */
@@ -454,16 +461,19 @@ function draw_legend_key(
   const series = chart.series[entry.index];
   const width = legend_key_width(chart, entry);
   if (legend_key_has_line(chart, entry)) {
-    context.svg.element(
-      "path",
-      {
-        class: "sheetwrite-chart-legend-key",
-        d: `M${x} ${center_y}h${width}`,
-        fill: "none",
-        ...strokeAttributes(series?.line, entry.color, LINE_WIDTH),
-        "stroke-linecap": "round",
-      },
+    // The key's line is drawn as the series's line is: its width, dash and Compound type.
+    const key_line = [
+      [x, center_y],
+      [x + width, center_y],
+    ] as const;
+    const straight = series === undefined ? undefined : { ...series, smooth: false };
+    draw_series_line(
+      context,
       parent,
+      key_line,
+      straight,
+      entry.color,
+      "sheetwrite-chart-legend-key",
     );
   }
   // A line series without markers shows none; a scatter series draws its automatic marker.
@@ -1428,11 +1438,15 @@ function path_data(run: ReadonlyArray<readonly [number, number]>): string {
   return run.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x} ${y}`).join("");
 }
 
-/** The markers of one series at `points`, as one path. */
+/**
+ * The markers of one series at `points`, as one path: filled with the
+ * marker's Fill and outlined with its Border, both the series color at 0.75
+ * pt when Automatic, as Excel draws them. An X, star or plus is all border.
+ */
 function draw_markers(
   context: DrawContext,
   group: Element,
-  marker: { readonly symbol?: ChartMarkerSymbol; readonly size?: number },
+  marker: Readonly<ChartMarker>,
   color: string,
   points: ReadonlyArray<readonly [number, number]>,
   class_name = "sheetwrite-chart-markers",
@@ -1442,19 +1456,141 @@ function draw_markers(
   const size = (marker.size ?? CHART_AUTOMATIC_MARKER_POINTS) * POINTS_TO_PIXELS;
   let d = "";
   for (const [x, y] of points) d += markerPath(symbol, x, y, size);
+  const border = strokeAttributes(
+    marker.line,
+    color,
+    CHART_AUTOMATIC_MARKER_BORDER_POINTS * POINTS_TO_PIXELS,
+  );
+  const fill = marker.fill === undefined ? color : chartCssColor(marker.fill);
   context.svg.element(
     "path",
     {
       class: class_name,
       d,
-      ...(isStrokedSymbol(symbol)
-        ? { fill: "none", stroke: color, "stroke-width": LINE_WIDTH }
-        : { fill: color }),
+      fill: isStrokedSymbol(symbol) ? "none" : fill,
+      ...border,
     },
     group,
   );
 }
 
+/** One cubic segment of a smoothed line: its start, two control points and end. */
+type CurveSegment = readonly [number, number, number, number, number, number, number, number];
+
+/**
+ * The cubic segments of a smoothed line through `run`. Each control point
+ * sits a sixth of the neighbouring points' chord from its point (a
+ * Catmull-Rom spline), which matches Excel 16.0.20625's pictures.
+ */
+function curve_segments(run: ReadonlyArray<readonly [number, number]>): CurveSegment[] {
+  const segments: CurveSegment[] = [];
+  for (let index = 0; index < run.length - 1; index += 1) {
+    const [x0, y0] = run[Math.max(0, index - 1)] ?? [0, 0];
+    const [x1, y1] = run[index] ?? [0, 0];
+    const [x2, y2] = run[index + 1] ?? [0, 0];
+    const [x3, y3] = run[Math.min(run.length - 1, index + 2)] ?? [0, 0];
+    segments.push([
+      x1,
+      y1,
+      x1 + (x2 - x0) / SMOOTH_SHARE,
+      y1 + (y2 - y0) / SMOOTH_SHARE,
+      x2 - (x3 - x1) / SMOOTH_SHARE,
+      y2 - (y3 - y1) / SMOOTH_SHARE,
+      x2,
+      y2,
+    ]);
+  }
+  return segments;
+}
+
+/** The SVG path of a line through `run`, in curves when `smooth`. */
+function line_path(run: ReadonlyArray<readonly [number, number]>, smooth: boolean): string {
+  const first = run[0];
+  if (!smooth || run.length < 3 || !first) return path_data(run);
+  let d = `M${first[0]} ${first[1]}`;
+  for (const [, , c1x, c1y, c2x, c2y, x2, y2] of curve_segments(run)) {
+    d += `C${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}`;
+  }
+  return d;
+}
+
+/** `run` shifted `distance` pixels to its left, each point along the average normal of its segments. */
+function offset_run(
+  run: ReadonlyArray<readonly [number, number]>,
+  distance: number,
+): Array<[number, number]> {
+  return run.map(([x, y], index) => {
+    const [px, py] = run[Math.max(0, index - 1)] ?? [x, y];
+    const [nx, ny] = run[Math.min(run.length - 1, index + 1)] ?? [x, y];
+    const dx = nx - px;
+    const dy = ny - py;
+    const length = Math.hypot(dx, dy) || 1;
+    return [x + (dy / length) * distance, y - (dx / length) * distance];
+  });
+}
+
+/**
+ * Draws the line of a line or scatter series through `run`: its stroke, cap
+ * and join (round, as Excel's lines are, when Automatic), smoothed when the
+ * series is, and split into the strokes of its Compound type.
+ */
+function draw_series_line(
+  context: DrawContext,
+  group: Element,
+  run: ReadonlyArray<readonly [number, number]>,
+  series: Readonly<ChartSeries> | undefined,
+  color: string,
+  class_name = "sheetwrite-chart-line",
+): void {
+  const line = series?.line;
+  const stroke = strokeAttributes(line, color, LINE_WIDTH);
+  if (stroke.stroke === "none" || run.length < 2) return;
+  const smooth = series?.smooth === true;
+  const width = Number(stroke["stroke-width"] ?? LINE_WIDTH);
+  const attributes = {
+    class: class_name,
+    fill: "none",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    ...stroke,
+  };
+  const compound = line?.compound ?? "single";
+  if (compound === "single") {
+    context.svg.element("path", { ...attributes, d: line_path(run, smooth) }, group);
+    return;
+  }
+  // Each stroke follows the line at its offset; a smoothed line is offset along its curve.
+  const points = smooth ? flatten_curve(run) : run;
+  for (const part of COMPOUND_STROKES[compound] ?? []) {
+    context.svg.element(
+      "path",
+      {
+        ...attributes,
+        d: path_data(offset_run(points, part.offset * width)),
+        "stroke-width": part.width * width,
+      },
+      group,
+    );
+  }
+}
+
+/** The smoothed line through `run` as a polyline of `CURVE_STEPS` points per segment. */
+function flatten_curve(run: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const points: Array<[number, number]> = [];
+  for (const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] of curve_segments(run)) {
+    for (let step = 0; step < CURVE_STEPS; step += 1) {
+      const t = step / CURVE_STEPS;
+      const u = 1 - t;
+      points.push([
+        u * u * u * x1 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x2,
+        u * u * u * y1 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y2,
+      ]);
+    }
+  }
+  const last = run[run.length - 1];
+  if (last) points.push([last[0], last[1]]);
+  return points;
+}
 /**
  * The label placements of the drawn points of one series. A series with more
  * points than pixels across the plot has no labels: they could not be read.
@@ -1520,18 +1656,7 @@ function draw_lines(
           group,
         );
       } else if (run.length > 1) {
-        if (stroke.stroke === "none") continue;
-        context.svg.element(
-          "path",
-          {
-            class: "sheetwrite-chart-line",
-            d: path_data(run),
-            fill: "none",
-            ...stroke,
-            "stroke-linejoin": "round",
-          },
-          group,
-        );
+        draw_series_line(context, group, run, format, color);
       } else if (format?.marker === undefined) {
         // A point between two gaps has no segment, so it gets a marker to stay visible.
         context.svg.element(
@@ -1577,16 +1702,8 @@ function draw_points(
     const runs = point_runs(points, indices, axis);
 
     // A scatter series draws no line unless it has one.
-    const stroke = format?.line && strokeAttributes(format.line, color, LINE_WIDTH);
-    if (stroke && stroke.stroke !== "none") {
-      for (const run of runs) {
-        if (run.length < 2) continue;
-        context.svg.element(
-          "path",
-          { class: "sheetwrite-chart-line", d: path_data(run), fill: "none", ...stroke },
-          group,
-        );
-      }
+    if (format?.line !== undefined) {
+      for (const run of runs) draw_series_line(context, group, run, format, color);
     }
     draw_markers(context, group, format?.marker ?? {}, color, runs.flat());
     const placements = point_labels(context, series_index, points, indices, axis, width);
