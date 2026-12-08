@@ -448,7 +448,7 @@ impl CellStore {
                     return Some(T::shared(*rows, *cols, values));
                 }
                 Ok(super::analysis::lambda::parameter_matrix(
-                    self, frame, *depth, *index,
+                    frame, *depth, *index,
                 )?)
             }
             #[cfg(feature = "analysis")]

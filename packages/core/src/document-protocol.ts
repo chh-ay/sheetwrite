@@ -2346,6 +2346,38 @@ function validate_default_font_shape(
   }
 }
 
+const THEME_COLOR_KEYS = [
+  "dark1",
+  "light1",
+  "dark2",
+  "light2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hyperlink",
+  "followedHyperlink",
+] as const;
+
+/** Workbook theme colors name all twelve theme slots, each `#rrggbb`. */
+function validate_theme_colors_shape(
+  value: unknown,
+  path: string,
+  errors: DocumentValidationError[],
+): void {
+  const colors = recordAt(value, path, errors);
+  if (!colors) return;
+
+  for (const key of THEME_COLOR_KEYS) {
+    const color = ownValue(colors, key);
+    if (!(typeof color === "string" && TAB_COLOR.test(color))) {
+      invalid(errors, `${path}.${key}`, `${key} must be a #rrggbb color`);
+    }
+  }
+}
+
 function validate_named_range_shape(
   entry: unknown,
   path: string,
@@ -3475,6 +3507,11 @@ function validate_json_safe_snapshot(
     const default_font = ownValue(workbook, "defaultFont");
     if (default_font !== undefined) {
       validate_default_font_shape(default_font, "workbook.defaultFont", errors);
+    }
+
+    const theme_colors = ownValue(workbook, "themeColors");
+    if (theme_colors !== undefined) {
+      validate_theme_colors_shape(theme_colors, "workbook.themeColors", errors);
     }
 
     const data_model = ownValue(workbook, "dataModel");

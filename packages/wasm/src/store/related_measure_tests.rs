@@ -339,7 +339,12 @@ impl Fixture {
                         && in_month(order)
                         && self.region_of(&order.customer) == "North"
                 });
-                Value::Number(north.iter().sum())
+                // A sum of no rows is BLANK in DAX.
+                if north.is_empty() {
+                    Value::Blank
+                } else {
+                    Value::Number(north.iter().sum())
+                }
             }
             // ALL removes the region label and filter, so every order of
             // the cell's months counts, also those without a customer.
@@ -358,9 +363,24 @@ impl Fixture {
                 let big = self.amounts(|order| {
                     order.amount > BIG_AMOUNT && in_region(self.region_of(&order.customer))
                 });
-                Value::Number(big.len() as f64)
+                if big.is_empty() {
+                    Value::Blank
+                } else {
+                    Value::Number(big.len() as f64)
+                }
             }
-            LOOP | NESTED | COLUMN_FILTER => Value::Error(FormulaError::Value),
+            // DAX nests CALCULATE: the inner one sees the cell's context.
+            NESTED => {
+                let cell_amounts = self.amounts(in_cell);
+                if cell_amounts.is_empty() {
+                    Value::Blank
+                } else {
+                    Value::Number(cell_amounts.iter().sum())
+                }
+            }
+            // A cycle, and a boolean filter over two columns, which Excel's
+            // data model refuses.
+            LOOP | COLUMN_FILTER => Value::Error(FormulaError::Value),
             UNKNOWN => Value::Error(FormulaError::Ref),
             _ => unreachable!("no other measure is a pivot value"),
         }

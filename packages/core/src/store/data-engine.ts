@@ -1311,9 +1311,11 @@ export class StoreDataEngine {
    * travels as a relationship record with an empty one-side table:
    * `[id, homeTable, formula, "", name]`. Returns false when the engine
    * refuses them. Until the pivot family loads, the model waits in the
-   * workbook and its arrival sends it (`send_waiting_pivots`).
+   * workbook and its arrival sends it (`send_waiting_pivots`). Measures
+   * also need the DAX family, which their model pivots wait for.
    */
   private sync_relationships(model: DataModel | undefined, wasm: CellStore = this.wasm): boolean {
+    if (model?.measures?.length && !isEngineFamilyLoaded("dax")) requestEngineFamily("dax");
     if (!isEngineFamilyLoaded("pivot")) {
       if (model?.relationships.length || model?.measures?.length) requestEngineFamily("pivot");
       return true;
@@ -1333,9 +1335,10 @@ export class StoreDataEngine {
 
   /**
    * `model` with each `[table, column, to]` rename applied to every measure
-   * formula, as Excel updates the formulas that name a renamed table,
-   * column or measure; see `renameStructuredReference`. A rename to the same
-   * name is skipped. Returns `model` itself when no formula changes.
+   * formula, as Excel updates the DAX formulas that name a renamed table,
+   * column or measure; see `renameDaxReference`. A formula that is not DAX
+   * keeps its text. A rename to the same name is skipped. Returns `model`
+   * itself when no formula changes.
    */
   private with_renames(
     model: DataModel | undefined,
@@ -1346,7 +1349,7 @@ export class StoreDataEngine {
       let formula = measure.formula;
       for (const [table, column, to] of renames) {
         if ((column || table) === to) continue;
-        formula = getEngine().renameStructuredReference(formula, table, column, to);
+        formula = getEngine().renameDaxReference(formula, table, column, to) ?? formula;
       }
       changed ||= formula !== measure.formula;
       return { ...measure, formula };

@@ -85,7 +85,7 @@ it("writes a worksheet chart over a pivot with the values it plots and reads it 
 
   const chart = partText(
     bytes,
-    partNames(bytes).find((name) => name.startsWith("xl/charts/")) ?? "",
+    partNames(bytes).find((name) => name.startsWith("xl/charts/sheetwrite-chart")) ?? "",
   );
   expect(chart).toContain(
     '<c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>East</c:v></c:pt><c:pt idx="1"><c:v>West</c:v></c:pt></c:strLit></c:cat>',

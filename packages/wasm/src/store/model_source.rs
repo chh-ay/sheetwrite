@@ -133,7 +133,9 @@ impl<'a> ModelSource<'a> {
     }
 }
 
-const fn model_error(error: RelationshipError) -> FormulaError {
+/// The error value a pivot or measure shows for a relationship whose keys
+/// do not resolve.
+pub(crate) const fn model_error(error: RelationshipError) -> FormulaError {
     match error {
         RelationshipError::MissingTable | RelationshipError::MissingColumn => FormulaError::Ref,
         RelationshipError::Keys(_) => FormulaError::Value,

@@ -23,7 +23,7 @@ use super::super::matrix::{
 };
 use super::super::shape::{ArrayShape, Extent};
 use super::super::value::number_from_value;
-use super::super::{calc_reason::CalcReason, settled_cell_value, EvalAt, EvalPass};
+use super::super::{calc_reason::CalcReason, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::families::Module;
 use crate::memory::MemoryOwnerStats;
@@ -34,11 +34,9 @@ use crate::types::{
 };
 
 mod resolve;
-mod rows;
 
 pub(crate) use resolve::resolve_parameters;
 use resolve::valid_parameters;
-pub(in crate::eval) use rows::fold_row_parameters;
 
 family_functions! {
     BYCOL,
@@ -93,17 +91,6 @@ pub(crate) enum Slot {
         /// SUBTOTAL and AGGREGATE read it in place, so a LAMBDA's reference
         /// parameter skips hidden rows as the range does.
         reference: Option<CellRange>,
-    },
-    /// One table column at a list of its rows, read in place: a measure's
-    /// column in one pivot cell. No rows read as one blank, as a range with
-    /// no cells does.
-    Rows {
-        sheet: u32,
-        col: u32,
-        /// The sheet row of the table's first data row.
-        first_row: u32,
-        /// Data rows, ascending.
-        rows: Rc<[u32]>,
     },
     /// A LAMBDA and the call record it was created in. The definition is
     /// shared with the tree that wrote it, so a closure costs one handle.
@@ -300,10 +287,9 @@ impl<'a> Shapes<'a> {
             | Slot::Shaped {
                 is_array: false, ..
             } => Kind::Scalar,
-            Slot::Shaped { is_array: true, .. }
-            | Slot::OneCell(_)
-            | Slot::Array { .. }
-            | Slot::Rows { .. } => Kind::Array,
+            Slot::Shaped { is_array: true, .. } | Slot::OneCell(_) | Slot::Array { .. } => {
+                Kind::Array
+            }
             Slot::Closure { definition, link } => Kind::Closure(
                 definition,
                 Shapes {
@@ -391,29 +377,16 @@ pub(in crate::eval) fn parameter_reference(
         Slot::Array { reference, .. } => *reference,
         Slot::Value(_)
         | Slot::OneCell(_)
-        | Slot::Rows { .. }
         | Slot::Closure { .. }
         | Slot::Missing
         | Slot::Shaped { .. } => None,
     }
 }
 
-pub(crate) fn parameter_value(
-    store: &CellStore,
-    frame: Option<&CallFrame>,
-    depth: u16,
-    index: u16,
-) -> Value {
+pub(crate) fn parameter_value(frame: Option<&CallFrame>, depth: u16, index: u16) -> Value {
     match frame.and_then(|active| active.slot(depth, index)) {
         Some(Slot::Value(value) | Slot::OneCell(value)) => value.clone(),
         Some(Slot::Array { values, .. }) => values.first().cloned().unwrap_or(Value::Blank),
-        Some(
-            rows @ Slot::Rows {
-                rows: positions, ..
-            },
-        ) => positions
-            .first()
-            .map_or(Value::Blank, |&row| row_value(store, rows, row)),
         Some(Slot::Missing) => Value::Blank,
         // Shape analysis binds shapes only; it never reads a value.
         Some(Slot::Shaped { .. }) => Value::Error(FormulaError::Value),
@@ -423,39 +396,13 @@ pub(crate) fn parameter_value(
     }
 }
 
-/// The settled value of data row `row` of a [`Slot::Rows`] column.
-fn row_value(store: &CellStore, slot: &Slot, row: u32) -> Value {
-    let Slot::Rows {
-        sheet,
-        col,
-        first_row,
-        ..
-    } = slot
-    else {
-        return Value::Error(FormulaError::Value);
-    };
-    store
-        .sheets
-        .get(*sheet as usize)
-        .map_or(Value::Error(FormulaError::Ref), |data| {
-            settled_cell_value(
-                data,
-                &store.strings,
-                *first_row as usize + row as usize,
-                *col as usize,
-                &store.formula_slots,
-            )
-        })
-}
-
 /// Takes one value of an array argument; an error stops the reading.
 pub(in crate::eval) type ReadValue<'a> = dyn FnMut(Value) -> Result<(), FormulaError> + 'a;
 
-/// Calls `read` with each value of an array, one-cell or row-list
+/// Calls `read` with each value of an array or one-cell
 /// parameter in row-major order, without copying the array, and returns
 /// its shape. `None` when `argument` is not such a parameter.
 pub(in crate::eval) fn read_parameter_values(
-    store: &CellStore,
     frame: Option<&CallFrame>,
     argument: &Ast,
     read: &mut ReadValue<'_>,
@@ -465,32 +412,23 @@ pub(in crate::eval) fn read_parameter_values(
     };
     let slot = frame?.slot(*depth, *index)?;
     let shape = parameter_slot_shape(slot)?;
-    Some(read_slot_values(store, slot, read).map(|()| shape))
+    Some(read_slot_values(slot, read).map(|()| shape))
 }
 
 /// Calls `read` with each value of an array-like slot in row-major order.
 /// A scalar, missing, closure or shape-only slot is `#VALUE!`.
-fn read_slot_values(
-    store: &CellStore,
-    slot: &Slot,
-    read: &mut ReadValue<'_>,
-) -> Result<(), FormulaError> {
+fn read_slot_values(slot: &Slot, read: &mut ReadValue<'_>) -> Result<(), FormulaError> {
     match slot {
         Slot::OneCell(value) => read(value.clone()),
         Slot::Array { values, .. } => values.iter().try_for_each(|value| read(value.clone())),
-        Slot::Rows { rows, .. } if rows.is_empty() => read(Value::Blank),
-        Slot::Rows { rows, .. } => rows
-            .iter()
-            .try_for_each(|&row| read(row_value(store, slot, row))),
         Slot::Value(_) | Slot::Missing | Slot::Closure { .. } | Slot::Shaped { .. } => {
             Err(FormulaError::Value)
         }
     }
 }
 
-/// The values of an array, one-cell or row-list parameter.
+/// The values of an array or one-cell parameter.
 pub(in crate::eval) fn parameter_matrix(
-    store: &CellStore,
     frame: Option<&CallFrame>,
     depth: u16,
     index: u16,
@@ -498,7 +436,7 @@ pub(in crate::eval) fn parameter_matrix(
     let slot = frame?.slot(depth, index)?;
     let Extent { rows, cols } = parameter_slot_shape(slot)?;
     let mut values = Vec::with_capacity(rows * cols);
-    read_slot_values(store, slot, &mut |value| {
+    read_slot_values(slot, &mut |value| {
         values.push(value);
         Ok(())
     })
@@ -506,7 +444,7 @@ pub(in crate::eval) fn parameter_matrix(
     Some(EvalMatrix::new(rows, cols, values))
 }
 
-/// The shape of an array, one-cell or row-list parameter.
+/// The shape of an array or one-cell parameter.
 pub(in crate::eval) fn parameter_shape(
     frame: Option<&CallFrame>,
     depth: u16,
@@ -515,13 +453,9 @@ pub(in crate::eval) fn parameter_shape(
     parameter_slot_shape(frame?.slot(depth, index)?)
 }
 
-fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
+const fn parameter_slot_shape(slot: &Slot) -> Option<Extent> {
     match slot {
         Slot::OneCell(_) => Some(Extent::CELL),
-        Slot::Rows { rows, .. } => Some(Extent {
-            rows: rows.len().max(1),
-            cols: 1,
-        }),
         Slot::Array { rows, cols, .. }
         | Slot::Shaped {
             rows,

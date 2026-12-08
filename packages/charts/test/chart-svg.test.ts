@@ -136,7 +136,7 @@ describe("renderChartSvg", () => {
     });
 
     it("turns crowded inner labels to read upward and keeps the outer labels level", () => {
-      const categories = Array.from({ length: 20 }, (_, index) => `Category ${index + 1}`);
+      const categories = Array.from({ length: 20 }, (_, index) => `Region ${index + 1}`);
       const groups = categories.map((_, index) =>
         index % 10 === 0 ? `Group ${index / 10 + 1}` : null,
       );
@@ -374,12 +374,16 @@ describe("renderChartSvg", () => {
       );
       const [own, automatic] = columns.querySelectorAll(".sheetwrite-chart-series");
       expect(own?.getAttribute("fill")).toBe("#1f6fd1");
-      expect(own?.getAttribute("stroke")).toBe("var(--sheetwrite-chart-4)");
+      expect(own?.getAttribute("stroke")).toBe(
+        "var(--sheetwrite-chart-4, var(--sheetwrite-chart-default-4))",
+      );
       // 1.5 points are 2 pixels; a dash is 4 widths on and 3 off.
       expect(own?.getAttribute("stroke-width")).toBe("2");
       expect(own?.getAttribute("stroke-dasharray")).toBe("8 6");
       // Colorful Palette 3 runs Accent 2, 4 and 6.
-      expect(automatic?.getAttribute("fill")).toBe("var(--sheetwrite-chart-4)");
+      expect(automatic?.getAttribute("fill")).toBe(
+        "var(--sheetwrite-chart-4, var(--sheetwrite-chart-default-4))",
+      );
 
       const lines = render(
         chartView("line", [SALES, COST], {
@@ -392,7 +396,7 @@ describe("renderChartSvg", () => {
       );
       const paths = lines.querySelectorAll(".sheetwrite-chart-line");
       expect(paths).toHaveLength(1);
-      expect(paths[0]?.getAttribute("stroke")).toContain("var(--sheetwrite-chart-1)");
+      expect(paths[0]?.getAttribute("stroke")).toContain("var(--sheetwrite-chart-1,");
       const markers = lines.querySelectorAll(".sheetwrite-chart-markers");
       expect(markers).toHaveLength(1);
       expect(markers[0]?.getAttribute("d")?.match(/M/g)).toHaveLength(3);
@@ -469,13 +473,89 @@ describe("renderChartSvg", () => {
       const plot_area = svg.querySelector(".sheetwrite-chart-plot-area");
 
       expect(chart_area?.getAttribute("fill")).toBe("#fafafa");
-      expect(chart_area?.getAttribute("stroke")).toBe("var(--sheetwrite-chart-2)");
+      expect(chart_area?.getAttribute("stroke")).toBe(
+        "var(--sheetwrite-chart-2, var(--sheetwrite-chart-default-2))",
+      );
       expect(chart_area?.getAttribute("stroke-width")).toBe("1");
-      expect(plot_area?.getAttribute("fill")).toBe("var(--sheetwrite-chart-1)");
+      expect(plot_area?.getAttribute("fill")).toBe(
+        "var(--sheetwrite-chart-1, var(--sheetwrite-chart-default-1))",
+      );
       expect(plot_area?.getAttribute("stroke")).toBe("none");
       expect(
         render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-plot-area"),
       ).toBe(null);
+    });
+
+    // Excel 16.0.20625's default chart: 9 pt #595959 text, a 14 pt title, plain data labels and
+    // a 0.75 pt border in the gridlines' grey.
+    it("draws Excel's chart text and chart area border", () => {
+      const svg = render(
+        chartView("column", [SALES], { title: "Sales", dataLabels: { value: true } }),
+      );
+      const chart_area = svg.querySelector(".sheetwrite-chart-chart-area");
+
+      expect(svg.getAttribute("fill")).toBe("var(--sheetwrite-color-text-secondary, #595959)");
+      expect(svg.querySelector(".sheetwrite-chart-value-axis")?.getAttribute("font-size")).toBe(
+        "12",
+      );
+      expect(svg.querySelector(".sheetwrite-chart-title")?.getAttribute("font-size")).toBe(
+        String(14 * (4 / 3)),
+      );
+      expect(svg.querySelector(".sheetwrite-chart-data-labels")?.getAttribute("stroke")).toBe(null);
+      expect(chart_area?.getAttribute("stroke")).toBe("var(--sheetwrite-grid-line)");
+      expect(chart_area?.getAttribute("stroke-width")).toBe("1");
+    });
+
+    it("draws the fonts of the chart, its title, axes, legend and data labels", () => {
+      const svg = render(
+        chartView("column", [SALES], {
+          title: "Sales",
+          text: { size: 12 },
+          titleText: { size: 20, bold: true },
+          axes: { y: { text: { color: "#ff0000" } } },
+          legendText: { italic: true },
+          dataLabels: { value: true },
+        }),
+      );
+      const title = svg.querySelector(".sheetwrite-chart-title");
+      const value_axis = svg.querySelector(".sheetwrite-chart-value-axis");
+      const legend_text = svg.querySelector(".sheetwrite-chart-legend text");
+
+      expect(title?.getAttribute("font-size")).toBe(String(20 * (4 / 3)));
+      expect(title?.getAttribute("font-weight")).toBe("bold");
+      expect(value_axis?.getAttribute("fill")).toBe("#ff0000");
+      expect(value_axis?.getAttribute("font-size")).toBe("16");
+      expect(svg.querySelector(".sheetwrite-chart-category-axis")?.getAttribute("font-size")).toBe(
+        "16",
+      );
+      expect(legend_text?.getAttribute("font-style")).toBe("italic");
+      expect(svg.querySelector(".sheetwrite-chart-data-labels")?.getAttribute("font-size")).toBe(
+        "16",
+      );
+    });
+
+    it("draws theme colors in the workbook theme's accents", () => {
+      const svg = renderChartSvg(chartView("column", [SALES]), SIZE, {
+        themeColors: {
+          dark1: "#000000",
+          light1: "#ffffff",
+          dark2: "#44546a",
+          light2: "#e7e6e6",
+          accent1: "#4472c4",
+          accent2: "#ed7d31",
+          accent3: "#a5a5a5",
+          accent4: "#ffc000",
+          accent5: "#5b9bd5",
+          accent6: "#70ad47",
+          hyperlink: "#0563c1",
+          followedHyperlink: "#954f72",
+        },
+      });
+
+      expect(svg.style.getPropertyValue("--sheetwrite-chart-default-1")).toBe("#4472c4");
+      expect(svg.querySelector(".sheetwrite-chart-series")?.getAttribute("fill")).toBe(
+        "var(--sheetwrite-chart-1, var(--sheetwrite-chart-default-1))",
+      );
     });
 
     // As Excel 16.0.20625 draws Chart Elements › Data Table.
@@ -781,5 +861,5 @@ describe("axes", () => {
 });
 
 function text_half(node: Element | undefined): number {
-  return ((node?.textContent ?? "").length * 11 * 0.6) / 2;
+  return ((node?.textContent ?? "").length * 12 * 0.6) / 2;
 }

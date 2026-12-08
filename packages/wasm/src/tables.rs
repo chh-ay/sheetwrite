@@ -43,7 +43,7 @@ pub(crate) struct Table {
 /// Whether two table or column names are the same name, as
 /// `workbook_name_key` compares them, without building the keys for the
 /// usual ASCII names.
-fn same_name(left: &str, right: &str) -> bool {
+pub(crate) fn same_name(left: &str, right: &str) -> bool {
     if left.is_ascii() && right.is_ascii() && !left.contains('!') && !right.contains('!') {
         return left.eq_ignore_ascii_case(right);
     }

@@ -828,6 +828,155 @@ function measures_pivot_check(): BuiltCheck {
   };
 }
 
+/** Orders for the DAX check: customer, quantity, price and note; `c9` matches no customer. */
+const DAX_ORDERS: Input[][] = [
+  ["c1", 2, 10, "a"],
+  ["c2", 1, 20, null],
+  ["c1", 3, 5, "b"],
+  ["c3", 4, 7, "c"],
+  ["c9", 5, 1, null],
+];
+const DAX_CUSTOMERS: Input[][] = [
+  ["c1", "North"],
+  ["c2", "South"],
+  ["c3", "North"],
+  ["c4", "West"],
+];
+
+/** The DAX check's measures, as Excel's Add Measure dialog takes them. */
+const DAX_MEASURES = [
+  { id: "dax-units", name: "DAX Units", formula: "=SUM(Orders1446[Qty])" },
+  {
+    id: "dax-revenue",
+    name: "DAX Revenue",
+    formula: "=SUMX(Orders1446, Orders1446[Qty]*Orders1446[Price])",
+  },
+  {
+    id: "dax-share",
+    name: "DAX Share",
+    formula: "=DIVIDE([DAX Units], CALCULATE([DAX Units], ALL(Customers1446[Region])))",
+  },
+  {
+    id: "dax-weighted",
+    name: "DAX Weighted",
+    formula:
+      '=SUMX(Orders1446, Orders1446[Qty] * IF(RELATED(Customers1446[Region]) = "North", 2, 1))',
+  },
+  {
+    id: "dax-per-region",
+    name: "DAX Per Region",
+    formula: "=SUMX(VALUES(Customers1446[Region]), [DAX Units])",
+  },
+  { id: "dax-buyers", name: "DAX Buyers", formula: "=DISTINCTCOUNT(Orders1446[Customer])" },
+].map((measure) => ({ ...measure, table: "orders1446" }));
+
+const DAX_PIVOT_ROW = INPUT_ROW + 9;
+/** The pivot's label rows: its header, the regions, a blank region and the grand total. */
+const DAX_PIVOT_ROWS = 6;
+const DAX_MEASURES_COL = 8;
+const DAX_RESULTS_COL = 11;
+/** Where the steps put Excel's own PivotTable from the data model. */
+const DAX_EXCEL_PIVOT = "$Q$9";
+
+/**
+ * Check dax-measures: DAX measures that Sheetwrite computes in a model pivot,
+ * against Excel's own data model. Each "Excel shows" cell reads Excel's value
+ * with GETPIVOTDATA from the PivotTable the steps build at Q9 over Excel's
+ * model, and the plain value of Sheetwrite's pivot before that, which is also
+ * what Sheetwrite reads. CUBEVALUE would be simpler, but an export
+ * neutralizes external-data formulas.
+ */
+function dax_measures_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446", "dax-measures");
+  sheet.grid(INPUT_ROW, 0, [["Customer", "Qty", "Price", "Note"], ...DAX_ORDERS]);
+  sheet.grid(INPUT_ROW, 5, [["ID", "Region"], ...DAX_CUSTOMERS]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...DAX_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "orders1446",
+      name: "Orders1446",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + DAX_ORDERS.length, 3),
+      columns: ["Customer", "Qty", "Price", "Note"].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+      })),
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "customers1446",
+      name: "Customers1446",
+      range: range(sheet.id, INPUT_ROW, 5, INPUT_ROW + DAX_CUSTOMERS.length, 6),
+      columns: [
+        { id: "id", name: "ID" },
+        { id: "region", name: "Region" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "dax-by-region",
+      name: "DAX by region",
+      source: {
+        model: { table: "orders1446", fields: [{ table: "customers1446", column: "region" }] },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: DAX_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(INPUT_ROW, DAX_RESULTS_COL, dax_result_rows());
+  sheet.intro(
+    "dax-measures (#1446): DAX measures against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Orders1446, Column: Customer. Related Table: Customers1446, Related Column: ID. Select OK, then Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-measures!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Orders1446 › Add Measure for each measure in I10:J15: its name, and its formula after the =.",
+      "Tick Customers1446 › Region, which goes to Rows, and the six measures, which go to Values. Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "DAX measures against Excel's data model",
+      issues: "#1446",
+      seconds: 240,
+    },
+    sheet,
+  };
+}
+
+/** One result row per measure for North, South and the grand total. */
+function dax_result_rows(): ResultRow[] {
+  const labels = `${a1(DAX_PIVOT_ROW, 0)}:${a1(DAX_PIVOT_ROW + DAX_PIVOT_ROWS, 0)}`;
+  const rows: ResultRow[] = [];
+  DAX_MEASURES.forEach((measure, index) => {
+    const column = `${a1(DAX_PIVOT_ROW, index + 1)}:${a1(DAX_PIVOT_ROW + DAX_PIVOT_ROWS, index + 1)}`;
+    for (const [region, label] of [
+      ["North", "North"],
+      ["South", "South"],
+      ["", "Grand Total"],
+    ]) {
+      const member =
+        region === "" ? "" : `,"[Customers1446].[Region]","[Customers1446].[Region].&[${region}]"`;
+      const excel = `GETPIVOTDATA("[Measures].[${measure.name}]",${DAX_EXCEL_PIVOT}${member})`;
+      const sheetwrite = `INDEX(${column},MATCH("${label}",${labels},0))`;
+      rows.push({
+        what: `${measure.name}, ${label}`,
+        excel: `=IFERROR(ROUND(${excel},6)&"",ROUND(${sheetwrite},6)&"")`,
+      });
+    }
+  });
+  return rows;
+}
+
 const ORDERS_EDIT_ROW = INPUT_ROW + 1;
 const ORDERS_EDITED_AMOUNT = 125;
 
@@ -1865,6 +2014,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
     ...link_checks(),
     measures_pivot_check(),
     measures_model_check(),
+    dax_measures_check(),
     dashboard_check(),
     chart_levels_check(after_steps),
     chart_split_check(after_steps),
@@ -2014,8 +2164,13 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
             from: { table: "orders7", column: "customer" },
             to: { table: "customers7", column: "id" },
           },
+          {
+            id: "orders1446-customers1446",
+            from: { table: "orders1446", column: "customer" },
+            to: { table: "customers1446", column: "id" },
+          },
         ],
-        measures: MEASURES,
+        measures: [...MEASURES, ...DAX_MEASURES],
       },
       queries: [built.query],
       namedRanges: [LAMBDA_SUBTOTAL_NAME],

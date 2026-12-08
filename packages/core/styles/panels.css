@@ -386,15 +386,15 @@ button.sheetwrite-panel-card {
 /* The PivotTable Fields panel (panels/pivot-panel.ts), laid out as Excel's:
    the search, then the fields, a checkbox each, which scroll on their own,
    so the four areas under them stay in view while the panel has room for a
-   few fields. Lists are rows inset in a surface. */
-.sheetwrite-panel-fields,
+   few fields. The fields are a framed list (primitives.css); the areas are
+   drop targets, their entries inset in a frame. */
 .sheetwrite-panel-area {
   display: grid;
   align-content: start;
   gap: var(--sheetwrite-hairline);
   margin: 0;
   padding: var(--sheetwrite-space-xs);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   list-style: none;
 }
@@ -409,7 +409,6 @@ button.sheetwrite-panel-card {
   overscroll-behavior: contain;
 }
 
-.sheetwrite-panel-field-item,
 .sheetwrite-panel-area-item {
   display: flex;
   flex-wrap: wrap;
@@ -421,12 +420,27 @@ button.sheetwrite-panel-card {
   cursor: grab;
 }
 
-.sheetwrite-panel-field-item:hover {
-  background: var(--sheetwrite-color-fill-hover);
+.sheetwrite-panel-field-item {
+  cursor: grab;
 }
 
-/* The name fills the row, so the whole name is the checkbox's target. */
-.sheetwrite-panel-field-name {
+.sheetwrite-panel-field-item:hover {
+  background-color: var(--sheetwrite-color-fill-hover);
+}
+
+/* A field's checkbox and name fill the row's lead and text, so the whole
+   name is the checkbox's target; its ▾ menu is the row's end. */
+.sheetwrite-panel-field-item > .sheetwrite-panel-field-name {
+  grid-area: 1 / 1 / 3 / 3;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sheetwrite-panel-field-item > .sheetwrite-panel-menu-anchor {
+  grid-area: end;
+}
+
+.sheetwrite-panel-area-item > .sheetwrite-panel-field-name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -637,7 +651,10 @@ button.sheetwrite-panel-card {
   overflow: auto;
 }
 
-/* Separate borders: a sticky header cell keeps its border while it sticks. */
+/* The list anatomy of the Rules Manager and Sort (grid.css): every cell,
+   the header's included, takes the list cell padding, and full-width
+   dividers part the rows. Separate borders: a sticky header cell keeps its
+   border while it sticks. */
 .sheetwrite-keys-table {
   width: 100%;
   border-spacing: 0;
@@ -645,23 +662,24 @@ button.sheetwrite-panel-card {
 
 .sheetwrite-keys-table th,
 .sheetwrite-keys-table td {
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md);
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
+  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   font-weight: var(--sheetwrite-weight-regular);
   text-align: start;
   vertical-align: middle;
 }
 
+/* The header: label-size words in the tertiary ink, in sentence case. */
 .sheetwrite-keys-table thead th {
   position: sticky;
   top: 0;
   z-index: var(--sheetwrite-z-overlay);
-  padding-block: var(--sheetwrite-space-sm);
   border-top: none;
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   background: var(--sheetwrite-color-surface);
+  color: var(--sheetwrite-color-text-tertiary);
   font-size: var(--sheetwrite-text-label);
-  font-weight: var(--sheetwrite-weight-strong);
+  font-weight: var(--sheetwrite-weight-medium);
 }
 
 .sheetwrite-keys-table thead th:first-child {
@@ -682,7 +700,6 @@ button.sheetwrite-panel-card {
 }
 
 .sheetwrite-keys-group th {
-  padding-top: var(--sheetwrite-space-lg);
   background: var(--sheetwrite-color-surface-subtle);
   font-weight: var(--sheetwrite-weight-strong);
 }
@@ -842,9 +859,9 @@ button.sheetwrite-panel-card {
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;
-    gap: var(--sheetwrite-hairline) var(--sheetwrite-space-sm);
-    padding: var(--sheetwrite-space-sm) var(--sheetwrite-space-md);
-    border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+    gap: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+    padding: var(--sheetwrite-space-md) var(--sheetwrite-list-cell-inline);
+    border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   }
 
   .sheetwrite-keys-table tr > * {

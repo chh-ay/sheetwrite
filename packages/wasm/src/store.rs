@@ -38,6 +38,8 @@ mod always_calculated;
 mod always_calculated_tests;
 mod blocks;
 mod cell_reads;
+#[cfg(all(test, feature = "analysis"))]
+mod dax_measure_tests;
 mod external_links;
 mod hidden_rows;
 #[cfg(all(test, feature = "analysis"))]
@@ -46,6 +48,8 @@ mod measure_tests;
 mod measures;
 #[cfg(feature = "analysis")]
 mod model_source;
+#[cfg(feature = "analysis")]
+pub(crate) use model_source::model_error;
 pub(crate) mod names;
 pub(crate) mod pivot_output;
 #[cfg(all(test, feature = "analysis"))]
@@ -57,7 +61,7 @@ mod recalculation;
 #[cfg(all(test, feature = "analysis"))]
 mod related_measure_tests;
 #[cfg(feature = "analysis")]
-mod relationships;
+pub(crate) mod relationships;
 mod sheets;
 #[cfg(test)]
 mod sparse_tests;
@@ -1760,27 +1764,6 @@ impl CellStore {
             crate::eval::analysis::lambda::resolve_parameters(&mut ast);
         }
         Ok((ast, features))
-    }
-
-    /// Resolves a parsed formula as if it were in the cell at
-    /// (`formula_row`, `formula_col`) of `formula_sheet`: sheet names, then
-    /// defined names, then structured references, and last the shapes of the
-    /// defined names. Measures resolve their inlined expression this way.
-    #[cfg(feature = "analysis")]
-    pub(crate) fn resolve_parsed_formula(
-        &self,
-        ast: Ast,
-        formula_sheet: u32,
-        formula_row: u32,
-        formula_col: u32,
-    ) -> Result<Ast, FormulaError> {
-        let with_sheets = self.resolve_sheets(ast)?;
-        let mut with_names = self.bind_formula_names(with_sheets, formula_sheet);
-        self.resolve_table_refs(&mut with_names, formula_sheet, formula_row, formula_col);
-        crate::eval::with_formula_origin((formula_row, formula_col), || {
-            names::shapes::mark(&mut with_names, self.name_scope(formula_sheet as usize));
-        });
-        Ok(with_names)
     }
 
     /// Points the literal REGEX patterns of a new formula at the patterns the
