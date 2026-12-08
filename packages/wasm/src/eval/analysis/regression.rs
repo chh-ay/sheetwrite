@@ -416,37 +416,7 @@ pub(crate) fn evaluate_array(
     } else {
         x_matrix
     };
-    let predictor_count = fit.coefficients.len();
-    let Extent { rows, cols } = prediction_shape(
-        predictor_count,
-        is_vertical,
-        predictions.rows,
-        predictions.cols,
-    )?;
-    let output_count = rows * cols;
-    let layout = PredictorLayout {
-        predictors: predictor_count,
-        observations: output_count,
-        is_vertical,
-    };
-    let mut values = Vec::with_capacity(output_count);
-    for observation in 0..output_count {
-        let mut prediction = fit.intercept;
-        for (predictor, coefficient) in fit.coefficients.iter().enumerate() {
-            let index = layout.index(observation, predictor);
-            prediction += coefficient * strict_number(&predictions.values[index])?;
-        }
-        let result = if is_exponential {
-            prediction.exp()
-        } else {
-            prediction
-        };
-        if !result.is_finite() {
-            return Err(FormulaError::Num);
-        }
-        values.push(Value::number(result));
-    }
-    Ok(EvalMatrix::new(rows, cols, values))
+    fit.predict(&predictions, options)
 }
 
 /// Regression inputs must be numbers: blank cells, text and logical values
@@ -875,6 +845,46 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 impl Fit {
+    /// TREND's or GROWTH's values at the predictors in `predictions`, laid out
+    /// like them; `#NUM!` when a value overflows.
+    fn predict(
+        &self,
+        predictions: &EvalMatrix,
+        options: FitOptions,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let predictor_count = self.coefficients.len();
+        let Extent { rows, cols } = prediction_shape(
+            predictor_count,
+            options.is_vertical,
+            predictions.rows,
+            predictions.cols,
+        )?;
+        let output_count = rows * cols;
+        let layout = PredictorLayout {
+            predictors: predictor_count,
+            observations: output_count,
+            is_vertical: options.is_vertical,
+        };
+        let mut values = Vec::with_capacity(output_count);
+        for observation in 0..output_count {
+            let mut prediction = self.intercept;
+            for (predictor, coefficient) in self.coefficients.iter().enumerate() {
+                let index = layout.index(observation, predictor);
+                prediction += coefficient * strict_number(&predictions.values[index])?;
+            }
+            let result = if options.is_exponential {
+                prediction.exp()
+            } else {
+                prediction
+            };
+            if !result.is_finite() {
+                return Err(FormulaError::Num);
+            }
+            values.push(Value::number(result));
+        }
+        Ok(EvalMatrix::new(rows, cols, values))
+    }
+
     fn statistics(self, rows: usize, is_exponential: bool) -> Result<EvalMatrix, FormulaError> {
         let cols = self.coefficients.len() + 1;
         let mut values = vec![Value::Error(FormulaError::Na); rows * cols];

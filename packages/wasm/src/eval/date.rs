@@ -960,103 +960,97 @@ fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, Form
 )]
 pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> {
     let result = match func {
-        Func::Date => {
-            let result = require_arity(values, 3, 3).and_then(|_| {
-                let serial = date_serial(
-                    integer_arg(values, 0, None)?,
-                    integer_arg(values, 1, None)?,
-                    integer_arg(values, 2, None)?,
-                )?;
-                // The calendar starts at serial 0, so a date before it is no date.
-                if serial < 0.0 {
-                    return Err(FormulaError::Num);
-                }
-                Ok(serial)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::DateValue => {
-            let result = require_arity(values, 1, 1).and_then(|_| {
-                let text = text_arg(values, 0, None)?;
-                parse_date_value(&text).ok_or(FormulaError::Value)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Day | Func::Month | Func::Year => {
-            let result = require_arity(values, 1, 1).and_then(|_| {
-                let serial = number_arg(values, 0, None)?;
-                let YearMonthDay { year, month, day } =
-                    excel_date_parts(serial).ok_or(FormulaError::Num)?;
-                Ok(match func {
-                    Func::Day => day,
-                    Func::Month => month,
-                    Func::Year => year,
-                    _ => unreachable!(),
-                } as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Time => time_function(values).map_or_else(Value::Error, Value::number),
-        Func::TimeValue => {
-            let result = require_arity(values, 1, 1).and_then(|_| {
-                let text = text_arg(values, 0, None)?;
-                parse_time_with_date(&text)
-                    .map(|parsed| parsed.time)
-                    .ok_or(FormulaError::Value)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Hour | Func::Minute | Func::Second => {
-            time_component(values, func).map_or_else(Value::Error, Value::number)
-        }
-        Func::Days => {
-            let result = require_arity(values, 2, 2).and_then(|_| {
-                Ok((serial_date_arg(values, 0)? - serial_date_arg(values, 1)?) as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::EDate | Func::EOMonth => {
-            let result = require_arity(values, 2, 2).and_then(|_| {
-                add_months(
-                    serial_date_arg(values, 0)?,
-                    integer_arg(values, 1, None)?,
-                    func == Func::EOMonth,
-                )
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Weekday => {
-            let result = require_arity(values, 1, 2).and_then(|_| {
-                Ok(weekday_number(
-                    serial_date_arg(values, 0)?,
-                    integer_arg(values, 1, Some(1))?,
-                )? as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::WeekNum => {
-            let result = require_arity(values, 1, 2).and_then(|_| {
-                Ok(week_number(
-                    serial_date_arg(values, 0)?,
-                    integer_arg(values, 1, Some(1))?,
-                )? as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Workday => workday(values).map_or_else(Value::Error, Value::number),
-        Func::NetworkDays => networkdays(values).map_or_else(Value::Error, Value::number),
-        Func::YearFrac => yearfrac(values).map_or_else(Value::Error, Value::number),
-        Func::Days360 => {
-            let result = require_arity(values, 2, 3).and_then(|_| {
-                Ok(days_360(
-                    serial_date_arg(values, 0)?,
-                    serial_date_arg(values, 1)?,
-                    bool_arg(values, 2, Some(false))?,
-                )? as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
+        Func::Date => date_function(values),
+        Func::DateValue => date_value_function(values),
+        Func::Day | Func::Month | Func::Year => require_arity(values, 1, 1).and_then(|_| {
+            let serial = number_arg(values, 0, None)?;
+            let YearMonthDay { year, month, day } =
+                excel_date_parts(serial).ok_or(FormulaError::Num)?;
+            Ok(match func {
+                Func::Day => day,
+                Func::Month => month,
+                Func::Year => year,
+                _ => unreachable!(),
+            } as f64)
+        }),
+        Func::Time => time_function(values),
+        Func::TimeValue => time_value_function(values),
+        Func::Hour | Func::Minute | Func::Second => time_component(values, func),
+        Func::Days => require_arity(values, 2, 2)
+            .and_then(|_| Ok((serial_date_arg(values, 0)? - serial_date_arg(values, 1)?) as f64)),
+        Func::EDate | Func::EOMonth => require_arity(values, 2, 2).and_then(|_| {
+            add_months(
+                serial_date_arg(values, 0)?,
+                integer_arg(values, 1, None)?,
+                func == Func::EOMonth,
+            )
+        }),
+        Func::Weekday => weekday_function(values),
+        Func::WeekNum => week_num_function(values),
+        Func::Workday => workday(values),
+        Func::NetworkDays => networkdays(values),
+        Func::YearFrac => yearfrac(values),
+        Func::Days360 => days_360_function(values),
         _ => return None,
     };
-    Some(result)
+    Some(result.map_or_else(Value::Error, Value::number))
+}
+
+/// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
+fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 3, 3)?;
+    let serial = date_serial(
+        integer_arg(values, 0, None)?,
+        integer_arg(values, 1, None)?,
+        integer_arg(values, 2, None)?,
+    )?;
+    // The calendar starts at serial 0, so a date before it is no date.
+    if serial < 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok(serial)
+}
+
+/// DATEVALUE(text).
+fn date_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 1)?;
+    let text = text_arg(values, 0, None)?;
+    parse_date_value(&text).ok_or(FormulaError::Value)
+}
+
+/// TIMEVALUE(text): the time of day, dropping any date in the text.
+fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 1)?;
+    let text = text_arg(values, 0, None)?;
+    parse_time_with_date(&text)
+        .map(|parsed| parsed.time)
+        .ok_or(FormulaError::Value)
+}
+
+/// `WEEKDAY(serial, [return_type])`.
+fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 2)?;
+    Ok(weekday_number(
+        serial_date_arg(values, 0)?,
+        integer_arg(values, 1, Some(1))?,
+    )? as f64)
+}
+
+/// `WEEKNUM(serial, [return_type])`.
+fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 2)?;
+    Ok(week_number(
+        serial_date_arg(values, 0)?,
+        integer_arg(values, 1, Some(1))?,
+    )? as f64)
+}
+
+/// DAYS360(start, end, [european]).
+fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 2, 3)?;
+    Ok(days_360(
+        serial_date_arg(values, 0)?,
+        serial_date_arg(values, 1)?,
+        bool_arg(values, 2, Some(false))?,
+    )? as f64)
 }
