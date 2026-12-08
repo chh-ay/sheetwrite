@@ -991,3 +991,16 @@ export function admitPreserved(
     ...(dropped.size ? { dropped: [...dropped] } : {}),
   };
 }
+
+/** The bytes of retained part `name`, inflated. */
+export function retainedPartBytes(
+  source: NonNullable<WorkbookSnapshot["workbook"]["xlsxSource"]>,
+  name: string,
+): Uint8Array | undefined {
+  const part = source.parts.find((candidate) => candidate.name === name);
+  if (!part) return undefined;
+  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
+  return part.method === 0
+    ? compressed
+    : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
+}
