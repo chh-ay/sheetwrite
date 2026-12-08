@@ -230,7 +230,7 @@ Export keeps the model in Sheetwrite metadata only, and reports why, when Excel 
 
 A model pivot is written as the cells of its current output with its number formats, so Excel shows its values without a pivot; Sheetwrite reopens it as a live pivot.
 
-Import reads the active relationships of an Excel data model between worksheet tables, by table and column name, including the tables Excel added to the model, and reports the relationships it cannot use. When Excel saved a Sheetwrite file, the relationships made in Excel join the ones Sheetwrite saved, and a saved relationship that Excel deleted between two of its model tables is gone. See [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/#excel-data-model).
+Import reads the active relationships of an Excel data model between worksheet tables, by table and column name, including the tables Excel added to the model, and reports the relationships it cannot use. When Excel saved a Sheetwrite file, the relationships made in Excel join the ones Sheetwrite saved, and a saved relationship that Excel deleted between two of its model tables is gone. Import also reads the measures of the model from `xl/model/item.data` (the `CREATE MEASURE` commands of its MDX script). A measure over worksheet tables whose DAX calls only functions Sheetwrite's measures evaluate becomes a Sheetwrite measure, with each model table named by its worksheet table; a measure Sheetwrite saved takes the formula Excel saved under its name. Other measures are reported, and the measures Excel makes for a pivot's summaries (`Sum of Amount`) are left to that pivot. See [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/#excel-data-model).
 
 ## Data model on Mac
 

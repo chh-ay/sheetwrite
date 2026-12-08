@@ -27,6 +27,7 @@ import { RELATIONSHIPS_NS } from "../format.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { EngineContent, WorkbookWriteHook } from "../writer.js";
 import { escapeXml } from "../xml.js";
+import { DAX_FUNCTIONS } from "./dax-functions.js";
 import {
   type Model,
   type ModelColumn,
@@ -52,48 +53,6 @@ const CONNECTIONS_CONTENT =
 const MODEL_CONTENT = "application/vnd.openxmlformats-officedocument.model+data";
 /** The model connection's name, which model pivot caches name too. */
 export const MODEL_CONNECTION_NAME = "ThisWorkbookDataModel";
-
-/**
- * DAX functions the measure language and DAX share with one meaning; a
- * measure that calls any other function is not written as DAX.
- */
-const DAX_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
-  [
-    "ABS",
-    "ALL",
-    "AND",
-    "AVERAGE",
-    "AVERAGEA",
-    "AVERAGEX",
-    "BLANK",
-    "CALCULATE",
-    "COUNT",
-    "COUNTA",
-    "COUNTBLANK",
-    "COUNTROWS",
-    "COUNTX",
-    "DISTINCTCOUNT",
-    "DIVIDE",
-    "FALSE",
-    "FILTER",
-    "IF",
-    "IFERROR",
-    "INT",
-    "ISBLANK",
-    "MAX",
-    "MAXX",
-    "MIN",
-    "MINX",
-    "NOT",
-    "OR",
-    "RELATED",
-    "ROUND",
-    "SUM",
-    "SUMX",
-    "TRUE",
-    "VALUES",
-  ].map((name) => [name, true]),
-);
 
 /** Why a workbook's model is not written; the export reports it. */
 class ModelRefusal {
