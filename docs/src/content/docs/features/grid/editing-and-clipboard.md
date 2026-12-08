@@ -100,13 +100,13 @@ As in Excel, each of these keys checks a formula before it stores it ([How to av
 
 - When only closing parentheses are missing at the end, they are added: `=SUM(A1:A3` stores `=SUM(A1:A3)`.
 - Any other syntax error stores nothing. A message says "There's a problem with this formula." and names the problem, for example "This ) has no matching (.". After OK the edit stays open with the problem selected, so you can fix it; Escape cancels the edit as usual. Enter in the formula bar does the same, and the bar keeps the focus.
-- A call of a known function with the wrong number of arguments (`=PI(1)`, `=AND()`) and a value where an argument must be a reference (`=COUNTIF(1/0,">1")`, `=ROW(1)`, `=OFFSET(1,0,0)`) are refused the same way, with "PI takes at most 0 arguments." or "COUNTIF needs a reference here, such as A1:A10, not a value.". A workbook or API call that holds such a formula still loads it, and its cell shows `#VALUE!`.
+- A call of a known function with the wrong number of arguments (`=PI(1)`, `=AND()`, `=SUM()`), with an incomplete pair (`=COUNTIFS(A1:A9)`), or with a value where an argument must be a reference (`=COUNTIF(1/0,">1")`, `=ROW(1)`, `=OFFSET(1,0,0)`, `=SUMIF(A1:A3,1,{1,2,3})`) is refused the same way, with "PI takes at most 0 arguments." or "COUNTIF needs a reference here, such as A1:A10, not a value.". The engine refuses these formulas too, as it refuses a syntax error: a formula that an API call or a snapshot holds is kept and its cell shows `#VALUE!`; an XLSX import drops it and keeps the value the file saved, and an XLSX export writes the cell's value instead, each with a `formula-loss` warning, as Excel removes such a formula from a workbook it opens. The argument counts and reference arguments come from the formula contract inventory, which typed entry and the engine both read.
 
 An unknown function name is not a syntax error: `=SUMM(A1:A3)` is stored and the cell shows `#NAME?`, as in Excel.
 
 ### Typing an error value
 
-As in Excel, typing one of the seven error constants, `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`, in any letter case, stores that error value, not text: `=ISNA(A1)` is `TRUE` for a typed `#N/A`, and `=SUM(A1:A3)` returns it. A leading apostrophe (`'#N/A`) or the Text format (`@`) keeps it as text. Excel's newer errors, such as `#SPILL!`, stay text when typed. Copy and paste, Paste Values, the fill handle and Ctrl+D keep a typed error an error, and pasting `#N/A` from another app reads it as typed.
+As in Excel, typing one of the error constants, `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#N/A`, `#SPILL!`, `#CALC!` or `#GETTING_DATA`, in any letter case, stores that error value, not text: `=ISNA(A1)` is `TRUE` for a typed `#N/A`, and `=SUM(A1:A3)` returns it. A leading apostrophe (`'#N/A`) or the Text format (`@`) keeps it as text. A formula cannot contain `#SPILL!` or `#CALC!`: Excel refuses `=#SPILL!` as it is entered, and so does the grid. Copy and paste, Paste Values, the fill handle and Ctrl+D keep a typed error an error, and pasting `#N/A` from another app reads it as typed.
 
 ### AutoComplete
 

@@ -71,7 +71,10 @@ fn paged_sheet_allocates_lazily_and_evicts_only_clean_chunks() {
     let sheet = store.add_paged_sheet(1, 1_000_000, 4096, 110_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     assert_eq!(store.paged_stats(sheet), vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     assert_eq!(store.cell_state(sheet, 0, 0), 0);
-    assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 0).as_deref(),
+        Some("#GETTING_DATA")
+    );
 
     store.begin_page_load();
     crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0]);
@@ -174,7 +177,10 @@ fn scalar_index_only_waits_for_its_selected_paged_cell() {
     store.set_formula(sheet, 0, 2, "=INDEX(A1:A6000,5001)", 0);
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 17.0);
-    assert_eq!(string(&store, sheet, 0, 2).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 2).as_deref(),
+        Some("#GETTING_DATA")
+    );
 
     store.begin_page_load();
     crate::tests::write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
@@ -190,11 +196,17 @@ fn paged_formulas_propagate_loading_until_dependencies_arrive() {
     let sheet = store.add_paged_sheet(2, 6000, 4096, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.set_formula(sheet, 0, 1, "=A5001+1", 0);
     store.recompute(sheet);
-    assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 1).as_deref(),
+        Some("#GETTING_DATA")
+    );
     let loading_view = decode_window(store.get_window(sheet, 0, 1, &[1]));
     assert_eq!(loading_view.kinds, vec![KIND_STRING]);
     let loading_index = loading_view.string_index[0];
-    assert_eq!(loading_view.strings[loading_index as usize], "#LOADING!");
+    assert_eq!(
+        loading_view.strings[loading_index as usize],
+        "#GETTING_DATA"
+    );
 
     store.begin_page_load();
     crate::tests::write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
@@ -286,7 +298,10 @@ fn paged_spills_demand_unknown_output_destinations_and_child_anchor_inputs() {
     let sheet = store.add_paged_sheet(2, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.set_formula(sheet, 0, 0, "=SEQUENCE(4)", 0);
     store.recompute(sheet);
-    assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 0).as_deref(),
+        Some("#GETTING_DATA")
+    );
     assert_eq!(
         store.formula_read_bands(sheet, 0, 1, &[0], 8),
         vec![0, 4, 0, 1]
@@ -421,7 +436,7 @@ mod aggregate_storage_parity {
         );
 
         // Load every page as blank first: an unloaded paged cell reads as
-        // #LOADING!, which would hide the spill.
+        // #GETTING_DATA, which would hide the spill.
         paged.begin_page_load();
         for col in 0..COLS {
             for row in 0..ROWS {

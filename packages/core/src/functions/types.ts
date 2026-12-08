@@ -26,6 +26,17 @@ export interface FormulaArgumentMetadata {
   /** Whether the argument can be given any number of times, like `SUM`'s values. */
   readonly repeating?: boolean;
   /**
+   * Whether the entry stands for two arguments that repeat together, like
+   * `SUMIFS`'s `criteria_range, criteria`. Set on built-in functions.
+   */
+  readonly paired?: boolean;
+  /**
+   * Whether Excel refuses a formula that gives the argument a value, such as
+   * `1` or `{1,2}`, instead of a reference, as for `COUNTIF`'s `range`;
+   * `"first"` for the first argument of each pair. Set on built-in functions.
+   */
+  readonly refusesValues?: true | "first";
+  /**
    * The values the argument takes. Formula help lists them when the cursor
    * reaches the argument, as Excel does for `VLOOKUP`'s `range_lookup`.
    */

@@ -107,7 +107,7 @@ Persisted literals and evaluated formula results use `string | number | boolean 
 | `#SPILL!` | A dynamic result intersects content, another spill, a merge, validation/protection metadata, or a sheet boundary. |
 | `#CALC!` | A supported array calculation has no result, such as `FILTER` without matches or an empty fallback. |
 | `#CYCLE!` | Direct or transitive formula/reference cycle, unless [iterative calculation](/docs/features/formulas/iterative-calculation/) is on. Excel has no such error: it shows 0 with a circular-reference warning, and an XLSX export writes 0. |
-| `#LOADING!` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#LOADING!`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
+| `#GETTING_DATA` | A formula depends on datasource cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet. The cell shows a faint, static loading bar; `getCell` returns `#GETTING_DATA`. Excel has no such error; an XLSX export leaves the value for Excel to calculate. |
 
 Errors are values for display and dependency propagation, not `NaN` or blank rendering. `IFERROR` can replace them. Unsupported or malformed source remains stored even when the result is an error.
 
@@ -229,7 +229,7 @@ grid.applyTransaction({
 });
 ```
 
-Named `LAMBDA` calls load the engine's `lambda` family, and show `#LOADING!`
+Named `LAMBDA` calls load the engine's `lambda` family, and show `#GETTING_DATA`
 until it arrives.
 Recursive named functions stop after 64 nested calls with `#NUM!`. This differs
 from Excel, whose recursion allowance depends on the parameter count (about

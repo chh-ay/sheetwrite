@@ -24,8 +24,18 @@ const INVENTORY_PATH = new URL(
   import.meta.url,
 ).pathname;
 const INVENTORY = (await Bun.file(INVENTORY_PATH).json()) as {
-  functions: { canonical: string; contractStatus: string }[];
+  functions: { canonical: string; contractStatus: string; signature: string }[];
+  signatureProfiles: Record<string, { arguments: { required: boolean; repeat: string }[] }>;
 };
+
+/** A call of `name` with the fewest arguments Excel takes, each `A1`: a required pair counts two. */
+function fewest_arguments_call(name: string, signature: string): string {
+  const count = (INVENTORY.signatureProfiles[signature]?.arguments ?? []).reduce(
+    (total, argument) => total + (argument.required ? (argument.repeat === "paired" ? 2 : 1) : 0),
+    0,
+  );
+  return `=${name}(${Array.from({ length: count }, () => "A1").join(",")})`;
+}
 
 beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
@@ -36,9 +46,13 @@ const column = (sources: readonly string[]) => sources.map((src) => [formula(src
 it("round-trips every required function source and writes Excel's native spellings", async () => {
   // [editor source, native OOXML text]; an empty native text is only checked by the round trip.
   const cases: [string, string][] = [
+    // LET needs names, which its own case below gives it.
     ...INVENTORY.functions
-      .filter((entry) => entry.contractStatus === "required-supported")
-      .map((entry): [string, string] => [`=${entry.canonical}()`, ""]),
+      .filter((entry) => entry.contractStatus === "required-supported" && entry.canonical !== "LET")
+      .map((entry): [string, string] => [
+        fewest_arguments_call(entry.canonical, entry.signature),
+        "",
+      ]),
     ["={1,2;3,4}", ""],
     ["=SUM({1,2,3})", ""],
     ['={"A1",TRUE,#N/A}', ""],

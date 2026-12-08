@@ -244,6 +244,52 @@ describe("raw spec-authored OOXML fidelity", () => {
     store.dispose();
   });
 
+  it("drops a cell formula Excel refuses at entry and keeps the cell's value, on import and export", async () => {
+    await initSheetwrite();
+    // Excel 16.0 refuses these at entry and removes them from a file it opens.
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const imported = await backend.fromXlsxWorkbook(
+      one_sheet(
+        '<sheetData><row r="1"><c r="A1"><f>COUNTIF(1,1)</f><v>5</v></c><c r="B1" t="e"><f>ABS(1,2)</f><v>#VALUE!</v></c><c r="C1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData>',
+      ),
+      { onWarning: on_warning },
+    );
+    expect(valuesOf(imported)).toEqual([
+      literal(5),
+      { kind: "error", error: "#VALUE!" },
+      formula("=SUM(1,2)"),
+    ]);
+    expect(warnings.map(({ code, cell }) => ({ code, cell }))).toEqual([
+      { code: "formula-loss", cell: "A1" },
+      { code: "formula-loss", cell: "B1" },
+    ]);
+
+    // The values a store gives the two formulas, as core passes them to the writer.
+    const exported = collectWarnings();
+    const bytes = await backend.toXlsxWorkbook(
+      book([sheet("s", "Sheet1", [[formula("=ROW(1)"), formula("=SUM(1,2)")]])]),
+      { onWarning: exported.onWarning },
+      {
+        formulaValues: new Map([
+          [
+            "s",
+            [
+              { row: 0, col: 0, value: "#VALUE!" },
+              { row: 0, col: 1, value: 3 },
+            ],
+          ],
+        ]),
+      },
+    );
+    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(
+      '<c r="A1" t="e"><v>#VALUE!</v></c><c r="B1"><f>SUM(1,2)</f><v>3</v></c>',
+    );
+    expect(exported.warnings.map(({ code, cell }) => ({ code, cell }))).toEqual([
+      { code: "formula-loss", cell: "A1" },
+    ]);
+    expect(packageProblems(bytes)).toEqual([]);
+  });
+
   it("accepts Strict namespaces and relationship types", async () => {
     const imported = await backend.fromXlsxWorkbook(
       one_sheet(

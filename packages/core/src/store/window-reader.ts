@@ -589,11 +589,13 @@ export class StoreWindowReader {
           (kind !== KIND_EMPTY &&
             kind !== KIND_NUMBER &&
             kind !== KIND_STRING &&
-            kind !== KIND_BOOL) ||
+            kind !== KIND_BOOL &&
+            kind !== KIND_ERROR) ||
           local < -1 ||
           local >= strings.length ||
-          (local >= 0 && (kind !== KIND_STRING || pool !== NO_STRING)) ||
-          (kind === KIND_STRING && pool === NO_STRING && local < 0)
+          (local >= 0 && ((kind !== KIND_STRING && kind !== KIND_ERROR) || pool !== NO_STRING)) ||
+          (kind === KIND_STRING && pool === NO_STRING && local < 0) ||
+          (kind === KIND_ERROR && local < 0)
         ) {
           throw new Error("Sheetwrite: invalid packed window value");
         }
@@ -686,6 +688,9 @@ export class StoreWindowReader {
           const string_slot = string_index[i] ?? -1;
           values[i] = string_slot >= 0 ? (strings[string_slot] ?? null) : null;
         }
+      } else if (kinds[i] === KIND_ERROR) {
+        // A typed error constant: its sentinel, as a formula's error.
+        values[i] = strings[string_index[i] ?? -1] ?? null;
       } else {
         values[i] = null;
       }
@@ -790,11 +795,13 @@ export class StoreWindowReader {
           (kind !== KIND_EMPTY &&
             kind !== KIND_NUMBER &&
             kind !== KIND_STRING &&
-            kind !== KIND_BOOL) ||
+            kind !== KIND_BOOL &&
+            kind !== KIND_ERROR) ||
           local < -1 ||
           local >= strings.length ||
-          (local >= 0 && (kind !== KIND_STRING || pool !== NO_STRING)) ||
-          (kind === KIND_STRING && pool === NO_STRING && local < 0)
+          (local >= 0 && ((kind !== KIND_STRING && kind !== KIND_ERROR) || pool !== NO_STRING)) ||
+          (kind === KIND_STRING && pool === NO_STRING && local < 0) ||
+          (kind === KIND_ERROR && local < 0)
         ) {
           throw new Error("Sheetwrite: invalid packed window value");
         }
@@ -843,6 +850,8 @@ export class StoreWindowReader {
           pool_id !== NO_STRING
             ? (this.string_cache.get(pool_id) ?? null)
             : (strings[string_index[index] ?? -1] ?? null);
+      } else if (kind === KIND_ERROR) {
+        values[index] = strings[string_index[index] ?? -1] ?? null;
       } else {
         values[index] = null;
       }

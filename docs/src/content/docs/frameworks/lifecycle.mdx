@@ -213,9 +213,9 @@ An animated skeleton inside the grid would repaint every loading cell on every f
 Before its page arrives, a cell shows a static bar about 60% of the cell wide in `--sheetwrite-skeleton` (the text color at 12% over the cell), in both [datasource storage](/docs/features/data/datasources/#storage) modes:
 
 - **Dense** (the default): an empty cell in rows the datasource has not delivered yet. A cell edited before its page arrives shows its value.
-- **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, instead of the `#LOADING!` text.
+- **Paged** (`datasourceStorage: { mode: "paged" }`): an unloaded cell, and a formula that reads one, instead of the `#GETTING_DATA` text.
 
-Only the painting changes. `getCell`, copy and export still return what the store holds: an empty cell in dense storage, the `#LOADING!` error value in paged storage.
+Only the painting changes. `getCell`, copy and export still return what the store holds: an empty cell in dense storage, the `#GETTING_DATA` error value in paged storage.
 
 For assistive technology, the grid's `role="grid"` element carries `aria-busy="true"` while the rows it shows wait on `getRows`, and drops it when they arrive. A loading cell reads as "Loading".
 
