@@ -283,9 +283,10 @@ async function model_measures(
       relationshipTypeMatches(relationship.type, "powerPivotData") && !relationship.external,
   )?.target;
   if (part === undefined || package_file.contentType(part) === undefined) return undefined;
-  const { measureFormula, readExcelMeasures } = await import("./model/measure-import.js");
+  const { measureFormula: measure_formula, readExcelMeasures: read_excel_measures } =
+    await import("./model/measure-import.js");
   const bytes = await package_file.readBytes(part);
-  const measures = readExcelMeasures(bytes, context.limits.maxEntryUncompressedBytes);
+  const measures = read_excel_measures(bytes, context.limits.maxEntryUncompressedBytes);
   if (measures === undefined) {
     emitWarning(context, {
       code: "unsupported-feature",
@@ -294,7 +295,7 @@ async function model_measures(
     });
     return undefined;
   }
-  return { measures, formula: measureFormula };
+  return { measures, formula: measure_formula };
 }
 
 async function load_workbook_objects(
