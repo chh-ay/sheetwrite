@@ -431,17 +431,17 @@ impl CellStore {
     fn streamed_criteria(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
         match func {
-            Func::CountIf => self.streamed_count_if(args, sheet, pass, depth),
-            Func::CountIfs => self.streamed_count_ifs(args, sheet, pass, depth),
-            Func::SumIf | Func::AverageIf => self.streamed_sum_if(func, args, at, pass),
+            Func::CountIf => self.streamed_count_if(arguments, sheet, pass, depth),
+            Func::CountIfs => self.streamed_count_ifs(arguments, sheet, pass, depth),
+            Func::SumIf | Func::AverageIf => self.streamed_sum_if(func, arguments, at, pass),
             Func::SumIfs | Func::AverageIfs | Func::MaxIfs | Func::MinIfs => {
-                self.streamed_sum_ifs_or_extreme(func, args, at, pass)
+                self.streamed_sum_ifs_or_extreme(func, arguments, at, pass)
             }
             _ => None,
         }
@@ -449,21 +449,21 @@ impl CellStore {
 
     fn streamed_count_if(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
-        if args.len() != 2 {
+        if arguments.len() != 2 {
             return None;
         }
-        let range = range_from_ast(&args[0], self.name_scope(sheet))?;
+        let range = range_from_ast(&arguments[0], self.name_scope(sheet))?;
         let reader_depth = depth + 1;
         let reader = match RangeReader::new(self, range, reader_depth) {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
         };
-        let criterion = match self.eval_criterion(&args[1], sheet, pass, depth + 1) {
+        let criterion = match self.eval_criterion(&arguments[1], sheet, pass, depth + 1) {
             Ok(criterion) => criterion,
             Err(error) => return Some(Value::Error(error)),
         };
@@ -528,17 +528,17 @@ impl CellStore {
 
     fn streamed_count_ifs(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
-        if args.is_empty() || !args.len().is_multiple_of(2) {
+        if arguments.is_empty() || !arguments.len().is_multiple_of(2) {
             return None;
         }
-        let mut readers = Vec::with_capacity(args.len() / 2);
-        let mut criteria = Vec::with_capacity(args.len() / 2);
-        for pair in args.as_chunks::<2>().0 {
+        let mut readers = Vec::with_capacity(arguments.len() / 2);
+        let mut criteria = Vec::with_capacity(arguments.len() / 2);
+        for pair in arguments.as_chunks::<2>().0 {
             let range = range_from_ast(&pair[0], self.name_scope(sheet))?;
             let reader = match RangeReader::new(self, range, depth + 1) {
                 Ok(reader) => reader,
@@ -572,24 +572,24 @@ impl CellStore {
     fn streamed_sum_if(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
-        if !(2..=3).contains(&args.len()) {
+        if !(2..=3).contains(&arguments.len()) {
             return None;
         }
-        let criteria_range = range_from_ast(&args[0], self.name_scope(sheet))?;
+        let criteria_range = range_from_ast(&arguments[0], self.name_scope(sheet))?;
         let criteria_reader = match RangeReader::new(self, criteria_range, depth + 1) {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
         };
-        let criterion = match self.eval_criterion(&args[1], sheet, pass, depth + 1) {
+        let criterion = match self.eval_criterion(&arguments[1], sheet, pass, depth + 1) {
             Ok(criterion) => criterion,
             Err(error) => return Some(Value::Error(error)),
         };
-        let value_range = match args.get(2) {
+        let value_range = match arguments.get(2) {
             Some(ast) => sum_range_extent(
                 range_from_ast(ast, self.name_scope(sheet))?,
                 criteria_range.row_end - criteria_range.row_start + 1,
@@ -620,22 +620,22 @@ impl CellStore {
     fn streamed_sum_ifs_or_extreme(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
-        if args.len() < 3 || args.len().is_multiple_of(2) {
+        if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
             return None;
         }
-        let value_range = range_from_ast(&args[0], self.name_scope(sheet))?;
+        let value_range = range_from_ast(&arguments[0], self.name_scope(sheet))?;
         let mut value_reader = match RangeReader::new(self, value_range, depth + 1) {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
         };
-        let mut readers = Vec::with_capacity((args.len() - 1) / 2);
-        let mut criteria = Vec::with_capacity((args.len() - 1) / 2);
-        for pair in args[1..].as_chunks::<2>().0 {
+        let mut readers = Vec::with_capacity((arguments.len() - 1) / 2);
+        let mut criteria = Vec::with_capacity((arguments.len() - 1) / 2);
+        for pair in arguments[1..].as_chunks::<2>().0 {
             let range = range_from_ast(&pair[0], self.name_scope(sheet))?;
             let reader = match RangeReader::new(self, range, depth + 1) {
                 Ok(reader) => reader,
@@ -680,19 +680,21 @@ impl CellStore {
     pub(super) fn eval_criteria_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
-        if let Some(result) = self.streamed_criteria(func, args, at, pass) {
+        if let Some(result) = self.streamed_criteria(func, arguments, at, pass) {
             return result;
         }
         let result = match func {
-            Func::CountIf => self.count_if(args, at, pass),
-            Func::CountIfs => self.count_ifs(args, at, pass),
-            Func::SumIf | Func::AverageIf => self.sum_if(args, at, pass, func == Func::AverageIf),
+            Func::CountIf => self.count_if(arguments, at, pass),
+            Func::CountIfs => self.count_ifs(arguments, at, pass),
+            Func::SumIf | Func::AverageIf => {
+                self.sum_if(arguments, at, pass, func == Func::AverageIf)
+            }
             Func::SumIfs | Func::AverageIfs | Func::MaxIfs | Func::MinIfs => {
-                self.aggregate_ifs(func, args, at, pass)
+                self.aggregate_ifs(func, arguments, at, pass)
             }
             _ => Err(FormulaError::Value),
         };
@@ -702,16 +704,16 @@ impl CellStore {
     /// COUNTIF(range, criterion).
     fn count_if(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
-        if args.len() != 2 {
+        if arguments.len() != 2 {
             return Err(FormulaError::Value);
         }
-        let range = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
-        let criterion = self.eval_criterion(&args[1], sheet, pass, depth + 1)?;
+        let range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
         Ok(Value::number(
             range
                 .values
@@ -725,17 +727,17 @@ impl CellStore {
     /// every criterion matches.
     fn count_ifs(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
-        if args.is_empty() || !args.len().is_multiple_of(2) {
+        if arguments.is_empty() || !arguments.len().is_multiple_of(2) {
             return Err(FormulaError::Value);
         }
-        let mut ranges = Vec::with_capacity(args.len() / 2);
-        let mut criteria = Vec::with_capacity(args.len() / 2);
-        for pair in args.as_chunks::<2>().0 {
+        let mut ranges = Vec::with_capacity(arguments.len() / 2);
+        let mut criteria = Vec::with_capacity(arguments.len() / 2);
+        for pair in arguments.as_chunks::<2>().0 {
             let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
             if ranges
                 .first()
@@ -763,21 +765,21 @@ impl CellStore {
     /// cell, as Excel does.
     fn sum_if(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
         is_average: bool,
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
-        if !(2..=3).contains(&args.len()) {
+        if !(2..=3).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
-        let criteria_range = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
-        let criterion = self.eval_criterion(&args[1], sheet, pass, depth + 1)?;
-        let value_range = match args.get(2) {
+        let criteria_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let criterion = self.eval_criterion(&arguments[1], sheet, pass, depth + 1)?;
+        let value_range = match arguments.get(2) {
             Some(ast) => match range_from_ast(ast, self.name_scope(sheet)) {
                 Some(range) => {
-                    let (rows, cols) = match range_from_ast(&args[0], self.name_scope(sheet)) {
+                    let (rows, cols) = match range_from_ast(&arguments[0], self.name_scope(sheet)) {
                         Some(criteria) => (
                             criteria.row_end - criteria.row_start + 1,
                             criteria.col_end - criteria.col_start + 1,
@@ -810,18 +812,18 @@ impl CellStore {
     fn aggregate_ifs(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Result<Value, FormulaError> {
         let EvalAt { sheet, depth } = at;
-        if args.len() < 3 || args.len().is_multiple_of(2) {
+        if arguments.len() < 3 || arguments.len().is_multiple_of(2) {
             return Err(FormulaError::Value);
         }
-        let value_range = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
-        let mut ranges = Vec::with_capacity((args.len() - 1) / 2);
-        let mut criteria = Vec::with_capacity((args.len() - 1) / 2);
-        for pair in args[1..].as_chunks::<2>().0 {
+        let value_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
+        let mut ranges = Vec::with_capacity((arguments.len() - 1) / 2);
+        let mut criteria = Vec::with_capacity((arguments.len() - 1) / 2);
+        for pair in arguments[1..].as_chunks::<2>().0 {
             let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
             if !value_range.same_shape(&range) {
                 return Err(FormulaError::Value);
