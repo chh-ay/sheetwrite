@@ -28,9 +28,9 @@ Expected:
 
 - No repair message and no error.
 - `Months and years` (A3): Row Labels, Sum of Units; 2026, 10; Jan, 3; Feb, 5; Mar, 2; 2027, 11; Jul, 7; Nov, 4; Grand Total, 21. The Grouping dialog selects Months and Years.
-- `Coasts and ranges` (H3): columns 2-3, 4-5, 6-7 and Grand Total; Coasts 5, 9, (blank), 14; North (blank), (blank), 7, 7; Grand Total 5, 9, 7, 21. The Grouping dialog starts at 0, ends at 8, by 2.
+- `Coasts and ranges` (H3): Sum of Units in the corner; columns 2-3, 4-5, 6-8 and Grand Total (the last range takes the end, 8); Coasts 5, 9, (blank), 14; North (blank), (blank), 7, 7; Grand Total 5, 9, 7, 21. The Grouping dialog starts at 0, ends at 8, by 2.
 - `Show Values As` (A25): East 5, -4, 100.00%, 3, 23.81%; North 7, -2, 140.00%, 2, 33.33%; West 9, (blank), 128.57%, 1, 42.86%; Grand Total 21, then blank cells and 100.00%. The settings: Difference From, Region, West; % Of, Region, (previous); Rank Largest to Smallest, Region; % of Parent Row Total.
 - `Calculated field` (H25): East 5, 10; North 7, 14; West 9, 18; Grand Total 21, 42. The formula is `=Units * 2`.
-- `Sorted by value` (A47): columns 2026, 2027, Grand Total; West 5, 4, 9; North (blank), 7, 7; East 5, (blank), 5; Grand Total 10, 11, 21. Region sorts descending by Sum of Units in 2027.
+- `Sorted by value` (A47): columns 2026, 2027, Grand Total; North (blank), 7, 7; West 5, 4, 9; East 5, (blank), 5; Grand Total 10, 11, 21. Region sorts descending by Sum of Units in 2027.
 - `Dates and months` (H47): Jan, 1/5/2026, Feb, 2/10/2026, Mar, 3/20/2026, Jul, 7/4/2027, Nov, 11/30/2027, each with its units (3, 5, 2, 7, 4), and Grand Total 21.
 - After import, Sheetwrite reads each PivotTable of the saved file back as the definition it wrote.

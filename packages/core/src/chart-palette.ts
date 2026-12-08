@@ -1,4 +1,5 @@
 import type { ChartColors } from "./types/chart.js";
+import type { WorkbookThemeColors } from "./types/document.js";
 
 /** One automatic series color of a `ChartColors` palette. */
 export interface ChartPaletteColor {
@@ -18,6 +19,14 @@ const COLORFUL: Readonly<Record<string, readonly number[]>> = {
 const SHADES = [-0.5, -0.25, 0, 0.25, 0.5, 0.7];
 /** Six tints of the text color that Monochromatic Palette 7 repeats. */
 const TINTS = [0, 0.25, 0.45, 0.6, 0.75, 0.85];
+/**
+ * The automatic colors after the sixth series: the six accents again, with
+ * the `cs:variation` steps of Excel's Colorful Palette 1. Each is the share
+ * of black (below 0) or white (above 0) mixed in, for `lumMod` (and `lumOff`):
+ * 60%, 80% + 20%, 80%, 60% + 40%, 50%, 70% + 30%, 70%, 50% + 50%.
+ */
+const VARIATIONS = [0, -0.4, 0.2, -0.2, 0.4, -0.5, 0.3, -0.3, 0.5];
+const ACCENT_COUNT = 6;
 
 /** The automatic color of series (or pie slice) `index` of `palette`. */
 export function chartPaletteColor(palette: ChartColors, index: number): ChartPaletteColor {
@@ -35,26 +44,57 @@ export function chartPaletteColor(palette: ChartColors, index: number): ChartPal
   };
 }
 
-/** Number of `--sheetwrite-chart-N` color variables; series colors repeat after the last one. */
-const CHART_COLOR_COUNT = 8;
-
-/** The CSS color of a model color: a theme accent reads its chart color variable. */
+/**
+ * The CSS color of a model color: a theme accent reads the host's
+ * `--sheetwrite-chart-N`, and without one `--sheetwrite-chart-default-N`,
+ * the accent of Excel's default Office theme or, inside a chart that
+ * `setChartThemeColors` gave a workbook theme, the workbook's.
+ */
 export function chartCssColor(color: string): string {
-  return color.startsWith("accent")
-    ? `var(--sheetwrite-chart-${color.slice("accent".length)})`
-    : color;
+  if (!color.startsWith("accent")) return color;
+  const number = color.slice("accent".length);
+  return `var(--sheetwrite-chart-${number}, var(--sheetwrite-chart-default-${number}))`;
 }
 
 /**
- * The CSS color of series (or pie slice) `index` of `palette`: without one,
- * the theme's chart colors in turn. Accents read `--sheetwrite-chart-1` to
- * `-6` and the text color `--sheetwrite-fg`, so palettes follow the theme;
- * shades and tints mix in black or white. Outside a grid, as in the shell's
- * Change Colors gallery, the text color is the widgets' ink.
+ * Give the charts `element` draws the accents of the workbook theme, as the
+ * `--sheetwrite-chart-default-N` properties that `chartCssColor` reads; a
+ * workbook without a theme keeps Excel's default Office theme.
+ */
+export function setChartThemeColors(
+  element: ElementCSSInlineStyle,
+  colors: WorkbookThemeColors | undefined,
+): void {
+  if (!colors) return;
+  const accents = [
+    colors.accent1,
+    colors.accent2,
+    colors.accent3,
+    colors.accent4,
+    colors.accent5,
+    colors.accent6,
+  ];
+  for (const [index, accent] of accents.entries()) {
+    element.style.setProperty(`--sheetwrite-chart-default-${index + 1}`, accent);
+  }
+}
+
+/**
+ * The CSS color of series (or pie slice) `index` of `palette`. Without one,
+ * Excel's Colorful Palette 1: the six theme accents in turn, then darker and
+ * lighter variations of them. Accents read `chartCssColor` and the text
+ * color `--sheetwrite-fg`, so palettes follow the theme; shades and tints
+ * mix in black or white. Outside a grid, as in the shell's Change Colors
+ * gallery, the text color is the widgets' ink.
  */
 export function chartPaletteCss(palette: ChartColors | undefined, index: number): string {
-  if (palette === undefined) return `var(--sheetwrite-chart-${(index % CHART_COLOR_COUNT) + 1})`;
-  const { theme, mix } = chartPaletteColor(palette, index);
+  const { theme, mix } =
+    palette === undefined
+      ? {
+          theme: `accent${(index % ACCENT_COUNT) + 1}`,
+          mix: VARIATIONS[Math.floor(index / ACCENT_COUNT) % VARIATIONS.length] ?? 0,
+        }
+      : chartPaletteColor(palette, index);
   const base =
     theme === "tx1" ? "var(--sheetwrite-fg, var(--sheetwrite-color-text))" : chartCssColor(theme);
   if (mix === 0) return base;

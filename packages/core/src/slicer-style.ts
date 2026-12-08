@@ -9,11 +9,11 @@ const STYLE_PATTERN = /^(?:Time)?SlicerStyle(Light|Dark|Other)([1-6])$/;
  */
 const STYLE_ACCENTS = [
   "var(--sheetwrite-color-accent)",
-  "var(--sheetwrite-chart-1)",
-  "var(--sheetwrite-chart-2)",
-  "var(--sheetwrite-chart-3)",
-  "var(--sheetwrite-chart-4)",
-  "var(--sheetwrite-chart-5)",
+  "var(--sheetwrite-chart-1, var(--sheetwrite-chart-default-1))",
+  "var(--sheetwrite-chart-2, var(--sheetwrite-chart-default-2))",
+  "var(--sheetwrite-chart-3, var(--sheetwrite-chart-default-3))",
+  "var(--sheetwrite-chart-4, var(--sheetwrite-chart-default-4))",
+  "var(--sheetwrite-chart-5, var(--sheetwrite-chart-default-5))",
 ] as const;
 
 /**

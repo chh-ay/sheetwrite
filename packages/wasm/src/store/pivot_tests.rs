@@ -7,7 +7,9 @@ use super::*;
 
 mod getpivotdata_tests;
 mod layout_tests;
+mod pivotby_labels;
 mod show_as_tests;
+use pivotby_labels::{as_pivotby, compact_label, tabular_labels};
 
 // Wire codes of `setPivots` (see `CellStore::set_pivots`), pinned here so the
 // tests fail when the format changes.
@@ -869,7 +871,8 @@ fn pivot_sums_stay_exact_through_edits_and_match_pivotby() {
                     let pivot = store.get_cell(output, row + 2, col + 1);
                     let formula = store.get_cell(formula_sheet, row + 1, col + 1);
                     let context = format!("{function}, {step}, {row}, {col}");
-                    assert_eq!(pivot.string(), formula.string(), "{context}");
+                    let formula_text = formula.string().filter(|text| !text.is_empty());
+                    assert_eq!(pivot.string(), formula_text, "{context}");
                     assert!(
                         within_ulps(pivot.num(), formula.num(), ulps),
                         "{context}: pivot {} PIVOTBY {}",
@@ -918,9 +921,10 @@ fn pivot_text_key_labels_follow_first_remaining_row_like_pivotby() {
             for col in 0..5 {
                 let pivot = store.get_cell(output, row + 2, col);
                 let formula = store.get_cell(formula_sheet, row + 1, col);
+                // PIVOTBY's empty cells are empty text; the pivot's are blank.
                 assert_eq!(
                     as_pivotby(pivot.string()),
-                    formula.string(),
+                    formula.string().filter(|text| !text.is_empty()),
                     "{step}, {row}, {col}"
                 );
                 assert_eq!(pivot.num(), formula.num(), "{step}, {row}, {col}");
@@ -1297,62 +1301,6 @@ fn level_store() -> LevelStore {
     }
 }
 
-/// A pivot label as `PIVOTBY` shows it: the pivot's "Grand Total" is
-/// `PIVOTBY`'s `Total`.
-fn as_pivotby(label: Option<String>) -> Option<String> {
-    label.map(|text| {
-        if text == "Grand Total" {
-            "Total".into()
-        } else {
-            text
-        }
-    })
-}
-
-/// The compact label that a `PIVOTBY` row shows across its label columns:
-/// `Total` in the first column is the grand total; `Total` after a key marks
-/// that key's subtotal; otherwise the row is a leaf.
-fn compact_label(formula: &[Option<String>]) -> Option<String> {
-    match formula
-        .iter()
-        .position(|cell| cell.as_deref() == Some("Total"))
-    {
-        Some(0) => Some("Total".into()),
-        Some(level) => formula[level - 1].clone(),
-        None => formula.last().cloned().flatten(),
-    }
-}
-
-/// The tabular labels Excel shows for a `PIVOTBY` row: an outer key only on
-/// the first row of its block, and "<key> Total" in the key's own column
-/// for its subtotal. `previous` holds the last leaf row's keys.
-fn tabular_labels(
-    formula: &[Option<String>],
-    previous: &mut Vec<Option<String>>,
-) -> Vec<Option<String>> {
-    let mut labels = vec![None; formula.len()];
-    match formula
-        .iter()
-        .position(|cell| cell.as_deref() == Some("Total"))
-    {
-        Some(0) => labels[0] = Some("Total".into()),
-        Some(level) => {
-            let key = formula[level - 1].as_deref().unwrap_or_default();
-            labels[level - 1] = Some(format!("{key} Total"));
-        }
-        None => {
-            for col in 0..formula.len() {
-                let starts_block = previous.get(..=col) != Some(&formula[..=col]);
-                if starts_block || col + 1 == formula.len() {
-                    labels[col].clone_from(&formula[col]);
-                }
-            }
-            *previous = formula.to_vec();
-        }
-    }
-    labels
-}
-
 /// Requires the pivot of `case` to match a fresh build and, when the case
 /// has a `PIVOTBY` function, the formula's grid cell by cell.
 fn assert_level_parity(level: &mut LevelStore, case: &LevelCase, step: &str) {
@@ -1458,7 +1406,10 @@ fn assert_level_data_rows(
         for col in 0..LEVEL_SHEET_COLS - depth {
             let pivot = store.get_cell(output, header_rows + row, pivot_label_cols + col);
             let formula = store.get_cell(formula_sheet, formula_row, depth + col);
-            assert_eq!(pivot.string(), formula.string(), "{context}, {row}, {col}");
+            // A row and column with no rows in common is empty text in
+            // PIVOTBY, as Excel shows it, and blank in the pivot.
+            let formula_text = formula.string().filter(|text| !text.is_empty());
+            assert_eq!(pivot.string(), formula_text, "{context}, {row}, {col}");
             assert_eq!(pivot.num(), formula.num(), "{context}, {row}, {col}");
         }
     }

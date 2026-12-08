@@ -28,6 +28,7 @@ import type {
   SnapshotCell,
   WorkbookSnapshot,
 } from "../../packages/core/src/types/document.js";
+import type { XlsxFormulaValueExport } from "../../packages/core/src/types/xlsx.js";
 import { DEFAULT_XLSX_RESOURCE_LIMITS } from "../../packages/core/src/xlsx-resource-limits.js";
 import { sheetwriteWorkbookBackend } from "../../packages/xlsx/src/workbook.js";
 import { childOf, type FileCell, textOf, XlsxPackage } from "../excel-checks/ooxml.js";
@@ -252,14 +253,27 @@ export async function writeExcelWorkbook(corpus: ConformanceCorpus): Promise<Uin
     },
     sheets,
   };
-  return sheetwriteWorkbookBackend.toXlsxWorkbook(snapshot, {
-    // One sheet per check is more than an interactive workbook needs; each
-    // sheet adds one worksheet part to the package.
-    resourceLimits: {
-      maxSheets: sheets.length,
-      maxArchiveEntries: DEFAULT_XLSX_RESOURCE_LIMITS.maxArchiveEntries + sheets.length,
-    },
+  // A circular check's cell holds 0, the value Excel iterates from when the
+  // formula is typed. Without a cached value Excel starts the iteration from
+  // an empty text and shows #VALUE! (seen in Excel 16.0.20625).
+  const formula_values = new Map<string, readonly XlsxFormulaValueExport[]>();
+  cases.forEach((entry, index) => {
+    if (entry.calculation?.iterate !== true) return;
+    const { rowOffset: row, colOffset: col } = cell_position(target_of(entry));
+    formula_values.set(`case-${index + 1}`, [{ row, col, value: 0 }]);
   });
+  return sheetwriteWorkbookBackend.toXlsxWorkbook(
+    snapshot,
+    {
+      // One sheet per check is more than an interactive workbook needs; each
+      // sheet adds one worksheet part to the package.
+      resourceLimits: {
+        maxSheets: sheets.length,
+        maxArchiveEntries: DEFAULT_XLSX_RESOURCE_LIMITS.maxArchiveEntries + sheets.length,
+      },
+    },
+    { formulaValues: formula_values },
+  );
 }
 
 /** A cell value inside a spilled array, as the Office Script runner records it. */

@@ -185,9 +185,16 @@ grid.setChart({
 ```
 
 The chart draws each format. Palettes and the theme colors `accent1` to
-`accent6` read `--sheetwrite-chart-1` to `--sheetwrite-chart-6`, so they follow
-the light and dark themes. Data labels join their parts with commas, as Excel
-does; a series with more points than the plot has pixels draws no labels.
+`accent6` follow the workbook theme, as in Excel (see [Colors](#colors)). Data
+labels join their parts with commas, as Excel does; a series with more points
+than the plot has pixels draws no labels.
+
+Chart text is Excel's: 9 pt grey labels, legend and data labels, a 14 pt title
+and 10 pt axis titles. `text` sets the font of all of the chart's text, and
+`titleText`, `legendText`, an axis's `text` and the data labels' `text` set
+one element's, as Home › Font does on a selected element in Excel. Each
+`ChartText` has a `size` in points, a `color`, `bold` and `italic`; the Format
+pane's Font section edits them.
 
 XLSX export writes these as Excel's own chart XML, with a Chart Colors part for
 the palette, and the import reads them back.
@@ -417,18 +424,26 @@ Import reads each chart part once per drawing. Repeated frames for that part
 stay opaque and emit the same warning. Once a sheet reaches its chart limit,
 further chart frames also stay opaque instead of being parsed into charts.
 
-Excel files do not store colors, fonts or styles from Sheetwrite. A chart that
-Sheetwrite exports has Excel's default style.
+Export writes each chart's text, gridlines, axis lines and chart area border
+as Excel saves them, so Excel draws them as Sheetwrite does. Import reads each
+element's font from its `c:txPr`.
 
 ## Styles
 
-Charts need `@sheetwrite/core/styles/charts.css`. The series colors, `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, are in `tokens.css`, which `grid.css` imports. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
+Charts need `@sheetwrite/core/styles/charts.css`. The default series colors, `--sheetwrite-chart-default-1` to `--sheetwrite-chart-default-6`, are in `tokens.css`, which `grid.css` imports. The Chart panel needs `@sheetwrite/core/styles/panels.css` and `@sheetwrite/core/styles/icons.css`. `@sheetwrite/core/styles.css` includes every part; see [Stylesheet parts](/docs/features/formatting/styles/#stylesheet-parts).
 
 ## Colors
 
-Series take their colors in order from `--sheetwrite-chart-1` to
-`--sheetwrite-chart-8`. The defaults have enough contrast on light and dark
-themes. Set the variables on the grid's host element to use your palette.
+As in Excel, series take the workbook theme's six accents in order, then
+darker and lighter variations of them. An imported workbook keeps its theme's
+colors in `workbook.themeColors`; a workbook without them uses Excel's default
+Office theme, whose accents are `--sheetwrite-chart-default-1` to `-6`. In the
+dark theme those defaults are Excel's Lighter 40% tints, so they keep their
+contrast. Export writes `themeColors` as the file's theme when the workbook
+kept no theme part of its own.
+
+To use your own palette whatever the workbook's theme, set
+`--sheetwrite-chart-1` to `--sheetwrite-chart-6` on the grid's host element.
 
 ## Live data without a grid
 

@@ -14,12 +14,15 @@ import {
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_TEXT_POINTS,
+  CHART_AUTOMATIC_TITLE_POINTS,
   labelToCol,
   sheetNameKey,
 } from "@sheetwrite/core/codec";
 
 import {
   CHART_COLORS_CONTENT,
+  chartAreaOf,
   CHART_COLORS_REL,
   CHART_STYLE_CONTENT,
   CHART_STYLE_REL,
@@ -33,6 +36,7 @@ import {
   drawnMarker,
   readSeriesFormat,
   readShape,
+  readText,
 } from "./chart-format-xml.js";
 import {
   CHART_NAMESPACES,
@@ -257,12 +261,14 @@ function chart_kind(plot: XmlElement): ChartKind | undefined {
  * Labels setting of the category axis. The plot lists the category (or
  * scatter X) axis first. A bar chart draws that axis on the left, where the
  * renderer draws `yTitle` and `y`. Producers disagree on `c:axPos` for bar
- * charts, so it is not read.
+ * charts, so it is not read. Axis labels at `points`, the chart's text
+ * size, have no size of their own.
  */
 function read_axes(
   plot_area: XmlElement,
   plot: XmlElement,
   kind: ChartKind,
+  points: number,
 ): ChartDefinition["axes"] {
   const axis_of = (axis_id: XmlElement | undefined) => {
     const id = axis_id && xmlAttribute(axis_id, "val");
@@ -272,17 +278,22 @@ function read_axes(
         value_of(entry, "axId") === id,
     );
   };
+  const format_of = (axis: XmlElement | undefined, value: boolean): ChartAxis | undefined => {
+    const format = readAxis(axis, value);
+    const text = readText(axis && xmlChild(axis, "txPr"), points);
+    return text ? { ...format, text } : format;
+  };
 
   const [first, second] = xmlChildren(plot, "axId");
   const category_axis = axis_of(first);
   const value_axis = axis_of(second);
   const category: { title: string | undefined; format: ChartAxis | undefined } = {
     title: title_text(category_axis && xmlChild(category_axis, "title"), AXIS_TITLE_TEXT),
-    format: readAxis(category_axis, false),
+    format: format_of(category_axis, false),
   };
   const value = {
     title: title_text(value_axis && xmlChild(value_axis, "title"), AXIS_TITLE_TEXT),
-    format: readAxis(value_axis, true),
+    format: format_of(value_axis, true),
   };
   // Axis position: the value axis's `crossBetween` tells whether the category
   // points sit on the tick marks; kept where it differs from the kind's default.
@@ -361,16 +372,26 @@ function read_definition(
     if (!read) return undefined;
     series.push(read);
   }
-  const chart_area = readShape(xmlChild(root, "spPr"));
+  const chart_area = chartAreaOf(readShape(xmlChild(root, "spPr")));
   const plot_shape = readShape(xmlChild(plot_area, "spPr"));
   const data_table = readDataTable(xmlChild(plot_area, "dTable"));
 
+  // Each element's font keeps only what differs from the chart's text, which Excel sizes at 9 pt.
+  const text = readText(xmlChild(root, "txPr"), CHART_AUTOMATIC_TEXT_POINTS);
+  const points = text?.size ?? CHART_AUTOMATIC_TEXT_POINTS;
   const title = chart_title(chart, plot, kind);
+  const title_node = xmlChild(chart, "title");
+  const title_tx = title_node && xmlChild(title_node, "tx");
+  const title_text_font = readText(
+    (title_node && xmlChild(title_node, "txPr")) ?? (title_tx && xmlChild(title_tx, "rich")),
+    text?.size ?? CHART_AUTOMATIC_TITLE_POINTS,
+  );
   const legend_node = xmlChild(chart, "legend");
+  const legend_text = readText(legend_node && xmlChild(legend_node, "txPr"), points);
   // Slices are not counted here; only a bar chart's entries are numbered from the end.
   const legend_count =
     kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
-  const axes = read_axes(plot_area, plot, kind);
+  const axes = read_axes(plot_area, plot, kind, points);
   const legend = legend_node
     ? readLegend(legend_node, legendBottomUp({ kind, ...(axes ? { axes } : {}) }), legend_count)
     : { legend: "none" as const };
@@ -382,6 +403,9 @@ function read_definition(
     ...format,
     ...(kind === "column" || kind === "bar" ? bars : {}),
     ...(title === undefined ? {} : { title }),
+    ...(text ? { text } : {}),
+    ...(title_text_font ? { titleText: title_text_font } : {}),
+    ...(legend_text ? { legendText: legend_text } : {}),
     ...(axes ? { axes } : {}),
     ...(chart_area ? { chartArea: chart_area } : {}),
     ...(plot_shape ? { plotArea: plot_shape } : {}),

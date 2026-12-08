@@ -237,6 +237,89 @@ describe("native XLSX charts", () => {
     }
   });
 
+  // Excel 16.0.20625 draws a chart file without `c:txPr` and `c:spPr` in black 10 pt text with
+  // black gridlines and no border; its own save writes the grey text, lines and border.
+  it("writes Excel's chart text, lines and border, and reads them back as defaults", async () => {
+    const snapshot = authored();
+    const [first] = sheetAt(snapshot).charts ?? [];
+    if (!first) throw new Error("authored workbook has no chart");
+    delete first.chartArea;
+    const bytes = await toXlsxWorkbook(snapshot);
+    const column = partText(bytes, "xl/charts/sheetwrite-chart1-1.xml");
+    const grey_text =
+      '<a:solidFill><a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr></a:solidFill>';
+    const grey_line =
+      '<a:ln w="9525"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill></a:ln>';
+
+    expect(column).toContain(`<a:defRPr sz="1400" b="0" i="0">${grey_text}</a:defRPr>`);
+    expect(column).toContain(
+      `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900" b="0" i="0">${grey_text}`,
+    );
+    expect(column).toContain(`<c:majorGridlines><c:spPr>${grey_line}</c:spPr></c:majorGridlines>`);
+    expect(column).toContain(
+      `</c:chart><c:spPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill>${grey_line}</c:spPr>`,
+    );
+    const [restored] = sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored?.text).toBeUndefined();
+    expect(restored?.titleText).toBeUndefined();
+    expect(restored?.legendText).toBeUndefined();
+    expect(restored?.chartArea).toBeUndefined();
+  });
+
+  // Excel 16.0.20625 saves Home › Font on a chart element as that element's `c:txPr`.
+  it("round trips the fonts of the chart, its title, axes, legend and data labels", async () => {
+    const snapshot = authored();
+    const [column] = sheetAt(snapshot).charts ?? [];
+    if (!column) throw new Error("authored workbook has no column chart");
+    Object.assign(column, {
+      text: { size: 12 },
+      titleText: { size: 20, bold: true },
+      legendText: { italic: true },
+      dataLabels: { value: true, text: { color: "accent2" } },
+      axes: { ...column.axes, y: { ...column.axes?.y, text: { color: "#ff0000", size: 10 } } },
+    });
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    const [restored] = sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored).toMatchObject({
+      text: { size: 12 },
+      titleText: { size: 20, bold: true },
+      legendText: { italic: true },
+      dataLabels: { value: true, text: { color: "accent2" } },
+      axes: { y: { text: { color: "#ff0000", size: 10 } } },
+    });
+    expect(restored?.axes?.x?.text).toBeUndefined();
+  });
+
+  // Excel colors automatic series with the theme part's accents; a workbook without a kept
+  // theme part gets one, so Excel draws its charts in the workbook's colors.
+  it("imports the workbook theme's colors and writes them where no theme part is kept", async () => {
+    const theme_colors = {
+      dark1: "#000000",
+      light1: "#ffffff",
+      dark2: "#44546a",
+      light2: "#e7e6e6",
+      accent1: "#4472c4",
+      accent2: "#ed7d31",
+      accent3: "#a5a5a5",
+      accent4: "#ffc000",
+      accent5: "#5b9bd5",
+      accent6: "#70ad47",
+      hyperlink: "#0563c1",
+      followedHyperlink: "#954f72",
+    };
+    const snapshot = authored();
+    snapshot.workbook.themeColors = theme_colors;
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(partText(bytes, "xl/theme/theme1.xml")).toContain(
+      '<a:accent1><a:srgbClr val="4472C4"/></a:accent1>',
+    );
+    expect(packageProblems(bytes)).toEqual([]);
+    const restored = await fromXlsxWorkbook(withoutSidecar(bytes));
+    expect(restored.workbook.themeColors).toEqual(theme_colors);
+  });
+
   // Excel 16.0.20625 saves Top Right as `tr`, an overlaid legend as `overlay val="1"`, and a
   // deleted entry by its place in the legend, which runs bottom up on a bar chart.
   it("round trips Top Right, an overlaid legend and deleted entries as Excel numbers them", async () => {
@@ -249,7 +332,7 @@ describe("native XLSX charts", () => {
 
     const bytes = await toXlsxWorkbook(snapshot);
     expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toContain(
-      '<c:legend><c:legendPos val="tr"/><c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry><c:overlay val="1"/></c:legend>',
+      '<c:legend><c:legendPos val="tr"/><c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry><c:overlay val="1"/><c:txPr>',
     );
     expect(partText(bytes, "xl/charts/sheetwrite-chart1-2.xml")).toContain(
       '<c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry>',

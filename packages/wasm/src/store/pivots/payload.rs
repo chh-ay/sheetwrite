@@ -1,9 +1,192 @@
-//! The field readers of a `setPivots` payload: one per part of a pivot
-//! definition, each reading its slots in wire order and answering `None` for
-//! a malformed payload.
+//! The reader of a `setPivots` payload: each pivot definition in wire
+//! order, and one field reader per part of it, each reading its slots and
+//! answering `None` for a malformed payload.
 
 use super::*;
 use crate::pivot::Form;
+
+impl Payload<'_> {
+    fn number(&mut self) -> Option<f64> {
+        let number = *self.numbers.get(self.at)?;
+        self.at += 1;
+        number.is_finite().then_some(number)
+    }
+
+    fn index(&mut self) -> Option<u32> {
+        as_index(self.number()?)
+    }
+
+    /// Skips `count` unused slots, which must still be finite numbers.
+    fn skip(&mut self, count: usize) -> Option<()> {
+        for _ in 0..count {
+            self.number()?;
+        }
+        Some(())
+    }
+
+    /// A count of items that each take `numbers_per_item` numbers; a count
+    /// the rest of the payload cannot hold is malformed.
+    fn count(&mut self, numbers_per_item: usize) -> Option<usize> {
+        let count = self.index()? as usize;
+        (count.saturating_mul(numbers_per_item) <= self.numbers.len() - self.at).then_some(count)
+    }
+
+    /// [`Self::count`] of a section after the value filters, 0 at the end of
+    /// the payload: the last pivot may stop after its value filters, as a
+    /// payload written before groups, calculated fields, Show Values As and
+    /// value sorts does (the benchmark fixtures encode one pivot by hand).
+    fn trailing_count(&mut self, numbers_per_item: usize) -> Option<usize> {
+        if self.at == self.numbers.len() {
+            return Some(0);
+        }
+        self.count(numbers_per_item)
+    }
+
+    fn text(&mut self) -> Option<String> {
+        let index = self.index()?;
+        self.strings.get(index as usize).cloned()
+    }
+
+    fn fields(&mut self) -> Option<Vec<usize>> {
+        let count = self.count(1)?;
+        (0..count).map(|_| Some(self.index()? as usize)).collect()
+    }
+
+    /// The next pivot definition in wire order; `None` for a malformed
+    /// payload or one that names a grouped or calculated field it lacks.
+    pub(super) fn definition(&mut self) -> Option<SheetPivot> {
+        let id = self.text()?;
+        let source = self.source()?;
+        let anchor = (self.index()?, self.index()?);
+        let rows = self.fields()?;
+        let columns = self.fields()?;
+        let mut values = self.value_fields()?;
+        if values.iter().any(|value| value.measure.is_some())
+            && !matches!(source, SourceRef::Model { .. })
+        {
+            return None;
+        }
+        let filters = self.filters()?;
+        let SortDirections {
+            rows: row_descending,
+            columns: column_descending,
+        } = self.sort(&rows, &columns)?;
+        let flags = self.index()?;
+        let on_axis = |field: &usize| rows.contains(field) || columns.contains(field);
+        let mut label_filters = self.label_filters()?;
+        label_filters.retain(|filter| on_axis(&filter.field));
+        let mut value_filters = self.value_filters()?;
+        value_filters.retain(|filter| on_axis(&filter.field) && filter.slot < values.len());
+        let groups = self.groups()?;
+        let calculated = self.calculated_fields()?;
+        self.show_values_as(&mut values, &rows, &columns)?;
+        let value_sorts = self.value_sorts(&rows, &columns, values.len())?;
+        let date_filters = self.date_filters()?;
+        let options = self.output_options(rows.len(), columns.len())?;
+
+        let definition = PivotDefinition {
+            rows,
+            columns,
+            values,
+            filters,
+            date_filters,
+            label_filters,
+            value_filters,
+            row_descending,
+            column_descending,
+            row_totals: flags & FLAG_ROW_TOTALS != 0,
+            column_totals: flags & FLAG_COLUMN_TOTALS != 0,
+            options,
+            groups,
+            calculated,
+            value_sorts,
+        };
+        derived_fields_exist(&definition).then_some(SheetPivot {
+            id,
+            source,
+            anchor,
+            definition,
+        })
+    }
+}
+
+/// The level of base field `field` on the row or column axis, 1 for the
+/// outer field; `None` when it is on neither.
+fn base_level(field: usize, rows: &[usize], columns: &[usize]) -> Option<BaseLevel> {
+    let level_in = |fields: &[usize]| {
+        fields
+            .iter()
+            .position(|&axis_field| axis_field == field)
+            .map(|index| index as u32 + 1)
+    };
+    level_in(rows)
+        .map(|level| BaseLevel {
+            on_rows: true,
+            level,
+        })
+        .or_else(|| {
+            level_in(columns).map(|level| BaseLevel {
+                on_rows: false,
+                level,
+            })
+        })
+}
+
+/// Whether every grouped and calculated field a definition names exists.
+fn derived_fields_exist(definition: &PivotDefinition) -> bool {
+    let grouped_ok = |field: usize| {
+        field < GROUP_FIELD_BASE || field - GROUP_FIELD_BASE < definition.groups.len()
+    };
+    let fields = definition
+        .rows
+        .iter()
+        .chain(&definition.columns)
+        .chain(definition.filters.iter().map(|filter| &filter.field))
+        .chain(definition.label_filters.iter().map(|filter| &filter.field))
+        .chain(definition.value_filters.iter().map(|filter| &filter.field));
+    let values_ok = definition
+        .values
+        .iter()
+        .all(|value| match value.calculated(CALC_FIELD_BASE) {
+            Some(calculated) => calculated < definition.calculated.len(),
+            None => grouped_ok(value.field),
+        });
+    values_ok
+        && fields.copied().all(grouped_ok)
+        && definition
+            .groups
+            .iter()
+            .all(|group| group.base() < GROUP_FIELD_BASE)
+}
+
+impl Payload<'_> {
+    /// The descending flag of each row and column level. A sort on a field
+    /// outside its axis is ignored; levels without one sort ascending.
+    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<SortDirections> {
+        let mut directions = SortDirections {
+            rows: vec![false; rows.len()],
+            columns: vec![false; columns.len()],
+        };
+        for _ in 0..self.count(SORT_NUMBERS)? {
+            let (axis, field, descending) = (self.index()?, self.index()? as usize, self.index()?);
+            let (fields, levels) = match axis {
+                SORT_ROWS => (rows, &mut directions.rows),
+                SORT_COLUMNS => (columns, &mut directions.columns),
+                _ => return None,
+            };
+            if let Some(level) = fields.iter().position(|&axis_field| axis_field == field) {
+                levels[level] = descending != 0;
+            }
+        }
+        Some(directions)
+    }
+}
+
+/// Whether each row and column level of a pivot sorts descending.
+struct SortDirections {
+    rows: Vec<bool>,
+    columns: Vec<bool>,
+}
 
 impl Payload<'_> {
     /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
