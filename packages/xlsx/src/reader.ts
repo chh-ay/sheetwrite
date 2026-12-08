@@ -251,23 +251,21 @@ async function workbook_data_model(
     workbookRoot: workbook_root,
     workbookRelationships: workbook_relationships,
   } = loaded;
-  // Sheetwrite's own metadata holds relationships by stable IDs; a file
-  // without it may hold Excel's data model relationships.
-  let data_model = metadata?.workbook.dataModel;
-  if (data_model === undefined && hasExcelDataModel(workbook_root)) {
-    const connections_part = workbook_relationships.find(
-      (relationship) =>
-        relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
-    )?.target;
-    // A relationship can name a part the package lacks; such a file has no connections to read.
-    const readable =
-      connections_part !== undefined && package_file.contentType(connections_part) !== undefined;
-    if (readable) await package_file.load([connections_part]);
-    const connections = readable ? package_file.readXml(connections_part) : undefined;
-    if (readable) package_file.release([connections_part]);
-    data_model = readExcelDataModel(workbook_root, connections, sheets, context);
-  }
-  return data_model;
+  // Sheetwrite's own metadata holds the model by stable IDs; Excel's data
+  // model holds the relationships Excel added or kept, merged in by name.
+  const saved = metadata?.workbook.dataModel;
+  if (!hasExcelDataModel(workbook_root)) return saved;
+  const connections_part = workbook_relationships.find(
+    (relationship) =>
+      relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
+  )?.target;
+  // A relationship can name a part the package lacks; such a file has no connections to read.
+  const readable =
+    connections_part !== undefined && package_file.contentType(connections_part) !== undefined;
+  if (readable) await package_file.load([connections_part]);
+  const connections = readable ? package_file.readXml(connections_part) : undefined;
+  if (readable) package_file.release([connections_part]);
+  return readExcelDataModel(workbook_root, connections, sheets, saved, context);
 }
 
 async function load_workbook_objects(

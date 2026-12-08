@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::eval::statistics::percentile;
+use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
@@ -206,10 +207,20 @@ impl FormulaRule {
             (Ok(_) | Err(_), Ok(_) | Err(_)) => None,
         };
         let result = if let Some(offset) = in_place {
-            store.eval_conditional_ast(&self.ast, sheet, target, offset, results)
+            let place = ConditionalPlace {
+                sheet,
+                target,
+                shift: offset,
+            };
+            store.eval_conditional_ast(&self.ast, place, results)
         } else {
             let translated = translated_formula(&self.ast, shift);
-            store.eval_conditional_ast(&translated, sheet, target, (0, 0), results)
+            let place = ConditionalPlace {
+                sheet,
+                target,
+                shift: (0, 0),
+            };
+            store.eval_conditional_ast(&translated, place, results)
         };
         match result {
             Value::Bool(holds) => holds,
@@ -393,7 +404,7 @@ fn add_pred_memory(metadata: &mut MemoryOwnerStats, pred: &CondPred) {
         }
         CondPred::Scale(points) => metadata.add_vec::<Threshold>(points.len(), points.capacity()),
         CondPred::Areas(rule) => {
-            let rule_bytes = std::mem::size_of::<AreaRule>();
+            let rule_bytes = size_of::<AreaRule>();
             metadata.add_payload(rule_bytes, rule_bytes);
             metadata.add_vec::<[u32; 4]>(rule.areas.len(), rule.areas.len());
             add_pred_memory(metadata, &rule.pred);
@@ -518,6 +529,10 @@ impl CellStore {
     /// `MAX_CONDITIONAL_FORMULA_BYTES`, or one with a syntax error, reads as
     /// `#REF!`, so its rule is never true.
     #[wasm_bindgen(js_name = setConditionalRules)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the rules as flat typed arrays, without building an object per rule"
+    )]
     pub fn set_conditional_rules(
         &mut self,
         sheet: usize,
@@ -624,6 +639,10 @@ impl CellStore {
         let Some(mut cells) = WindowCells::new(n_rows, n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
+        let source = WindowSource {
+            sheet: s,
+            slots: &self.formula_slots,
+        };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
             let col = col_u as usize;
@@ -637,7 +656,7 @@ impl CellStore {
                 col,
                 |row, resolved| {
                     let dst = (row - clamped_row_start) * n_cols + col_index;
-                    cells.fill(s, row, col, dst, resolved, &self.formula_slots);
+                    cells.fill(source, WindowCell { row, col, dst }, resolved);
                 },
             );
         }
@@ -664,6 +683,10 @@ impl CellStore {
         let Some(mut cells) = WindowCells::new(rows.len(), n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
+        let source = WindowSource {
+            sheet: s,
+            slots: &self.formula_slots,
+        };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
             let col = col_u as usize;
@@ -675,15 +698,12 @@ impl CellStore {
                 for (row_index, &row) in rows.iter().enumerate() {
                     let sheet_row = row as usize;
                     if sheet_row < s.cells.row_count() {
-                        let dst = row_index * n_cols + col_index;
-                        cells.fill(
-                            s,
-                            sheet_row,
+                        let at = WindowCell {
+                            row: sheet_row,
                             col,
-                            dst,
-                            Some(column.cell(sheet_row)),
-                            &self.formula_slots,
-                        );
+                            dst: row_index * n_cols + col_index,
+                        };
+                        cells.fill(source, at, Some(column.cell(sheet_row)));
                     }
                 }
                 continue;
@@ -692,7 +712,7 @@ impl CellStore {
             s.cells
                 .visit_paged_rows(rows, col, |row_index, row, resolved| {
                     let dst = row_index * n_cols + col_index;
-                    cells.fill(s, row, col, dst, resolved, &self.formula_slots);
+                    cells.fill(source, WindowCell { row, col, dst }, resolved);
                 });
         }
 
@@ -733,6 +753,22 @@ fn visit_column_cells(
     }
 }
 
+/// The sheet a window reads, with the formula store its entries live in.
+#[derive(Clone, Copy)]
+struct WindowSource<'a> {
+    sheet: &'a SheetData,
+    slots: &'a FormulaStore,
+}
+
+/// A sheet cell a window shows, with its slot `dst` in the window's
+/// row-major cells.
+#[derive(Clone, Copy)]
+struct WindowCell {
+    row: usize,
+    col: usize,
+    dst: usize,
+}
+
 /// Cells of one render window, row-major over `n_rows x n_cols`, written in
 /// place into the packed layout the host decodes: the header, then the kinds,
 /// the numbers (8-byte aligned), the pool string ids, the window-local string
@@ -762,7 +798,7 @@ const _: () = assert!(
 
 /// Room for the style dictionary after the cell sections: a window holds a
 /// handful of styles, so appending it does not move the buffer.
-const STYLE_DICT_RESERVE_BYTES: usize = 16 * std::mem::size_of::<u32>();
+const STYLE_DICT_RESERVE_BYTES: usize = 16 * size_of::<u32>();
 
 impl WindowCells {
     /// `None` when the window's byte length overflows `usize`.
@@ -816,17 +852,12 @@ impl WindowCells {
         }
     }
 
-    /// `None` marks an unloaded cell; its payload must not be read before this check.
+    /// Write the cell `at` of `source` into its window slot. `None` marks an
+    /// unloaded cell; its payload must not be read before this check.
     #[inline(always)]
-    fn fill(
-        &mut self,
-        sheet: &SheetData,
-        row: usize,
-        col: usize,
-        dst: usize,
-        resolved: Option<StyledCell>,
-        slots: &FormulaStore,
-    ) {
+    fn fill(&mut self, source: WindowSource<'_>, at: WindowCell, resolved: Option<StyledCell>) {
+        let WindowSource { sheet, slots } = source;
+        let WindowCell { row, col, dst } = at;
         let Some(StyledCell {
             kind: stored_kind,
             payload,
@@ -1108,13 +1139,12 @@ fn scale_thresholds(
         .map(|point| {
             let value = point.formula.as_ref().map_or(point.value, |formula| {
                 results.clear();
-                match store.eval_conditional_ast(
-                    formula,
+                let place = ConditionalPlace {
                     sheet,
-                    rule.pred_and_anchor().1,
-                    (0, 0),
-                    results,
-                ) {
+                    target: rule.pred_and_anchor().1,
+                    shift: (0, 0),
+                };
+                match store.eval_conditional_ast(formula, place, results) {
                     Value::Number(number) => number,
                     Value::Bool(_) | Value::Text(_) | Value::Blank | Value::Error(_) => f64::NAN,
                 }
@@ -1175,7 +1205,7 @@ fn cell_text<'a>(
 const WINDOW_PACKED_MAGIC: u32 = 0x3157_4e53;
 /// Version 2 lists the rules that reach the window before the masks.
 const WINDOW_PACKED_VERSION: u32 = 2;
-const WINDOW_PACKED_HEADER_BYTES: usize = 10 * std::mem::size_of::<u32>();
+const WINDOW_PACKED_HEADER_BYTES: usize = 10 * size_of::<u32>();
 
 /// A bulk window of resolved cells, row-major over `n_rows x n_cols`.
 #[derive(Debug)]
@@ -1220,7 +1250,7 @@ impl WindowView {
     /// valid only within that epoch (see `CellStore::string_pool_epoch`).
     #[wasm_bindgen(js_name = stringPoolEpoch)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1233,7 +1263,7 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nRows)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1246,7 +1276,7 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nCols)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]

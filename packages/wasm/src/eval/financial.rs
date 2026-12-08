@@ -14,7 +14,7 @@ const ROOT_X_REL_TOLERANCE: f64 = 1e-12;
 const ROOT_X_MIN: f64 = -36.0;
 const ROOT_X_MAX: f64 = 700.0;
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]

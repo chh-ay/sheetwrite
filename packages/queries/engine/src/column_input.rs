@@ -13,7 +13,7 @@ use crate::wire::decode_type;
 /// and `build` checks them all.
 #[wasm_bindgen(js_name = ColumnBuilder)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -26,7 +26,7 @@ pub struct ColumnBuilder {
 impl ColumnBuilder {
     /// The constructor adopts metadata and masks; payload lanes arrive through typed setters.
     #[wasm_bindgen(constructor)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a wasm-bindgen constructor; JavaScript passes each lane as its own argument"
     )]

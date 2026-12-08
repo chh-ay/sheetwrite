@@ -13,6 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun, RawCells,
 };
+use crate::convert::usize_from_u32;
 use crate::eval::{excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
@@ -25,9 +26,11 @@ use crate::types::{
     KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
 };
 
+mod filter;
 mod sort_keys;
 
-use sort_keys::{ComparableCell, SortKeyBuilder, SortKeys};
+use filter::{filter_column, keep_all_rows, FilterCell, FilterInput, FILTER_CONTAINS};
+use sort_keys::{ComparableCell, CustomList, SortKeyBuilder, SortKeys};
 
 #[derive(Hash, Eq, PartialEq)]
 enum DistinctKey<'a> {
@@ -134,465 +137,6 @@ thread_local! {
     static QUERY_STATS: Cell<[u64; 2]> = const { Cell::new([0, 0]) };
 }
 
-/// Longest picked-value list still scanned linearly: below this, building a
-/// lookup costs more than the comparisons it saves.
-const VALUE_SET_LINEAR_MAX: usize = 8;
-
-/// Sentinel the view layer sends for a picked `TRUE`. The `\0` prefix keeps it
-/// distinct from a cell that holds the text `TRUE`.
-const VALUE_SET_TRUE: &str = "\0TRUE";
-
-/// Sentinel for a picked `FALSE`; see [`VALUE_SET_TRUE`].
-const VALUE_SET_FALSE: &str = "\0FALSE";
-const VALUE_SET_FALSE_BIT: u8 = 1;
-const VALUE_SET_TRUE_BIT: u8 = 2;
-
-/// Picked values of one "values" filter column, prepared once per scan.
-///
-/// The row loop then answers membership without comparing the cell with every
-/// picked value: numeric picks use binary search and text picks use a hash set.
-/// A literal text cell is answered by its pool id alone: the pool holds each
-/// text once, so the cell holds a picked text exactly when its id is one of
-/// the picked texts' ids. `Linear` keeps the scan up to [`VALUE_SET_LINEAR_MAX`].
-enum ValueSet<'a> {
-    Linear,
-    Lookup {
-        /// Picked numbers as bit patterns, sorted for binary search. `-0.0` is
-        /// stored as `0.0` and NaN picks are dropped — exactly the values `f64`
-        /// equality can match.
-        numbers: Vec<u64>,
-        /// The picked texts, built on the first cell that needs them: only
-        /// formula results and paged cells are compared as text.
-        texts: OnceCell<FxHashSet<&'a str>>,
-        /// Pool ids of the picked texts that the string pool holds.
-        ids: PoolIdStamps,
-        /// Picked booleans, as the two bits above.
-        bools: u8,
-    },
-}
-
-impl<'a> ValueSet<'a> {
-    fn build(picked_numbers: &[f64], picked_texts: &[String], strings: &StringStorage) -> Self {
-        if picked_numbers.len() + picked_texts.len() <= VALUE_SET_LINEAR_MAX {
-            return ValueSet::Linear;
-        }
-
-        let mut numbers: Vec<u64> = picked_numbers
-            .iter()
-            .filter(|value| !value.is_nan())
-            .map(|value| (if *value == 0.0 { 0.0 } else { *value }).to_bits())
-            .collect();
-
-        numbers.sort_unstable();
-        numbers.dedup();
-
-        let mut ids = PoolIdStamps::new();
-        let mut bools = 0u8;
-
-        for picked in picked_texts {
-            match picked.as_str() {
-                VALUE_SET_TRUE => bools |= VALUE_SET_TRUE_BIT,
-                VALUE_SET_FALSE => bools |= VALUE_SET_FALSE_BIT,
-                _ => {}
-            }
-
-            if let Some(id) = strings.find(picked) {
-                ids.insert(id);
-            }
-        }
-
-        ValueSet::Lookup {
-            numbers,
-            texts: OnceCell::new(),
-            ids,
-            bools,
-        }
-    }
-
-    /// Whether `cell`, of resolved `kind` (1 number, 2 text, 3 logical),
-    /// holds a picked value. `numbers` and `texts` are the picks the set was
-    /// built from.
-    fn holds(&self, cell: FilterCell<'_>, kind: u8, numbers: &[f64], texts: &'a [String]) -> bool {
-        let FilterCell { data, store, index } = cell;
-        let slots = &store.formula_slots;
-        match self {
-            ValueSet::Linear => match kind {
-                1 => numeric_cell_value(data, index, slots)
-                    .is_some_and(|value| numbers.contains(&value)),
-                2 => resolved_text(data, &store.strings, index, slots)
-                    .is_some_and(|text| texts.iter().any(|picked| picked == text)),
-                3 => boolean_cell_value(data, index, slots).is_some_and(|value| {
-                    let expected = if value {
-                        VALUE_SET_TRUE
-                    } else {
-                        VALUE_SET_FALSE
-                    };
-                    texts.iter().any(|picked| picked == expected)
-                }),
-                _ => false,
-            },
-            ValueSet::Lookup {
-                numbers: picked_numbers,
-                texts: picked_texts,
-                bools,
-                ..
-            } => match kind {
-                1 => numeric_cell_value(data, index, slots).is_some_and(|value| {
-                    let normalized = if value == 0.0 { 0.0 } else { value };
-                    picked_numbers.binary_search(&normalized.to_bits()).is_ok()
-                }),
-                2 => resolved_text(data, &store.strings, index, slots).is_some_and(|text| {
-                    picked_texts
-                        .get_or_init(|| texts.iter().map(String::as_str).collect())
-                        .contains(text)
-                }),
-                3 => boolean_cell_value(data, index, slots)
-                    .is_some_and(|value| bools & boolean_bit(value) != 0),
-                _ => false,
-            },
-        }
-    }
-}
-
-/// The bit of a picked boolean in [`ValueSet::Lookup`].
-const fn boolean_bit(value: bool) -> u8 {
-    if value {
-        VALUE_SET_TRUE_BIT
-    } else {
-        VALUE_SET_FALSE_BIT
-    }
-}
-
-/// Filter kinds of [`CellStore::filter_rows_multi`]; its doc says what each keeps.
-const FILTER_VALUES: u8 = 0;
-const FILTER_CONTAINS: u8 = 1;
-const FILTER_COMPARE: u8 = 2;
-const FILTER_EMPTY: u8 = 3;
-const FILTER_NON_EMPTY: u8 = 4;
-const FILTER_CUSTOM: u8 = 5;
-const FILTER_MONTHS: u8 = 6;
-
-/// The flat filter arguments of [`CellStore::filter_rows_multi`], as
-/// JavaScript passes them.
-struct FilterInput<'a> {
-    kinds: &'a [u8],
-    flags: &'a [u8],
-    nums: &'a [f64],
-    num_counts: &'a [u32],
-    text_counts: &'a [u32],
-    value_nums: &'a [f64],
-    value_texts: &'a [String],
-}
-
-impl<'a> FilterInput<'a> {
-    /// One rule per filter, or `None` when a custom filter's criterion does
-    /// not parse.
-    fn rules(&self, strings: &StringStorage) -> Option<Vec<FilterRule<'a>>> {
-        let mut rules = Vec::with_capacity(self.kinds.len());
-        let (mut num_offset, mut text_offset) = (0usize, 0usize);
-        for (i, &kind) in self.kinds.iter().enumerate() {
-            let num_count = self.num_counts.get(i).copied().unwrap_or_default() as usize;
-            let text_count = self.text_counts.get(i).copied().unwrap_or_default() as usize;
-            let numbers = self
-                .value_nums
-                .get(num_offset..num_offset.saturating_add(num_count))
-                .unwrap_or_default();
-            let texts = self
-                .value_texts
-                .get(text_offset..text_offset.saturating_add(text_count))
-                .unwrap_or_default();
-            let flag = self.flags.get(i).copied().unwrap_or_default();
-            rules.push(match kind {
-                FILTER_VALUES => FilterRule::Values {
-                    keeps_blank: flag & 1 != 0,
-                    set: ValueSet::build(numbers, texts, strings),
-                    numbers,
-                    texts,
-                },
-                FILTER_CONTAINS => {
-                    let needle = self
-                        .value_texts
-                        .get(text_offset)
-                        .map(String::as_str)
-                        .unwrap_or_default();
-                    let case_insensitive = flag == 0;
-                    FilterRule::Contains {
-                        needle: if case_insensitive {
-                            Cow::Owned(needle.to_lowercase())
-                        } else {
-                            Cow::Borrowed(needle)
-                        },
-                        case_insensitive,
-                        cache: Box::new(MatchCache::new()),
-                    }
-                }
-                FILTER_COMPARE => FilterRule::Compare {
-                    op: flag,
-                    value: self.nums.get(i).copied().unwrap_or_default(),
-                },
-                FILTER_EMPTY => FilterRule::Empty,
-                FILTER_NON_EMPTY => FilterRule::NonEmpty,
-                // Each text of a custom filter is a COUNTIF criterion.
-                FILTER_CUSTOM => FilterRule::Custom {
-                    any: flag & 1 != 0,
-                    criteria: texts
-                        .iter()
-                        .map(|text| Criterion::parse(Value::text(text.as_str())).ok())
-                        .collect::<Option<Vec<_>>>()?,
-                },
-                FILTER_MONTHS => FilterRule::Months(numbers),
-                _ => FilterRule::Never,
-            });
-            num_offset = num_offset.saturating_add(num_count);
-            text_offset = text_offset.saturating_add(text_count);
-        }
-        Some(rules)
-    }
-}
-
-/// What one column filter of [`CellStore::filter_rows_multi`] keeps, parsed
-/// once per scan.
-enum FilterRule<'a> {
-    /// The picked values, from `numbers` and `texts`; `keeps_blank` also
-    /// keeps empty cells.
-    Values {
-        keeps_blank: bool,
-        set: ValueSet<'a>,
-        numbers: &'a [f64],
-        texts: &'a [String],
-    },
-    /// Text that contains `needle`. A match that ignores case gets `needle`
-    /// lowercased, as [`matches_needle`] expects and `filterRows` passes it.
-    /// The cache is boxed: it is large and the other rules are small.
-    Contains {
-        needle: Cow<'a, str>,
-        case_insensitive: bool,
-        cache: Box<MatchCache>,
-    },
-    /// Numbers compared with `value`; [`compare_number`] maps the `op` code.
-    Compare {
-        op: u8,
-        value: f64,
-    },
-    Empty,
-    NonEmpty,
-    /// COUNTIF criteria; with `any` a row meets one of them, else all.
-    Custom {
-        any: bool,
-        criteria: Vec<Criterion>,
-    },
-    /// Dates in these months (1 to 12) of any year.
-    Months(&'a [f64]),
-    /// An unknown kind keeps no row.
-    Never,
-}
-
-/// One cell that a filter reads: the sheet, the store that owns it and the
-/// cell's index in the sheet's column-major storage.
-#[derive(Clone, Copy)]
-struct FilterCell<'a> {
-    data: &'a SheetData,
-    store: &'a CellStore,
-    index: usize,
-}
-
-impl FilterRule<'_> {
-    /// Whether the cell passes, read through the general cell accessors, so
-    /// formulas, errors and paged storage resolve as everywhere else.
-    fn keeps(&mut self, cell: FilterCell<'_>) -> bool {
-        let FilterCell { data, store, index } = cell;
-        let slots = &store.formula_slots;
-        match self {
-            FilterRule::Values {
-                keeps_blank,
-                set,
-                numbers,
-                texts,
-            } => {
-                let kind = resolved_kind(data, index, slots);
-                (kind == 0 && *keeps_blank) || set.holds(cell, kind, numbers, texts)
-            }
-            FilterRule::Contains {
-                needle,
-                case_insensitive,
-                cache,
-            } => cell_matches_text(data, store, index, needle, *case_insensitive, false, cache),
-            FilterRule::Compare { op, value } => numeric_cell_value(data, index, slots)
-                .is_some_and(|number| compare_number(*op, number, *value)),
-            FilterRule::Empty => resolved_kind(data, index, slots) == 0,
-            FilterRule::NonEmpty => resolved_kind(data, index, slots) != 0,
-            FilterRule::Custom { any, criteria } => {
-                let kind = resolved_kind(data, index, slots);
-                let test = |criterion: &Criterion| {
-                    criterion_matches_cell(data, store, index, kind, criterion)
-                };
-                if *any {
-                    criteria.iter().any(test)
-                } else {
-                    criteria.iter().all(test)
-                }
-            }
-            FilterRule::Months(months) => numeric_cell_value(data, index, slots)
-                .and_then(excel_date_parts)
-                .and_then(|date| i32::try_from(date.month).ok())
-                .is_some_and(|month| months.contains(&f64::from(month))),
-            FilterRule::Never => false,
-        }
-    }
-
-    /// The answer for a literal cell of a dense column, from its raw kind byte
-    /// and payload alone; the same answer [`Self::keeps`] gives. `None` for a
-    /// formula or calculated cell, and for rules that always read the cell.
-    #[inline]
-    fn keeps_literal(&mut self, strings: &StringStorage, raw: u8, payload: u64) -> Option<bool> {
-        match self {
-            FilterRule::Contains {
-                needle,
-                case_insensitive,
-                cache,
-            } => match raw {
-                KIND_STRING => Some(cache.matches(
-                    strings,
-                    payload_str_id(payload),
-                    needle,
-                    *case_insensitive,
-                    false,
-                )),
-                KIND_NUMBER => Some(number_matches_text(
-                    payload_num(payload),
-                    needle,
-                    *case_insensitive,
-                    false,
-                )),
-                KIND_BOOL => Some(matches_needle(
-                    boolean_text(payload_num(payload) != 0.0),
-                    needle,
-                    *case_insensitive,
-                    false,
-                )),
-                KIND_EMPTY => Some(false),
-                _ => None,
-            },
-            FilterRule::Values {
-                keeps_blank,
-                set:
-                    ValueSet::Lookup {
-                        numbers,
-                        ids,
-                        bools,
-                        ..
-                    },
-                ..
-            } => match raw {
-                KIND_STRING => Some(ids.contains(payload_str_id(payload))),
-                KIND_NUMBER => {
-                    let value = payload_num(payload);
-                    let normalized = if value == 0.0 { 0.0 } else { value };
-                    Some(numbers.binary_search(&normalized.to_bits()).is_ok())
-                }
-                KIND_BOOL => Some(*bools & boolean_bit(payload_num(payload) != 0.0) != 0),
-                KIND_EMPTY => Some(*keeps_blank),
-                _ => None,
-            },
-            FilterRule::Values {
-                set: ValueSet::Linear,
-                ..
-            }
-            | FilterRule::Compare { .. }
-            | FilterRule::Empty
-            | FilterRule::NonEmpty
-            | FilterRule::Custom { .. }
-            | FilterRule::Months(_)
-            | FilterRule::Never => None,
-        }
-    }
-}
-
-/// `cell op value` for the [`FilterRule::Compare`] op codes.
-fn compare_number(op: u8, cell: f64, value: f64) -> bool {
-    match op {
-        0 => cell > value,
-        1 => cell >= value,
-        2 => cell < value,
-        3 => cell <= value,
-        4 => cell == value,
-        _ => cell != value,
-    }
-}
-
-/// The rows of `rows`, or of the whole sheet when `None`, whose cell in `col`
-/// passes `rule`, in their order. A dense column answers literal cells from
-/// their raw slots; every other cell goes through [`FilterRule::keeps`].
-fn filter_column(
-    store: &CellStore,
-    data: &SheetData,
-    col: usize,
-    rule: &mut FilterRule<'_>,
-    rows: Option<Vec<u32>>,
-) -> Vec<u32> {
-    let row_count = data.cells.row_count();
-    let base = col * row_count;
-    let cell = |row: usize| FilterCell {
-        data,
-        store,
-        index: base + row,
-    };
-    let Some(column) = data.cells.dense_column(col) else {
-        return keep_rows(row_count, rows, |row| rule.keeps(cell(row)));
-    };
-
-    let RawCells { kinds, payloads } = column.raw_slices();
-    keep_rows(row_count, rows, |row| {
-        let literal = match (kinds.get(row), payloads.get(row)) {
-            (Some(&raw), Some(&payload)) => rule.keeps_literal(&store.strings, raw, payload),
-            _ => None,
-        };
-        match literal {
-            Some(kept) => kept,
-            None => rule.keeps(cell(row)),
-        }
-    })
-}
-
-/// The rows that `keeps` accepts: of `0..row_count` when `rows` is `None`,
-/// else of `rows`, in their order.
-fn keep_rows(
-    row_count: usize,
-    rows: Option<Vec<u32>>,
-    mut keeps: impl FnMut(usize) -> bool,
-) -> Vec<u32> {
-    let Some(mut kept) = rows else {
-        return keep_all_rows(row_count, keeps);
-    };
-    kept.retain(|&row| keeps(row as usize));
-    kept
-}
-
-/// Rows of one output mask in [`keep_all_rows`]: one bit of a `u64` each.
-const MASK_ROWS: usize = 64;
-
-/// The rows of `0..row_count` that `keeps` accepts, ascending. The answers of
-/// each 64 rows go into a bit mask, and only then are the kept rows pushed: a
-/// branch on each answer mispredicts on every kept row of a filter that keeps
-/// rows scattered over the sheet. On 1,000,000 rows of seven cities, a
-/// native contains filter takes about half the time of a branch per row
-/// (2.6 ms against 4.9 ms).
-fn keep_all_rows(row_count: usize, mut keeps: impl FnMut(usize) -> bool) -> Vec<u32> {
-    let mut kept = Vec::new();
-    for block_start in (0..row_count).step_by(MASK_ROWS) {
-        let block_end = (block_start + MASK_ROWS).min(row_count);
-        let mut mask = 0u64;
-        for row in block_start..block_end {
-            mask |= u64::from(keeps(row)) << (row - block_start);
-        }
-        while mask != 0 {
-            kept.push((block_start + mask.trailing_zeros() as usize) as u32);
-            mask &= mask - 1;
-        }
-    }
-    kept
-}
-
 /// `filterRows` matches text in any letter case, anywhere in the cell.
 const FILTER_CASE_INSENSITIVE: bool = true;
 const FILTER_WHOLE_CELL: bool = false;
@@ -629,6 +173,26 @@ impl NumericAccumulator {
             self.count += 1;
             self.min = self.min.min(value);
             self.max = self.max.max(value);
+        }
+    }
+
+    /// The aggregate `op` of the added values; 0 for the average, minimum
+    /// and maximum of none.
+    fn result(self, op: u8) -> f64 {
+        let Self {
+            sum,
+            count,
+            min,
+            max,
+        } = self;
+        match op {
+            AGGREGATE_SUM => sum,
+            AGGREGATE_AVERAGE if count > 0 => sum / f64::from(count),
+            AGGREGATE_MIN if count > 0 => min,
+            AGGREGATE_MAX if count > 0 => max,
+            AGGREGATE_AVERAGE | AGGREGATE_MIN | AGGREGATE_MAX => 0.0,
+            // COUNT is op 4; an unknown op also counts.
+            _ => f64::from(count),
         }
     }
 }
@@ -714,39 +278,7 @@ impl CellStore {
             }
         }
 
-        let NumericAccumulator {
-            sum,
-            count,
-            min,
-            max,
-        } = acc;
-
-        match op {
-            AGGREGATE_SUM => sum,
-            AGGREGATE_AVERAGE => {
-                if count > 0 {
-                    sum / f64::from(count)
-                } else {
-                    0.0
-                }
-            }
-            AGGREGATE_MIN => {
-                if count > 0 {
-                    min
-                } else {
-                    0.0
-                }
-            }
-            AGGREGATE_MAX => {
-                if count > 0 {
-                    max
-                } else {
-                    0.0
-                }
-            }
-            // COUNT is op 4; an unknown op also counts.
-            _ => f64::from(count),
-        }
+        acc.result(op)
     }
 
     /// Data-row indices whose column text contains `needle` (case-insensitive).
@@ -761,6 +293,16 @@ impl CellStore {
 
         let base = col * s.cells.row_count();
         let lower_needle = needle.to_lowercase();
+        let needle = TextNeedle {
+            text: &lower_needle,
+            case_insensitive: FILTER_CASE_INSENSITIVE,
+            whole_cell: FILTER_WHOLE_CELL,
+        };
+        let cell = |index| FilterCell {
+            data: s,
+            store: self,
+            index,
+        };
 
         let mut cache = MatchCache::new();
 
@@ -771,40 +313,10 @@ impl CellStore {
                 let (Some(&raw), Some(&payload)) = (kinds.get(row), payloads.get(row)) else {
                     return false;
                 };
-                // Literals never carry the calculated bit, so the raw byte
-                // classifies them and their payload is their value; a bare
-                // empty byte has no calculated value. Only formula and
-                // calculated slots need the general cell match.
-                match raw {
-                    KIND_STRING => cache.matches(
-                        &self.strings,
-                        payload_str_id(payload),
-                        &lower_needle,
-                        FILTER_CASE_INSENSITIVE,
-                        FILTER_WHOLE_CELL,
-                    ),
-                    KIND_NUMBER => number_matches_text(
-                        payload_num(payload),
-                        &lower_needle,
-                        FILTER_CASE_INSENSITIVE,
-                        FILTER_WHOLE_CELL,
-                    ),
-                    KIND_BOOL => matches_needle(
-                        boolean_text(payload_num(payload) != 0.0),
-                        &lower_needle,
-                        FILTER_CASE_INSENSITIVE,
-                        FILTER_WHOLE_CELL,
-                    ),
-                    KIND_EMPTY => false,
-                    _ => cell_matches_text(
-                        s,
-                        self,
-                        base + row,
-                        &lower_needle,
-                        FILTER_CASE_INSENSITIVE,
-                        FILTER_WHOLE_CELL,
-                        &mut cache,
-                    ),
+                // Only formula and calculated slots need the general cell match.
+                match literal_matches_text(&self.strings, raw, payload, needle, &mut cache) {
+                    Some(matched) => matched,
+                    None => cell_matches_text(cell(base + row), needle, &mut cache),
                 }
             });
         }
@@ -818,25 +330,11 @@ impl CellStore {
             for index in run.start..run.end {
                 let (kind, payload) = run.source(index);
                 let matched = if kind == KIND_STRING {
-                    cache.matches(
-                        &self.strings,
-                        payload_str_id(payload),
-                        &lower_needle,
-                        FILTER_CASE_INSENSITIVE,
-                        FILTER_WHOLE_CELL,
-                    )
+                    cache.matches(&self.strings, payload_str_id(payload), needle)
                 } else if kind == KIND_EMPTY && run.resolved(index).0 == KIND_EMPTY {
                     false
                 } else {
-                    cell_matches_text(
-                        s,
-                        self,
-                        index,
-                        &lower_needle,
-                        FILTER_CASE_INSENSITIVE,
-                        FILTER_WHOLE_CELL,
-                        &mut cache,
-                    )
+                    cell_matches_text(cell(index), needle, &mut cache)
                 };
                 if matched {
                     out.push((index - base) as u32);
@@ -856,6 +354,10 @@ impl CellStore {
     /// - otherwise → the next non-empty cell in that direction;
     /// - nothing ahead → the sheet edge.
     #[wasm_bindgen(js_name = dataEdge)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the cell and direction as numbers, without building an object per keypress"
+    )]
     pub fn data_edge(&self, sheet: usize, row: usize, col: usize, d_row: i32, d_col: i32) -> u32 {
         let Some(s) = self.sheets.get(sheet) else {
             return 0;
@@ -938,7 +440,7 @@ impl CellStore {
         whole_cell: bool,
         formulas: bool,
     ) -> Vec<u32> {
-        let Some(find) = FindQuery::new(query, case_insensitive, whole_cell) else {
+        let Some(find) = FindQuery::new(query, case_insensitive, whole_cell, formulas) else {
             return Vec::new();
         };
 
@@ -956,7 +458,12 @@ impl CellStore {
 
             let base = col * s.cells.row_count();
             for row in 0..s.cells.row_count() {
-                if find.cell_matches(s, self, base + row, formulas, &mut cache) {
+                let cell = FilterCell {
+                    data: s,
+                    store: self,
+                    index: base + row,
+                };
+                if find.cell_matches(cell, &mut cache) {
                     pairs.push((row as u32, col_u));
                 }
             }
@@ -1026,15 +533,23 @@ impl CellStore {
     }
 
     /// The ranked sort keys of `rows` in `cols`, key-major: key `k` of the
-    /// row at position `p` is `k * rows.len() + p`.
-    fn ranked_row_keys(&self, data: &SheetData, cols: &[u32], rows: &[u32]) -> SortKeys {
+    /// row at position `p` is `k * rows.len() + p`. Key `k` orders text by
+    /// `lists[k]` when that list is given.
+    fn ranked_row_keys(
+        &self,
+        data: &SheetData,
+        cols: &[u32],
+        rows: &[u32],
+        lists: &mut [Option<CustomList>],
+    ) -> SortKeys {
         let row_count = rows.len();
         // Decorate-sort-undecorate per key, for the reason `sort_rows` gives.
         // Keys are stored key-major, so the first key, which orders nearly
         // every row, stays contiguous.
         let mut keys = SortKeyBuilder::with_capacity(row_count * cols.len());
-        for &col in cols {
+        for (key, &col) in cols.iter().enumerate() {
             let base = col as usize * data.cells.row_count();
+            let mut list = lists.get_mut(key).and_then(Option::as_mut);
 
             let mut cached_run: Option<CellRun<'_>> = None;
             for &row in rows {
@@ -1044,17 +559,31 @@ impl CellStore {
                 if index < run.start || index >= run.end {
                     *run = data.cells.run(index, base + data.cells.row_count());
                 }
-                keys.push(ComparableCell::from_run(
-                    data,
-                    &self.strings,
-                    run,
-                    index,
-                    &self.formula_slots,
-                ));
+                let cell =
+                    ComparableCell::from_run(data, &self.strings, run, index, &self.formula_slots);
+                match list.as_deref_mut() {
+                    Some(custom_list) => keys.push_listed(cell, custom_list),
+                    None => keys.push(cell),
+                }
             }
         }
         keys.rank()
     }
+}
+
+/// Each sort key's custom list: key `k` takes the next `lengths[k]` of
+/// `entries`, and a length of 0 gives it none.
+fn custom_lists(lengths: &[u32], entries: &[String]) -> Vec<Option<CustomList>> {
+    let mut start = 0;
+    lengths
+        .iter()
+        .map(|&length| {
+            let end = start + usize_from_u32(length);
+            let list = entries.get(start..end).filter(|list| !list.is_empty());
+            start = end;
+            list.map(CustomList::new)
+        })
+        .collect()
 }
 
 /// Positions `0..rows.len()` sorted by `key_count` keys, then by row.
@@ -1203,16 +732,24 @@ fn sort_runs_by_key<K: PackedSortKey>(
 impl CellStore {
     /// The rows of `sheet` sorted by the columns `cols`, the first column
     /// deciding first. Key `i` sorts ascending unless `ascending[i]` is 0; a
-    /// missing entry sorts ascending. When `candidates` is not empty, only
-    /// those rows take part. Equal rows keep their order. Empty when the
-    /// sheet or a column does not exist.
+    /// missing entry sorts ascending. Key `i` orders text by a custom list
+    /// when `list_lengths[i]` is above 0: the next that many of
+    /// `list_entries`. When `candidates` is not empty, only those rows take
+    /// part. Equal rows keep their order. Empty when the sheet or a column
+    /// does not exist.
     #[wasm_bindgen(js_name = sortRowsMulti)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+    )]
     pub fn sort_rows_multi(
         &self,
         sheet: usize,
         cols: &[u32],
         ascending: &[u8],
         candidates: &[u32],
+        list_lengths: &[u32],
+        list_entries: Vec<String>,
     ) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
@@ -1220,7 +757,8 @@ impl CellStore {
         if cols.is_empty() {
             return candidates.to_vec();
         }
-        if cols.len() == 1 && candidates.is_empty() {
+        let mut lists = custom_lists(list_lengths, &list_entries);
+        if cols.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
             return self.sort_rows(
                 sheet,
                 cols[0] as usize,
@@ -1239,7 +777,7 @@ impl CellStore {
                 .filter(|&row| (row as usize) < data.cells.row_count())
                 .collect()
         };
-        let ranked = self.ranked_row_keys(data, cols, &rows);
+        let ranked = self.ranked_row_keys(data, cols, &rows, &mut lists);
 
         sort_positions_by_keys(&ranked, &rows, cols.len(), ascending)
             .into_iter()
@@ -1399,6 +937,10 @@ impl CellStore {
     /// `dataEdge` does on the data row at `row`. 0 when the sheet, the
     /// position or the column does not exist.
     #[wasm_bindgen(js_name = dataEdgeOrdered)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the order, cell and direction as plain arguments, without building an object per keypress"
+    )]
     pub fn data_edge_ordered(
         &self,
         sheet: usize,
@@ -2031,6 +1573,51 @@ pub(crate) fn key_for_index(sheet: &SheetData, index: usize) -> Option<CellKey> 
     cell_key(row, col)
 }
 
+/// What a text match compares a cell with: the needle, which the caller has
+/// lowercased when the match ignores case, and whether it must equal the
+/// whole cell. A scan builds it once and passes it to every cell.
+#[derive(Clone, Copy)]
+struct TextNeedle<'a> {
+    text: &'a str,
+    case_insensitive: bool,
+    whole_cell: bool,
+}
+
+impl TextNeedle<'_> {
+    /// Whether `hay` matches, as [`matches_needle`] decides.
+    #[inline]
+    fn matches(self, hay: &str) -> bool {
+        matches_needle(hay, self.text, self.case_insensitive, self.whole_cell)
+    }
+
+    /// Whether a number's text matches, as [`number_matches_text`] decides.
+    #[inline]
+    fn matches_number(self, value: f64) -> bool {
+        number_matches_text(value, self.text, self.case_insensitive, self.whole_cell)
+    }
+}
+
+/// The answer for a literal cell of a dense column, from its raw kind byte
+/// and payload alone; `None` for a formula or calculated cell, which
+/// [`cell_matches_text`] reads. Literals never carry the calculated bit, so
+/// the raw byte classifies them and their payload is their value.
+#[inline]
+fn literal_matches_text(
+    strings: &StringStorage,
+    raw: u8,
+    payload: u64,
+    needle: TextNeedle<'_>,
+    cache: &mut MatchCache,
+) -> Option<bool> {
+    match raw {
+        KIND_STRING => Some(cache.matches(strings, payload_str_id(payload), needle)),
+        KIND_NUMBER => Some(needle.matches_number(payload_num(payload))),
+        KIND_BOOL => Some(needle.matches(boolean_text(payload_num(payload) != 0.0))),
+        KIND_EMPTY => Some(false),
+        _ => None,
+    }
+}
+
 /// Substring/whole-cell match. `needle` is already lowercased by callers when
 /// `case_insensitive`.
 ///
@@ -2144,23 +1731,16 @@ impl MatchCache {
     }
 
     /// Match the interned string `id`, reusing a cached result when the slot
-    /// still holds this id. `needle`/flags are constant for a given scan.
+    /// still holds this id. `needle` is constant for a given scan.
     /// Inlined so a scan pays only the tag check for a cached id; the text
     /// match stays out of line.
     #[inline]
-    pub(crate) fn matches(
-        &mut self,
-        strings: &StringStorage,
-        id: u32,
-        needle: &str,
-        case_insensitive: bool,
-        whole_cell: bool,
-    ) -> bool {
+    fn matches(&mut self, strings: &StringStorage, id: u32, needle: TextNeedle<'_>) -> bool {
         let slot = (id as usize) & (MATCH_CACHE_SLOTS - 1);
         if self.tag[slot] == id {
             return self.hit[slot];
         }
-        let matched = pool_text_matches(strings, id, needle, case_insensitive, whole_cell);
+        let matched = pool_text_matches(strings, id, needle);
         self.tag[slot] = id;
         self.hit[slot] = matched;
         matched
@@ -2169,15 +1749,8 @@ impl MatchCache {
 
 /// Whether the pool text `id` matches `needle`, as [`matches_needle`] decides.
 #[inline(never)]
-fn pool_text_matches(
-    strings: &StringStorage,
-    id: u32,
-    needle: &str,
-    case_insensitive: bool,
-    whole_cell: bool,
-) -> bool {
-    string_from_pool_ref(strings, id)
-        .is_some_and(|text| matches_needle(text, needle, case_insensitive, whole_cell))
+fn pool_text_matches(strings: &StringStorage, id: u32, needle: TextNeedle<'_>) -> bool {
+    string_from_pool_ref(strings, id).is_some_and(|text| needle.matches(text))
 }
 
 /// What a Find query compares: plain text, or an Excel wildcard pattern.
@@ -2189,16 +1762,18 @@ enum FindText {
     Pattern(Wildcard),
 }
 
-/// A Find query, parsed once per scan.
+/// A Find query, parsed once per scan, with Excel's "Look in" choice.
 struct FindQuery {
     text: FindText,
     case_insensitive: bool,
     whole_cell: bool,
+    /// Look in formulas: a formula cell matches by its formula text.
+    formulas: bool,
 }
 
 impl FindQuery {
     /// `None` for an empty query, or a pattern that cannot be allocated.
-    fn new(query: &str, case_insensitive: bool, whole_cell: bool) -> Option<Self> {
+    fn new(query: &str, case_insensitive: bool, whole_cell: bool, formulas: bool) -> Option<Self> {
         if query.is_empty() {
             return None;
         }
@@ -2218,6 +1793,7 @@ impl FindQuery {
             text,
             case_insensitive,
             whole_cell,
+            formulas,
         })
     }
 
@@ -2230,49 +1806,39 @@ impl FindQuery {
         }
     }
 
-    /// Whether the cell at `index` matches: by its formula text when
-    /// `formulas` is set and it holds a formula, otherwise by its value.
-    fn cell_matches(
-        &self,
-        sheet: &SheetData,
-        store: &CellStore,
-        index: usize,
-        formulas: bool,
-        cache: &mut MatchCache,
-    ) -> bool {
-        if formulas {
-            if let Some(matched) =
-                with_formula_source(sheet, store, index, |source| self.matches_text(source))
-            {
+    /// Whether `cell` matches: by its formula text when the query looks in
+    /// formulas and the cell holds one, otherwise by its value.
+    fn cell_matches(&self, cell: FilterCell<'_>, cache: &mut MatchCache) -> bool {
+        if self.formulas {
+            if let Some(matched) = with_formula_source(cell, |source| self.matches_text(source)) {
                 return matched;
             }
         }
         match &self.text {
             FindText::Plain(needle) => cell_matches_text(
-                sheet,
-                store,
-                index,
-                needle,
-                self.case_insensitive,
-                self.whole_cell,
+                cell,
+                TextNeedle {
+                    text: needle,
+                    case_insensitive: self.case_insensitive,
+                    whole_cell: self.whole_cell,
+                },
                 cache,
             ),
             FindText::Pattern(_) => {
-                with_value_text(sheet, store, index, |text| self.matches_text(text))
-                    .unwrap_or_default()
+                with_value_text(cell, |text| self.matches_text(text)).unwrap_or_default()
             }
         }
     }
 }
 
-/// Calls `visit` with the formula text of the cell at `index`, or returns
-/// `None` when the cell holds no formula (a value, a reference or a spill).
-fn with_formula_source<R>(
-    sheet: &SheetData,
-    store: &CellStore,
-    index: usize,
-    visit: impl FnOnce(&str) -> R,
-) -> Option<R> {
+/// Calls `visit` with the formula text of `cell`, or returns `None` when the
+/// cell holds no formula (a value, a reference or a spill).
+fn with_formula_source<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Option<R> {
+    let FilterCell {
+        data: sheet,
+        store,
+        index,
+    } = cell;
     if sheet.cells.kind_at(index) != KIND_FORMULA {
         return None;
     }
@@ -2283,15 +1849,15 @@ fn with_formula_source<R>(
         .then(|| visit(&entry.source(&store.written_names())))
 }
 
-/// Calls `visit` with the text a value search compares for the cell at
-/// `index`, the same text [`cell_matches_text`] reads, or returns `None`
-/// when the cell is empty or shows a formula's blank result.
-fn with_value_text<R>(
-    sheet: &SheetData,
-    store: &CellStore,
-    index: usize,
-    visit: impl FnOnce(&str) -> R,
-) -> Option<R> {
+/// Calls `visit` with the text a value search compares for `cell`, the same
+/// text [`cell_matches_text`] reads, or returns `None` when the cell is empty
+/// or shows a formula's blank result.
+fn with_value_text<R>(cell: FilterCell<'_>, visit: impl FnOnce(&str) -> R) -> Option<R> {
+    let FilterCell {
+        data: sheet,
+        store,
+        index,
+    } = cell;
     let slots = &store.formula_slots;
     if let Some(value) = boolean_cell_value(sheet, index, slots) {
         return Some(visit(boolean_text(value)));
@@ -2318,62 +1884,39 @@ fn with_value_text<R>(
     }
 }
 
-pub(crate) fn cell_matches_text(
-    sheet: &SheetData,
-    store: &CellStore,
-    index: usize,
-    needle: &str,
-    case_insensitive: bool,
-    whole_cell: bool,
-    cache: &mut MatchCache,
-) -> bool {
+/// Whether `cell` matches `needle` by the text its value shows: a number's
+/// or a boolean's text, an error's sentinel, or its string.
+fn cell_matches_text(cell: FilterCell<'_>, needle: TextNeedle<'_>, cache: &mut MatchCache) -> bool {
+    let FilterCell {
+        data: sheet,
+        store,
+        index,
+    } = cell;
     let strings = &store.strings;
     let slots = &store.formula_slots;
     if let Some(value) = boolean_cell_value(sheet, index, slots) {
-        return matches_needle(boolean_text(value), needle, case_insensitive, whole_cell);
+        return needle.matches(boolean_text(value));
     }
     match sheet.cells.kind_at(index) {
-        KIND_NUMBER => number_matches_text(
-            sheet.cells.num_at(index),
-            needle,
-            case_insensitive,
-            whole_cell,
-        ),
+        KIND_NUMBER => needle.matches_number(sheet.cells.num_at(index)),
         KIND_FORMULA => {
             let Some(key) = key_for_index(sheet, index) else {
                 return false;
             };
             if let Some(error) = formula_error_at(sheet, key, slots) {
-                matches_needle(error.sentinel(), needle, case_insensitive, whole_cell)
+                needle.matches(error.sentinel())
             } else if sheet.cells.str_id_at(index) != NO_STRING {
-                cache.matches(
-                    strings,
-                    sheet.cells.str_id_at(index),
-                    needle,
-                    case_insensitive,
-                    whole_cell,
-                )
+                cache.matches(strings, sheet.cells.str_id_at(index), needle)
             } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Blank {
                 false
             } else {
-                number_matches_text(
-                    sheet.cells.num_at(index),
-                    needle,
-                    case_insensitive,
-                    whole_cell,
-                )
+                needle.matches_number(sheet.cells.num_at(index))
             }
         }
-        KIND_STRING => cache.matches(
-            strings,
-            sheet.cells.str_id_at(index),
-            needle,
-            case_insensitive,
-            whole_cell,
-        ),
-        KIND_ERROR => cell_error(sheet, index, slots).is_some_and(|error| {
-            matches_needle(error.sentinel(), needle, case_insensitive, whole_cell)
-        }),
+        KIND_STRING => cache.matches(strings, sheet.cells.str_id_at(index), needle),
+        KIND_ERROR => {
+            cell_error(sheet, index, slots).is_some_and(|error| needle.matches(error.sentinel()))
+        }
         _ => false,
     }
 }
@@ -2621,7 +2164,7 @@ mod packed_order_tests {
         ascending: &[u8],
         rows: &[u32],
     ) -> Vec<u32> {
-        let ranked = store.ranked_row_keys(&store.sheets[sheet], cols, rows);
+        let ranked = store.ranked_row_keys(&store.sheets[sheet], cols, rows, &mut []);
         let mut positions: Vec<usize> = (0..rows.len()).collect();
         positions.sort_by(|&left, &right| {
             (0..cols.len())
@@ -2662,12 +2205,12 @@ mod packed_order_tests {
             }
 
             assert_eq!(
-                store.sort_rows_multi(sheet, &cols, &ascending, &candidates),
+                store.sort_rows_multi(sheet, &cols, &ascending, &candidates, &[], Vec::new()),
                 compared_order(&store, sheet, &cols, &ascending, &candidates),
                 "keys {cols:?}, ascending {ascending:?}, shuffled candidates"
             );
             assert_eq!(
-                store.sort_rows_multi(sheet, &cols, &ascending, &[]),
+                store.sort_rows_multi(sheet, &cols, &ascending, &[], &[], Vec::new()),
                 compared_order(&store, sheet, &cols, &ascending, &all_rows),
                 "keys {cols:?}, ascending {ascending:?}, all rows"
             );

@@ -64,7 +64,7 @@ fn many_scalar_writes_before_a_bulk_write_recompute_every_reader() {
 
     // A formula set by a single-cell write in the formula column is a dirty reader too.
     store.set_formula(sheet, 3, FORMULA_COL, "=C10+1", 0);
-    crate::tests::write_number_column(&mut store, sheet, BULK_COL, 0, &[BULK_VALUE; BULK_ROWS]);
+    write_number_column(&mut store, sheet, BULK_COL, 0, &[BULK_VALUE; BULK_ROWS]);
     store.commit_sources();
 
     assert_close(number(&store, sheet, 0, FORMULA_COL), WRITTEN_VALUE * 2.0);

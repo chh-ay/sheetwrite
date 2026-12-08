@@ -435,7 +435,7 @@ impl<'a> RangeView<'a> {
     /// array byte budget.
     fn check_text_budget(&self, cells: usize) -> Result<(), FormulaError> {
         let mut bytes = cells
-            .checked_mul(std::mem::size_of::<Value>())
+            .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
         for col in self.col_start..self.col_start + self.cols {
             for row in self.row_start..self.row_start + self.rows {
@@ -677,12 +677,16 @@ impl ValueRows {
     /// This array's rows over their base, boxed once.
     fn into_base(self) -> Box<BaseRows> {
         match self {
-            Self::Matrix(matrix) => Box::new(BaseRows {
-                len: matrix.rows,
-                cols: matrix.cols,
-                values: BaseValues::Computed(matrix),
-                rows: RowSet::Span { start: 0 },
-            }),
+            Self::Matrix(matrix) => {
+                let row_count = matrix.rows;
+                let cols = matrix.cols;
+                Box::new(BaseRows {
+                    values: BaseValues::Computed(matrix),
+                    rows: RowSet::Span { start: 0 },
+                    len: row_count,
+                    cols,
+                })
+            }
             Self::Rows(base) => base,
         }
     }

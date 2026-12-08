@@ -2078,6 +2078,7 @@ interface GridConfig
     tabs?: boolean;
     keyboard?: boolean | KeyboardOptions | ((e: KeyboardEvent, grid: Grid) => boolean);
     keyboardSettings?: boolean | KeyboardSettingsOptions;
+    customLists?: readonly (readonly string[])[];
   }
 
 interface GridEvents
@@ -2149,6 +2150,9 @@ interface GridEvents
     };
     "key-bindings-change": {
       bindings: KeyBindings
+    };
+    "custom-lists-change": {
+      lists: string[][]
     };
   }
 
@@ -4511,6 +4515,7 @@ interface SortKey
   export interface SortKey {
     col: number;
     ascending: boolean;
+    customList?: readonly string[];
   }
 
 interface Store

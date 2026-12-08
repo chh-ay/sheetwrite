@@ -264,6 +264,8 @@ interface Engine {
     cols: Uint32Array,
     ascending: Uint8Array,
     candidates: Uint32Array,
+    list_lengths: Uint32Array,
+    list_entries: string[],
   ): Uint32Array;
   filterRows(sheet: number, col: number, needle: string): Uint32Array;
   filterRowsMulti(
@@ -657,7 +659,9 @@ function build_reader_cases(store: Engine): ReaderCase[] {
   const ascending = Uint8Array.of(SORT_ASCENDING);
   const descending = Uint8Array.of(SORT_DESCENDING);
   const all_rows = new Uint32Array(0);
-  const ascending_by_a = store.sortRowsMulti(main_sheet, sort_a, ascending, all_rows);
+  // No key sorts by a custom list.
+  const no_lists = new Uint32Array(0);
+  const ascending_by_a = store.sortRowsMulti(main_sheet, sort_a, ascending, all_rows, no_lists, []);
   const sorted_viewport_rows = ascending_by_a.slice(0, VIEWPORT_ROWS);
   const sorted_large_rows = ascending_by_a.slice(0, LARGE_WINDOW_ROWS);
   const scattered_rows = Uint32Array.from({ length: SCATTERED_CELLS }, () =>
@@ -790,13 +794,13 @@ function build_reader_cases(store: Engine): ReaderCase[] {
       sink.number(store.aggregate(main_sheet, COLUMN_C, AGGREGATE_COUNT)),
     ),
     query_reader("sortRowsMulti A numeric", (_, sink) =>
-      sink.integers(store.sortRowsMulti(main_sheet, sort_a, ascending, all_rows)),
+      sink.integers(store.sortRowsMulti(main_sheet, sort_a, ascending, all_rows, no_lists, [])),
     ),
     query_reader("sortRowsMulti B text", (_, sink) =>
-      sink.integers(store.sortRowsMulti(main_sheet, sort_b, ascending, all_rows)),
+      sink.integers(store.sortRowsMulti(main_sheet, sort_b, ascending, all_rows, no_lists, [])),
     ),
     query_reader("sortRowsMulti D formulas", (_, sink) =>
-      sink.integers(store.sortRowsMulti(main_sheet, sort_d, descending, all_rows)),
+      sink.integers(store.sortRowsMulti(main_sheet, sort_d, descending, all_rows, no_lists, [])),
     ),
     query_reader("sortRowsMulti B,A all rows", (_, sink) =>
       sink.integers(
@@ -805,6 +809,8 @@ function build_reader_cases(store: Engine): ReaderCase[] {
           Uint32Array.of(COLUMN_B, COLUMN_A),
           Uint8Array.of(SORT_ASCENDING, SORT_DESCENDING),
           all_rows,
+          no_lists,
+          [],
         ),
       ),
     ),
@@ -815,6 +821,8 @@ function build_reader_cases(store: Engine): ReaderCase[] {
           Uint32Array.of(COLUMN_C, COLUMN_D),
           Uint8Array.of(SORT_ASCENDING, SORT_ASCENDING),
           even_rows,
+          no_lists,
+          [],
         ),
       ),
     ),

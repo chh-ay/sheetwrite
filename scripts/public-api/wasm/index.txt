@@ -157,7 +157,7 @@ class CellStore
     sheetSpanFormulaCells: (sheet: number) => Uint32Array;
     snapshotNumbers: (snapshot: RangeSnapshot) => Float64Array;
     snapshotTexts: (snapshot: RangeSnapshot) => string[];
-    sortRowsMulti: (sheet: number, cols: Uint32Array | number[], ascending: Uint8Array | number[], candidates: Uint32Array | number[]) => Uint32Array;
+    sortRowsMulti: (sheet: number, cols: Uint32Array | number[], ascending: Uint8Array | number[], candidates: Uint32Array | number[], list_lengths: Uint32Array | number[], list_entries: string[]) => Uint32Array;
     spillAnchorCol: (sheet: number, row: number, col: number) => number;
     spillAnchorRow: (sheet: number, row: number, col: number) => number;
     spillDerivedMask: (sheet: number, row_start: number, row_end: number, cols: Uint32Array | number[]) => Uint8Array;
@@ -411,7 +411,7 @@ interface InitOutput
       number];
     readonly cellstore_snapshotTexts: (a: number, b: number) => [number,
       number];
-    readonly cellstore_sortRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
+    readonly cellstore_sortRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number,
       number];
     readonly cellstore_spillAnchorCol: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_spillAnchorRow: (a: number, b: number, c: number, d: number) => number;

@@ -103,7 +103,7 @@ impl Operand {
             Self::Scalar(Value::Text(text)) => text.len(),
             Self::Scalar(_) => 0,
             Self::Array(matrix) => {
-                matrix.values.capacity() * std::mem::size_of::<Value>()
+                matrix.values.capacity() * size_of::<Value>()
                     + matrix
                         .values
                         .iter()
@@ -187,7 +187,7 @@ impl CellStore {
             .checked_add(right.bytes())
             .ok_or(FormulaError::Num)?;
         let cells = EvalMatrix::validate_shape(rows, cols, 1, operand_bytes)?;
-        let mut bytes = operand_bytes + cells * std::mem::size_of::<Value>();
+        let mut bytes = operand_bytes + cells * size_of::<Value>();
         let mut values = Vec::with_capacity(cells);
         for row in 0..rows {
             for col in 0..cols {
