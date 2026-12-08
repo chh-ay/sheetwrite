@@ -16,6 +16,7 @@ import type { Grid } from "../types/grid.js";
 import { panelCheckbox } from "./panel-dom.js";
 
 const ELEMENTS: readonly (readonly [ChartElement, string])[] = [
+  ["axes", "Axes"],
   ["axisTitles", "Axis Titles"],
   ["chartTitle", "Chart Title"],
   ["dataLabels", "Data Labels"],
@@ -25,7 +26,7 @@ const ELEMENTS: readonly (readonly [ChartElement, string])[] = [
 ];
 
 /** Pies and doughnuts have no axes, so Excel leaves out their axis elements. */
-const AXIS_ELEMENTS: ReadonlySet<ChartElement> = new Set(["axisTitles", "gridlines"]);
+const AXIS_ELEMENTS: ReadonlySet<ChartElement> = new Set(["axes", "axisTitles", "gridlines"]);
 
 /** Pixels between the Chart Elements button and its flyout. */
 const POPUP_GAP = 4;

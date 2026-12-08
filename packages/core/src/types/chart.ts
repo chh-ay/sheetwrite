@@ -166,6 +166,24 @@ export interface ChartAxis {
    * too, so it moves to the top of a bar chart or the right of a column chart.
    */
   reverse?: boolean;
+  /**
+   * Chart Elements › Axes cleared for this axis (XLSX `c:delete`): no labels
+   * and no axis line; gridlines stay as they are set.
+   */
+  hidden?: boolean;
+  /**
+   * Axis Options › Axis position › On tick marks, on the category axis of a
+   * line or area chart: the first and last points sit on the plot's edges.
+   * Absent is Excel's default: on tick marks for area charts, between them
+   * for line charts.
+   */
+  onTickMarks?: boolean;
+  /**
+   * Axis Options › Axis Type of a category axis: `text` spaces the categories
+   * evenly, `date` places them by date. Absent is Automatic, a date axis when
+   * every category is a date, as in Excel.
+   */
+  type?: "text" | "date";
 }
 
 /**
@@ -273,6 +291,17 @@ export interface ChartDefinition {
    * indices, or slice indices on a pie or doughnut, ascending.
    */
   deletedLegendEntries?: number[];
+  /**
+   * Format Data Series › Series Options › Gap Width of a column or bar chart:
+   * the gap between category groups, 0 to 500% of a bar's width. Absent is
+   * Excel's 219%.
+   */
+  gapWidth?: number;
+  /**
+   * Format Data Series › Series Options › Series Overlap of a column or bar
+   * chart, -100 to 100% of a bar's width. Absent is Excel's -27%.
+   */
+  overlap?: number;
   /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
   dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */

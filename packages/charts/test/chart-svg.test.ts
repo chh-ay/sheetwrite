@@ -4,6 +4,7 @@ import type { ChartKind, ChartView } from "@sheetwrite/core";
 
 import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
+import { tickScale } from "../src/ticks.js";
 import { chartView, seriesView } from "./fixtures.js";
 
 const SIZE = { width: 400, height: 300 };
@@ -702,3 +703,83 @@ describe("lines and markers", () => {
     expect(markers?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+h16v4h-16Z/);
   });
 });
+
+// Excel 16.0.20625's axes, from its `Chart.Export` pictures and saved files.
+describe("axes", () => {
+  const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: QUARTERS });
+  const value_labels = (svg: Element) => texts(svg, ".sheetwrite-chart-value-axis text");
+  const category_texts = (svg: Element) => [
+    ...svg.querySelectorAll(".sheetwrite-chart-category-axis text"),
+  ];
+
+  it("leaves 5% of the data's span past an automatic axis end, as Excel does", () => {
+    expect(tickScale(0, 8, 10, true).max).toBe(9);
+    expect(tickScale(1, 4, 10, true)).toMatchObject({ min: 0, max: 4.5 });
+    expect(tickScale(-3, 6, 10, true).min).toBe(-4);
+  });
+
+  it("draws no labels on a deleted axis and keeps its gridlines", () => {
+    const svg = render(
+      chartView("column", [NORTH], { axes: { y: { hidden: true }, x: { hidden: true } } }),
+    );
+    expect(value_labels(svg)).toEqual([]);
+    expect(category_texts(svg)).toHaveLength(0);
+    expect(svg.querySelectorAll(".sheetwrite-chart-value-axis line").length).toBeGreaterThan(0);
+  });
+
+  it("puts an area chart's points on the tick marks, from edge to edge", () => {
+    const svg = render(chartView("area", [NORTH]));
+    const [first, , , last] = category_texts(svg);
+    const plot = svg.querySelector(".sheetwrite-chart-baseline");
+    expect(number_attribute(first, "x")).toBeLessThanOrEqual(
+      number_attribute(plot, "x1") + text_half(first),
+    );
+    expect(number_attribute(last, "x")).toBeGreaterThanOrEqual(
+      number_attribute(plot, "x2") - text_half(last),
+    );
+  });
+
+  it("puts the category labels next to the zero line when values go negative", () => {
+    const mixed = seriesView("North", [4, -2, 5, 3], { categories: QUARTERS });
+    const svg = render(chartView("column", [mixed]));
+    const baseline = number_attribute(svg.querySelector(".sheetwrite-chart-baseline"), "y1");
+    const [label] = category_texts(svg);
+    expect(number_attribute(label, "y")).toBeLessThan(baseline + 2 * 14);
+    const bottom = Math.max(
+      ...[...svg.querySelectorAll(".sheetwrite-chart-bar")].map(
+        (bar) => number_attribute(bar, "y") + number_attribute(bar, "height"),
+      ),
+    );
+    expect(number_attribute(label, "y")).toBeLessThan(bottom);
+  });
+
+  it("draws Gap Width 0 bars that touch", () => {
+    const svg = render(chartView("column", [NORTH], { gapWidth: 0, overlap: 0 }));
+    const [first, second] = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    expect(number_attribute(first, "x") + number_attribute(first, "width")).toBeCloseTo(
+      number_attribute(second, "x"),
+    );
+  });
+
+  it("places dates on a date axis by their date, a slot per day", () => {
+    // 2 January 2026 and every second day after it.
+    const dates = seriesView("Sales", [1, 2, 3], {
+      categories: [46024, 46026, 46028],
+      categoryFormats: ["m/d/yyyy", "m/d/yyyy", "m/d/yyyy"],
+    });
+    const svg = render(chartView("column", [dates]));
+    const bars = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    const step = number_attribute(bars[1], "x") - number_attribute(bars[0], "x");
+    const width = number_attribute(bars[0], "width");
+    // Each bar fills part of a one-day slot, and the next date is two slots on.
+    expect(step).toBeGreaterThan(2 * width);
+    const text = render(chartView("column", [dates], { axes: { x: { type: "text" } } }));
+    const even = [...text.querySelectorAll(".sheetwrite-chart-bar")];
+    expect(number_attribute(even[1], "x") - number_attribute(even[0], "x")).toBeLessThan(step);
+  });
+});
+
+function text_half(node: Element | undefined): number {
+  return ((node?.textContent ?? "").length * 11 * 0.6) / 2;
+}
