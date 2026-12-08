@@ -87,7 +87,8 @@ impl CellStore {
     #[wasm_bindgen(js_name = setTable)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        clippy::fn_params_excessive_bools,
+        reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
     pub fn set_table(
         &mut self,

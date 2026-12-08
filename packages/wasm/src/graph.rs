@@ -192,6 +192,8 @@ impl DirtyCells {
         } else if !(sorted && ascending) {
             self.cells.sort_unstable();
             self.cells.dedup();
+        } else {
+            // Appended in order past the old cells: already sorted and unique.
         }
         self.sorted_len = self.cells.len();
     }

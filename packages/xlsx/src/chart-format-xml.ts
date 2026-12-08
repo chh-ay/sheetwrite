@@ -15,6 +15,9 @@ import type {
   ChartShape,
 } from "@sheetwrite/core";
 import {
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_POINTS,
   CHART_PALETTES,
   type ChartPaletteColor,
   chartPaletteColor,
@@ -179,18 +182,36 @@ export function shapeXml(
   return content === "" ? "" : `<c:spPr>${content}</c:spPr>`;
 }
 
-function marker_xml(
-  marker: ChartMarker | undefined,
-  automatic: ChartPaletteColor | undefined,
-): string {
-  if (marker === undefined && automatic === undefined) return "";
-  const symbol = marker?.symbol === undefined ? "" : `<c:symbol val="${marker.symbol}"/>`;
-  const size = marker?.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
+/**
+ * The marker a line or scatter series draws, in full. Excel reads an absent
+ * marker, symbol or size as its automatic marker, which varies by series, so
+ * the writer writes this: none on a line series without markers, and a
+ * circle of the automatic size otherwise.
+ */
+export function drawnMarker(kind: ChartKind, marker: ChartMarker | undefined): ChartMarker {
+  const symbol = marker === undefined && kind === "line" ? "none" : (marker?.symbol ?? "circle");
+  return symbol === "none"
+    ? { symbol }
+    : { symbol, size: marker?.size ?? CHART_AUTOMATIC_MARKER_POINTS };
+}
+
+function marker_xml(marker: ChartMarker, automatic: ChartPaletteColor | undefined): string {
+  const size = marker.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
   const colors =
-    automatic && marker?.symbol !== "none"
+    automatic && marker.symbol !== "none"
       ? `<c:spPr>${fill_xml(automatic)}${line_xml(undefined, automatic)}</c:spPr>`
       : "";
-  return `<c:marker>${symbol}${size}${colors}</c:marker>`;
+  return `<c:marker><c:symbol val="${marker.symbol}"/>${size}${colors}</c:marker>`;
+}
+
+/**
+ * The line a line or scatter series draws. Excel draws an absent width with
+ * its own default and an absent scatter line as a line, so the writer writes
+ * this: the automatic width, and no line on a scatter series without one.
+ */
+export function drawnLine(kind: ChartKind, line: ChartLine | undefined): ChartLine {
+  if (kind === "scatter" && line === undefined) return { color: "none" };
+  return { width: CHART_AUTOMATIC_LINE_POINTS, ...line };
 }
 
 /** A `c:dLbls` for `labels`, or nothing without labels. */
@@ -224,8 +245,11 @@ export function seriesFormatXml(
   const round = kind === "pie" || kind === "doughnut";
   const line = LINE_KINDS.has(kind);
   const automatic = automatic_color(chart, index);
-  let xml = shapeXml(series, round ? undefined : automatic, line);
-  if (line) xml += marker_xml(series?.marker, automatic);
+  const shape = line ? { ...series, line: drawnLine(kind, series?.line) } : series;
+  let xml = shapeXml(shape, round ? undefined : automatic, line);
+  if (line) xml += marker_xml(drawnMarker(kind, series?.marker), automatic);
+  // Excel draws a negative bar without its fill unless told otherwise.
+  else if (kind === "column" || kind === "bar") xml += '<c:invertIfNegative val="0"/>';
   // A pie's palette colors its slices.
   if (round && chart.colors !== undefined) {
     for (let point = 0; point < points; point++) {
@@ -256,6 +280,9 @@ export function axisNumberFormatXml(axis: ChartAxis | undefined): string {
     : `<c:numFmt formatCode="${escapeXml(axis.numberFormat)}" sourceLinked="0"/>`;
 }
 
+/** `c:legendPos` codes of the legend positions. */
+const LEGEND_CODES = { top: "t", right: "r", bottom: "b", left: "l", topRight: "tr" } as const;
+
 /**
  * A chart's `c:dTable`, as Excel 16.0.20625 writes it: all four flags, the
  * borders on unless turned off and the legend keys off unless on. Empty for
@@ -265,6 +292,34 @@ export function dataTableXml(table: ChartDataTable | undefined): string {
   if (table === undefined) return "";
   const flag = (on: boolean): number => (on ? 1 : 0);
   return `<c:dTable><c:showHorzBorder val="${flag(table.horizontalBorders !== false)}"/><c:showVertBorder val="${flag(table.verticalBorders !== false)}"/><c:showOutline val="${flag(table.outline !== false)}"/><c:showKeys val="${flag(table.legendKeys === true)}"/></c:dTable>`;
+}
+
+/**
+ * The position of entry `index` in a legend of `count` entries. Excel 16.0.20625
+ * numbers a `c:legendEntry` by its place in the legend, which runs bottom up
+ * on a bar chart, so it is its own inverse.
+ */
+function legend_place(kind: ChartKind, count: number, index: number): number {
+  return kind === "bar" ? count - 1 - index : index;
+}
+
+/**
+ * A chart's `c:legend`, as Excel writes it: its position, a deleted
+ * `c:legendEntry` for each deleted entry, and whether it overlays the plot.
+ * `count` is the number of legend entries: series, or slices of a pie.
+ */
+export function legendXml(chart: ChartDefinition, count: number): string {
+  const position =
+    LEGEND_CODES[
+      chart.legend === undefined || chart.legend === "none" ? CHART_AUTOMATIC_LEGEND : chart.legend
+    ];
+  const deleted = (chart.deletedLegendEntries ?? [])
+    .filter((index) => index < count)
+    .map((index) => legend_place(chart.kind, count, index))
+    .toSorted((left, right) => left - right)
+    .map((place) => `<c:legendEntry><c:idx val="${place}"/><c:delete val="1"/></c:legendEntry>`)
+    .join("");
+  return `<c:legend><c:legendPos val="${position}"/>${deleted}<c:overlay val="${chart.legendOverlay ? 1 : 0}"/></c:legend>`;
 }
 
 /** The Chart Colors part of a chart whose palette is `colors`. */
@@ -291,6 +346,33 @@ function boolean_of(element: XmlElement | undefined): boolean | undefined {
   if (!element) return undefined;
   // A CT_Boolean without `val` is true.
   return ["1", "true", undefined].includes(xmlAttribute(element, "val"));
+}
+
+/**
+ * The legend fields of a `c:legend`: an absent `c:legendPos` is on the right,
+ * as Excel draws it. `count` is the number of legend entries.
+ */
+export function readLegend(
+  legend: XmlElement,
+  kind: ChartKind,
+  count: number,
+): Pick<ChartDefinition, "legend" | "legendOverlay" | "deletedLegendEntries"> {
+  const code = value_of(legend, "legendPos") ?? "r";
+  const position =
+    (Object.keys(LEGEND_CODES) as (keyof typeof LEGEND_CODES)[]).find(
+      (name) => LEGEND_CODES[name] === code,
+    ) ?? "right";
+  const deleted = xmlChildren(legend, "legendEntry")
+    .filter((entry) => boolean_of(xmlChild(entry, "delete")))
+    .map((entry) => Number(value_of(entry, "idx") ?? Number.NaN))
+    .filter((place) => Number.isInteger(place) && place >= 0 && place < count)
+    .map((place) => legend_place(kind, count, place))
+    .toSorted((left, right) => left - right);
+  return {
+    legend: position,
+    ...(boolean_of(xmlChild(legend, "overlay")) ? { legendOverlay: true } : {}),
+    ...(deleted.length > 0 ? { deletedLegendEntries: [...new Set(deleted)] } : {}),
+  };
 }
 
 function value_of(element: XmlElement | undefined, name: string): string | undefined {
@@ -445,24 +527,27 @@ export function readSeriesFormat(
   const marker = xmlChild(series, "marker");
   const symbol = value_of(marker, "symbol");
   const size = number_of(marker, "size");
+  const markers = LINE_KINDS.has(chart.kind);
   return {
-    ...readShape(xmlChild(series, "spPr"), automatic, LINE_KINDS.has(chart.kind)),
+    ...readShape(xmlChild(series, "spPr"), automatic, markers),
     ...defined({
+      // Excel draws its automatic marker on a line or scatter series without one.
       marker:
-        marker &&
-        defined<ChartMarker>({
-          symbol:
-            symbol !== undefined && MARKER_SYMBOLS.has(symbol)
-              ? (symbol as ChartMarkerSymbol)
-              : undefined,
-          size:
-            size !== undefined &&
-            Number.isInteger(size) &&
-            size >= MIN_MARKER_POINTS &&
-            size <= MAX_MARKER_POINTS
-              ? size
-              : undefined,
-        }),
+        (marker &&
+          defined<ChartMarker>({
+            symbol:
+              symbol !== undefined && MARKER_SYMBOLS.has(symbol)
+                ? (symbol as ChartMarkerSymbol)
+                : undefined,
+            size:
+              size !== undefined &&
+              Number.isInteger(size) &&
+              size >= MIN_MARKER_POINTS &&
+              size <= MAX_MARKER_POINTS
+                ? size
+                : undefined,
+          })) ??
+        (markers ? {} : undefined),
       dataLabels: read_labels(xmlChild(series, "dLbls"), chart.dataLabels !== undefined),
     }),
   };
