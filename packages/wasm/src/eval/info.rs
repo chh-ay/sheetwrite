@@ -26,35 +26,35 @@ impl CellStore {
     pub(super) fn eval_info_func(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let EvalAt { sheet, depth } = at;
         let result = match func {
-            Func::FormulaText | Func::IsFormula => match args {
+            Func::FormulaText | Func::IsFormula => match arguments {
                 [reference] => self.formula_at_reference(func, reference, at, pass),
                 _ => Err(FormulaError::Value),
             },
-            Func::Hyperlink => self.hyperlink_value(args, sheet, pass, depth),
-            Func::Cell => self.cell_info(args, sheet, pass, depth),
-            Func::ErrorType | Func::IsNonText => match args {
+            Func::Hyperlink => self.hyperlink_value(arguments, sheet, pass, depth),
+            Func::Cell => self.cell_info(arguments, sheet, pass, depth),
+            Func::ErrorType | Func::IsNonText => match arguments {
                 [value] => Ok(value_information(
                     func,
                     self.eval_ast(value, sheet, pass, depth + 1),
                 )),
                 _ => Err(FormulaError::Value),
             },
-            Func::IsRef => match args {
+            Func::IsRef => match arguments {
                 [value] => Ok(Value::Bool(self.is_reference(value, sheet, pass, depth))),
                 _ => Err(FormulaError::Value),
             },
-            Func::Info => match args {
+            Func::Info => match arguments {
                 [type_text] => self.environment_info(type_text, sheet, pass, depth),
                 _ => Err(FormulaError::Value),
             },
-            Func::Sheet => self.sheet_number(args, sheet, pass, depth),
-            Func::Sheets => self.sheet_count(args, sheet, pass, depth),
+            Func::Sheet => self.sheet_number(arguments, sheet, pass, depth),
+            Func::Sheets => self.sheet_count(arguments, sheet, pass, depth),
             _ => unreachable!("eval_info_func handles only the information functions"),
         };
 
@@ -151,14 +151,14 @@ impl CellStore {
     /// the result even when a friendly name is given, as in Excel.
     fn hyperlink_value(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        let (link_ast, friendly) = match args {
+        let (link_ast, friendly) = match arguments {
             [link] => (link, None),
-            [link, friendly] => (link, optional_ast(args, 1).map(|_| friendly)),
+            [link, friendly] => (link, optional_ast(arguments, 1).map(|_| friendly)),
             _ => return Err(FormulaError::Value),
         };
 
@@ -180,22 +180,22 @@ impl CellStore {
     /// as `LibreOffice` does; Excel would use the last changed cell instead.
     fn cell_info(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        if !(1..=2).contains(&args.len()) {
+        if !(1..=2).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
 
-        let info_type = match self.eval_ast(&args[0], sheet, pass, depth + 1) {
+        let info_type = match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
             Value::Text(text) => text,
             Value::Error(error) => return Err(error),
             Value::Number(_) | Value::Bool(_) | Value::Blank => return Err(FormulaError::Value),
         };
 
-        let cell = if let Some(reference) = optional_ast(args, 1) {
+        let cell = if let Some(reference) = optional_ast(arguments, 1) {
             self.reference_cell(reference, sheet, pass, depth)?
         } else {
             let (row, col) = current_formula_origin().ok_or(FormulaError::Value)?;
@@ -257,12 +257,12 @@ impl CellStore {
     /// count. An unknown name is `#N/A`.
     fn sheet_number(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        let target = match args {
+        let target = match arguments {
             [] => sheet,
             [Ast::InvalidRef] => return Err(FormulaError::Ref),
             [Ast::SheetSpan(span)] => {
@@ -302,12 +302,12 @@ impl CellStore {
     /// its own error.
     fn sheet_count(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        let count = match args {
+        let count = match arguments {
             [] => self.tab_order().len(),
             [Ast::SheetSpan(span)] => span.sheets.len(),
             [value] => {
@@ -399,7 +399,7 @@ impl CellStore {
     pub(super) fn eval_information_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
@@ -417,13 +417,13 @@ impl CellStore {
                 | Func::N
                 | Func::T
         ) {
-            if args.len() != 1 {
+            if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
             // TYPE of a range or of any expression that makes an array is 64,
             // as Excel gives for `=TYPE(ABS(C1:C2))` (verified in Excel 16.0.20625).
             if func == Func::Type
-                && super::array::produces_array_with(&args[0], || {
+                && super::array::produces_array_with(&arguments[0], || {
                     pass.shapes(self.name_scope(sheet))
                 })
             {
@@ -432,9 +432,10 @@ impl CellStore {
             // N and T take a reference: given a range they read its top-left
             // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).
             let top_left = matches!(func, Func::N | Func::T)
-                .then(|| self.top_left_value(&args[0], sheet, pass, depth))
+                .then(|| self.top_left_value(&arguments[0], sheet, pass, depth))
                 .flatten();
-            let value = top_left.unwrap_or_else(|| self.eval_ast(&args[0], sheet, pass, depth + 1));
+            let value =
+                top_left.unwrap_or_else(|| self.eval_ast(&arguments[0], sheet, pass, depth + 1));
             return match func {
                 Func::IsBlank => Value::Bool(matches!(value, Value::Blank)),
                 Func::IsNumber => Value::Bool(matches!(value, Value::Number(_))),
@@ -466,18 +467,18 @@ impl CellStore {
                 _ => unreachable!(),
             };
         }
-        self.eval_info_func(func, args, at.deeper(), pass)
+        self.eval_info_func(func, arguments, at.deeper(), pass)
     }
 
     /// The value of the top-left cell of `arg` when it is a range reference.
     fn top_left_value(
         &self,
-        arg: &Ast,
+        argument: &Ast,
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Value> {
-        let range = range_from_ast(arg, self.name_scope(sheet))?;
+        let range = range_from_ast(argument, self.name_scope(sheet))?;
         Some(self.eval_at(
             EvalAt::new(usize_from_u32(range.sheet), depth + 1),
             usize_from_u32(range.row_start),

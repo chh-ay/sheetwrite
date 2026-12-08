@@ -454,9 +454,9 @@ pub(super) struct ExpandedLet {
 }
 
 /// Expands a LET call into one expression tree.
-pub(super) fn expand_let_ast(args: &[Ast]) -> FormulaResult<ExpandedLet> {
-    let mut expansion = LetExpansion::with_capacity(args.len() / 2)?;
-    let ast = expansion.expand_args(args, 0)?;
+pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
+    let mut expansion = LetExpansion::with_capacity(arguments.len() / 2)?;
+    let ast = expansion.expand_args(arguments, 0)?;
     Ok(ExpandedLet {
         ast,
         slots: expansion.next_slot,
@@ -536,12 +536,15 @@ impl<'a> LetExpansion<'a> {
         clippy::wildcard_enum_match_arm,
         reason = "two Ast variants exist only with the analysis feature, so a full list differs by build; every node other than a name rejects the LET"
     )]
-    fn expand_args(&mut self, args: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
-        if args.len() < 3 || args.len().is_multiple_of(2) || args.len() / 2 > LET_BINDING_LIMIT {
+    fn expand_args(&mut self, arguments: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
+        if arguments.len() < 3
+            || arguments.len().is_multiple_of(2)
+            || arguments.len() / 2 > LET_BINDING_LIMIT
+        {
             return Err(FormulaError::Value);
         }
         let original_len = self.bindings.len();
-        for pair in args[..args.len() - 1].as_chunks::<2>().0 {
+        for pair in arguments[..arguments.len() - 1].as_chunks::<2>().0 {
             // A resolved LET keeps each binding's name in its `LetName`.
             let name = match &pair[0] {
                 Ast::Name(name) => name.as_ref(),
@@ -565,7 +568,7 @@ impl<'a> LetExpansion<'a> {
             self.next_slot = self.next_slot.checked_add(1).ok_or(FormulaError::Num)?;
             self.bindings.push(binding);
         }
-        let result = self.expand_node(&args[args.len() - 1], lambdas);
+        let result = self.expand_node(&arguments[arguments.len() - 1], lambdas);
         self.bindings.truncate(original_len);
         result
     }
@@ -623,20 +626,25 @@ impl<'a> LetExpansion<'a> {
     fn expand_bound_call(
         &mut self,
         binding: LetBinding<'a>,
-        args: &'a [Ast],
+        arguments: &'a [Ast],
         lambdas: u16,
     ) -> Result<Ast, FormulaError> {
         let mut invocation = vec![self.expand_binding(binding, lambdas)?];
-        invocation.extend(self.expand_list(args, lambdas)?);
+        invocation.extend(self.expand_list(arguments, lambdas)?);
         Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
             name: analysis::lambda::CALL.into(),
             args: invocation.into(),
         })))
     }
 
-    fn expand_list(&mut self, args: &'a [Ast], lambdas: u16) -> Result<Vec<Ast>, FormulaError> {
-        args.iter()
-            .map(|arg| self.expand_node(arg, lambdas))
+    fn expand_list(
+        &mut self,
+        arguments: &'a [Ast],
+        lambdas: u16,
+    ) -> Result<Vec<Ast>, FormulaError> {
+        arguments
+            .iter()
+            .map(|argument| self.expand_node(argument, lambdas))
             .collect()
     }
 
@@ -653,8 +661,10 @@ impl<'a> LetExpansion<'a> {
                     body,
                 }))
             }
-            Ast::Func(Func::Let, args, _) => return self.expand_args(args, lambdas),
-            Ast::Func(func, args, _) => Ast::call(*func, self.expand_list(args, lambdas)?.into()),
+            Ast::Func(Func::Let, arguments, _) => return self.expand_args(arguments, lambdas),
+            Ast::Func(func, arguments, _) => {
+                Ast::call(*func, self.expand_list(arguments, lambdas)?.into())
+            }
             Ast::UnknownFunc(call) => Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
                 name: call.name.clone(),
                 args: self.expand_list(&call.args, lambdas)?.into(),
@@ -1346,13 +1356,13 @@ impl CellStore {
             }
             // `eval_func_family` would check the depth of the call, then try
             // the same `SUM` path; `None` there reads no argument.
-            Ast::Func(Func::Sum, args, _) if depth < FORMULA_RECURSION_LIMIT => self
-                .eval_sum_family(args, sheet, pass, depth + 2)
+            Ast::Func(Func::Sum, arguments, _) if depth < FORMULA_RECURSION_LIMIT => self
+                .eval_sum_family(arguments, sheet, pass, depth + 2)
                 .unwrap_or_else(|| {
-                    self.eval_func_family(Func::Sum, args, EvalAt::new(sheet, depth + 1), pass)
+                    self.eval_func_family(Func::Sum, arguments, EvalAt::new(sheet, depth + 1), pass)
                 }),
-            Ast::Func(func, args, _) => {
-                self.eval_func_family(*func, args, EvalAt::new(sheet, depth + 1), pass)
+            Ast::Func(func, arguments, _) => {
+                self.eval_func_family(*func, arguments, EvalAt::new(sheet, depth + 1), pass)
             }
         }
     }
@@ -1506,7 +1516,7 @@ impl CellStore {
     fn eval_func_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
@@ -1517,16 +1527,16 @@ impl CellStore {
 
         #[cfg(feature = "analysis")]
         if let Func::Analysis(id) = func {
-            if let Some(result) = self.eval_analysis_call_family(id, args, at, pass) {
+            if let Some(result) = self.eval_analysis_call_family(id, arguments, at, pass) {
                 return result;
             }
         }
 
         if func == Func::Let {
-            if matches!(args.first(), Some(Ast::LetName { .. })) {
-                return self.eval_let_family(args, sheet, pass, depth);
+            if matches!(arguments.first(), Some(Ast::LetName { .. })) {
+                return self.eval_let_family(arguments, sheet, pass, depth);
             }
-            return match expand_let_ast(args) {
+            return match expand_let_ast(arguments) {
                 Ok(ExpandedLet {
                     ast: expanded_ast,
                     slots,
@@ -1536,7 +1546,8 @@ impl CellStore {
                         at: EvalAt::new(sheet, depth + 1),
                         scope: RewriteScope::Nested,
                     };
-                    let expanded = self.resolve_let_runtime_refs(args, expanded_ast, rewrite, pass);
+                    let expanded =
+                        self.resolve_let_runtime_refs(arguments, expanded_ast, rewrite, pass);
                     let value = self.eval_ast(&expanded, sheet, pass, depth + 1);
                     pass.results.let_frame_mut().close_expanded(enclosing);
                     value
@@ -1557,23 +1568,23 @@ impl CellStore {
             | Func::Column
             | Func::Rows
             | Func::Columns
-            | Func::Address => return self.eval_reference_family(func, args, at, pass),
+            | Func::Address => return self.eval_reference_family(func, arguments, at, pass),
             _ => {}
         }
 
         if func == Func::If {
-            if !(2..=3).contains(&args.len()) {
+            if !(2..=3).contains(&arguments.len()) {
                 return Value::Error(FormulaError::Value);
             }
-            let condition = self.eval_ast(&args[0], sheet, pass, depth + 1);
+            let condition = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
             let use_true_branch = match bool_from_value(&condition) {
                 Ok(value) => value,
                 Err(error) => return Value::Error(error),
             };
             let chosen = if use_true_branch {
-                args.get(1)
+                arguments.get(1)
             } else {
-                args.get(2)
+                arguments.get(2)
             };
             // As in Excel: an omitted `value_if_false` gives FALSE, and an
             // empty branch (`IF(TRUE,)`, `IF(FALSE,1,)`) gives 0.
@@ -1585,14 +1596,14 @@ impl CellStore {
         }
 
         if func == Func::IfError {
-            if !(1..=2).contains(&args.len()) {
+            if !(1..=2).contains(&arguments.len()) {
                 return Value::Error(FormulaError::Value);
             }
-            let primary = &args[0];
+            let primary = &arguments[0];
             let value = self.eval_ast(primary, sheet, pass, depth + 1);
             // As in Excel, a missing or empty fallback gives 0.
             return if matches!(value, Value::Error(_)) {
-                match args.get(1) {
+                match arguments.get(1) {
                     Some(Ast::Missing) | None => Value::Number(0.0),
                     Some(fallback) => self.eval_ast(fallback, sheet, pass, depth + 1),
                 }
@@ -1602,12 +1613,12 @@ impl CellStore {
         }
 
         if func == Func::IfNa {
-            if args.len() != 2 {
+            if arguments.len() != 2 {
                 return Value::Error(FormulaError::Value);
             }
-            let value = self.eval_ast(&args[0], sheet, pass, depth + 1);
+            let value = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
             return if value == Value::Error(FormulaError::Na) {
-                match &args[1] {
+                match &arguments[1] {
                     Ast::Missing => Value::Number(0.0),
                     fallback => self.eval_ast(fallback, sheet, pass, depth + 1),
                 }
@@ -1617,7 +1628,9 @@ impl CellStore {
         }
 
         match func {
-            Func::Ifs | Func::Switch => return self.eval_conditional_family(func, args, at, pass),
+            Func::Ifs | Func::Switch => {
+                return self.eval_conditional_family(func, arguments, at, pass)
+            }
             Func::IsBlank
             | Func::IsNumber
             | Func::IsText
@@ -1637,15 +1650,15 @@ impl CellStore {
             | Func::IsNonText
             | Func::IsRef
             | Func::Sheet
-            | Func::Sheets => return self.eval_information_family(func, args, at, pass),
+            | Func::Sheets => return self.eval_information_family(func, arguments, at, pass),
             // Excel refuses an argument to a function that takes none when
             // the formula is entered, so the argument is never evaluated:
             // `=PI(1/0)` is #VALUE!, not #DIV/0!.
-            Func::Pi | Func::True | Func::False | Func::Na if !args.is_empty() => {
+            Func::Pi | Func::True | Func::False | Func::Na if !arguments.is_empty() => {
                 return Value::Error(FormulaError::Value)
             }
             Func::Today | Func::Now | Func::Rand | Func::RandBetween => {
-                return self.eval_volatile_family(func, args, at, pass)
+                return self.eval_volatile_family(func, arguments, at, pass)
             }
             Func::CountIf
             | Func::CountIfs
@@ -1654,21 +1667,21 @@ impl CellStore {
             | Func::AverageIfs
             | Func::AverageIf
             | Func::MaxIfs
-            | Func::MinIfs => return self.eval_criteria_family(func, args, at.deeper(), pass),
-            Func::Lookup => return self.eval_vector_lookup(args, sheet, pass, depth + 1),
+            | Func::MinIfs => return self.eval_criteria_family(func, arguments, at.deeper(), pass),
+            Func::Lookup => return self.eval_vector_lookup(arguments, sheet, pass, depth + 1),
             Func::Index
             | Func::Match
             | Func::VLookup
             | Func::HLookup
             | Func::XLookup
-            | Func::XMatch => return self.eval_lookup_family(func, args, at.deeper(), pass),
+            | Func::XMatch => return self.eval_lookup_family(func, arguments, at.deeper(), pass),
             _ => {}
         }
 
         if func == Func::SumProduct {
             if let Some(result) = self
-                .sum_product_range_family(args, sheet, depth + 1)
-                .or_else(|| self.sum_product_streamed_family(args, sheet, pass, depth + 1))
+                .sum_product_range_family(arguments, sheet, depth + 1)
+                .or_else(|| self.sum_product_streamed_family(arguments, sheet, pass, depth + 1))
             {
                 return result;
             }
@@ -1678,7 +1691,7 @@ impl CellStore {
             let call = StatisticCall {
                 statistic,
                 func,
-                args,
+                args: arguments,
                 sheet,
                 depth,
             };
@@ -1686,20 +1699,20 @@ impl CellStore {
         }
 
         if func == Func::Subtotal {
-            return self.eval_subtotal_family(args, sheet, pass, depth);
+            return self.eval_subtotal_family(arguments, sheet, pass, depth);
         }
 
         if func == Func::Sum {
-            if let Some(result) = self.eval_sum_family(args, sheet, pass, depth + 1) {
+            if let Some(result) = self.eval_sum_family(arguments, sheet, pass, depth + 1) {
                 return result;
             }
         }
 
-        if let Some(result) = self.streamed_reduction(func, args, at.deeper(), pass) {
+        if let Some(result) = self.streamed_reduction(func, arguments, at.deeper(), pass) {
             return result;
         }
 
-        self.eval_scalar_call_family(func, args, sheet, pass, depth)
+        self.eval_scalar_call_family(func, arguments, sheet, pass, depth)
     }
 
     /// The argument collection of a scalar built-in and the built-in itself
@@ -1719,7 +1732,7 @@ impl CellStore {
     fn eval_scalar_call_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
@@ -1729,13 +1742,13 @@ impl CellStore {
         // An argument's error ends the collection; the list goes back for
         // the next call either way.
         let collected = 'collect: {
-            for arg in args {
+            for argument in arguments {
                 // An array parameter's values go straight into the accumulator.
                 #[cfg(feature = "analysis")]
                 if let Some(read) = analysis::lambda::read_parameter_values(
                     self,
                     pass.results.call_frame(),
-                    arg,
+                    argument,
                     &mut |value| {
                         if let (Value::Error(error), false) = (&value, counts_errors) {
                             return Err(*error);
@@ -1751,19 +1764,19 @@ impl CellStore {
                     }
                     continue;
                 }
-                let shape = if let Some(area) = argument_range(arg, self.name_scope(sheet)) {
+                let shape = if let Some(area) = argument_range(argument, self.name_scope(sheet)) {
                     match self.eval_range_values(area, pass, depth + 1, &mut values) {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
-                } else if has_areas(arg, self.name_scope(sheet)) {
-                    let areas = self.area_ranges(func, arg, sheet, depth + 1);
+                } else if has_areas(argument, self.name_scope(sheet)) {
+                    let areas = self.area_ranges(func, argument, sheet, depth + 1);
                     match self.eval_area_values(areas, pass, &mut values) {
                         Ok(shape) => shape,
                         Err(error) => break 'collect Err(error),
                     }
-                } else if produces_array_with(arg, || pass.shapes(self.name_scope(sheet))) {
-                    match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
+                } else if produces_array_with(argument, || pass.shapes(self.name_scope(sheet))) {
+                    match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
                         Some(Ok(matrix)) => {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
@@ -1784,11 +1797,11 @@ impl CellStore {
                         }
                         Some(Err(error)) => break 'collect Err(error),
                         None => {
-                            let value = self.eval_ast(arg, sheet, pass, depth + 1);
+                            let value = self.eval_ast(argument, sheet, pass, depth + 1);
                             if let (Value::Error(error), false) = (&value, counts_errors) {
                                 break 'collect Err(*error);
                             }
-                            let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                            let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                                 && treats_cell_as_reference(func)
                             {
                                 values.push_range(value)
@@ -1802,11 +1815,11 @@ impl CellStore {
                         }
                     }
                 } else {
-                    let value = self.eval_ast(arg, sheet, pass, depth + 1);
+                    let value = self.eval_ast(argument, sheet, pass, depth + 1);
                     if let (Value::Error(error), false) = (&value, counts_errors) {
                         break 'collect Err(*error);
                     }
-                    let pushed = if matches!(arg, Ast::Cell(..) | Ast::AbsCell(..))
+                    let pushed = if matches!(argument, Ast::Cell(..) | Ast::AbsCell(..))
                         && treats_cell_as_reference(func)
                     {
                         values.push_range(value)
@@ -1821,7 +1834,7 @@ impl CellStore {
                 if let Err(error) = values.finish_arg_with_missing(
                     shape.rows,
                     shape.cols,
-                    matches!(arg, Ast::Missing),
+                    matches!(argument, Ast::Missing),
                 ) {
                     break 'collect Err(error);
                 }
@@ -1849,7 +1862,7 @@ impl CellStore {
     fn eval_analysis_call_family(
         &self,
         id: u16,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
@@ -1859,9 +1872,9 @@ impl CellStore {
         }
         let family = analysis::family(id);
         if let Some(hooks) = &family.array {
-            if (hooks.produces_array)(id, args, pass.shapes(self.name_scope(sheet))) {
+            if (hooks.produces_array)(id, arguments, pass.shapes(self.name_scope(sheet))) {
                 return Some(
-                    match (hooks.evaluate)(self, id, args, at, pass).and_then(|matrix| {
+                    match (hooks.evaluate)(self, id, arguments, at, pass).and_then(|matrix| {
                         matrix.validate_bytes()?;
                         Ok(matrix)
                     }) {
@@ -1872,17 +1885,17 @@ impl CellStore {
             }
         }
         if let Some(evaluate) = family.evaluate_ast {
-            return Some(evaluate(self, id, args, at, pass));
+            return Some(evaluate(self, id, arguments, at, pass));
         }
         match id {
             analysis::SUMSQ_ID => {
-                analysis::math::streamed_sum_squares(self, args, sheet, pass, depth + 1)
+                analysis::math::streamed_sum_squares(self, arguments, sheet, pass, depth + 1)
             }
             analysis::SUMX2MY2_ID | analysis::SUMX2PY2_ID | analysis::SUMXMY2_ID => {
                 analysis::math::streamed_paired_squares(
                     self,
                     analysis::math::Function::of(id),
-                    args,
+                    arguments,
                     at.deeper(),
                     pass,
                 )
@@ -1897,16 +1910,16 @@ impl CellStore {
     fn eval_conditional_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let EvalAt { sheet, depth } = at;
         if func == Func::Ifs {
-            if args.len() < 2 || !args.len().is_multiple_of(2) {
+            if arguments.len() < 2 || !arguments.len().is_multiple_of(2) {
                 return Value::Error(FormulaError::Value);
             }
-            for pair in args.as_chunks::<2>().0 {
+            for pair in arguments.as_chunks::<2>().0 {
                 let condition = self.eval_ast(&pair[0], sheet, pass, depth + 1);
                 match bool_from_value(&condition) {
                     Ok(true) => {
@@ -1920,19 +1933,19 @@ impl CellStore {
         }
 
         if func == Func::Switch {
-            if args.len() < 3 {
+            if arguments.len() < 3 {
                 return Value::Error(FormulaError::Value);
             }
-            let expression = self.eval_ast(&args[0], sheet, pass, depth + 1);
+            let expression = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
             if let Value::Error(error) = expression {
                 return Value::Error(error);
             }
-            let pairs_end = if args.len().is_multiple_of(2) {
-                args.len() - 1
+            let pairs_end = if arguments.len().is_multiple_of(2) {
+                arguments.len() - 1
             } else {
-                args.len()
+                arguments.len()
             };
-            for pair in args[1..pairs_end].as_chunks::<2>().0 {
+            for pair in arguments[1..pairs_end].as_chunks::<2>().0 {
                 let case = self.eval_ast(&pair[0], sheet, pass, depth + 1);
                 match compare_values(&expression, &case) {
                     Ok(Ordering::Equal) => {
@@ -1942,8 +1955,8 @@ impl CellStore {
                     Err(error) => return Value::Error(error),
                 }
             }
-            return if pairs_end < args.len() {
-                self.eval_ast(&args[pairs_end], sheet, pass, depth + 1)
+            return if pairs_end < arguments.len() {
+                self.eval_ast(&arguments[pairs_end], sheet, pass, depth + 1)
             } else {
                 Value::Error(FormulaError::Na)
             };
@@ -1957,12 +1970,12 @@ impl CellStore {
     fn eval_volatile_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         if matches!(func, Func::Today | Func::Now) {
-            if !args.is_empty() {
+            if !arguments.is_empty() {
                 return Value::Error(FormulaError::Value);
             }
             return Value::number(if func == Func::Today {
@@ -1973,7 +1986,7 @@ impl CellStore {
         }
 
         if matches!(func, Func::Rand | Func::RandBetween) {
-            return self.eval_random_func(func == Func::RandBetween, args, at.deeper(), pass);
+            return self.eval_random_func(func == Func::RandBetween, arguments, at.deeper(), pass);
         }
         Value::Error(FormulaError::Value)
     }
@@ -1985,21 +1998,24 @@ impl CellStore {
     fn streamed_reduction(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         at: EvalAt,
         pass: &mut EvalPass<'_>,
     ) -> Option<EvalResult> {
         let EvalAt { sheet, depth } = at;
         let mut fold = ReductionFold::new(func)?;
         #[cfg(feature = "analysis")]
-        if let Some(folded) =
-            analysis::lambda::fold_row_parameters(self, pass.results.call_frame(), args, &mut fold)
-        {
+        if let Some(folded) = analysis::lambda::fold_row_parameters(
+            self,
+            pass.results.call_frame(),
+            arguments,
+            &mut fold,
+        ) {
             return Some(folded.map_or_else(Value::Error, |()| fold.finish()));
         }
-        let mut ranges = Vec::with_capacity(args.len());
-        for arg in args {
-            ranges.push(range_from_ast(arg, self.name_scope(sheet))?);
+        let mut ranges = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            ranges.push(range_from_ast(argument, self.name_scope(sheet))?);
         }
         for range in ranges {
             if let Err(error) = self.fold_range(range, &mut fold, pass, depth) {

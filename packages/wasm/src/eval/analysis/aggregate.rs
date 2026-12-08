@@ -73,7 +73,7 @@ const fn operation(function_number: i64) -> Option<Func> {
 pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
@@ -84,7 +84,7 @@ pub(crate) fn evaluate_ast(
         pass,
         depth,
     };
-    match aggregate(args, &mut context) {
+    match aggregate(arguments, &mut context) {
         Ok(value) => value,
         Err(error) => Value::Error(error),
     }
@@ -117,12 +117,12 @@ impl Context<'_, '_> {
     }
 }
 
-fn aggregate(args: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, FormulaError> {
-    if args.len() <= FIRST_DATA_ARGUMENT || args.len() > MAX_ARGUMENT_COUNT {
+fn aggregate(arguments: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, FormulaError> {
+    if arguments.len() <= FIRST_DATA_ARGUMENT || arguments.len() > MAX_ARGUMENT_COUNT {
         return Err(FormulaError::Value);
     }
-    let function_number = context.code(optional_ast(args, FUNCTION_ARGUMENT), -1)?;
-    let options = Options::from_code(context.code(optional_ast(args, OPTIONS_ARGUMENT), 0)?)
+    let function_number = context.code(optional_ast(arguments, FUNCTION_ARGUMENT), -1)?;
+    let options = Options::from_code(context.code(optional_ast(arguments, OPTIONS_ARGUMENT), 0)?)
         .ok_or(FormulaError::Value)?;
     let func = operation(function_number).ok_or(FormulaError::Value)?;
     // PERCENTILE.EXC and QUARTILE.EXC live in the stats family.
@@ -132,16 +132,16 @@ fn aggregate(args: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, Formu
         }
     }
     let array_form = function_number >= FIRST_ARRAY_FORM_FUNCTION;
-    if array_form && args.len() != ARRAY_FORM_ARGUMENT_COUNT {
+    if array_form && arguments.len() != ARRAY_FORM_ARGUMENT_COUNT {
         return Err(FormulaError::Value);
     }
     let data_end = if array_form {
         FIRST_DATA_ARGUMENT + 1
     } else {
-        args.len()
+        arguments.len()
     };
     let mut values = FuncAccumulator::default();
-    for ast in &args[FIRST_DATA_ARGUMENT..data_end] {
+    for ast in &arguments[FIRST_DATA_ARGUMENT..data_end] {
         let data = DataSource {
             ast,
             requires_reference: !array_form,
@@ -149,7 +149,7 @@ fn aggregate(args: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, Formu
         push_data(data, &options, context, &mut values)?;
     }
     if array_form {
-        values.push_scalar(context.scalar(&args[FIRST_DATA_ARGUMENT + 1]))?;
+        values.push_scalar(context.scalar(&arguments[FIRST_DATA_ARGUMENT + 1]))?;
         values.finish_arg_with_missing(1, 1, false)?;
     }
     Ok(apply_func(func, &values))
