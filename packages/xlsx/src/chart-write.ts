@@ -18,6 +18,7 @@ import {
   CHART_STYLE_REL,
   chartColorsXml,
   chartStyleXml,
+  dataTableXml,
   gridlinesXml,
   labelsXml,
   scalingXml,
@@ -389,6 +390,8 @@ function chart_xml(
         format: horizontal_bar ? axes?.x : axes?.y,
       }),
     );
+    // After the axes, as Excel writes it; a scatter chart has no data table.
+    if (chart.kind !== "scatter") xml.append(dataTableXml(chart.dataTable));
   }
   xml.append(`${shapeXml(chart.plotArea)}</c:plotArea>`);
 

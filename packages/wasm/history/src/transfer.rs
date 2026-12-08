@@ -6,6 +6,8 @@
 //! The reader decodes into buffers that the caller reuses, so a scan of many
 //! windows allocates only when a window is larger than any before it.
 
+use crate::convert::usize_from_u32;
+
 const RANGE_TAG: u32 = 0x3248_4d53;
 
 /// Source kinds, as the engine stores them (`packages/wasm/src/types.rs`). A
@@ -49,9 +51,10 @@ impl Block {
             return None;
         }
 
-        let (start, end) = *self.strings.get(payload as u32 as usize)?;
+        let id = u32::try_from(payload & u64::from(u32::MAX)).ok()?;
+        let (start, end) = *self.strings.get(usize_from_u32(id))?;
 
-        Some(&self.text[start as usize..end as usize])
+        Some(&self.text[usize_from_u32(start)..usize_from_u32(end)])
     }
 
     /// Whether rows `row..row + rows` and columns `col..col + cols` lie inside
@@ -60,7 +63,7 @@ impl Block {
         let inside = |start: u32, len: u32, size: usize| {
             start
                 .checked_add(len)
-                .is_some_and(|end| end as usize <= size)
+                .is_some_and(|end| usize_from_u32(end) <= size)
         };
 
         inside(row, rows, self.rows) && inside(col, cols, self.cols)
@@ -70,7 +73,7 @@ impl Block {
     pub(crate) fn formula(&self, cell: usize) -> &[u8] {
         let (start, end) = self.formulas[cell];
 
-        &self.text[start as usize..end as usize]
+        &self.text[usize_from_u32(start)..usize_from_u32(end)]
     }
 }
 
@@ -110,7 +113,7 @@ impl<'a> Reader<'a> {
     }
 
     fn count(&mut self) -> Result<usize, InvalidTransfer> {
-        let count = self.u32()? as usize;
+        let count = usize_from_u32(self.u32()?);
         if count > self.bytes.len() - self.at {
             return Err(InvalidTransfer);
         }
@@ -123,14 +126,14 @@ impl<'a> Reader<'a> {
     /// hold the byte count. When the low bit is set, the bytes follow; when it
     /// is clear, the run is zero bytes, which are not stored.
     fn runs(&mut self, out: &mut Vec<u8>) -> Result<(), InvalidTransfer> {
-        let length = self.u32()? as usize;
+        let length = usize_from_u32(self.u32()?);
         let start = out.len();
         out.resize(start.checked_add(length).ok_or(InvalidTransfer)?, 0);
 
         let mut offset = 0;
         while offset < length {
             let run = self.u32()?;
-            let count = (run >> 1) as usize;
+            let count = usize_from_u32(run >> 1);
             if count == 0 || count > length - offset {
                 return Err(InvalidTransfer);
             }
@@ -172,8 +175,8 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
         return Err(InvalidTransfer);
     }
 
-    block.rows = input.u32()? as usize;
-    block.cols = input.u32()? as usize;
+    block.rows = usize_from_u32(input.u32()?);
+    block.cols = usize_from_u32(input.u32()?);
     let cells = block.rows.checked_mul(block.cols).ok_or(InvalidTransfer)?;
 
     block.kinds.clear();
@@ -227,8 +230,8 @@ pub(crate) fn read_block(bytes: &[u8], block: &mut Block) -> Result<(), InvalidT
     block.formulas.resize(cells, (0, 0));
 
     for _ in 0..input.count()? {
-        let row = input.u32()? as usize;
-        let col = input.u32()? as usize;
+        let row = usize_from_u32(input.u32()?);
+        let col = usize_from_u32(input.u32()?);
         if row >= block.rows || col >= block.cols {
             return Err(InvalidTransfer);
         }
@@ -273,6 +276,7 @@ fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::convert::u32_from_usize;
 
     /// Writer for the engine layout, used to build test blocks.
     #[derive(Default)]
@@ -284,9 +288,9 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn runs(&mut self, value: &[u8]) {
-            self.u32(value.len() as u32);
+            self.u32(u32_from_usize(value.len()));
             if !value.is_empty() {
-                self.u32((value.len() as u32) << 1 | 1);
+                self.u32(u32_from_usize(value.len()) << 1 | 1);
                 self.0.extend_from_slice(value);
             }
         }
@@ -330,11 +334,11 @@ pub(crate) mod tests {
                                 strings.push(text);
                                 strings.len() - 1
                             });
-                        payloads[at] = STRING_TAG_HIGH << 32 | id as u64;
+                        payloads[at] = STRING_TAG_HIGH << 32 | u64::from(u32_from_usize(id));
                     }
                     Cell::Formula(source) => {
                         kinds[at] = KIND_FORMULA;
-                        formulas.push((row as u32, col as u32, source));
+                        formulas.push((u32_from_usize(row), u32_from_usize(col), source));
                     }
                 }
             }
@@ -342,8 +346,8 @@ pub(crate) mod tests {
 
         let mut out = Writer::default();
         out.u32(RANGE_TAG);
-        out.u32(rows as u32);
-        out.u32(cols as u32);
+        out.u32(u32_from_usize(rows));
+        out.u32(u32_from_usize(cols));
         out.runs(&kinds);
         out.runs(
             &payloads
@@ -357,12 +361,12 @@ pub(crate) mod tests {
                 .flat_map(|value| value.to_le_bytes())
                 .collect::<Vec<_>>(),
         );
-        out.u32(strings.len() as u32);
+        out.u32(u32_from_usize(strings.len()));
         for text in &strings {
             out.runs(text.as_bytes());
         }
         out.u32(7);
-        out.u32(formulas.len() as u32);
+        out.u32(u32_from_usize(formulas.len()));
         for (row, col, source) in formulas {
             out.u32(row);
             out.u32(col);

@@ -30,6 +30,8 @@ export interface SheetCell {
   readonly s: string | undefined;
   readonly t: string | undefined;
   readonly cm: string | undefined;
+  /** The value metadata block of a rich value, such as Excel's `#SPILL!` error. */
+  readonly vm: string | undefined;
   /** The text of the first `<v>`, or "" without one. */
   readonly value: string;
   /** The first `<f>`. */
@@ -68,6 +70,7 @@ export function sheetRowFromElement(row: XmlElement): SheetRow {
         s: xmlAttribute(cell, "s"),
         t: xmlAttribute(cell, "t"),
         cm: xmlAttribute(cell, "cm"),
+        vm: xmlAttribute(cell, "vm"),
         value: xmlChild(cell, "v")?.text ?? "",
         formula: formula && {
           text: formula.text,
@@ -144,6 +147,7 @@ export class SheetRowScanner {
   #cell_s: string | undefined;
   #cell_t: string | undefined;
   #cell_cm: string | undefined;
+  #cell_vm: string | undefined;
   #formula_t: string | undefined;
   #formula_ref: string | undefined;
   #formula_si: string | undefined;
@@ -205,6 +209,7 @@ export class SheetRowScanner {
     const s = this.#cell_s;
     const t = this.#cell_t;
     const cm = this.#cell_cm;
+    const vm = this.#cell_vm;
     let value: string | undefined;
     let formula: SheetFormula | undefined;
     let inline: XmlElement | undefined;
@@ -232,7 +237,7 @@ export class SheetRowScanner {
         } else return undefined;
       }
     }
-    return { r, s, t, cm, value: value ?? "", formula, inline };
+    return { r, s, t, cm, vm, value: value ?? "", formula, inline };
   }
 
   #formula(depth: number): SheetFormula | undefined {
@@ -373,6 +378,7 @@ export class SheetRowScanner {
       this.#cell_s = undefined;
       this.#cell_t = undefined;
       this.#cell_cm = undefined;
+      this.#cell_vm = undefined;
     } else if (kind === FORMULA) {
       this.#formula_t = undefined;
       this.#formula_ref = undefined;
@@ -400,6 +406,7 @@ export class SheetRowScanner {
       else if (is_name(source, local, length, "s")) this.#cell_s ??= value;
       else if (is_name(source, local, length, "t")) this.#cell_t ??= value;
       else if (is_name(source, local, length, "cm")) this.#cell_cm ??= value;
+      else if (is_name(source, local, length, "vm")) this.#cell_vm ??= value;
     } else if (kind === FORMULA) {
       if (is_name(source, local, length, "t")) this.#formula_t ??= value;
       else if (is_name(source, local, length, "ref")) this.#formula_ref ??= value;

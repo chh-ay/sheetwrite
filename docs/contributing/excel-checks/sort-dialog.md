@@ -19,5 +19,5 @@ Expected (what Sheetwrite does):
 
 - Step 2: the Column box is empty and **My data has headers** is checked.
 - Step 3: the new level's Column box is empty; for `Qty` the Order choices are Smallest to Largest and Largest to Smallest.
-- Step 4: the dialog stays open with "'Qty' is being sorted by values more than once. Delete the duplicate sort condition and try again."
+- Step 4: the dialog stays open with "Qty is being sorted by values more than once.  Delete the duplicate sort criteria and try again."
 - Step 5: the new level appears right under the selected one. With no level left, OK closes the dialog and sorts nothing.

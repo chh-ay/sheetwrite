@@ -1,6 +1,6 @@
 //! Which formulas an edit affects: the walk from dirty cells, rows and
-//! rectangles through the exact and range readers, and the direct readers
-//! of a set of cells.
+//! rectangles through the exact and range readers, the formulas Excel
+//! calculates always, and the direct readers of a set of cells.
 
 use super::*;
 
@@ -28,14 +28,59 @@ pub(in crate::eval) fn collect_affected_formulas(
         for &seed in seeds {
             walk.seed_sheet(seed);
         }
+        walk.follow_readers();
+        walk.affected
+    })
+}
 
-        let mut cursor = 0;
-        while let Some(id) = walk.affected.id_at(cursor) {
-            cursor += 1;
-            if let Some(key) = slots.location(id) {
-                walk.readers(key);
-            }
+/// The formulas that Excel calculates whenever it calculates, which a file
+/// marks `ca="1"`: every volatile formula, every member of a circular
+/// reference, every formula whose spill something blocks, and every formula
+/// that reads one of them, directly or through other formulas.
+pub(crate) fn always_calculated_formulas(
+    sheets: &[SheetData],
+    slots: &FormulaStore,
+    index: &DepIndex,
+) -> FormulaWork {
+    let formulas: Vec<AbsCellKey> = sheets
+        .iter()
+        .enumerate()
+        .flat_map(|(sheet, data)| {
+            data.formulas
+                .keys()
+                .map(move |cell| AbsCellKey::from_local(sheet, cell))
+        })
+        .collect();
+    let components = circular_components(sheets, slots, index, &formulas);
+    let mut seeds: Vec<AbsCellKey> = Vec::new();
+    for (sheet, data) in sheets.iter().enumerate() {
+        if data.formulas.has_volatile() {
+            let volatile = data.formulas.volatile_keys(slots);
+            seeds.extend(volatile.map(|cell| AbsCellKey::from_local(sheet, cell)));
         }
+        // Excel 16.0 saves a `#SPILL!` anchor with `ca="1"` and `aca="1"`.
+        let blocked = data.spill.blocked_ranges();
+        seeds.extend(blocked.map(|range| AbsCellKey::from_local(sheet, range.anchor)));
+    }
+    for (members, circular) in components.iter() {
+        if circular {
+            seeds.extend_from_slice(members);
+        }
+    }
+    with_group_marks(index, |fired| {
+        let mut walk = DirtyWalk {
+            sheets,
+            slots,
+            index,
+            affected: FormulaWork::default(),
+            range_matches: Vec::new(),
+            row_matches: Vec::new(),
+            fired,
+        };
+        for &seed in &seeds {
+            walk.select_cell(seed);
+        }
+        walk.follow_readers();
         walk.affected
     })
 }
@@ -52,6 +97,18 @@ struct DirtyWalk<'a> {
 }
 
 impl DirtyWalk<'_> {
+    /// Selects every formula that reads a selected one, directly or through
+    /// other formulas; the selected ids are the worklist.
+    fn follow_readers(&mut self) {
+        let mut cursor = 0;
+        while let Some(id) = self.affected.id_at(cursor) {
+            cursor += 1;
+            if let Some(key) = self.slots.location(id) {
+                self.readers(key);
+            }
+        }
+    }
+
     fn select_cell(&mut self, cell: AbsCellKey) {
         if let Some(id) = self
             .sheets

@@ -20,6 +20,11 @@ const SHARED_STRINGS_CONTENT = `${CONTENT_TYPE_PREFIX}sharedStrings+xml`;
 /** The decimal and exponent forms of xsd:double; Excel refuses its INF and NaN. */
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/u;
 const INDEX = /^\d+$/u;
+/**
+ * The errors an error cell may hold. Excel repairs a file whose cell holds a newer error such as
+ * `#SPILL!` as itself; it writes those as `#VALUE!` with a rich value (`metadata-rules.ts`).
+ */
+const CELL_ERRORS = new Set(["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"]);
 
 type Files = Readonly<Record<string, Uint8Array>>;
 
@@ -29,7 +34,7 @@ function part_xml(files: Files, name: string | undefined): XmlElement | undefine
 }
 
 /** The parts `[Content_Types].xml` gives each content type, by content type. */
-function parts_by_content_type(files: Files): Map<string, string[]> {
+export function partsByContentType(files: Files): Map<string, string[]> {
   const parts = new Map<string, string[]>();
   const root = part_xml(files, "[Content_Types].xml");
   for (const override of root ? xmlChildren(root, "Override") : []) {
@@ -64,6 +69,9 @@ function cell_issues(part: string, name: string, cell: SheetCell, targets: CellT
   }
   if ((cell.t === undefined || cell.t === "n") && cell.value !== "" && !NUMBER.test(cell.value)) {
     issues.push(`${part}: number cell ${name} holds ${cell.value}`);
+  }
+  if (cell.t === "e" && !CELL_ERRORS.has(cell.value)) {
+    issues.push(`${part}: error cell ${name} holds ${cell.value}`);
   }
   return issues;
 }
@@ -105,7 +113,7 @@ function worksheet_issues(part: string, root: XmlElement, targets: CellTargets):
 
 /** The problems Excel would repair in the cell records of every worksheet of unzipped `files`. */
 export function cellRecordProblems(files: Files): string[] {
-  const parts = parts_by_content_type(files);
+  const parts = partsByContentType(files);
   const styles = part_xml(files, parts.get(STYLES_CONTENT)?.[0]);
   const cell_formats = styles ? xmlChild(styles, "cellXfs") : undefined;
   const shared_strings = part_xml(files, parts.get(SHARED_STRINGS_CONTENT)?.[0]);

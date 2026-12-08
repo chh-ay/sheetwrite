@@ -145,6 +145,10 @@ A file Sheetwrite wrote for a workbook without a default font imports without on
 
 Supported native hyperlinks, conditional formats, tables, validation and notes are not all dropped merely because a file lacks Sheetwrite metadata. Unsupported content still produces warnings. The [checked compatibility results](/docs/reference/compatibility-results/) distinguish evaluated, preserved, flattened, warning and unsupported behavior by file and producer.
 
+## Error values
+
+An error cell imports as that error value. Excel saves `#SPILL!` and `#CALC!` as `#VALUE!` with a rich value that names the error, and import reads them back as `#SPILL!` and `#CALC!`. A rich value that names an error Sheetwrite has no equivalent for imports as the error saved in the cell, with an `unsupported-cell-value` warning. A formula's cached error is not read, since Sheetwrite calculates the formula.
+
 ## Defined names
 
 Import reads each workbook and sheet-level defined name. A name that refers to one range becomes a range name. Any other definition, such as a constant, an error value or an expression, becomes a formula name that holds it. Excel writes a name that holds `#N/A` for each slicer and timeline, such as `Slicer_Region` or `NativeTimeline_OrderDate`, and `Sheet1!#REF!` for a name whose cells were deleted. These import as names, and a formula that uses one returns the error, as in Excel. The slicer and timeline parts themselves are kept for Excel; see [Excel slicers and timelines](/docs/import-export/kept-parts-and-round-trips/#excel-slicers-and-timelines).

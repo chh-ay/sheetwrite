@@ -11,7 +11,7 @@ Microsoft's zoom pages give the range (10 % to 400 %) but not what Excel draws w
 
 1. In a new workbook with the default font, type `Item 1` in A1 and fill A1:A200 down. Type `12345.67` in B1 and fill B1:B200 down. Leave column C empty and type `Item 1` in D1:D200 with font size 4.
 2. Set **View › Zoom** to 10 % and take a screenshot at 100 % display scaling. Save the workbook as `low-zoom-text.xlsx`.
-3. Expected: columns A, B and D show marks where the text is: grey specks or short dark dashes, not readable glyphs. Column C stays blank. Rows and columns keep their gridlines.
+3. Expected: columns A, B and D show marks where the text is: grey specks or short dark dashes, not readable glyphs. Column C stays blank. Below 40 % the cells show no gridlines.
 4. Set the zoom to 25 %, 30 % and 40 % in turn, and record the highest zoom at which column A shows marks rather than glyphs you can tell apart. Also record whether any column shows no marks at all at 10 %. Sheetwrite's threshold is tuned to the size where Excel's glyphs stop being legible.
 
 Attach the screenshot and the workbook.

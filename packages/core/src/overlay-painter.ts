@@ -1902,15 +1902,17 @@ export class OverlayPainter {
 
   /**
    * The filter button of each header cell in view of the worksheet's
-   * AutoFilter and of each table's (see `paint_filter_button`).
+   * AutoFilter and of each table's (see `paint_filter_button`), but those
+   * Table Design › Filter Button hides.
    */
   private paint_filter_buttons(sheet: Sheet, frame: ButtonFrame): void {
-    for (const { autoFilter: auto_filter, filters } of filterScopes(sheet)) {
+    for (const { autoFilter: auto_filter, filters, hiddenButtons: hidden } of filterScopes(sheet)) {
       const range = auto_filter?.range;
       const row = range ? this.deps.toViewRow(range.start.row) : null;
       if (!range || row === null) continue;
       for (let col = range.start.col; col <= range.end.col; col++) {
-        this.paint_filter_button(row, col, filters.has(col), false, frame);
+        if (hidden?.has(col) !== true)
+          this.paint_filter_button(row, col, filters.has(col), false, frame);
       }
     }
   }

@@ -100,15 +100,12 @@ test("View › Split splits at the active cell into panes that scroll, select, e
   expect(top_left_cell?.row).toBeLessThan(11);
   expect(bottom_right_cell).toMatchObject({ row: 11, col: 4 });
 
-  // The wheel scrolls the pane under the pointer, and only that pane.
+  // Verified in Excel 16.0.20625: the wheel scrolls the active pane, here the
+  // bottom-right one, wherever the pointer is, and only that pane.
   await page.mouse.move(top_left.x, top_left.y);
-  await page.mouse.wheel(0, 400);
-  await nextFrames(page);
-  expect((await cell_at(page, top_left))?.row).toBeGreaterThan(top_left_cell?.row ?? 0);
-  expect(await cell_at(page, bottom_right)).toEqual(bottom_right_cell);
-  await page.mouse.move(bottom_right.x, bottom_right.y);
   await page.mouse.wheel(0, 600);
   await expect.poll(async () => (await cell_at(page, bottom_right))?.row).toBeGreaterThan(11);
+  expect(await cell_at(page, top_left)).toEqual(top_left_cell);
   const scrolled_top_left = await cell_at(page, top_left);
 
   // A click selects the cell under it in its own pane, and typing edits that cell.
@@ -201,7 +198,7 @@ test("a split bar moves by drag and goes when dragged out of the cells, and touc
   expect((await saved_split(page))?.y ?? 0).toBe(0);
 });
 
-test("splitting and freezing are exclusive: Freeze Panes freezes at the split, Split unfreezes", async ({
+test("splitting and freezing are exclusive: Freeze Panes freezes at the split, Split then removes the freeze and splits nothing", async ({
   page,
 }) => {
   await open(page);
@@ -222,10 +219,11 @@ test("splitting and freezing are exclusive: Freeze Panes freezes at the split, S
   expect(await frozen()).toEqual({ rows: 11, cols: 4 });
   expect(await saved_split(page)).toBeNull();
 
+  // Verified in Excel 16.0.20625: one pane is left.
   await split.click();
-  await expect(split).toHaveAttribute("aria-pressed", "true");
-  expect(await frozen()).toEqual({ rows: 0, cols: 0 });
-  expect(await saved_split(page)).not.toBeNull();
+  await expect.poll(frozen).toEqual({ rows: 0, cols: 0 });
+  await expect(split).toHaveAttribute("aria-pressed", "false");
+  expect(await saved_split(page)).toBeNull();
 });
 
 /** The first row the grid hit-tests going down from `top` at `x`: a pane's top row. */
@@ -246,17 +244,20 @@ function rings(page: Page) {
   );
 }
 
-test("a split sheet zooms: the bars stay where they are and each pane keeps its first cell, in zoomed cells", async ({
+test("a split sheet zooms: each pane keeps its first cell and the bars move with the cells", async ({
   page,
 }) => {
   await open(page);
-  await select(page, "E12");
+  // Four rows and two columns lead, as in the Excel run, so the bars stay in
+  // the window at 200%: Excel keeps a split in cells even past the window's edge.
+  await select(page, "C5");
   await (await split_button(page)).click();
   const row_bar = page.locator('.sheetwrite-split-bar[data-axis="rows"]');
   const column_bar = page.locator('.sheetwrite-split-bar[data-axis="columns"]');
   await expect(row_bar).toBeVisible();
   const { top_left } = await panes(page);
-  await page.mouse.move(top_left.x, top_left.y);
+  // The wheel scrolls the active pane, so a click makes the top-left one active first.
+  await page.mouse.click(top_left.x, top_left.y);
   await page.mouse.wheel(0, 400);
   await nextFrames(page);
   const viewport = await box_of(page.locator(".sheetwrite-viewport").first());
@@ -267,15 +268,30 @@ test("a split sheet zooms: the bars stay where they are and each pane keeps its 
   const bottom_x = columns_before.x + columns_before.width + 20;
   const bottom_top = rows_before.y + rows_before.height;
   const bottom_row = await first_row_below(page, bottom_x, bottom_top);
+  const split_before = await saved_split(page);
 
   await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.setZoom(2));
   await nextFrames(page);
-  // The split is in window pixels, as Excel's xSplit and ySplit: the bars stay.
-  expect(await box_of(row_bar)).toEqual(rows_before);
-  expect(await box_of(column_bar)).toEqual(columns_before);
+  // Verified in Excel 16.0.20625: at 200% xSplit and ySplit double, so the
+  // leading panes keep their rows and columns.
+  const split_after = await saved_split(page);
+  expect([split_after?.x, split_after?.y]).toEqual([
+    Math.round((split_before?.x ?? 0) * 2),
+    Math.round((split_before?.y ?? 0) * 2),
+  ]);
+  const rows_after = await box_of(row_bar);
+  const columns_after = await box_of(column_bar);
+  expect(rows_after.y).toBeGreaterThan(rows_before.y);
+  expect(columns_after.x).toBeGreaterThan(columns_before.x);
   // Each pane still starts at the row it was scrolled to, now twice as tall.
   expect(await first_row_below(page, top_left.x, viewport.y)).toBe(top_row);
-  expect(await first_row_below(page, bottom_x, bottom_top)).toBe(bottom_row);
+  expect(
+    await first_row_below(
+      page,
+      columns_after.x + columns_after.width + 20,
+      rows_after.y + rows_after.height,
+    ),
+  ).toBe(bottom_row);
 
   // A click in each pane selects the cell under it, and the ring is drawn around that point.
   const after = await panes(page);
@@ -411,13 +427,13 @@ test("a split on a right-to-left sheet mirrors its bars and panes", async ({ pag
   const viewport = await box_of(page.locator(".sheetwrite-viewport").first());
   expect(rows.x + rows.width).toBeCloseTo(viewport.x + viewport.width, -1);
 
-  // The wheel scrolls the pane under the pointer; sideways, as the browser
-  // scrolls a right-to-left page, a wheel to the left shows later columns.
+  // The wheel scrolls the active pane, the trailing one here, wherever the
+  // pointer is; sideways, as the browser scrolls a right-to-left page, a
+  // wheel to the left shows later columns.
   await page.mouse.move(lead.x, lead.y);
   await page.mouse.wheel(0, 400);
-  await nextFrames(page);
-  expect((await cell_at(page, lead))?.row).toBeGreaterThan(lead_cell?.row ?? 0);
-  expect(await cell_at(page, trailing)).toMatchObject({ row: 11, col: 4 });
+  await expect.poll(async () => (await cell_at(page, trailing))?.row).toBeGreaterThan(11);
+  expect(await cell_at(page, lead)).toEqual(lead_cell);
   await page.mouse.move(trailing.x, trailing.y);
   await page.mouse.wheel(-300, 0);
   await expect.poll(async () => (await cell_at(page, trailing))?.col).toBeGreaterThan(4);

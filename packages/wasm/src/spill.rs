@@ -489,6 +489,15 @@ impl SpillState {
             .filter(|range| self.owner(range.anchor) == Some(range.anchor))
     }
 
+    /// The attempted ranges that no spill holds: a `#SPILL!` anchor's
+    /// obstructed range, or a pivot's blocked output.
+    pub(crate) fn blocked_ranges(&self) -> impl Iterator<Item = SpillRange> + '_ {
+        self.ranges
+            .values()
+            .copied()
+            .filter(|range| self.owner(range.anchor) != Some(range.anchor))
+    }
+
     /// Visits each attempted anchor whose range contains any of `cells`, once.
     /// A changed cell inside a spill range invalidates that anchor, so the scan
     /// stops as soon as every range has been hit.

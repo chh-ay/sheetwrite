@@ -110,6 +110,23 @@ export interface ChartDataLabels {
   numberFormat?: string;
 }
 
+/**
+ * Chart Elements › Data Table: the plotted values in a table under the plot
+ * area, a column per category and a row per series, as Excel draws it. The
+ * table's first row names the categories in place of the category axis
+ * labels. Absent borders are drawn, as Excel's default table has them all.
+ */
+export interface ChartDataTable {
+  /** Show each series' legend key before its name: With Legend Keys. Absent shows none. */
+  legendKeys?: boolean;
+  /** Format Data Table › Horizontal: lines between the rows. */
+  horizontalBorders?: boolean;
+  /** Format Data Table › Vertical: lines between the columns. */
+  verticalBorders?: boolean;
+  /** Format Data Table › Outline: the line around the table. */
+  outline?: boolean;
+}
+
 /** Format Axis › Axis Options, and the axis's gridlines. Absent fields are Automatic. */
 export interface ChartAxis {
   /** Bounds › Minimum, on a value axis. */
@@ -216,6 +233,8 @@ export interface ChartDefinition {
   plotArea?: ChartShape;
   /** Legend position; `undefined` lets the renderer use its default position. */
   legend?: "none" | "top" | "right" | "bottom" | "left";
+  /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
+  dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */
   anchor: ChartAnchor;
   /** The data series, in drawing order; empty when `pivot` is set. */

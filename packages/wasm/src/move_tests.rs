@@ -8,6 +8,7 @@
 //! (<https://support.microsoft.com/en-us/excel/get-started/sum-function>,
 //! "Formulas won't update references when inserting rows or columns").
 
+use crate::convert::{f64_from_usize, u32_from_usize};
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};
 
@@ -22,7 +23,7 @@ fn store() -> (CellStore, usize, usize) {
     store.set_sheet_name(data, "data", "Data");
     store.set_sheet_name(summary, "summary", "Summary");
     for row in 0..ROWS {
-        store.set_number(data, row, 0, (row + 1) as f64, 0);
+        store.set_number(data, row, 0, f64_from_usize(row + 1), 0);
     }
     (store, data, summary)
 }
@@ -126,7 +127,7 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
 
     assert_eq!(
         store.move_losses(data, false, 3, 1, 5),
-        [summary as u32, 0, 0]
+        [u32_from_usize(summary), 0, 0]
     );
 }
 

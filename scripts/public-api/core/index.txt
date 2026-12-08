@@ -466,6 +466,14 @@ interface ChartDataLabels
     numberFormat?: string;
   }
 
+interface ChartDataTable
+  export interface ChartDataTable {
+    legendKeys?: boolean;
+    horizontalBorders?: boolean;
+    verticalBorders?: boolean;
+    outline?: boolean;
+  }
+
 interface ChartDefinition
   export interface ChartDefinition {
     id: string;
@@ -489,6 +497,7 @@ interface ChartDefinition
       | "right"
       | "bottom"
       | "left";
+    dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
     pivot?: string;

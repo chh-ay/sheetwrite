@@ -137,7 +137,7 @@ On a right-to-left sheet, as Microsoft's [Advanced options](https://support.micr
 - Frozen columns stay at the right edge. The selection, the fill handle (at a cell's lower left), the note mark (at a cell's upper left), the filter buttons and the list arrow of a validation rule (at a cell's left), charts, notes and the cell editor all follow the mirrored cells.
 - Right Arrow moves the active cell one column to the left on screen and Left Arrow one to the right, with Shift, Ctrl/Cmd and End mode too. Tab still moves to the next column, which is on the left.
 - Text, charts and [custom cell renderers](#custom-cell-renderers) are not mirrored: each cell's content draws as it does on any sheet.
-- General alignment puts numbers and dates at the left of the cell and aligns text by its own direction, as on any sheet; an explicit Align Left or Align Right keeps its side. See [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#font-and-alignment-fields).
+- General alignment puts numbers and dates at the right of the cell and aligns text by its own direction, as on any sheet; an explicit Align Left or Align Right keeps its side. See [Fonts and alignment](/docs/features/formatting/fonts-and-alignment/#font-and-alignment-fields).
 
 Excel's 2003 help, [About differences between right-to-left and left-to-right worksheets](https://documentation.help/MS-Office-Excel-2003/xlconbidiAboutDifferencesRTLAndLTRSheets.htm), lists the same layout. Where a General number sits, where Align Left puts text and which way the arrow keys move are an [Excel check](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/sheet-right-to-left.md).
 
