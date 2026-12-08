@@ -337,7 +337,7 @@ const HYPERLINK_ERROR = "Enter a full http, https or mailto address.";
 const hyperlink: RibbonFormSpec = {
   kind: "form",
   id: "hyperlink",
-  keyTip: "I",
+  keyTip: "I2",
   label: "Link",
   icon: "hyperlink",
   field: "Address",
@@ -706,14 +706,14 @@ const RIBBON_TABS: readonly RibbonTabSpec[] = [
               "decreaseIndent",
               (grid) => grid.actions.stepIndent(-1),
               "edit",
-              { flags: ALIGN, keyTip: "AO" },
+              { flags: ALIGN, keyTip: "5" },
             ),
             button(
               "Increase Indent",
               "increaseIndent",
               (grid) => grid.actions.stepIndent(1),
               "edit",
-              { flags: ALIGN, keyTip: "AI" },
+              { flags: ALIGN, keyTip: "6" },
             ),
             {
               kind: "menu",

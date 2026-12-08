@@ -187,7 +187,16 @@ function table_operations(
     range = { ...range, end: { ...range.end, row: range.end.row + 1 } };
   }
 
-  const { columns, writes } = table_columns(host, range, headers);
+  const { columns: named, writes } = table_columns(host, range, headers);
+  // The worksheet's filters over the new table's columns become the table's
+  // own, so its hidden rows stay hidden (verified in Excel 16.0.20625).
+  const kept_filters = new Map(
+    sheet.autoFilter && rangesIntersect(sheet.autoFilter.range, range) ? (sheet.filters ?? []) : [],
+  );
+  const columns = named.map((column, index) => {
+    const filter = kept_filters.get(range.start.col + index);
+    return filter === undefined ? column : { ...column, filter };
+  });
   const table: WorkbookTable = {
     id: `table-${crypto.randomUUID()}`,
     name,
@@ -207,9 +216,9 @@ function table_operations(
   };
   operations.push(...writes, { op: "addTable", table });
   // A worksheet AutoFilter over the table would make a file Excel repairs;
-  // the table's own AutoFilter takes its place, after the table is made, so
-  // undo, which undoes the operations in order, brings it back once the table
-  // is gone.
+  // the table's own AutoFilter takes its place, with its filters, after the
+  // table is made, so undo, which undoes the operations in order, brings it
+  // back once the table is gone.
   if (sheet.autoFilter && rangesIntersect(sheet.autoFilter.range, range)) {
     operations.push({
       op: "setSheetMeta",
@@ -472,4 +481,24 @@ export function tableRowCommand(
     return;
   }
   if (!cells.commit(operations)) cells.alert(DESIGN_TITLE, NOT_CHANGED);
+}
+
+/**
+ * Data › Filter in a table without a header row: Excel 16.0.20625 turns the
+ * header row back on, with its filter buttons, as Header Row would and in
+ * the same step.
+ */
+export function tableFilterHeaderCommand(cells: CellCommandsHost, table: WorkbookTable): void {
+  if (cells.style.readOnly()) return;
+  const operations = header_row(cells, table, true);
+  if (typeof operations === "string") {
+    cells.alert(DESIGN_TITLE, operations);
+    return;
+  }
+  const with_buttons = operations.map((operation) =>
+    operation.op === "updateTable"
+      ? { ...operation, patch: { ...operation.patch, autoFilter: EMPTY_TABLE_AUTO_FILTER } }
+      : operation,
+  );
+  if (!cells.commit(with_buttons)) cells.alert(DESIGN_TITLE, NOT_CHANGED);
 }

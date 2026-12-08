@@ -80,6 +80,8 @@ test("in a narrow window a collapsed group has a KeyTip that opens it: Alt, H, Z
   await page.keyboard.press("h");
   // The collapsed groups' buttons carry the letters; their commands are hidden.
   await expect(badge(page, "ZF")).toBeVisible();
+  // Verified in Excel 16.0.20625: Clipboard is ZL, not its first letter.
+  await expect(badge(page, "ZL")).toBeVisible();
   await expect(badge(page, "B")).toHaveCount(0);
 
   await page.keyboard.press("z");

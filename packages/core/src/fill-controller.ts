@@ -398,8 +398,8 @@ export class FillController {
    * Write the fill into the new cells of `target`. `keep` keeps the targets'
    * own values ("formats", Fill Formatting Only) or formats ("values", Fill
    * Without Formatting). The new cells take the source's data validation
-   * rules in place of their own, except with Fill Without Formatting: Excel
-   * counts a cell's validation with its formats.
+   * rules in place of their own, except with Fill Formatting Only: Excel
+   * counts a cell's validation with its value (verified in Excel 16.0.20625).
    */
   private commit(
     source: FillSource,
@@ -458,7 +458,7 @@ export class FillController {
       end: { row: end_row, col: output.c1 },
     };
     const rules =
-      keep === "values" ? [] : this.validation_patches(source, output, vertical, data_rows);
+      keep === "formats" ? [] : this.validation_patches(source, output, vertical, data_rows);
     const was_changing = this.changing;
     this.changing = true;
     try {
