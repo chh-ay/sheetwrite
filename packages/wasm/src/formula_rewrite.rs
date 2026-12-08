@@ -25,7 +25,7 @@ use crate::types::FormulaError;
     js_name = translateFormula,
     return_description = "The formula with its relative references moved; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -64,7 +64,7 @@ pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
     js_name = shiftFormulaAxis,
     return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -94,7 +94,7 @@ pub fn shift_formula_axis(
     js_name = moveFormulaAxis,
     return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -123,11 +123,11 @@ pub fn move_formula_axis(
     js_name = moveFormulaCells,
     return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
 )]
@@ -177,7 +177,7 @@ fn rewrite_own_sheet(source: &str, columns: bool, change: AxisChange) -> String 
     js_name = renameStructuredReference,
     return_description = "The formula with the matching structured references renamed; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -414,7 +414,7 @@ fn has_defined_name(ast: &Ast) -> bool {
 /// [`references`] finds in the text. With `names`, also each qualified
 /// name: an unbound one written with `!`, and a bound one that `table`
 /// writes with a qualifier.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
@@ -450,7 +450,7 @@ fn for_each_reference(
     }
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a deleted reference"
 )]

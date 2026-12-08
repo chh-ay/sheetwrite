@@ -837,7 +837,7 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> Formula
 /// interval shrinks every time. A cumulative probability within rounding
 /// error of `criterion` meets it, so exact cases such as 1/16 for no
 /// successes in 4 fair trials stop there.
-#[allow(
+#[expect(
     clippy::while_float,
     reason = "a bisection: every step moves `upper` down or `lower` to the next double, so it ends"
 )]

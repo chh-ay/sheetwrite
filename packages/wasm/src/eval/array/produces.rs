@@ -33,7 +33,7 @@ impl<'a> Shapes<'a> {
 /// written range, what most arguments are, is decided inline; every other
 /// node takes [`node_produces_array`].
 #[inline]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node takes the full walk; listing them here would only repeat it"
 )]
@@ -51,7 +51,7 @@ pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
 /// for any other node. On the full engine a [`Shapes`] is a call frame and
 /// scope written to the stack, not a free marker.
 #[inline]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node takes the full walk; listing them here would only repeat it"
 )]
@@ -140,7 +140,7 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
 /// wasm-opt from inlining it back.
 #[cfg(feature = "analysis")]
 #[inline(never)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only LAMBDA parameters, calls of a name and analysis calls reach here"
 )]

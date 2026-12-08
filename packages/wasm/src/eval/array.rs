@@ -808,7 +808,7 @@ impl CellStore {
                 let frame = pass.results.let_frame();
                 // SAFETY: a resolved name is evaluated only inside its LET,
                 // which has bound the slot and is still being evaluated.
-                #[allow(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
+                #[expect(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
                 let binding = frame.and_then(|active| unsafe { active.binding(*slot) });
                 if let Some(bound) = binding {
                     return self.matrix_shape(bound, formula_sheet, pass);

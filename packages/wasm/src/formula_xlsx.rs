@@ -397,7 +397,7 @@ fn argument_position(name: &str, func: Option<Func>, index: usize, call: Positio
 
 /// Whether a parsed operand can stand for more than one value: a range of
 /// several cells, a table column, a spill or an array of several values.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node is as the shape check says; listing them adds nothing"
 )]
