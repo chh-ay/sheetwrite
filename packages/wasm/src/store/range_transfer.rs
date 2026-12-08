@@ -388,6 +388,8 @@ impl CellStore {
                 formulas.push((offset, entry.source(&self.written_names()).into_owned()));
             } else if let Some(target) = entry.reference_target(sheet as u32) {
                 references.push((offset, target));
+            } else {
+                // A literal cell has no source to keep.
             }
         }
         sort_by_key96(&mut formulas, |(offset, _)| u128::from(*offset));
@@ -461,6 +463,8 @@ impl CellStore {
                 } else if let Some(target) = entry.reference_target(sheet as u32) {
                     reference_offsets.push(offset as u32);
                     reference_targets.extend_from_slice(&[target.sheet, target.row, target.col]);
+                } else {
+                    // A literal cell has no source to keep.
                 }
             }
         }
@@ -588,6 +592,8 @@ impl CellStore {
                     f64::from(target.row),
                     f64::from(target.col),
                 ]);
+            } else {
+                // A literal cell has no source to keep.
             }
         }
         cells

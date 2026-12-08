@@ -982,6 +982,8 @@ pub(crate) fn evaluate_matrix(
                 Value::text(aggregator.label.as_str())
             };
         }
+    } else {
+        // No column axis and no header row: the output starts with the rows.
     }
     for (position, &row_group) in rows.order.iter().enumerate() {
         let offset = (position + header_rows) * output_cols;

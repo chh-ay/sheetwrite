@@ -956,6 +956,8 @@ impl SpillState {
             self.owners = None;
         } else if let Some(owners) = self.owners.as_deref_mut() {
             owners.drop_vacant_runs();
+        } else {
+            // No spill owns a cell run: nothing to release.
         }
         cells.compact_calculated();
     }

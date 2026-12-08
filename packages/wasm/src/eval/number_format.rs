@@ -860,6 +860,9 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
                     text.push(char::from(integer[overflow + integer_slot - missing]));
                 } else if *placeholder == '?' {
                     text.push(' ');
+                } else {
+                    // A `#` before the number's digits writes nothing; the
+                    // digits are already padded with a zero per `0`.
                 }
                 integer_slot += 1;
             }
@@ -876,6 +879,8 @@ fn write_tokens(section: &Section<'_>, layout: &Layout, digits: &Digits<'_>, tex
                     text.push('-');
                 } else if *always_signed {
                     text.push('+');
+                } else {
+                    // `E-` leaves a positive exponent unsigned.
                 }
             }
             other @ (Token::Literal(_) | Token::Percent | Token::General) => {

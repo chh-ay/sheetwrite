@@ -721,6 +721,8 @@ pub(super) fn parse_number(
             normalized.push(character);
         } else if inner_spaces == InnerSpaces::Reject {
             return Err(FormulaError::Value);
+        } else {
+            // A space inside the number, which this caller allows.
         }
     }
     let value = normalized

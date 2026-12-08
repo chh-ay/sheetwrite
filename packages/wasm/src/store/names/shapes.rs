@@ -105,6 +105,8 @@ impl CellStore {
                 formula.sheet_shapes = None;
             } else if formula.sheet_shapes.is_none() {
                 formula.sheet_shapes = Some(Box::default());
+            } else {
+                // The per-sheet facts already have their storage.
             }
             formula.expression = expression;
         }

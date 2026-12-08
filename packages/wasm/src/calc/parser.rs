@@ -377,6 +377,8 @@ impl<'a> Parser<'a, '_> {
                         return Err(
                             "All rows of an array constant must have the same length.".into()
                         );
+                    } else {
+                        // The row has the width of the first row.
                     }
                     if matches!(separator, Tok::RBrace) {
                         break;
@@ -735,6 +737,8 @@ impl<'a> Parser<'a, '_> {
             self.features.detached_sheets = true;
         } else if let Some(binding) = self.sheets {
             (binding.place_span)(&mut span);
+        } else {
+            // A parse without sheet bindings keeps the span as written.
         }
         Ok(Ast::SheetSpan(Box::new(span)))
     }
