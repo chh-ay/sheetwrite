@@ -1024,15 +1024,17 @@ it("opens Greater Than, Less Than, Between and Equal To on values from the selec
   };
   const boxes = (dialog: HTMLDialogElement): string[] =>
     [...dialog.querySelectorAll<HTMLInputElement>("input")].map((box) => box.value);
-  // A1:A3 holds 1, 2 and 3, with A1 active: Greater Than and Less Than open
-  // on the midpoint of the lowest and highest numbers, Between on the points
-  // a quarter and three quarters of the way, Equal To on the active cell.
+  // A1:A3 holds 1, 2 and 3, with A1 active: Greater Than, Less Than and Equal
+  // To open on the midpoint of the lowest and highest numbers, Between on the
+  // points a quarter and three quarters of the way, and Text that Contains
+  // empty, as the active cell holds no text (each as Excel 16.0.20625 does).
   select(0, 0, 2);
   const expected: readonly (readonly [string, string, readonly string[]])[] = [
     ["Greater Than…", "Greater Than", ["2"]],
     ["Less Than…", "Less Than", ["2"]],
     ["Between…", "Between", ["1.5", "2.5"]],
-    ["Equal To…", "Equal To", ["1"]],
+    ["Equal To…", "Equal To", ["2"]],
+    ["Text that Contains…", "Text That Contains", [""]],
   ];
   for (const [row, title, values] of expected) {
     const dialog = await opened(row, title);
