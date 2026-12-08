@@ -2,6 +2,7 @@
 //! wait for pages, and parity with dense storage.
 
 use super::*;
+use crate::convert::{excel_integer, f64_from_usize, u32_from_usize};
 
 #[test]
 fn paged_aggregate_counts_loaded_formula_before_first_recompute() {
@@ -110,7 +111,7 @@ fn viewport_and_mapped_read_pins_have_independent_lifetimes() {
     store.pin_read_window(sheet, 0, 1, &[8], &[0]);
     store.begin_page_load();
     for row in [4, 8] {
-        crate::tests::write_number_column(&mut store, sheet, 0, row, &[row as f64 + 1.0]);
+        crate::tests::write_number_column(&mut store, sheet, 0, row, &[f64_from_usize(row) + 1.0]);
     }
     store.commit_sources();
 
@@ -204,7 +205,7 @@ fn paged_formulas_propagate_loading_until_dependencies_arrive() {
     assert_eq!(loading_view.kinds, vec![KIND_STRING]);
     let loading_index = loading_view.string_index[0];
     assert_eq!(
-        loading_view.strings[loading_index as usize],
+        loading_view.strings[usize::try_from(loading_index).unwrap()],
         "#GETTING_DATA"
     );
 
@@ -339,13 +340,14 @@ fn persisted_cell_data_stays_sparse_at_one_billion_rows() {
             7.0,
             -1.0,
             1.0,
-            source.len() as f64,
+            f64_from_usize(source.len()),
         ]
     );
     assert_eq!(data.len(), 8 + source.len().div_ceil(4));
     let mut bytes = Vec::new();
     for word in &data[8..] {
-        bytes.extend_from_slice(&(*word as u32).to_le_bytes());
+        let packed = u32::try_from(excel_integer(*word).unwrap()).unwrap();
+        bytes.extend_from_slice(&packed.to_le_bytes());
     }
     bytes.truncate(source.len());
     assert_eq!(String::from_utf8(bytes).unwrap(), source);
@@ -380,7 +382,7 @@ fn loaded_spans_match_per_row_loaded_probes() {
         let is_loaded = !state.is_multiple_of(3);
         loaded.push(is_loaded);
         if is_loaded {
-            brute.set_number(brute_sheet, row, 0, row as f64, 0);
+            brute.set_number(brute_sheet, row, 0, f64_from_usize(row), 0);
         }
     }
     for band_start in [0usize, 5, 17, 33] {
@@ -391,13 +393,13 @@ fn loaded_spans_match_per_row_loaded_probes() {
                 if is_loaded {
                     run = run.or(Some(row));
                 } else if let Some(start) = run.take() {
-                    expected.push(start as u32);
-                    expected.push(row as u32);
+                    expected.push(u32_from_usize(start));
+                    expected.push(u32_from_usize(row));
                 }
             }
             if let Some(start) = run {
-                expected.push(start as u32);
-                expected.push(band_end as u32);
+                expected.push(u32_from_usize(start));
+                expected.push(u32_from_usize(band_end));
             }
             assert_eq!(
                 brute.loaded_spans(brute_sheet, band_start, band_end, 0),

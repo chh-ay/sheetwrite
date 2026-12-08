@@ -40,6 +40,13 @@ const WIDEST_GLYPH_EM = 1.25;
 const TEXT_MARK_FONT_PX = 4;
 /** The average glyph width, in ems, that a text mark takes for its length. */
 const TEXT_MARK_GLYPH_EM = 0.5;
+/**
+ * The lowest zoom that draws cell gridlines. Below it Excel leaves them out
+ * ("Setting Zoom to 39% or Less Changes Worksheet Appearance", Microsoft KB
+ * 164164; Excel 16.0.20625 shows none at 10%, 25% and 30% and shows them at
+ * 40%). The header separators stay.
+ */
+const GRIDLINE_MIN_ZOOM = 0.4;
 
 /**
  * One indent level, in unzoomed CSS pixels: Excel moves text about one
@@ -415,25 +422,21 @@ const MIRRORED_ALIGN: Readonly<Record<CellAlign, CellAlign>> = {
 };
 
 /**
- * The screen side a cell's text sits at: its own alignment, which Excel
- * keeps on that side of a right-to-left sheet too, else Excel's General
- * rule. General centres logical values, puts numbers (dates included,
- * whatever the column type, and every value of a number or currency column)
- * at the sheet's far side, right or, on a right-to-left sheet, left, and
- * aligns text by its own direction whatever the sheet's: left-to-right text
- * left, right-to-left text right.
+ * The screen side a cell's text sits at, the same on a right-to-left sheet:
+ * its own alignment, else Excel's General rule. General centres logical
+ * values, puts numbers (dates included, whatever the column type, and every
+ * value of a number or currency column) at the right, and aligns text by its
+ * own direction: left-to-right text left, right-to-left text right
+ * (verified in Excel 16.0.20625).
  */
 export function cellAlign(
   style: Pick<CellStyle, "align">,
   value: CellScalar,
   type: CellFormat | undefined,
-  rightToLeft = false,
 ): CellAlign {
   if (style.align !== undefined) return style.align;
   if (typeof value === "boolean") return "center";
-  if (typeof value === "number" || type === "number" || type === "currency") {
-    return rightToLeft ? "left" : "right";
-  }
+  if (typeof value === "number" || type === "number" || type === "currency") return "right";
   return typeof value === "string" && RIGHT_TO_LEFT_START.test(value) ? "right" : "left";
 }
 
@@ -727,7 +730,8 @@ const DOUBLE_UNDERLINE_GAP = 2;
  * off the undecorated hot path. Each line is a 1px filled rect spanning the glyph
  * run and reuses the current fill (already set to the text color by the caller).
  * Excel's accounting underlines sit lower and span the cell's width between its
- * paddings; the double ones draw two lines.
+ * paddings, or only the run under a number (`numeric`, verified in Excel
+ * 16.0.20625); the double ones draw two lines.
  */
 function paint_text_decoration(
   ctx: Ctx,
@@ -739,19 +743,16 @@ function paint_text_decoration(
   cy: number,
   font_px: number,
   pad: number,
+  numeric = false,
 ): void {
   const run_width = ctx.measureText(text).width;
   if (run_width <= 0) return;
-
   let left: number;
   if (align === "right") left = x + w - pad - run_width;
   else if (align === "center") left = x + w / 2 - run_width / 2;
   else left = x + pad;
-
-  paint_decoration_run(ctx, style, left, run_width, cy, font_px, {
-    left: x + pad,
-    width: w - pad * 2,
-  });
+  const span = numeric ? { left, width: run_width } : { left: x + pad, width: w - pad * 2 };
+  paint_decoration_run(ctx, style, left, run_width, cy, font_px, span);
 }
 
 /**
@@ -1599,7 +1600,9 @@ export function paintFrame(
   // stroked line is not rasterized the same at every offset, so a line copied
   // by a scroll blit could differ by a pixel from the line a full repaint draws.
   ctx.fillStyle = theme.gridLine;
-  for (let ri = 0; ri < n_rows; ri++) {
+  const draws_cell_gridlines = (layout.zoom ?? 1) >= GRIDLINE_MIN_ZOOM;
+  const gridline_rows = draws_cell_gridlines ? n_rows : 0;
+  for (let ri = 0; ri < gridline_rows; ri++) {
     const row = view.rows.start + ri;
     const row_bottom =
       row_tops !== undefined && row_heights !== undefined
@@ -1666,6 +1669,7 @@ export function paintFrame(
         gaps.push({ start: span.top, end: span.bottom });
       }
     }
+    if (!draws_cell_gridlines) gaps.push({ start: header_height, end: height });
     if (gaps.length > 1) gaps.sort((earlier, later) => earlier.start - later.start);
 
     let cursor_y = 0;
@@ -2006,7 +2010,7 @@ function paint_cell_content(
   }
 
   // The frame lays out left to right, so on a mirrored one each side swaps.
-  const screen_align = cellAlign(effective, value, column?.type, layout.rightToLeft);
+  const screen_align = cellAlign(effective, value, column?.type);
   const align = state.mirrorDpr === 0 ? screen_align : MIRRORED_ALIGN[screen_align];
   let text = cellDisplayText(value, number_format, column?.numberLocale);
   const font_px =
@@ -2184,7 +2188,7 @@ function paint_cell_content(
       if (left < x || right > x + w) state.textSpans.push({ top: y, bottom: y + h, left, right });
     }
     if (effective.underline || effective.strikethrough) {
-      paint_text_decoration(ctx, effective, text, align, text_x, text_w, cy, font_px, pad);
+      paint_text_decoration(ctx, effective, text, align, text_x, text_w, cy, font_px, pad, numeric);
     }
   }
 

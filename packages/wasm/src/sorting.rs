@@ -9,6 +9,7 @@
 
 use std::cmp::Ordering;
 
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_slots::FormulaId;
 use crate::types::AbsCellKey;
 
@@ -29,11 +30,11 @@ const SIGN_BIT: u64 = 1 << 63;
 pub(crate) fn sort_i64(values: Vec<i64>) -> Vec<i64> {
     let mut keys: Vec<u64> = values
         .into_iter()
-        .map(|value| value as u64 ^ SIGN_BIT)
+        .map(|value| value.cast_unsigned() ^ SIGN_BIT)
         .collect();
     sort_u64(&mut keys);
     keys.into_iter()
-        .map(|key| (key ^ SIGN_BIT) as i64)
+        .map(|key| (key ^ SIGN_BIT).cast_signed())
         .collect()
 }
 
@@ -79,12 +80,18 @@ pub(crate) fn sort_indices_by(indices: &mut [u32], compare: &mut dyn FnMut(u32, 
 
 /// The index a packed key carries in its low 32 bits.
 pub(crate) const fn key_index(key: u128) -> u32 {
-    key as u32
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "a packed key's low 32 bits are its last field; `as` keeps exactly those"
+    )]
+    let index = key as u32;
+    index
 }
 
 /// Three 32-bit fields packed into one key, `high` first.
-pub(crate) const fn key96(high: u32, middle: u32, low: u32) -> u128 {
-    (high as u128) << 64 | (middle as u128) << 32 | low as u128
+pub(crate) fn key96(high: u32, middle: u32, low: u32) -> u128 {
+    u128::from(high) << 64 | u128::from(middle) << 32 | u128::from(low)
 }
 
 /// Sorts `items` by a 96-bit key, stably: packs `key << 32 | position`,
@@ -96,7 +103,7 @@ pub(crate) fn sort_by_key96<T>(items: &mut [T], key: impl Fn(&T) -> u128) {
     let mut packed: Vec<u128> = items
         .iter()
         .enumerate()
-        .map(|(position, item)| key(item) << 32 | position as u128)
+        .map(|(position, item)| key(item) << 32 | u128::from(u32_from_usize(position)))
         .collect();
     sort_u128(&mut packed);
     let mut order: Vec<u32> = packed.into_iter().map(key_index).collect();
@@ -110,8 +117,8 @@ fn permute<T>(items: &mut [T], order: &mut [u32]) {
     for start in 0..items.len() {
         let mut current = start;
         loop {
-            let source = order[current] as usize;
-            order[current] = current as u32;
+            let source = usize_from_u32(order[current]);
+            order[current] = u32_from_usize(current);
             if source == start || source == current {
                 break;
             }
@@ -130,9 +137,9 @@ pub(crate) fn sort_cells_row_major(cells: &mut [AbsCellKey]) {
     sort_u128(&mut keys);
     for (cell, key) in cells.iter_mut().zip(keys) {
         *cell = AbsCellKey {
-            sheet: (key >> 64) as u32,
-            row: (key >> 32) as u32,
-            col: key as u32,
+            sheet: key_index(key >> 64),
+            row: key_index(key >> 32),
+            col: key_index(key),
         };
     }
 }
@@ -160,7 +167,7 @@ mod tests {
     impl Random {
         fn field(&mut self) -> u32 {
             self.0 = self.0.wrapping_mul(LCG_MULTIPLIER).wrapping_add(1);
-            (self.0 >> 33) as u32 % FIELD_VALUES
+            u32::try_from(self.0 >> 33).unwrap_or(0) % FIELD_VALUES
         }
     }
 

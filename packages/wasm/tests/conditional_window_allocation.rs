@@ -46,13 +46,16 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn store_with_rules() -> (CellStore, usize) {
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(COLS as usize, ROWS as usize);
+    let sheet = store.add_sheet(
+        usize::try_from(COLS).unwrap(),
+        usize::try_from(ROWS).unwrap(),
+    );
     for row in 0..ROWS {
         for col in 0..COLS {
             store.set_number(
                 sheet,
-                row as usize,
-                col as usize,
+                usize::try_from(row).unwrap(),
+                usize::try_from(col).unwrap(),
                 f64::from((row * 7 + col * 3) % 10),
                 0,
             );
@@ -103,7 +106,8 @@ fn window_reads_allocate_independently_of_covered_cells() {
     let _ = window_allocations(&store, sheet, 10, &cols);
 
     let (small, small_packed) = window_allocations(&store, sheet, 10, &cols);
-    let (large, large_packed) = window_allocations(&store, sheet, ROWS as usize, &cols);
+    let (large, large_packed) =
+        window_allocations(&store, sheet, usize::try_from(ROWS).unwrap(), &cols);
     assert!(
         small_packed.len() < large_packed.len(),
         "both reads return their windows"

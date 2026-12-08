@@ -17,6 +17,7 @@
 use super::matrix::EvalMatrix;
 use super::{ast_produces_array, range_from_ast, CellStore, EvalAt, EvalPass};
 use crate::calc::{parse, Ast};
+use crate::convert::u32_from_usize;
 use crate::store::names::NameScope;
 use crate::types::{FormulaError, Value};
 use rustc_hash::FxHashMap;
@@ -133,7 +134,7 @@ impl CellStore {
         }
 
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, index as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(index));
             let keys: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)
@@ -214,7 +215,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Value {
         let sheet = at.sheet;
-        let Some(id) = self.bindings.names.formula_id(name, sheet as u32) else {
+        let Some(id) = self.bindings.names.formula_id(name, u32_from_usize(sheet)) else {
             return Value::Error(FormulaError::Name);
         };
         let mut call = Vec::with_capacity(arguments.len() + 1);
@@ -321,6 +322,7 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
 #[cfg(target_arch = "wasm32")]
 mod javascript {
     use super::{CellStore, CustomArgument, CustomFunction, FormulaError, Value};
+    use crate::convert::u32_from_usize;
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
 
@@ -376,8 +378,10 @@ mod javascript {
                 text_ends: Vec::new(),
             };
             for argument in arguments {
-                flat.shapes
-                    .extend([argument.rows() as u32, argument.cols() as u32]);
+                flat.shapes.extend([
+                    u32_from_usize(argument.rows()),
+                    u32_from_usize(argument.cols()),
+                ]);
                 for value in argument.values() {
                     flat.push(value);
                 }
@@ -409,7 +413,7 @@ mod javascript {
             self.text.push_str(text);
             // UTF-16 offsets, because the wrapper slices a JavaScript string.
             let end = self.text_ends.last().copied().unwrap_or_default()
-                + text.encode_utf16().count() as u32;
+                + u32_from_usize(text.encode_utf16().count());
             self.text_ends.push(end);
         }
     }
@@ -573,7 +577,7 @@ mod tests {
 
         // The 2 x 2 block stays counted while the host function runs, and the
         // count returns to its start once the call ends.
-        let block_bytes = (4 * std::mem::size_of::<Value>()) as u64;
+        let block_bytes = u64::try_from(4 * std::mem::size_of::<Value>()).unwrap();
         assert!(live_bytes.get() >= before + block_bytes);
         assert_eq!(matrix_resource_stats()[0], before);
     }

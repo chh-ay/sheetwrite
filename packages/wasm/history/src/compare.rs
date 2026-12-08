@@ -2,6 +2,7 @@
 //! version. Sources are compared, not calculated values: a formula whose
 //! result changed but whose source did not is not a change.
 
+use crate::convert::usize_from_u32;
 use crate::transfer::{Block, KIND_EMPTY, KIND_FORMULA, KIND_STRING};
 
 /// The literal value, or whether the cell holds a literal or a formula, changed.
@@ -18,7 +19,7 @@ pub(crate) const REMOVED: u8 = 16;
 /// Style IDs are local to each store; `table` maps them to content IDs that
 /// both versions share. An ID outside the table is compared as itself.
 pub(crate) fn style(table: &[u32], id: u32) -> u32 {
-    table.get(id as usize).copied().unwrap_or(id)
+    table.get(usize_from_u32(id)).copied().unwrap_or(id)
 }
 
 /// One cell of a decoded block.
