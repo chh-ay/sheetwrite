@@ -1684,8 +1684,8 @@ struct ComponentFrame<'a> {
 struct ComponentWalk<'a> {
     slots: &'a FormulaStore,
     index: &'a DepIndex,
-    formulas: WalkFormulas,
     formula_states: Vec<ComponentState>,
+    formulas: WalkFormulas,
     ranges: &'a mut GroupMarks,
     /// Parallel to `ranges.members`.
     range_states: Vec<ComponentState>,
@@ -1695,7 +1695,7 @@ struct ComponentWalk<'a> {
     discovered: u32,
 }
 
-impl<'a> ComponentWalk<'a> {
+impl ComponentWalk<'_> {
     fn state(&self, node: DependencyNode) -> Option<ComponentState> {
         match node {
             DependencyNode::Formula(position) => self.formula_states.get(position).copied(),
@@ -2112,7 +2112,7 @@ mod tests {
             let live_edges = TARGETS + MOVING_READERS;
             let maximum_slots = live_edges * 2 + TARGETS * RETAINED_SLACK_PER_TARGET;
             assert!(
-                edges.allocated_bytes <= maximum_slots * std::mem::size_of::<AbsCellKey>(),
+                edges.allocated_bytes <= maximum_slots * size_of::<AbsCellKey>(),
                 "historical reader locations retained {} bytes for {live_edges} live edges",
                 edges.allocated_bytes
             );

@@ -56,7 +56,7 @@ export function chartPaletteCss(palette: ChartColors | undefined, index: number)
   if (palette === undefined) return `var(--sheetwrite-chart-${(index % CHART_COLOR_COUNT) + 1})`;
   const { theme, mix } = chartPaletteColor(palette, index);
   const base =
-    theme === "tx1" ? "var(--sheetwrite-fg, var(--sheetwrite-color-ink))" : chartCssColor(theme);
+    theme === "tx1" ? "var(--sheetwrite-fg, var(--sheetwrite-color-text))" : chartCssColor(theme);
   if (mix === 0) return base;
   const share = Math.round((1 - Math.abs(mix)) * 100);
   return `color-mix(in srgb, ${base} ${share}%, ${mix < 0 ? "black" : "white"})`;

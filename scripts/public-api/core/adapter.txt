@@ -55,6 +55,7 @@ interface GridAdapterEventHandlers
     onLoadingChange?: (event: GridEvents["loading-change"]) => void;
     onExportError?: (event: GridEvents["export-error"]) => void;
     onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
+    onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
     onReady?: (event: GridReadyEvent) => void;
     onInitializationError?: (error: SheetwriteError) => void;
   }
@@ -87,6 +88,7 @@ interface GridControllerHandlers
     onLoadingChange?(event: GridEvents["loading-change"]): void;
     onExportError?(event: GridEvents["export-error"]): void;
     onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
+    onCustomListsChange?(event: GridEvents["custom-lists-change"]): void;
   }
 
 interface GridPublicationAdapter

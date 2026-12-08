@@ -2,7 +2,7 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
-use crate::cells::CellStorage;
+use crate::cells::{CellStorage, PagedShape, SourceCell};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -49,20 +49,8 @@ impl SheetData {
         )?))
     }
 
-    pub(crate) fn new_paged(
-        n_cols: usize,
-        row_count: usize,
-        chunk_rows: usize,
-        byte_budget: usize,
-        max_dirty_cells: usize,
-    ) -> Result<Self, String> {
-        Ok(Self::with_cells(CellStorage::new_paged(
-            n_cols,
-            row_count,
-            chunk_rows,
-            byte_budget,
-            max_dirty_cells,
-        )?))
+    pub(crate) fn new_paged(shape: PagedShape) -> Result<Self, String> {
+        Ok(Self::with_cells(CellStorage::new_paged(shape)?))
     }
 
     fn with_cells(cells: CellStorage) -> Self {
@@ -87,9 +75,7 @@ impl SheetData {
         &mut self,
         row: usize,
         col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
+        cell: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
         if let Some(revision) = dirty_revision {
@@ -98,19 +84,11 @@ impl SheetData {
             }
         }
         self.prepare_cell_write(row, col);
-        self.cells
-            .write_cell(row, col, kind, payload, style, dirty_revision)
+        self.cells.write_cell(row, col, cell, dirty_revision)
     }
 
-    pub(crate) fn hydrate_cell(
-        &mut self,
-        row: usize,
-        col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
-    ) -> bool {
-        if !self.cells.hydrate_cell(row, col, kind, payload, style) {
+    pub(crate) fn hydrate_cell(&mut self, row: usize, col: usize, cell: SourceCell) -> bool {
+        if !self.cells.hydrate_cell(row, col, cell) {
             return false;
         }
         self.prepare_cell_write(row, col);

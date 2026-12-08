@@ -27,7 +27,7 @@ export function applySlicerStyle(element: HTMLElement, name: string | undefined)
   const index = Number(match?.[2] ?? 1) - 1;
   // Other 1 and 2 are Excel's grey styles.
   const accent =
-    tone === "other" ? "var(--sheetwrite-color-ink)" : (STYLE_ACCENTS[index] ?? STYLE_ACCENTS[0]);
+    tone === "other" ? "var(--sheetwrite-color-text)" : (STYLE_ACCENTS[index] ?? STYLE_ACCENTS[0]);
   element.dataset.tone = tone;
   element.style.setProperty("--sheetwrite-slicer-accent", accent);
 }

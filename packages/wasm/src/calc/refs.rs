@@ -12,6 +12,13 @@ pub(crate) struct CellRef {
     pub(crate) flags: RefFlags,
 }
 
+impl CellRef {
+    /// The cell at `row` and `column`, from 0, with the `$` markers `flags`.
+    pub(crate) const fn new(row: u32, column: u32, flags: RefFlags) -> Self {
+        Self { row, column, flags }
+    }
+}
+
 /// An area such as `A1:B2`, `A:C` or `1:3`, with its corners in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AreaRef {

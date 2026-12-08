@@ -211,7 +211,7 @@ impl RowVisibility {
         };
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        let size = std::mem::size_of::<HiddenRuns>();
+        let size = size_of::<HiddenRuns>();
         metadata.add_payload(size, size);
         metadata.add_vec::<RowRun>(runs.manual.len(), runs.manual.capacity());
         metadata.add_vec::<RowRun>(runs.filtered.len(), runs.filtered.capacity());
