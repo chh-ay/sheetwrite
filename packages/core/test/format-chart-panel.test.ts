@@ -167,6 +167,26 @@ describe("Format pane", () => {
     format.choose("format-element", "plotArea");
     expect(picked).toEqual(["plotArea"]);
   });
+
+  it("sets the font of the chart, its title and an axis, and refuses a size past 400 points", () => {
+    const grid = grid_with("column");
+    grid.setChart({ ...chart("column"), title: "Sales" }, "s");
+
+    const title = pane(grid, "title");
+    title.type("font-size", "20");
+    title.check("font-bold", true);
+    expect(read(grid)?.titleText).toEqual({ size: 20, bold: true });
+
+    const area = pane(grid, "chartArea");
+    area.choose("font-color", "accent2");
+    expect(read(grid)?.text).toEqual({ color: "accent2" });
+
+    const axis = pane(grid, "y");
+    axis.type("font-size", "500");
+    expect(axis.error("font-size")).toBe("Enter a size from 1 to 400 points.");
+    axis.check("font-italic", true);
+    expect(read(grid)?.axes?.y).toEqual({ text: { italic: true } });
+  });
 });
 
 describe("Chart Elements", () => {

@@ -193,7 +193,8 @@ type EngineFamily
     | "pivot"
     | "xlsx"
     | "memory"
-    | "functions";
+    | "functions"
+    | "dax";
 
 type EngineInstance
   export type EngineInstance = Omit<typeof WasmExports, "default"> & {
@@ -421,6 +422,7 @@ interface InitOutput
       number];
     readonly cellstore_stringPoolEpoch: (a: number) => number;
     readonly cellstore_wasmCommittedBytes: (a: number) => number;
+    readonly checkDaxSyntax: (a: number, b: number) => number;
     readonly checkFormulaSyntax: (a: number, b: number) => number;
     readonly convertXlsxFormulas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: any) => [number,
       number,
@@ -485,6 +487,8 @@ interface InitOutput
     readonly rangesnapshot_referenceTargets: (a: number) => [number,
       number];
     readonly rangesnapshot_styleIds: (a: number) => [number,
+      number];
+    readonly renameDaxReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
     readonly renameStructuredReference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
       number];
@@ -592,6 +596,10 @@ class WindowView
 function arrayFormulaIndices
   (engine: Pick<typeof WasmExports, "xlsxArrayFormulas">, formulas: readonly string[]): Uint32Array
 
+function checkDaxSyntax
+  (text: string): boolean
+    | undefined
+
 function checkFormulaSyntax
   (source: string): FormulaSyntaxError
     | undefined
@@ -653,6 +661,10 @@ function packTexts
     textBuf: Uint8Array;
     textOffsets: Uint32Array;
   }
+
+function renameDaxReference
+  (source: string, table: string, column: string, to: string): string
+    | undefined
 
 function renameStructuredReference
   (source: string, table: string, column: string, to: string): string

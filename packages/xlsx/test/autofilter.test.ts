@@ -70,6 +70,15 @@ describe("AutoFilter XLSX interchange", () => {
     store.dispose();
   });
 
+  it("writes the rows a plain snapshot's filter hides, as Excel stores them", async () => {
+    // A snapshot read from an Excel file and saved again has no grid; Excel
+    // shows every row of a file whose filtered rows are not hidden.
+    const snapshot = orders([[2, { kind: "values", values: [0.125, 0.5] }]]);
+    const xml = partText(await toXlsxWorkbook(snapshot), "xl/worksheets/sheet1.xml");
+    const hidden = [...xml.matchAll(/<row r="(\d+)"[^>]* hidden="1"/g)].map((match) => match[1]);
+    expect(hidden).toEqual(["5", "6"]);
+  });
+
   it("writes and reads Excel's dynamic date filters", async () => {
     const store = SheetwriteStore.fromSnapshot(
       orders([[1, { kind: "dynamic", type: "thisMonth" }]]),

@@ -30,7 +30,7 @@ grid.applyTransaction({
         id: "average-order",
         name: "Average order",
         table: "orders",
-        formula: "=SUM(Orders[Amount])/COUNT(Orders[Amount])",
+        formula: "=DIVIDE(SUM(Orders[Amount]), COUNTROWS(Orders))",
       },
     },
   ],

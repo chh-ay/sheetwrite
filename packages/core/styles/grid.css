@@ -776,22 +776,25 @@
   font-size: var(--sheetwrite-text-body);
 }
 
-/* An inline list of options (Format Cells' Category and Type): a
-   .sheetwrite-menu of .sheetwrite-row options showing --sheetwrite-rows rows,
-   without a popover's shadow. */
+/* An inline list of options (Format Cells' Category and Type, Custom Lists,
+   a value field's functions): a .sheetwrite-menu of .sheetwrite-row options
+   showing --sheetwrite-rows rows, framed as the list anatomy's lists
+   (primitives.css): no inset, the rows full width at the list cell padding
+   under the selection tint. Options are one value each, so no dividers. */
 .sheetwrite-dialog-listbox {
-  max-height: calc(
-    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
+  max-height: calc(var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row));
+  padding: 0;
+  border-color: var(--sheetwrite-color-divider);
+  border-radius: var(
+    --sheetwrite-list-radius,
+    var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md))
   );
-  border-color: var(--sheetwrite-color-border);
-  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   box-shadow: none;
 }
 
-/* A list's rows sit inside its frame's inset: the mark radius, the frame's
-   less that inset, so the corners stay concentric. */
 .sheetwrite-dialog-listbox > .sheetwrite-row {
-  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+  padding-inline: var(--sheetwrite-list-cell-inline);
+  border-radius: 0;
 }
 
 /* A dialog's tabs: labels on one line over a divider, the shown tab in
@@ -1353,7 +1356,7 @@
 .sheetwrite-custom-lists .sheetwrite-textarea {
   box-sizing: border-box;
   height: calc(
-    var(--sheetwrite-rows) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
+    var(--sheetwrite-rows) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-hairline)
   );
 }
 

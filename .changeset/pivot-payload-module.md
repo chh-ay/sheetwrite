@@ -2,4 +2,4 @@
 "@sheetwrite/wasm": patch
 ---
 
-Internal: the field readers of the pivot definitions payload move into their own module. No behaviour change.
+Internal: the pivot payload decoder moves into its own module beside the field readers. No behaviour changes.

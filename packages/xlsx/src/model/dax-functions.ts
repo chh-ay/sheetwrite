@@ -1,7 +1,9 @@
 /**
- * The DAX functions Sheetwrite's measure language evaluates with DAX's
- * meaning. Export writes a measure as DAX only when it calls these, and
- * import reads a measure from Excel's model only when it calls these.
+ * The DAX functions the engine's DAX evaluates. Export writes a measure as
+ * DAX only when it calls these, and import reads a measure from Excel's
+ * model only when it calls these. A test in the engine
+ * (`packages/wasm/src/dax/excel_text_tests.rs`) keeps this list equal to
+ * the functions it evaluates, one `"NAME",` per line.
  */
 export const DAX_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
   [

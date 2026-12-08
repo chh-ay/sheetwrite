@@ -72,7 +72,7 @@ pub(super) fn plain_number(text: &str) -> Option<f64> {
 /// `number_from_value`, and inlining the date and separator parsers into every
 /// operator would grow it for text that is rare there.
 #[inline(never)]
-pub(super) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
+pub(crate) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
     if let Some(number) = plain_number(text) {
         return Ok(number);
     }
@@ -121,7 +121,7 @@ pub(super) fn bool_from_value(value: &Value) -> Result<bool, FormulaError> {
     }
 }
 
-pub(super) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaError> {
+pub(crate) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaError> {
     match value {
         Value::Number(number) if number.is_finite() => Ok(Cow::Owned(general_text(*number))),
         Value::Number(_) => Err(FormulaError::Num),
@@ -135,7 +135,7 @@ pub(super) fn text_from_value(value: &Value) -> Result<Cow<'_, str>, FormulaErro
 /// Case-insensitive text order. ASCII text folds byte by byte without
 /// allocating, which is the common case for sheet text; anything else uses
 /// the lowercase mapping, whose length can change.
-pub(super) fn compare_text_case_insensitive(left: &str, right: &str) -> Ordering {
+pub(crate) fn compare_text_case_insensitive(left: &str, right: &str) -> Ordering {
     if left.is_ascii() && right.is_ascii() {
         return left
             .bytes()

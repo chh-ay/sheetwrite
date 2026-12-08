@@ -420,6 +420,15 @@ impl CellStore {
             if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
+            // TYPE of a range or of any expression that makes an array is 64,
+            // as Excel gives for `=TYPE(ABS(C1:C2))` (verified in Excel 16.0.20625).
+            if func == Func::Type
+                && super::array::produces_array_with(&arguments[0], || {
+                    pass.shapes(self.name_scope(sheet))
+                })
+            {
+                return Value::Number(64.0);
+            }
             // N and T take a reference: given a range they read its top-left
             // cell, as Excel does (`=SUM(N(A1:A3))` is A1's number).
             let top_left = matches!(func, Func::N | Func::T)

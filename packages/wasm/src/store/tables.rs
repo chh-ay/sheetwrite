@@ -189,24 +189,6 @@ impl CellStore {
 }
 
 impl CellStore {
-    #[cfg(feature = "analysis")]
-    pub(super) fn resolve_structured_reference(
-        &self,
-        reference: &crate::calc::UnresolvedStructuredRef,
-        formula_sheet: u32,
-        formula_row: u32,
-        formula_col: u32,
-    ) -> Option<StructuredRef> {
-        self.bindings.tables.bind(
-            reference.written(),
-            AbsCellKey {
-                sheet: formula_sheet,
-                row: formula_row,
-                col: formula_col,
-            },
-        )
-    }
-
     /// Follow an edit of the table in `slot`, which held `replaced` (`None`
     /// for a new table): refresh the cells of the formulas that use it, by
     /// stable column id, and bind the formulas whose table reference waited
@@ -269,26 +251,5 @@ impl CellStore {
                 self.replace_bound_formula(location, entry);
             }
         }
-    }
-
-    /// Resolves the table references of a formula in the cell at
-    /// (`formula_row`, `formula_col`) of `formula_sheet`.
-    #[cfg(feature = "analysis")]
-    pub(super) fn resolve_table_refs(
-        &self,
-        ast: &mut Ast,
-        formula_sheet: u32,
-        formula_row: u32,
-        formula_col: u32,
-    ) {
-        crate::calc::resolve_structured_refs(
-            ast,
-            formula_sheet,
-            formula_row,
-            formula_col,
-            &|reference, sheet, row, col| {
-                self.resolve_structured_reference(reference, sheet, row, col)
-            },
-        );
     }
 }
