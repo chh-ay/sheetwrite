@@ -7,6 +7,7 @@
 //! starts from those 15 decimal digits and works on the digits, never on a
 //! scaled binary value, so ROUND, TEXT and `&` agree with what a cell shows.
 
+use crate::convert::usize_from_u32;
 use crate::float_text::rounded_digits;
 use crate::types::FormulaError;
 
@@ -1070,7 +1071,7 @@ impl Fraction {
             if numerator == 0.0 {
                 let denominator_width = match &self.denominator {
                     Denominator::Digits(digits) => digits.len(),
-                    Denominator::Fixed(denominator) => denominator.ilog10() as usize + 1,
+                    Denominator::Fixed(denominator) => usize_from_u32(denominator.ilog10()) + 1,
                 };
                 push_spaces(&mut text, self.numerator.len() + 1 + denominator_width);
                 text.push_str(&self.suffix);
