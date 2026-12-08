@@ -62,14 +62,11 @@ pub(super) enum ListPart {
     FirstRow = 2,
 }
 
-/// What a lookup searches for and how: the key, the match mode (exact,
-/// next smaller, next larger, wildcard) and the search mode (direction, or a
-/// halving search over sorted values), as `XLOOKUP` and `XMATCH` take them.
+/// What a lookup searches for and how: the key and its [`LookupModes`].
 #[derive(Clone, Copy)]
 struct LookupQuery<'a> {
     key: &'a Value,
-    match_mode: i32,
-    search_mode: i32,
+    modes: LookupModes,
 }
 
 /// Search states per range group: one for each part.
@@ -439,8 +436,10 @@ impl CellStore {
                     ListPart::Whole,
                     LookupQuery {
                         key: &key,
-                        match_mode,
-                        search_mode,
+                        modes: LookupModes {
+                            match_mode,
+                            search_mode,
+                        },
                     },
                     pass,
                 )
@@ -463,21 +462,14 @@ impl CellStore {
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Value);
                 }
-                let LookupModes {
-                    match_mode,
-                    search_mode,
-                } = lookup_modes(
+                let modes = lookup_modes(
                     optional_ast(args, 2).map(|arg| scalar(arg, pass)),
                     optional_ast(args, 3).map(|arg| scalar(arg, pass)),
                 )?;
                 self.search_lookup_arg(
                     &lookup,
                     ListPart::Whole,
-                    LookupQuery {
-                        key: &key,
-                        match_mode,
-                        search_mode,
-                    },
+                    LookupQuery { key: &key, modes },
                     pass,
                 )
                 .map(|found| {
@@ -512,8 +504,10 @@ impl CellStore {
                 };
                 let query = LookupQuery {
                     key: &key,
-                    match_mode,
-                    search_mode,
+                    modes: LookupModes {
+                        match_mode,
+                        search_mode,
+                    },
                 };
                 self.search_lookup_arg(&table, part, query, pass)
                     .map(|outcome| {
@@ -542,21 +536,14 @@ impl CellStore {
                 if lookup.len() != result.len() || (lookup_rows != 1 && lookup_cols != 1) {
                     return Err(FormulaError::Value);
                 }
-                let LookupModes {
-                    match_mode,
-                    search_mode,
-                } = lookup_modes(
+                let modes = lookup_modes(
                     optional_ast(args, 4).map(|arg| scalar(arg, pass)),
                     optional_ast(args, 5).map(|arg| scalar(arg, pass)),
                 )?;
                 match self.search_lookup_arg(
                     &lookup,
                     ListPart::Whole,
-                    LookupQuery {
-                        key: &key,
-                        match_mode,
-                        search_mode,
-                    },
+                    LookupQuery { key: &key, modes },
                     pass,
                 ) {
                     Ok(Some(index)) => Ok(result
@@ -582,8 +569,11 @@ impl CellStore {
     ) -> Result<Option<usize>, FormulaError> {
         let LookupQuery {
             key,
-            match_mode,
-            search_mode,
+            modes:
+                LookupModes {
+                    match_mode,
+                    search_mode,
+                },
         } = query;
         match arg {
             LookupArg::Storage { range, shared } => {
@@ -894,8 +884,10 @@ impl CellStore {
                     ListPart::Whole,
                     LookupQuery {
                         key: &key,
-                        match_mode: NEXT_SMALLER,
-                        search_mode: HALVING_ASCENDING,
+                        modes: LookupModes {
+                            match_mode: NEXT_SMALLER,
+                            search_mode: HALVING_ASCENDING,
+                        },
                     },
                     pass,
                 )?
@@ -926,8 +918,10 @@ impl CellStore {
                 part,
                 LookupQuery {
                     key: &key,
-                    match_mode: NEXT_SMALLER,
-                    search_mode: HALVING_ASCENDING,
+                    modes: LookupModes {
+                        match_mode: NEXT_SMALLER,
+                        search_mode: HALVING_ASCENDING,
+                    },
                 },
                 pass,
             )?

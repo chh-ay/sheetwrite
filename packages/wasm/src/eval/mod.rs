@@ -710,7 +710,10 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
 #[cfg(not(feature = "analysis"))]
 const fn shift_parameters(_ast: &mut Ast, _by: u16) {}
 
-/// The match and search modes of XMATCH and XLOOKUP.
+/// The match mode (exact, next smaller, next larger, wildcard) and search
+/// mode (direction, or a halving search over sorted values) of a lookup, as
+/// `XLOOKUP` and `XMATCH` take them.
+#[derive(Clone, Copy)]
 struct LookupModes {
     match_mode: i32,
     search_mode: i32,
