@@ -945,6 +945,16 @@ every row field. Repeat All Item Labels is Excel 2010's
 `fillDownLabelsDefault`, and a field's own Repeat item labels its
 `fillDownLabels`.
 
+A pivot's `location` is its report body as the export writes it in cells, with
+the offsets of its first header row, first data row and first data column, as
+Excel saves a PivotTable it built. A pivot without computed output gets a
+one-cell location, which Excel lays out when it refreshes the cache on load.
+Each pivot sets Excel 2010's `hideValuesRow`, so no row holds the Values
+field's own label, as in Sheetwrite's output. Pivots and caches are written as
+created and updated in the current Excel version (8), as Excel saves them.
+Excel treats a pivot last updated in Excel 2007 (version 3) as one in
+compatibility mode and drops its slicers and timelines.
+
 The reader captures Excel's rendered pivot values in `pivot.savedOutput` and
 removes them from ordinary source cells. No engine shows those values: the
 pivot family calculates fresh output. Snapshots and collaboration carry the
