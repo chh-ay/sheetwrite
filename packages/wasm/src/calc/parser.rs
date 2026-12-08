@@ -371,14 +371,14 @@ impl<'a> Parser<'a, '_> {
                 // The next value of the row follows.
                 Some(Tok::Comma) => {}
                 Some(separator @ (Tok::Semicolon | Tok::RBrace)) => {
+                    // The first row sets the width every other row must have.
                     if cols == 0 {
                         cols = row_len;
-                    } else if row_len != cols {
+                    }
+                    if row_len != cols {
                         return Err(
                             "All rows of an array constant must have the same length.".into()
                         );
-                    } else {
-                        // The row has the width of the first row.
                     }
                     if matches!(separator, Tok::RBrace) {
                         break;
