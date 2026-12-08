@@ -717,7 +717,7 @@ export function formatCellsDialog(
     `${id}-font-color`,
     "Color",
     "Automatic",
-    "var(--sheetwrite-color-ink)",
+    "var(--sheetwrite-color-text)",
     start_color,
     () => changed_font(),
   );

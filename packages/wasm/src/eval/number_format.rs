@@ -324,6 +324,13 @@ fn push_exponent_digits(exponent: i32, width: usize, text: &mut String) {
 
 /// One element of a number format section; literal text borrows from the
 /// format code.
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    expect(
+        variant_size_differences,
+        reason = "24 bytes on 64-bit hosts only; boxing the literal would allocate per token of every format"
+    )
+)]
 #[derive(Clone, Debug, PartialEq)]
 enum Token<'a> {
     Literal(&'a str),

@@ -32,7 +32,7 @@ export interface StyleRoot {
   /**
    * Inputs a host or an area sets (the tokens file reads each with its
    * default). Declaring one is how an area changes density or shape, so its
-   * value may be raw, such as `--sheetwrite-py: 0.25em`.
+   * value may be raw, such as `--sheetwrite-unit: 3px`.
    */
   readonly inputs: Readonly<Record<string, true>>;
   /**
@@ -56,10 +56,12 @@ export const CORE_ROOT: StyleRoot = {
   tokensFile: "styles/tokens.css",
   inputs: {
     "--sheetwrite-font-size": true,
-    "--sheetwrite-type-ratio": true,
-    "--sheetwrite-py": true,
-    "--sheetwrite-px": true,
-    "--sheetwrite-radius-policy": true,
+    "--sheetwrite-unit": true,
+    "--sheetwrite-radius-scale": true,
+    "--sheetwrite-radius-mark": true,
+    "--sheetwrite-radius-control": true,
+    "--sheetwrite-radius-frame": true,
+    "--sheetwrite-radius-overlay": true,
     "--sheetwrite-target-fine": true,
     "--sheetwrite-target-dense": true,
     "--sheetwrite-target-coarse": true,

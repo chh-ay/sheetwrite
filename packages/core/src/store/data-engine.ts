@@ -275,6 +275,7 @@ import {
 } from "./ranges.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
+import { sortKeyArguments } from "./sort-key-arguments.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -3082,11 +3083,14 @@ export class StoreDataEngine {
     const starts = this.visible_record_starts(bounds.sheet, data_start, bounds.end.row, height);
     if (starts.length < 2) return { kind: "unchanged" };
 
+    const { cols, ascending, list_lengths, list_entries } = sortKeyArguments(keys);
     const sorted = this.wasm.sortRowsMulti(
       this.sheets.handleOf(bounds.sheet),
-      Uint32Array.from(keys, (key) => key.col),
-      Uint8Array.from(keys, (key) => (key.ascending ? 1 : 0)),
+      cols,
+      ascending,
       starts,
+      list_lengths,
+      list_entries,
     );
     const order = new Uint32Array(bounds.end.row - data_start + 1);
     for (let offset = 0; offset < order.length; offset++) order[offset] = offset;

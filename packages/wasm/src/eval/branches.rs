@@ -46,7 +46,7 @@ enum Pick {
 }
 
 impl Branching {
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other function returns none of its arguments"
     )]

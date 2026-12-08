@@ -166,6 +166,8 @@ export interface SheetwriteGridEmits<Id extends RowBridgeId = RowBridgeId> {
   "export-error": GridEvents["export-error"];
   /** The user changed keys in the Keyboard shortcuts dialog. */
   "key-bindings-change": GridEvents["key-bindings-change"];
+  /** The user changed a list in the Custom Lists dialog. */
+  "custom-lists-change": GridEvents["custom-lists-change"];
   /** The adapter published a ready Grid generation. */
   ready: GridReadyEvent;
   /** WASM initialization failed while the component stayed mounted. */
@@ -252,6 +254,7 @@ const grid_emits = {
   "loading-change": (_event: GridEvents["loading-change"]) => true,
   "export-error": (_event: GridEvents["export-error"]) => true,
   "key-bindings-change": (_event: GridEvents["key-bindings-change"]) => true,
+  "custom-lists-change": (_event: GridEvents["custom-lists-change"]) => true,
   ready: (_event: GridReadyEvent) => true,
   "initialization-error": (_error: SheetwriteError) => true,
 };
@@ -304,6 +307,7 @@ const SheetwriteGridComponent = defineComponent({
       onLoadingChange: (event) => emit("loading-change", event),
       onExportError: (event) => emit("export-error", event),
       onKeyBindingsChange: (event) => emit("key-bindings-change", event),
+      onCustomListsChange: (event) => emit("custom-lists-change", event),
       onReady(event) {
         // A ready listener that throws must reach the controller, which then
         // retires the Grid. Vue's `emit` catches listener errors, so this calls

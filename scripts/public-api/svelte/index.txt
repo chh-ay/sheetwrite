@@ -270,6 +270,7 @@ interface SheetwriteGridProps
     grid?: Grid;
     onActiveSheetChange?: (event: GridEvents["active-sheet"]) => void;
     onCommandStateChange?: (event: GridEvents["command-state-change"]) => void;
+    onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
     onDatasourceError?: (event: GridEvents["datasource-error"]) => void;
     onEditBegin?: (event: GridEvents["edit-begin"]) => void;
     onEditCommit?: (event: GridEvents["edit-commit"]) => void;

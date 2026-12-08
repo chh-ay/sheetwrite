@@ -191,7 +191,7 @@ export function createSpreadsheetShell(
   // status derive from the inputs tabs.css sets on it.
   const bottom_row = h("div", {
     className: "sheetwrite-scope sheetwrite-shell-row sheetwrite-shell-bottom-row",
-    "data-size": "sm",
+    "data-density": "compact",
   });
   const root = h("div", "sheetwrite-shell", toolbar_row, formula_row, grid_host, bottom_row);
   host.appendChild(root);

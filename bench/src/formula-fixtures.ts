@@ -3251,13 +3251,14 @@ function sort_rows_fixture(count: number, value: (row: number) => number | strin
   }
   const column = Uint32Array.of(0);
   const all_rows = new Uint32Array(0);
+  const no_lists = new Uint32Array(0);
   let ascending: Uint32Array = new Uint32Array(0);
   let descending: Uint32Array = new Uint32Array(0);
   return {
     store,
     run: () => {
-      ascending = store.sortRowsMulti(sheet, column, Uint8Array.of(1), all_rows);
-      descending = store.sortRowsMulti(sheet, column, Uint8Array.of(0), all_rows);
+      ascending = store.sortRowsMulti(sheet, column, Uint8Array.of(1), all_rows, no_lists, []);
+      descending = store.sortRowsMulti(sheet, column, Uint8Array.of(0), all_rows, no_lists, []);
     },
     check: () => `${sort_rows_digest(ascending)}|${sort_rows_digest(descending)}`,
     dispose: () => store.free(),
