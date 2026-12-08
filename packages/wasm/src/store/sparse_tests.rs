@@ -325,9 +325,7 @@ fn sparse_literal_page_load_writes_paged_columns_and_keeps_edited_cells() {
             2,
             offsets,
             &vec![KIND_NUMBER; offsets.len()],
-            &(1..=offsets.len())
-                .map(|value| f64_from_usize(value))
-                .collect::<Vec<_>>(),
+            &(1..=offsets.len()).map(f64_from_usize).collect::<Vec<_>>(),
             &[],
             &[0],
             &vec![9; offsets.len()],
@@ -364,7 +362,7 @@ fn packed_page_load_writes_paged_columns_and_updates_edited_cells() {
     store.set_formula(sheet, 2, 1, "=1+1", 0);
     let rows = 10;
     let cells = rows * 2;
-    let numbers: Vec<f64> = (0..cells).map(|offset| f64_from_usize(offset)).collect();
+    let numbers: Vec<f64> = (0..cells).map(f64_from_usize).collect();
     store.begin_page_load();
     let status = store.set_column_block_packed(
         sheet,

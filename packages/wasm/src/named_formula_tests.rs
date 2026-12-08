@@ -12,7 +12,8 @@ use crate::tests::support::{evaluations, number, string as text, tree_address};
 /// `sheet` as the scope argument of the name functions, where -1 is the
 /// workbook.
 fn sheet_scope(sheet: usize) -> i32 {
-    i32::try_from(sheet).unwrap()
+    // The tests' few sheets fit; a sheet past i32 would name no scope.
+    i32::try_from(sheet).unwrap_or(i32::MAX)
 }
 
 /// A store with one sheet, `Data`, holding 1, 2, 3 in A1:A3 and 10, 20, 30
