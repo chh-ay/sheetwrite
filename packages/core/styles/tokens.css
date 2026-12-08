@@ -137,7 +137,11 @@
     --sheetwrite-target,
     var(--sheetwrite-tier-row, calc(var(--sheetwrite-unit-length) * 7))
   );
-  --sheetwrite-size-check: var(--sheetwrite-tier-check, calc(var(--sheetwrite-unit-length) * 4));
+  /* A check, radio or switch box; --sheetwrite-checkbox-size is its hook. */
+  --sheetwrite-size-check: var(
+    --sheetwrite-checkbox-size,
+    var(--sheetwrite-tier-check, calc(var(--sheetwrite-unit-length) * 4))
+  );
   --sheetwrite-pill: calc(var(--sheetwrite-size-control) / 2);
 
   /* Radius scale, 2, 4, 6 and 8 at a 13 px body, times the host's scale.
@@ -324,7 +328,6 @@
     var(--sheetwrite-color-text)
   );
   --sheetwrite-focus-color: var(--sheetwrite-color-accent);
-  --sheetwrite-disabled-opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
 
   /* Elevation: a contact shadow, an ambient one and a faint ring, so a raised
      surface separates on any page. The dark theme strengthens them below. */

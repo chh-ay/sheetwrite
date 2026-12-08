@@ -1,22 +1,22 @@
 {
-  "reason": "Develop's sizes from CI's Delivery Size at 32721fc8e (first load 420,733 B, primary 408,761 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1652, #1655 and #1656, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason. The dax budget is the new family's first budget, CI's measured size plus the headroom: the DAX evaluator, loaded only when a workbook has measures; #1446.",
+  "reason": "Develop's sizes from CI's Delivery Size at 95226db2a (first load 421,377 B, primary 409,351 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1700, #1703, #1709, #1710 and #1711, together with that batch's lint baseline and shape ceiling update. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason. The dax budget is the new family's first budget, CI's measured size plus the headroom: the DAX evaluator, loaded only when a workbook has measures; #1446.",
   "engine": {
-    "firstLoadBrotliBytes": 422781,
+    "firstLoadBrotliBytes": 423425,
     "modules": {
-      "primary": 410809,
-      "stats": 26820,
-      "finance": 15814,
-      "engineering": 15101,
-      "math": 16196,
-      "array": 22330,
+      "primary": 411399,
+      "stats": 26838,
+      "finance": 15806,
+      "engineering": 15083,
+      "math": 16174,
+      "array": 22339,
       "lambda": 10045,
-      "text": 34793,
-      "dates": 4858,
-      "database": 4894,
-      "pivot": 111698,
-      "xlsx": 13341,
-      "memory": 27458,
-      "functions": 4288,
+      "text": 34784,
+      "dates": 4860,
+      "database": 4871,
+      "pivot": 111817,
+      "xlsx": 13328,
+      "memory": 27455,
+      "functions": 4295,
       "dax": 44565
     }
   }
