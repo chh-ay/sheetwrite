@@ -15,7 +15,9 @@
 
 import type {
   CellScalar,
+  DashboardItemExport,
   Measure,
+  PivotDefinition,
   SheetSnapshot,
   TableRelationship,
   WorkbookSnapshot,
@@ -27,6 +29,7 @@ import { RELATIONSHIPS_NS } from "../format.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { EngineContent, WorkbookWriteHook } from "../writer.js";
 import { escapeXml } from "../xml.js";
+import { DAX_FUNCTIONS } from "./dax-functions.js";
 import {
   type Model,
   type ModelColumn,
@@ -36,6 +39,10 @@ import {
   type ModelTable,
   writeItemData,
 } from "./item-data.js";
+import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
+import { type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
+import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
+import { retainedModelConnections } from "./retained-connections.js";
 
 const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
@@ -50,50 +57,9 @@ const CONNECTIONS_CONTENT =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml";
 /** [MS-XLSX] 2.1.6: the content type of the data model part. */
 const MODEL_CONTENT = "application/vnd.openxmlformats-officedocument.model+data";
-/** The model connection's name, which model pivot caches name too. */
-export const MODEL_CONNECTION_NAME = "ThisWorkbookDataModel";
-
-/**
- * DAX functions the measure language and DAX share with one meaning; a
- * measure that calls any other function is not written as DAX.
- */
-const DAX_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
-  [
-    "ABS",
-    "ALL",
-    "AND",
-    "AVERAGE",
-    "AVERAGEA",
-    "AVERAGEX",
-    "BLANK",
-    "CALCULATE",
-    "COUNT",
-    "COUNTA",
-    "COUNTBLANK",
-    "COUNTROWS",
-    "COUNTX",
-    "DISTINCTCOUNT",
-    "DIVIDE",
-    "FALSE",
-    "FILTER",
-    "IF",
-    "IFERROR",
-    "INT",
-    "ISBLANK",
-    "MAX",
-    "MAXX",
-    "MIN",
-    "MINX",
-    "NOT",
-    "OR",
-    "RELATED",
-    "ROUND",
-    "SUM",
-    "SUMX",
-    "TRUE",
-    "VALUES",
-  ].map((name) => [name, true]),
-);
+/** The model connection's name and ID, which model pivot caches name too. */
+const MODEL_CONNECTION_NAME = "ThisWorkbookDataModel";
+const MODEL_CONNECTION_ID = 1;
 
 /** Why a workbook's model is not written; the export reports it. */
 class ModelRefusal {
@@ -102,6 +68,12 @@ class ModelRefusal {
 
 /** What the export writes for the model. */
 export interface DataModelParts {
+  /** A cell formula, on the named sheet, with its GETPIVOTDATA calls over model pivots in Excel's model names. */
+  readonly formula: (formula: string, sheet: string) => string;
+  /** Whether these connections replace the retained `connections.xml` of the source file. */
+  readonly replacesRetained: boolean;
+  /** The native parts of each model pivot by ID, or why it stays in Sheetwrite metadata. */
+  readonly pivots: ReadonlyMap<string, ModelPivotParts | string>;
   readonly itemData: Uint8Array;
   readonly connections: string;
   /** Whole `<definedName>` elements, one per model table. */
@@ -359,8 +331,14 @@ function measure_expression(
   return expression;
 }
 
-/** The worksheet tables the model needs: related tables, measure tables and model pivot tables. */
-function source_tables(snapshot: WorkbookSnapshot): SourceTable[] {
+/**
+ * The worksheet tables the model needs: related tables, measure tables, model
+ * pivot tables, and the tables of the model of the file the workbook came from.
+ */
+function source_tables(
+  snapshot: WorkbookSnapshot,
+  retained_tables: ReadonlySet<string>,
+): SourceTable[] {
   const by_id = new Map<string, SourceTable>();
   for (const sheet of snapshot.sheets) {
     for (const table of sheet.tables ?? []) by_id.set(table.id, { table, sheet });
@@ -379,13 +357,28 @@ function source_tables(snapshot: WorkbookSnapshot): SourceTable[] {
       for (const field of pivot.source.model.fields) needed.add(field.table);
     }
   }
-  return [...by_id.values()].filter((source) => needed.has(source.table.id));
+  // Tables the file's own model had stay in it, for the pivots kept from that file.
+  return [...by_id.values()].filter(
+    (source) => needed.has(source.table.id) || retained_tables.has(source.table.name.toLowerCase()),
+  );
+}
+
+/** The model and how the workbook's tables map onto it. */
+interface BuiltModel {
+  readonly model: Model;
+  readonly sources: readonly SourceTable[];
+  /** Each model table's position, by stable table ID. */
+  readonly positions: ReadonlyMap<string, number>;
 }
 
 /** The model to write, or the reason it cannot be written. */
-function build_model(snapshot: WorkbookSnapshot, content: EngineContent): Model | ModelRefusal {
+function build_model(
+  snapshot: WorkbookSnapshot,
+  content: EngineContent,
+  retained_tables: ReadonlySet<string>,
+): BuiltModel | ModelRefusal {
   try {
-    const sources = source_tables(snapshot);
+    const sources = source_tables(snapshot, retained_tables);
     if (sources.length === 0) return new ModelRefusal("it has no model tables");
     const tables = sources.map((source) => model_table(source, content));
     const positions = new Map(sources.map((source, index) => [source.table.id, index]));
@@ -414,12 +407,13 @@ function build_model(snapshot: WorkbookSnapshot, content: EngineContent): Model 
         expression: measure_expression(measure, table_names, measure_names),
       };
     });
-    return {
+    const model: Model = {
       databaseId: derived_guid(`database ${tables.map((table) => table.name).join("\u0000")}`),
       tables,
       relationships,
       measures,
     };
+    return { model, sources, positions };
   } catch (error) {
     if (error instanceof ModelRefusal) return error;
     throw error;
@@ -427,14 +421,14 @@ function build_model(snapshot: WorkbookSnapshot, content: EngineContent): Model 
 }
 
 /** `connections.xml`: the model connection, then one worksheet connection per model table. */
-function connections_xml(model: Model): string {
+function connections_xml(model: Model, model_connection_id: number): string {
   const tables = model.tables.map(
     (table, index) =>
-      `<connection id="${index + 2}" name="WorksheetConnection_${escapeXml(table.name)}" type="102" refreshedVersion="8" minRefreshableVersion="5"><extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}"><x15:connection id="${escapeXml(table.name)}"><x15:rangePr sourceName="_xlcn.WorksheetConnection_${escapeXml(table.name)}"/></x15:connection></ext></extLst></connection>`,
+      `<connection id="${model_connection_id + index + 1}" name="WorksheetConnection_${escapeXml(table.name)}" type="102" refreshedVersion="8" minRefreshableVersion="5"><extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}"><x15:connection id="${escapeXml(table.name)}"><x15:rangePr sourceName="_xlcn.WorksheetConnection_${escapeXml(table.name)}"/></x15:connection></ext></extLst></connection>`,
   );
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="${MAIN_NS}">` +
-    `<connection id="1" keepAlive="1" name="${MODEL_CONNECTION_NAME}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5"><dbPr connection="Data Model Connection" command="Model" commandType="1"/><olapPr sendLocale="1" rowDrillCount="1000"/><extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}"><x15:connection id="" model="1"/></ext></extLst></connection>` +
+    `<connection id="${model_connection_id}" keepAlive="1" name="${MODEL_CONNECTION_NAME}" description="Data Model" type="5" refreshedVersion="8" minRefreshableVersion="5"><dbPr connection="Data Model Connection" command="Model" commandType="1"/><olapPr sendLocale="1" rowDrillCount="1000"/><extLst><ext uri="${CONNECTION_EXTENSION}" xmlns:x15="${X15_NS}"><x15:connection id="" model="1"/></ext></extLst></connection>` +
     `${tables.join("")}</connections>`
   );
 }
@@ -466,29 +460,108 @@ export function prepareDataModel(
   /** Whether another writer already writes `connections.xml`, which a workbook has one of. */
   connectionsTaken: boolean,
 ): DataModelParts | undefined {
-  const keeps_connections = snapshot.workbook.xlsxSource?.graphs.some((graph) =>
-    graph.type.endsWith("/connections"),
-  );
-  const model =
-    keeps_connections || connectionsTaken
+  const retained = retainedModelConnections(snapshot, context);
+  const built =
+    // A retained connections part declares its own content type, which is not another writer's.
+    retained === "other" || (connectionsTaken && retained === undefined)
       ? new ModelRefusal("the workbook has other data connections")
-      : build_model(snapshot, content);
-  if (model instanceof ModelRefusal) {
+      : build_model(snapshot, content, retained?.tableNames ?? new Set());
+  if (built instanceof ModelRefusal) {
     emitWarning(context, {
       code: "unsupported-feature",
-      message: `The data model was not written as an Excel data model because ${model.reason}; Sheetwrite metadata keeps it`,
+      message: `The data model was not written as an Excel data model because ${built.reason}; Sheetwrite metadata keeps it`,
     });
     return undefined;
   }
+  const plan = planModelPivots(
+    snapshot,
+    built.model,
+    built.sources.map((source) => source.table),
+    built.positions,
+  );
+  const model: Model = { ...built.model, implicitMeasures: plan.implicitMeasures };
+  const connection_id =
+    typeof retained === "object" ? retained.modelConnectionId : MODEL_CONNECTION_ID;
+  const outputs = new Map(
+    (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
+  );
+  const pivots = new Map<string, ModelPivotParts | string>();
+  for (const [id, pivot] of plan.pivots) {
+    pivots.set(
+      id,
+      typeof pivot === "string"
+        ? pivot
+        : modelPivotParts(model, pivot, connection_id, row_labels(pivot.pivot, outputs.get(id))),
+    );
+  }
+  const targets = formula_targets(snapshot, content, model, plan);
   return {
+    pivots,
+    formula: (formula, sheet) => modelNamesFormula(formula, sheet, targets),
+    replacesRetained: retained !== undefined,
     itemData: writeItemData(model),
-    connections: connections_xml(model),
+    connections: connections_xml(model, connection_id),
     definedNames: model.tables.map(
       (table) =>
         `<definedName name="_xlcn.WorksheetConnection_${escapeXml(table.name)}" hidden="1">${escapeXml(table.name)}[]</definedName>`,
     ),
     extension: extension_xml(model),
   };
+}
+
+/**
+ * The items of the one row field of `pivot` as its current output `shown`
+ * lists them, or undefined when the pivot has another layout or the output
+ * does not list them as distinct text.
+ */
+function row_labels(
+  pivot: PivotDefinition,
+  shown: DashboardItemExport | undefined,
+): string[] | undefined {
+  if (pivot.rows.length !== 1 || pivot.columns.length > 0 || pivot.valuesOnRows === true) {
+    return undefined;
+  }
+  if (shown?.headerRows === undefined || shown.labelCols !== 1) return undefined;
+  const end = shown.cells.length - (pivot.columnTotals === false ? 0 : 1);
+  const labels = shown.cells.slice(shown.headerRows, end).map((line) => line[0]);
+  const texts = labels.filter(
+    (label): label is string => typeof label === "string" && label !== "",
+  );
+  return texts.length > 0 && texts.length === labels.length && new Set(texts).size === texts.length
+    ? texts
+    : undefined;
+}
+
+/** The model pivots export writes natively, as GETPIVOTDATA calls name them. */
+function formula_targets(
+  snapshot: WorkbookSnapshot,
+  content: EngineContent,
+  model: Model,
+  plan: ModelPivotPlan,
+): PivotFormulaTarget[] {
+  const targets: PivotFormulaTarget[] = [];
+  for (const sheet of snapshot.sheets) {
+    const outputs = content.pivotOutputs?.find((entry) => entry.sheet === sheet.id)?.items;
+    for (const pivot of sheet.pivots ?? []) {
+      const planned = plan.pivots.get(pivot.id);
+      if (planned === undefined || typeof planned === "string") continue;
+      const cells = outputs?.find((item) => item.id === pivot.id)?.cells ?? [[]];
+      const { row, col } = pivot.anchor;
+      targets.push({
+        sheet: sheet.name,
+        rows: [row, row + Math.max(1, cells.length) - 1],
+        columns: [col, col + Math.max(1, ...cells.map((line) => line.length)) - 1],
+        values: planned.values,
+        fields: [...pivot.rows, ...pivot.columns].flatMap((index) => {
+          const field = planned.fields[index];
+          const table = field && model.tables[field.table];
+          const column = field && table?.columns[field.column];
+          return table && column ? [{ table: table.name, column: column.name }] : [];
+        }),
+      });
+    }
+  }
+  return targets;
 }
 
 /** `preserved` plus the data model parts of `snapshot`. */
@@ -505,28 +578,34 @@ export function withDataModel(
   if (!parts) return preserved;
   const workbook_xml = preserved?.workbookXml;
   const own_count = preserved?.workbookRelationships?.length ?? 0;
+  // Replacing the retained connections part keeps its relationship and content type.
+  const own = parts.replacesRetained;
   return {
     ...preserved,
     workbookRelationships: [
       ...(preserved?.workbookRelationships ?? []),
-      { type: CONNECTIONS_REL, target: "connections.xml" },
+      ...(own ? [] : [{ type: CONNECTIONS_REL, target: "connections.xml" }]),
       { type: POWER_PIVOT_DATA_REL, target: "model/item.data" },
     ],
     contentTypeOverrides: [
       ...(preserved?.contentTypeOverrides ?? []),
-      { part: "xl/connections.xml", contentType: CONNECTIONS_CONTENT },
+      ...(own ? [] : [{ part: "xl/connections.xml", contentType: CONNECTIONS_CONTENT }]),
     ],
     contentTypeDefaults: [
       ...(preserved?.contentTypeDefaults ?? []),
       { extension: "data", contentType: MODEL_CONTENT },
     ],
     definedNames: [...(preserved?.definedNames ?? []), ...parts.definedNames],
+    modelPivot: (pivot) => parts.pivots.get(pivot.id),
+    modelFormula: parts.formula,
     workbookExtensions: [...(preserved?.workbookExtensions ?? []), parts.extension],
     ...(workbook_xml
       ? { workbookXml: (ids: readonly string[]) => workbook_xml(ids.slice(0, own_count)) }
       : {}),
     *parts() {
-      yield* preserved?.parts?.() ?? [];
+      for (const part of preserved?.parts?.() ?? []) {
+        if (part.name !== "xl/connections.xml") yield part;
+      }
       yield { name: "xl/connections.xml", data: new TextEncoder().encode(parts.connections) };
       yield { name: "xl/model/item.data", data: parts.itemData };
     },

@@ -406,6 +406,7 @@ interface ChartAxis
     numberFormat?: string;
     majorGridlines?: boolean;
     minorGridlines?: boolean;
+    reverse?: boolean;
   }
 
 interface ChartCategoryLevel
@@ -534,12 +535,35 @@ interface ChartLine
       | "none";
     width?: number;
     dash?: ChartDash;
+    cap?: ChartLineCap;
+    join?: ChartLineJoin;
+    compound?: ChartLineCompound;
   }
+
+type ChartLineCap
+  export type ChartLineCap = "flat"
+    | "square"
+    | "round";
+
+type ChartLineCompound
+  export type ChartLineCompound = "single"
+    | "double"
+    | "thickThin"
+    | "thinThick"
+    | "triple";
+
+type ChartLineJoin
+  export type ChartLineJoin = "round"
+    | "bevel"
+    | "miter";
 
 interface ChartMarker
   export interface ChartMarker {
     symbol?: ChartMarkerSymbol;
     size?: number;
+    fill?: ChartColor
+      | "none";
+    line?: ChartLine;
   }
 
 type ChartMarkerSymbol
@@ -584,6 +608,7 @@ interface ChartSeries
     values: ChartRange;
     categories?: ChartRange;
     marker?: ChartMarker;
+    smooth?: boolean;
     dataLabels?: ChartDataLabels;
     fill?: ChartColor
       | "none";

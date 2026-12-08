@@ -124,7 +124,8 @@ describe("renderChartSvg", () => {
       const inner_middle = (number_attribute(inner[0], "y") + number_attribute(inner[1], "y")) / 2;
       const dividers = [...svg.querySelectorAll(".sheetwrite-chart-category-dividers line")];
 
-      expect(contents(outer)).toEqual(["East", "West"]);
+      // A bar chart runs its categories bottom up, so West is drawn first, at the top.
+      expect(contents(outer)).toEqual(["West", "East"]);
       expect(outer.every(is_upward)).toBe(true);
       expect(number_attribute(outer[0], "x")).toBeLessThan(number_attribute(inner[0], "x"));
       expect(number_attribute(outer[0], "y")).toBeCloseTo(inner_middle);
@@ -536,7 +537,8 @@ describe("legend", () => {
       "path",
     ]);
     const line = keys(render(chartView("line", [NORTH])))[0];
-    expect(line?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+h28$/);
+    const [[x0 = 0] = [], [x1 = 0] = []] = path_points(line?.getAttribute("d"));
+    expect(x1 - x0).toBe(28);
     const scatter = keys(render(chartView("scatter", [NORTH])));
     expect(scatter).toHaveLength(1);
     expect(scatter[0]?.getAttribute("d")).toContain("a");
@@ -585,5 +587,118 @@ describe("legend", () => {
     // Entries in one column share their x, so there are fewer distinct xs than entries.
     expect(xs.length).toBeLessThan(items.length);
     expect(xs.length * ys.length).toBeGreaterThanOrEqual(items.length);
+  });
+});
+
+// Excel 16.0.20625's bar charts, from `Chart.Export` pictures of charts it built.
+describe("category order", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [3, 5, 7, 6], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const label_y = (svg: Element, text: string) =>
+    number_attribute(
+      [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+        (node) => node.textContent === text,
+      ),
+      "y",
+    );
+  const bar_ys = (svg: Element, series: number) =>
+    [...svg.querySelectorAll(".sheetwrite-chart-series")][series]?.querySelectorAll(
+      ".sheetwrite-chart-bar",
+    ) ?? [];
+
+  it("puts a bar chart's first category next to the origin and its first series lowest", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH]));
+    expect(label_y(svg, "Q1")).toBeGreaterThan(label_y(svg, "Q4"));
+    const north_q1 = number_attribute(bar_ys(svg, 0)[0], "y");
+    const south_q1 = number_attribute(bar_ys(svg, 1)[0], "y");
+    expect(north_q1).toBeGreaterThan(south_q1);
+  });
+
+  it("runs reversed categories from the top of a bar chart, with the value axis over the plot", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH], { axes: { y: { reverse: true } } }));
+    expect(label_y(svg, "Q1")).toBeLessThan(label_y(svg, "Q4"));
+    const value_label = svg.querySelector(".sheetwrite-chart-value-axis text");
+    expect(number_attribute(value_label, "y")).toBeLessThan(label_y(svg, "Q1"));
+  });
+
+  it("lists a reversed bar chart's legend top down, as its bars run", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH], { axes: { y: { reverse: true } } }));
+    expect(texts(svg, ".sheetwrite-chart-legend-item text")).toEqual(["North", "South"]);
+  });
+
+  it("runs reversed categories of a column chart from the right, with the value axis there", () => {
+    const svg = render(chartView("column", [NORTH, SOUTH], { axes: { x: { reverse: true } } }));
+    const label_x = (text: string) =>
+      number_attribute(
+        [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+          (node) => node.textContent === text,
+        ),
+        "x",
+      );
+    expect(label_x("Q1")).toBeGreaterThan(label_x("Q4"));
+    const value_label = svg.querySelector(".sheetwrite-chart-value-axis text");
+    expect(value_label?.getAttribute("text-anchor")).toBe("start");
+  });
+});
+
+// Excel 16.0.20625's lines and markers, from its `Chart.Export` pictures and its saved files.
+describe("lines and markers", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const lines = (svg: Element) => [...svg.querySelectorAll(".sheetwrite-chart-line")];
+  const chart_series = () => ({
+    values: { sheet: "s", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } },
+  });
+
+  it("draws Excel's 2.25 pt line with round caps and joins", () => {
+    const [line] = lines(render(chartView("line", [NORTH])));
+    expect(line?.getAttribute("stroke-width")).toBe("3");
+    expect([line?.getAttribute("stroke-linecap"), line?.getAttribute("stroke-linejoin")]).toEqual([
+      "round",
+      "round",
+    ]);
+  });
+
+  it("draws a Smoothed line in curves and a Double line as two strokes", () => {
+    const smooth = render(
+      chartView("line", [NORTH], { series: [{ ...chart_series(), smooth: true }] }),
+    );
+    expect(lines(smooth)[0]?.getAttribute("d")).toContain("C");
+    const double = render(
+      chartView("line", [NORTH], {
+        series: [{ ...chart_series(), line: { width: 6, compound: "double", cap: "flat" } }],
+      }),
+    );
+    const strokes = lines(double);
+    expect(strokes).toHaveLength(2);
+    expect(strokes.map((stroke) => stroke.getAttribute("stroke-width"))).toEqual([
+      "2.6666666666666665",
+      "2.6666666666666665",
+    ]);
+    expect(strokes[0]?.getAttribute("stroke-linecap")).toBe("butt");
+  });
+
+  it("fills and outlines markers with their Fill and Border, and draws Dash as a bar", () => {
+    const svg = render(
+      chartView("line", [NORTH], {
+        series: [
+          {
+            ...chart_series(),
+            marker: {
+              symbol: "dash",
+              size: 12,
+              fill: "#ffff00",
+              line: { color: "#ff0000", width: 1.5 },
+            },
+          },
+        ],
+      }),
+    );
+    const markers = svg.querySelector(".sheetwrite-chart-markers");
+    expect(markers?.getAttribute("fill")).toBe("#ffff00");
+    expect([markers?.getAttribute("stroke"), markers?.getAttribute("stroke-width")]).toEqual([
+      "#ff0000",
+      "2",
+    ]);
+    expect(markers?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+h16v4h-16Z/);
   });
 });

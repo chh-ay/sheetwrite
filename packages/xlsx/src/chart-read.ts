@@ -2,6 +2,7 @@ import type {
   ChartAnchor,
   ChartDefinition,
   ChartKind,
+  ChartLine,
   ChartRange,
   ChartSeries,
   DocumentValidationResult,
@@ -19,6 +20,7 @@ import {
   readChartColors,
   readChartLabels,
   readDataTable,
+  legendBottomUp,
   readLegend,
   drawnLine,
   drawnMarker,
@@ -337,10 +339,10 @@ function read_definition(
   // Slices are not counted here; only a bar chart's entries are numbered from the end.
   const legend_count =
     kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
-  const legend = legend_node
-    ? readLegend(legend_node, kind, legend_count)
-    : { legend: "none" as const };
   const axes = read_axes(plot_area, plot, kind);
+  const legend = legend_node
+    ? readLegend(legend_node, legendBottomUp({ kind, ...(axes ? { axes } : {}) }), legend_count)
+    : { legend: "none" as const };
   return {
     id,
     anchor,
@@ -515,8 +517,18 @@ function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): 
   // before 0.8.0, which reads as automatic; both read back as none.
   for (const [index, series] of chart.series.entries()) {
     const source = authored.series[index];
+    // The line's written defaults read back as Automatic where the authored line left them so.
     if (source?.line === undefined && same_fields(series.line, drawnLine(chart.kind, undefined))) {
       delete series.line;
+    } else if (series.line !== undefined) {
+      const line: ChartLine = { ...series.line };
+      const drawn = drawnLine(chart.kind, {});
+      for (const key of Object.keys(drawn) as (keyof ChartLine)[]) {
+        if (source?.line?.[key] === undefined && line[key] === drawn[key]) delete line[key];
+      }
+      // An empty authored line still means a line on a scatter series.
+      if (Object.keys(line).length === 0 && source?.line === undefined) delete series.line;
+      else series.line = line;
     }
     const { marker } = series;
     if (

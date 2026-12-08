@@ -224,7 +224,8 @@ describe("native XLSX charts", () => {
       for (const entry of series(kind)) expect(entry).toContain('<c:smooth val="0"/></c:ser>');
     }
     const [, line_other = ""] = series("line");
-    expect(line_other).toContain('<a:ln w="19050">');
+    expect(line_other).toContain('<a:ln w="28575" cap="rnd">');
+    expect(line_other).toContain("<a:round/></a:ln>");
     expect(line_other).toContain('<c:marker><c:symbol val="none"/></c:marker>');
     expect(chart("line")).toContain('<c:marker val="1"/><c:axId');
     const [, scatter_other = ""] = series("scatter");
@@ -299,6 +300,71 @@ describe("native XLSX charts", () => {
     expect(pie?.title).toBe("Sales");
   });
 
+  // Excel 16.0.20625 saves Categories in reverse order as the category axis's
+  // `orientation maxMin`, with the value axis at the top of a bar chart.
+  it("round trips Categories in reverse order as Excel saves it", async () => {
+    const snapshot = authored();
+    const [column, bar] = sheetAt(snapshot).charts ?? [];
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    column.axes = { ...column.axes, x: { ...column.axes?.x, reverse: true } };
+    bar.axes = { ...bar.axes, y: { ...bar.axes?.y, reverse: true } };
+    const bytes = await toXlsxWorkbook(snapshot);
+    const bar_xml = partText(bytes, "xl/charts/sheetwrite-chart1-2.xml");
+    expect(bar_xml).toMatch(/<c:catAx>.*?<c:orientation val="maxMin"\/>.*?<\/c:catAx>/);
+    expect(bar_xml).toMatch(/<c:valAx>.*?<c:axPos val="t"\/>/);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toMatch(
+      /<c:valAx>.*?<c:axPos val="r"\/>/,
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column?.axes?.x?.reverse).toBe(true);
+    expect(restored_bar?.axes?.y?.reverse).toBe(true);
+  });
+
+  // Excel 16.0.20625 saves Cap, Compound and Join as `a:ln`'s `cap` and `cmpd` and its join
+  // element, Smoothed line as `c:smooth val="1"`, and a marker's Fill and Border in its `c:spPr`.
+  it("round trips line Cap, Join, Compound, Smoothed line and marker Fill and Border", async () => {
+    const snapshot = authored();
+    const line_chart = sheetAt(snapshot).charts?.find((chart) => chart.kind === "line");
+    const [first] = line_chart?.series ?? [];
+    if (!first) throw new Error("authored workbook has no line series");
+    const scatter = sheetAt(snapshot).charts?.find((chart) => chart.kind === "scatter");
+    const scatter_other = scatter?.series[1];
+    // A scatter series with an all-Automatic line draws one, so its `{}` line must survive.
+    if (scatter_other) scatter_other.line = {};
+    Object.assign(first, {
+      line: { color: "#c2410c", width: 4, cap: "square", join: "miter", compound: "thickThin" },
+      smooth: true,
+      marker: {
+        symbol: "triangle",
+        size: 9,
+        fill: "#ffff00",
+        line: { color: "#ff0000", width: 1.5 },
+      },
+    });
+    const bytes = await toXlsxWorkbook(snapshot);
+    const xml = partText(bytes, "xl/charts/sheetwrite-chart1-3.xml");
+    expect(xml).toContain('<a:ln w="50800" cap="sq" cmpd="thickThin">');
+    expect(xml).toContain('<a:miter lim="800000"/></a:ln>');
+    expect(xml).toContain('<c:smooth val="1"/></c:ser>');
+    expect(xml).toContain(
+      '<c:marker><c:symbol val="triangle"/><c:size val="9"/><c:spPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr></c:marker>',
+    );
+    const restored = sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts?.find(
+      (chart) => chart.kind === "line",
+    );
+    expect(restored?.series[0]).toMatchObject({
+      line: { color: "#c2410c", width: 4, cap: "square", join: "miter", compound: "thickThin" },
+      smooth: true,
+      marker: {
+        symbol: "triangle",
+        size: 9,
+        fill: "#ffff00",
+        line: { color: "#ff0000", width: 1.5 },
+      },
+    });
+  });
+
   it("writes no drawing or chart part for a workbook without charts", async () => {
     const snapshot = authored();
     delete sheetAt(snapshot).charts;
@@ -349,9 +415,9 @@ describe("native XLSX charts", () => {
 
     expect(chart?.kind).toBe("line");
     expect(chart?.series).toEqual([
-      // The file has no markers, so Excel draws its automatic ones.
-      { name: "1st Column", values: range(source.id, 0, 0, 5, 0), marker: {} },
-      { name: "2nd Column", values: range(source.id, 0, 1, 5, 1), marker: {} },
+      // The file has no markers or smoothing, so Excel draws its automatic markers, smoothed.
+      { name: "1st Column", values: range(source.id, 0, 0, 5, 0), marker: {}, smooth: true },
+      { name: "2nd Column", values: range(source.id, 0, 1, 5, 1), marker: {}, smooth: true },
     ]);
     // `xdr:rowOff` 19049 EMU is 2 px at 9525 EMU per pixel.
     expect(chart?.anchor).toMatchObject({ row: 0, col: 0, offsetX: 0 });

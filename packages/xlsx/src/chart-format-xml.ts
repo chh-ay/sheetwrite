@@ -9,6 +9,9 @@ import type {
   ChartKind,
   ChartLabelPosition,
   ChartLine,
+  ChartLineCap,
+  ChartLineCompound,
+  ChartLineJoin,
   ChartMarker,
   ChartMarkerSymbol,
   ChartSeries,
@@ -161,10 +164,45 @@ function line_xml(
   color: ChartColor | ChartPaletteColor | undefined,
 ): string {
   const dash = line?.dash === undefined ? "" : `<a:prstDash val="${DASH_CODES[line.dash]}"/>`;
-  const width = line?.width === undefined ? "" : ` w="${Math.round(line.width * EMU_PER_POINT)}"`;
-  const content = fill_xml(color) + dash;
-  if (content === "" && width === "") return "";
-  return `<a:ln${width}>${content}</a:ln>`;
+  const join = line?.join === undefined ? "" : JOIN_XML[line.join];
+  const attributes =
+    (line?.width === undefined ? "" : ` w="${Math.round(line.width * EMU_PER_POINT)}"`) +
+    (line?.cap === undefined ? "" : ` cap="${CAP_CODES[line.cap]}"`) +
+    (line?.compound === undefined ? "" : ` cmpd="${COMPOUND_CODES[line.compound]}"`);
+  // CT_LineProperties: the fill, the dash, then the join.
+  const content = fill_xml(color) + dash + join;
+  if (content === "" && attributes === "") return "";
+  return `<a:ln${attributes}>${content}</a:ln>`;
+}
+
+/** DrawingML's `cap` codes of the Cap types. */
+const CAP_CODES: Readonly<Record<ChartLineCap, string>> = {
+  flat: "flat",
+  square: "sq",
+  round: "rnd",
+};
+
+/** DrawingML's `cmpd` codes of the Compound types. */
+const COMPOUND_CODES: Readonly<Record<ChartLineCompound, string>> = {
+  single: "sng",
+  double: "dbl",
+  thickThin: "thickThin",
+  thinThick: "thinThick",
+  triple: "tri",
+};
+
+/** The join element of each Join type; Excel writes a miter with its 800% limit. */
+const JOIN_XML: Readonly<Record<ChartLineJoin, string>> = {
+  round: "<a:round/>",
+  bevel: "<a:bevel/>",
+  miter: '<a:miter lim="800000"/>',
+};
+
+/** The Join type of an `a:ln`'s join element. */
+function join_of(outline: XmlElement): ChartLineJoin | undefined {
+  if (xmlChild(outline, "round")) return "round";
+  if (xmlChild(outline, "bevel")) return "bevel";
+  return xmlChild(outline, "miter") ? "miter" : undefined;
 }
 
 /**
@@ -190,18 +228,25 @@ export function shapeXml(
  */
 export function drawnMarker(kind: ChartKind, marker: ChartMarker | undefined): ChartMarker {
   const symbol = marker === undefined && kind === "line" ? "none" : (marker?.symbol ?? "circle");
-  return symbol === "none"
-    ? { symbol }
-    : { symbol, size: marker?.size ?? CHART_AUTOMATIC_MARKER_POINTS };
+  if (symbol === "none") return { symbol };
+  const { fill, line } = marker ?? {};
+  return {
+    symbol,
+    size: marker?.size ?? CHART_AUTOMATIC_MARKER_POINTS,
+    ...(fill === undefined ? {} : { fill }),
+    ...(line === undefined ? {} : { line }),
+  };
 }
 
+/** A `c:marker`; its `c:spPr` holds the Fill and Border, or the palette's automatic color. */
 function marker_xml(marker: ChartMarker, automatic: ChartPaletteColor | undefined): string {
   const size = marker.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
-  const colors =
-    automatic && marker.symbol !== "none"
-      ? `<c:spPr>${fill_xml(automatic)}${line_xml(undefined, automatic)}</c:spPr>`
-      : "";
-  return `<c:marker><c:symbol val="${marker.symbol}"/>${size}${colors}</c:marker>`;
+  const shape =
+    marker.symbol === "none"
+      ? ""
+      : fill_xml(marker.fill ?? automatic) + line_xml(marker.line, marker.line?.color ?? automatic);
+  const properties = shape === "" ? "" : `<c:spPr>${shape}</c:spPr>`;
+  return `<c:marker><c:symbol val="${marker.symbol}"/>${size}${properties}</c:marker>`;
 }
 
 /**
@@ -211,7 +256,8 @@ function marker_xml(marker: ChartMarker, automatic: ChartPaletteColor | undefine
  */
 export function drawnLine(kind: ChartKind, line: ChartLine | undefined): ChartLine {
   if (kind === "scatter" && line === undefined) return { color: "none" };
-  return { width: CHART_AUTOMATIC_LINE_POINTS, ...line };
+  // Excel's lines have flat caps and miter joins unless told; the renderer's are round.
+  return { width: CHART_AUTOMATIC_LINE_POINTS, cap: "round", join: "round", ...line };
 }
 
 /** A `c:dLbls` for `labels`, or nothing without labels. */
@@ -263,7 +309,8 @@ export function seriesFormatXml(
 export function scalingXml(axis: ChartAxis | undefined, value: boolean): string {
   const max = value && axis?.max !== undefined ? `<c:max val="${axis.max}"/>` : "";
   const min = value && axis?.min !== undefined ? `<c:min val="${axis.min}"/>` : "";
-  return `<c:scaling><c:orientation val="minMax"/>${max}${min}</c:scaling>`;
+  const orientation = !value && axis?.reverse ? "maxMin" : "minMax";
+  return `<c:scaling><c:orientation val="${orientation}"/>${max}${min}</c:scaling>`;
 }
 
 /** The gridlines of an axis: by default, major gridlines on the value axis only. */
@@ -297,10 +344,16 @@ export function dataTableXml(table: ChartDataTable | undefined): string {
 /**
  * The position of entry `index` in a legend of `count` entries. Excel 16.0.20625
  * numbers a `c:legendEntry` by its place in the legend, which runs bottom up
- * on a bar chart, so it is its own inverse.
+ * (`bottom_up`) on a bar chart without Categories in reverse order, so it is
+ * its own inverse.
  */
-function legend_place(kind: ChartKind, count: number, index: number): number {
-  return kind === "bar" ? count - 1 - index : index;
+function legend_place(bottom_up: boolean, count: number, index: number): number {
+  return bottom_up ? count - 1 - index : index;
+}
+
+/** Whether `chart`'s legend lists its series bottom up, as a bar chart's bars stack. */
+export function legendBottomUp(chart: Pick<ChartDefinition, "kind" | "axes">): boolean {
+  return chart.kind === "bar" && chart.axes?.y?.reverse !== true;
 }
 
 /**
@@ -315,7 +368,7 @@ export function legendXml(chart: ChartDefinition, count: number): string {
     ];
   const deleted = (chart.deletedLegendEntries ?? [])
     .filter((index) => index < count)
-    .map((index) => legend_place(chart.kind, count, index))
+    .map((index) => legend_place(legendBottomUp(chart), count, index))
     .toSorted((left, right) => left - right)
     .map((place) => `<c:legendEntry><c:idx val="${place}"/><c:delete val="1"/></c:legendEntry>`)
     .join("");
@@ -354,7 +407,7 @@ function boolean_of(element: XmlElement | undefined): boolean | undefined {
  */
 export function readLegend(
   legend: XmlElement,
-  kind: ChartKind,
+  bottom_up: boolean,
   count: number,
 ): Pick<ChartDefinition, "legend" | "legendOverlay" | "deletedLegendEntries"> {
   const code = value_of(legend, "legendPos") ?? "r";
@@ -366,7 +419,7 @@ export function readLegend(
     .filter((entry) => boolean_of(xmlChild(entry, "delete")))
     .map((entry) => Number(value_of(entry, "idx") ?? Number.NaN))
     .filter((place) => Number.isInteger(place) && place >= 0 && place < count)
-    .map((place) => legend_place(kind, count, place))
+    .map((place) => legend_place(bottom_up, count, place))
     .toSorted((left, right) => left - right);
   return {
     legend: position,
@@ -478,6 +531,9 @@ export function readShape(
         color: fill_of(outline, line ? key : undefined),
         width: width >= 0 && width <= MAX_LINE_POINTS ? width : undefined,
         dash: code_name(DASH_CODES, value_of(outline, "prstDash")),
+        cap: code_name(CAP_CODES, xmlAttribute(outline, "cap")),
+        join: join_of(outline),
+        compound: code_name(COMPOUND_CODES, xmlAttribute(outline, "cmpd")),
       }),
   });
 }
@@ -519,7 +575,7 @@ export function readSeriesFormat(
   series: XmlElement,
   chart: Pick<ChartDefinition, "kind" | "colors" | "dataLabels">,
   index: number,
-): Pick<ChartSeries, "fill" | "line" | "marker" | "dataLabels"> {
+): Pick<ChartSeries, "fill" | "line" | "marker" | "smooth" | "dataLabels"> {
   const automatic = automatic_color(chart, index) ?? {
     theme: `accent${(index % ACCENT_COUNT) + 1}`,
     mix: 0,
@@ -528,9 +584,15 @@ export function readSeriesFormat(
   const symbol = value_of(marker, "symbol");
   const size = number_of(marker, "size");
   const markers = LINE_KINDS.has(chart.kind);
+  const marker_shape = xmlChild(marker ?? series, "spPr");
+  const marker_fill = marker ? readShape(marker_shape, automatic, false)?.fill : undefined;
+  const marker_line = marker ? readShape(marker_shape, automatic, true)?.line : undefined;
+  // Excel smooths a line or scatter series without `c:smooth`.
+  const smooth = markers && (boolean_of(xmlChild(series, "smooth")) ?? true);
   return {
     ...readShape(xmlChild(series, "spPr"), automatic, markers),
     ...defined({
+      smooth: smooth ? true : undefined,
       // Excel draws its automatic marker on a line or scatter series without one.
       marker:
         (marker &&
@@ -546,6 +608,8 @@ export function readSeriesFormat(
               size <= MAX_MARKER_POINTS
                 ? size
                 : undefined,
+            fill: marker_fill,
+            line: marker_line,
           })) ??
         (markers ? {} : undefined),
       dataLabels: read_labels(xmlChild(series, "dLbls"), chart.dataLabels !== undefined),
@@ -574,6 +638,8 @@ export function readAxis(axis: XmlElement | undefined, value: boolean): ChartAxi
     numberFormat: format_of(axis),
     majorGridlines: major === value ? undefined : major,
     minorGridlines: xmlChild(axis, "minorGridlines") ? true : undefined,
+    // Categories in reverse order; a value axis in reverse order is not drawn.
+    reverse: !bounded && value_of(scaling, "orientation") === "maxMin" ? true : undefined,
   });
 }
 
