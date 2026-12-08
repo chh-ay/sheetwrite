@@ -1743,6 +1743,29 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
   await expect(labels.first()).toBeVisible();
 });
 
+test("Format Axis › Categories in reverse order runs the categories from the far end", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const leftmost = () =>
+    chart.locator(".sheetwrite-chart-category-axis text").first().textContent();
+  const labels = await chart.locator(".sheetwrite-chart-category-axis text").allTextContents();
+
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: /Horizontal \(Category\) Axis/ }).click();
+  await pane.getByRole("checkbox", { name: "Categories in reverse order" }).check();
+  // The first category no longer sits at the left.
+  await expect.poll(leftmost).not.toBe(labels[0]);
+});
+
 test("Format Legend moves the legend to Top Right and deletes an entry", async ({ page }) => {
   await open(page, 1_440, 900);
   await insert_sales_chart(page);
