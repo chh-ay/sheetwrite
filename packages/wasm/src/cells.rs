@@ -186,14 +186,14 @@ type DenseBuffers = (Vec<u8>, Vec<u64>, Vec<u32>);
 /// Empty dense buffers for a grid, or an error when the grid is over
 /// [`MAX_DENSE_CELLS`] or memory runs out.
 fn try_dense_buffers(n_cols: usize, row_count: usize) -> Result<DenseBuffers, String> {
-    let len = checked_dense_cell_count(n_cols, row_count).ok_or_else(|| {
+    let length = checked_dense_cell_count(n_cols, row_count).ok_or_else(|| {
         format!(
             "dense sheet resource limit exceeded: {n_cols} columns by {row_count} rows exceeds {MAX_DENSE_CELLS} cells"
         )
     })?;
-    let kind = dense_buffer(len, KIND_EMPTY, "kinds")?;
-    let payload = dense_buffer(len, 0, "payloads")?;
-    let style = dense_buffer(len, 0, "styles")?;
+    let kind = dense_buffer(length, KIND_EMPTY, "kinds")?;
+    let payload = dense_buffer(length, 0, "payloads")?;
+    let style = dense_buffer(length, 0, "styles")?;
     Ok((kind, payload, style))
 }
 
@@ -1196,13 +1196,13 @@ impl CellRun<'_> {
             });
         }
         let offset = self.start - self.source_base;
-        let len = self.end - self.start;
-        if !self.is_local && !self.loaded.is_some_and(|bits| all_bits(bits, offset, len)) {
+        let span = self.end - self.start;
+        if !self.is_local && !self.loaded.is_some_and(|bits| all_bits(bits, offset, span)) {
             return None;
         }
         Some(RawCells {
-            kinds: &self.kinds[offset..offset + len],
-            payloads: &self.payloads[offset..offset + len],
+            kinds: &self.kinds[offset..offset + span],
+            payloads: &self.payloads[offset..offset + span],
         })
     }
 
