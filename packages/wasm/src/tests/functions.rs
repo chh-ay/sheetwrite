@@ -76,8 +76,8 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=AVG(\"x\")", "#VALUE!"),
             ("=MIN(\"x\")", "#VALUE!"),
             ("=MAX(\"x\")", "#VALUE!"),
-            ("=MIN()", "0"),
-            ("=MAX()", "0"),
+            ("=MIN()", "#VALUE!"),
+            ("=MAX()", "#VALUE!"),
             ("=AND()", "#VALUE!"),
             ("=OR()", "#VALUE!"),
             ("=AND(C1:C3,TRUE)", "TRUE"),
@@ -89,7 +89,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=POWER(2)", "#VALUE!"),
             ("=PRODUCT()", "#VALUE!"),
             ("=SUMPRODUCT()", "#VALUE!"),
-            ("=IFERROR(1/0)", "0"),
+            ("=IFERROR(1/0)", "#VALUE!"),
             ("=IFNA(2,1/0)", "2"),
             ("=IFS(FALSE,1/0,TRUE,8)", "8"),
             ("=SWITCH(2,1,1/0,2,9,1/0)", "9"),
@@ -205,7 +205,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
     let na = u32_from_usize(crate::types::FormulaError::Na.slot());
     let div_zero = u32_from_usize(crate::types::FormulaError::DivZero.slot());
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 12);
+    let sheet = store.add_sheet(3, 13);
     // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.
     store.set_number(sheet, 0, 0, 4.0, 0);
     assert!(store.set_error(sheet, 1, 0, na, 0));
@@ -273,6 +273,11 @@ fn typed_error_constants_are_errors_to_every_reader() {
             ("=COUNTIF(A1:A4,\"#N/A\")", "1"),
             ("=SUMIF(A1:A4,\">0\")", "12"),
             ("=SUMPRODUCT(A1:A3,A1:A3)", "#N/A"),
+            // Excel reads #GETTING_DATA, the value of data still loading, as
+            // an error constant (verified in Excel 16.0.20625).
+            ("=ERROR.TYPE(#getting_data)", "8"),
+            ("=ISERROR(#GETTING_DATA)", "TRUE"),
+            ("=#GETTING_DATA", "#GETTING_DATA"),
         ],
     );
 }

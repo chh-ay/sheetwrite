@@ -41,7 +41,8 @@ family_functions! {
 }
 
 /// The arguments of `function` that take one value: every argument, except
-/// those of IMPRODUCT and IMSUM, which take ranges and arrays.
+/// those of IMPRODUCT and IMSUM, which take ranges and arrays. Every one
+/// came from the Analysis ToolPak, so a range there is refused.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::IMPRODUCT | Function::IMSUM => ValueArgs::NONE,
@@ -68,7 +69,7 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::IMSINH
         | Function::IMSQRT
         | Function::IMSUB
-        | Function::IMTAN => ValueArgs::ALL,
+        | Function::IMTAN => ValueArgs::ALL.refusing_ranges(),
     }
 }
 
