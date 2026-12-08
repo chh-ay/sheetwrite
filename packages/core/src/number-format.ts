@@ -987,9 +987,12 @@ function placeholder_pad(placeholders: string): string {
 /**
  * The value as Excel writes it with a fraction code: an optional whole
  * number, then the closest fraction the denominator allows. A fraction that
- * rounds to zero leaves spaces in its place, and one that rounds to a whole
- * carries into the whole number. The numerator is right-aligned in its
- * placeholders and the denominator left-aligned.
+ * rounds to zero leaves spaces in its place, as wide as the numerator, the
+ * slash and the denominator, and one that rounds to a whole carries into the
+ * whole number. The numerator is right-aligned in its placeholders and the
+ * denominator left-aligned. A negative keeps its sign when a whole number is
+ * shown, even one that rounds to `-0`; without one, a fraction that rounds to
+ * zero has no sign.
  */
 function render_fraction(value: number, fraction: FractionDescriptor, locale: string): string {
   const magnitude = significant(Math.abs(value));
@@ -1010,7 +1013,7 @@ function render_fraction(value: number, fraction: FractionDescriptor, locale: st
     numerator = 0;
   }
 
-  let text = value < 0 && (whole > 0 || numerator > 0) ? "-" : "";
+  let text = value < 0 && (fraction.integer !== null || numerator > 0) ? "-" : "";
   text += fraction.prefix;
   if (fraction.integer !== null) {
     const digits = whole > 0 ? integer_digits(whole) : "";
@@ -1025,8 +1028,7 @@ function render_fraction(value: number, fraction: FractionDescriptor, locale: st
         : integer;
     text += fraction.separator;
     if (numerator === 0) {
-      const width =
-        fraction.numerator.length + 1 + (fixed ? 0 : String(fraction.denominator).length);
+      const width = fraction.numerator.length + 1 + String(fraction.denominator).length;
       return text + " ".repeat(width) + fraction.suffix;
     }
   }

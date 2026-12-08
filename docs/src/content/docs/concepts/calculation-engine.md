@@ -64,6 +64,8 @@ cells that are not loaded yet has the value `#GETTING_DATA` and calculates again
 when they arrive. On screen the grid paints a grey placeholder bar instead of
 the text, while `getCell` returns `#GETTING_DATA` (see
 [Cells that have not loaded](/docs/frameworks/lifecycle/#cells-that-have-not-loaded)).
+A `#GETTING_DATA` typed into a cell waits for nothing, so it shows its text, as
+in Excel, or a run of `#` when the column is too narrow.
 For visible formulas, the Grid asks the engine which same-sheet cells
 they read and loads those cells with the window, within a cell budget. `INDEX`
 that returns one cell waits only for that cell, not for the rest of its area. See

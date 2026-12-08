@@ -1433,7 +1433,10 @@ function coercion_check(): BuiltCheck {
   };
 }
 
-/** Check fraction-text-formats: the number format cases no Excel capture has confirmed. */
+/**
+ * Check fraction-text-formats: the number format cases only Excel settles,
+ * those no Excel capture has confirmed and those Excel 365 confirmed.
+ */
 function number_format_check(): BuiltCheck {
   const sheet = new CheckSheet("c16", "fraction-text-formats");
   const fixture: unknown = JSON.parse(
@@ -1447,35 +1450,35 @@ function number_format_check(): BuiltCheck {
   ) {
     throw new Error("number-format-cases.json has no cases list");
   }
-  const unsure = fixture.cases.filter(
+  const cases = fixture.cases.filter(
     (entry): entry is [number, string, string, string] =>
       Array.isArray(entry) &&
       typeof entry[0] === "number" &&
       typeof entry[1] === "string" &&
-      String(entry[3]).startsWith("unsure"),
+      /^(unsure|Excel 365): /.test(String(entry[3])),
   );
   sheet.put(INPUT_ROW, 0, "Value", BOLD);
   sheet.put(INPUT_ROW, 1, "Format code", BOLD);
-  sheet.put(INPUT_ROW, 2, "Why unsure", BOLD);
-  unsure.forEach(([value, code, , note], index) => {
+  sheet.put(INPUT_ROW, 2, "Note", BOLD);
+  cases.forEach(([value, code, , note], index) => {
     const row = INPUT_ROW + 1 + index;
     sheet.put(row, 0, value, { numberFormat: code });
     sheet.put(row, 1, code);
-    sheet.put(row, 2, note.replace(/^unsure: /, ""));
+    sheet.put(row, 2, note);
   });
   sheet.widths.set(1, WIDE);
   sheet.widths.set(2, WIDE);
   sheet.results(
     INPUT_ROW,
     4,
-    unsure.map(([value, code], index) => {
+    cases.map(([value, code], index) => {
       const row = INPUT_ROW + 2 + index;
       return { what: `${value} as ${code}`, excel: shown(`"["&TEXT(A${row},B${row})&"]"`) };
     }),
   );
   sheet.intro(
     "fraction-text-formats (#799, #809): Fraction and Text formats",
-    "The cases of test/fixtures/number-format-cases.json noted as unsure. Brackets show leading and trailing spaces.",
+    "The cases of test/fixtures/number-format-cases.json noted as unsure or as confirmed in Excel 365. Brackets show leading and trailing spaces.",
     [],
   );
   return {

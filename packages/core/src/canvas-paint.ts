@@ -6,6 +6,7 @@ import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
+import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
   CellBorder,
@@ -48,6 +49,20 @@ const INDENT_STEP = 9;
 
 /** The error value of a cell whose page has not loaded, or of a formula that reads one. */
 export const LOADING_VALUE = "#GETTING_DATA";
+/** A paint job's value: an error, which keeps its cell. */
+const JOB_ERROR = 1;
+/** A paint job's value: still loading, which paints the loading bar. */
+const JOB_LOADING = 2;
+
+/**
+ * Whether window cell `index` holds a value still loading, which paints a
+ * bar. A typed `#GETTING_DATA` constant is an error that paints its text,
+ * as Excel does: nothing it waits for will arrive.
+ */
+export function isLoadingCell(view: VisibleWindowView, index: number): boolean {
+  return view.values[index] === LOADING_VALUE && view.valueKinds?.[index] !== KIND_ERROR;
+}
+
 /** The loading placeholder's share of the cell width. */
 const LOADING_BAR_WIDTH = 0.6;
 /** The loading placeholder's height in CSS pixels at zoom 1. */
@@ -1493,7 +1508,7 @@ export function paintFrame(
       );
       job_text_right[jobs] = text_right;
       job_col[jobs] = col;
-      job_error[jobs] = error ? 1 : 0;
+      job_error[jobs] = isLoadingCell(view, i) ? JOB_LOADING : error ? JOB_ERROR : 0;
       const at = jobs * 6;
       job_geometry[at] = x;
       job_geometry[at + 1] = y;
@@ -1571,7 +1586,8 @@ export function paintFrame(
         job_geometry[at + 5]!,
         renderers,
         state,
-        job_error[job] === 1,
+        job_error[job] !== 0,
+        job_error[job] === JOB_LOADING,
       );
     }
   }
@@ -1925,6 +1941,8 @@ function paint_cell_content(
   state: PaintState,
   /** Whether the value is an error, which keeps its cell as a number does. */
   error: boolean,
+  /** Whether the value is still loading, which paints the loading bar. */
+  loading: boolean,
 ): void {
   const column = layout.columns[col];
 
@@ -1981,7 +1999,7 @@ function paint_cell_content(
         : theme.fg),
   );
 
-  if (value === LOADING_VALUE) {
+  if (loading) {
     paint_loading_placeholder(ctx, x, y, w, h, layout.zoom ?? 1);
     return;
   }

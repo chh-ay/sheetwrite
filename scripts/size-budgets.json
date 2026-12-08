@@ -1,21 +1,22 @@
 {
+  "reason": "Develop's sizes from CI's Delivery Size at db562bf0d (first load 416,009 B, primary 404,079 B), each plus a fixed headroom of 2,048 B that pull requests share. A pull request doesn't edit this file; when the headroom runs out, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 418080,
+    "firstLoadBrotliBytes": 418057,
     "modules": {
-      "primary": 406084,
-      "stats": 28057,
-      "finance": 18484,
-      "engineering": 17287,
-      "math": 17670,
-      "array": 24440,
-      "lambda": 12105,
-      "text": 36493,
-      "dates": 6961,
-      "database": 6867,
-      "pivot": 110152,
-      "xlsx": 14342,
-      "memory": 28056,
-      "functions": 6274
+      "primary": 406127,
+      "stats": 25767,
+      "finance": 14957,
+      "engineering": 15196,
+      "math": 15714,
+      "array": 22371,
+      "lambda": 10212,
+      "text": 34667,
+      "dates": 4990,
+      "database": 4810,
+      "pivot": 112120,
+      "xlsx": 13283,
+      "memory": 27431,
+      "functions": 4284
     }
   }
 }
