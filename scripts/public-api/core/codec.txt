@@ -1,3 +1,18 @@
+variable CHART_AUTOMATIC_GAP_WIDTH
+  219
+
+variable CHART_AUTOMATIC_LEGEND
+  "bottom"
+
+variable CHART_AUTOMATIC_LINE_POINTS
+  1.5
+
+variable CHART_AUTOMATIC_MARKER_POINTS
+  5
+
+variable CHART_AUTOMATIC_OVERLAP
+  -27
+
 variable CHART_PALETTES
   readonly ChartColors[]
 
@@ -228,6 +243,11 @@ function labelToCol
 
 function mapPredicateFormulas
   (when: ConditionalFormatPredicate, map: (source: string) => string): ConditionalFormatPredicate
+
+function numberFormatDateKind
+  (format: string | undefined): "date"
+    | "time"
+    | null
 
 function pivotValueNumberFormat
   (value: PivotValueField): string

@@ -320,9 +320,9 @@ impl LetFrame {
     pub(crate) fn open_expanded(&mut self, slots: u32) -> usize {
         let enclosing = self.expanded_base;
         self.expanded_base = self.values.len();
-        let len = self.expanded_base + usize_from_u32(slots);
-        self.values.resize(len, None);
-        self.bindings.resize(len, ptr::null());
+        let length = self.expanded_base + usize_from_u32(slots);
+        self.values.resize(length, None);
+        self.bindings.resize(length, ptr::null());
         enclosing
     }
 
@@ -423,9 +423,9 @@ impl LetFrame {
         unsafe { pointer.as_ref() }
     }
 
-    fn truncate(&mut self, len: usize) {
-        self.values.truncate(len);
-        self.bindings.truncate(len);
+    fn truncate(&mut self, length: usize) {
+        self.values.truncate(length);
+        self.bindings.truncate(length);
     }
 
     pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
