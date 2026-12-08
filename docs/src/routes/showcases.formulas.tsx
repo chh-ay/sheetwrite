@@ -54,7 +54,7 @@ function FormulasShowcase() {
             <p>
               <code>@sheetwrite/wasm</code> computes every function on this page. Each family of
               functions loads the first time a formula needs it, and its cells show{" "}
-              <code>#LOADING!</code> until then. The function families added in 0.7.0 are on the{" "}
+              <code>#GETTING_DATA</code> until then. The function families added in 0.7.0 are on the{" "}
               <a href="/showcases/functions/">functions showcase</a>.
             </p>
             <ul aria-label="Families on this page" class="sw-fx-families">

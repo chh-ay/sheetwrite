@@ -50,6 +50,16 @@ export interface XlsxFormulaEngine {
    * @internal
    */
   refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
+  /**
+   * Why the engine refuses each of the editor-spelling `formulas` it
+   * refuses, by index: one that does not parse, or a call Excel refuses at
+   * entry, such as `=COUNTIF(1,1)`. Excel removes such a formula from a
+   * workbook it opens. Sheetwrite's XLSX reader and writer call it; your
+   * code does not need to.
+   *
+   * @internal
+   */
+  refusedFormulas(formulas: readonly string[]): Map<number, string>;
 }
 
 /**
@@ -77,8 +87,24 @@ export async function withXlsxFormulaEngine<T>(
       copy: (formula, row_delta, col_delta) =>
         engine.translateFormula(formula, row_delta, col_delta),
       refusedNames: (snapshot) => refused_names(engine, snapshot),
+      refusedFormulas: (formulas) => refused_formulas(engine, formulas),
     }),
   );
+}
+
+/** Why the engine's parser refuses each of `formulas` that it refuses, by index. */
+function refused_formulas(
+  engine: defaultEngine.EngineInstance,
+  formulas: readonly string[],
+): Map<number, string> {
+  const refused = new Map<number, string>();
+  for (const [index, formula] of formulas.entries()) {
+    const syntax = engine.checkFormulaSyntax(formula);
+    if (syntax === undefined) continue;
+    refused.set(index, syntax.message);
+    syntax.free();
+  }
+  return refused;
 }
 
 /**

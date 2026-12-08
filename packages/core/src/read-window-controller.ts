@@ -34,7 +34,7 @@ function sorted_has_value_in(values: Uint32Array, start: number, end: number): b
 }
 
 /**
- * `view` with the cells at `indices` encoded as `#LOADING!` in its raw arrays
+ * `view` with the cells at `indices` encoded as `#GETTING_DATA` in its raw arrays
  * too, the way the engine encodes a formula error: a local string. The worker
  * renderer paints from the raw arrays, not from `values`. The arrays are
  * copied, since the store reuses them for its next window.
@@ -991,7 +991,7 @@ export class ReadWindowController {
 
   /**
    * Shows the empty cells of a dense datasource sheet that no page has loaded
-   * as `#LOADING!`, as a paged sheet's engine already reads them, so they
+   * as `#GETTING_DATA`, as a paged sheet's engine already reads them, so they
    * paint the loading placeholder and the mirror reads them as loading. Dense
    * storage holds them as empty cells; the datasource controller's loaded
    * rows tell them apart. A cell edited before its page arrives keeps its
