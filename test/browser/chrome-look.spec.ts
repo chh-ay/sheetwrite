@@ -163,3 +163,45 @@ test.describe("dialogs look", () => {
     });
   }
 });
+
+// The ribbon's Home tab, the Conditional Formatting menu, the cell's context
+// menu and a dropdown list.
+test.describe("menus and ribbon look", () => {
+  test.skip(process.platform !== "linux", "screenshot baselines are rendered on Linux");
+
+  for (const look of LOOKS) {
+    const tag = `${look.width}-${look.theme}`;
+
+    test(`ribbon, menus and a dropdown, ${tag}`, async ({ browser }) => {
+      const page = await open_showcase(browser, look);
+      const ribbon = page.getByRole("region", { name: "Ribbon" }).first();
+      await shoot(page, ribbon, `ribbon-home-${tag}.png`);
+
+      await open_cf_menu(page);
+      const menu = page.locator("[role=menu]").locator("visible=true").first();
+      await shoot(page, menu, `cf-menu-${tag}.png`);
+      // A press outside closes the menu, as in Excel.
+      await name_box(page, "B3");
+      await expect(menu).toHaveCount(0);
+
+      const canvas = page.locator(".sheetwrite canvas").first();
+      const box = await canvas.boundingBox();
+      if (box === null) throw new Error("the grid canvas has no box");
+      await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3, {
+        button: "right",
+      });
+      const context_menu = page.locator(".sheetwrite-context-menu").locator("visible=true").first();
+      await shoot(page, context_menu, `context-menu-${tag}.png`);
+      await page.keyboard.press("Escape");
+      await expect(context_menu).toHaveCount(0);
+
+      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.formatCells());
+      const format_cells = page.getByRole("dialog", { name: "Format Cells" });
+      await format_cells.getByRole("tab", { name: "Alignment" }).click();
+      await format_cells.locator(".sheetwrite-select").locator("visible=true").first().click();
+      const dropdown = page.locator(".sheetwrite-dropdown").locator("visible=true").first();
+      await shoot(page, dropdown, `dropdown-${tag}.png`);
+      await page.context().close();
+    });
+  }
+});
