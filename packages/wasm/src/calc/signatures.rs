@@ -4,7 +4,9 @@
 //! it too: a call with too few or too many arguments, an incomplete pair
 //! (`=COUNTIFS(A1:A9)`), or a value where a reference must be
 //! (`=COUNTIF(1,1)`, `=ROW({1})`). The table comes from the formula contract
-//! inventory (`build.rs`), which formula help reads for typed entry.
+//! inventory, which formula help reads for typed entry:
+//! `bun scripts/formula-signatures.ts` writes `signature_table.rs`, and lint
+//! fails when it is stale.
 
 use super::*;
 use crate::convert::rem_floor;
@@ -36,7 +38,7 @@ pub(super) struct Signature {
     repeat_references: u8,
 }
 
-include!(concat!(env!("OUT_DIR"), "/signatures.rs"));
+include!("signature_table.rs");
 
 impl Signature {
     /// Whether argument `index` must be a reference.
