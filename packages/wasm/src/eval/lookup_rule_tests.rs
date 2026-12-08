@@ -3,6 +3,7 @@
 //! several copies, so both the single-reader path and the shared search of a
 //! range with many readers give the listed result.
 
+use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::tests::support::shown;
 
@@ -44,7 +45,7 @@ fn store() -> (CellStore, usize) {
     store.set_number(sheet, 3, 3, 4.0, 0);
 
     for row in 0..10 {
-        store.set_number(sheet, row, 4, f64_from_usize(((row + 1) * 10)), 0);
+        store.set_number(sheet, row, 4, f64_from_usize((row + 1) * 10), 0);
     }
 
     store.set_formula(sheet, 0, 5, "=1+1", 0);

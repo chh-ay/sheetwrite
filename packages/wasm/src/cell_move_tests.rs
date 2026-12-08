@@ -2,6 +2,7 @@
 //! the moved cells follows them
 //! (<https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e>).
 
+use crate::convert::u32_from_usize;
 use crate::permute::PERMUTE_PARTIAL_SPILL;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};

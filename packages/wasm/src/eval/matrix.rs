@@ -1,6 +1,7 @@
 //! Matrix values and AST-to-range conversion helpers.
 
 use crate::calc::{Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::convert::usize_from_u32;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};

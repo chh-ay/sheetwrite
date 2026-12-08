@@ -4,6 +4,7 @@ use wasm_bindgen::prelude::*;
 
 use super::CellStore;
 use crate::cells::CellStorage;
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::graph::{DirtyRect, DirtySeeds};
 use crate::sheet::SheetData;
 use crate::types::KIND_EMPTY;

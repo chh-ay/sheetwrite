@@ -9,6 +9,7 @@ use wasm_bindgen::prelude::*;
 use super::names::NameScope;
 use super::CellStore;
 use crate::calc::sheet_name_key;
+use crate::convert::u32_from_usize;
 
 #[wasm_bindgen]
 impl CellStore {

@@ -1,6 +1,7 @@
 //! Binding parsed names to sheets, spans, defined names and tables.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 /// Bind the detached sheet references of a tree to sheet handles: a
 /// sheet-qualified cell or range whose sheet `resolve` finds gets its

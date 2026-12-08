@@ -1,6 +1,7 @@
 //! Built-in function names: the `Func` registry and name lookup.
 
 use super::*;
+use crate::convert::{u32_from_usize, usize_from_u32};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Func {

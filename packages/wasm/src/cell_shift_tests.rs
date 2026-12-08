@@ -3,6 +3,7 @@
 //! inserted and deleted rows inside their columns
 //! (<https://support.microsoft.com/en-us/office/insert-or-delete-cells-rows-and-columns-6f40e6e4-85af-45e0-b39d-65dd504a3246>).
 
+use crate::convert::{f64_from_usize, u32_from_usize};
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::types::KIND_EMPTY;
 
@@ -17,7 +18,7 @@ fn store() -> (CellStore, usize, usize) {
     store.set_sheet_name(data, "data", "Data");
     store.set_sheet_name(summary, "summary", "Summary");
     for row in 0..6 {
-        store.set_number(data, row, 0, f64_from_usize((row + 1)), 0);
+        store.set_number(data, row, 0, f64_from_usize(row + 1), 0);
     }
     store.set_number(data, 2, 1, 10.0, 0);
     (store, data, summary)

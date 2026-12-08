@@ -15,6 +15,7 @@ use std::cell::Cell;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{Ast, Func};
+use crate::convert::u32_from_usize;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::FORMULA_RECURSION_LIMIT;

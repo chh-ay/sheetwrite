@@ -2,6 +2,7 @@
 //! wait for pages, and parity with dense storage.
 
 use super::*;
+use crate::convert::{excel_integer, f64_from_usize, u32_from_usize};
 
 #[test]
 fn paged_aggregate_counts_loaded_formula_before_first_recompute() {

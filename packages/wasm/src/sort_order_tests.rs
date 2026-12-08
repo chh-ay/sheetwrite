@@ -3,6 +3,7 @@
 //! "Learn about sort orders"). Each case sorts one column and checks the
 //! data-row permutation ascending and, where the case gives one, descending.
 
+use crate::convert::u32_from_usize;
 use crate::store::CellStore;
 
 const SORT_COLUMN: usize = 0;

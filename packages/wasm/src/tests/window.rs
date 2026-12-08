@@ -1,6 +1,7 @@
 //! What the window view returns: cell styles and conditional format matches.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 #[test]
 fn skipped_and_unloaded_window_cells_have_no_style() {

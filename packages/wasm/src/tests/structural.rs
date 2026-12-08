@@ -2,6 +2,7 @@
 //! formulas hold.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 #[test]
 fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencies() {

@@ -2,6 +2,7 @@
 //! spill references and spills sized from cells.
 
 use super::*;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
 #[test]
 fn dynamic_arrays_spill_resize_obstruct_persist_and_invalidate_dependents() {
@@ -343,7 +344,7 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
         let sheet = store.add_sheet(10, 60);
         store.set_number(sheet, 0, 9, 3.0, 0);
         for row in 0..20 {
-            store.set_number(sheet, row, 8, f64_from_usize((row + 1)), 0);
+            store.set_number(sheet, row, 8, f64_from_usize(row + 1), 0);
         }
         // Six copies stacked in column A, far enough apart to spill freely.
         for copy in 0..6 {

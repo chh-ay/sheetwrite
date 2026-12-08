@@ -4,6 +4,7 @@
 use wasm_bindgen::prelude::*;
 
 use super::CellStore;
+use crate::convert::u32_from_usize;
 use crate::types::{CellKey, FormulaEntry};
 
 #[wasm_bindgen]

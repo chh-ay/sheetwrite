@@ -3,6 +3,7 @@
 //! and parentheses, and gets no new ones.
 
 use crate::calc::{parse, WrittenNames};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::formula_rewrite::write_references;
 use crate::store::CellStore;
 use crate::tests::support::{set_header_table, tree_address};

@@ -2,6 +2,7 @@
 //! dependency index and volatile functions.
 
 use super::*;
+use crate::convert::{excel_integer, f64_from_usize};
 
 #[test]
 fn scoped_clear_preserves_unrelated_calculated_values_and_recomputes_readers() {

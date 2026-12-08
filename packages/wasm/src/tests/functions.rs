@@ -5,6 +5,7 @@
 //! in `eval/excel_results_tests.rs`.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 /// Argument errors keep their code across families, and the empty
 /// aggregates, lazy branches and arity rules give Excel's results. AND, OR

@@ -2,6 +2,7 @@
 //! text, sparse blocks and saved pivot text.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 /// Joined text, its UTF-16 lengths and the cells it must produce.
 #[cfg(not(feature = "analysis"))]
