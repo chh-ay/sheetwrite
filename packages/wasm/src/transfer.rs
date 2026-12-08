@@ -101,7 +101,7 @@ impl Writer {
         // initialized. u8 needs only byte alignment. The slice stays within
         // value's allocation and is read only during this borrow.
         self.bytes(unsafe {
-            std::slice::from_raw_parts(value.as_ptr().cast(), std::mem::size_of_val(value))
+            std::slice::from_raw_parts(value.as_ptr().cast(), size_of_val(value))
         });
     }
 
@@ -114,7 +114,7 @@ impl Writer {
         // initialized. u8 needs only byte alignment. The slice stays within
         // value's allocation and is read only during this borrow.
         self.bytes(unsafe {
-            std::slice::from_raw_parts(value.as_ptr().cast(), std::mem::size_of_val(value))
+            std::slice::from_raw_parts(value.as_ptr().cast(), size_of_val(value))
         });
     }
 
@@ -292,7 +292,7 @@ impl<'a> Reader<'a> {
 
     fn array<T: TransferWord>(&mut self) -> TransferResult<Vec<T>> {
         let length = self.usize()?;
-        let width = std::mem::size_of::<T>();
+        let width = size_of::<T>();
         if length % width != 0 {
             return Err("invalid transfer length".into());
         }

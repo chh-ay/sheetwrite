@@ -1098,23 +1098,16 @@ impl NameTable {
         let Some(parts) = self.parts.as_deref() else {
             return;
         };
-        metadata.add_payload(
-            std::mem::size_of::<NameParts>(),
-            std::mem::size_of::<NameParts>(),
-        );
+        metadata.add_payload(size_of::<NameParts>(), size_of::<NameParts>());
         metadata.add_hash_table::<Box<str>, NameId>(parts.ids.len(), parts.ids.capacity());
         for key in parts.ids.keys() {
             metadata.add_payload(key.len(), key.len());
         }
-        let bytes = parts.entries.capacity() * std::mem::size_of::<NameEntry>();
-        metadata.add_payload(
-            parts.entries.len() * std::mem::size_of::<NameEntry>(),
-            bytes,
-        );
+        let bytes = parts.entries.capacity() * size_of::<NameEntry>();
+        metadata.add_payload(parts.entries.len() * size_of::<NameEntry>(), bytes);
         for entry in &parts.entries {
             metadata.add_payload(entry.spelling.len(), entry.spelling.len());
-            let bytes =
-                entry.definitions.capacity() * std::mem::size_of::<(Option<u32>, DefinedName)>();
+            let bytes = entry.definitions.capacity() * size_of::<(Option<u32>, DefinedName)>();
             metadata.add_payload(bytes, bytes);
             for (_, definition) in &entry.definitions {
                 match definition {
@@ -1122,7 +1115,7 @@ impl NameTable {
                         metadata.add_payload(range.name.len(), range.name.capacity());
                     }
                     DefinedName::Formula(formula) => {
-                        let bytes = std::mem::size_of::<Definition>();
+                        let bytes = size_of::<Definition>();
                         metadata.add_payload(bytes, bytes);
                         metadata.add_payload(formula.name.len(), formula.name.capacity());
                         metadata.add_payload(formula.source.len(), formula.source.capacity());

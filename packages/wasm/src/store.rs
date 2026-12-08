@@ -406,14 +406,10 @@ impl CellStore {
     )]
     pub fn wasm_committed_bytes(&self) -> usize {
         #[cfg(target_arch = "wasm32")]
-        {
-            core::arch::wasm32::memory_size::<0>().saturating_mul(65_536)
-        }
-
+        let committed = core::arch::wasm32::memory_size::<0>().saturating_mul(65_536);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            0
-        }
+        let committed = 0;
+        committed
     }
 
     /// 0 unloaded, 1 loaded-empty, 2 loaded-value, 3 dirty local edit.
@@ -1610,7 +1606,7 @@ impl CellStore {
         }
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata.add_payload(std::mem::size_of::<Self>(), std::mem::size_of::<Self>());
+        metadata.add_payload(size_of::<Self>(), size_of::<Self>());
         if self.iteration.is_some() {
             metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
         }

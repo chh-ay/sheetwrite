@@ -71,11 +71,12 @@ style = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
 # Named types instead of nested generics and tuples (#1636).
 type_complexity = "deny"
+# At most five arguments; inputs that travel together are a struct (#1636).
+too_many_arguments = "deny"
 
 # Lints with warnings left warn while they are fixed (#1636);
 # scripts/rust-lint-baseline.json holds their counts.
 cognitive_complexity = "warn"
-too_many_arguments = "warn"
 too_many_lines = "warn"
 
 # Number conversions go through `convert.rs`, the one home of `as`, so every

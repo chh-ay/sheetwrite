@@ -356,7 +356,7 @@ impl CellStore {
                 out.u32(scope_sheet);
             }
 
-            out.text(&super::workbook_name_key(key));
+            out.text(&workbook_name_key(key));
             out.text(&range.name);
             out.u32(range.sheet);
             out.u32(range.row_start);

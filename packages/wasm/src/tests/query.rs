@@ -394,7 +394,7 @@ fn fill_mixed_distinct_column(store: &mut CellStore, sheet: usize) {
     store.recompute(sheet);
 }
 
-fn distinct_number_bits(column: &mut crate::query::DistinctColumn) -> Vec<u64> {
+fn distinct_number_bits(column: &mut DistinctColumn) -> Vec<u64> {
     column
         .take_numbers()
         .into_iter()

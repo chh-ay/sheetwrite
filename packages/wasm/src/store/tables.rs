@@ -119,7 +119,7 @@ impl CellStore {
             || col_end >= self.sheets[sheet].cells.n_cols()
             || col_end - col_start + 1 != column_ids.len()
             || (header_row && totals_row && row_start == row_end)
-            || !matches!(parse(name), Ok(crate::calc::Ast::Name(_)))
+            || !matches!(parse(name), Ok(Ast::Name(_)))
         {
             return false;
         }

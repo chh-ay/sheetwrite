@@ -95,7 +95,7 @@ impl EvalMatrix {
         cols: usize,
         value_buffers: usize,
         extra_bytes: usize,
-    ) -> Result<usize, crate::types::FormulaError> {
+    ) -> Result<usize, FormulaError> {
         let cells = Self::validate_buffers(rows, cols, value_buffers, extra_bytes)?;
         preview_limits::array(cells)?;
         Ok(cells)
@@ -107,7 +107,7 @@ impl EvalMatrix {
     pub(super) fn validate_reference_shape(
         rows: usize,
         cols: usize,
-    ) -> Result<usize, crate::types::FormulaError> {
+    ) -> Result<usize, FormulaError> {
         Self::validate_buffers(rows, cols, 1, 0)
     }
 
@@ -116,37 +116,37 @@ impl EvalMatrix {
         cols: usize,
         value_buffers: usize,
         extra_bytes: usize,
-    ) -> Result<usize, crate::types::FormulaError> {
+    ) -> Result<usize, FormulaError> {
         if rows == 0 || cols == 0 || rows > SPILL_MAX_ROWS || cols > SPILL_MAX_COLS {
-            return Err(crate::types::FormulaError::Num);
+            return Err(FormulaError::Num);
         }
         let cells = rows
             .checked_mul(cols)
             .filter(|cells| *cells <= SPILL_MAX_CELLS)
-            .ok_or(crate::types::FormulaError::Num)?;
+            .ok_or(FormulaError::Num)?;
         let value_bytes = cells
             .checked_mul(size_of::<Value>())
             .and_then(|bytes| bytes.checked_mul(value_buffers))
             .and_then(|bytes| bytes.checked_add(extra_bytes))
-            .ok_or(crate::types::FormulaError::Num)?;
+            .ok_or(FormulaError::Num)?;
         if value_bytes > SPILL_MAX_BYTES {
-            return Err(crate::types::FormulaError::Num);
+            return Err(FormulaError::Num);
         }
         Ok(cells)
     }
     /// One copy's [`Self::validate_copies`]: what the full engine's array
     /// functions check before returning a matrix.
     #[cfg(feature = "analysis")]
-    pub(super) fn validate_bytes(&self) -> Result<(), crate::types::FormulaError> {
+    pub(super) fn validate_bytes(&self) -> Result<(), FormulaError> {
         self.validate_copies(1)
     }
 
-    pub(super) fn validate_copies(&self, copies: usize) -> Result<(), crate::types::FormulaError> {
+    pub(super) fn validate_copies(&self, copies: usize) -> Result<(), FormulaError> {
         let base = self
             .values
             .capacity()
             .checked_mul(size_of::<Value>())
-            .ok_or(crate::types::FormulaError::Num)?;
+            .ok_or(FormulaError::Num)?;
         let bytes = self.values.iter().try_fold(base, |total, value| {
             let payload = match value {
                 Value::Text(text) => text.len(),
@@ -158,7 +158,7 @@ impl EvalMatrix {
             .and_then(|total| total.checked_mul(copies))
             .is_none_or(|needed| needed > SPILL_MAX_BYTES)
         {
-            return Err(crate::types::FormulaError::Num);
+            return Err(FormulaError::Num);
         }
         Ok(())
     }
