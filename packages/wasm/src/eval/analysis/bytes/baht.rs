@@ -127,5 +127,7 @@ fn push_group(text: &mut String, group: &str) {
         text.push_str(UNIT_ONE);
     } else if units > 0 {
         text.push_str(DIGITS[units]);
+    } else {
+        // A zero units digit is not read out.
     }
 }

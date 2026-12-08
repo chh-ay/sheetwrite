@@ -78,6 +78,8 @@ pub(crate) fn flags(earlier: Option<Cell<'_>>, after: Cell<'_>) -> u8 {
             flags |= ADDED;
         } else if !has {
             flags |= REMOVED;
+        } else {
+            // Present on both sides: neither added nor removed.
         }
 
         // A literal replaced by another literal, or a literal and a formula

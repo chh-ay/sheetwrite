@@ -8,6 +8,7 @@ import { cellRecordProblems } from "./cell-rules.js";
 import { chartPartProblems } from "./chart-rules.js";
 import { columnProblems } from "./column-rules.js";
 import { cellMetadataProblems } from "./metadata-rules.js";
+import { dataModelProblems } from "./model-rules.js";
 import { pivotPartProblems } from "./pivot-rules.js";
 import { type Files, tablePartProblems } from "./table-rules.js";
 
@@ -16,6 +17,7 @@ export const PACKAGE_RULES: readonly ((files: Files) => string[])[] = [
   cellRecordProblems,
   chartPartProblems,
   columnProblems,
+  dataModelProblems,
   pivotPartProblems,
   tablePartProblems,
 ];

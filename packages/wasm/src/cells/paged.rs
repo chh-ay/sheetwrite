@@ -69,9 +69,9 @@ pub(super) const fn bit(bits: &[u64], offset: usize) -> bool {
 }
 
 /// Whether the `len` bits from `start` are all set, a word at a time.
-pub(super) fn all_bits(bits: &[u64], start: usize, len: usize) -> bool {
+pub(super) fn all_bits(bits: &[u64], start: usize, length: usize) -> bool {
     let mut offset = start;
-    let end = start + len;
+    let end = start + length;
     while offset < end {
         let shift = offset % BITS_PER_WORD;
         let take = (BITS_PER_WORD - shift).min(end - offset);
@@ -326,7 +326,7 @@ struct PageRecord {
     col: u32,
     page: u32,
     clean: u32,
-    prev: u32,
+    previous: u32,
     next: u32,
     /// The access stamp: the clock value of the last access, shifted left
     /// once, and [`QUEUED`]. Reads move it through `&self`; the eviction list
@@ -348,7 +348,7 @@ impl PageRecord {
             col,
             page,
             clean: NONE,
-            prev: NONE,
+            previous: NONE,
             next: NONE,
             last_access: Cell::new(0),
             state: PageState::Pinned,
@@ -783,44 +783,44 @@ impl PagedStorage {
 
     fn lru_unlink(&mut self, id: u32) {
         let record = &mut self.records[id as usize];
-        let (prev, next) = (record.prev, record.next);
-        record.prev = NONE;
+        let (previous, next) = (record.previous, record.next);
+        record.previous = NONE;
         record.next = NONE;
 
-        if prev == NONE {
+        if previous == NONE {
             self.lru_head = next;
         } else {
-            self.records[prev as usize].next = next;
+            self.records[previous as usize].next = next;
         }
 
         if next == NONE {
-            self.lru_tail = prev;
+            self.lru_tail = previous;
         } else {
-            self.records[next as usize].prev = prev;
+            self.records[next as usize].previous = previous;
         }
     }
 
     /// Links `id` after `prev`, or at the head when `prev` is [`NONE`].
-    fn lru_link_after(&mut self, id: u32, prev: u32) {
-        let next = if prev == NONE {
+    fn lru_link_after(&mut self, id: u32, previous: u32) {
+        let next = if previous == NONE {
             self.lru_head
         } else {
-            self.records[prev as usize].next
+            self.records[previous as usize].next
         };
         let record = &mut self.records[id as usize];
-        record.prev = prev;
+        record.previous = previous;
         record.next = next;
 
-        if prev == NONE {
+        if previous == NONE {
             self.lru_head = id;
         } else {
-            self.records[prev as usize].next = id;
+            self.records[previous as usize].next = id;
         }
 
         if next == NONE {
             self.lru_tail = id;
         } else {
-            self.records[next as usize].prev = id;
+            self.records[next as usize].previous = id;
         }
     }
 
@@ -832,13 +832,13 @@ impl PagedStorage {
         let record = &self.records[id as usize];
         record.last_access.set(record.last_access.get() | QUEUED);
         let key = record.eviction_key();
-        let mut prev = self.lru_tail;
+        let mut previous = self.lru_tail;
 
-        while prev != NONE && self.records[prev as usize].eviction_key() > key {
-            prev = self.records[prev as usize].prev;
+        while previous != NONE && self.records[previous as usize].eviction_key() > key {
+            previous = self.records[previous as usize].previous;
         }
 
-        self.lru_link_after(id, prev);
+        self.lru_link_after(id, previous);
     }
 
     /// Records an access to a resident page: a new stamp, unless the page
@@ -1081,14 +1081,14 @@ impl PagedStorage {
     pub(super) fn write_column(
         &mut self,
         col: usize,
-        len: usize,
+        length: usize,
         cell: &ColumnCell<'_>,
         dirty: DirtyRowWrite,
     ) {
         // (page, clean page index) of the run being written.
         let mut current: Option<(usize, usize)> = None;
 
-        for index in 0..len {
+        for index in 0..length {
             let (row, kind, payload, style) = cell(index);
             if let Some(slot) = self.dirty_slot(row, col) {
                 if dirty == DirtyRowWrite::Update {
@@ -2505,16 +2505,16 @@ mod tests {
             for load in 0..8 {
                 let col = random(2);
                 let start = random(PAGES * ROWS);
-                let len = 1 + random(3 * ROWS);
+                let length = 1 + random(3 * ROWS);
                 let dirty = if random(2) == 0 {
                     DirtyRowWrite::Keep
                 } else {
                     DirtyRowWrite::Update
                 };
                 let rows: Vec<usize> = if random(4) == 0 {
-                    (start..start + len).rev().collect()
+                    (start..start + length).rev().collect()
                 } else {
-                    (start..start + len).collect()
+                    (start..start + length).collect()
                 };
                 let value = |row: usize| (row, KIND_NUMBER, (load * 1000 + row) as u64, 2);
 

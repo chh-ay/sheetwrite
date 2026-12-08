@@ -53,7 +53,8 @@ const BACKGROUND_COLOR = "var(--sheetwrite-bg)";
 const GRID_LINE_COLOR = "var(--sheetwrite-grid-line)";
 
 const FONT_SIZE = 11;
-const TITLE_FONT_SIZE = 14;
+/** Excel's chart title: 14 pt, regular weight. */
+const TITLE_FONT_SIZE = 18.67;
 const LINE_HEIGHT = Math.round(FONT_SIZE * 1.4);
 const TITLE_LINE_HEIGHT = Math.round(TITLE_FONT_SIZE * 1.4);
 /** Average glyph width as a share of the font size. The SVG is often detached, so text cannot be measured. */
@@ -345,7 +346,9 @@ function legend_entries(view: ChartView): LegendEntry[] {
     const entries = view.series
       .map((entry, index) => ({ label: entry.name, color: swatch_color(chart, index), index }))
       .filter((entry) => !deleted.has(entry.index));
-    return chart.kind === "bar" ? entries.toReversed() : entries;
+    // With Categories in reverse order the bars run top down, and so does the legend.
+    const bottom_up = chart.kind === "bar" && chart.axes?.y?.reverse !== true;
+    return bottom_up ? entries.toReversed() : entries;
   }
 
   // A pie shows one series, so its legend names the slices.
@@ -370,7 +373,6 @@ function draw_title(context: DrawContext, box: Box): Box {
       y: box.top + TITLE_FONT_SIZE,
       "text-anchor": "middle",
       "font-size": TITLE_FONT_SIZE,
-      "font-weight": 600,
     },
     context.root,
   );
@@ -691,6 +693,7 @@ function draw_value_axis(
   labels: readonly string[],
   label_extent: number,
   format?: { readonly majorGridlines?: boolean; readonly minorGridlines?: boolean },
+  far = false,
 ): void {
   if (format?.minorGridlines) draw_minor_gridlines(context, axis, plot, vertical);
   const group = context.svg.element(
@@ -713,19 +716,48 @@ function draw_value_axis(
     if (index % stride !== 0) return;
 
     const label = labels[index] ?? "";
-    context.svg.text(
-      label,
-      vertical
-        ? {
-            x: plot.left - AXIS_LABEL_GAP,
-            y: pixel,
-            "text-anchor": "end",
-            "dominant-baseline": "central",
-          }
-        : { x: pixel, y: plot.bottom + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
-      group,
-    );
+    context.svg.text(label, value_label_position(plot, pixel, vertical, far), group);
   });
+}
+
+/**
+ * Where a value axis label at `pixel` sits: left of a vertical axis and under
+ * a horizontal one, or right of it and over it when the axis crosses at the
+ * far end (`far`), as with Categories in reverse order.
+ */
+function value_label_position(
+  plot: Box,
+  pixel: number,
+  vertical: boolean,
+  far: boolean,
+): Record<string, string | number> {
+  if (vertical) {
+    return {
+      x: far ? plot.right + AXIS_LABEL_GAP : plot.left - AXIS_LABEL_GAP,
+      y: pixel,
+      "text-anchor": far ? "start" : "end",
+      "dominant-baseline": "central",
+    };
+  }
+  const y = far ? plot.top - AXIS_LABEL_GAP : plot.bottom + AXIS_LABEL_GAP + FONT_SIZE;
+  return { x: pixel, y, "text-anchor": "middle" };
+}
+
+/** `tiers` with the categories in reverse order, for an axis that runs from its far end. */
+function reversed_tiers(tiers: CategoryTiers, count: number): CategoryTiers {
+  return {
+    inner: tiers.inner.toReversed(),
+    outer: tiers.outer.map((groups) =>
+      groups
+        .map((group) => ({
+          start: count - group.end,
+          end: count - group.start,
+          label: group.label,
+        }))
+        .toReversed(),
+    ),
+    depths: tiers.depths.toReversed(),
+  };
 }
 
 /**
@@ -829,7 +861,7 @@ function data_table(view: ChartView, width: number): DataTable | null {
   const key_width = legend_keys ? LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP : 0;
   const widest = Math.max(...view.series.map((entry) => text_width(entry.name)));
   const order = view.series.map((_, index) => index);
-  if (view.chart.kind === "bar") order.reverse();
+  if (view.chart.kind === "bar" && view.chart.axes?.y?.reverse !== true) order.reverse();
   return {
     names_width: Math.min(
       // Rounded up, so the widest name fits whatever the float error.
@@ -854,6 +886,7 @@ function draw_data_table(
   plot: Box,
   top: number,
   labels: readonly string[],
+  flip = false,
 ): void {
   const { chart, series } = context.view;
   const group = context.svg.element(
@@ -871,7 +904,7 @@ function draw_data_table(
     context.svg.text(
       fitted,
       {
-        x: plot.left + (column + 0.5) * band,
+        x: plot.left + ((flip ? labels.length - 1 - column : column) + 0.5) * band,
         y: top + (row + 0.5) * TABLE_ROW_HEIGHT,
         "text-anchor": "middle",
         "dominant-baseline": "central",
@@ -1287,6 +1320,7 @@ function draw_bars(
   plot: Box,
   horizontal: boolean,
   categories: readonly string[],
+  flip: boolean,
 ): void {
   const { series, chart } = context.view;
   const count = point_count(series);
@@ -1326,7 +1360,10 @@ function draw_bars(
       if (value === null) return;
 
       const value_pixel = axis_pixel(axis, value);
-      const along = index * band + group_offset + series_index * bar_step;
+      // `flip` runs the categories, and the bars in each, from the far end of the axis.
+      const position = flip ? count - 1 - index : index;
+      const slot = flip ? series.length - 1 - series_index : series_index;
+      const along = position * band + group_offset + slot * bar_step;
       const low = Math.min(value_pixel, baseline);
       const extent = Math.abs(value_pixel - baseline);
       const rect = horizontal
@@ -1647,6 +1684,14 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const names_right = region.left + (table?.names_width ?? 0);
 
   if (horizontal) {
+    // Excel puts the first category next to the origin, at the bottom, and
+    // stacks each category's bars from the bottom up. Categories in reverse
+    // order runs them from the top, and the value axis crosses there.
+    const reverse = category_format?.reverse === true;
+    const flip = !reverse;
+    const drawn_labels = flip ? labels.toReversed() : labels;
+    const drawn_tiers = tiers && flip ? reversed_tiers(tiers, count) : tiers;
+    const value_room = LINE_HEIGHT + AXIS_LABEL_GAP;
     const category_width = Math.min(
       Math.max(0, ...(tiers?.inner ?? labels).map((label) => text_width(label))),
       (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
@@ -1664,8 +1709,9 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const plot = {
       left,
       right: region.right - value.widest / 2,
-      top: region.top,
-      bottom: region.bottom - LINE_HEIGHT - AXIS_LABEL_GAP - (table?.height ?? 0),
+      top: region.top + (reverse ? value_room : 0),
+      // The data table keeps its place under the plot when the value labels move to the top.
+      bottom: region.bottom - (reverse && !table ? 0 : value_room) - (table?.height ?? 0),
     };
     if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
@@ -1680,14 +1726,16 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       value.labels,
       value.widest + AXIS_LABEL_GAP,
       value_format,
+      reverse,
     );
-    draw_bars(context, axis, plot, true, labels);
+    draw_bars(context, axis, plot, true, labels, flip);
     draw_baseline(context, plot, baseline_pixel(axis), true);
-    if (tiers) {
-      const layout = tier_layout(tiers, (plot.bottom - plot.top) / count, true, category_width);
-      draw_category_tiers(context, tiers, layout, plot, true);
+    if (drawn_tiers) {
+      const band = (plot.bottom - plot.top) / count;
+      const layout = tier_layout(drawn_tiers, band, true, category_width);
+      draw_category_tiers(context, drawn_tiers, layout, plot, true);
     } else {
-      draw_category_labels(context, labels, plot, true, category_width);
+      draw_category_labels(context, drawn_labels, plot, true, category_width);
     }
     if (table)
       draw_data_table(context, table, plot, plot.bottom + LINE_HEIGHT + AXIS_LABEL_GAP, labels);
@@ -1699,15 +1747,22 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     boundedTickScale(tickScale(value_min, value_max, value_count, true), value_format, value_count),
     value_label,
   );
-  const left = Math.max(region.left + value.widest + AXIS_LABEL_GAP, names_right);
+  // Categories in reverse order runs them from the right, and the value axis crosses there.
+  const reverse = kind !== "scatter" && category_format?.reverse === true;
+  const value_room = value.widest + AXIS_LABEL_GAP;
+  const drawn_labels = reverse ? labels.toReversed() : labels;
+  const drawn_tiers = tiers && reverse ? reversed_tiers(tiers, count) : tiers;
+  const left = Math.max(region.left + (reverse ? 0 : value_room), names_right);
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
   const scatter =
     kind === "scatter" ? scatter_x_ticks(series, region.right, left, category_format ?? {}) : null;
-  const right = region.right - (scatter ? scatter.ticks.widest / 2 : 0);
+  const right = region.right - (scatter ? scatter.ticks.widest / 2 : reverse ? value_room : 0);
   const max_rotated = (region.bottom - region.top) * CATEGORY_LABEL_MAX_SHARE;
   // A data table's category row takes the place of the category labels.
   const layout =
-    tiers && !table ? tier_layout(tiers, (right - left) / count, false, max_rotated) : null;
+    drawn_tiers && !table
+      ? tier_layout(drawn_tiers, (right - left) / count, false, max_rotated)
+      : null;
   const below = table ? table.height : layout ? tier_extent(layout) : LINE_HEIGHT + AXIS_LABEL_GAP;
   const plot = {
     left,
@@ -1722,25 +1777,27 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   if (!scatter && category_format?.majorGridlines) {
     draw_category_gridlines(context, plot, count, false);
   }
-  draw_value_axis(context, axis, plot, true, value.labels, LINE_HEIGHT, value_format);
+  draw_value_axis(context, axis, plot, true, value.labels, LINE_HEIGHT, value_format, reverse);
 
   if (kind === "column") {
-    draw_bars(context, axis, plot, false, labels);
+    draw_bars(context, axis, plot, false, labels, reverse);
   } else if (scatter) {
     draw_scatter(context, axis, plot, scatter, category_format);
   } else {
     const band = (plot.right - plot.left) / Math.max(1, count);
     const plotted = series.map((entry) => ({
-      xs: entry.values.map((_, index) => plot.left + (index + 0.5) * band),
+      xs: entry.values.map(
+        (_, index) => plot.left + ((reverse ? count - 1 - index : index) + 0.5) * band,
+      ),
       values: entry.values,
     }));
     draw_lines(context, axis, plot, plotted, kind === "area", labels);
   }
 
   draw_baseline(context, plot, baseline_pixel(axis), false);
-  if (table) draw_data_table(context, table, plot, plot.bottom, labels);
-  else if (tiers && layout) draw_category_tiers(context, tiers, layout, plot, false);
-  else draw_category_labels(context, labels, plot, false, 0);
+  if (table) draw_data_table(context, table, plot, plot.bottom, labels, reverse);
+  else if (drawn_tiers && layout) draw_category_tiers(context, drawn_tiers, layout, plot, false);
+  else draw_category_labels(context, drawn_labels, plot, false, 0);
 }
 
 /** The x values of a scatter chart and the ticks of its horizontal value axis. */

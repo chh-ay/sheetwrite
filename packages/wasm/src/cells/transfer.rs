@@ -76,6 +76,8 @@ impl CellStorage {
                 dense_calculated_cells += 1;
             } else if source_kind(kind.into()).is_none() {
                 return Err(INVALID_SOURCE_KIND.into());
+            } else {
+                // A literal source of a known kind.
             }
         }
 

@@ -5,10 +5,18 @@ import { readWorkbook } from "./reader.js";
 import { createCodecContext, type XlsxCodecContext, xlsxFailure } from "./resources.js";
 import { streamWorkbook, type WorkbookWriteHookResolver, writeWorkbook } from "./writer.js";
 
+/** Whether the workbook has a data model to write: relationships, measures or a model pivot. */
+function has_data_model(snapshot: WorkbookSnapshot): boolean {
+  const model = snapshot.workbook.dataModel;
+  if ((model?.relationships.length ?? 0) > 0 || (model?.measures?.length ?? 0) > 0) return true;
+  return snapshot.sheets.some((sheet) => sheet.pivots?.some((pivot) => "model" in pivot.source));
+}
+
 /**
  * Hook for retained parts plus, when the workbook has saved queries, the
- * Power Query parts. The Power Query module loads only for such workbooks, so
- * the XLSX chunk every import and export loads stays small.
+ * Power Query parts, and when it has a data model, Excel's data model parts.
+ * Those modules load only for such workbooks, so the XLSX chunk every import
+ * and export loads stays small.
  */
 async function write_hook(
   snapshot: WorkbookSnapshot,
@@ -18,10 +26,14 @@ async function write_hook(
   const power_query = snapshot.workbook.queries?.length
     ? await import("./power-query.js")
     : undefined;
+  const data_model = has_data_model(snapshot) ? await import("./model/model-export.js") : undefined;
 
-  return (validated) => {
+  return (validated, content) => {
     const preserved = preparePreserved(validated, context, source_tracked);
-    return power_query ? power_query.withPowerQuery(preserved, validated, context) : preserved;
+    const queried = power_query
+      ? power_query.withPowerQuery(preserved, validated, context)
+      : preserved;
+    return data_model ? data_model.withDataModel(queried, validated, content, context) : queried;
   };
 }
 

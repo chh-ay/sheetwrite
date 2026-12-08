@@ -377,19 +377,7 @@ impl CellStore {
                 *ast = self.spill_reference(arguments, sheet)
             }
             Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) => {
-                for argument in arguments.iter_mut() {
-                    self.rewrite_references(argument, rewrite.child(), pass);
-                }
-                if scope == RewriteScope::Deferred {
-                    return;
-                }
-
-                if let Some(node) = scope.resolved_node(self.runtime_range(
-                    *func,
-                    arguments,
-                    rewrite.at.deeper(),
-                    pass,
-                )) {
+                if let Some(node) = self.rewritten_runtime_call(*func, arguments, rewrite, pass) {
                     *ast = node;
                 }
             }
@@ -448,6 +436,26 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::RegexPattern(_) => {}
         }
+    }
+
+    /// The node an OFFSET or INDIRECT call resolves to once its arguments
+    /// are rewritten; `None` keeps the call, as a deferred scope does.
+    fn rewritten_runtime_call(
+        &self,
+        func: Func,
+        arguments: &mut [Ast],
+        rewrite: RewriteAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Option<Ast> {
+        for argument in arguments.iter_mut() {
+            self.rewrite_references(argument, rewrite.child(), pass);
+        }
+        if rewrite.scope == RewriteScope::Deferred {
+            return None;
+        }
+        rewrite
+            .scope
+            .resolved_node(self.runtime_range(func, arguments, rewrite.at.deeper(), pass))
     }
 
     /// Rewrites `args` as arguments whose runtime references are resolved

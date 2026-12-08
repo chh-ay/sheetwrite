@@ -263,7 +263,8 @@ export function seriesFormatXml(
 export function scalingXml(axis: ChartAxis | undefined, value: boolean): string {
   const max = value && axis?.max !== undefined ? `<c:max val="${axis.max}"/>` : "";
   const min = value && axis?.min !== undefined ? `<c:min val="${axis.min}"/>` : "";
-  return `<c:scaling><c:orientation val="minMax"/>${max}${min}</c:scaling>`;
+  const orientation = !value && axis?.reverse ? "maxMin" : "minMax";
+  return `<c:scaling><c:orientation val="${orientation}"/>${max}${min}</c:scaling>`;
 }
 
 /** The gridlines of an axis: by default, major gridlines on the value axis only. */
@@ -297,10 +298,16 @@ export function dataTableXml(table: ChartDataTable | undefined): string {
 /**
  * The position of entry `index` in a legend of `count` entries. Excel 16.0.20625
  * numbers a `c:legendEntry` by its place in the legend, which runs bottom up
- * on a bar chart, so it is its own inverse.
+ * (`bottom_up`) on a bar chart without Categories in reverse order, so it is
+ * its own inverse.
  */
-function legend_place(kind: ChartKind, count: number, index: number): number {
-  return kind === "bar" ? count - 1 - index : index;
+function legend_place(bottom_up: boolean, count: number, index: number): number {
+  return bottom_up ? count - 1 - index : index;
+}
+
+/** Whether `chart`'s legend lists its series bottom up, as a bar chart's bars stack. */
+export function legendBottomUp(chart: Pick<ChartDefinition, "kind" | "axes">): boolean {
+  return chart.kind === "bar" && chart.axes?.y?.reverse !== true;
 }
 
 /**
@@ -315,7 +322,7 @@ export function legendXml(chart: ChartDefinition, count: number): string {
     ];
   const deleted = (chart.deletedLegendEntries ?? [])
     .filter((index) => index < count)
-    .map((index) => legend_place(chart.kind, count, index))
+    .map((index) => legend_place(legendBottomUp(chart), count, index))
     .toSorted((left, right) => left - right)
     .map((place) => `<c:legendEntry><c:idx val="${place}"/><c:delete val="1"/></c:legendEntry>`)
     .join("");
@@ -354,7 +361,7 @@ function boolean_of(element: XmlElement | undefined): boolean | undefined {
  */
 export function readLegend(
   legend: XmlElement,
-  kind: ChartKind,
+  bottom_up: boolean,
   count: number,
 ): Pick<ChartDefinition, "legend" | "legendOverlay" | "deletedLegendEntries"> {
   const code = value_of(legend, "legendPos") ?? "r";
@@ -366,7 +373,7 @@ export function readLegend(
     .filter((entry) => boolean_of(xmlChild(entry, "delete")))
     .map((entry) => Number(value_of(entry, "idx") ?? Number.NaN))
     .filter((place) => Number.isInteger(place) && place >= 0 && place < count)
-    .map((place) => legend_place(kind, count, place))
+    .map((place) => legend_place(bottom_up, count, place))
     .toSorted((left, right) => left - right);
   return {
     legend: position,
@@ -574,6 +581,8 @@ export function readAxis(axis: XmlElement | undefined, value: boolean): ChartAxi
     numberFormat: format_of(axis),
     majorGridlines: major === value ? undefined : major,
     minorGridlines: xmlChild(axis, "minorGridlines") ? true : undefined,
+    // Categories in reverse order; a value axis in reverse order is not drawn.
+    reverse: !bounded && value_of(scaling, "orientation") === "maxMin" ? true : undefined,
   });
 }
 
