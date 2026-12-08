@@ -234,7 +234,8 @@
           }
         },
         "unsupported": { "type": "boolean" },
-        "localCanary": { "const": true }
+        "localCanary": { "const": true },
+        "refusedAtEntry": { "const": true }
       },
       "allOf": [
         {

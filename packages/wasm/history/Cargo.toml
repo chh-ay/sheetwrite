@@ -31,7 +31,7 @@ wasm-opt = ["-Os"]
 unused_dependencies = "deny"
 
 [lints.rust]
-elided_lifetimes_in_paths = "warn"
+elided_lifetimes_in_paths = "deny"
 explicit_outlives_requirements = "warn"
 missing_debug_implementations = "deny"
 missing_docs = "warn"
@@ -39,13 +39,25 @@ redundant_imports = "deny"
 redundant_lifetimes = "warn"
 rust_2018_idioms = { level = "deny", priority = -1 }
 rust_2024_incompatible_pat = "warn"
+trivial_numeric_casts = "deny"
 unnameable_types = "deny"
 unreachable_pub = "deny"
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_extern_crates = "warn"
-unused_lifetimes = "warn"
+unused_lifetimes = "deny"
 unused_must_use = "deny"
+
+# Counted while they reach zero (#1636): a cast to the type a value already
+# has, a path that spells out what is imported, a lifetime named for one use,
+# and an enum whose largest variant sets the size of every value. CI builds
+# with `-D warnings`, so these stay "allow" here and `scripts/rust-lint.ts`
+# warns on them (COUNTED_RUSTC_LINTS) to keep their counts in
+# scripts/rust-lint-baseline.json. Each is denied at zero.
+single_use_lifetimes = "allow"
+trivial_casts = "allow"
+unused_qualifications = "allow"
+variant_size_differences = "allow"
 
 [lints.rustdoc]
 all = "warn"
@@ -68,6 +80,31 @@ too_many_arguments = "warn"
 too_many_lines = "warn"
 type_complexity = "warn"
 
+# Number conversions go through `convert.rs`, the one home of `as`, so every
+# cast that can truncate, wrap, lose sign or lose precision says how it does.
+as_conversions = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+# Integer division and remainder name their rounding through the helpers in
+# `convert.rs`; floating-point division is unaffected.
+integer_division = "warn"
+modulo_arithmetic = "warn"
+# An exception is `#[expect(lint, reason = "...")]`, which fails once the lint
+# no longer fires, never an `#[allow]` that outlives its cause.
+allow_attributes = "warn"
+# Every `else if` chain ends in an `else` that handles or asserts the rest.
+else_if_without_else = "warn"
+# Limits set in clippy.toml: nesting depth, flag arguments, short and
+# abbreviated names, field order and commented-out code.
+disallowed_names = "warn"
+excessive_nesting = "warn"
+fn_params_excessive_bools = "warn"
+inconsistent_struct_constructor = "warn"
+min_ident_chars = "warn"
+
 # Pedantic and nursery lints.
 borrow_as_ptr = "deny"
 branches_sharing_code = "deny"
@@ -86,7 +123,6 @@ explicit_into_iter_loop = "deny"
 explicit_iter_loop = "deny"
 filter_map_next = "deny"
 flat_map_option = "deny"
-fn_params_excessive_bools = "deny"
 if_not_else = "deny"
 if_then_some_else_none = "deny"
 implicit_clone = "deny"
