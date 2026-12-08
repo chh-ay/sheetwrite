@@ -462,14 +462,14 @@ fn cond_pred(
     store: &CellStore,
     sheet: usize,
     (kind, flag): (u8, u8),
-    (num, text): (f64, String),
+    (number, text): (f64, String),
     thresholds: &mut ThresholdInput<'_>,
 ) -> Option<CondPred> {
     let match_case = flag & FLAG_MATCH_CASE != 0;
     Some(match kind {
-        0 => CondPred::GtNum(num),
-        1 => CondPred::LtNum(num),
-        2 => CondPred::EqNum(num),
+        0 => CondPred::GtNum(number),
+        1 => CondPred::LtNum(number),
+        2 => CondPred::EqNum(number),
         3 => CondPred::EqStr(text),
         4 => CondPred::EqEmpty,
         5 => CondPred::Contains {
@@ -487,16 +487,16 @@ fn cond_pred(
         }
         7 => CondPred::Top {
             rank: if flag & FLAG_PERCENT != 0 {
-                TopRank::Percent(num)
+                TopRank::Percent(number)
             } else {
-                TopRank::Items(num)
+                TopRank::Items(number)
             },
             bottom: flag & FLAG_LOW != 0,
         },
         8 => CondPred::Average {
             below: flag & FLAG_LOW != 0,
             or_equal: flag & FLAG_OR_EQUAL != 0,
-            std_devs: num,
+            std_devs: number,
         },
         9 => CondPred::Duplicate {
             unique: flag & FLAG_UNIQUE != 0,
@@ -1178,13 +1178,15 @@ fn scale_thresholds(
         .collect()
 }
 
-fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) -> bool {
+fn cond_pred_matches(pred: &CondPred, kind: u8, number: f64, text: Option<&str>) -> bool {
     match pred {
-        CondPred::GtNum(v) => kind == KIND_NUMBER && num > *v,
-        CondPred::LtNum(v) => kind == KIND_NUMBER && num < *v,
-        CondPred::EqNum(v) => kind == KIND_NUMBER && num == *v,
+        CondPred::GtNum(bound) => kind == KIND_NUMBER && number > *bound,
+        CondPred::LtNum(bound) => kind == KIND_NUMBER && number < *bound,
+        CondPred::EqNum(bound) => kind == KIND_NUMBER && number == *bound,
         CondPred::EqEmpty => kind == KIND_EMPTY,
-        CondPred::EqStr(s) => matches!(kind, KIND_STRING | KIND_ERROR) && text == Some(s.as_str()),
+        CondPred::EqStr(expected) => {
+            matches!(kind, KIND_STRING | KIND_ERROR) && text == Some(expected.as_str())
+        }
         CondPred::Contains { needle, match_case } => {
             if !matches!(kind, KIND_STRING | KIND_ERROR) || needle.is_empty() {
                 return false;
