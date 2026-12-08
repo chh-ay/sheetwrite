@@ -515,15 +515,17 @@ export class DomOverlay {
     }
     this.claim_renderer_node(node);
 
-    const clip = document.createElement("div");
-    clip.className = "sheetwrite-dom-cell";
-    clip.dataset.sheet = sheet;
-    clip.dataset.row = String(row);
-    clip.dataset.col = String(col);
-    clip.style.cssText = "position:absolute;overflow:hidden;pointer-events:none;";
-    const bounds = document.createElement("div");
-    bounds.className = "sheetwrite-dom-cell-bounds";
-    bounds.style.cssText = "position:absolute;pointer-events:none;";
+    const clip = h("div", {
+      class: "sheetwrite-dom-cell",
+      "data-sheet": sheet,
+      "data-row": String(row),
+      "data-col": String(col),
+      style: { position: "absolute", overflow: "hidden", pointerEvents: "none" },
+    });
+    const bounds = h("div", {
+      class: "sheetwrite-dom-cell-bounds",
+      style: { position: "absolute", pointerEvents: "none" },
+    });
     const entry: DomEntry = {
       key,
       rendererName: renderer_name,

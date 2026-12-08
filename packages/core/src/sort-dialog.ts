@@ -102,7 +102,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const body = h("div", "sheetwrite-sort-dialog");
   const toolbar = h("div", "sheetwrite-sort-toolbar sheetwrite-dialog-actions");
   const tool = (label: string, run: () => void): HTMLButtonElement => {
-    const button = h("button", { type: "button", className: "sheetwrite-button" }, label);
+    const button = h("button", { type: "button", class: "sheetwrite-button" }, label);
     button.addEventListener("click", run);
     toolbar.append(button);
     return button;
@@ -113,7 +113,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const view_only = code.dialogCheckbox("Sort view only (cells keep their rows)", false);
   const options = h(
     "fieldset",
-    { id: `${id}-options`, className: "sheetwrite-dialog-group", hidden: true },
+    { id: `${id}-options`, class: "sheetwrite-dialog-group", hidden: true },
     h("legend", "sheetwrite-dialog-heading", "Sort Options"),
     view_only.wrapper,
   );
@@ -129,7 +129,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const rows = h("tbody");
   const table = h("table", "sheetwrite-sort-levels", h("thead", null, head_row), rows);
 
-  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const status = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
 
   // The header row's text names the columns. The first data row tells dates
   // (a date column, or a number shown in a date format, the cell's own before

@@ -437,7 +437,7 @@ export class ObjectLayer {
     // a selected chart; styles show it for a coarse pointer only.
     const edit = h(
       "button",
-      { type: "button", className: "sheetwrite-button sheetwrite-object-edit", tabIndex: -1 },
+      { type: "button", class: "sheetwrite-button sheetwrite-object-edit", tabIndex: -1 },
       iconNode("chart", this.options.icons()),
       "Edit chart",
     );
@@ -448,7 +448,7 @@ export class ObjectLayer {
       "button",
       {
         type: "button",
-        className: "sheetwrite-button sheetwrite-object-elements",
+        class: "sheetwrite-button sheetwrite-object-elements",
         tabIndex: -1,
         title: "Chart Elements",
         "aria-label": "Chart Elements",
@@ -531,7 +531,7 @@ export class ObjectLayer {
         "button",
         {
           type: "button",
-          className: "sheetwrite-chart-field",
+          class: "sheetwrite-chart-field",
           "aria-haspopup": "dialog",
           "aria-label": `${field.label}, field button`,
         },
@@ -1068,7 +1068,7 @@ export class ObjectLayer {
 }
 
 function create_pane(name: PaneName): HTMLDivElement {
-  const pane = h("div", { className: "sheetwrite-object-pane", "data-pane": name });
+  const pane = h("div", { class: "sheetwrite-object-pane", "data-pane": name });
   // `clip`, not `hidden`: a hidden overflow still scrolls when a chart gets
   // focus or scrollIntoView, which would slide every chart off its cells.
   pane.style.cssText = "position:absolute;overflow:clip;pointer-events:none;";
@@ -1116,7 +1116,7 @@ function dispose_entry(entry: ObjectEntry): void {
 /** An object's frame: the host it draws in and the resize handles, the parts a chart's copies share. */
 function create_frame(object: LayerObject): { frame: HTMLDivElement; host: HTMLDivElement } {
   const frame = h("div", {
-    className: "sheetwrite-ring sheetwrite-object",
+    class: "sheetwrite-ring sheetwrite-object",
     "data-slicer-id": is_slicer(object) ? object.id : null,
     "data-chart-id": is_slicer(object) ? null : object.id,
   });
@@ -1127,7 +1127,7 @@ function create_frame(object: LayerObject): { frame: HTMLDivElement; host: HTMLD
     host,
     ...HANDLES.map((handle) =>
       h("div", {
-        className: "sheetwrite-object-handle",
+        class: "sheetwrite-object-handle",
         "data-handle": handle.name,
         "aria-hidden": "true",
       }),

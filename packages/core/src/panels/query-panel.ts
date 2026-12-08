@@ -129,7 +129,7 @@ export function queryPanel(grid: Grid, create: boolean): GridPanel {
         columns_error,
       );
 
-      const steps_list = h("ol", { className: "sheetwrite-panel-list", "aria-label": "Steps" });
+      const steps_list = h("ol", { class: "sheetwrite-panel-list", "aria-label": "Steps" });
       const steps_label = note("Steps run in order. Name columns as they are before each step.");
       const add_step = button("Add step", () => append_step("filter", ""), "query-add-step");
 

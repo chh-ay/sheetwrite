@@ -54,7 +54,7 @@ const THUMBNAIL_COLS = 4;
  * the grid's theme, coloured once the grid's table styles have loaded.
  */
 function table_thumbnail(grid: Grid, name: string): HTMLElement {
-  const picture = h("span", { className: "sheetwrite-table-thumbnail", "aria-hidden": "true" });
+  const picture = h("span", { class: "sheetwrite-table-thumbnail", "aria-hidden": "true" });
   const cells: HTMLElement[] = [];
   for (let index = 0; index < THUMBNAIL_ROWS * THUMBNAIL_COLS; index++) {
     const cell = h("span");
