@@ -23,7 +23,7 @@
 }
 
 .sheetwrite-context-menu .sheetwrite-icon-slot {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 /* An option row that is on (Subtotal "Field", Summarize Values By) shows a
@@ -41,14 +41,14 @@
    py. The Back row's arrow sits in the icon column instead. */
 .sheetwrite-context-menu .sheetwrite-row-hint,
 .sheetwrite-context-menu-item > .sheetwrite-chevron {
-  margin-inline-start: var(--sheetwrite-space-4);
+  margin-inline-start: var(--sheetwrite-space-lg);
 }
 
 /* A row of icon buttons under its heading, as Excel's "Paste Options:". Each
    button is an icon-only row, so the edge pattern makes it square. */
 .sheetwrite-context-menu-inline > div:last-child {
   display: flex;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-context-menu-inline .sheetwrite-row {
@@ -70,8 +70,8 @@
   justify-content: center;
   gap: 0;
   width: auto;
-  min-width: var(--sheetwrite-control-height);
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
+  min-width: var(--sheetwrite-size-control);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-context-menu.sheetwrite-context-menu-bar
@@ -82,7 +82,7 @@
 }
 
 .sheetwrite-context-menu-bar .sheetwrite-label {
-  font-size: var(--sheetwrite-text-sm);
+  font-size: var(--sheetwrite-text-label);
 }
 
 /* The bar names its commands only; the lists they open show their arrows. */
@@ -155,22 +155,22 @@
 
 /* A filter submenu opens in place, indented under its row by one px. */
 .sheetwrite-autofilter-presets {
-  margin: 0 0 var(--sheetwrite-inset) var(--sheetwrite-space-3);
-  padding-inline-start: var(--sheetwrite-inset);
-  border-inline-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  margin: 0 0 var(--sheetwrite-space-xs) var(--sheetwrite-space-md);
+  padding-inline-start: var(--sheetwrite-space-xs);
+  border-inline-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
 .sheetwrite-autofilter-search {
-  margin-block: var(--sheetwrite-inset);
+  margin-block: var(--sheetwrite-space-xs);
 }
 
 /* A pivot dropdown's Select field: its caption, then the choice of field. */
 .sheetwrite-autofilter-field {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-2);
-  margin-block-end: var(--sheetwrite-inset);
-  padding-inline: var(--sheetwrite-inset);
+  gap: var(--sheetwrite-space-sm);
+  margin-block-end: var(--sheetwrite-space-xs);
+  padding-inline: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-autofilter-field > .sheetwrite-select {
@@ -186,12 +186,12 @@
 .sheetwrite-autofilter-list {
   position: relative;
   flex: 0 1 auto;
-  min-height: calc(2 * var(--sheetwrite-control-height));
-  max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-control-height));
-  padding-block: var(--sheetwrite-inset);
+  min-height: calc(2 * var(--sheetwrite-size-control));
+  max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-size-control));
+  padding-block: var(--sheetwrite-space-xs);
   overflow-y: auto;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius-surface);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   outline: none;
 }
 
@@ -201,17 +201,17 @@
 }
 
 .sheetwrite-autofilter-spacer {
-  height: calc(var(--sheetwrite-autofilter-rows) * var(--sheetwrite-control-height));
+  height: calc(var(--sheetwrite-autofilter-rows) * var(--sheetwrite-size-control));
 }
 
 .sheetwrite-autofilter-option {
   position: absolute;
-  inset-inline: var(--sheetwrite-inset);
+  inset-inline: var(--sheetwrite-space-xs);
   top: calc(
-    var(--sheetwrite-inset) + var(--sheetwrite-autofilter-index) * var(--sheetwrite-control-height)
+    var(--sheetwrite-space-xs) + var(--sheetwrite-autofilter-index) * var(--sheetwrite-size-control)
   );
   width: auto;
-  height: var(--sheetwrite-control-height);
+  height: var(--sheetwrite-size-control);
   cursor: pointer;
 }
 
@@ -225,7 +225,7 @@
 
 .sheetwrite-autofilter-list > .sheetwrite-row[aria-selected="true"]:hover,
 .sheetwrite-autofilter-list:focus > .sheetwrite-row[aria-selected="true"][data-active] {
-  background-color: var(--sheetwrite-color-hover);
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 @media (forced-colors: active) {
@@ -248,19 +248,19 @@
 .sheetwrite-autofilter-footer {
   display: flex;
   justify-content: flex-end;
-  gap: var(--sheetwrite-space-2);
-  margin-top: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
+  margin-top: var(--sheetwrite-space-sm);
 }
 
 /* A short button ("OK") is still the pointer's target wide. */
 .sheetwrite-autofilter-footer > .sheetwrite-button {
-  min-width: var(--sheetwrite-control-min);
+  min-width: var(--sheetwrite-size-control);
 }
 
 .sheetwrite-autofilter-condition {
   display: flex;
-  gap: var(--sheetwrite-space-2);
-  margin-block: var(--sheetwrite-inset);
+  gap: var(--sheetwrite-space-sm);
+  margin-block: var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-autofilter-condition > .sheetwrite-select {
@@ -273,21 +273,21 @@
 
 .sheetwrite-autofilter-join {
   display: flex;
-  gap: var(--sheetwrite-space-3);
-  padding-inline: var(--sheetwrite-inset);
+  gap: var(--sheetwrite-space-md);
+  padding-inline: var(--sheetwrite-space-xs);
 }
 
 /* The filter button of an AutoFilter header cell, drawn in the overlay. */
 .sheetwrite-autofilter-button {
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: calc(var(--sheetwrite-radius) / 2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
   background: var(--sheetwrite-color-surface);
 }
 
 /* The button's glyph, over it: a chevron, or a funnel and a chevron on a
    filtered column, as Excel's button shows. The glyphs come from icons.css. */
 .sheetwrite-autofilter-glyph {
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
 }
 
 /* A pivot item's +/- button before its label, as Excel draws it: a box
@@ -298,7 +298,7 @@
   --sheetwrite-expand-stroke: var(--sheetwrite-expand-line, var(--sheetwrite-hairline));
   --sheetwrite-expand-sign: var(--sheetwrite-expand-arm, 60%);
   border: var(--sheetwrite-expand-stroke) solid currentColor;
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   background:
     linear-gradient(currentColor, currentColor) center / var(--sheetwrite-expand-sign)
       var(--sheetwrite-expand-stroke) no-repeat,

@@ -146,7 +146,7 @@ export class Ribbon {
     // A dense token scope: every control inside derives from its inputs.
     this.element = h("div", {
       className: "sheetwrite-scope sheetwrite-ribbon",
-      "data-size": "sm",
+      "data-density": "compact",
       role: "region",
       "aria-label": "Ribbon",
     });

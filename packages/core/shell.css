@@ -16,7 +16,7 @@
   min-width: 0;
   min-height: 0;
   font: var(--sheetwrite-widget-font);
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   background: var(--sheetwrite-color-surface);
 }
 
@@ -30,7 +30,7 @@
 .sheetwrite-shell-row {
   display: flex;
   align-items: center;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
   flex: none;
   min-width: 0;
 }
@@ -51,8 +51,8 @@
 }
 
 .sheetwrite-shell-formula-row {
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-2);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
 }
 
 /* The name box fits a reference such as AB1048 at any text size, and on a
@@ -66,22 +66,22 @@
 .sheetwrite-input.sheetwrite-shell-namebox {
   flex: none;
   align-self: center;
-  width: calc(3.5 * var(--sheetwrite-control-height));
+  width: calc(3.5 * var(--sheetwrite-size-control));
   text-align: center;
   text-overflow: ellipsis;
 }
 
 @media (pointer: coarse) {
   .sheetwrite-input.sheetwrite-shell-namebox {
-    width: calc(2.25 * var(--sheetwrite-control-height));
+    width: calc(2.25 * var(--sheetwrite-size-control));
   }
 }
 
 .sheetwrite-shell-fx {
   flex: none;
-  padding: 0 var(--sheetwrite-space-1);
+  padding: 0 var(--sheetwrite-space-xs);
   /* A colour, not opacity: it reaches 4.5:1 on the bar in both themes. */
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
   font-style: italic;
 }
 
@@ -90,8 +90,8 @@
 .sheetwrite-textarea.sheetwrite-shell-formula {
   flex: 1;
   min-width: 0;
-  min-height: var(--sheetwrite-control-height);
-  padding-block: calc((var(--sheetwrite-control-height) - 1lh) / 2 - var(--sheetwrite-hairline));
+  min-height: var(--sheetwrite-size-control);
+  padding-block: calc((var(--sheetwrite-size-control) - 1lh) / 2 - var(--sheetwrite-hairline));
   overflow: auto;
   white-space: pre;
   resize: none;
@@ -107,8 +107,8 @@
    (tabs.css), so the row is a tab bar's height. */
 .sheetwrite-shell-bottom-row {
   justify-content: space-between;
-  min-height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-space-1));
-  padding: 0 var(--sheetwrite-space-2);
+  min-height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
+  padding: 0 var(--sheetwrite-space-sm);
 }
 
 /* When the row is too narrow, the tab strip gives way first and scrolls, down
@@ -119,7 +119,7 @@
   display: flex;
   flex: 0 1000 auto;
   align-items: stretch;
-  height: calc(var(--sheetwrite-control-height) + 2 * var(--sheetwrite-space-1));
+  height: calc(var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
   overflow-x: auto;
   /* The strip's scroll arrows (sheet-tabs.ts) replace a scrollbar, as in
      Excel. A macOS overlay scrollbar would also show over the arrows after
@@ -139,13 +139,13 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  color: var(--sheetwrite-color-muted);
-  padding-inline: var(--sheetwrite-space-3);
+  color: var(--sheetwrite-color-text-tertiary);
+  padding-inline: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-shell-mode {
   flex: none;
-  margin-inline-end: var(--sheetwrite-space-3);
+  margin-inline-end: var(--sheetwrite-space-md);
 }
 
 /* A block, so the last part left after selection-status.ts drops the others
