@@ -20,8 +20,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   ACOT: ["ABS(ACOT(0)-PI()/2)<1E-15", "ABS(ACOT(1)-PI()/4)<1E-15"],
   ACOTH: ["ABS(COTH(ACOTH(2))-2)<1E-14", "ISERROR(ACOTH(0.5))"],
   ADDRESS: ['ADDRESS(1,2)="$B$1"', 'ADDRESS(3,1)="$A$3"'],
+  // The page's example reads A1:A11. An array constant needs the array form
+  // (functions 14 to 19); the reference form refuses one with #VALUE!.
   AGGREGATE: [
-    "AGGREGATE(4,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34})=96",
+    "AGGREGATE(14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},1)=96",
     "AGGREGATE(14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},3)=72",
   ],
   AMORDEGRC: [
@@ -1079,7 +1081,7 @@ export const DOCUMENTED_EXAMPLES: Readonly<
   },
   AGGREGATE: {
     url: "https://support.microsoft.com/en-us/office/aggregate-function-43b9278e-6aa7-4f17-92b6-e19993fa26df",
-    arguments: "4,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34}",
+    arguments: "14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},1",
   },
   AMORDEGRC: {
     url: "https://support.microsoft.com/en-us/office/amordegrc-function-a14d0ca1-64a4-42eb-9b3d-b0dededf9e51",

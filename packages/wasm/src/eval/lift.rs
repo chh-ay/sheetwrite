@@ -10,32 +10,53 @@
 //! lifted arguments, so every family keeps its coercion and error rules. An
 //! argument that takes a range (SUM's, COUNTIF's range, a lookup table) is
 //! never lifted and reaches each element's call as written.
+//!
+//! The functions that came from the Analysis ToolPak (EDATE, MROUND, the
+//! engineering, complex-number and security functions) lift an array but
+//! refuse a reference to more than one cell: `EDATE(C1:C2,1)` is one
+//! `#VALUE!`, inside SUM too, while `EDATE(+C1:C2,1)` and `EDATE({1;2},1)` run
+//! once for each element and `EDATE(C1,1)` reads the cell (verified in Excel
+//! 16.0.20625). Their [`ValueArgs`] say so with
+//! [`ValueArgs::refusing_ranges`].
 
 use std::rc::Rc;
 
 use crate::calc::{ArrayLiteral, Ast, Func};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value};
+use crate::types::{CellRange, FormulaError, Value};
 
 use super::array::{ast_produces_array, Shapes};
 use super::branches::ArrayShape;
-use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
+use super::index::index_selects_whole_axis;
+use super::matrix::{range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::operators::Operand;
-use super::EvalPass;
+use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The bit of [`ValueArgs`] that stands for its argument and every later one.
 const LAST_ARGUMENT_BIT: usize = u8::BITS as usize - 1;
 
-/// The arguments of a function that take one value: bit `i` for argument
-/// `i`, and the highest bit for that argument and every later one.
+/// The arguments of a function that take one value: bit `i` of `positions`
+/// for argument `i`, and the highest bit for that argument and every later
+/// one. `refuses_ranges` marks an Analysis ToolPak function, whose value
+/// arguments refuse a reference to more than one cell.
 #[derive(Clone, Copy)]
-pub(crate) struct ValueArgs(u8);
+pub(crate) struct ValueArgs {
+    positions: u8,
+    refuses_ranges: bool,
+}
 
 impl ValueArgs {
     /// No argument: the function is never lifted.
-    pub(super) const NONE: Self = Self(0);
+    pub(super) const NONE: Self = Self::of(0);
     /// Every argument, however many the call has.
-    pub(super) const ALL: Self = Self(u8::MAX);
+    pub(super) const ALL: Self = Self::of(u8::MAX);
+
+    const fn of(positions: u8) -> Self {
+        Self {
+            positions,
+            refuses_ranges: false,
+        }
+    }
 
     /// The arguments at `positions`, each below [`LAST_ARGUMENT_BIT`].
     pub(super) const fn at(positions: &[usize]) -> Self {
@@ -45,11 +66,20 @@ impl ValueArgs {
             bits |= 1 << positions[next];
             next += 1;
         }
-        Self(bits)
+        Self::of(bits)
+    }
+
+    /// The same arguments for an Analysis ToolPak function: a reference to
+    /// more than one cell in one of them makes the call `#VALUE!`.
+    pub(super) const fn refusing_ranges(self) -> Self {
+        Self {
+            positions: self.positions,
+            refuses_ranges: true,
+        }
     }
 
     pub(super) const fn is_none(self) -> bool {
-        self.0 == 0
+        self.positions == 0
     }
 
     /// Whether the argument at `index` takes one value.
@@ -59,13 +89,21 @@ impl ValueArgs {
         } else {
             LAST_ARGUMENT_BIT
         };
-        self.0 & (1 << bit) != 0
+        self.positions & (1 << bit) != 0
     }
 }
 
 /// WORKDAY and NETWORKDAYS: the two dates or the date and the day count;
-/// the holidays are a range.
-const DAYS_ARGS: ValueArgs = ValueArgs::at(&[0, 1]);
+/// the holidays are a range. Both came from the Analysis ToolPak.
+const DAYS_ARGS: ValueArgs = ValueArgs::at(&[0, 1]).refusing_ranges();
+/// The core functions that came from the Analysis ToolPak, each of whose
+/// arguments takes one value.
+const TOOLPAK_ARGS: ValueArgs = ValueArgs::ALL.refusing_ranges();
+/// The first argument only: NPV's rate, SUBTOTAL's function number and the
+/// value XLOOKUP looks up.
+const FIRST_ARG: ValueArgs = ValueArgs::at(&[0]);
+/// RANK.EQ: the number and the order; the list is a range.
+const RANK_ARGS: ValueArgs = ValueArgs::at(&[0, 2]);
 /// LARGE, SMALL, PERCENTILE.INC and QUARTILE.INC take `k` after the data;
 /// COUNTIF, SUMIF and AVERAGEIF take the criteria after the range.
 const AFTER_RANGE_ARGS: ValueArgs = ValueArgs::at(&[1]);
@@ -84,7 +122,9 @@ const LOOKUP_ARGS: ValueArgs = ValueArgs::at(&[0, 2, 3]);
 /// ADDRESS and HYPERLINK take values only, so `ADDRESS(A1:A2,2)` gives one
 /// address for each row. SEQUENCE lifts too, and each element keeps only
 /// the top-left value of its own sequence, as Excel gives 1 for
-/// `SEQUENCE(5,,{1})`. Each analysis family declares its own functions.
+/// `SEQUENCE(5,,{1})`. NPV's rate, SUBTOTAL's function number, XLOOKUP's
+/// lookup value and RANK.EQ's number lift beside their ranges (verified in
+/// Excel 16.0.20625). Each analysis family declares its own functions.
 #[allow(
     clippy::wildcard_enum_match_arm,
     reason = "every other function takes no argument that lifts; listing the other Func variants adds nothing"
@@ -101,6 +141,17 @@ pub(crate) fn value_args(func: Func) -> ValueArgs {
         #[cfg(feature = "analysis")]
         Func::Analysis(id) => (super::analysis::family(id).value_args)(id),
         Func::Workday | Func::NetworkDays => DAYS_ARGS,
+        Func::MRound
+        | Func::Quotient
+        | Func::IsEven
+        | Func::IsOdd
+        | Func::EDate
+        | Func::EOMonth
+        | Func::WeekNum
+        | Func::YearFrac
+        | Func::RandBetween => TOOLPAK_ARGS,
+        Func::Npv | Func::Subtotal | Func::XLookup => FIRST_ARG,
+        Func::RankEq => RANK_ARGS,
         Func::Large
         | Func::Small
         | Func::PercentileInc
@@ -139,12 +190,8 @@ const fn is_math_of_values(func: Func) -> bool {
             | Func::Ln
             | Func::Log
             | Func::Log10
-            | Func::MRound
             | Func::Even
             | Func::Odd
-            | Func::Quotient
-            | Func::IsEven
-            | Func::IsOdd
             | Func::CeilingPrecise
             | Func::FloorPrecise
             | Func::IsoCeiling
@@ -178,8 +225,8 @@ const fn is_math_of_values(func: Func) -> bool {
     )
 }
 
-/// The text, date, logical, information, financial and random functions
-/// whose every argument takes one value.
+/// The text, date, logical, information and financial functions whose
+/// every argument takes one value.
 const fn is_text_date_or_test_of_values(func: Func) -> bool {
     matches!(
         func,
@@ -226,11 +273,7 @@ const fn is_text_date_or_test_of_values(func: Func) -> bool {
             | Func::Minute
             | Func::Second
             | Func::Days
-            | Func::EDate
-            | Func::EOMonth
             | Func::Weekday
-            | Func::WeekNum
-            | Func::YearFrac
             | Func::Days360
             | Func::Pv
             | Func::Fv
@@ -238,7 +281,6 @@ const fn is_text_date_or_test_of_values(func: Func) -> bool {
             | Func::Ipmt
             | Func::Ppmt
             | Func::Rate
-            | Func::RandBetween
     )
 }
 
@@ -348,6 +390,9 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> Result<ArrayShape, FormulaError> {
         let value_args = value_args(func);
+        if self.refuses_a_range(value_args, args, EvalAt::new(formula_sheet, 0), pass) {
+            return Err(FormulaError::Value);
+        }
         let (mut rows, mut cols) = (1, 1);
         for (index, arg) in args.iter().enumerate() {
             if value_args.takes(index) {
@@ -391,6 +436,9 @@ impl CellStore {
             depth,
         } = call;
         let value_args = value_args(func);
+        if self.refuses_a_range(value_args, args, EvalAt::new(sheet, depth), pass) {
+            return Err(FormulaError::Value);
+        }
         let mut operands = Vec::with_capacity(args.len());
         let (mut rows, mut cols, mut operand_bytes) = (1, 1, 0_usize);
         for (index, arg) in args.iter().enumerate() {
@@ -430,4 +478,59 @@ impl CellStore {
         }
         Ok(EvalMatrix::new(rows, cols, values))
     }
+
+    /// Whether an Analysis ToolPak call gets a reference to more than one
+    /// cell in an argument that takes one value, which makes the whole call
+    /// `#VALUE!`.
+    fn refuses_a_range(
+        &self,
+        value_args: ValueArgs,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> bool {
+        value_args.refuses_ranges
+            && args.iter().enumerate().any(|(index, arg)| {
+                value_args.takes(index) && self.refers_to_several_cells(arg, at.deeper(), pass)
+            })
+    }
+
+    /// Whether `arg` evaluates to a reference to more than one cell: a
+    /// written, 3-D, named or structured range, a union, a spill reference,
+    /// OFFSET or INDIRECT, TRIMRANGE, INDEX of a whole row or column, or such
+    /// a reference that IF, CHOOSE or LET returns. A single cell is read as
+    /// its value.
+    #[allow(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other function returns a value, never a reference"
+    )]
+    fn refers_to_several_cells(&self, arg: &Ast, at: EvalAt, pass: &mut EvalPass<'_>) -> bool {
+        if at.depth > FORMULA_RECURSION_LIMIT {
+            return false;
+        }
+        if let Some(range) = range_from_ast(arg, self.name_scope(at.sheet)) {
+            return covers_several_cells(range);
+        }
+        let Ast::Func(func, call_args, _) = arg else {
+            return matches!(arg, Ast::SheetRange(..));
+        };
+        let several = |inner: &Ast, pass: &mut EvalPass<'_>| {
+            self.refers_to_several_cells(inner, at.deeper(), pass)
+        };
+        match func {
+            Func::Union | Func::AnchorArray => true,
+            Func::Offset | Func::Indirect => self
+                .runtime_range(*func, call_args, at.deeper(), pass)
+                .is_ok_and(covers_several_cells),
+            Func::Index => index_selects_whole_axis(call_args),
+            Func::TrimRange => call_args.first().is_some_and(|inner| several(inner, pass)),
+            Func::Let => call_args.last().is_some_and(|body| several(body, pass)),
+            Func::If | Func::Choose => call_args.iter().skip(1).any(|branch| several(branch, pass)),
+            _ => false,
+        }
+    }
+}
+
+const fn covers_several_cells(range: CellRange) -> bool {
+    range.row_start != range.row_end || range.col_start != range.col_end
 }

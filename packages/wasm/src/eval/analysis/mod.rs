@@ -245,6 +245,9 @@ pub(super) struct Family {
 const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
 /// A family whose functions take one value in every argument.
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
+/// A family of Analysis ToolPak functions that take one value in every
+/// argument and refuse a range there (`eval/lift.rs`).
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
 /// A family whose functions take ranges, arrays or LAMBDAs, and are never
 /// lifted.
 const NO_VALUE_ARGS: fn(u16) -> ValueArgs = |_| ValueArgs::NONE;
@@ -263,7 +266,7 @@ const FAMILIES: &[Family] = &[
         names: aggregate::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| ValueArgs::at(&[0]),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,
@@ -337,7 +340,7 @@ const FAMILIES: &[Family] = &[
         names: engineering::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: |id| engineering::value_args(engineering::Function::of(id)),
         evaluate: Some(scalar_hook!(engineering_scalar: engineering::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -355,7 +358,7 @@ const FAMILIES: &[Family] = &[
         names: bessel::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(bessel_scalar: bessel::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -364,7 +367,7 @@ const FAMILIES: &[Family] = &[
         names: units::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(units_scalar: units::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -391,7 +394,7 @@ const FAMILIES: &[Family] = &[
         names: depreciation::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: |id| depreciation::value_args(depreciation::Function::of(id)),
         evaluate: Some(scalar_hook!(depreciation_scalar: depreciation::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -400,7 +403,7 @@ const FAMILIES: &[Family] = &[
         names: securities::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -418,7 +421,7 @@ const FAMILIES: &[Family] = &[
         names: matrices::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| matrices::value_args(matrices::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(matrices_ast: matrices::evaluate_ast)),
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
@@ -463,7 +466,7 @@ const FAMILIES: &[Family] = &[
         names: lambda::NAMES,
         module: Module::Lambda,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| lambda::value_args(lambda::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),

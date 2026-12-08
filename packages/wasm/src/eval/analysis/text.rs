@@ -32,8 +32,10 @@ family_functions! {
 /// The arguments of `function` that take one value. The delimiter of
 /// TEXTBEFORE and TEXTAFTER is not lifted: Excel reads an array there as a
 /// list of delimiters to match any of, as in TEXTSPLIT
-/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array; REGEXEXTRACT and
-/// TEXTSPLIT return arrays of their own.
+/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array. REGEXEXTRACT
+/// and TEXTSPLIT return arrays of their own, and an array of texts lifts
+/// them: each element keeps the top-left value of its own result (verified
+/// in Excel 16.0.20625).
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::DOLLAR
@@ -42,7 +44,8 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::REGEXTEST
         | Function::VALUETOTEXT => ValueArgs::ALL,
         Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
-        Function::ARRAYTOTEXT | Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::NONE,
+        Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::at(&[0]),
+        Function::ARRAYTOTEXT => ValueArgs::NONE,
     }
 }
 const MAX_TEXT_CHARS: usize = 32_767;

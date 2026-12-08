@@ -19,6 +19,7 @@ use std::rc::Rc;
 
 use super::super::array::ast_produces_array;
 use super::super::functions::ReductionFold;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     argument_range, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
@@ -43,6 +44,24 @@ family_functions! {
     MAP,
     REDUCE,
     SCAN,
+}
+
+/// The arguments of `function` that take one value: MAKEARRAY's row and
+/// column counts and REDUCE's initial value. A range there runs the call
+/// once for each cell, and each element keeps the top-left value of its own
+/// result (verified in Excel 16.0.20625). The other arguments are arrays
+/// and LAMBDAs.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::MAKEARRAY => ValueArgs::at(&[0, 1]),
+        Function::REDUCE => ValueArgs::at(&[0]),
+        Function::BYCOL
+        | Function::BYROW
+        | Function::ISOMITTED
+        | Function::LAMBDA
+        | Function::MAP
+        | Function::SCAN => ValueArgs::NONE,
+    }
 }
 
 /// The name of the call that runs a LAMBDA value, `f(2)` or `LAMBDA(x,x)(2)`.
