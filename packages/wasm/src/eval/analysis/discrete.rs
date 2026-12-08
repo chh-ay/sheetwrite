@@ -3,7 +3,7 @@
 //! `NEGBINOMDIST` use the same code without the `cumulative` argument.
 
 use super::super::functions::{require_arity, FuncAccumulator};
-use super::args::{bool_arg, number_arg};
+use super::arguments::{bool_arg, number_arg};
 use super::distributions::{
     beta_probability, binomial_inverse, ensure, hypergeometric_mass, log_gamma,
     negative_binomial_mass,

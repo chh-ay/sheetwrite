@@ -47,8 +47,9 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let era = march_year.div_euclid(YEARS_PER_ERA);
     let year_of_era = march_year - era * YEARS_PER_ERA;
     let shifted_month = i64::from((month + 9) % 12);
-    let day_of_year = (153 * shifted_month + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let day_of_year = (153 * shifted_month + 2).div_euclid(5) + i64::from(day) - 1;
+    let day_of_era =
+        year_of_era * 365 + year_of_era.div_euclid(4) - year_of_era.div_euclid(100) + day_of_year;
 
     era * DAYS_PER_ERA + day_of_era - EPOCH_SHIFT_DAYS
 }
@@ -58,11 +59,13 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let shifted = days + EPOCH_SHIFT_DAYS;
     let era = shifted.div_euclid(DAYS_PER_ERA);
     let day_of_era = shifted - era * DAYS_PER_ERA;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let year_of_era = (day_of_era - day_of_era.div_euclid(1_460) + day_of_era.div_euclid(36_524)
+        - day_of_era.div_euclid(146_096))
+    .div_euclid(365);
+    let day_of_year =
+        day_of_era - (365 * year_of_era + year_of_era.div_euclid(4) - year_of_era.div_euclid(100));
+    let shifted_month = (5 * day_of_year + 2).div_euclid(153);
+    let day = day_of_year - (153 * shifted_month + 2).div_euclid(5) + 1;
     let month = if shifted_month < 10 {
         shifted_month + 3
     } else {
@@ -209,9 +212,11 @@ pub(crate) fn format_datetime(micros: i64) -> Option<String> {
     write!(
         text,
         "T{:02}:{:02}:{:02}",
-        second_of_day / SECONDS_PER_HOUR,
-        second_of_day % SECONDS_PER_HOUR / SECONDS_PER_MINUTE,
-        second_of_day % SECONDS_PER_MINUTE,
+        second_of_day.div_euclid(SECONDS_PER_HOUR),
+        second_of_day
+            .rem_euclid(SECONDS_PER_HOUR)
+            .div_euclid(SECONDS_PER_MINUTE),
+        second_of_day.rem_euclid(SECONDS_PER_MINUTE),
     )
     .ok()?;
 
@@ -219,8 +224,8 @@ pub(crate) fn format_datetime(micros: i64) -> Option<String> {
         return Some(text);
     }
 
-    if fraction % MICROS_PER_MILLI == 0 {
-        write!(text, ".{:03}", fraction / MICROS_PER_MILLI).ok()?;
+    if fraction.rem_euclid(MICROS_PER_MILLI) == 0 {
+        write!(text, ".{:03}", fraction.div_euclid(MICROS_PER_MILLI)).ok()?;
     } else {
         write!(text, ".{fraction:06}").ok()?;
     }

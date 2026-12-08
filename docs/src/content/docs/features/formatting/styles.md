@@ -366,6 +366,8 @@ One component can be restyled without the others through its hooks. Each is an i
 | `--sheetwrite-checkbox-size`, `--sheetwrite-checkbox-radius` | 16 px (20 on touch), the mark corner |
 | `--sheetwrite-menu-row-height` | 28 px (24 compact, the target on touch) |
 | `--sheetwrite-menu-radius`, `--sheetwrite-menu-padding` | the overlay corner, 4 px |
+| `--sheetwrite-tooltip-bg`, `--sheetwrite-tooltip-fg`, `--sheetwrite-tooltip-radius` | the surface, the text, the overlay corner |
+| `--sheetwrite-ribbon-caption-size` | the caption step (11 px at a 13 px body): the ribbon's group names, and the panel's height with them |
 
 ```css partial="host-scoped visual override" title="Square, taller buttons only"
 .my-app .sheetwrite {

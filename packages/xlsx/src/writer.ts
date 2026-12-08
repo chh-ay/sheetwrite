@@ -104,6 +104,8 @@ export interface WorkbookWriteHook {
    * model: undefined for other pivots, a reason when the pivot stays in metadata.
    */
   modelPivot?(pivot: PivotDefinition): ModelPivotParts | string | undefined;
+  /** A cell formula, on the named sheet, as the hook's model pivots need it spelled. */
+  modelFormula?(formula: string, sheet: string): string;
   /**
    * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`,
    * which the writer wraps in `<pivotCaches>` and `<externalReferences>`, and
@@ -510,6 +512,7 @@ function* write_workbook_parts(
     hook?.externalBooks ?? [],
   );
   context.externalFormula = (formula) => links.fileFormula(formula);
+  if (hook?.modelFormula) context.modelFormula = hook.modelFormula;
   const shared_strings = new SharedStringTable(context.limits.maxSharedStrings);
   context.sharedStrings = shared_strings;
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);

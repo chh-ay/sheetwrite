@@ -46,6 +46,8 @@ export interface ModelPivotValue {
   readonly measure: string;
   /** The caption a data field shows instead of the measure's name. */
   readonly caption?: string;
+  /** The names GETPIVOTDATA knows the value by in Sheetwrite: the caption it shows first. */
+  readonly captions: readonly string[];
   /** Whether the measure is one Excel made for the pivot (Sum of …), hidden in the field list. */
   readonly implicit: boolean;
 }
@@ -238,11 +240,18 @@ export interface ModelPivotParts {
   table(cacheId: number, location: string): string;
 }
 
-/** The OLAP cache and table of a model pivot over the model connection `connectionId`. */
+/**
+ * The OLAP cache and table of a model pivot over the model connection
+ * `connectionId`. `rowLabels`, the items of its one row field as its current
+ * output shows them, give Excel its layout: Excel lays the table out from
+ * `<rowItems>` and `<colItems>` until it refreshes, and its GETPIVOTDATA
+ * shows #REF! over a table without them.
+ */
 export function modelPivotParts(
   model: Model,
   pivot: ModelPivot,
   connectionId: number,
+  rowLabels?: readonly string[],
 ): ModelPivotParts {
   const list = hierarchies(model);
   const fields = cache_fields(model, pivot, list);
@@ -255,13 +264,18 @@ export function modelPivotParts(
       : `${entry?.uniqueName ?? ""}.${bracket(entry?.caption ?? "")}`;
   };
   const cache = (): string => {
-    const cache_fields_xml = fields.map((field) => {
+    const cache_fields_xml = fields.map((field, index) => {
       const entry = list[field.hierarchy];
       const name = attribute(field_name(field));
       const caption = attribute(entry?.caption ?? "");
-      return field.axis === undefined
-        ? `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="${MEASURE_LEVEL}"/>`
-        : `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="1"><sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsString="0"/></cacheField>`;
+      if (field.axis === undefined) {
+        return `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="${MEASURE_LEVEL}"/>`;
+      }
+      const items =
+        rowLabels !== undefined && index === 0
+          ? `<sharedItems count="${rowLabels.length}">${rowLabels.map((label) => `<s v="${attribute(label)}"/>`).join("")}</sharedItems>`
+          : '<sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsString="0"/>';
+      return `<cacheField name="${name}" caption="${caption}" numFmtId="0" hierarchy="${field.hierarchy}" level="1">${items}</cacheField>`;
     });
     const dimension_xml = dimensions.map((name) =>
       name === "Measures"
@@ -287,7 +301,7 @@ export function modelPivotParts(
     );
   };
   const table = (cache_id: number, location: string): string =>
-    table_xml(pivot, list, fields, cache_id, location);
+    table_xml(pivot, list, fields, cache_id, location, rowLabels);
   return { cache, table };
 }
 
@@ -302,13 +316,18 @@ function table_xml(
   fields: readonly CacheField[],
   cache_id: number,
   location: string,
+  row_labels: readonly string[] | undefined,
 ): string {
   const definition = pivot.pivot;
-  const pivot_fields = fields.map((field) =>
-    field.axis === undefined
-      ? '<pivotField dataField="1" subtotalTop="0" showAll="0" defaultSubtotal="0"/>'
-      : `<pivotField axis="${field.axis}" allDrilled="1" subtotalTop="0" showAll="0" dataSourceSort="1" defaultSubtotal="0" defaultAttributeDrillState="1"/>`,
-  );
+  const pivot_fields = fields.map((field, index) => {
+    if (field.axis === undefined) {
+      return '<pivotField dataField="1" subtotalTop="0" showAll="0" defaultSubtotal="0"/>';
+    }
+    const open = `<pivotField axis="${field.axis}" allDrilled="1" subtotalTop="0" showAll="0" dataSourceSort="1" defaultSubtotal="0" defaultAttributeDrillState="1"`;
+    return row_labels !== undefined && index === 0
+      ? `${open}><items count="${row_labels.length}">${row_labels.map((_, item) => `<item x="${item}"/>`).join("")}</items></pivotField>`
+      : `${open}/>`;
+  });
   const index_of = (axis: CacheField["axis"]) =>
     fields.flatMap((field, index) => (field.axis === axis ? [index] : []));
   const rows = index_of("axisRow");
@@ -337,7 +356,7 @@ function table_xml(
   });
   const data_xml = values.map((field_index, value_index) => {
     const value = pivot.values[value_index];
-    const caption = value?.caption ?? (value?.implicit ? value.measure : undefined);
+    const caption = value?.caption;
     return `<dataField${caption === undefined ? "" : ` name="${attribute(caption)}"`} fld="${field_index}"${value?.implicit ? "" : ' subtotal="count"'} baseField="0" baseItem="0"/>`;
   });
   const hierarchies_xml = list.map((entry) =>
@@ -356,7 +375,9 @@ function table_xml(
     `<location ${location}${pages.length > 0 ? ` rowPageCount="${pages.length}" colPageCount="1"` : ""}/>` +
     `<pivotFields count="${pivot_fields.length}">${pivot_fields.join("")}</pivotFields>` +
     fields_xml("rowFields", row_fields) +
+    (row_labels === undefined ? "" : row_items_xml(row_labels, definition.columnTotals !== false)) +
     fields_xml("colFields", column_fields) +
+    (row_labels === undefined ? "" : column_items_xml(values.length)) +
     (page_xml.length > 0
       ? `<pageFields count="${page_xml.length}">${page_xml.join("")}</pageFields>`
       : "") +
@@ -370,4 +391,25 @@ function table_xml(
     `<extLst><ext uri="{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}" xmlns:x14="${X14_NS}"><x14:pivotTableDefinition calculatedMembersInFilters="1" hideValuesRow="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"/></ext><ext uri="{E67621CE-5B39-4880-91FE-76760E9C1902}" xmlns:x15="${X15_NS}"><x15:pivotTableUISettings/></ext></extLst>` +
     "</pivotTableDefinition>"
   );
+}
+
+/**
+ * The rows of a table with one row field, each item in turn and then the
+ * grand total; `<x v>` indexes the field's items (ECMA-376 Part 1, `rowItems`).
+ */
+function row_items_xml(labels: readonly string[], grand_total: boolean): string {
+  const items = labels.map((_, item) => (item === 0 ? "<i><x/></i>" : `<i><x v="${item}"/></i>`));
+  if (grand_total) items.push('<i t="grand"><x/></i>');
+  return `<rowItems count="${items.length}">${items.join("")}</rowItems>`;
+}
+
+/** The columns of a table with no column field: one per value, `i` naming its data field. */
+function column_items_xml(value_count: number): string {
+  const items =
+    value_count > 1
+      ? Array.from({ length: value_count }, (_, value) =>
+          value === 0 ? "<i><x/></i>" : `<i i="${value}"><x v="${value}"/></i>`,
+        )
+      : ["<i/>"];
+  return `<colItems count="${items.length}">${items.join("")}</colItems>`;
 }

@@ -230,6 +230,7 @@ export function cellXml(
       if (converted === undefined) throw new Error("Cell formula was not converted");
       formula = converted.startsWith("=") ? converted.slice(1) : converted;
       formula = context.externalFormula?.(formula) ?? formula;
+      formula = context.modelFormula?.(formula, sheet.name) ?? formula;
     }
     const text = escapeXml(encodeXstring(formula));
     const key = spillKey(cell.row, cell.col);

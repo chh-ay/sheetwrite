@@ -42,7 +42,8 @@
   );
   --sheetwrite-chrome-ribbon: calc(
     var(--sheetwrite-chrome-tab-row) + 2 * var(--sheetwrite-chrome-py) + 3 *
-      var(--sheetwrite-chrome-control) + var(--sheetwrite-text-caption) *
+      var(--sheetwrite-chrome-control) +
+      var(--sheetwrite-ribbon-caption-size, var(--sheetwrite-text-caption)) *
       var(--sheetwrite-leading-tight) + var(--sheetwrite-hairline)
   );
   --sheetwrite-chrome-ribbon-compact: calc(
@@ -62,9 +63,11 @@
   --sheetwrite-ribbon-tab-row: calc(
     var(--sheetwrite-size-control) + 2 * var(--sheetwrite-chrome-py)
   );
-  /* A group's caption, the line under its controls. */
+  /* A group's caption, the line under its controls; a host sizes its text
+     with --sheetwrite-ribbon-caption-size. */
   --sheetwrite-ribbon-caption: calc(
-    var(--sheetwrite-text-caption) * var(--sheetwrite-leading-tight) + var(--sheetwrite-chrome-py)
+    var(--sheetwrite-ribbon-caption-size, var(--sheetwrite-text-caption)) *
+      var(--sheetwrite-leading-tight) + var(--sheetwrite-chrome-py)
   );
   /* The full panel: three rows of controls over the caption. */
   --sheetwrite-ribbon-panel: calc(
@@ -182,6 +185,13 @@
 .sheetwrite-ribbon-tabs > .sheetwrite-button {
   --sheetwrite-tier-pad: calc(var(--sheetwrite-unit-length) * 2);
   flex: none;
+}
+
+/* The ribbon's labels are regular weight, as Excel's: a dense row of
+   medium-weight words reads as shouting. The selected tab is strong. */
+:where(.sheetwrite-ribbon, .sheetwrite-ribbon-popup, .sheetwrite-command-toolbar)
+  .sheetwrite-button {
+  font-weight: var(--sheetwrite-weight-regular);
 }
 
 /* A tab is a button whose bottom edge meets the panel. */
@@ -315,7 +325,7 @@
 .sheetwrite-ribbon-group-label {
   padding: var(--sheetwrite-space-xs) 0;
   color: var(--sheetwrite-color-text-tertiary);
-  font-size: var(--sheetwrite-text-caption);
+  font-size: var(--sheetwrite-ribbon-caption-size, var(--sheetwrite-text-caption));
   text-align: center;
   white-space: nowrap;
 }

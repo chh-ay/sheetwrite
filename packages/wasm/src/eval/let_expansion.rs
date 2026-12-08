@@ -38,9 +38,9 @@ pub(super) struct ExpandedLet {
 }
 
 /// Expands a LET call into one expression tree.
-pub(super) fn expand_let_ast(args: &[Ast]) -> FormulaResult<ExpandedLet> {
-    let mut expansion = LetExpansion::with_capacity(args.len() / 2)?;
-    let ast = expansion.expand_args(args, 0)?;
+pub(super) fn expand_let_ast(arguments: &[Ast]) -> FormulaResult<ExpandedLet> {
+    let mut expansion = LetExpansion::with_capacity(arguments.len() / 2)?;
+    let ast = expansion.expand_args(arguments, 0)?;
     Ok(ExpandedLet {
         ast,
         slots: expansion.next_slot,
@@ -120,12 +120,15 @@ impl<'a> LetExpansion<'a> {
         clippy::wildcard_enum_match_arm,
         reason = "two Ast variants exist only with the analysis feature, so a full list differs by build; every node other than a name rejects the LET"
     )]
-    fn expand_args(&mut self, args: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
-        if args.len() < 3 || args.len().is_multiple_of(2) || args.len() / 2 > LET_BINDING_LIMIT {
+    fn expand_args(&mut self, arguments: &'a [Ast], lambdas: u16) -> Result<Ast, FormulaError> {
+        if arguments.len() < 3
+            || arguments.len().is_multiple_of(2)
+            || arguments.len() / 2 > LET_BINDING_LIMIT
+        {
             return Err(FormulaError::Value);
         }
         let original_len = self.bindings.len();
-        for pair in args[..args.len() - 1].as_chunks::<2>().0 {
+        for pair in arguments[..arguments.len() - 1].as_chunks::<2>().0 {
             // A resolved LET keeps each binding's name in its `LetName`.
             let name = match &pair[0] {
                 Ast::Name(name) => name.as_ref(),
@@ -149,7 +152,7 @@ impl<'a> LetExpansion<'a> {
             self.next_slot = self.next_slot.checked_add(1).ok_or(FormulaError::Num)?;
             self.bindings.push(binding);
         }
-        let result = self.expand_node(&args[args.len() - 1], lambdas);
+        let result = self.expand_node(&arguments[arguments.len() - 1], lambdas);
         self.bindings.truncate(original_len);
         result
     }
@@ -207,20 +210,25 @@ impl<'a> LetExpansion<'a> {
     fn expand_bound_call(
         &mut self,
         binding: LetBinding<'a>,
-        args: &'a [Ast],
+        arguments: &'a [Ast],
         lambdas: u16,
     ) -> Result<Ast, FormulaError> {
         let mut invocation = vec![self.expand_binding(binding, lambdas)?];
-        invocation.extend(self.expand_list(args, lambdas)?);
+        invocation.extend(self.expand_list(arguments, lambdas)?);
         Ok(Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
             name: analysis::lambda::CALL.into(),
             args: invocation.into(),
         })))
     }
 
-    fn expand_list(&mut self, args: &'a [Ast], lambdas: u16) -> Result<Vec<Ast>, FormulaError> {
-        args.iter()
-            .map(|arg| self.expand_node(arg, lambdas))
+    fn expand_list(
+        &mut self,
+        arguments: &'a [Ast],
+        lambdas: u16,
+    ) -> Result<Vec<Ast>, FormulaError> {
+        arguments
+            .iter()
+            .map(|argument| self.expand_node(argument, lambdas))
             .collect()
     }
 
@@ -237,8 +245,10 @@ impl<'a> LetExpansion<'a> {
                     body,
                 }))
             }
-            Ast::Func(Func::Let, args, _) => return self.expand_args(args, lambdas),
-            Ast::Func(func, args, _) => Ast::call(*func, self.expand_list(args, lambdas)?.into()),
+            Ast::Func(Func::Let, arguments, _) => return self.expand_args(arguments, lambdas),
+            Ast::Func(func, arguments, _) => {
+                Ast::call(*func, self.expand_list(arguments, lambdas)?.into())
+            }
             Ast::UnknownFunc(call) => Ast::UnknownFunc(Box::new(crate::calc::UnknownCall {
                 name: call.name.clone(),
                 args: self.expand_list(&call.args, lambdas)?.into(),
