@@ -142,7 +142,11 @@ fn aggregate(args: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, Formu
     };
     let mut values = FuncAccumulator::default();
     for ast in &args[FIRST_DATA_ARGUMENT..data_end] {
-        push_data(ast, &options, context, &mut values)?;
+        let data = DataSource {
+            ast,
+            requires_reference: !array_form,
+        };
+        push_data(data, &options, context, &mut values)?;
     }
     if array_form {
         values.push_scalar(context.scalar(&args[FIRST_DATA_ARGUMENT + 1]))?;
@@ -151,17 +155,35 @@ fn aggregate(args: &[Ast], context: &mut Context<'_, '_>) -> Result<Value, Formu
     Ok(apply_func(func, &values))
 }
 
+/// One data argument of AGGREGATE, and whether it must be a reference: the
+/// reference form (functions 1 to 13) refuses an array or a computed value,
+/// `=AGGREGATE(9,0,{1,2})` and `=AGGREGATE(4,6,A1:A2*1)` are `#VALUE!`, while
+/// the array form takes either (verified in Excel 16.0.20625).
+#[derive(Clone, Copy)]
+struct DataSource<'a> {
+    ast: &'a Ast,
+    requires_reference: bool,
+}
+
 /// Ignored cells become blanks, which every selectable function skips, so the
 /// argument keeps its shape. Only a reference has rows and formulas to skip.
 fn push_data(
-    ast: &Ast,
+    data: DataSource<'_>,
     options: &Options,
     context: &mut Context<'_, '_>,
     values: &mut FuncAccumulator,
 ) -> Result<(), FormulaError> {
+    let ast = data.ast;
     let names = context.store.name_scope(context.sheet);
     let range = range_from_ast(ast, names)
         .or_else(|| super::lambda::parameter_reference(context.pass.results.call_frame(), ast));
+    let is_runtime_reference = matches!(
+        ast,
+        Ast::Func(Func::Offset | Func::Indirect | Func::AnchorArray, ..)
+    );
+    if range.is_none() && data.requires_reference && !is_runtime_reference {
+        return Err(FormulaError::Value);
+    }
     if range.is_none() && !super::super::array::ast_produces_array(ast, context.pass.shapes(names))
     {
         return Err(FormulaError::Value);

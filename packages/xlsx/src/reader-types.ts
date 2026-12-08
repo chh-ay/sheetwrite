@@ -14,6 +14,19 @@ import type {
 import { type OpcRelationship } from "./opc.js";
 import type { ParsedAutoFilter, ParsedFilterColumn } from "./reader-autofilter.js";
 import { type SharedFormulaGroup } from "./shared-formula.js";
+import type { SheetCell } from "./sheet-rows.js";
+import type { ParsedCellStyle } from "./styles.js";
+
+/**
+ * A formula cell as the file holds it, kept so the cell can keep its saved
+ * value when the engine refuses its formula, as Excel does.
+ */
+export interface SavedFormulaValue {
+  readonly cell: SheetCell;
+  readonly style: ParsedCellStyle;
+  /** The cell's A1 reference, for warnings. */
+  readonly address: string;
+}
 
 /** Columns' style records, gathered as rows stream past. */
 export interface ColumnCells {
@@ -96,6 +109,8 @@ export interface ParsedSheet {
    * formula is a legacy one, which Excel reads with implicit intersection.
    */
   readonly dynamicArrays: readonly SnapshotCell[];
+  /** Each formula cell's saved value, read only if the engine refuses its formula. */
+  readonly savedValues: ReadonlyMap<SnapshotCell, SavedFormulaValue>;
   readonly rowCount: number;
   readonly columnCount: number;
   readonly conditionalFormats: ConditionalFormatRule[];

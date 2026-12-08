@@ -122,8 +122,9 @@ function operand(value: CellScalar): number | null {
 
 /**
  * The target cell combined with a copied cell, as Excel's Operation: two
- * numbers give a number; a formula on either side gives a formula. Text on
- * either side leaves the target as it is (null).
+ * numbers give a number, or the error value `#DIV/0!` for a division by 0
+ * (verified in Excel 16.0.20625); a formula on either side gives a formula.
+ * Text on either side leaves the target as it is (null).
  */
 function combine(
   operation: Exclude<PasteSpecialOperation, "none">,
@@ -137,8 +138,7 @@ function combine(
   if (left === null || right === null) return null;
   const sign = SIGNS[operation];
   if (typeof left === "number" && typeof right === "number") {
-    // Excel's #DIV/0! comes from the formula; every other result is a number.
-    if (operation === "divide" && right === 0) return { kind: "formula", src: `=${left}/0` };
+    if (operation === "divide" && right === 0) return { kind: "error", error: "#DIV/0!" };
     const result =
       operation === "add"
         ? left + right

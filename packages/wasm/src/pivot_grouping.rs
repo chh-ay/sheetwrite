@@ -91,25 +91,21 @@ impl DatePart {
 }
 
 /// The date parts Excel adds when a date field goes to Rows or Columns
-/// (automatic time grouping). Dates that cover a whole year or fall in two
-/// or more years group by years, quarters and months; dates in part of one
-/// year by months; dates in one month stay daily dates. `first` and `last`
-/// are the field's smallest and largest serials.
-///
-/// Reference: Bill Jelen, "Grouping, sorting, and filtering pivot data",
-/// Microsoft Excel 2019 Pivot Table Data Crunching
-/// (<https://www.microsoftpressstore.com/articles/article.aspx?p=2952386&seqNum=6>).
+/// (automatic time grouping). Dates in two or more years group by years,
+/// quarters and months; dates in two or more months of one year, a whole
+/// year included, by months and days; dates in one month stay daily dates.
+/// The field itself stays below the parts. `first` and `last` are the
+/// field's smallest and largest serials (verified in Excel 16.0.20625).
 pub(crate) fn automatic_date_parts(first: f64, last: f64) -> &'static [DatePart] {
     const YEAR_LEVELS: &[DatePart] = &[DatePart::Years, DatePart::Quarters, DatePart::Months];
-    const MONTH_LEVEL: &[DatePart] = &[DatePart::Months];
+    const MONTH_LEVELS: &[DatePart] = &[DatePart::Months, DatePart::Days];
     let (Some(start), Some(end)) = (excel_date_parts(first), excel_date_parts(last)) else {
         return &[];
     };
-    let whole_year = start.1 == 1 && start.2 == 1 && end.1 == 12 && end.2 == 31;
-    if start.0 != end.0 || whole_year {
+    if start.0 != end.0 {
         YEAR_LEVELS
     } else if start.1 != end.1 {
-        MONTH_LEVEL
+        MONTH_LEVELS
     } else {
         &[]
     }
@@ -691,12 +687,12 @@ mod tests {
     #[test]
     fn automatic_grouping_follows_the_span_of_the_dates() {
         let years: &[DatePart] = &[DatePart::Years, DatePart::Quarters, DatePart::Months];
+        let months: &[DatePart] = &[DatePart::Months, DatePart::Days];
         assert_eq!(automatic_date_parts(JAN_1_2024, DEC_31_2025), years);
-        assert_eq!(automatic_date_parts(JAN_1_2024, JAN_1_2024 + 365.0), years);
-        assert_eq!(
-            automatic_date_parts(JAN_1_2024, JAN_1_2024 + 40.0),
-            [DatePart::Months]
-        );
+        // Verified in Excel 16.0.20625: a whole year, and part of one, group
+        // by months and days.
+        assert_eq!(automatic_date_parts(JAN_1_2024, JAN_1_2024 + 365.0), months);
+        assert_eq!(automatic_date_parts(JAN_1_2024, JAN_1_2024 + 40.0), months);
         assert_eq!(automatic_date_parts(JAN_1_2024, JAN_1_2024 + 20.0), []);
     }
 }

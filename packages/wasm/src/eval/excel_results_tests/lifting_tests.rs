@@ -102,7 +102,6 @@ fn branch_functions_take_array_arguments_element_by_element() {
     assert_spills(BRANCH_FUNCTION_RESULTS);
 }
 
-/// A function that takes one value, given an array or a range, runs once
 /// for each element and returns an array of that shape. Every argument
 /// that takes one value broadcasts as in the branch functions: a single row
 /// repeats down, a single column across, a 1×1 array is one value, and a
@@ -178,8 +177,17 @@ const LIFTED_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     // Each element keeps the top-left value of its own sequence.
     ("=SEQUENCE(Data!A1:A2,2)", 1, &["1", "1"]),
     ("=SEQUENCE(5,,{1})", 1, &["1", ""]),
-    ("=RANDBETWEEN(Data!A1:A2,Data!A1:A2)", 1, &["1", "2"]),
+    ("=RANDBETWEEN(Data!A1:A2+0,Data!A1:A2+0)", 1, &["1", "2"]),
     ("=LET(x,Data!A1:A3,ABS(x-2))", 1, &["1", "0", "1"]),
+    // Verified in Excel 16.0.20625: these lift beside their ranges.
+    ("=NPV(Data!A1:A2,1,2)", 1, &["1", "0.5555555555555556"]),
+    ("=SUBTOTAL(Data!A1:A2,Data!B1:B3)", 1, &["20", "3"]),
+    (
+        "=XLOOKUP(Data!A1:A2,Data!A1:A3,Data!B1:B3)",
+        1,
+        &["10", "20"],
+    ),
+    ("=RANK.EQ(Data!B1:B2,Data!B1:B3)", 1, &["3", "2"]),
 ];
 
 /// The full engine's functions under the same rule; each family declares
@@ -209,6 +217,18 @@ const LIFTED_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
     ("=LENB({\"ab\",\"c\"})", 2, &["2", "1"]),
     ("=IMSUM({\"1+i\",\"2\"})", 1, &["3+i", ""]),
     ("=SUMSQ({1,2})", 1, &["5", ""]),
+    // Verified in Excel 16.0.20625. A function that returns an array of its
+    // own (TEXTSPLIT, REGEXEXTRACT, MUNIT, MAKEARRAY, REDUCE) keeps the
+    // top-left value of each element's result.
+    ("=TEXTSPLIT({\"a,b\";\"c,d\"},\",\")", 1, &["a", "c"]),
+    ("=TEXTSPLIT(Data!D1:D2,\",\")", 1, &["5", "x"]),
+    ("=REGEXEXTRACT(Data!D1:D2,\"x\")", 1, &["#N/A", "x"]),
+    ("=MUNIT(Data!A1:A2)", 1, &["1", "1"]),
+    ("=MAKEARRAY(Data!A1:A2,2,LAMBDA(r,c,r+c))", 1, &["2", "2"]),
+    ("=REDUCE(Data!A1:A2,{1,2},LAMBDA(a,b,a+b))", 1, &["4", "5"]),
+    ("=AGGREGATE(Data!A1:A2,6,Data!B1:B3)", 1, &["20", "3"]),
+    ("=VDB(Data!B1:B2,1,10,0,1)", 1, &["2", "4"]),
+    ("=BITAND(Data!A1:A2,1)", 1, &["1", "0"]),
 ];
 
 #[test]
@@ -216,6 +236,71 @@ fn functions_that_take_one_value_run_once_for_each_element() {
     assert_spills(LIFTED_FUNCTION_RESULTS);
     #[cfg(feature = "analysis")]
     assert_spills(LIFTED_ANALYSIS_FUNCTION_RESULTS);
+}
+
+/// The functions that came from the Analysis ToolPak lift an array but
+/// refuse a reference to more than one cell in an argument that takes one
+/// value: the whole call is one `#VALUE!`, inside SUM too, however the
+/// reference is written. A single cell is read as its value. Verified in
+/// Excel 16.0.20625.
+const TOOLPAK_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
+    ("=RANDBETWEEN(Data!A1:A2,Data!A1:A2)", 1, &["#VALUE!", ""]),
+    ("=EDATE(Data!A1:A2,1)", 1, &["#VALUE!", ""]),
+    ("=EDATE(Data!A1:A2+0,1)", 1, &["32", "33"]),
+    ("=EDATE({1;2},1)", 1, &["32", "33"]),
+    ("=EDATE(Data!A1,1)", 1, &["32", ""]),
+    ("=EDATE(Data!A1:A1,1)", 1, &["32", ""]),
+    ("=SUM(EDATE(Data!A1:A2,1))", 1, &["#VALUE!", ""]),
+    ("=EDATE(OFFSET(Data!A1,0,0,2),1)", 1, &["#VALUE!", ""]),
+    ("=EDATE(INDEX(Data!A1:A2,0,1),1)", 1, &["#VALUE!", ""]),
+    ("=EDATE(IF(TRUE,Data!A1:A2),1)", 1, &["#VALUE!", ""]),
+    ("=EDATE(1,Data!A1:B1)", 1, &["#VALUE!", ""]),
+    ("=MROUND(Data!A1:B1,2)", 1, &["#VALUE!", ""]),
+    ("=QUOTIENT(Data!A1:A2,2)", 1, &["#VALUE!", ""]),
+    ("=WEEKNUM(Data!A1:A2)", 1, &["#VALUE!", ""]),
+    ("=WORKDAY(Data!A1:A2,1)", 1, &["#VALUE!", ""]),
+    ("=NETWORKDAYS(Data!A1:A2,10)", 1, &["#VALUE!", ""]),
+];
+
+/// The full engine's Analysis ToolPak functions under the same rule.
+#[cfg(feature = "analysis")]
+const TOOLPAK_ANALYSIS_FUNCTION_RESULTS: &[SpillCase<'static>] = &[
+    ("=IMABS(Data!A1:A2)", 1, &["#VALUE!", ""]),
+    ("=IMABS({3;4})", 1, &["3", "4"]),
+    ("=BIN2DEC(Data!A1:A2)", 1, &["#VALUE!", ""]),
+    ("=CONVERT(Data!A1:A2,\"m\",\"cm\")", 1, &["#VALUE!", ""]),
+    ("=BESSELJ(Data!A1:A2,1)", 1, &["#VALUE!", ""]),
+    (
+        "=COUPDAYS(Data!A1:A2,DATE(2011,11,15),2,1)",
+        1,
+        &["#VALUE!", ""],
+    ),
+    (
+        "=XNPV(Data!A1:A2,{-100,110},{39448,39508})",
+        1,
+        &["#VALUE!", ""],
+    ),
+    ("=NETWORKDAYS.INTL(Data!A1:A2,10)", 1, &["#VALUE!", ""]),
+    ("=FACTDOUBLE(Data!A1:A2)", 1, &["#VALUE!", ""]),
+    ("=ERF.PRECISE(Data!A1:A2)", 1, &["#VALUE!", ""]),
+    (
+        "=CUMIPMT(Data!A1:A2,360,125000,13,24,0)",
+        1,
+        &["#VALUE!", ""],
+    ),
+    (
+        "=AMORLINC(Data!A1:A2,DATE(2008,8,19),DATE(2008,12,31),300,1,0.15,1)",
+        1,
+        &["#VALUE!", ""],
+    ),
+    ("=SERIESSUM(Data!A1:A2,0,2,{1,2})", 1, &["#VALUE!", ""]),
+];
+
+#[test]
+fn toolpak_functions_refuse_a_range_and_lift_an_array() {
+    assert_spills(TOOLPAK_FUNCTION_RESULTS);
+    #[cfg(feature = "analysis")]
+    assert_spills(TOOLPAK_ANALYSIS_FUNCTION_RESULTS);
 }
 
 /// A call decides whether it can lift when the formula is entered. A name
