@@ -484,6 +484,26 @@ fn lowercase<'b>(
     long
 }
 
+/// Whether the lowercase `code` shows a 12-hour clock: it has an AM/PM or
+/// A/P marker. Comparing the first byte before the marker keeps the scan
+/// cheap.
+fn shows_twelve_hour(code: &[u8]) -> bool {
+    (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0)
+}
+
+/// How many fraction digits the lowercase `code` shows after its seconds
+/// (`s.0`, `s.00`, …), at most [`MAX_SECOND_DIGITS`].
+fn second_fraction_digits(code: &[u8]) -> usize {
+    (0..code.len())
+        .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
+        .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS))
+}
+
+/// `serial` in units of `1 / fraction_scale` seconds, rounded to the nearest.
+fn serial_units(serial: f64, fraction_scale: u64) -> u64 {
+    u64_saturating_from_f64((serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round())
+}
+
 /// `serial` shown with a date or time format section, as TEXT and the grid
 /// show it; `None` when the section has no date or time code or `serial` is
 /// not a date Excel shows. `m` and `mm` are minutes right after an hour or
@@ -495,15 +515,10 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
     let mut short = [0u8; SHORT_CODE_LEN];
     let mut long = Vec::new();
     let code = lowercase(section, &mut short, &mut long);
-    // Comparing the first byte before the whole code keeps these scans cheap.
-    let is_twelve_hour =
-        (0..code.len()).any(|at| code[at] == b'a' && meridiem_len(&code[at..]) > 0);
-    let fraction_digits = (0..code.len())
-        .find(|&at| code[at] == b's' && code[at..].starts_with(b"s.0"))
-        .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
+    let is_twelve_hour = shows_twelve_hour(code);
+    let fraction_digits = second_fraction_digits(code);
     let fraction_scale = 10u64.pow(u32_from_usize(fraction_digits));
-    let units =
-        u64_saturating_from_f64((serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round());
+    let units = serial_units(serial, fraction_scale);
     let seconds = units.div_euclid(fraction_scale);
     let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
     let YearMonthDay { year, month, day } = excel_date_parts(f64_nearest_from_u64(days))?;
