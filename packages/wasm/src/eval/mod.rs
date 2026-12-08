@@ -1282,10 +1282,11 @@ impl CellStore {
             Ast::Structured(_) | Ast::Range(..) | Ast::AbsRange(..) | Ast::SheetSpan(_) => {
                 Value::Error(FormulaError::Value)
             }
-            Ast::Neg(expr, _) | Ast::Pos(expr, _) | Ast::Percent(expr, _) => {
+            // Excel's unary plus returns its operand unchanged: text stays text.
+            Ast::Pos(expr, _) => self.eval_ast(expr, sheet, pass, depth + 1),
+            Ast::Neg(expr, _) | Ast::Percent(expr, _) => {
                 let op = match ast {
                     Ast::Neg(..) => operators::UnaryOp::Neg,
-                    Ast::Pos(..) => operators::UnaryOp::Pos,
                     Ast::Num(_)
                     | Ast::Str(_)
                     | Ast::Bool(_)
@@ -1307,6 +1308,7 @@ impl CellStore {
                     | Ast::UnknownFunc(..)
                     | Ast::Bin(..)
                     | Ast::Cmp(..)
+                    | Ast::Pos(..)
                     | Ast::Percent(..)
                     | Ast::LetSlot { .. }
                     | Ast::LetName { .. }

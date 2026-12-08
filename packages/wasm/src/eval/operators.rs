@@ -13,7 +13,6 @@ use super::EvalPass;
 #[derive(Clone, Copy)]
 pub(super) enum UnaryOp {
     Neg,
-    Pos,
     Percent,
 }
 
@@ -22,7 +21,6 @@ pub(super) fn unary(op: UnaryOp, value: &Value) -> Value {
     match number_from_value(value) {
         Ok(number) => Value::number(match op {
             UnaryOp::Neg => -number,
-            UnaryOp::Pos => number,
             UnaryOp::Percent => number / 100.0,
         }),
         Err(error) => Value::Error(error),
@@ -161,6 +159,13 @@ impl CellStore {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
+        if let Ast::Pos(inner, _) = ast {
+            // Excel's unary plus returns its operand unchanged: text stays text.
+            return match self.operator_operand(inner, sheet, pass, depth + 1)? {
+                Operand::Array(matrix) => Ok(matrix),
+                Operand::Scalar(value) => Ok(EvalMatrix::new(1, 1, vec![value])),
+            };
+        }
         if let Some((op, inner)) = unary_parts(ast) {
             let mut matrix = match self.operator_operand(inner, sheet, pass, depth + 1)? {
                 Operand::Array(matrix) => matrix,
@@ -220,9 +225,9 @@ enum BinaryOperator {
 fn unary_parts(ast: &Ast) -> Option<(UnaryOp, &Ast)> {
     match ast {
         Ast::Neg(inner, _) => Some((UnaryOp::Neg, inner.as_ref())),
-        Ast::Pos(inner, _) => Some((UnaryOp::Pos, inner.as_ref())),
         Ast::Percent(inner, _) => Some((UnaryOp::Percent, inner.as_ref())),
-        Ast::Num(_)
+        Ast::Pos(..)
+        | Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)
         | Ast::Error(_)

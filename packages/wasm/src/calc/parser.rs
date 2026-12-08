@@ -568,7 +568,11 @@ impl<'a> Parser<'a, '_> {
         // entry refuses it: a wrong argument count or a value where a
         // reference must be.
         let call_args = self.args.get(first..).unwrap_or(&[]);
-        if let Some(refusal) = func.and_then(|found| signatures::entry_refusal(found, call_args)) {
+        let refused = func.and_then(|found| {
+            signatures::entry_refusal(found, call_args)
+                .or_else(|| signatures::binding_name_refusal(found, call_args))
+        });
+        if let Some(refusal) = refused {
             return Err(refusal);
         }
         let args: Box<[Ast]> = self.args.drain(first..).collect();

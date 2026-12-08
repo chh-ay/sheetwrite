@@ -278,3 +278,45 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         assert!(parse(source).is_ok(), "{source} should parse");
     }
 }
+
+/// A LET or LAMBDA name that reads as an R1C1 reference inside the sheet
+/// (`C1`, `R5`, `RC1`) is refused at entry; other names, A1-like ones too,
+/// are taken. Each formula was entered in Excel 16.0.20625 through COM.
+#[test]
+fn binding_names_that_read_as_r1c1_references_do_not_parse() {
+    for source in [
+        "=LET(C1,1,2)",
+        "=LET(c1,1,2)",
+        "=LET(R5,1,2)",
+        "=LET(RC1,1,2)",
+        "=LET(rc1,1,2)",
+        "=LET(C01,1,2)",
+        "=LET(C16384,1,2)",
+        "=LET(R1048576,1,2)",
+        "=LET(RC16384,1,2)",
+        "=LET($A$1,1,2)",
+        "=LET(A$1,1,2)",
+    ] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    #[cfg(feature = "analysis")]
+    for source in ["=LAMBDA(C1,1)(2)", "=LAMBDA(C1,(5/9)*(temp-32))"] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    for source in [
+        "=LET(R1C1,1,2)",
+        "=LET(R1C,1,2)",
+        "=LET(RC,1,2)",
+        "=LET(CR1,1,2)",
+        "=LET(RRC1,1,2)",
+        "=LET(C0,1,2)",
+        "=LET(RC0,1,2)",
+        "=LET(Cx,1,2)",
+        "=LET(C16385,1,2)",
+        "=LET(R1048577,1,2)",
+        "=LET(RC16385,1,2)",
+        "=LET(AB12,1,AB12)",
+    ] {
+        assert!(parse(source).is_ok(), "{source} should parse");
+    }
+}

@@ -216,7 +216,8 @@ fn array_operators_broadcast_each_axis_and_keep_element_errors() {
             2,
             &["1", "0", "#DIV/0!", "#REF!"],
         ),
-        ("=+{1,\"2\",TRUE}", 3, &["1", "2", "1"]),
+        // Unary plus returns each element unchanged (Excel 16.0.20625).
+        ("=+{1,\"a\"}", 2, &["1", "a"]),
         ("={1,#N/A,\"bad\",4}+1", 4, &["2", "#N/A", "#VALUE!", "5"]),
         ("=SEQUENCE(2,2)*2", 2, &["2", "4", "6", "8"]),
         ("=FILTER({1;2;3},{TRUE;FALSE;TRUE})+10", 1, &["11", "13"]),
