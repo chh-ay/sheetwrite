@@ -210,7 +210,7 @@ export function openExplainPanel(grid: Grid): void {
 export function openNamePanel(grid: Grid, define = false): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "names" };
-  const panel = namePanel(grid, define);
+  const panel = namePanel(grid, define, state.icons);
   grid.openPanel({
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),
@@ -232,7 +232,7 @@ export function openMeasurePanel(grid: Grid): void {
 export function openDataModelPanel(grid: Grid): void {
   const state = state_of(grid);
   const open: OpenPanel = { kind: "dataModel" };
-  const panel = relationshipPanel(grid);
+  const panel = relationshipPanel(grid, state.icons);
   grid.openPanel({
     ...panel,
     render: (body) => track_open(state, open, panel.render(body)),

@@ -785,6 +785,9 @@ export class FormulaHelp {
     list.replaceChildren(
       ...matches.map((item, index) => {
         // Excel writes an argument's value and its meaning on one line: `FALSE - Exact match`.
+        // A phone shows a function's description as the row's second line
+        // (formula-help.css), so the label alone names the option.
+        const label = item.kind === "choice" ? `${item.name} - ${item.description}` : item.name;
         const option = h(
           "div",
           {
@@ -793,8 +796,9 @@ export class FormulaHelp {
             role: "option",
             "data-kind": item.kind,
             title: item.description,
+            "aria-label": label,
           },
-          item.kind === "choice" ? `${item.name} - ${item.description}` : item.name,
+          label,
         );
 
         // mousedown, not click, so the pick lands before the field blurs.

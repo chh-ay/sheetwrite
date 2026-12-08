@@ -3,6 +3,9 @@
 
 import { h } from "../dom.js";
 import type { Dropdown } from "../dropdown.js";
+import type { IconName } from "../icons/icon-names.js";
+import { iconNode } from "../icons/resolve.js";
+import type { IconOverrides } from "../types/grid.js";
 import type { ApplyTransactionResult } from "../types/transaction.js";
 
 const NOT_APPLIED = "The grid did not accept this change.";
@@ -228,6 +231,68 @@ export function panelCard(title: string): HTMLLIElement {
     "li",
     "sheetwrite-panel-card sheetwrite-card",
     h("strong", "sheetwrite-panel-card-title", title),
+  );
+}
+
+/** A framed list of {@link panelRow} items, on the list anatomy (primitives.css). */
+export function panelRows(label: string): HTMLUListElement {
+  return h("ul", { class: "sheetwrite-list", "aria-label": label });
+}
+
+/** What one {@link panelRow} shows. */
+export interface PanelRowParts {
+  /** A sample or icon before the text. */
+  readonly lead?: Node;
+  readonly name: string;
+  /** Secondary text under the name. */
+  readonly detail?: string;
+  /** The row's pick button: a press anywhere on the row runs it. */
+  readonly pick?: { readonly label: string; readonly run: () => void };
+  /** Controls at the row's end, over the pick button. */
+  readonly end?: readonly HTMLElement[];
+}
+
+/**
+ * One row of a {@link panelRows} list: its lead, its name over its detail,
+ * and its end controls. Long text ends in an ellipsis; its title holds it.
+ */
+export function panelRow(parts: PanelRowParts): HTMLLIElement {
+  const { lead, name, detail, pick, end } = parts;
+  return h(
+    "li",
+    "sheetwrite-list-row",
+    pick &&
+      h("button", {
+        type: "button",
+        class: "sheetwrite-list-pick",
+        "aria-label": pick.label,
+        on: { click: pick.run },
+      }),
+    lead && h("span", { class: "sheetwrite-list-lead", "aria-hidden": "true" }, lead),
+    h("span", { class: "sheetwrite-list-name", title: name }, name),
+    detail !== undefined && h("span", { class: "sheetwrite-list-detail", title: detail }, detail),
+    end !== undefined && end.length > 0 && h("span", "sheetwrite-list-end", ...end),
+  );
+}
+
+/** A ghost icon button named by `label`, drawn with `icon` (or a host's override of it). */
+export function panelIconButton(
+  icon: IconName,
+  label: string,
+  run: () => void,
+  icons: IconOverrides | undefined,
+): HTMLButtonElement {
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "sheetwrite-icon-button",
+      "data-variant": "ghost",
+      title: label,
+      "aria-label": label,
+      on: { click: run },
+    },
+    h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode(icon, icons)),
   );
 }
 

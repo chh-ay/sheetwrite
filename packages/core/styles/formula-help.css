@@ -69,6 +69,31 @@
   font-weight: var(--sheetwrite-weight-strong);
 }
 
+/* On a phone a function's row is the compact two-line row: its name over
+   its description in small secondary text. */
+@media (max-width: 37.5em) {
+  .sheetwrite-assist {
+    max-height: calc(4.5 * var(--sheetwrite-size-touch));
+  }
+
+  .sheetwrite-assist > .sheetwrite-row:not([data-kind="choice"], [title=""])[title] {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+    padding-block: var(--sheetwrite-space-sm);
+  }
+
+  .sheetwrite-assist > .sheetwrite-row:not([data-kind="choice"], [title=""])[title]::after {
+    content: attr(title);
+    overflow: hidden;
+    color: var(--sheetwrite-color-text-secondary);
+    font-size: var(--sheetwrite-text-label);
+    font-weight: var(--sheetwrite-weight-regular);
+    text-overflow: ellipsis;
+  }
+}
+
 /* The field's glyphs give way to the coloured copy drawn over them. */
 .sheetwrite-editor.sheetwrite-formula-text,
 .sheetwrite-shell-formula.sheetwrite-formula-text {

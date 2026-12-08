@@ -2,18 +2,20 @@ import { colToA1 } from "../a1.js";
 import { isExcelName } from "../defined-name.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
+import { iconNode } from "../icons/resolve.js";
 import { formulaNameKey } from "../name-key.js";
 import type { Range } from "../types/coordinates.js";
 import type { DocumentOp, NamedRangeSnapshot } from "../types/document.js";
-import type { Grid, GridPanel } from "../types/grid.js";
+import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import { selectionRange } from "./chart-model.js";
 import {
   panelActions,
   panelButton as button,
-  panelCard,
   panelField,
-  panelList,
+  panelIconButton,
   panelNote,
+  panelRow,
+  panelRows,
   panelSection,
   panelSubmit,
   panelTextInput as text_input,
@@ -33,13 +35,13 @@ function absolute_formula(grid: Grid, range: Range): string {
  * as an absolute reference. Changes use document transactions, so undo and
  * sync apply to them.
  */
-export function namePanel(grid: Grid, define = false): GridPanel {
+export function namePanel(grid: Grid, define = false, icons?: IconOverrides): GridPanel {
   return {
     title: "Name Manager",
     render(body) {
       const list = panelSection("Defined names");
       const empty = panelNote("No names yet. Name a cell, a range or a formula below.");
-      const entries = panelList("Defined names");
+      const entries = panelRows("Defined names");
       list.append(empty, entries);
       const editor = panelSection("Define name");
       const form = h("form", "sheetwrite-panel-form");
@@ -54,6 +56,7 @@ export function namePanel(grid: Grid, define = false): GridPanel {
         scope.control.value = "";
         formula.control.value = "=";
         formula.setError(null);
+        draw();
         name.control.focus();
       };
       const save = panelSubmit("Save", "save-name");
@@ -70,12 +73,16 @@ export function namePanel(grid: Grid, define = false): GridPanel {
       editor.append(form);
       body.append(list, editor);
 
+      // The name being edited is the selected row, and the form opens inside
+      // it; a new name's form is the Define name section's.
       const draw = (): void => {
         const workbook = grid.store.getWorkbook();
         scope.control.setOptions([
           ["", "Workbook"],
           ...workbook.sheets.map((sheet): [string, string] => [sheet.id, sheet.name]),
         ]);
+        editor.append(form);
+        editor.hidden = false;
         entries.replaceChildren();
         empty.hidden = (workbook.namedRanges?.length ?? 0) > 0;
         for (const definition of workbook.namedRanges ?? []) {
@@ -89,18 +96,16 @@ export function namePanel(grid: Grid, define = false): GridPanel {
             definition.range === undefined
               ? definition.formula
               : absolute_formula(grid, definition.range);
-          const row = panelCard(label);
-          const source = h("code", "sheetwrite-explain-formula", definition_source);
-          const edit = button("Edit", () => {
+          const edit = (): void => {
             editing = definition;
             name.control.value = definition.name;
             scope.control.value = definition.scope ?? "";
             formula.control.value = definition_source;
             formula.setError(null);
+            draw();
             name.control.focus();
-          });
-          edit.setAttribute("aria-label", `Edit ${label}`);
-          const remove = button("Delete", () => {
+          };
+          const remove = (): void => {
             const result = grid.applyTransaction({
               patches: [
                 {
@@ -111,9 +116,23 @@ export function namePanel(grid: Grid, define = false): GridPanel {
               ],
             });
             formula.setError(rejectionMessage(result));
+          };
+          const row = panelRow({
+            lead: iconNode("defineName", icons),
+            name: definition.name,
+            detail: `${scope_label} · ${definition_source}`,
+            pick: { label: `Edit ${label}`, run: edit },
+            end: [panelIconButton("delete", `Delete ${label}`, remove, icons)],
           });
-          remove.setAttribute("aria-label", `Delete ${label}`);
-          row.append(source, panelActions(edit, remove));
+          if (
+            editing !== undefined &&
+            formulaNameKey(editing.name) === formulaNameKey(definition.name) &&
+            editing.scope === definition.scope
+          ) {
+            row.setAttribute("aria-selected", "true");
+            row.append(h("div", "sheetwrite-list-editor", form));
+            editor.hidden = true;
+          }
           entries.append(row);
         }
       };
