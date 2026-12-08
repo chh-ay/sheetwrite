@@ -326,6 +326,11 @@ export interface ChartDefinition {
    * chart, -100 to 100% of a bar's width. Absent is Excel's -27%.
    */
   overlap?: number;
+  /**
+   * Format Data Series › Series Options › Doughnut Hole Size of a doughnut
+   * chart, 1 to 90% of its radius. Absent is Excel's 75%.
+   */
+  holeSize?: number;
   /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
   dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */

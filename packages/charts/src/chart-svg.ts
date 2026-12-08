@@ -13,6 +13,7 @@ import {
 import {
   CHART_AUTOMATIC_AXIS_TITLE_POINTS as AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_HOLE_SIZE,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_LINE_POINTS,
   CHART_AUTOMATIC_MARKER_BORDER_POINTS,
@@ -97,15 +98,24 @@ const POINT_RADIUS = 3;
 const SMOOTH_SHARE = 6;
 /** Points per curve segment when a smoothed line is offset for a Compound type. */
 const CURVE_STEPS = 16;
-/** Inner radius of a doughnut as a share of its outer radius. */
-const DOUGHNUT_HOLE_SHARE = 0.5;
+/**
+ * Pixels Excel's plot area leaves around a pie or doughnut inside the space
+ * the title and legend leave, measured from Excel 16.0.20625's pictures.
+ */
+const PIE_MARGIN = 13;
+/**
+ * Pixels more Excel leaves when data labels may sit outside the slices (Best
+ * Fit, the default, and Outside End), measured as for `PIE_MARGIN`.
+ */
+const PIE_LABEL_ROOM = 14;
+/** Doughnut Hole Size is a percentage of the radius. */
+const PERCENT_SCALE = 100;
 /** Pie labels sit at this share of the radius. */
 const PIE_LABEL_RADIUS_SHARE = 0.65;
 /** Inside End pie labels sit at this share of the radius, near the rim. */
 const INSIDE_END_SHARE = 0.8;
 /** A slice narrower than this angle in radians gets no label, because the label would not fit. */
 const MIN_LABELED_SLICE_ANGLE = 0.3;
-const PERCENT_FORMAT = "0%";
 
 // Excel's legend, measured from its pictures: 7 px square keys, 28 px line
 // keys, entries 10 px apart, and rows 22 px apart for 9 pt text; rows grow
@@ -2277,10 +2287,26 @@ function slice_label_radius(
 
 function draw_pie(context: DrawContext, box: Box): void {
   const { chart } = context.view;
-  const first = context.view.series[0];
+  // A pie draws its first series; a doughnut draws a ring per series, the first innermost.
+  const rings = chart.kind === "doughnut" ? context.view.series : context.view.series.slice(0, 1);
+  const first = rings[0];
   if (!first) return;
 
-  const radius = Math.min(box.right - box.left, box.bottom - box.top) / 2;
+  // Excel's plot area leaves a margin around the pie inside the space it has, and more
+  // for labels that may sit outside the slices.
+  const outer_labels = rings.some((_, index) => {
+    const labels = seriesLabels(chart, index);
+    return (
+      showsLabels(labels) &&
+      (labels?.position === undefined ||
+        labels.position === "bestFit" ||
+        labels.position === "outsideEnd")
+    );
+  });
+  const radius =
+    Math.min(box.right - box.left, box.bottom - box.top) / 2 -
+    PIE_MARGIN -
+    (outer_labels ? PIE_LABEL_ROOM : 0);
   if (radius * 2 < MIN_PLOT_SIZE) return;
 
   const center_x = (box.left + box.right) / 2;
@@ -2291,72 +2317,74 @@ function draw_pie(context: DrawContext, box: Box): void {
     top: center_y - radius,
     bottom: center_y + radius,
   });
-  const inner = chart.kind === "doughnut" ? radius * DOUGHNUT_HOLE_SHARE : 0;
+  const hole =
+    chart.kind === "doughnut"
+      ? (radius * (chart.holeSize ?? CHART_AUTOMATIC_HOLE_SIZE)) / PERCENT_SCALE
+      : 0;
+  const ring_width = (radius - hole) / rings.length;
   const labels = category_labels([first], first.values.length);
-  const shows_names = chart.legend === "none";
-  // Data labels replace the automatic percentages; labels that show nothing hide them.
-  const data_labels = seriesLabels(chart, 0);
-  const shown = data_labels === undefined || showsLabels(data_labels);
-  const label_radius = slice_label_radius(data_labels?.position, radius, inner);
-
-  // Excel draws a negative slice by its size, so the sign does not remove it.
-  const magnitudes = first.values.map((value) => (value === null ? 0 : Math.abs(value)));
-  const total = magnitudes.reduce((sum, value) => sum + value, 0);
-  if (total <= 0) return;
-
   const group = context.svg.element("g", { class: "sheetwrite-chart-series" }, context.root);
-  const label_group = context.svg.element(
-    "g",
-    {
-      class: data_labels ? "sheetwrite-chart-data-labels" : "sheetwrite-chart-slice-labels",
-      "text-anchor": "middle",
-      "dominant-baseline": "central",
-      ...text_style(TEXT_POINTS, data_labels?.text, chart.dataLabels?.text, chart.text).attributes,
-    },
-    context.root,
-  );
-  const border = strokeAttributes(chart.series[0]?.line, BACKGROUND_COLOR);
-  let angle = -Math.PI / 2;
 
-  magnitudes.forEach((magnitude, index) => {
-    if (magnitude === 0) return;
+  rings.forEach((series, series_index) => {
+    const inner = hole + series_index * ring_width;
+    const outer = inner + ring_width;
+    // Excel draws a negative slice by its size, so the sign does not remove it.
+    const magnitudes = series.values.map((value) => (value === null ? 0 : Math.abs(value)));
+    const total = magnitudes.reduce((sum, value) => sum + value, 0);
+    if (total <= 0) return;
 
-    const sweep = (magnitude / total) * Math.PI * 2;
-    const is_whole = magnitude === total;
-    context.svg.element(
-      "path",
-      {
-        class: "sheetwrite-chart-slice",
-        d: is_whole
-          ? ring_path(center_x, center_y, radius, inner)
-          : slice_path(center_x, center_y, radius, inner, angle, angle + sweep),
-        fill: seriesColor(chart, index),
-        "fill-rule": "evenodd",
-        ...border,
-      },
-      group,
-    );
+    // Only data labels show text: Excel draws no automatic labels on a pie.
+    const data_labels = seriesLabels(chart, series_index);
+    const label_group = showsLabels(data_labels)
+      ? context.svg.element(
+          "g",
+          {
+            class: "sheetwrite-chart-data-labels",
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            ...text_style(TEXT_POINTS, data_labels?.text, chart.dataLabels?.text, chart.text)
+              .attributes,
+          },
+          context.root,
+        )
+      : null;
+    const label_radius = slice_label_radius(data_labels?.position, outer, inner);
+    const border = strokeAttributes(chart.series[series_index]?.line, BACKGROUND_COLOR);
+    let angle = -Math.PI / 2;
 
-    if (shown && sweep >= MIN_LABELED_SLICE_ANGLE) {
-      const middle = is_whole ? -Math.PI / 2 : angle + sweep / 2;
-      const [x, y] = polar(center_x, center_y, label_radius.distance, middle);
-      const name = labels[index] ?? "";
-      const share = magnitude / total;
-      const percent = formatNumber(share, PERCENT_FORMAT);
-      const text = data_labels
-        ? labelText(data_labels, first, index, name, share)
-        : shows_names && name
-          ? `${name} ${percent}`
-          : percent;
-      const anchor = label_radius.outside ? (Math.cos(middle) < 0 ? "end" : "start") : "middle";
-      context.svg.text(
-        text,
-        { x, y, ...(anchor === "middle" ? {} : { "text-anchor": anchor }) },
-        label_group,
+    magnitudes.forEach((magnitude, index) => {
+      if (magnitude === 0) return;
+
+      const sweep = (magnitude / total) * Math.PI * 2;
+      const is_whole = magnitude === total;
+      context.svg.element(
+        "path",
+        {
+          class: "sheetwrite-chart-slice",
+          d: is_whole
+            ? ring_path(center_x, center_y, outer, inner)
+            : slice_path(center_x, center_y, outer, inner, angle, angle + sweep),
+          fill: seriesColor(chart, index),
+          "fill-rule": "evenodd",
+          ...border,
+        },
+        group,
       );
-    }
 
-    angle += sweep;
+      if (label_group && data_labels && sweep >= MIN_LABELED_SLICE_ANGLE) {
+        const middle = is_whole ? -Math.PI / 2 : angle + sweep / 2;
+        const [x, y] = polar(center_x, center_y, label_radius.distance, middle);
+        const text = labelText(data_labels, series, index, labels[index] ?? "", magnitude / total);
+        const anchor = label_radius.outside ? (Math.cos(middle) < 0 ? "end" : "start") : "middle";
+        context.svg.text(
+          text,
+          { x, y, ...(anchor === "middle" ? {} : { "text-anchor": anchor }) },
+          label_group,
+        );
+      }
+
+      angle += sweep;
+    });
   });
 }
 

@@ -336,6 +336,18 @@ function element_sections(
     );
     series_options.push(bars);
   }
+  // Series Options › Doughnut Hole Size, which all rings of a doughnut share.
+  if (chart.kind === "doughnut") {
+    const doughnut = panelSection("Series Options");
+    doughnut.append(
+      number_field("Doughnut Hole Size (%)", "series-holeSize", chart.holeSize, (value) =>
+        value !== undefined && (value < 1 || value > MAX_HOLE_SIZE || !Number.isInteger(value))
+          ? `Enter a whole number from 1 to ${MAX_HOLE_SIZE}.`
+          : commit((target) => with_key(target, "holeSize", value)),
+      ),
+    );
+    series_options.push(doughnut);
+  }
   const sections = shape_sections(
     series,
     (shape) =>
@@ -481,6 +493,8 @@ const MIN_FONT_POINTS = 1;
 const MAX_FONT_POINTS = 400;
 /** Where a custom Font Color starts: Excel's chart text grey. */
 const CUSTOM_FONT_COLOR = "#595959";
+/** Excel's Doughnut Hole Size runs from 1 to 90%. */
+const MAX_HOLE_SIZE = 90;
 
 /**
  * Home › Font for a chart element: Font Size in points, Font Color, Bold

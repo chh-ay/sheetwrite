@@ -38,6 +38,36 @@ describe("renderChartSvg", () => {
     expect(render(chartView(kind, [SALES])).querySelectorAll(selector)).toHaveLength(count);
   });
 
+  // Excel 16.0.20625 draws no automatic labels on a pie, a ring per doughnut series from the
+  // inside out, and a 75% hole without `c:holeSize`.
+  it("draws a pie without automatic labels and a doughnut ring per series at Excel's hole", () => {
+    const pie = render(chartView("pie", [SALES]));
+    expect(pie.querySelectorAll("text:not(title):not(desc)").length).toBe(
+      pie.querySelectorAll(".sheetwrite-chart-legend text").length,
+    );
+
+    const radii = (holeSize?: number) => {
+      const doughnut = render(
+        chartView("doughnut", [seriesView("Inner", [5]), seriesView("Outer", [4])], {
+          ...(holeSize === undefined ? {} : { holeSize }),
+        }),
+      );
+      const paths = [...doughnut.querySelectorAll(".sheetwrite-chart-slice")];
+      const found = paths.flatMap((path) =>
+        [...(path.getAttribute("d") ?? "").matchAll(/a([\d.]+) /g)].map((match) =>
+          Number(match[1]),
+        ),
+      );
+      return [...new Set(found)].toSorted((left, right) => left - right);
+    };
+    const ratio = (part: number, whole: number) => Number((part / whole).toFixed(3));
+    const [hole = 0, middle = 0, outer = 1] = radii();
+    expect(ratio(hole, outer)).toBe(0.75);
+    expect(ratio(middle, outer)).toBe(0.875);
+    const [small = 0, , large = 1] = radii(50);
+    expect(ratio(small, large)).toBe(0.5);
+  });
+
   it("lays bars along the category axis for column charts and across it for bar charts", () => {
     const sizes = (kind: ChartKind, name: string) =>
       [...render(chartView(kind, [SALES])).querySelectorAll(".sheetwrite-chart-bar")].map((rect) =>
