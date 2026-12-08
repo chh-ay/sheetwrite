@@ -348,9 +348,14 @@ In the grid, **PivotTable Analyze › Group Selection** or **Group Field**, or
 - **Ungroup** gives a date or number field back in its place. On a group's
   name it removes that group, and with the last one the grouped field.
 
-`getPivotFields` reports, for each number field, the parts that Excel's
-automatic date grouping would add when the field goes to Rows or Columns, as
-`automaticDateGroups`. The field list does not add them.
+A date field that the field list puts on Rows or Columns groups as Excel's
+automatic date grouping does: dates in two or more years by **Years**,
+**Quarters** and **Months**, dates in two or more months of one year by
+**Months** and **Days**, and dates in one month not at all. Each part is a
+grouped field of its own (**Months (Date)**), above the date field, with
+its items collapsed. The groups keep Auto bounds, so a refresh regroups the
+new dates. `getPivotFields` reports these parts for each number field as
+`automaticDateGroups`.
 
 ## Calculated fields
 
