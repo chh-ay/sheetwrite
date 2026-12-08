@@ -19,7 +19,7 @@ export interface PivotFormulaValue {
 }
 
 /** A row or column field of a model pivot. */
-export interface PivotFormulaField {
+interface PivotFormulaField {
   readonly table: string;
   readonly column: string;
 }
