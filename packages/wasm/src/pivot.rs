@@ -2035,6 +2035,8 @@ pub(crate) struct PivotCache {
     /// The value filters' unfiltered twin and the groups they hide; `None`
     /// without value filters.
     ranking: Option<Box<Ranking>>,
+    /// Groups of a model pivot whose every measure is BLANK, left out.
+    blank_items: HiddenGroups,
     /// Value fields in output order, measures included. `definition.values`
     /// holds only the aggregated ones, so the row loops never skip a slot.
     outputs: Vec<PivotValue>,
@@ -2123,8 +2125,8 @@ fn sum_slot(values: &mut Vec<PivotValue>, field: usize) -> u32 {
     slot as u32
 }
 
-/// The groups of each axis that value filters hide, by group id.
-#[derive(PartialEq, Eq)]
+/// The groups of each axis that a filter hides, by group id.
+#[derive(Default, PartialEq, Eq)]
 struct HiddenGroups {
     rows: Vec<bool>,
     columns: Vec<bool>,
@@ -2698,6 +2700,7 @@ impl PivotCache {
             page_misses: Vec::new(),
             page_bits: Vec::new(),
             ranking: None,
+            blank_items: HiddenGroups::default(),
             outputs,
             definition,
             #[cfg(test)]

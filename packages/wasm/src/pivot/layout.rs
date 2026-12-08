@@ -14,8 +14,9 @@ use rustc_hash::FxHashMap;
 
 use super::{
     caption_text, compare_group_values, field_name, key_part, sort_indices_by, Axis, AxisOrder,
-    PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
-    GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT, ROW_LABELS_CAPTION,
+    HiddenGroups, PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION,
+    COLUMN_LABELS_CAPTION, GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT,
+    ROW_LABELS_CAPTION,
 };
 use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::TOTAL_LABEL;
@@ -486,12 +487,19 @@ impl AxisWalk<'_> {
 }
 
 impl Axis {
-    /// Every group with rows in sibling order, by key in each level's
-    /// direction or by value (`order`), and the span of each group's
-    /// children. Excel lists the "(blank)" item last in either direction.
-    fn sorted_children(&self, order: &AxisOrder<'_>) -> (Vec<u32>, ChildSpans) {
+    /// Every group with rows and not in `left_out` in sibling order, by key
+    /// in each level's direction or by value (`order`), and the span of each
+    /// group's children. Excel lists the "(blank)" item last in either
+    /// direction.
+    fn sorted_children(&self, order: &AxisOrder<'_>, left_out: &[bool]) -> (Vec<u32>, ChildSpans) {
         let mut children: Vec<u32> = (1..u32_from_usize(self.groups.len()))
             .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
+            .filter(|&group| {
+                !left_out
+                    .get(usize_from_u32(group))
+                    .copied()
+                    .unwrap_or(false)
+            })
             .collect();
         let is_blank = |label: &Value| match label {
             Value::Blank => true,
@@ -917,6 +925,32 @@ impl PivotCache {
         })
     }
 
+    /// Leaves out of every later layout the groups flagged in `rows` and
+    /// `columns`, indexed by group id: a model pivot's items whose every
+    /// measure is BLANK, which Excel's PivotTable does not list. Empty
+    /// flags leave out nothing.
+    pub(crate) fn leave_out_blank_items(&mut self, rows: Vec<bool>, columns: Vec<bool>) {
+        self.blank_items = HiddenGroups { rows, columns };
+    }
+
+    /// The number of groups on the row axis (`on_rows`) or the column axis,
+    /// the grand total included: group ids are below it.
+    pub(crate) fn axis_groups(&self, on_rows: bool) -> usize {
+        self.axis(on_rows).groups.len()
+    }
+
+    /// The number of fields on the row axis (`on_rows`) or the column axis:
+    /// a leaf group is this deep.
+    pub(crate) fn axis_width(&self, on_rows: bool) -> usize {
+        self.axis(on_rows).width
+    }
+
+    /// The parent of a group on the row axis (`on_rows`) or the column axis;
+    /// the grand total is its own parent.
+    pub(crate) fn group_parent(&self, on_rows: bool, group: u32) -> u32 {
+        self.axis(on_rows).groups[usize_from_u32(group)].parent
+    }
+
     /// The item order of the row axis (`on_rows`) or the column axis, with
     /// `sort`, its levels sorted by value.
     fn axis_order<'a>(&'a self, on_rows: bool, sort: &'a ValueOrder) -> AxisOrder<'a> {
@@ -982,7 +1016,12 @@ impl PivotCache {
                     .find(|collapsed| collapsed.field == field)
             })
             .collect();
-        let (children, spans) = axis.sorted_children(order);
+        let left_out = if on_rows {
+            &self.blank_items.rows
+        } else {
+            &self.blank_items.columns
+        };
+        let (children, spans) = axis.sorted_children(order, left_out);
         AxisWalk {
             axis,
             levels,
