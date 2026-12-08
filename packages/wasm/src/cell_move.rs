@@ -27,7 +27,7 @@ use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
 use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
