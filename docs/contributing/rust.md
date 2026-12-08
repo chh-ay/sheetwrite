@@ -24,11 +24,16 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   on the shipped WASM library, with and without the `analysis` feature.
 - **Counts can only go down.** Lints that still have violations are set to
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
-  count per crate; the check fails when a count changes. A new warning fails
-  CI like an error. A fix that removes warnings records the lower count with
-  `--update` in the same change. A pull request never raises a count in the
-  baseline: a change that adds a warning fixes it, or carries an item-level
-  `expect` with a measured reason.
+  count per crate. The check fails when a count rises above it, so a new
+  warning fails CI like an error. A pull request never raises a count: a
+  change that adds a warning fixes it, or carries an item-level `expect` with
+  a measured reason. A count below the baseline only warns. Pull requests
+  don't edit the baseline, so two of them never conflict in it. Each one lists
+  the counts it lowers, before and after, in its description. Right after each
+  batch of merges, one pull request runs `bun scripts/rust-lint.ts --update`
+  to record the lower counts, so slack from fixed warnings never outlives one
+  batch. The shape ceilings in `scripts/rust-shape-exceptions.json` work the
+  same way: they only go down, and the same batch update lowers them.
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
   `deny` in the three tables. The lint groups and every lint without warnings
   are denied already.
