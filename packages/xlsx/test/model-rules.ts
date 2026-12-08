@@ -187,6 +187,56 @@ function declaration_problems(files: Files, workbook: XmlElement, model: XmlElem
       }
     }
   }
+  return [...problems, ...olap_pivot_problems(files, by_name, columns)];
+}
+
+/**
+ * Pivots over the data model ([MS-XLSX] 2.6.124, 2.6.128): an external cache
+ * names a connection that exists, its hierarchies name model columns, and
+ * its table lists one pivot hierarchy for each cache hierarchy.
+ */
+function olap_pivot_problems(
+  files: Files,
+  connections: ReadonlyMap<string, XmlElement>,
+  columns: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const problems: string[] = [];
+  const ids = new Set(
+    [...connections.values()].map((connection) => xmlAttribute(connection, "id")),
+  );
+  const hierarchy_counts = new Map<string, number>();
+  for (const name of Object.keys(files)) {
+    if (!/^xl\/pivotCache\/pivotCacheDefinition\d+\.xml$/u.test(name)) continue;
+    const cache = partXml(files, name);
+    const source = cache && xmlChild(cache, "cacheSource");
+    if (!cache || xmlAttribute(source ?? cache, "type") !== "external") continue;
+    if (!ids.has(xmlAttribute(source ?? cache, "connectionId"))) {
+      problems.push(`${name}: the cache names a connection that does not exist`);
+    }
+    const hierarchies = xmlChildren(xmlChild(cache, "cacheHierarchies") ?? cache, "cacheHierarchy");
+    hierarchy_counts.set(name, hierarchies.length);
+    for (const hierarchy of hierarchies) {
+      const unique = xmlAttribute(hierarchy, "uniqueName") ?? "";
+      const column = /^\[(.+)\]\.\[(.+)\]$/u.exec(unique);
+      if (!column || column[1] === "Measures") continue;
+      if (!columns.get(column[1] ?? "")?.includes(column[2] ?? "")) {
+        problems.push(`${name}: hierarchy ${unique} is not a model column`);
+      }
+    }
+  }
+  for (const name of Object.keys(files)) {
+    if (!/^xl\/pivotTables\/pivotTable\d+\.xml$/u.test(name)) continue;
+    const table = partXml(files, name);
+    const cache = [...partRelationships(files, name).values()][0]?.target;
+    const expected = cache === undefined ? undefined : hierarchy_counts.get(cache);
+    if (!table || expected === undefined) continue;
+    const listed = xmlChildren(xmlChild(table, "pivotHierarchies") ?? table, "pivotHierarchy");
+    if (listed.length !== expected) {
+      problems.push(
+        `${name}: the table lists ${listed.length} pivot hierarchies for ${expected} cache hierarchies`,
+      );
+    }
+  }
   return problems;
 }
 

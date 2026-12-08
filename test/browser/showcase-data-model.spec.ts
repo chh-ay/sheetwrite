@@ -48,7 +48,9 @@ test.describe("on a phone", () => {
   });
 });
 
-test("Download .xlsx writes Excel's data model, and the model pivot as cells", async ({ page }) => {
+test("Download .xlsx writes Excel's data model, and the model pivot as a PivotTable over it", async ({
+  page,
+}) => {
   await page.goto("/showcases/data-model/");
   await expect(
     page.getByTestId("model-relationship-orders-products").getByText("Keys match"),
@@ -58,8 +60,11 @@ test("Download .xlsx writes Excel's data model, and the model pivot as cells", a
   const names = [...parts.keys()];
   expect(names.filter((name) => name.startsWith("xl/tables/"))).toHaveLength(3);
   expect(names).toEqual(expect.arrayContaining(["xl/model/item.data", "xl/connections.xml"]));
-  expect(names.some((name) => /pivot/i.test(name))).toBe(false);
-  await expect(page.getByTestId("excel-download-warnings")).toContainText(
-    "its current values were written as cells",
+  expect(names).toEqual(
+    expect.arrayContaining([
+      "xl/pivotTables/pivotTable1.xml",
+      "xl/pivotCache/pivotCacheDefinition1.xml",
+    ]),
   );
+  await expect(page.getByTestId("excel-download-warnings")).toHaveCount(0);
 });
