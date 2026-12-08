@@ -3,7 +3,7 @@
 use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
-use super::args::{integer_arg, number_arg};
+use super::arguments::{integer_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {

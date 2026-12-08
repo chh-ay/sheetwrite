@@ -118,17 +118,21 @@ fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
             | Func::TrimRange,
             ..,
         ) => true,
-        Ast::Func(Func::Let, args, _) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
-        Ast::Func(Func::Index, args, _) => index_selects_whole_axis(args),
+        Ast::Func(Func::Let, arguments, _) => arguments
+            .iter()
+            .any(|argument| ast_produces_array(argument, _shapes)),
+        Ast::Func(Func::Index, arguments, _) => index_selects_whole_axis(arguments),
         // A selecting argument that is an array lifts the call; an array in
         // another argument is what the call can return.
         Ast::Func(
             Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
-            args,
+            arguments,
             _,
-        ) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
+        ) => arguments
+            .iter()
+            .any(|argument| ast_produces_array(argument, _shapes)),
         // A function that takes one value, given an array there.
-        Ast::Func(func, args, _) => crate::eval::lift::lifts(*func, args, _shapes),
+        Ast::Func(func, arguments, _) => crate::eval::lift::lifts(*func, arguments, _shapes),
         _ => false,
     }
 }
@@ -154,9 +158,9 @@ fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
                 shapes,
             )
         }
-        Ast::Func(func @ Func::Analysis(id), args, _) => {
-            crate::eval::analysis::array_hooks(*id, args, shapes).is_some()
-                || crate::eval::lift::lifts(*func, args, shapes)
+        Ast::Func(func @ Func::Analysis(id), arguments, _) => {
+            crate::eval::analysis::array_hooks(*id, arguments, shapes).is_some()
+                || crate::eval::lift::lifts(*func, arguments, shapes)
         }
         _ => false,
     }
