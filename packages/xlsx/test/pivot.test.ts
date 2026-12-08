@@ -30,6 +30,7 @@ import {
   range,
   sheet,
   sheetNamed,
+  withoutSidecar,
 } from "./workbook-fixtures.js";
 
 const SAMPLE = "preserve-ExcelPivotTableSample.xlsx";
@@ -913,5 +914,69 @@ describe("XLSX worksheet slicers and timelines", () => {
     const report = sheetNamed(await fromXlsxWorkbook(saved), "Report");
     expect(report.pivots).toEqual([pivot]);
     expect(report.slicers).toEqual(slicers);
+  });
+
+  // Excel's sheet holds every row and column, so a slicer may sit below and right of the last
+  // cell, as next to a pivot whose output the reader keeps as saved output, not as cells.
+  it("reads a slicer and a timeline past the sheet's last cell, without a warning", async () => {
+    const pivot = sales_pivot({});
+    const snapshot = dated([pivot]);
+    const report = sheetNamed(snapshot, "Report");
+    report.rowCount = 40;
+    report.columns = Array.from({ length: 8 }, (_, index) => ({
+      key: `column${index + 1}`,
+      header: String.fromCharCode(65 + index),
+      width: 75,
+      type: "general" as const,
+    }));
+    const at = (row: number, col: number) => ({
+      row,
+      col,
+      offsetX: 0,
+      offsetY: 0,
+      width: 144,
+      height: 192,
+    });
+    report.slicers = [
+      {
+        kind: "slicer",
+        id: "region",
+        name: "Region",
+        anchor: at(30, 6),
+        pivots: ["sales"],
+        field: 1,
+      },
+      {
+        kind: "timeline",
+        id: "date",
+        name: "Date",
+        anchor: at(34, 7),
+        pivots: ["sales"],
+        field: 0,
+      },
+    ];
+    // Excel's save sizes the sheet by its cells: no row or column definitions reach the slicers.
+    const excel_like = editParts(withoutSidecar(await toXlsxWorkbook(snapshot)), {
+      "xl/worksheets/sheet2.xml": (xml) =>
+        xml
+          .replace(/<dimension ref="[^"]*"\/>/u, '<dimension ref="A1"/>')
+          .replace(/<cols>.*?<\/cols>/u, ""),
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const read = await fromXlsxWorkbook(excel_like, { onWarning: on_warning });
+    const reread = sheetNamed(read, "Report");
+    expect(
+      reread.slicers?.map((slicer) => [slicer.name, slicer.anchor.row, slicer.anchor.col]),
+    ).toEqual([
+      ["Region", 30, 6],
+      ["Date", 34, 7],
+    ]);
+    expect(reread.rowCount).toBeGreaterThan(34);
+    expect(reread.columns.length).toBeGreaterThan(7);
+    expect(
+      warnings.filter(
+        (warning) => warning.message.includes("slicer") || warning.message.includes("timeline"),
+      ),
+    ).toEqual([]);
   });
 });
