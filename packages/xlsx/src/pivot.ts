@@ -37,6 +37,7 @@ import {
 import { type CellRect, parseCellRect, rectA1 } from "./cell-reference.js";
 import { staticCell } from "./dashboard.js";
 import { isoDateSerial, MAIN_NS, RELATIONSHIPS_NS, serialIsoDate } from "./format.js";
+import type { PivotFormulaTarget, PivotFormulaValue } from "./model/model-formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
 import {
   type ContentTypeOverride,
@@ -500,6 +501,8 @@ interface ReadPivot {
   readonly body: CellRect;
   /** Cells the producing application rendered; after import, Sheetwrite's engine owns them. */
   readonly output: readonly CellRect[];
+  /** The model measures of a pivot over the data model, which Excel's GETPIVOTDATA names. */
+  readonly values?: readonly PivotFormulaValue[];
 }
 
 /** PivotTable Options' captions and the field headers switch of a pivot table. */
@@ -1116,6 +1119,7 @@ function is_model_cache(cache: XmlElement): boolean {
  */
 function model_pivot_from_xml(
   table: XmlElement,
+  cache: XmlElement,
   meta_pivots: readonly PivotDefinition[],
   matched: ReadonlySet<PivotDefinition>,
 ): ReadPivot | string {
@@ -1140,7 +1144,54 @@ function model_pivot_from_xml(
       c1: body.c0 + PAGE_FILTER_COLUMN_WIDTH - PAGE_FILTER_SEPARATOR - 1,
     });
   }
-  return { pivot, body, output };
+  // Each value's model measure, which Excel's GETPIVOTDATA names: a data
+  // field's `fld` indexes the cache fields, which an OLAP cache names by the
+  // hierarchy's unique name (`[Measures].[Total]`).
+  const cache_fields = xmlChildren(xmlChild(cache, "cacheFields") ?? cache, "cacheField");
+  const values = xmlChildren(xmlChild(table, "dataFields") ?? table, "dataField").flatMap(
+    (field) => {
+      const unique = xmlAttribute(
+        cache_fields[Number(xmlAttribute(field, "fld"))] ?? field,
+        "name",
+      );
+      const measure = /^\[Measures\]\.\[(.+)\]$/u.exec(decodeXstring(unique ?? ""))?.[1];
+      if (measure === undefined) return [];
+      const shown = xmlAttribute(field, "name");
+      const name = measure.replaceAll("]]", "]");
+      return [{ measure: name, captions: [shown === undefined ? name : decodeXstring(shown)] }];
+    },
+  );
+  return { pivot, body, output, ...(values.length === meta.values.length ? { values } : {}) };
+}
+
+/**
+ * An imported pivot over the data model as GETPIVOTDATA names it: its
+ * output cells, its values and its row and column fields by table and column name.
+ */
+function formula_target(
+  snapshot: WorkbookSnapshot,
+  sheet: SheetSnapshot,
+  pivot: PivotDefinition,
+  output: readonly CellRect[],
+  values: readonly PivotFormulaValue[],
+): PivotFormulaTarget {
+  const fields = "model" in pivot.source ? pivot.source.model.fields : [];
+  const tables = snapshot.sheets.flatMap((candidate) => candidate.tables ?? []);
+  return {
+    sheet: sheet.name,
+    rows: [Math.min(...output.map((rect) => rect.r0)), Math.max(...output.map((rect) => rect.r1))],
+    columns: [
+      Math.min(...output.map((rect) => rect.c0)),
+      Math.max(...output.map((rect) => rect.c1)),
+    ],
+    values,
+    fields: [...pivot.rows, ...pivot.columns].flatMap((index) => {
+      const field = fields[index];
+      const table = tables.find((candidate) => candidate.id === field?.table);
+      const column = table?.columns.find((candidate) => candidate.id === field?.column);
+      return table && column ? [{ table: table.name, column: column.name }] : [];
+    }),
+  };
 }
 
 /** Excel's default PivotTable style, which a pivot without `style` takes. */
@@ -1280,6 +1331,7 @@ export async function readPivots(
   const caches = new Map<string, XmlElement | undefined>();
   const cache_users = new Map<string, { tables: number; modelled: number }>();
   const used_ids = new Set<string>();
+  const formula_targets: PivotFormulaTarget[] = [];
 
   for (const [order, sheet] of snapshot.sheets.entries()) {
     // A dashboard's pivots come from metadata, and its worksheet has no native pivot.
@@ -1325,7 +1377,7 @@ export async function readPivots(
         read =
           table && cache
             ? is_model_cache(cache)
-              ? model_pivot_from_xml(table, meta_pivots, matched)
+              ? model_pivot_from_xml(table, cache, meta_pivots, matched)
               : pivot_from_xml(table, cache, snapshot, numberFormat)
             : "its XML could not be read";
         if (typeof read !== "string") users.modelled += 1;
@@ -1366,6 +1418,9 @@ export async function readPivots(
         ...(saved_output ? { savedOutput: saved_output } : {}),
       };
       pivots.push(imported);
+      if (read.values) {
+        formula_targets.push(formula_target(snapshot, sheet, imported, read.output, read.values));
+      }
       const cache = cache_part === undefined ? undefined : caches.get(cache_part);
       // The ID loop below renames `imported` in place, so the entry sees its final ID.
       if (cache) tables.set(table_part, { pivot: imported, cache });
@@ -1406,6 +1461,17 @@ export async function readPivots(
     }
     if (pivots.length > 0) sheet.pivots = pivots;
     if (output.length > 0) drop_output_cells(sheet, output);
+  }
+
+  if (formula_targets.length > 0) {
+    const { captionNamesFormula: caption_names } = await import("./model/model-formula.js");
+    for (const sheet of snapshot.sheets) {
+      for (const cell of sheet.cells.flatMap((block) => block.cells)) {
+        if (cell.value.kind !== "formula") continue;
+        const src = caption_names(cell.value.src, sheet.name, formula_targets);
+        if (src !== cell.value.src) cell.value = { ...cell.value, src };
+      }
+    }
   }
 
   // A cache stays opaque while any pivot table that shares it stays opaque.

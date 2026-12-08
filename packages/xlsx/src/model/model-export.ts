@@ -15,7 +15,9 @@
 
 import type {
   CellScalar,
+  DashboardItemExport,
   Measure,
+  PivotDefinition,
   SheetSnapshot,
   TableRelationship,
   WorkbookSnapshot,
@@ -27,6 +29,7 @@ import { RELATIONSHIPS_NS } from "../format.js";
 import { emitWarning, type XlsxCodecContext } from "../resources.js";
 import type { EngineContent, WorkbookWriteHook } from "../writer.js";
 import { escapeXml } from "../xml.js";
+import { DAX_FUNCTIONS } from "./dax-functions.js";
 import {
   type Model,
   type ModelColumn,
@@ -36,7 +39,8 @@ import {
   type ModelTable,
   writeItemData,
 } from "./item-data.js";
-import { planModelPivots } from "./model-pivot-plan.js";
+import { modelNamesFormula, type PivotFormulaTarget } from "./model-formula.js";
+import { type ModelPivotPlan, planModelPivots } from "./model-pivot-plan.js";
 import { type ModelPivotParts, modelPivotParts } from "./model-pivot.js";
 import { retainedModelConnections } from "./retained-connections.js";
 
@@ -57,48 +61,6 @@ const MODEL_CONTENT = "application/vnd.openxmlformats-officedocument.model+data"
 const MODEL_CONNECTION_NAME = "ThisWorkbookDataModel";
 const MODEL_CONNECTION_ID = 1;
 
-/**
- * DAX functions the measure language and DAX share with one meaning; a
- * measure that calls any other function is not written as DAX.
- */
-const DAX_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
-  [
-    "ABS",
-    "ALL",
-    "AND",
-    "AVERAGE",
-    "AVERAGEA",
-    "AVERAGEX",
-    "BLANK",
-    "CALCULATE",
-    "COUNT",
-    "COUNTA",
-    "COUNTBLANK",
-    "COUNTROWS",
-    "COUNTX",
-    "DISTINCTCOUNT",
-    "DIVIDE",
-    "FALSE",
-    "FILTER",
-    "IF",
-    "IFERROR",
-    "INT",
-    "ISBLANK",
-    "MAX",
-    "MAXX",
-    "MIN",
-    "MINX",
-    "NOT",
-    "OR",
-    "RELATED",
-    "ROUND",
-    "SUM",
-    "SUMX",
-    "TRUE",
-    "VALUES",
-  ].map((name) => [name, true]),
-);
-
 /** Why a workbook's model is not written; the export reports it. */
 class ModelRefusal {
   constructor(readonly reason: string) {}
@@ -106,6 +68,8 @@ class ModelRefusal {
 
 /** What the export writes for the model. */
 export interface DataModelParts {
+  /** A cell formula, on the named sheet, with its GETPIVOTDATA calls over model pivots in Excel's model names. */
+  readonly formula: (formula: string, sheet: string) => string;
   /** Whether these connections replace the retained `connections.xml` of the source file. */
   readonly replacesRetained: boolean;
   /** The native parts of each model pivot by ID, or why it stays in Sheetwrite metadata. */
@@ -518,15 +482,22 @@ export function prepareDataModel(
   const model: Model = { ...built.model, implicitMeasures: plan.implicitMeasures };
   const connection_id =
     typeof retained === "object" ? retained.modelConnectionId : MODEL_CONNECTION_ID;
+  const outputs = new Map(
+    (content.pivotOutputs ?? []).flatMap((entry) => entry.items.map((item) => [item.id, item])),
+  );
   const pivots = new Map<string, ModelPivotParts | string>();
   for (const [id, pivot] of plan.pivots) {
     pivots.set(
       id,
-      typeof pivot === "string" ? pivot : modelPivotParts(model, pivot, connection_id),
+      typeof pivot === "string"
+        ? pivot
+        : modelPivotParts(model, pivot, connection_id, row_labels(pivot.pivot, outputs.get(id))),
     );
   }
+  const targets = formula_targets(snapshot, content, model, plan);
   return {
     pivots,
+    formula: (formula, sheet) => modelNamesFormula(formula, sheet, targets),
     replacesRetained: retained !== undefined,
     itemData: writeItemData(model),
     connections: connections_xml(model, connection_id),
@@ -536,6 +507,61 @@ export function prepareDataModel(
     ),
     extension: extension_xml(model),
   };
+}
+
+/**
+ * The items of the one row field of `pivot` as its current output `shown`
+ * lists them, or undefined when the pivot has another layout or the output
+ * does not list them as distinct text.
+ */
+function row_labels(
+  pivot: PivotDefinition,
+  shown: DashboardItemExport | undefined,
+): string[] | undefined {
+  if (pivot.rows.length !== 1 || pivot.columns.length > 0 || pivot.valuesOnRows === true) {
+    return undefined;
+  }
+  if (shown?.headerRows === undefined || shown.labelCols !== 1) return undefined;
+  const end = shown.cells.length - (pivot.columnTotals === false ? 0 : 1);
+  const labels = shown.cells.slice(shown.headerRows, end).map((line) => line[0]);
+  const texts = labels.filter(
+    (label): label is string => typeof label === "string" && label !== "",
+  );
+  return texts.length > 0 && texts.length === labels.length && new Set(texts).size === texts.length
+    ? texts
+    : undefined;
+}
+
+/** The model pivots export writes natively, as GETPIVOTDATA calls name them. */
+function formula_targets(
+  snapshot: WorkbookSnapshot,
+  content: EngineContent,
+  model: Model,
+  plan: ModelPivotPlan,
+): PivotFormulaTarget[] {
+  const targets: PivotFormulaTarget[] = [];
+  for (const sheet of snapshot.sheets) {
+    const outputs = content.pivotOutputs?.find((entry) => entry.sheet === sheet.id)?.items;
+    for (const pivot of sheet.pivots ?? []) {
+      const planned = plan.pivots.get(pivot.id);
+      if (planned === undefined || typeof planned === "string") continue;
+      const cells = outputs?.find((item) => item.id === pivot.id)?.cells ?? [[]];
+      const { row, col } = pivot.anchor;
+      targets.push({
+        sheet: sheet.name,
+        rows: [row, row + Math.max(1, cells.length) - 1],
+        columns: [col, col + Math.max(1, ...cells.map((line) => line.length)) - 1],
+        values: planned.values,
+        fields: [...pivot.rows, ...pivot.columns].flatMap((index) => {
+          const field = planned.fields[index];
+          const table = field && model.tables[field.table];
+          const column = field && table?.columns[field.column];
+          return table && column ? [{ table: table.name, column: column.name }] : [];
+        }),
+      });
+    }
+  }
+  return targets;
 }
 
 /** `preserved` plus the data model parts of `snapshot`. */
@@ -571,6 +597,7 @@ export function withDataModel(
     ],
     definedNames: [...(preserved?.definedNames ?? []), ...parts.definedNames],
     modelPivot: (pivot) => parts.pivots.get(pivot.id),
+    modelFormula: parts.formula,
     workbookExtensions: [...(preserved?.workbookExtensions ?? []), parts.extension],
     ...(workbook_xml
       ? { workbookXml: (ids: readonly string[]) => workbook_xml(ids.slice(0, own_count)) }
