@@ -1148,7 +1148,8 @@ tr.sheetwrite-row > th {
   border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
 }
 
-.sheetwrite-list-row:has(> .sheetwrite-list-pick:hover) {
+/* The pointer's fill is an unselected row's; the selected row keeps its tint. */
+.sheetwrite-list-row:not([aria-selected="true"]):has(> .sheetwrite-list-pick:hover) {
   background-color: var(--sheetwrite-color-fill-hover);
 }
 
