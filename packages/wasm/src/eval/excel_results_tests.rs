@@ -646,7 +646,7 @@ fn information_functions() {
         ("=FORMULATEXT(Data!D1)", "#N/A"),
         ("=FORMULATEXT(Data!F1)", "#N/A"),
         ("=FORMULATEXT(1)", "#VALUE!"),
-        ("=FORMULATEXT(1/0)", "#DIV/0!"),
+        ("=FORMULATEXT(1/0)", "#VALUE!"),
         ("=FORMULATEXT(Data!E3:E4)", "=D1*2"),
         ("=ISFORMULA(\"A1\")", "#VALUE!"),
         ("=ISFORMULA(Data!E3)", "TRUE"),

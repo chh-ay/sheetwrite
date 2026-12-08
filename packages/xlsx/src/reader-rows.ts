@@ -8,7 +8,12 @@ import { MAIN_NAMESPACES, META_MARKER, META_STEM } from "./format.js";
 import { OpcPackage } from "./opc.js";
 import { lastColumnDeclarations } from "./reader-columns.js";
 import { SpillAreas } from "./reader-spill-areas.js";
-import type { WorkbookSheetReference, ReaderResourceUsage, ColumnCells } from "./reader-types.js";
+import type {
+  WorkbookSheetReference,
+  ReaderResourceUsage,
+  ColumnCells,
+  SavedFormulaValue,
+} from "./reader-types.js";
 import { CellStyleIndices } from "./reader-types.js";
 import { readerFailure, parseUnsigned, literalFromCell } from "./reader-values.js";
 import { assertResource, emitWarning, type XlsxCodecContext } from "./resources.js";
@@ -79,6 +84,8 @@ export interface WorksheetRows {
    * formula is a legacy one, which Excel reads with implicit intersection.
    */
   readonly dynamicArrays: readonly SnapshotCell[];
+  /** Each formula cell's saved value, read only if the engine refuses its formula. */
+  readonly savedValues: ReadonlyMap<SnapshotCell, SavedFormulaValue>;
   readonly rowMeta: NonNullable<SheetSnapshot["rowMeta"]>;
   readonly outlineLevels: ReadonlyMap<number, number>;
   readonly collapsedRows: ReadonlySet<number>;
@@ -108,6 +115,7 @@ export async function ingestWorksheetRows(
   const pending_shared_formulas: PendingSharedFormula[] = [];
   const shared_masters = new Map<string, SharedFormulaMaster>();
   const dynamic_arrays: SnapshotCell[] = [];
+  const saved_values = new Map<SnapshotCell, SavedFormulaValue>();
   let inferred_row = 0;
   let max_row = -1;
   let max_col = -1;
@@ -345,6 +353,11 @@ export async function ingestWorksheetRows(
         }
         column.styleIndices.add(style_index);
         if (dynamic_array && value?.kind === "formula") dynamic_arrays.push(cell);
+        if (value?.kind === "formula" || shared_formula) {
+          // Without the formula, whose text the snapshot already holds.
+          const saved = { ...sheet_cell, formula: undefined };
+          saved_values.set(cell, { cell: saved, style: style_record, address: address_text });
+        }
         if (shared_formula) {
           pending_shared_formulas.push({
             cell,
@@ -400,6 +413,7 @@ export async function ingestWorksheetRows(
     column_cells.clear();
     pending_shared_formulas.length = 0;
     dynamic_arrays.length = 0;
+    saved_values.clear();
     shared_masters.clear();
     return ingestWorksheetRows(
       packageFile,
@@ -425,6 +439,7 @@ export async function ingestWorksheetRows(
     columnCells: column_cells,
     sharedFormulas: shared_formulas,
     dynamicArrays: dynamic_arrays,
+    savedValues: saved_values,
     rowMeta: row_meta,
     outlineLevels: outline_levels,
     collapsedRows: collapsed_rows,
