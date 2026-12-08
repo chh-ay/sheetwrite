@@ -1102,6 +1102,133 @@ tr.sheetwrite-row > th {
   padding: 0 var(--sheetwrite-pad-inline);
 }
 
+/* A framed list: the panels' lists (names, tables, relationships, fields)
+   and the dialogs' (Custom Lists), on the Rules Manager's anatomy. The
+   frame has no padding of its own; every row takes the list cell padding
+   and full-width dividers part the rows. A row is a leading sample or icon,
+   its name over secondary text, and trailing controls. A row with a pick
+   button is chosen by a press anywhere on it; the selected row takes the
+   selection tint and expands to its editor, where a field is needed. */
+.sheetwrite-list {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  border-radius: var(
+    --sheetwrite-list-radius,
+    var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md))
+  );
+  background-color: var(--sheetwrite-color-surface);
+  list-style: none;
+}
+
+/* An empty list draws no frame; its section's note says why it is empty. */
+.sheetwrite-list:empty {
+  display: none;
+}
+
+.sheetwrite-list-row {
+  position: relative;
+  display: grid;
+  grid-template:
+    "lead name end" auto
+    "lead detail end" auto
+    ". editor editor" auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--sheetwrite-space-md);
+  min-height: var(--sheetwrite-list-row-height, var(--sheetwrite-size-row));
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
+  line-height: var(--sheetwrite-leading-tight);
+}
+
+.sheetwrite-list-row + .sheetwrite-list-row {
+  border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-list-row:has(> .sheetwrite-list-pick:hover) {
+  background-color: var(--sheetwrite-color-fill-hover);
+}
+
+.sheetwrite-list-row[aria-selected="true"] {
+  background-color: var(--sheetwrite-list-selected-bg, var(--sheetwrite-color-fill-selected));
+}
+
+.sheetwrite-list-lead {
+  grid-area: lead;
+  display: grid;
+  place-items: center;
+  color: var(--sheetwrite-color-text-secondary);
+}
+
+.sheetwrite-list-name,
+.sheetwrite-list-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-list-name {
+  grid-area: name;
+}
+
+.sheetwrite-list-detail {
+  grid-area: detail;
+  color: var(--sheetwrite-color-text-secondary);
+  font-size: var(--sheetwrite-text-label);
+}
+
+.sheetwrite-list-end {
+  position: relative;
+  z-index: var(--sheetwrite-z-overlay);
+  grid-area: end;
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-space-xs);
+}
+
+/* The pick button covers the row under its trailing controls. */
+.sheetwrite-list-pick {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+/* Its focus ring is inside the row, so the list's frame and the next row
+   never cover it. */
+.sheetwrite-list-pick:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
+}
+
+.sheetwrite-list-editor {
+  position: relative;
+  z-index: var(--sheetwrite-z-overlay);
+  grid-area: editor;
+  padding-block-start: var(--sheetwrite-space-sm);
+}
+
+.sheetwrite-list-row:not([aria-selected="true"]) > .sheetwrite-list-editor {
+  display: none;
+}
+
+/* On a phone a row is the compact two-line row, at least a whole target
+   tall, as the Rules Manager's. */
+@media (max-width: 37.5em) {
+  .sheetwrite-list-row {
+    min-height: var(--sheetwrite-size-touch);
+    padding-block: var(--sheetwrite-space-md);
+  }
+}
+
 .sheetwrite-separator {
   flex: none;
   align-self: stretch;

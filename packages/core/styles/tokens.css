@@ -143,6 +143,9 @@
     --sheetwrite-target,
     var(--sheetwrite-tier-row, calc(var(--sheetwrite-unit-length) * 7))
   );
+  /* A phone's list row: a whole touch target whatever the pointer, as the
+     compact two-line rows of the lists are. */
+  --sheetwrite-size-touch: var(--sheetwrite-target-coarse, 44px);
   /* A check, radio or switch box; --sheetwrite-checkbox-size is its hook. */
   --sheetwrite-size-check: var(
     --sheetwrite-checkbox-size,

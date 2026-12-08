@@ -20,7 +20,7 @@
 .sheetwrite-pivot-preview th,
 .sheetwrite-pivot-preview td {
   padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   text-align: end;
   white-space: nowrap;
 }
