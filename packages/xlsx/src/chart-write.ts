@@ -302,8 +302,9 @@ function axis_xml({
   format,
   flatLabels: flat_labels,
 }: AxisXml): string {
-  // Excel's Format Axis › Multi-level Category Labels, cleared.
-  const flat = flat_labels ? '<c:noMultiLvlLbl val="1"/>' : "";
+  // Excel's Format Axis › Multi-level Category Labels. Excel draws one row of
+  // labels without the element, so it is written either way, as Excel does.
+  const flat = `<c:noMultiLvlLbl val="${flat_labels ? 1 : 0}"/>`;
   const category_fields = `<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${flat}`;
   const major_unit =
     format?.majorUnit === undefined ? "" : `<c:majorUnit val="${format.majorUnit}"/>`;

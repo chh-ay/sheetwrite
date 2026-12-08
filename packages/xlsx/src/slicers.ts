@@ -37,7 +37,11 @@ import {
  * tables and sheets, so a save writes the numbers of the new file.
  */
 
+/** The slicer lists of the workbook and of a worksheet: PivotTable slicers, table slicers and timelines. */
 type ListKind = "pivot" | "table" | "timeline";
+
+/** Relationship ids by the list that names them. */
+export type SlicerLists = Readonly<Partial<Record<ListKind, readonly string[]>>>;
 
 const X14_NS = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const X15_NS = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
@@ -155,17 +159,33 @@ const VIEW_EXTENSIONS: ListWriters = {
     `<ext uri="${VIEW_LISTS.timeline}" xmlns:x15="${X15_NS}"><x15:timelineRefs>${references("x15:timelineRef", ids)}</x15:timelineRefs></ext>`,
 };
 
-/** One `<ext>` per kind of list that `kinds` gives some of `graphs`, in Excel's order. */
-function list_extensions(
-  writers: ListWriters,
+/** The ids of those of `graphs` that `kinds` gives a list, by list. */
+function listed_ids(
   kinds: ReadonlyMap<XlsxSourceGraph, ListKind>,
   graphs: readonly XlsxSourceGraph[],
   ids: readonly string[],
+): SlicerLists {
+  const lists: Partial<Record<ListKind, string[]>> = {};
+  for (const [index, graph] of graphs.entries()) {
+    const kind = kinds.get(graph);
+    if (kind !== undefined) (lists[kind] ??= []).push(ids[index] ?? "");
+  }
+  return lists;
+}
+
+/**
+ * One `<ext>` per list that some of `lists` fill, the workbook's lists of
+ * caches or a worksheet's lists of view parts, in Excel's order: Excel
+ * repairs a workbook that lists table slicer caches before PivotTable ones.
+ * Kept and newly written slicers share each list.
+ */
+export function slicerListExtensions(
+  scope: "workbook" | "sheet",
+  lists: readonly (SlicerLists | undefined)[],
 ): string[] {
+  const writers = scope === "workbook" ? CACHE_EXTENSIONS : VIEW_EXTENSIONS;
   return LIST_ORDER.flatMap((kind) => {
-    const listed = graphs.flatMap((graph, index) =>
-      kinds.get(graph) === kind ? [ids[index] ?? ""] : [],
-    );
+    const listed = lists.flatMap((entry) => entry?.[kind] ?? []);
     return listed.length === 0 ? [] : [writers[kind](listed)];
   });
 }
@@ -346,7 +366,7 @@ export async function captureSlicers(
         const label = `PivotTable "${decodeXstring(name ?? "")}"`;
         if (!match || sheet === undefined) problem = `the ${label} it filters is missing`;
         else if (modelled.has(match.relationship.target)) {
-          problem = `it filters ${label}, which Sheetwrite writes anew. It will be kept once Sheetwrite writes slicers with the PivotTables it writes`;
+          problem = `it filters ${label}, which Sheetwrite writes anew, and its slicer or timeline could not be read with it`;
         }
         if (problem || sheet === undefined) break;
         sheets.push(sheet);
@@ -368,14 +388,25 @@ export async function captureSlicers(
   const reported = new Set<string>();
   for (const root of view_roots) {
     const target = root.relationship.target;
-    const sheet = snapshot.sheets.find((candidate) => candidate.id === root.sheetId)?.name;
+    const owner = snapshot.sheets.find((candidate) => candidate.id === root.sheetId);
+    const sheet = owner?.name;
     const noun = kind_of(root) === "timeline" ? "timeline" : "slicer";
+    // The pivot reader already read these as the sheet's live slicers, which
+    // export writes again; only their source parts go.
+    const live = new Set(
+      owner?.kind === "dashboard"
+        ? []
+        : (owner?.slicers ?? [])
+            .filter((slicer) => slicer.kind === noun)
+            .map((slicer) => slicer.name),
+    );
     const part = await read(target);
     const views = part ? read_views(part) : [];
     const keep = views.filter((view) => kept.has(view.cache));
     for (const view of views) {
       if (kept.has(view.cache)) continue;
       reported.add(view.cache);
+      if (live.has(decodeXstring(view.name))) continue;
       warn(
         target,
         `Excel ${noun} "${decodeXstring(view.name)}" was dropped: ${problems.get(view.cache)?.problem ?? "its cache is missing"}`,
@@ -445,10 +476,12 @@ export interface SlicerWrite {
   readonly dropped: ReadonlyMap<XlsxSourceGraph, string>;
   /** View parts without dropped views, and drawings without their shapes. */
   readonly rewritten: ReadonlyMap<string, Uint8Array>;
-  /** The workbook `<ext>` elements that list the caches of `graphs`, related by `ids`. */
-  workbookExtensions(graphs: readonly XlsxSourceGraph[], ids: readonly string[]): string[];
-  /** The worksheet `<ext>` elements that list the view parts of `graphs`, related by `ids`. */
-  sheetExtensions(graphs: readonly XlsxSourceGraph[], ids: readonly string[]): string[];
+  /** The names of the kept caches, lower-cased, which new caches avoid. */
+  readonly cacheNames: ReadonlySet<string>;
+  /** The relationship ids of the caches of `graphs`, related by `ids`, by the workbook list that names them. */
+  workbookLists(graphs: readonly XlsxSourceGraph[], ids: readonly string[]): SlicerLists;
+  /** The relationship ids of the view parts of `graphs`, related by `ids`, by the worksheet list that names them. */
+  sheetLists(graphs: readonly XlsxSourceGraph[], ids: readonly string[]): SlicerLists;
   /** Cache parts whose table, column or sheet numbers differ in the written workbook. */
   renumbered(numbers: WrittenNumbers): Map<string, Uint8Array>;
 }
@@ -562,8 +595,9 @@ export function keepSlicers(
   return {
     dropped,
     rewritten,
-    workbookExtensions: (owned, ids) => list_extensions(CACHE_EXTENSIONS, cache_kinds, owned, ids),
-    sheetExtensions: (owned, ids) => list_extensions(VIEW_EXTENSIONS, view_kinds, owned, ids),
+    cacheNames: new Set([...caches.keys()].map((name) => decodeXstring(name).toLowerCase())),
+    workbookLists: (owned, ids) => listed_ids(cache_kinds, owned, ids),
+    sheetLists: (owned, ids) => listed_ids(view_kinds, owned, ids),
     renumbered(numbers) {
       const parts = new Map<string, Uint8Array>();
       for (const { graph, cache } of caches.values()) {
