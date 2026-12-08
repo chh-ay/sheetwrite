@@ -98,7 +98,7 @@ fn install_model(formula: &str, rows: &[usize], columns: &[usize]) -> (CellStore
         "Measure",
     ];
     assert!(
-        store.set_relationships(model.map(String::from).to_vec()),
+        store.set_relationships(model.map(String::from).to_vec(), Vec::new()),
         "the model installs"
     );
     let strings = [

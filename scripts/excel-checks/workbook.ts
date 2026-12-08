@@ -1056,8 +1056,8 @@ const SHIP_RELATIONSHIPS: TableRelationship[] = [
   },
 ];
 
-/** The pivot's label rows: its header, the two weeks and the grand total. */
-const SHIP_PIVOT_ROWS = 3;
+/** The pivot's label rows: its header, the two weeks, the blank week and the grand total. */
+const SHIP_PIVOT_ROWS = 4;
 
 /**
  * Check dax-userelationship: a measure that turns on an inactive relationship
@@ -1135,6 +1135,125 @@ function dax_userelationship_check(): BuiltCheck {
       check: "USERELATIONSHIP against Excel's data model",
       issues: "#1446",
       seconds: 240,
+    },
+    sheet,
+  };
+}
+
+/** Sales for the model-axis check: customer and quantity; `c9` is not a customer. */
+const AXIS_SALES: Input[][] = [
+  ["c1", 2],
+  ["c2", 1],
+  ["c1", 3],
+  ["c3", 4],
+  ["c9", 5],
+];
+/** Customers and their regions; `c4` (West) has no sales. */
+const AXIS_CUSTOMERS: Input[][] = [
+  ["c1", "North"],
+  ["c2", "South"],
+  ["c3", "North"],
+  ["c4", "West"],
+];
+/** The pivot's label rows: its header, three regions, the blank region and the grand total. */
+const AXIS_PIVOT_ROWS = 5;
+
+/** The model-axis check's measures; Excel's values are in its steps file. */
+const AXIS_MEASURES = [
+  { id: "axis-units", name: "DAX Units", formula: "=SUM(Sales1446a[Qty])" },
+  { id: "axis-clients", name: "DAX Clients", formula: "=COUNTROWS(Customers1446a)" },
+].map((measure) => ({ ...measure, table: "sales1446a" }));
+
+const AXIS_RELATIONSHIPS: TableRelationship[] = [
+  {
+    id: "sales1446a-customer",
+    from: { table: "sales1446a", column: "customer" },
+    to: { table: "customers1446a", column: "id" },
+  },
+];
+
+/**
+ * Check dax-model-axis: the items a Sheetwrite model pivot lists, against
+ * Excel's PivotTable over its data model. West has no sales but a customer,
+ * so `DAX Clients` keeps it; the unmatched sale makes a "(blank)" region.
+ */
+function dax_model_axis_check(): BuiltCheck {
+  const sheet = new CheckSheet("c1446a", "dax-model-axis");
+  sheet.grid(INPUT_ROW, 0, [["Customer", "Qty"], ...AXIS_SALES]);
+  sheet.grid(INPUT_ROW, 3, [["ID", "Region"], ...AXIS_CUSTOMERS]);
+  sheet.grid(INPUT_ROW, DAX_MEASURES_COL, [
+    ["Measure", "Formula"],
+    ...AXIS_MEASURES.map((measure) => [measure.name, measure.formula.slice(1)]),
+  ]);
+  sheet.tables = [
+    {
+      id: "sales1446a",
+      name: "Sales1446a",
+      range: range(sheet.id, INPUT_ROW, 0, INPUT_ROW + AXIS_SALES.length, 1),
+      columns: [
+        { id: "customer", name: "Customer" },
+        { id: "qty", name: "Qty" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+    {
+      id: "customers1446a",
+      name: "Customers1446a",
+      range: range(sheet.id, INPUT_ROW, 3, INPUT_ROW + AXIS_CUSTOMERS.length, 4),
+      columns: [
+        { id: "id", name: "ID" },
+        { id: "region", name: "Region" },
+      ],
+      headerRow: true,
+      totalsRow: false,
+    },
+  ];
+  sheet.pivots = [
+    {
+      id: "axis-by-region",
+      name: "Items by region",
+      source: {
+        model: { table: "sales1446a", fields: [{ table: "customers1446a", column: "region" }] },
+      },
+      anchor: { row: DAX_PIVOT_ROW, col: 0 },
+      rows: [0],
+      columns: [],
+      values: AXIS_MEASURES.map((measure) => ({ measure: measure.id })),
+    },
+  ];
+  sheet.results(
+    INPUT_ROW,
+    DAX_RESULTS_COL,
+    model_result_rows({
+      measures: AXIS_MEASURES,
+      pivotRow: DAX_PIVOT_ROW,
+      pivotRows: AXIS_PIVOT_ROWS,
+      field: "[Customers1446a].[Region]",
+      items: [
+        ["North", "North"],
+        ["South", "South"],
+        ["West", "West"],
+        [null, "Grand Total"],
+      ],
+    }),
+  );
+  sheet.intro(
+    "dax-model-axis (#1446): the items of a model pivot against Excel's data model",
+    `Excel for Windows only; on a Mac, skip it. Sheetwrite's pivot at A${DAX_PIVOT_ROW + 1} is written as plain values; the steps build the same model in Excel, so the Excel column shows Excel's own values.`,
+    [
+      "Select Data › Relationships › New. Table: Sales1446a, Column: Customer. Related Table: Customers1446a, Related Column: ID. Select OK, then Close.",
+      "Select Insert › PivotTable › From Data Model. Choose Existing Worksheet, location dax-model-axis!$Q$9, then OK.",
+      "In PivotTable Fields, right-click Sales1446a › Add Measure for each measure in I10:J11: its name, and its formula after the =.",
+      "Tick Customers1446a › Region, which goes to Rows, and the two measures, which go to Values. Compare the rows of the two pivots too: both list North, South, West and (blank). Every Same cell should be TRUE.",
+    ],
+  );
+  return {
+    info: {
+      sheet: sheet.name,
+      check: "Model pivot items against Excel's data model",
+      issues: "#1446",
+      seconds: 180,
     },
     sheet,
   };
@@ -2179,6 +2298,7 @@ async function layout(sheetwrite: Sheetwrite, after_steps: boolean): Promise<Lay
     measures_model_check(),
     dax_measures_check(),
     dax_userelationship_check(),
+    dax_model_axis_check(),
     dashboard_check(),
     chart_levels_check(after_steps),
     chart_split_check(after_steps),
@@ -2334,8 +2454,9 @@ function workbook_snapshot(built: Layout, start: CheckSheet): WorkbookSnapshot {
             to: { table: "customers1446", column: "id" },
           },
           ...SHIP_RELATIONSHIPS,
+          ...AXIS_RELATIONSHIPS,
         ],
-        measures: [...MEASURES, ...DAX_MEASURES, ...SHIP_MEASURES],
+        measures: [...MEASURES, ...DAX_MEASURES, ...SHIP_MEASURES, ...AXIS_MEASURES],
       },
       queries: [built.query],
       namedRanges: [LAMBDA_SUBTOTAL_NAME],

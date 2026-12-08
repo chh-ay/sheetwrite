@@ -4,10 +4,12 @@ import { expect, test } from "./fixtures.js";
 
 /**
  * The fixture's pivot below its header, week by week: what Excel 16.0.20625
- * returned for the same model through COM. `Shipped` follows the inactive
- * ship-day relationship that its `USERELATIONSHIP` turns on.
+ * showed in its PivotTable over the same model, read through COM. `Shipped`
+ * follows the inactive ship-day relationship that its `USERELATIONSHIP`
+ * turns on, and the order shipped on day 9, which the days table lacks, is
+ * the "(blank)" week.
  */
-const EXCEL_ROWS = ["1|42|35", "2|101|8", "Grand Total|143|143"];
+const EXCEL_ROWS = ["1|42|35", "2|101|8", "(blank)||100", "Grand Total|143|143"];
 
 /** The same WASM engine computes the DAX measures in every browser and layout. */
 async function expect_excel_values(page: Page): Promise<void> {
