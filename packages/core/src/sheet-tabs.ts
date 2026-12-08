@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { h, s } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 import { iconNode } from "./icons/resolve.js";
 import { listStep } from "./list-step.js";
@@ -90,20 +90,21 @@ const SHEET_LIST_MARGIN = 8;
  * line; `stroke_width` 1.33 matches the command icon sheet's 1.6 on 24 units.
  */
 function tab_icon(path_data: string, stroke_width = "2"): HTMLSpanElement {
-  const slot = h("span", "sheetwrite-icon-slot");
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 20 20");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", path_data);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-width", stroke_width);
-  svg.appendChild(path);
-  slot.appendChild(svg);
-  return slot;
+  return h(
+    "span",
+    "sheetwrite-icon-slot",
+    s(
+      "svg",
+      { viewBox: "0 0 20 20", "aria-hidden": "true", focusable: "false" },
+      s("path", {
+        d: path_data,
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-linecap": "round",
+        "stroke-width": stroke_width,
+      }),
+    ),
+  );
 }
 
 /** A ghost button of the tab bar: `primitive` is the button or icon button. */
@@ -113,7 +114,7 @@ function bar_button(
 ): HTMLButtonElement {
   return h("button", {
     type: "button",
-    className: `${primitive} ${area_class}`,
+    class: `${primitive} ${area_class}`,
     "data-variant": "ghost",
   });
 }
@@ -342,7 +343,7 @@ export class SheetTabs {
     const fragment = document.createDocumentFragment();
     const tabstrip = h("div", "sheetwrite-tabstrip");
     const tablist = h("div", {
-      className: "sheetwrite-tablist",
+      class: "sheetwrite-tablist",
       role: "tablist",
       "aria-label": this.label,
     });
@@ -358,7 +359,7 @@ export class SheetTabs {
       const { sheet, workbookIndex: workbook_index } = visible[visible_index]!;
       const active = sheet.id === this.active_id;
       const editing = this.editing?.id === sheet.id;
-      const item = h("div", { className: "sheetwrite-tab-item", role: "presentation" });
+      const item = h("div", { class: "sheetwrite-tab-item", role: "presentation" });
       if (editing) {
         rename_input = this.create_rename_input(sheet, active);
         const placeholder = this.create_tab(sheet, active, workbook_index);
@@ -530,7 +531,7 @@ export class SheetTabs {
   private create_rename_input(sheet: SheetTabRecord, active: boolean): HTMLInputElement {
     const input = h("input", {
       type: "text",
-      className: active
+      class: active
         ? "sheetwrite-input sheetwrite-tab-input sheetwrite-tab-active"
         : "sheetwrite-input sheetwrite-tab-input",
       value: this.editing?.draft ?? sheet.name,
@@ -589,7 +590,7 @@ export class SheetTabs {
   }
 
   private create_options(sheet: SheetTabRecord): HTMLElement {
-    const options = h("span", { className: "sheetwrite-tab-options", "data-sheet-id": sheet.id });
+    const options = h("span", { class: "sheetwrite-tab-options", "data-sheet-id": sheet.id });
 
     const trigger = bar_button("sheetwrite-icon-button", "sheetwrite-tab-options-button");
     trigger.id = `${this.menu_id}-trigger`;
@@ -621,7 +622,7 @@ export class SheetTabs {
 
     const menu = h("div", {
       id: this.menu_id,
-      className: "sheetwrite-menu sheetwrite-tab-menu",
+      class: "sheetwrite-menu sheetwrite-tab-menu",
       role: "menu",
       "aria-label": `${sheet.name} sheet options`,
     });
@@ -764,7 +765,7 @@ export class SheetTabs {
       "button",
       {
         type: "button",
-        className: "sheetwrite-button",
+        class: "sheetwrite-button",
         "aria-label": "Unhide sheet",
         "aria-keyshortcuts": "Control+Shift+U",
         "aria-expanded": "false",
@@ -778,7 +779,7 @@ export class SheetTabs {
     }
 
     const choices = h("div", {
-      className: "sheetwrite-menu sheetwrite-tab-unhide-menu",
+      class: "sheetwrite-menu sheetwrite-tab-unhide-menu",
       popover: "manual",
       role: "group",
       "aria-label": "Hidden sheets",
@@ -850,7 +851,7 @@ export class SheetTabs {
     for (const sheet of hidden) {
       const button = h(
         "button",
-        { type: "button", className: "sheetwrite-row" },
+        { type: "button", class: "sheetwrite-row" },
         label_span(sheet.name),
       );
       button.addEventListener("click", () => {
@@ -870,7 +871,7 @@ export class SheetTabs {
       "span",
       {
         id: this.error_id,
-        className: "sheetwrite-tab-error",
+        class: "sheetwrite-tab-error",
         "data-code": feedback.code ?? "sheet-lifecycle",
         role: "alert",
       },
@@ -1256,7 +1257,7 @@ export class SheetTabs {
   private open_sheet_list(anchor: HTMLButtonElement): void {
     this.sheet_list_dismiss?.();
     const list = h("div", {
-      className: "sheetwrite-popover sheetwrite-tab-list",
+      class: "sheetwrite-popover sheetwrite-tab-list",
       popover: "manual",
       role: "group",
       "aria-label": `All ${this.label.toLowerCase()}`,
@@ -1269,7 +1270,7 @@ export class SheetTabs {
         "button",
         {
           type: "button",
-          className: "sheetwrite-row",
+          class: "sheetwrite-row",
           "aria-current": sheet.id === this.active_id ? "true" : null,
         },
         label_span(sheet.name),

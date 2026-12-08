@@ -28,7 +28,7 @@ export class EntryList {
   constructor(host: HTMLElement, label: string, theme: Theme, onPick: (entry: string) => void) {
     // The look of a list rule's list: a dense menu in the grid's theme.
     const element = h("div", {
-      className: "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list",
+      class: "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list",
       "data-density": "compact",
       id: this.id,
       role: "listbox",
@@ -68,7 +68,7 @@ export class EntryList {
         h(
           "div",
           {
-            className: "sheetwrite-row",
+            class: "sheetwrite-row",
             id: `${this.id}-${index}`,
             "data-index": String(index),
             role: "option",

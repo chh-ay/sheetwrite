@@ -38,7 +38,7 @@ export function menuRow<K extends "button" | "div">(
   element.setAttribute("role", row.role ?? "menuitem");
   element.tabIndex = -1;
   if (row.icon !== undefined) {
-    const slot = h("span", { className: "sheetwrite-icon-slot", "aria-hidden": "true" });
+    const slot = h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" });
     if (row.icon !== null) slot.append(row.icon);
     element.append(slot);
   }
@@ -48,7 +48,7 @@ export function menuRow<K extends "button" | "div">(
     element.setAttribute("aria-expanded", "false");
     element.append(
       h("span", {
-        className: "sheetwrite-chevron",
+        class: "sheetwrite-chevron",
         "data-direction": "end",
         "aria-hidden": "true",
       }),

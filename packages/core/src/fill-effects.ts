@@ -190,7 +190,7 @@ export function fillEffectsDialog(
   );
   const variant_slot = h("div", null, variants.group);
   const sample = h("div", {
-    className: "sheetwrite-format-cells-fill-sample",
+    class: "sheetwrite-format-cells-fill-sample",
     role: "img",
     "aria-label": "Sample",
   });

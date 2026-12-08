@@ -18,7 +18,8 @@ export type ChartElement =
   | "dataLabels"
   | "dataTable"
   | "gridlines"
-  | "legend";
+  | "legend"
+  | "axes";
 
 /** Excel's placeholder texts for a new chart title and axis title. */
 const CHART_TITLE_TEXT = "Chart Title";
@@ -45,18 +46,20 @@ type QuickLayout = readonly [
   labels: PresetLabels,
   valueGridlines: boolean,
   categoryGridlines: boolean,
+  /** The axes the layout deletes (XLSX `c:delete`); absent keeps both. */
+  hiddenAxes?: "value" | "both",
 ];
 
 /**
  * Excel 16.0.20625's Layout 1 onward for each kind, read back from
  * `Chart.ApplyLayout` (the chart-quick-layouts-and-styles check). Bar charts
- * have 10 and area charts 8. Layout 5 of the kinds with a data table also
+ * have 10, area charts 8 and line charts 12; Layouts 2, 8 and 11 delete axes. Layout 5 of the kinds with a data table also
  * adds one, with legend keys (`DATA_TABLE_LAYOUT`).
  */
 const QUICK_LAYOUTS: Readonly<Record<ChartKind, readonly QuickLayout[]>> = {
   column: [
     [true, "right", "none", "none", true, false],
-    [true, "top", "none", { value: true, position: "outsideEnd" }, false, false],
+    [true, "top", "none", { value: true, position: "outsideEnd" }, false, false, "value"],
     [true, "bottom", "none", "none", true, false],
     [false, "bottom", "none", { value: true, position: "outsideEnd" }, false, false],
     [true, "none", "vertical", "none", true, false],
@@ -69,7 +72,7 @@ const QUICK_LAYOUTS: Readonly<Record<ChartKind, readonly QuickLayout[]>> = {
   ],
   bar: [
     [true, "right", "none", "none", true, false],
-    [true, "top", "none", { value: true, position: "outsideEnd" }, false, false],
+    [true, "top", "none", { value: true, position: "outsideEnd" }, false, false, "value"],
     [true, "bottom", "none", "none", true, false],
     [false, "bottom", "none", { value: true, position: "outsideEnd" }, false, false],
     [true, "none", "none", "none", true, false],
@@ -81,16 +84,17 @@ const QUICK_LAYOUTS: Readonly<Record<ChartKind, readonly QuickLayout[]>> = {
   ],
   line: [
     [true, "right", "vertical", "none", true, false],
-    [true, "top", "none", { value: true, position: "right" }, false, false],
+    [true, "top", "none", { value: true, position: "right" }, false, false, "value"],
     [true, "bottom", "none", "none", true, false],
     [false, "bottom", "none", "none", false, false],
     [true, "none", "vertical", "none", true, false],
     [true, "none", "vertical", "none", true, false],
     [false, "right", "both", "none", true, false],
-    [true, "bottom", "none", { value: true, position: "center" }, false, false],
+    [true, "bottom", "none", { value: true, position: "center" }, false, false, "value"],
     [true, "right", "none", { value: true, position: "right" }, true, false],
     [true, "right", "both", "none", true, false],
-    [false, "none", "none", "none", false, false],
+    [false, "none", "none", "none", false, false, "both"],
+    [false, "right", "none", "none", true, false],
   ],
   area: [
     [true, "right", "vertical", "none", true, false],
@@ -104,7 +108,15 @@ const QUICK_LAYOUTS: Readonly<Record<ChartKind, readonly QuickLayout[]>> = {
   ],
   scatter: [
     [true, "right", "both", "none", true, false],
-    [true, "top", "none", { value: true, category: true, position: "right" }, false, false],
+    [
+      true,
+      "top",
+      "none",
+      { value: true, category: true, position: "right" },
+      false,
+      false,
+      "value",
+    ],
     [false, "right", "both", "none", true, true],
     [false, "bottom", "none", "none", false, false],
     [true, "right", "both", { value: true, category: true, position: "right" }, true, false],
@@ -213,9 +225,21 @@ function with_preset_gridlines(
 export function applyQuickLayout(chart: ChartDefinition, number: number): ChartDefinition {
   const layout = QUICK_LAYOUTS[chart.kind][number - 1];
   if (layout === undefined) return chart;
-  const [title, legend, axis_titles, labels, value_gridlines, category_gridlines] = layout;
+  const [title, legend, axis_titles, labels, value_gridlines, category_gridlines, hidden] = layout;
+  const value_key = value_axis(chart.kind);
+  const category_key = value_key === "x" ? "y" : "x";
+  const hidden_axis = (key: "x" | "y", on: boolean) => {
+    const { hidden: _hidden, ...axis } = chart.axes?.[key] ?? {};
+    return on ? { ...axis, hidden: true } : axis;
+  };
   const axes = {
     ...chart.axes,
+    ...(is_round(chart.kind)
+      ? {}
+      : {
+          [value_key]: hidden_axis(value_key, hidden !== undefined),
+          [category_key]: hidden_axis(category_key, hidden === "both"),
+        }),
     xTitle: axis_titles === "both" ? (chart.axes?.xTitle ?? AXIS_TITLE_TEXT) : undefined,
     yTitle: axis_titles === "none" ? undefined : (chart.axes?.yTitle ?? AXIS_TITLE_TEXT),
   };
@@ -247,6 +271,8 @@ export function hasChartElement(chart: ChartDefinition, element: ChartElement): 
       return chart.legend !== "none";
     case "dataTable":
       return chart.dataTable !== undefined;
+    case "axes":
+      return chart.axes?.x?.hidden !== true || chart.axes?.y?.hidden !== true;
   }
 }
 
@@ -280,6 +306,16 @@ export function setChartElement(
     case "legend":
       // Excel shows a legend on the right when the box is checked.
       return with_fields(chart, { legend: on ? "right" : "none" });
+    case "axes": {
+      // Excel's box shows or deletes both axes.
+      const axis = (key: "x" | "y") => {
+        const { hidden: _hidden, ...rest } = chart.axes?.[key] ?? {};
+        return on ? rest : { ...rest, hidden: true };
+      };
+      return with_fields(chart, {
+        axes: compact_axes({ ...chart.axes, x: axis("x"), y: axis("y") }),
+      });
+    }
     case "dataTable":
       // Excel's box adds the table with legend keys.
       return with_fields(chart, {

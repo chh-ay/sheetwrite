@@ -95,9 +95,7 @@ function reconcile<T extends Keyed>(
 }
 
 function node(role: string): HTMLDivElement {
-  const el = document.createElement("div");
-  el.setAttribute("role", role);
-  return el;
+  return h("div", { role });
 }
 
 export interface AriaMirrorDeps {
@@ -183,7 +181,7 @@ export class AriaMirror {
     this.selection = deps.selection;
 
     const aria = h("div", {
-      className: "sheetwrite-aria",
+      class: "sheetwrite-aria",
       id: `sheetwrite-grid-${++aria_seq}`,
       role: "grid",
     });

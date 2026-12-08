@@ -16,6 +16,7 @@ import type { Grid } from "../types/grid.js";
 import { panelCheckbox } from "./panel-dom.js";
 
 const ELEMENTS: readonly (readonly [ChartElement, string])[] = [
+  ["axes", "Axes"],
   ["axisTitles", "Axis Titles"],
   ["chartTitle", "Chart Title"],
   ["dataLabels", "Data Labels"],
@@ -25,7 +26,7 @@ const ELEMENTS: readonly (readonly [ChartElement, string])[] = [
 ];
 
 /** Pies and doughnuts have no axes, so Excel leaves out their axis elements. */
-const AXIS_ELEMENTS: ReadonlySet<ChartElement> = new Set(["axisTitles", "gridlines"]);
+const AXIS_ELEMENTS: ReadonlySet<ChartElement> = new Set(["axes", "axisTitles", "gridlines"]);
 
 /** Pixels between the Chart Elements button and its flyout. */
 const POPUP_GAP = 4;
@@ -45,7 +46,7 @@ export function openChartElements(
     grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
   const chart = read();
   const surface = h("div", {
-    className: "sheetwrite-popover sheetwrite-chart-elements",
+    class: "sheetwrite-popover sheetwrite-chart-elements",
     role: "dialog",
     "aria-label": "Chart Elements",
   });
@@ -64,7 +65,7 @@ export function openChartElements(
     });
     surface.appendChild(row);
   }
-  const more = h("button", { type: "button", className: "sheetwrite-button" }, "More Options…");
+  const more = h("button", { type: "button", class: "sheetwrite-button" }, "More Options…");
   surface.append(more);
 
   const close = (): void => {

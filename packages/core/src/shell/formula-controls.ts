@@ -306,7 +306,7 @@ export function createNameBox(
 ): ShellPiece {
   const input = h("input", {
     type: "text",
-    className: "sheetwrite-input sheetwrite-shell-namebox",
+    class: "sheetwrite-input sheetwrite-shell-namebox",
     "aria-label": options.label ?? "Cell reference",
     autocomplete: "off",
     spellcheck: false,
@@ -646,7 +646,7 @@ export function createFormulaBar(
     wrap: "off",
     "aria-multiline": "true",
     [EDIT_SURFACE_ATTRIBUTE]: "",
-    className: "sheetwrite-textarea sheetwrite-shell-formula",
+    class: "sheetwrite-textarea sheetwrite-shell-formula",
     "aria-label": options.label ?? "Formula bar",
     autocomplete: "off",
     spellcheck: false,
