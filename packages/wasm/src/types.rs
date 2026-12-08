@@ -141,7 +141,7 @@ impl FormulaError {
             Self::Na => "#N/A",
             Self::Spill => "#SPILL!",
             Self::Calc => "#CALC!",
-            Self::Loading => "#LOADING!",
+            Self::Loading => "#GETTING_DATA",
             Self::Null => "#NULL!",
         }
     }

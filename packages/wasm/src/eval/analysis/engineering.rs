@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::super::value::text_from_value;
 use super::args::number_arg;
 use super::distributions::gamma_probability;
@@ -33,6 +34,37 @@ family_functions! {
     OCT2BIN,
     OCT2DEC,
     OCT2HEX,
+}
+
+/// The arguments of `function` that take one value: every argument. Every
+/// function but the BIT ones came from the Analysis ToolPak, so a range
+/// there is refused.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::BITAND
+        | Function::BITLSHIFT
+        | Function::BITOR
+        | Function::BITRSHIFT
+        | Function::BITXOR => ValueArgs::ALL,
+        Function::BIN2DEC
+        | Function::BIN2HEX
+        | Function::BIN2OCT
+        | Function::DEC2BIN
+        | Function::DEC2HEX
+        | Function::DEC2OCT
+        | Function::DELTA
+        | Function::ERF
+        | Function::ERF_PRECISE
+        | Function::ERFC
+        | Function::ERFC_PRECISE
+        | Function::GESTEP
+        | Function::HEX2BIN
+        | Function::HEX2DEC
+        | Function::HEX2OCT
+        | Function::OCT2BIN
+        | Function::OCT2DEC
+        | Function::OCT2HEX => ValueArgs::ALL.refusing_ranges(),
+    }
 }
 
 /// Binary, octal and hexadecimal numbers have at most 10 digits.

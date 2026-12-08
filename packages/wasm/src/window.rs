@@ -813,7 +813,7 @@ impl WindowCells {
             style,
         }) = resolved
         else {
-            self.set_error(dst, FormulaError::Loading);
+            self.set_error(dst, (FormulaError::Loading, KIND_STRING));
             return;
         };
 
@@ -833,13 +833,13 @@ impl WindowCells {
                     self.write(self.string_ids_start, dst, pool_id.to_le_bytes());
                 }
             }
-            KIND_ERROR => self.set_error(dst, FormulaError::of_payload(payload)),
+            KIND_ERROR => self.set_error(dst, sheet.stored_error(row, col, payload)),
             KIND_FORMULA => {
                 let key = cell_key(row, col);
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));
                 let error = key.and_then(|cell| formula_error_with_entry(sheet, cell, entry));
                 if let Some(found) = error {
-                    self.set_error(dst, found);
+                    self.set_error(dst, (found, KIND_STRING));
                 } else {
                     self.set_kind(dst, KIND_NUMBER);
                     self.write(self.numbers_start, dst, payload_num(payload).to_le_bytes());
@@ -855,10 +855,10 @@ impl WindowCells {
         }
     }
 
-    /// Show `error`'s sentinel text in cell `dst`.
-    fn set_error(&mut self, dst: usize, error: FormulaError) {
+    /// Show an error's sentinel in cell `dst`, of its kind (`SheetData::stored_error`).
+    fn set_error(&mut self, dst: usize, (error, kind): (FormulaError, u8)) {
         let local = local_error_index(error, &mut self.error_slots, &mut self.strings);
-        self.set_kind(dst, KIND_STRING);
+        self.set_kind(dst, kind);
         self.write(self.string_index_start, dst, local.to_le_bytes());
     }
 
@@ -960,8 +960,7 @@ fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
     (style_dict.len() - 1) as u32
 }
 
-/// Window-local index of a formula-error sentinel; `slots` has one entry per
-/// `FormulaError` variant and requires no allocation.
+/// Window-local index of an error's sentinel, with one slot per `FormulaError`.
 fn local_error_index(
     error: FormulaError,
     slots: &mut [i32; FormulaError::COUNT],
@@ -1121,9 +1120,9 @@ fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) ->
         CondPred::LtNum(v) => kind == KIND_NUMBER && num < *v,
         CondPred::EqNum(v) => kind == KIND_NUMBER && num == *v,
         CondPred::EqEmpty => kind == KIND_EMPTY,
-        CondPred::EqStr(s) => kind == KIND_STRING && text == Some(s.as_str()),
+        CondPred::EqStr(s) => matches!(kind, KIND_STRING | KIND_ERROR) && text == Some(s.as_str()),
         CondPred::Contains { needle, match_case } => {
-            if kind != KIND_STRING || needle.is_empty() {
+            if !matches!(kind, KIND_STRING | KIND_ERROR) || needle.is_empty() {
                 return false;
             }
             text.is_some_and(|hay| matches_needle(hay, needle, !match_case, false))
@@ -1137,8 +1136,7 @@ fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) ->
     }
 }
 
-/// Displayed text of a window cell: pooled user/formula text, or the
-/// window-local list (formula error sentinels).
+/// Displayed text of a window cell: pooled text, or a window-local error sentinel.
 fn cell_text<'a>(
     pool_id: u32,
     local_id: i32,

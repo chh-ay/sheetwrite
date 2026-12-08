@@ -84,7 +84,11 @@ export interface XlsxTableImportBackend {
 
 /** Structured fidelity warning emitted during XLSX conversion. */
 export interface XlsxWorkbookWarning {
-  /** What was lost or changed, such as `rich-text` when formatted runs became plain text. */
+  /**
+   * What was lost or changed, such as `rich-text` when formatted runs became
+   * plain text, or `formula-loss` when a formula Excel refuses was dropped and
+   * its cell kept its value.
+   */
   code:
     | "boolean-literal"
     | "rich-text"
@@ -94,6 +98,7 @@ export interface XlsxWorkbookWarning {
     | "external-relationship"
     | "external-formula"
     | "format-loss"
+    | "formula-loss"
     | "validation-loss"
     | "invalid-metadata"
     | "query-loss";

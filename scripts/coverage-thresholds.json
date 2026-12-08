@@ -173,6 +173,10 @@
       "reason": "Type definitions only, with no code to run; the parser that builds them is covered in calc/"
     },
     {
+      "path": "packages/wasm/src/calc/signature_table.rs",
+      "reason": "Generated constant data included by calc/signatures.rs, whose refusals the parser tests cover; lint fails when it is stale"
+    },
+    {
       "path": "packages/wasm/src/lib.rs",
       "reason": "Module wiring only; behavior is covered through crate contract tests"
     }

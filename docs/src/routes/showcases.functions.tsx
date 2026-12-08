@@ -58,7 +58,7 @@ function FunctionsShowcase() {
                 Engineering, financial, the Excel 2007 statistics names, byte-width text functions (
                 <code>LENB</code>, <code>LEFTB</code> and the rest) and <code>GETPIVOTDATA</code>{" "}
                 load with their engine family the first time a formula calls them; until then the
-                cell shows <code>#LOADING!</code>.
+                cell shows <code>#GETTING_DATA</code>.
               </li>
               <li>
                 <code>LOOKUP</code> and the information functions run in the engine&apos;s primary

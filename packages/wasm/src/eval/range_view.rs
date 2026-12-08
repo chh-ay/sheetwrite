@@ -155,7 +155,7 @@ impl<'a> RangeView<'a> {
     }
 
     /// The value of the cell at a zero-based `row` and `col` of the view:
-    /// `#REF!` outside it, `#LOADING!` when its page isn't loaded.
+    /// `#REF!` outside it, `#GETTING_DATA` when its page isn't loaded.
     pub(super) fn cell(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
         if row >= self.rows || col >= self.cols {
             return Value::Error(FormulaError::Ref);
@@ -196,7 +196,7 @@ impl<'a> RangeView<'a> {
 
     /// Reads every cell in row-major order into `sink`, as a function that
     /// reads only the numbers of a range sees it. The first unloaded cell is
-    /// `#LOADING!`, and the first error stops the walk, including the literal
+    /// `#GETTING_DATA`, and the first error stops the walk, including the literal
     /// errors of [`literal_number`].
     pub(super) fn scan_numbers(
         &self,
@@ -347,7 +347,7 @@ impl<'a> RangeView<'a> {
     /// Reads the cells in row-major order into `sink`, as SUBTOTAL reads a
     /// reference: rows that `hidden` skips and formula cells for which
     /// `skips_formula` holds are left out unread. The first unloaded cell is
-    /// `#LOADING!`, and the first error stops the walk, including the literal
+    /// `#GETTING_DATA`, and the first error stops the walk, including the literal
     /// errors of [`literal_number`].
     pub(super) fn scan_visible(
         &self,
@@ -400,7 +400,7 @@ impl<'a> RangeView<'a> {
 
     /// Every cell of the view in one row-major matrix. Fails with `#NUM!`
     /// when the values and their stored text exceed the array byte budget, and
-    /// with `#LOADING!` when any cell isn't loaded.
+    /// with `#GETTING_DATA` when any cell isn't loaded.
     pub(super) fn materialize(&self, pass: &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError> {
         let total = self.rows * self.cols;
         self.charge_preview(RangeRead::Cells)?;
