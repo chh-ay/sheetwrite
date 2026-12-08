@@ -20,6 +20,7 @@ import {
   cellsOf,
   collectWarnings,
   editParts,
+  formula,
   partText,
   range,
   sheet,
@@ -231,6 +232,11 @@ it("writes a model pivot as Excel's own, laid out from the model and showing its
   const table = partText(saved, "xl/pivotTables/pivotTable1.xml");
   expect(table).toContain('<location ref="A7:C9"');
   expect(table).toContain('name="[Orders].[Customer].&amp;[1]"');
+  // Its layout as the output shows it, which Excel's GETPIVOTDATA reads until a refresh.
+  expect(cache).toContain('<sharedItems count="1"><s v="East"/></sharedItems>');
+  expect(table).toContain('<items count="1"><item x="0"/></items>');
+  expect(table).toContain('<rowItems count="2"><i><x/></i><i t="grand"><x/></i></rowItems>');
+  expect(table).toContain('<colItems count="2"><i><x/></i><i i="1"><x v="1"/></i></colItems>');
   // Until Excel lays the pivot out, and where the data model is not loaded, its output shows as cells.
   const texts = cellTexts(saved, "xl/worksheets/sheet1.xml");
   expect([texts.get("A5"), texts.get("A7")]).toEqual(["Customer", "Region"]);
@@ -284,6 +290,56 @@ it("writes the data model as Excel's own, or keeps it in metadata when DAX canno
     // Either way the model reopens from Sheetwrite's metadata.
     expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
   }
+});
+
+it("spells GETPIVOTDATA over a model pivot in Excel's model names, and back in captions", async () => {
+  const pivot: PivotDefinition = {
+    ...by_region,
+    values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
+  };
+  const input = authored(
+    {
+      relationships: [orders_to_customers],
+      measures: [{ id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" }],
+    },
+    [pivot],
+  );
+  const report = sheet(
+    "report",
+    "Report",
+    [
+      [formula('=GETPIVOTDATA("Total",Data!$A$5,"Region","East")')],
+      [formula('=GETPIVOTDATA("Sum of Amount",Data!$A$5)')],
+      [formula('=GETPIVOTDATA("Amount",Data!$A$5,"Region","West")')],
+      // A call that names no model pivot stays as written.
+      [formula('=GETPIVOTDATA("Total",Data!$H$1,"Region","East")')],
+    ],
+    { order: 1 },
+  );
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await toXlsxWorkbook(
+    { ...input, sheets: [...input.sheets, report] },
+    { onWarning: on_warning },
+  );
+  expect(warnings).toEqual([]);
+
+  // Excel shows #REF! for captions over a pivot on the data model.
+  const xml = partText(saved, "xl/worksheets/sheet2.xml");
+  const formulas = [...xml.matchAll(/<f>([^<]*)<\/f>/gu)].map((match) => match[1]);
+  expect(formulas).toEqual([
+    "GETPIVOTDATA(&quot;[Measures].[Total]&quot;,Data!$A$5,&quot;[Customers].[Region]&quot;,&quot;[Customers].[Region].&amp;[East]&quot;)",
+    "GETPIVOTDATA(&quot;[Measures].[Sum of Amount]&quot;,Data!$A$5)",
+    "GETPIVOTDATA(&quot;[Measures].[Sum of Amount]&quot;,Data!$A$5,&quot;[Customers].[Region]&quot;,&quot;[Customers].[Region].&amp;[West]&quot;)",
+    "GETPIVOTDATA(&quot;Total&quot;,Data!$H$1,&quot;Region&quot;,&quot;East&quot;)",
+  ]);
+
+  const reopened = await fromXlsxWorkbook(saved);
+  expect(cellsOf(reopened, 1).map((cell) => cell.value)).toEqual([
+    formula('=GETPIVOTDATA("Total",Data!$A$5,"Region","East")'),
+    formula('=GETPIVOTDATA("Sum of Amount",Data!$A$5)'),
+    formula('=GETPIVOTDATA("Sum of Amount",Data!$A$5,"Region","West")'),
+    formula('=GETPIVOTDATA("Total",Data!$H$1,"Region","East")'),
+  ]);
 });
 
 it("writes a model pivot's current output as cells, and reopens it as the pivot", async () => {
