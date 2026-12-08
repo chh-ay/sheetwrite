@@ -411,33 +411,34 @@
   --sheetwrite-accent: #3edc9b;
 }
 
-/* The chart series colours, each at least 3:1 against its theme's surface
-   (WCAG 1.4.11). The shell holds them too: its ribbon galleries (Change
-   Colors, Chart Styles, Slicer Styles) draw them outside the grid. */
+/* The accents of Excel's default Office theme, which chart series and theme
+   colours take in a workbook without its own theme; a chart over a workbook
+   theme sets these on its own element. Hosts recolour charts with
+   --sheetwrite-chart-1 to -6, which are never declared here. In the dark
+   theme they are Excel's Lighter 40% tints of the same accents, so each keeps
+   3:1 against the surface (WCAG 1.4.11). The shell holds them too: its
+   ribbon galleries (Change Colors, Chart Styles, Slicer Styles) draw them
+   outside the grid. */
 .sheetwrite,
 .sheetwrite-shell {
-  --sheetwrite-chart-1: #1f6fd1;
-  --sheetwrite-chart-2: #c2410c;
-  --sheetwrite-chart-3: #15803d;
-  --sheetwrite-chart-4: #b91c1c;
-  --sheetwrite-chart-5: #7c3aed;
-  --sheetwrite-chart-6: #0e7490;
-  --sheetwrite-chart-7: #a16207;
-  --sheetwrite-chart-8: #be185d;
+  --sheetwrite-chart-default-1: #156082;
+  --sheetwrite-chart-default-2: #e97132;
+  --sheetwrite-chart-default-3: #196b24;
+  --sheetwrite-chart-default-4: #0f9ed5;
+  --sheetwrite-chart-default-5: #a02b93;
+  --sheetwrite-chart-default-6: #4ea72e;
 }
 
 [data-theme="dark"] .sheetwrite,
 [data-theme="dark"] .sheetwrite-shell,
 .dark .sheetwrite,
 .dark .sheetwrite-shell {
-  --sheetwrite-chart-1: #60a5fa;
-  --sheetwrite-chart-2: #fb923c;
-  --sheetwrite-chart-3: #4ade80;
-  --sheetwrite-chart-4: #f87171;
-  --sheetwrite-chart-5: #a78bfa;
-  --sheetwrite-chart-6: #22d3ee;
-  --sheetwrite-chart-7: #facc15;
-  --sheetwrite-chart-8: #f472b6;
+  --sheetwrite-chart-default-1: #46b1e1;
+  --sheetwrite-chart-default-2: #f2aa84;
+  --sheetwrite-chart-default-3: #47d45a;
+  --sheetwrite-chart-default-4: #61cbf4;
+  --sheetwrite-chart-default-5: #d86ecc;
+  --sheetwrite-chart-default-6: #8ed973;
 }
 
 /* Density: data-density="compact" on any of these (or an ancestor scope)

@@ -1,3 +1,6 @@
+variable CHART_AUTOMATIC_AXIS_TITLE_POINTS
+  10
+
 variable CHART_AUTOMATIC_GAP_WIDTH
   219
 
@@ -15,6 +18,12 @@ variable CHART_AUTOMATIC_MARKER_POINTS
 
 variable CHART_AUTOMATIC_OVERLAP
   -27
+
+variable CHART_AUTOMATIC_TEXT_POINTS
+  9
+
+variable CHART_AUTOMATIC_TITLE_POINTS
+  14
 
 variable CHART_PALETTES
   readonly ChartColors[]
@@ -272,6 +281,9 @@ function sanitizeGradientFill
 
 function serialToDate
   (serial: number): Date
+
+function setChartThemeColors
+  (element: ElementCSSInlineStyle, colors: WorkbookThemeColors | undefined): void
 
 function sheetNameKey
   (name: string): string

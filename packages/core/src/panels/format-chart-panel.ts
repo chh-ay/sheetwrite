@@ -1,8 +1,8 @@
 // Excel's Format pane for a chart: Chart Options picks an element (Chart
-// Area, Plot Area, an axis, Data Labels or a series), and the pane shows that
-// element's sections, Fill, Border (Line for a line), Marker, Axis Options,
-// Label Options and Number, under Excel's names. Each change is ONE
-// `grid.setChart`, so one undo step.
+// Area, Chart Title, Plot Area, an axis, Data Labels or a series), and the
+// pane shows that element's sections, Fill, Border (Line for a line), Marker,
+// Axis Options, Label Options, Number and Font, under Excel's names. Each
+// change is ONE `grid.setChart`, so one undo step.
 
 import { CHART_AUTOMATIC_MARKER_POINTS } from "../chart-automatic.js";
 import { resolveChartView } from "../charts-live.js";
@@ -17,6 +17,7 @@ import type {
   ChartMarker,
   ChartRef,
   ChartShape,
+  ChartText,
 } from "../types/chart.js";
 import type { Grid, GridPanel } from "../types/grid.js";
 import {
@@ -32,6 +33,7 @@ import {
 /** The element the pane formats: Excel's Chart Options list. */
 export type ChartFormatElement =
   | "chartArea"
+  | "title"
   | "plotArea"
   | "x"
   | "y"
@@ -155,6 +157,7 @@ function element_options(chart: ChartDefinition, names: readonly string[]): Drop
   const bar = chart.kind === "bar";
   return [
     ["chartArea", "Chart Area"],
+    ...(chart.title === undefined ? [] : ([["title", "Chart Title"]] as DropdownOption[])),
     ["plotArea", "Plot Area"],
     ...(round
       ? []
@@ -174,6 +177,7 @@ function element_options(chart: ChartDefinition, names: readonly string[]): Drop
 /** The pane's title, as Excel names it for the element. */
 function pane_title(element: ChartFormatElement): string {
   if (element === "chartArea") return "Format Chart Area";
+  if (element === "title") return "Format Chart Title";
   if (element === "plotArea") return "Format Plot Area";
   if (element === "dataLabels") return "Format Data Labels";
   if (element === "legend") return "Format Legend";
@@ -246,21 +250,59 @@ function element_sections(
   names: readonly string[],
 ): HTMLElement[] {
   const options = element_section(chart, element, pick, names);
+  if (element === "title") {
+    return [
+      options,
+      font_section(chart.titleText, (text) =>
+        commit((target) => with_key(target, "titleText", text)),
+      ),
+    ];
+  }
   if (element === "chartArea" || element === "plotArea") {
     const edit_shape = (shape: ChartShape | undefined) =>
       commit((target) => with_key(target, element, shape));
-    return [options, ...shape_sections(chart[element], edit_shape, "Border")];
+    const sections = shape_sections(chart[element], edit_shape, "Border");
+    // Home › Font on the chart area sets the font of all of the chart's text.
+    if (element === "chartArea") {
+      sections.push(
+        font_section(chart.text, (text) => commit((target) => with_key(target, "text", text))),
+      );
+    }
+    return [options, ...sections];
   }
-  if (element === "x" || element === "y")
-    return [options, ...axis_sections(chart, element, commit)];
-  if (element === "legend") return [options, ...legend_sections(chart, commit, names)];
-  if (element === "dataLabels") {
-    return [
-      options,
-      ...label_sections(chart, chart.dataLabels, (labels) =>
-        commit((target) => with_key(target, "dataLabels", labels)),
+  if (element === "x" || element === "y") {
+    const font = font_section(chart.axes?.[element]?.text, (text) =>
+      commit((target) =>
+        with_key(
+          target,
+          "axes",
+          compact({
+            ...target.axes,
+            [element]: compact(with_key({ ...target.axes?.[element] }, "text", text)),
+          }),
+        ),
       ),
-    ];
+    );
+    return [options, ...axis_sections(chart, element, commit), font];
+  }
+  if (element === "legend") {
+    const font = font_section(chart.legendText, (text) =>
+      commit((target) => with_key(target, "legendText", text)),
+    );
+    return [options, ...legend_sections(chart, commit, names), font];
+  }
+  if (element === "dataLabels") {
+    const edit_labels = (labels: ChartDataLabels | undefined) =>
+      commit((target) => with_key(target, "dataLabels", labels));
+    const labels = chart.dataLabels;
+    const sections = label_sections(chart, labels, edit_labels);
+    // Labels that show nothing have no text to format.
+    if (labels !== undefined) {
+      sections.push(
+        font_section(labels.text, (text) => edit_labels(with_key({ ...labels }, "text", text))),
+      );
+    }
+    return [options, ...sections];
   }
   const index = Number(element.slice("series-".length));
   const series = chart.series[index];
@@ -430,6 +472,66 @@ function color_field(
   custom.addEventListener("change", () => apply(custom.value));
   choice.element.appendChild(custom);
   return choice.element;
+}
+
+/** Font Color's choices: Automatic, Excel's Theme Colors, then a custom color. */
+const FONT_COLOR_OPTIONS: readonly DropdownOption[] = [[AUTOMATIC, "Automatic"], ...COLOR_OPTIONS];
+/** Excel's font sizes run from 1 to 400 points. */
+const MIN_FONT_POINTS = 1;
+const MAX_FONT_POINTS = 400;
+/** Where a custom Font Color starts: Excel's chart text grey. */
+const CUSTOM_FONT_COLOR = "#595959";
+
+/**
+ * Home › Font for a chart element: Font Size in points, Font Color, Bold
+ * and Italic. Empty and Automatic fields take the chart's text, then Excel's
+ * defaults. `apply` receives the element's font, or undefined when it sets
+ * nothing.
+ */
+function font_section(
+  text: ChartText | undefined,
+  apply: (text: ChartText | undefined) => string | null,
+): HTMLElement {
+  const section = panelSection("Font");
+  const set = <K extends keyof ChartText>(key: K, value: ChartText[K] | undefined) =>
+    apply(compact(with_key({ ...text }, key, value)));
+
+  const size = number_field("Font Size (pt)", "font-size", text?.size, (points) =>
+    points !== undefined && (points < MIN_FONT_POINTS || points > MAX_FONT_POINTS)
+      ? `Enter a size from ${MIN_FONT_POINTS} to ${MAX_FONT_POINTS} points.`
+      : set("size", points),
+  );
+
+  const color = text?.color;
+  const theme = color !== undefined && color.startsWith("accent");
+  const choice = panelField(
+    "Font Color",
+    dropdown(FONT_COLOR_OPTIONS, color === undefined ? AUTOMATIC : theme ? color : CUSTOM),
+    "font-color",
+  );
+  const custom = h("input", {
+    type: "color",
+    className: "sheetwrite-panel-control",
+    "aria-label": "Font Color: custom color",
+    "data-focus-key": "font-color-custom",
+    value: color !== undefined && !theme ? color : CUSTOM_FONT_COLOR,
+    hidden: color === undefined || theme,
+  });
+  choice.control.addEventListener("change", () => {
+    const picked = choice.control.value;
+    custom.hidden = picked !== CUSTOM;
+    set("color", picked === AUTOMATIC ? undefined : picked === CUSTOM ? custom.value : picked);
+  });
+  custom.addEventListener("change", () => set("color", custom.value));
+  choice.element.appendChild(custom);
+
+  const bold = panelCheckbox("Bold", text?.bold === true, "font-bold");
+  bold.box.addEventListener("change", () => set("bold", bold.box.checked || undefined));
+  const italic = panelCheckbox("Italic", text?.italic === true, "font-italic");
+  italic.box.addEventListener("change", () => set("italic", italic.box.checked || undefined));
+
+  section.append(size, choice.element, bold.element, italic.element);
+  return section;
 }
 
 /** A number box that commits on Enter or blur; empty is Automatic. */

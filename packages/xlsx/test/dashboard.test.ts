@@ -159,7 +159,8 @@ it("writes a dashboard as a worksheet of its values and a chart, and opens it as
   expect(xml).toMatch(/<c r="G2"[^>]*><v>2<\/v><\/c>/u);
   // No native pivot: the dashboard's pivot stays in metadata, so the chart is not a PivotChart.
   expect(partNames(bytes).filter((name) => name.startsWith("xl/pivotTables/"))).toEqual([]);
-  const chart_part = partNames(bytes).find((name) => name.startsWith("xl/charts/")) ?? "";
+  const chart_part =
+    partNames(bytes).find((name) => name.startsWith("xl/charts/sheetwrite-chart")) ?? "";
   const chart = partText(bytes, chart_part);
   // The chart reads West and 2 where the pivot item wrote them, with the values as its cache.
   expect(chart).toContain(
@@ -234,7 +235,7 @@ it("writes the points of a chart with category levels under it when no pivot ite
   ]);
   const chart = partText(
     bytes,
-    partNames(bytes).find((name) => name.startsWith("xl/charts/")) ?? "",
+    partNames(bytes).find((name) => name.startsWith("xl/charts/sheetwrite-chart")) ?? "",
   );
   expect(chart).toContain("<c:cat><c:multiLvlStrRef><c:f>&apos;Dash&apos;!$A$6:$B$8</c:f>");
   expect(chart).toContain("<c:val><c:numRef><c:f>&apos;Dash&apos;!$C$6:$C$8</c:f>");

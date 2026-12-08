@@ -16,7 +16,7 @@ import {
   quickLayoutCount,
   setChartElement,
 } from "../chart-design.js";
-import { chartPaletteCss } from "../chart-palette.js";
+import { chartPaletteCss, setChartThemeColors } from "../chart-palette.js";
 import { h } from "../dom.js";
 import type { ChartDefinition, ChartLabelPosition } from "../types/chart.js";
 import type { Grid } from "../types/grid.js";
@@ -135,13 +135,14 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
   ];
 }
 
-/** A schematic of a layout or style: a title bar, a plot, labels and a legend. */
-function schematic(chart: ChartDefinition): HTMLElement {
+/** A schematic of a layout or style in `grid`'s theme colors: a title bar, a plot, labels and a legend. */
+function schematic(grid: Grid, chart: ChartDefinition): HTMLElement {
   const picture = h("span", {
     className: "sheetwrite-chart-thumbnail",
     "aria-hidden": "true",
     "data-legend": chart.legend ?? "bottom",
   });
+  setChartThemeColors(picture, grid.store.getWorkbook().themeColors);
   picture.toggleAttribute("data-title", chart.title !== undefined);
   picture.toggleAttribute("data-labels", chart.dataLabels !== undefined);
   picture.toggleAttribute("data-dark", chart.chartArea?.fill !== undefined);
@@ -179,7 +180,7 @@ const quick_layout: RibbonGallerySpec = {
   availability: "edit",
   // The widest list, Layout 1 to 11; a pie's picks past its own seven change nothing.
   sections: [{ label: "Layouts", items: numbered("Layout", quickLayoutCount("column")) }],
-  thumbnail: (grid, value) => schematic(applyQuickLayout(sample_chart(grid), Number(value))),
+  thumbnail: (grid, value) => schematic(grid, applyQuickLayout(sample_chart(grid), Number(value))),
   apply: (grid, value) => edit_chart(grid, (chart) => applyQuickLayout(chart, Number(value))),
 };
 
@@ -216,8 +217,9 @@ const change_colors: RibbonGallerySpec = {
       })),
     },
   ],
-  thumbnail: (_grid, value) => {
+  thumbnail: (grid, value) => {
     const strip = h("span", { className: "sheetwrite-chart-palette", "aria-hidden": "true" });
+    setChartThemeColors(strip, grid.store.getWorkbook().themeColors);
     const palette = value === DEFAULT_PALETTE ? undefined : (value as ChartDefinition["colors"]);
     for (let index = 0; index < 6; index++) {
       const swatch = strip.appendChild(h("span"));
@@ -245,7 +247,7 @@ const chart_styles: RibbonGallerySpec = {
   icon: "chartStyles",
   availability: "edit",
   sections: [{ label: "Styles", items: numbered("Style", chartStyleCount("line")) }],
-  thumbnail: (grid, value) => schematic(applyChartStyle(sample_chart(grid), Number(value))),
+  thumbnail: (grid, value) => schematic(grid, applyChartStyle(sample_chart(grid), Number(value))),
   selected: (grid) => {
     const chart = selected_chart(grid);
     const number = chart === null ? null : chartStyleNumber(chart);

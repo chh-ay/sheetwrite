@@ -29,7 +29,12 @@ import {
 import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas } from "./formula.js";
 import type { ModelPivotParts } from "./model/model-pivot.js";
-import { type ContentTypeOverride, contentTypesXml, relationshipsXml } from "./opc.js";
+import {
+  type ContentTypeOverride,
+  contentTypesXml,
+  relationshipsXml,
+  relationshipTypeMatches,
+} from "./opc.js";
 import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
 import { QUERY_TABLE_CONTENT, type QueryTableBinding } from "./query-table.js";
@@ -43,6 +48,7 @@ import {
 } from "./resources.js";
 import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
+import { THEME_CONTENT, THEME_PART, THEME_REL, themeXml } from "./theme-xml.js";
 import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
 import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
 import { SHARED_STRINGS_CONTENT, SHARED_STRINGS_REL, SharedStringTable } from "./writer-strings.js";
@@ -703,6 +709,21 @@ function* write_workbook_parts(
       id: `rId${workbook_relationships.length + 1}`,
       type: SHARED_STRINGS_REL,
       target: "sharedStrings.xml",
+    });
+  }
+  // A workbook's theme colors live in its theme part. A kept part already holds them; a
+  // workbook without one gets a part, so Excel colors its charts with them too.
+  const theme_colors = snapshot.workbook.themeColors;
+  const kept_theme = workbook_relationships.some((relationship) =>
+    relationshipTypeMatches(relationship.type, "theme"),
+  );
+  if (theme_colors && !kept_theme) {
+    yield { name: THEME_PART, data: TEXT_ENCODER.encode(themeXml(theme_colors)) };
+    overrides.push({ part: THEME_PART, contentType: THEME_CONTENT });
+    workbook_relationships.push({
+      id: `rId${workbook_relationships.length + 1}`,
+      type: THEME_REL,
+      target: THEME_PART.slice("xl/".length),
     });
   }
   yield { name: "xl/styles.xml", data: styles.toXml() };
