@@ -342,6 +342,10 @@ fn descriptive_statistics() {
             ("=PERCENTRANK.EXC({1,2,3,6,6,6,7,8,9},7)", "0.7"),
             ("=PERCENTRANK.EXC({1,2,3,6,6,6,7,8,9},5.43)", "0.381"),
             ("=PERCENTRANK.EXC({1,2,3,6,6,6,7,8,9},5.43,1)", "0.3"),
+            // RANK.AVG averages the ranks of ties; Excel refuses an array constant as `ref`.
+            ("=RANK.AVG(2,A1:B3)", "3.5"),
+            ("=RANK.AVG(6,A1:A3)", "1"),
+            ("=RANK.AVG(9,B1:B3)", "#N/A"),
             ("=SKEW({1,2})", "#DIV/0!"),
             ("=KURT({1,2,3})", "#DIV/0!"),
             ("=SKEW.P({4,4,4})", "#DIV/0!"),

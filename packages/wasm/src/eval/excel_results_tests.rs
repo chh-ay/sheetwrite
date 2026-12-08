@@ -197,10 +197,6 @@ fn statistics_functions() {
             ("=RANK.EQ(3,E1:E3,1)", "2"),
             ("=RANK.EQ(4,E1:E3)", "#N/A"),
             ("=RANK.EQ(4,E1:E3,1)", "#N/A"),
-            // RANK.AVG averages the ranks of ties; Excel refuses an array constant as `ref`.
-            ("=RANK.AVG(0.2,C1:D4)", "5.5"),
-            ("=RANK.AVG(9,A1:A4)", "2"),
-            ("=RANK.AVG(4,E1:E3)", "#N/A"),
             ("=LARGE(H1,1)", "#NUM!"),
             ("=SMALL(H1,1)", "#NUM!"),
             ("=PERCENTILE.INC(H1,0.5)", "#NUM!"),

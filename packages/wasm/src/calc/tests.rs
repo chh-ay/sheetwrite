@@ -204,8 +204,6 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         "=IF(1)",
         "=NOW(1)",
         "=CHOOSE(1)",
-        "=TEXTSPLIT(A1)",
-        "=REDUCE(A1,A1)",
         "=COUNTIF(A1:A2)",
         "=COUNTIFS(A1,A1,A1,A1,A1)",
         "=SUMIFS(A1,A1,A1,A1,A1,A1)",
@@ -216,14 +214,22 @@ fn calls_excel_refuses_at_entry_do_not_parse() {
         "=COUNTBLANK(1)",
         "=ROW({1})",
         "=COLUMN(1)",
-        "=RANK(1,{1,2})",
         "=SUMIFS(A1:A2,{1,2},1)",
         "=COUNTIFS(A1,A1,1,A1)",
         "=OFFSET({1},0,0)",
-        "=DSUM({1},1,A1:A2)",
         "=SUBTOTAL(9,1)",
-        "=AGGREGATE(A1,A1,A1,A1,1)",
         "=CELL(A1,1)",
+    ] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    // These functions come with the analysis functions.
+    #[cfg(feature = "analysis")]
+    for source in [
+        "=TEXTSPLIT(A1)",
+        "=REDUCE(A1,A1)",
+        "=RANK(1,{1,2})",
+        "=DSUM({1},1,A1:A2)",
+        "=AGGREGATE(A1,A1,A1,A1,1)",
     ] {
         assert!(parse(source).is_err(), "{source} should not parse");
     }
