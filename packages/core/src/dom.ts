@@ -158,7 +158,7 @@ function set_props(
   for (const key in values) {
     const value = values[key];
     if (value == null) continue;
-    if (key === "class") set_class(element, props.class);
+    if (key === "class") set_class(element, props.class, is_html);
     else if (key === "style") set_style(element, props.style);
     else if (key === "on") add_listeners(element, props.on);
     else if (!is_html || key === "role" || key.charCodeAt(4) === HYPHEN)
@@ -168,10 +168,16 @@ function set_props(
   }
 }
 
-function set_class(element: HTMLElement | SVGElement, value: DomClass | null | undefined): void {
+/** An HTML element takes the class through `className`; an SVG one's is an animated value. */
+function set_class(
+  element: HTMLElement | SVGElement,
+  value: DomClass | null | undefined,
+  is_html: boolean,
+): void {
   if (value == null) return;
   const name = typeof value === "string" ? value : value.filter(Boolean).join(" ");
-  element.setAttribute("class", name);
+  if (is_html) (element as HTMLElement).className = name;
+  else element.setAttribute("class", name);
 }
 
 function set_style(element: HTMLElement | SVGElement, style: DomStyle | null | undefined): void {
@@ -205,7 +211,8 @@ function append_children(element: HTMLElement | SVGElement, children: DomChild[]
     return;
   }
 
-  for (const child of children) {
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
     if (child == null || child === false) continue;
     if (typeof child === "object") element.appendChild(child);
     else element.appendChild(document.createTextNode(String(child)));
