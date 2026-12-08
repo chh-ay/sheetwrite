@@ -498,25 +498,44 @@ fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
                 index + 1
             }
             (_, true) => index + 1,
-            (_, false) => match reference_lead(lexemes, index) {
-                Lead::Skip(next) => next,
-                Lead::Found(reference, next) => {
+            (_, false) => {
+                let lead = reference_lead(lexemes, index);
+                if let Some(reference) = lead.reference {
                     found.push(reference);
-                    next
                 }
-            },
+                lead.next
+            }
         };
     }
     found
 }
 
 /// What starts at a lexeme outside an array constant, as [`references`]
-/// reads it.
-enum Lead {
-    /// No reference starts here; reading resumes at the lexeme index.
-    Skip(usize),
-    /// A reference, and the index of the lexeme after it.
-    Found(Reference, usize),
+/// reads it: the reference that starts there, if any, and where reading
+/// resumes.
+struct Lead {
+    /// The reference that starts here, if any.
+    reference: Option<Reference>,
+    /// The lexeme after the reference, or where reading resumes without one.
+    next: usize,
+}
+
+impl Lead {
+    /// No reference starts here; reading resumes at the lexeme `next`.
+    const fn skip(next: usize) -> Self {
+        Self {
+            reference: None,
+            next,
+        }
+    }
+
+    /// `reference` starts here, and `next` is the lexeme after it.
+    const fn found(reference: Reference, next: usize) -> Self {
+        Self {
+            reference: Some(reference),
+            next,
+        }
+    }
 }
 
 /// What starts at lexeme `index`. The shapes follow the parser: a name
@@ -528,21 +547,21 @@ fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
     let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
     match (tok(index), tok(index + 1)) {
         (Some(Tok::Ident(..)), Some(Tok::Structured(_))) => {
-            Lead::Found(Reference::whole(lexemes, index, index + 1), index + 2)
+            Lead::found(Reference::whole(lexemes, index, index + 1), index + 2)
         }
         // `[Budget.xlsx]!Total`: a defined name of another workbook.
         (Some(Tok::Structured(_)), Some(Tok::Bang)) => {
             if matches!(tok(index + 2), Some(Tok::Ident(_, false))) {
-                Lead::Found(Reference::name(lexemes, index, index + 2), index + 3)
+                Lead::found(Reference::name(lexemes, index, index + 2), index + 3)
             } else {
-                Lead::Skip(index + 2)
+                Lead::skip(index + 2)
             }
         }
         // `[Budget.xlsx]Annual!Total`: a sheet-scoped name of another workbook.
         (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
             if tok(index + 2) == Some(&Tok::Bang) && names_name_at(lexemes, index + 3) =>
         {
-            Lead::Found(Reference::name(lexemes, index, index + 3), index + 4)
+            Lead::found(Reference::name(lexemes, index, index + 3), index + 4)
         }
         (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
             if tok(index + 2) == Some(&Tok::Bang) =>
@@ -550,12 +569,12 @@ fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
             coordinates_lead(lexemes, index, index + 3, true)
         }
         (Some(Tok::Error(FormulaError::Ref) | Tok::Structured(_)), _) => {
-            Lead::Found(Reference::whole(lexemes, index, index), index + 1)
+            Lead::found(Reference::whole(lexemes, index, index), index + 1)
         }
-        (Some(Tok::Ident(..)), Some(Tok::LParen)) => Lead::Skip(index + 2),
+        (Some(Tok::Ident(..)), Some(Tok::LParen)) => Lead::skip(index + 2),
         // `Sheet2!Rate`: a name scoped to a sheet, or `Budget.xlsx!Total`.
         (Some(Tok::Ident(..)), Some(Tok::Bang)) if names_name_at(lexemes, index + 2) => {
-            Lead::Found(Reference::name(lexemes, index, index + 2), index + 3)
+            Lead::found(Reference::name(lexemes, index, index + 2), index + 3)
         }
         (Some(Tok::Ident(..)), Some(Tok::Bang)) => {
             coordinates_lead(lexemes, index, index + 2, true)
@@ -571,7 +590,7 @@ fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
         (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon)) => {
             coordinates_lead(lexemes, index, index, false)
         }
-        _ => Lead::Skip(index + 1),
+        _ => Lead::skip(index + 1),
     }
 }
 
@@ -586,7 +605,7 @@ fn coordinates_lead(
     qualified: bool,
 ) -> Lead {
     match reference_at(lexemes, coordinates) {
-        Some((ast, next)) => Lead::Found(
+        Some((ast, next)) => Lead::found(
             Reference {
                 ast: Some(ast),
                 qualified,
@@ -597,7 +616,7 @@ fn coordinates_lead(
             },
             next,
         ),
-        None => Lead::Skip(coordinates.max(start + 1)),
+        None => Lead::skip(coordinates.max(start + 1)),
     }
 }
 
