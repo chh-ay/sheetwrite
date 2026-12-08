@@ -393,9 +393,13 @@ pivot's values, and those values as the chart's cache:
   item on a dashboard or a pivot kept in Sheetwrite metadata, the chart reads
   those cells when the points fill them in order, as a tabular pivot without
   subtotals writes them.
-- Otherwise the chart holds literal data. Category levels then have the
-  formula `#REF!` and the labels in their cache, because OOXML has no literal
-  form with levels.
+- Otherwise the chart holds literal data. OOXML has no literal categories
+  with levels, so a chart on a dashboard whose categories have levels gets its
+  points written under it, laid out as a tabular pivot writes them, and reads
+  those cells. Elsewhere, category levels have the formula `#REF!` and the
+  labels in their cache.
+- Category axes write `c:noMultiLvlLbl` either way, as Excel does: without
+  it, Excel draws one row of labels.
 
 Category levels are `c:multiLvlStrRef` in both directions. Sheetwrite keeps
 the chart's `pivot` in its metadata, so the file opens in Sheetwrite as a

@@ -65,7 +65,8 @@ describe("multi-level categories over a cell range", () => {
     expect(chart_part(bytes)).toContain(
       "<c:cat><c:multiLvlStrRef><c:f>&apos;Data&apos;!$A$1:$B$4</c:f></c:multiLvlStrRef></c:cat>",
     );
-    expect(chart_part(bytes)).not.toContain("noMultiLvlLbl");
+    // Excel draws one row of labels without the flag, so it writes it cleared, as here.
+    expect(chart_part(bytes)).toContain('<c:noMultiLvlLbl val="0"/>');
     const reopened = sheetAt(await backend.fromXlsxWorkbook(withoutSidecar(bytes)));
     expect(reopened.charts?.[0]?.series[0]?.categories).toEqual(range(reopened.id, 0, 0, 3, 1));
   });
