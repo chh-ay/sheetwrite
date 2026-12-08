@@ -3,6 +3,7 @@
 use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection};
+use crate::convert::{div_floor, rem_floor};
 use crate::memory::{StoreMemoryStats, FORMULAS};
 use crate::types::{
     AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
@@ -46,6 +47,9 @@ fn location_capacity_after(len: usize) -> usize {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub(crate) struct FormulaId(u32);
 
+// Formula ids fill the dependency index, the worklists and every slot table.
+assert_size!(FormulaId, 4);
+
 impl FormulaId {
     /// Locate dense state without hashing a cell address.
     #[inline]
@@ -75,8 +79,8 @@ impl FormulaBits {
     pub(crate) fn contains(&self, id: FormulaId) -> bool {
         let index = id.index();
         self.words
-            .get(index / BITS_PER_WORD)
-            .is_some_and(|word| word & (1u64 << (index % BITS_PER_WORD)) != 0)
+            .get(div_floor(index, BITS_PER_WORD))
+            .is_some_and(|word| word & (1u64 << rem_floor(index, BITS_PER_WORD)) != 0)
     }
 
     /// Return whether this id is new, so a worklist can reject duplicates.

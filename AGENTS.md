@@ -48,3 +48,25 @@ When goals conflict, choose in this order:
 1. **Speed and maintainability.** Make it fast, and keep the code simple to read and change. Don't trade one for the other without a measurement that shows the gain.
 2. **Package size.** Report it in every PR, but a measured speed gain or simpler code is worth more bytes.
 3. **Test count.** Keep only the tests the test rule above requires.
+
+### This repo is public
+
+Everything you push stays in public history, even after a later commit removes it: commits, PR titles and bodies, review comments, issue text, changesets and the `pr-assets` branch. Write each of them as if a stranger reads it.
+
+Keep these out:
+
+- Secrets, tokens and the contents of credential files.
+- Paths into a home folder or a temp folder, machine names and private host names. Write repo-relative paths, and use `host.example` in tests.
+- Session IDs, links to chats, and quotes from private sessions or chats.
+- People's names tied to their plans or opinions, and private repos or branches.
+- Quotes of, or citations to, internal guides and rules. Say what the code does and why, on its own terms.
+- Handoff notes, raw evidence, logs and benchmark dumps. Summarize the measured numbers in the PR body.
+- Generated media that nothing links to. Screenshots go on the `pr-assets` branch only, and the PR body links them.
+
+Before you commit, check the staged diff:
+
+```sh
+git diff --cached | rg -n '/(Users|home)/|/private/var/|/tmp/|\.ts\.net|\.local\b'
+```
+
+Fix every match that is not a generic example. CI's `scripts/check-local-paths.ts` catches home-folder paths and the benchmark host names in tracked files, but not the rest of this list. Keep this file to generic patterns: never list a real user name or host name here.

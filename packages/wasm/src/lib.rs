@@ -18,12 +18,37 @@ compile_error!(
      the store-only boundary must replace FormulaEntry::ast and FormulaGraph::index"
 );
 
+/// Fails the build when a hot type changes size. Every cell value, AST node,
+/// page record and slot of these types lives in a large buffer, so a layout
+/// regression costs memory and cache misses everywhere; measure a change,
+/// then update the number. The two-target form covers types that hold a
+/// pointer, which is 4 bytes on wasm32 and 8 on native targets.
+macro_rules! assert_size {
+    ($type:ty, $bytes:expr) => {
+        const _: () = assert!(
+            std::mem::size_of::<$type>() == $bytes,
+            concat!(
+                stringify!($type),
+                " changed size: measure, then update this number"
+            )
+        );
+    };
+    ($type:ty, wasm32: $wasm32:expr, native: $native:expr) => {
+        #[cfg(target_arch = "wasm32")]
+        assert_size!($type, $wasm32);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert_size!($type, $native);
+    };
+}
+
 #[cfg(feature = "formula-engine")]
 mod calc;
 #[cfg(feature = "formula-engine")]
 mod cell_move;
 #[cfg(feature = "formula-engine")]
 mod cells;
+#[cfg(feature = "formula-engine")]
+mod convert;
 #[cfg(feature = "analysis")]
 mod data_model;
 #[cfg(feature = "formula-engine")]

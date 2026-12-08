@@ -12,6 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::calc::{Ast, Func, RangeFlags, Shape, SheetRef};
+#[cfg(feature = "analysis")]
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{FormulaError, FormulaResult, Value};
@@ -28,6 +29,13 @@ use super::shape::ArrayShape;
 use super::value::{bool_from_value, compare_values, number_from_value};
 use super::{expand_let_ast, ExpandedLet};
 use super::{placed_cell, EvalAt, EvalPass};
+
+mod produces;
+
+pub(crate) use produces::ast_produces_array;
+pub(crate) use produces::node_shape;
+pub(crate) use produces::produces_array_with;
+pub(crate) use produces::Shapes;
 
 pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     match ast? {
@@ -68,201 +76,8 @@ pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     }
 }
 
-/// What shape checks know about LAMBDA parameters and the named LAMBDAs
-/// they call; the default engine has no LAMBDA, so it knows nothing and
-/// costs nothing. A defined name's own shape is marked on its use
-/// ([`Ast::DefinedName`]), so no check reads it.
-#[cfg(feature = "analysis")]
-pub(crate) use super::analysis::lambda::Shapes;
-
-#[cfg(not(feature = "analysis"))]
-#[derive(Clone, Copy)]
-pub(crate) struct Shapes<'a>(std::marker::PhantomData<&'a ()>);
-
-#[cfg(not(feature = "analysis"))]
-impl<'a> Shapes<'a> {
-    /// A formula's own shape, outside every call. `_names` serves the
-    /// analysis engine's named LAMBDA calls; this engine has none.
-    pub(crate) const fn top(_names: NameScope<'a>) -> Self {
-        Self(std::marker::PhantomData)
-    }
-}
-
-/// Whether `ast` evaluates to an array. A LAMBDA parameter's shape comes
-/// from `shapes`: [`Shapes::top`] outside every call. A value, a cell or a
-/// written range, what most arguments are, is decided inline; every other
-/// node takes [`node_produces_array`].
-#[inline]
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node takes the full walk; listing them here would only repeat it"
-)]
-pub(crate) fn ast_produces_array(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
-        Ast::Range(..) | Ast::AbsRange(..) => true,
-        _ => node_produces_array(ast, shapes),
-    }
-}
-
-/// [`ast_produces_array`] for the argument checks of every built-in call:
-/// a value, a cell, a written range, or a call or operator whose [`Shape`]
-/// was decided when it was built answers inline, and `shapes` is built only
-/// for any other node. On the full engine a [`Shapes`] is a call frame and
-/// scope written to the stack, not a free marker.
-#[inline]
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other node takes the full walk; listing them here would only repeat it"
-)]
-pub(crate) fn produces_array_with<'a>(ast: &Ast, shapes: impl FnOnce() -> Shapes<'a>) -> bool {
-    match ast {
-        Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Cell(..) | Ast::AbsCell(..) => false,
-        Ast::Range(..) | Ast::AbsRange(..) => true,
-        Ast::Func(_, _, shape)
-        | Ast::Bin(_, _, _, shape)
-        | Ast::Cmp(_, _, _, shape)
-        | Ast::Neg(_, shape)
-        | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape)
-            if shape.get() != Shape::Dynamic =>
-        {
-            shape.get() == Shape::Array
-        }
-        _ => node_produces_array(ast, shapes()),
-    }
-}
-
-/// [`ast_produces_array`] of any other node. A call or operator whose
-/// [`Shape`] was decided when it was built answers without a walk; the
-/// rest are decided here.
-fn node_produces_array(ast: &Ast, _shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Func(_, _, shape)
-        | Ast::Bin(_, _, _, shape)
-        | Ast::Cmp(_, _, _, shape)
-        | Ast::Neg(_, shape)
-        | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape)
-            if shape.get() != Shape::Dynamic =>
-        {
-            shape.get() == Shape::Array
-        }
-        Ast::Func(Func::AnchorArray | Func::Offset | Func::Indirect | Func::Intersect, ..) => true,
-        // LAMBDA parameters, calls and the analysis functions whose shape is
-        // decided when asked take one call out of line.
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } | Ast::UnknownFunc(_) | Ast::Func(Func::Analysis(_), ..) => {
-            analysis_produces_array_family(ast, _shapes)
-        }
-        Ast::DefinedName(_, produces_array) => *produces_array,
-        Ast::Structured(reference) => reference.row_start != reference.row_end,
-        Ast::Range(..) | Ast::AbsRange(..) | Ast::Array(_) => true,
-        Ast::LetSlot { expression, .. } => ast_produces_array(expression, _shapes),
-        Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-            ast_produces_array(left, _shapes) || ast_produces_array(right, _shapes)
-        }
-        Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-            ast_produces_array(inner, _shapes)
-        }
-        Ast::Func(
-            Func::Filter
-            | Func::Sort
-            | Func::Unique
-            | Func::Transpose
-            | Func::Sequence
-            | Func::Take
-            | Func::Drop
-            | Func::ChooseCols
-            | Func::ChooseRows
-            | Func::TrimRange,
-            ..,
-        ) => true,
-        Ast::Func(Func::Let, args, _) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
-        Ast::Func(Func::Index, args, _) => index_selects_whole_axis(args),
-        // A selecting argument that is an array lifts the call; an array in
-        // another argument is what the call can return.
-        Ast::Func(
-            Func::If | Func::IfError | Func::IfNa | Func::Ifs | Func::Switch | Func::Choose,
-            args,
-            _,
-        ) => args.iter().any(|arg| ast_produces_array(arg, _shapes)),
-        // A function that takes one value, given an array there.
-        Ast::Func(func, args, _) => super::lift::lifts(*func, args, _shapes),
-        _ => false,
-    }
-}
-
-/// [`node_produces_array`] of a LAMBDA parameter, a call of a name and an
-/// analysis function call whose shape is decided when asked: a family with
-/// array hooks, or an argument whose shape is. Out of line, so the checks of
-/// built-in calls stay as small as on the default engine; the suffix keeps
-/// wasm-opt from inlining it back.
-#[cfg(feature = "analysis")]
-#[inline(never)]
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "only LAMBDA parameters, calls of a name and analysis calls reach here"
-)]
-fn analysis_produces_array_family(ast: &Ast, shapes: Shapes<'_>) -> bool {
-    match ast {
-        Ast::Parameter { depth, index, .. } => shapes.parameter_is_array(*depth, *index),
-        Ast::UnknownFunc(call) if call.name == super::analysis::lambda::CALL => {
-            super::analysis::lambda::produces_array(
-                super::analysis::lambda::Invocation::Call,
-                &call.args,
-                shapes,
-            )
-        }
-        Ast::Func(func @ Func::Analysis(id), args, _) => {
-            super::analysis::array_hooks(*id, args, shapes).is_some()
-                || super::lift::lifts(*func, args, shapes)
-        }
-        _ => false,
-    }
-}
-
-/// The [`Shape`] of `ast` as far as the tree decides it: the shape a call or
-/// operator was built with, and for any other node the one its kind gives.
-/// A node that binding or a rewrite can still turn into an array (a name, a
-/// structured or detached reference, a LET name, a LAMBDA parameter, an
-/// unknown call) is [`Shape::Dynamic`].
-pub(crate) fn node_shape(ast: &Ast) -> Shape {
-    match ast {
-        Ast::Num(_)
-        | Ast::Str(_)
-        | Ast::Bool(_)
-        | Ast::Error(_)
-        | Ast::Missing
-        | Ast::Cell(..)
-        | Ast::AbsCell(..)
-        | Ast::SheetCell(_)
-        | Ast::InvalidRef => Shape::Scalar,
-        Ast::Range(..) | Ast::AbsRange(..) | Ast::Array(_) => Shape::Array,
-        Ast::Func(_, _, shape)
-        | Ast::Bin(_, _, _, shape)
-        | Ast::Cmp(_, _, _, shape)
-        | Ast::Neg(_, shape)
-        | Ast::Pos(_, shape)
-        | Ast::Percent(_, shape) => shape.get(),
-        Ast::LetSlot { expression, .. } => node_shape(expression),
-        Ast::Name(_)
-        | Ast::DefinedName(..)
-        | Ast::UnresolvedStructured(_)
-        | Ast::Structured(_)
-        | Ast::SheetRange(_)
-        | Ast::SheetSpan(_)
-        | Ast::UnknownFunc(_)
-        | Ast::LetName { .. } => Shape::Dynamic,
-        #[cfg(feature = "analysis")]
-        Ast::Parameter { .. } => Shape::Dynamic,
-        #[cfg(feature = "analysis")]
-        Ast::Lambda(_) | Ast::RegexPattern(_) => Shape::Scalar,
-    }
-}
-
 /// The [`Shape`] of a call of `func` with `args`, decided once when the call
-/// is built ([`Ast::call`]). It follows [`node_produces_array`] arm by arm:
+/// is built ([`Ast::call`]). It follows `node_produces_array` arm by arm:
 /// OFFSET, INDIRECT, `A1#` and a family with array hooks are decided when
 /// asked, the array functions are arrays, LET and the branch functions are
 /// arrays when an argument is, INDEX when it selects a whole row or column,

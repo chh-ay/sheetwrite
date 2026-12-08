@@ -1,0 +1,485 @@
+//! Pivot report layouts against Excel's: compact, outline and tabular forms, values on rows, report filters, captions, summaries, and cell paths.
+
+use super::*;
+
+/// One source row of Excel's report layouts: region, city (blank for
+/// North), sales and year.
+type LayoutRow = (&'static str, &'static str, f64, f64);
+
+const LAYOUT_ROWS: [LayoutRow; 4] = [
+    ("East", "Boston", 10.0, 2023.0),
+    ("East", "NYC", 20.0, 2024.0),
+    ("North", "", 5.0, 2024.0),
+    ("West", "LA", 30.0, 2025.0),
+];
+const LAYOUT_REGION: usize = 0;
+const LAYOUT_CITY: usize = 1;
+const LAYOUT_SALES: usize = 2;
+const LAYOUT_YEAR: usize = 3;
+
+fn layout_store() -> (CellStore, usize, usize) {
+    let mut store = CellStore::new();
+    let source = store.add_sheet(4, LAYOUT_ROWS.len() + 1);
+    let output = store.add_sheet(12, 30);
+    for (col, header) in ["Region", "City", "Sales", "Year"].into_iter().enumerate() {
+        store.set_string(source, 0, col, header, 0);
+    }
+    for (row, (region, city, sales, year)) in LAYOUT_ROWS.into_iter().enumerate() {
+        store.set_string(source, row + 1, LAYOUT_REGION, region, 0);
+        if !city.is_empty() {
+            store.set_string(source, row + 1, LAYOUT_CITY, city, 0);
+        }
+        store.set_number(source, row + 1, LAYOUT_SALES, sales, 0);
+        store.set_number(source, row + 1, LAYOUT_YEAR, year, 0);
+    }
+    store.commit_sources();
+    (store, source, output)
+}
+
+/// A Sum of Sales pivot over [`LAYOUT_ROWS`] grouped by `rows`.
+fn layout_pivot(source: usize, rows: &[usize]) -> PivotPayload<'_> {
+    PivotPayload {
+        source,
+        last_row: LAYOUT_ROWS.len(),
+        last_col: LAYOUT_YEAR,
+        rows,
+        value_field: LAYOUT_SALES,
+        aggregations: &[SUM],
+        ..PivotPayload::default()
+    }
+}
+
+/// Installs `payload` on the empty sheet `output` and returns its output as
+/// text, a blank cell as "".
+fn installed_grid(
+    store: &mut CellStore,
+    output: usize,
+    payload: &PivotPayload<'_>,
+    strings: &[&str],
+) -> Vec<Vec<String>> {
+    assert!(
+        store.set_pivots(output, &[], Vec::new()),
+        "the old pivot goes"
+    );
+    store.recompute(output);
+    let owned = strings.iter().map(|&text| text.to_owned()).collect();
+    assert!(
+        store.set_pivots(output, &payload.numbers(), owned),
+        "the pivot installs"
+    );
+    store.recompute(output);
+
+    let status = store.pivot_status(output);
+    assert_eq!(status[STATUS_ERROR], 0, "the pivot computes");
+    (0..status[STATUS_ROWS] as usize)
+        .map(|row| {
+            (0..status[STATUS_COLS] as usize)
+                .map(|col| {
+                    if store.get_cell(output, row, col).kind() == KIND_EMPTY {
+                        String::new()
+                    } else {
+                        shown(store, output, row, col)
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn grid(rows: &[&[&str]]) -> Vec<Vec<String>> {
+    rows.iter()
+        .map(|row| row.iter().map(|&cell| cell.to_owned()).collect())
+        .collect()
+}
+
+/// An expected output, row by row.
+type Grid = &'static [&'static [&'static str]];
+
+const COMPACT_TOP: u32 = LEVEL_SUBTOTAL | LEVEL_SUBTOTAL_TOP;
+
+/// A report layout case: its name, each row level's option bits, and the output.
+type LayoutCase = (&'static str, u32, Grid);
+
+/// Excel's report layouts over [`LAYOUT_ROWS`].
+const REPORT_LAYOUTS: [LayoutCase; 5] = [
+    (
+        "compact, subtotals at the top",
+        COMPACT_TOP,
+        &[
+            &["Row Labels", "Sum of Sales"],
+            &["East", "30"],
+            &["Boston", "10"],
+            &["NYC", "20"],
+            &["North", "5"],
+            &["(blank)", "5"],
+            &["West", "30"],
+            &["LA", "30"],
+            &["Grand Total", "65"],
+        ],
+    ),
+    (
+        "compact, subtotals at the bottom",
+        LEVEL_SUBTOTAL,
+        &[
+            &["Row Labels", "Sum of Sales"],
+            &["East", ""],
+            &["Boston", "10"],
+            &["NYC", "20"],
+            &["East Total", "30"],
+            &["North", ""],
+            &["(blank)", "5"],
+            &["North Total", "5"],
+            &["West", ""],
+            &["LA", "30"],
+            &["West Total", "30"],
+            &["Grand Total", "65"],
+        ],
+    ),
+    (
+        "outline, subtotals at the top",
+        LEVEL_OUTLINE | COMPACT_TOP,
+        &[
+            &["Region", "City", "Sum of Sales"],
+            &["East", "", "30"],
+            &["", "Boston", "10"],
+            &["", "NYC", "20"],
+            &["North", "", "5"],
+            &["", "(blank)", "5"],
+            &["West", "", "30"],
+            &["", "LA", "30"],
+            &["Grand Total", "", "65"],
+        ],
+    ),
+    (
+        "tabular, repeated labels",
+        LEVEL_TABULAR | LEVEL_SUBTOTAL | LEVEL_REPEAT_LABELS,
+        &[
+            &["Region", "City", "Sum of Sales"],
+            &["East", "Boston", "10"],
+            &["East", "NYC", "20"],
+            &["East Total", "", "30"],
+            &["North", "(blank)", "5"],
+            &["North Total", "", "5"],
+            &["West", "LA", "30"],
+            &["West Total", "", "30"],
+            &["Grand Total", "", "65"],
+        ],
+    ),
+    (
+        "compact, no subtotals, blank rows",
+        LEVEL_BLANK_AFTER,
+        &[
+            &["Row Labels", "Sum of Sales"],
+            &["East", ""],
+            &["Boston", "10"],
+            &["NYC", "20"],
+            &["", ""],
+            &["North", ""],
+            &["(blank)", "5"],
+            &["", ""],
+            &["West", ""],
+            &["LA", "30"],
+            &["", ""],
+            &["Grand Total", "65"],
+        ],
+    ),
+];
+
+/// Excel's report layouts
+/// (<https://support.microsoft.com/en-us/office/design-the-layout-and-format-of-a-pivottable-a9600265-95bf-4900-868e-641133c05a80>):
+/// compact form indents inner items under their outer item in one column;
+/// outline form gives each field its own column and each item its own row;
+/// tabular form starts an item's label on its first child's row. Subtotals
+/// show at the top of their group (in the item's own row) or at the bottom
+/// as "<item> Total"; Repeat All Item Labels fills outer labels down; Blank
+/// Rows adds a line after each outer item. An empty item is "(blank)".
+#[test]
+fn pivot_report_layouts_match_excel() {
+    let (mut store, source, output) = layout_store();
+    for (name, level, expected) in REPORT_LAYOUTS {
+        let levels = [level; 2];
+        let payload = PivotPayload {
+            row_levels: &levels,
+            ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+        };
+        let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+        assert_eq!(shown, grid(expected), "{name}");
+    }
+}
+
+/// Σ Values in the Rows area lists each value field under each item, and
+/// the grand totals as "Total <value>"
+/// (<https://support.microsoft.com/en-us/office/pivot-data-in-a-pivottable-or-pivotchart-b8592a65-87ee-44ec-a5c4-56c052206ab1>).
+#[test]
+fn pivot_values_on_rows_list_each_value_under_its_item() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[SUM, COUNT],
+        values_on_rows: Some(1),
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+
+    assert_eq!(
+        shown[1..],
+        grid(&[
+            &["East", ""],
+            &["Sum of Sales", "30"],
+            &["Count of Sales", "2"],
+            &["North", ""],
+            &["Sum of Sales", "5"],
+            &["Count of Sales", "1"],
+            &["West", ""],
+            &["Sum of Sales", "30"],
+            &["Count of Sales", "1"],
+            &["Total Sum of Sales", "65"],
+            &["Total Count of Sales", "4"],
+        ])
+    );
+}
+
+/// A report filter's kept years, its caption and the grand total.
+type PageCase = (&'static [f64], &'static str, &'static str);
+
+/// A field in the Filters area shows as a report filter row above the
+/// report, with "(All)", its one selected item, or "(Multiple Items)", and
+/// a blank row below
+/// (<https://support.microsoft.com/en-us/office/filter-data-in-a-pivottable-cc1ed287-3a97-4e95-b377-ddfafe79fa8f>).
+#[test]
+fn pivot_report_filters_show_their_selection_above_the_report() {
+    let cases: [PageCase; 3] = [
+        (&[2023.0, 2024.0, 2025.0], "(All)", "65"),
+        (&[2024.0], "2024", "25"),
+        (&[2023.0, 2024.0], "(Multiple Items)", "35"),
+    ];
+    let (mut store, source, output) = layout_store();
+    for (keep, caption, total) in cases {
+        let filters = [(LAYOUT_YEAR, keep)];
+        let payload = PivotPayload {
+            filters: &filters,
+            ..layout_pivot(source, &[LAYOUT_REGION])
+        };
+        let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+        assert_eq!(
+            shown[..3],
+            grid(&[
+                &["Year", caption],
+                &["", ""],
+                &["Row Labels", "Sum of Sales"]
+            ])
+        );
+        assert_eq!(
+            shown.last(),
+            Some(&vec!["Grand Total".to_owned(), total.to_owned()])
+        );
+    }
+
+    // A source edit that brings a hidden year in changes "(All)".
+    let filters = [(LAYOUT_YEAR, &[2023.0, 2024.0, 2025.0][..])];
+    let payload = PivotPayload {
+        filters: &filters,
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    store.set_number(source, 4, LAYOUT_YEAR, 2026.0, 0);
+    store.recompute(source);
+    assert_eq!(shown(&store, output, 0, 1), "(Multiple Items)");
+}
+
+/// Excel's pivot table options "For empty cells show" fills a pair without data, and
+/// "For error values show" replaces an error
+/// (<https://support.microsoft.com/en-us/excel/pivottable-options>).
+#[test]
+fn pivot_shows_the_captions_for_empty_cells_and_errors() {
+    let (mut store, source, output) = layout_store();
+    // AVERAGE of a text field has no numbers: #DIV/0! in every pair.
+    let payload = PivotPayload {
+        columns: &[LAYOUT_YEAR],
+        value_field: LAYOUT_CITY,
+        aggregations: &[AVERAGE],
+        captions: [1.0, 2.0],
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "-", "n/a"]);
+
+    // Two header rows; East has 2023 and 2024, North only 2024.
+    assert_eq!(shown[2][..3], ["East", "n/a", "n/a"]);
+    assert_eq!(shown[3][..3], ["North", "-", "n/a"]);
+}
+
+/// Excel's `Product`, `StdDev`, `StdDevp`, `Var` and `Varp` summaries
+/// (<https://support.microsoft.com/en-us/excel/change-the-summary-function-or-custom-calculation-for-a-field-in-a-pivottable>)
+/// equal the worksheet functions over each item's numbers, through edits.
+#[test]
+fn pivot_product_and_deviation_summaries_match_the_worksheet_functions() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[PRODUCT, STDEV, STDEVP, VAR, VARP],
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+    assert_eq!(
+        shown[0],
+        [
+            "Row Labels",
+            "Product of Sales",
+            "StdDev of Sales",
+            "StdDevp of Sales",
+            "Var of Sales",
+            "Varp of Sales"
+        ]
+    );
+
+    let close = |store: &CellStore, row: usize, col: usize, expected: f64| {
+        let actual = store.get_cell(output, row, col).num();
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "({row}, {col}): {actual} vs {expected}"
+        );
+    };
+    // East sells 10 and 20.
+    close(&store, 1, 1, 200.0);
+    close(&store, 1, 2, 50f64.sqrt());
+    close(&store, 1, 3, 5.0);
+    close(&store, 1, 4, 50.0);
+    close(&store, 1, 5, 25.0);
+    // North sells 5 once: the sample forms divide by zero.
+    assert_eq!(shown[2][2], "#DIV/0!");
+    assert_eq!(shown[2][4], "#DIV/0!");
+    close(&store, 2, 3, 0.0);
+    // The grand total over 10, 20, 5 and 30.
+    close(&store, 4, 1, 30_000.0);
+    close(&store, 4, 4, 368.75 / 3.0);
+    close(&store, 4, 5, 368.75 / 4.0);
+
+    // An edit updates them as a fresh build computes them.
+    store.set_number(source, 1, LAYOUT_SALES, 12.0, 0);
+    store.recompute(source);
+    close(&store, 1, 1, 240.0);
+    close(&store, 1, 4, 32.0);
+}
+
+/// An empty pivot table reserves Excel's placeholder box, 18 rows by 3
+/// columns, so the overlap rules cover it
+/// (<https://support.microsoft.com/en-us/excel/get-started/create-a-pivottable-to-analyze-worksheet-data>).
+#[test]
+fn empty_pivot_reserves_the_placeholder_box() {
+    let (mut store, source, output) = layout_store();
+    let payload = PivotPayload {
+        aggregations: &[],
+        ..layout_pivot(source, &[])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot"]);
+    assert_eq!((shown.len(), shown[0].len()), (18, 3));
+}
+
+/// Wire kind of a text item, whose value is a string slot.
+const ITEM_TEXT: f64 = 2.0;
+/// Area codes of `pivotCellPath`'s info (see `CellArea`).
+const AREA_ROW_LABEL: u32 = 5;
+const AREA_VALUE: u32 = 7;
+const AREA_BLANK: u32 = 8;
+
+/// What a pivot cell is and the source rows behind a value follow the
+/// report layout: a compact label names its own item, a tabular one its
+/// field's, a bottom subtotal its outer item, and Show Details lists the
+/// rows a collapsed item's total counts
+/// (<https://support.microsoft.com/en-us/excel/expand-collapse-or-show-details-in-a-pivottable-or-pivotchart>).
+#[test]
+fn pivot_cell_paths_and_detail_rows_follow_the_report_layout() {
+    let (mut store, source, output) = layout_store();
+    let compact = [COMPACT_TOP; 2];
+    let payload = PivotPayload {
+        row_levels: &compact,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    let mut path = store.pivot_cell_path(output, 0, 3, 0);
+    // NYC: a row label of the City field, depth 2, with its two row items.
+    assert_eq!(
+        path.take_numbers()[..7],
+        [AREA_ROW_LABEL, 0, 1, 2, 0, 2, 0].map(f64::from)
+    );
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 1, 1).take_numbers()[0],
+        f64::from(AREA_VALUE)
+    );
+    assert_eq!(store.pivot_detail_rows(output, 0, 1, 1), [0, 1], "East");
+    assert_eq!(store.pivot_detail_rows(output, 0, 3, 1), [1], "NYC");
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 8, 1),
+        [0, 1, 2, 3],
+        "Grand Total"
+    );
+    assert!(
+        store.pivot_detail_rows(output, 0, 2, 0).is_empty(),
+        "a label lists none"
+    );
+    // Region items have buttons; City is innermost.
+    assert_eq!(
+        store.pivot_expand_buttons(output, 0, 0, 9),
+        [1, 0, 0, 1, 4, 0, 0, 1, 6, 0, 0, 1]
+    );
+    assert_eq!(store.pivot_expand_buttons(output, 0, 5, 9), [6, 0, 0, 1]);
+
+    let tabular = [LEVEL_TABULAR | LEVEL_SUBTOTAL; 2];
+    let payload = PivotPayload {
+        row_levels: &tabular,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    installed_grid(&mut store, output, &payload, &["pivot"]);
+    // Row 3 is "East Total": its value lists East's rows; its blank City cell is blank.
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 3, 2),
+        [0, 1],
+        "East Total"
+    );
+    assert_eq!(
+        store.pivot_cell_path(output, 0, 3, 1).take_numbers()[0],
+        f64::from(AREA_BLANK)
+    );
+    // East's label starts on Boston's row, in the Region column.
+    assert_eq!(store.pivot_expand_buttons(output, 0, 0, 3), [1, 0, 0, 1]);
+
+    // A collapsed East shows one row with its total and keeps its rows.
+    let collapsed = [1.0, LAYOUT_REGION as f64, 0.0, 1.0, ITEM_TEXT, 1.0];
+    let payload = PivotPayload {
+        row_levels: &compact,
+        collapsed: &collapsed,
+        ..layout_pivot(source, &[LAYOUT_REGION, LAYOUT_CITY])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "East"]);
+    assert_eq!(shown[2], ["North", "5"]);
+    assert_eq!(
+        store.pivot_detail_rows(output, 0, 1, 1),
+        [0, 1],
+        "collapsed East"
+    );
+    assert_eq!(&store.pivot_expand_buttons(output, 0, 1, 2), &[1, 0, 1, 1]);
+}
+
+/// Excel's manual item order: typing an item's name over another item's
+/// label moves it there, and the field keeps that order; items the order
+/// does not list follow in label order
+/// (<https://support.microsoft.com/en-us/excel/rename-a-field-or-item-in-a-pivottable-or-pivotchart>).
+#[test]
+fn pivot_manual_item_order_puts_listed_items_first() {
+    let (mut store, source, output) = layout_store();
+    // West, then East; North is not listed and follows.
+    let order = [
+        1.0,
+        LAYOUT_REGION as f64,
+        2.0,
+        ITEM_TEXT,
+        1.0,
+        ITEM_TEXT,
+        2.0,
+    ];
+    let payload = PivotPayload {
+        item_orders: &order,
+        ..layout_pivot(source, &[LAYOUT_REGION])
+    };
+    let shown = installed_grid(&mut store, output, &payload, &["pivot", "West", "East"]);
+    let labels: Vec<&str> = shown[1..].iter().map(|row| row[0].as_str()).collect();
+    assert_eq!(labels, ["West", "East", "North", "Grand Total"]);
+}
