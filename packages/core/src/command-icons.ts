@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import type { IconName } from "./icons/icon-names.js";
 
 /**
@@ -6,9 +7,5 @@ import type { IconName } from "./icons/icon-names.js";
  * follows hover, disabled and theme colours with no per-icon colour code.
  */
 export function sheetIcon(name: IconName): HTMLSpanElement {
-  const icon = document.createElement("span");
-  icon.className = "sheetwrite-icon";
-  icon.dataset.icon = name;
-  icon.setAttribute("aria-hidden", "true");
-  return icon;
+  return h("span", { class: "sheetwrite-icon", "data-icon": name, "aria-hidden": "true" });
 }

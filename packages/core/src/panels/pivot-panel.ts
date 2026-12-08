@@ -633,7 +633,7 @@ function first_placement(pivot: PivotDefinition, field: number): PivotPlacement 
 
 /** A list of field rows; the search reads the names of its rows. */
 function field_list(label: string): HTMLUListElement {
-  return h("ul", { className: "sheetwrite-panel-fields", "aria-label": label });
+  return h("ul", { class: "sheetwrite-panel-fields", "aria-label": label });
 }
 
 /**
@@ -777,7 +777,7 @@ function area_section(
     h("h3", "sheetwrite-panel-heading sheetwrite-heading", label),
   );
   const list = h("ul", {
-    className: "sheetwrite-panel-area",
+    class: "sheetwrite-panel-area",
     "data-area": area,
     "aria-label": label,
   });
@@ -796,7 +796,7 @@ function area_section(
   const last = entries.length - 1;
   entries.forEach((field, index) => {
     const placement: PivotPlacement = { area, index };
-    const item = h("li", { className: "sheetwrite-panel-area-item", draggable: true });
+    const item = h("li", { class: "sheetwrite-panel-area-item", draggable: true });
     const value = area === "values" ? pivot.values[index] : undefined;
     const measure = value && "measure" in value ? actions.measureName(value.measure) : undefined;
     const caption =
@@ -807,7 +807,7 @@ function area_section(
         : header(field));
 
     // A narrow chip cuts its caption with an ellipsis; the tooltip has it whole.
-    item.append(h("span", { className: "sheetwrite-panel-field-name", title: caption }, caption));
+    item.append(h("span", { class: "sheetwrite-panel-field-name", title: caption }, caption));
 
     // Up, Down, Beginning and End keep the entry in its area, so it needs no
     // type or values; a measure value moves this way too.
@@ -927,7 +927,7 @@ function settings_form(
   const { area, index } = placement;
   const first_key = `${area}-${index}-settings`;
   const form = h("form", {
-    className: "sheetwrite-pivot-settings",
+    class: "sheetwrite-pivot-settings",
     "aria-label": `${caption} settings`,
   });
 
@@ -970,7 +970,7 @@ function filter_settings(
   const kept = new Set(pivot.filters?.[index]?.values ?? []);
   const all = [...new Set([...actions.distinctValues(field), ...kept])].sort(compareScalars);
   const group = h("div", {
-    className: "sheetwrite-pivot-filter-values",
+    class: "sheetwrite-pivot-filter-values",
     role: "group",
     "aria-label": `Values of ${field_name} to show`,
   });

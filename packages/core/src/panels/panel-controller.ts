@@ -9,6 +9,7 @@
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { h } from "../dom.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import type { PlacedPivot } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
@@ -326,10 +327,7 @@ function open_lazy_panel(
     title,
     focus: false,
     render(body) {
-      const skeleton = document.createElement("div");
-      skeleton.className = "sheetwrite-panel-skeleton";
-      skeleton.setAttribute("aria-hidden", "true");
-      body.append(skeleton);
+      body.append(h("div", { class: "sheetwrite-panel-skeleton", "aria-hidden": "true" }));
       body.setAttribute("aria-busy", "true");
       // Closed by the user, or replaced by another panel, before the chunk arrived.
       return () => {

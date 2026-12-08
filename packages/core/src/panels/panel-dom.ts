@@ -39,7 +39,7 @@ export function panelField<T extends HTMLInputElement | Dropdown>(
 
   panelControl(control);
   control.dataset.focusKey = focusKey;
-  const error = h("span", { className: "sheetwrite-panel-error", id: error_id, hidden: true });
+  const error = h("span", { class: "sheetwrite-panel-error", id: error_id, hidden: true });
   const element = h(
     "label",
     "sheetwrite-panel-field",
@@ -182,7 +182,7 @@ export function panelCheckbox(
 ): { element: HTMLLabelElement; box: HTMLInputElement } {
   const box = h("input", {
     type: "checkbox",
-    className: "sheetwrite-check",
+    class: "sheetwrite-check",
     checked,
     "data-focus-key": focusKey,
   });
@@ -208,7 +208,7 @@ export function panelNote(text = ""): HTMLParagraphElement {
 /** The line a panel reports its last action on; screen readers announce it. */
 export function panelStatus(): HTMLParagraphElement {
   return h("p", {
-    className: "sheetwrite-panel-status",
+    class: "sheetwrite-panel-status",
     role: "status",
     "aria-live": "polite",
   });
@@ -216,7 +216,7 @@ export function panelStatus(): HTMLParagraphElement {
 
 /** A list of {@link panelCard} items. */
 export function panelList(label?: string): HTMLUListElement {
-  return h("ul", { className: "sheetwrite-panel-list", "aria-label": label });
+  return h("ul", { class: "sheetwrite-panel-list", "aria-label": label });
 }
 
 /**

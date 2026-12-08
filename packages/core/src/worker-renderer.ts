@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError, type SheetwriteErrorMessage } from "./errors.js";
 import type { PanePaint, Renderer, RenderLayout, Theme, Viewport } from "./types/render.js";
@@ -174,13 +175,11 @@ export class WorkerRenderer implements Renderer {
     worker.addEventListener("message", this.on_worker_message);
     worker.addEventListener("messageerror", this.on_worker_message_error);
 
-    const canvas = document.createElement("canvas");
-    canvas.className = "sheetwrite-canvas";
-    canvas.style.position = "absolute";
-    canvas.style.top = "0";
-    canvas.style.left = "0";
-    canvas.style.pointerEvents = "none";
-    canvas.dataset.workerFrame = "0";
+    const canvas = h("canvas", {
+      class: "sheetwrite-canvas",
+      "data-worker-frame": "0",
+      style: { position: "absolute", top: "0", left: "0", pointerEvents: "none" },
+    });
 
     try {
       const offscreen = canvas.transferControlToOffscreen();

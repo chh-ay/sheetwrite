@@ -249,7 +249,7 @@ function range_dialog(
   reference.spellcheck = false;
   const has_headers =
     options.headers === null ? null : code.dialogCheckbox("My table has headers", options.headers);
-  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const status = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
   const body = h("div", "sheetwrite-dialog-section", code.dialogField(options.prompt, reference));
   if (has_headers !== null) body.append(has_headers.wrapper);
   body.append(status);

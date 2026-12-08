@@ -35,7 +35,7 @@ export function ribbonIsCompact(
  */
 export function chromePlaceholder(config: RibbonConfig | null, width: number): HTMLDivElement {
   return h("div", {
-    className: "sheetwrite-scope sheetwrite-chrome-placeholder",
+    class: "sheetwrite-scope sheetwrite-chrome-placeholder",
     "data-density": "compact",
     "data-chrome": config === null ? "toolbar" : "ribbon",
     "data-mode":

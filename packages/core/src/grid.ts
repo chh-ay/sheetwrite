@@ -50,6 +50,7 @@ import {
   validateTransactionResources,
 } from "./document-protocol.js";
 import { DomOverlay } from "./dom-overlay.js";
+import { h } from "./dom.js";
 import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
   engineFailedError,
@@ -1380,26 +1381,43 @@ export class GridImpl implements Grid {
     const config = this.config;
     this.create_toolbar(config);
 
-    this.viewport_el = document.createElement("div");
-    this.viewport_el.className = "sheetwrite-viewport";
-    this.viewport_el.style.cssText = `position:absolute;left:0;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.viewport_el = h("div", {
+      class: "sheetwrite-viewport",
+      style: {
+        position: "absolute",
+        left: "0",
+        right: "0",
+        top: `${this.toolbar_height}px`,
+        bottom: `${this.tab_bar_height}px`,
+      },
+    });
     host.appendChild(this.viewport_el);
 
-    this.scroller = document.createElement("div");
-    this.scroller.className = "sheetwrite-scroller";
-    this.scroller.style.cssText = "position:absolute;inset:0;overflow:auto;will-change:transform;";
-    this.sizer = document.createElement("div");
-    this.sizer.className = "sheetwrite-sizer";
-    this.scroller.appendChild(this.sizer);
+    this.sizer = h("div", "sheetwrite-sizer");
+    this.scroller = h(
+      "div",
+      {
+        class: "sheetwrite-scroller",
+        style: { position: "absolute", inset: "0", overflow: "auto", willChange: "transform" },
+      },
+      this.sizer,
+    );
     this.viewport_el.appendChild(this.scroller);
 
     // The side panel docks on the right edge, between the ribbon and the tab
     // bar. On a narrow grid it covers the cells, so it stacks above their
     // overlays (selection, editor, objects: up to 7) and below menus (1000).
-    this.panel_host = document.createElement("div");
-    this.panel_host.className = "sheetwrite-panel-host";
-    this.panel_host.hidden = true;
-    this.panel_host.style.cssText = `position:absolute;z-index:8;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.panel_host = h("div", {
+      class: "sheetwrite-panel-host",
+      hidden: true,
+      style: {
+        position: "absolute",
+        zIndex: "8",
+        right: "0",
+        top: `${this.toolbar_height}px`,
+        bottom: `${this.tab_bar_height}px`,
+      },
+    });
     this.panel_width = new PanelWidth(
       () => this.host.clientWidth,
       () => {
@@ -2343,16 +2361,14 @@ export class GridImpl implements Grid {
   }
 
   private build_tab_bar(): void {
-    const bar = document.createElement("div");
-    bar.className = "sheetwrite-scope sheetwrite-tabbar";
-    bar.dataset.density = "compact";
     // Positioning is behavior (the viewport ends above the bar); its height
     // and everything cosmetic live in tabs.css behind CSS custom properties
     // seeded from the theme, so host CSS can restyle freely.
-    bar.style.position = "absolute";
-    bar.style.left = "0";
-    bar.style.right = "0";
-    bar.style.bottom = "0";
+    const bar = h("div", {
+      class: "sheetwrite-scope sheetwrite-tabbar",
+      "data-density": "compact",
+      style: { position: "absolute", left: "0", right: "0", bottom: "0" },
+    });
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
@@ -3329,7 +3345,7 @@ export class GridImpl implements Grid {
 
   /** The one detached 2D context that auto-fit measures text with; `trimMemory` drops it. */
   private measurement_context(): CanvasRenderingContext2D | null {
-    this.measure_context ??= document.createElement("canvas").getContext("2d");
+    this.measure_context ??= h("canvas").getContext("2d");
     return this.measure_context;
   }
 

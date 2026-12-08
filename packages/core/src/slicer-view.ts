@@ -79,7 +79,7 @@ function tool(
 ): HTMLButtonElement {
   const button = h(
     "button",
-    { type: "button", className: "sheetwrite-slicer-tool", title: label, "aria-label": label },
+    { type: "button", class: "sheetwrite-slicer-tool", title: label, "aria-label": label },
     iconNode(icon, context.icons()),
   );
   button.addEventListener("click", run);
@@ -136,7 +136,7 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
     clear.disabled = kept === undefined;
 
     const list = h("div", {
-      className: "sheetwrite-slicer-items",
+      class: "sheetwrite-slicer-items",
       role: "listbox",
       "aria-multiselectable": "true",
     });
@@ -153,7 +153,7 @@ function mount_item_slicer(host: HTMLElement, context: SlicerViewContext): Mount
         "button",
         {
           type: "button",
-          className: "sheetwrite-slicer-item",
+          class: "sheetwrite-slicer-item",
           role: "option",
           "aria-selected": String(kept === undefined || kept.some((entry) => entry === item.value)),
           "data-empty": item.hasData ? null : "",
@@ -329,7 +329,7 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
     if (current.showTimeLevel !== false) {
       const picker = h(
         "select",
-        { className: "sheetwrite-timeline-level", "aria-label": "Time Level" },
+        { class: "sheetwrite-timeline-level", "aria-label": "Time Level" },
         ...LEVELS.map(({ value, label }) => h("option", { value }, label)),
       );
       picker.value = level;
@@ -344,14 +344,14 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
           "span",
           "sheetwrite-timeline-picker",
           picker,
-          h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+          h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
         ),
       );
     }
     parts.push(bar);
 
     const band = h("div", {
-      className: "sheetwrite-timeline-band",
+      class: "sheetwrite-timeline-band",
       "data-scrollbar": String(current.showScrollbar !== false),
       role: "listbox",
       "aria-label": caption_of(context, current),
@@ -368,7 +368,7 @@ function mount_timeline(host: HTMLElement, context: SlicerViewContext): MountedS
         "button",
         {
           type: "button",
-          className: "sheetwrite-timeline-period",
+          class: "sheetwrite-timeline-period",
           role: "option",
           "aria-selected": String(
             span !== undefined && period.start <= span.end && period.end >= span.start,

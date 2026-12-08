@@ -69,17 +69,20 @@ pub(crate) struct Bits {
 
 impl Bits {
     /// Adopts a host mask only when its length and unused high bits are canonical.
-    pub(crate) fn from_bytes(bytes: Vec<u8>, len: usize) -> Result<Self, Diagnostic> {
-        if bytes.len() != len.div_ceil(BITS_PER_BYTE) {
+    pub(crate) fn from_bytes(bytes: Vec<u8>, row_count: usize) -> Result<Self, Diagnostic> {
+        if bytes.len() != row_count.div_ceil(BITS_PER_BYTE) {
             return Err(Diagnostic::new("shape"));
         }
 
-        let remainder = len % BITS_PER_BYTE;
+        let remainder = row_count % BITS_PER_BYTE;
         if remainder > 0 && bytes.last().is_some_and(|last| last >> remainder != 0) {
             return Err(Diagnostic::new("shape"));
         }
 
-        Ok(Self { bytes, len })
+        Ok(Self {
+            bytes,
+            len: row_count,
+        })
     }
 
     /// A new byte starts cleared so unused high bits never become valid rows.
@@ -89,7 +92,7 @@ impl Bits {
         }
 
         if value {
-            let byte = at_mut(&mut self.bytes, self.len / BITS_PER_BYTE)?;
+            let byte = at_mut(&mut self.bytes, self.len.div_euclid(BITS_PER_BYTE))?;
             *byte |= 1 << (self.len % BITS_PER_BYTE);
         }
 
@@ -103,7 +106,7 @@ impl Bits {
             return Err(Diagnostic::new("shape"));
         }
 
-        let byte = at(&self.bytes, row / BITS_PER_BYTE)?;
+        let byte = at(&self.bytes, row.div_euclid(BITS_PER_BYTE))?;
         Ok(byte & (1 << (row % BITS_PER_BYTE)) != 0)
     }
 
