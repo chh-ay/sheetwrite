@@ -270,6 +270,7 @@ function model_relationship(
     fromColumn: from.column,
     toTable: to.table,
     toColumn: to.column,
+    active: relationship.active !== false,
   };
 }
 
@@ -438,7 +439,9 @@ function extension_xml(model: Model): string {
     (table) =>
       `<x15:modelTable id="${escapeXml(table.name)}" name="${escapeXml(table.name)}" connection="WorksheetConnection_${escapeXml(table.name)}"/>`,
   );
-  const relationships = model.relationships.map((relationship) => {
+  // Excel lists the active relationships here; an inactive one is only in item.data.
+  const active = model.relationships.filter((relationship) => relationship.active);
+  const relationships = active.map((relationship) => {
     const from = model.tables[relationship.fromTable];
     const to = model.tables[relationship.toTable];
     return `<x15:modelRelationship fromTable="${escapeXml(from?.name ?? "")}" fromColumn="${escapeXml(from?.columns[relationship.fromColumn]?.name ?? "")}" toTable="${escapeXml(to?.name ?? "")}" toColumn="${escapeXml(to?.columns[relationship.toColumn]?.name ?? "")}"/>`;

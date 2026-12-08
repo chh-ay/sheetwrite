@@ -1658,6 +1658,7 @@ impl RelatedFixture {
                 ]
                 .map(String::from)
                 .to_vec(),
+                Vec::new(),
             ),
             "the relationships install"
         );
@@ -1832,28 +1833,13 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     fixture.store.recompute_changed();
     fixture.assert_equal();
 
-    assert!(fixture.store.set_relationships(Vec::new()));
+    assert!(fixture.store.set_relationships(Vec::new(), Vec::new()));
     let ref_error = FormulaError::Ref.slot() as u32 + 1;
     assert_eq!(
         fixture.store.pivot_status(fixture.model_output)[0],
         ref_error
     );
-    assert!(fixture.store.set_relationships(
-        [
-            "r1",
-            "orders",
-            "customer",
-            "customers",
-            "id",
-            "r2",
-            "customers",
-            "region",
-            "regions",
-            "id"
-        ]
-        .map(String::from)
-        .to_vec(),
-    ));
+    fixture.relate_tables();
     fixture.assert_equal();
 
     // Malformed field indices must not access memory outside the virtual source.
