@@ -202,7 +202,7 @@ fn refresh_span(span: &mut SheetSpanRef, order: &[u32], names: &[String]) -> Opt
 
     for (endpoint, handle) in [(&mut span.first, first), (&mut span.last, last)] {
         if endpoint.handle != handle {
-            let name = names.get(handle as usize).map_or("", String::as_str);
+            let name = names.get(usize_from_u32(handle)).map_or("", String::as_str);
             endpoint.handle = handle;
             endpoint.name = None;
             endpoint.quoted = sheet_name_needs_quotes(name);

@@ -201,8 +201,8 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
 /// result, and the cell shows its code. It is no formula.
 #[test]
 fn typed_error_constants_are_errors_to_every_reader() {
-    let na = crate::types::FormulaError::Na.slot() as u32;
-    let div_zero = crate::types::FormulaError::DivZero.slot() as u32;
+    let na = u32_from_usize(crate::types::FormulaError::Na.slot());
+    let div_zero = u32_from_usize(crate::types::FormulaError::DivZero.slot());
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 12);
     // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.

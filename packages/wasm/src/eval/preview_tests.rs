@@ -19,7 +19,7 @@ fn small_store() -> (CellStore, usize) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 20);
     for row in 0..3 {
-        store.set_number(sheet, row, 0, (row + 1) as f64, 0);
+        store.set_number(sheet, row, 0, f64_from_usize((row + 1)), 0);
     }
     store.set_formula(sheet, 0, 1, "=SUM(A1:A3)", 0);
     store.commit_sources();
@@ -299,7 +299,7 @@ fn settled_store() -> (CellStore, usize) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(6, 20);
     for row in 0..3 {
-        store.set_number(sheet, row, 0, (row + 1) as f64, 0);
+        store.set_number(sheet, row, 0, f64_from_usize((row + 1)), 0);
     }
     store.set_formula(sheet, 0, 1, "=SEQUENCE(3)", 0);
     store.set_formula(sheet, 0, 2, "=XLOOKUP(2,A1:A3,B1:B3)", 0);

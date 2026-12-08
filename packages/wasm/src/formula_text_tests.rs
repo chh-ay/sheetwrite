@@ -147,15 +147,21 @@ fn a_tab_move_changes_only_the_three_d_reference() {
     let [first, middle, last, summary] = ["First", "Middle", "Last", "Summary"].map(|name| {
         let sheet = store.add_sheet(COLS, ROWS);
         store.set_sheet_name(sheet, name, name);
-        sheet as u32
+        u32_from_usize(sheet)
     });
-    store.set_formula(summary as usize, 0, 0, "=(SUM(First:Last!B1) + 1)*2", 0);
+    store.set_formula(
+        usize_from_u32(summary),
+        0,
+        0,
+        "=(SUM(First:Last!B1) + 1)*2",
+        0,
+    );
 
     // Moving the first endpoint past the last one drops it from the span.
     assert!(store.set_sheet_order(&[summary, middle, last, first]));
 
     assert_eq!(
-        texts(&store, summary as usize, 0, 1),
+        texts(&store, usize_from_u32(summary), 0, 1),
         ["=(SUM(Middle:Last!B1) + 1)*2"]
     );
 }
@@ -425,7 +431,7 @@ fn a_table_slot_freed_by_removing_its_cells_does_not_rebind_old_users() {
         store.recompute(report);
         ref_error(&store);
         let stale = AbsCellKey {
-            sheet: report as u32,
+            sheet: u32_from_usize(report),
             row: 0,
             col: 0,
         };

@@ -17,7 +17,7 @@ fn store() -> (CellStore, usize, usize) {
     store.set_sheet_name(data, "data", "Data");
     store.set_sheet_name(summary, "summary", "Summary");
     for row in 0..6 {
-        store.set_number(data, row, 0, (row + 1) as f64, 0);
+        store.set_number(data, row, 0, f64_from_usize((row + 1)), 0);
     }
     store.set_number(data, 2, 1, 10.0, 0);
     (store, data, summary)
@@ -177,7 +177,7 @@ fn undo_restores_the_formulas_a_deletion_changes_for_good() {
     store.set_formula(summary, 0, 0, "=Data!A2", 0);
     store.set_formula(summary, 1, 0, "=SUM(Data!A1:A6)", 0);
     store.set_formula(summary, 2, 0, "=Data!A5", 0);
-    let summary_handle = summary as u32;
+    let summary_handle = u32_from_usize(summary);
     assert_eq!(
         store.move_cells_losses(data, 3, 0, 3, 1, data, 1, 0, true),
         [summary_handle, 0, 0],

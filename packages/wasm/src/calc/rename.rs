@@ -129,12 +129,12 @@ pub(crate) fn relink_sheet_refs(
         }
         (Ast::AbsCell(sheet, row, col, flags), None)
             if names
-                .get(sheet.handle as usize)
+                .get(usize_from_u32(sheet.handle))
                 .is_some_and(|name| sheet_name_key(name) == key) =>
         {
             Some(Ast::SheetCell(Box::new(DetachedCellRef {
                 sheet: UnresolvedSheetRef {
-                    name: names[sheet.handle as usize].clone(),
+                    name: names[usize_from_u32(sheet.handle)].clone(),
                     quoted: flags.quoted(),
                 },
                 row: *row,
@@ -144,12 +144,12 @@ pub(crate) fn relink_sheet_refs(
         }
         (Ast::AbsRange(sheet, r0, c0, r1, c1, flags), None)
             if names
-                .get(sheet.handle as usize)
+                .get(usize_from_u32(sheet.handle))
                 .is_some_and(|name| sheet_name_key(name) == key) =>
         {
             Some(Ast::SheetRange(Box::new(DetachedRangeRef {
                 sheet: UnresolvedSheetRef {
-                    name: names[sheet.handle as usize].clone(),
+                    name: names[usize_from_u32(sheet.handle)].clone(),
                     quoted: flags.start.quoted(),
                 },
                 row_start: *r0,

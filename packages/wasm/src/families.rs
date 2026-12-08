@@ -37,6 +37,10 @@ pub(crate) enum Module {
 }
 
 impl Module {
+    #[expect(
+        clippy::as_conversions,
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 9"
+    )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
     }
@@ -94,7 +98,7 @@ impl CellStore {
         self.reset_recalculation();
         let mut seeds = Vec::new();
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, index as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(index));
             let keys: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)

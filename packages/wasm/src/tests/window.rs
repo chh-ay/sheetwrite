@@ -17,7 +17,7 @@ fn skipped_and_unloaded_window_cells_have_no_style() {
         let styles: Vec<u32> = decoded
             .style_index
             .iter()
-            .map(|&slot| decoded.style_dict[slot as usize])
+            .map(|&slot| decoded.style_dict[usize_from_u32(slot)])
             .collect();
         assert_eq!(styles[0], styled_id);
         assert!(styles[1..].iter().all(|&style| style == 0));
@@ -31,12 +31,15 @@ fn skipped_and_unloaded_window_cells_have_no_style() {
     ] {
         let decoded = decode_window(window);
         assert_eq!(
-            decoded.style_dict[decoded.style_index[0] as usize],
+            decoded.style_dict[usize_from_u32(decoded.style_index[0])],
             styled_id
         );
-        assert_eq!(decoded.style_dict[decoded.style_index[1] as usize], 0);
         assert_eq!(
-            decoded.strings[decoded.string_index[1] as usize],
+            decoded.style_dict[usize_from_u32(decoded.style_index[1])],
+            0
+        );
+        assert_eq!(
+            decoded.strings[usize::try_from(decoded.string_index[1]).unwrap()],
             "#LOADING!"
         );
     }
@@ -224,7 +227,7 @@ fn conditional_formula_rules_read_computed_references_once() {
 fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
     let last_row = crate::calc::SHEET_ROWS - 1;
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(1, last_row as usize + 1);
+    let sheet = store.add_sheet(1, usize_from_u32(last_row) + 1);
     store.set_conditional_rules(
         sheet,
         &[6],
@@ -239,7 +242,11 @@ fn conditional_formula_rules_give_ref_errors_past_the_last_row() {
 
     // The second row moves A1048576 past the sheet: #REF!, as when the
     // formula is written in that row.
-    let window =
-        decode_window(store.get_window(sheet, last_row as usize - 1, last_row as usize + 1, &[0]));
+    let window = decode_window(store.get_window(
+        sheet,
+        usize_from_u32(last_row) - 1,
+        usize_from_u32(last_row) + 1,
+        &[0],
+    ));
     assert_eq!(window.cond_matches, vec![0, 1]);
 }

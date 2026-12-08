@@ -37,10 +37,10 @@ fn column(entries: &[Entry]) -> (CellStore, usize) {
 /// The single-key path and the multi-key path must give the same order.
 fn sorted(store: &CellStore, sheet: usize, ascending: bool) -> Vec<u32> {
     let single = store.sort_rows(sheet, SORT_COLUMN, ascending);
-    let candidates: Vec<u32> = (0..single.len() as u32).collect();
+    let candidates: Vec<u32> = (0..u32_from_usize(single.len())).collect();
     let multi = store.sort_rows_multi(
         sheet,
-        &[SORT_COLUMN as u32],
+        &[u32_from_usize(SORT_COLUMN)],
         &[u8::from(ascending)],
         &candidates,
     );
@@ -129,7 +129,7 @@ fn text_characters_follow_the_documented_order() {
         .map(|text| Entry::Text(text))
         .collect();
     let (store, sheet) = column(&entries);
-    let ascending: Vec<u32> = (0..documented.len() as u32).rev().collect();
+    let ascending: Vec<u32> = (0..u32_from_usize(documented.len())).rev().collect();
 
     assert_eq!(sorted(&store, sheet, true), ascending);
 }

@@ -45,7 +45,7 @@ impl CellStore {
             Some(true) => {}
         }
 
-        let seeds = self.mark_hidden_row_readers_dirty(sheet as u32);
+        let seeds = self.mark_hidden_row_readers_dirty(u32_from_usize(sheet));
         let is_batch_open = self.active_mutation_revision.is_some() || self.loading_page > 0;
         if !seeds.is_empty() && !is_batch_open {
             self.recompute_seed_sheets(&seeds);

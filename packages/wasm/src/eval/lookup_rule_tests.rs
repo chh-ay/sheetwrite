@@ -44,7 +44,7 @@ fn store() -> (CellStore, usize) {
     store.set_number(sheet, 3, 3, 4.0, 0);
 
     for row in 0..10 {
-        store.set_number(sheet, row, 4, ((row + 1) * 10) as f64, 0);
+        store.set_number(sheet, row, 4, f64_from_usize(((row + 1) * 10)), 0);
     }
 
     store.set_formula(sheet, 0, 5, "=1+1", 0);
