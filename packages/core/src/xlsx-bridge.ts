@@ -228,7 +228,12 @@ async function with_engine_content(
   source: ReturnType<typeof workbook_snapshot_of>,
 ): Promise<XlsxWorkbookExportContext> {
   const store = source.store;
-  if (store === undefined) return source.context;
+  if (store === undefined) {
+    const filtered_rows = snapshot_filtered_rows(source.snapshot);
+    return filtered_rows.size > 0
+      ? { ...source.context, filteredRows: filtered_rows }
+      : source.context;
+  }
   const sheets = source.snapshot.sheets;
   const filtered_rows = auto_filtered_rows(store, sheets);
   const engine = storeEngine(store);
@@ -261,6 +266,25 @@ async function with_engine_content(
     ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
     ...(dashboards || charts ? pivot_view_exports(store) : {}),
   };
+}
+
+/**
+ * The rows the AutoFilters and table filters of a plain snapshot hide. Only
+ * an engine can tell, so a store is built for this alone and disposed.
+ * Excel stores those rows hidden, and shows every row of a file without
+ * them (verified in Excel 16.0.20625 with a table filtered by its slicer).
+ */
+function snapshot_filtered_rows(snapshot: WorkbookSnapshot): Map<SheetId, number[]> {
+  const filtered = snapshot.sheets.some((sheet) =>
+    filterScopes(sheet).some((scope) => scope.filters.size > 0),
+  );
+  if (!filtered) return new Map();
+  const store = SheetwriteStore.fromSnapshot(snapshot);
+  try {
+    return storeEngine(store) === null ? new Map() : auto_filtered_rows(store, snapshot.sheets);
+  } finally {
+    store.dispose();
+  }
 }
 
 /**
