@@ -215,6 +215,13 @@ describe("raw spec-authored OOXML fidelity", () => {
         (match) => match[1],
       ),
     ).toEqual(["{BBE1A952-AA13-448e-AADC-164F8A28A991}", "{46BE6895-7355-4a93-B00E-2C351335B9C9}"]);
+    // Excel names a new cache after its source field, numbered past the kept table slicer's.
+    expect(partText(both, "xl/slicerCaches/slicerCache2.xml")).toContain(
+      'name="Slicer_Region1" sourceName="Region"',
+    );
+    expect(partText(both, "xl/workbook.xml")).toContain(
+      '<definedName name="Slicer_Region1">#N/A</definedName>',
+    );
     store.dispose();
   });
 
