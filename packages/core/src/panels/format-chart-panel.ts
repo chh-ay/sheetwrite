@@ -589,6 +589,16 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
       ),
     );
     sections.push(bounds);
+  } else {
+    const options = panelSection("Axis Options");
+    const reverse = panelCheckbox(
+      "Categories in reverse order",
+      axis?.reverse === true,
+      "axis-reverse",
+    );
+    reverse.box.addEventListener("change", () => set("reverse", reverse.box.checked || undefined));
+    options.append(reverse.element);
+    sections.push(options);
   }
   const gridlines = panelSection("Gridlines");
   const value_role = chart.kind !== "scatter" && value_axis;

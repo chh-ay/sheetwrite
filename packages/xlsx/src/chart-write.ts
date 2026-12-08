@@ -432,6 +432,8 @@ function chart_xml(
   if (!circular) {
     const horizontal_bar = chart.kind === "bar";
     const axes = chart.axes;
+    const reversed =
+      chart.kind !== "scatter" && (horizontal_bar ? axes?.y : axes?.x)?.reverse === true;
     xml.append(
       axis_xml({
         tag: chart.kind === "scatter" ? "valAx" : "catAx",
@@ -449,7 +451,8 @@ function chart_xml(
         tag: "valAx",
         id: VALUE_AXIS_ID,
         crossAxis: CATEGORY_AXIS_ID,
-        position: horizontal_bar ? "b" : "l",
+        // With Categories in reverse order, the value axis crosses at the far end, as Excel saves it.
+        position: reversed ? (horizontal_bar ? "t" : "r") : horizontal_bar ? "b" : "l",
         title: horizontal_bar ? axes?.xTitle : axes?.yTitle,
         value: true,
         format: horizontal_bar ? axes?.x : axes?.y,
