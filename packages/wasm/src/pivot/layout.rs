@@ -515,10 +515,11 @@ impl Axis {
         let mut spans = ChildSpans::default();
         for (position, &group) in children.iter().enumerate() {
             let parent = self.groups[usize_from_u32(group)].parent;
+            let start = u32_from_usize(position);
             spans
                 .entry(parent)
-                .and_modify(|span| span.1 = u32_from_usize(position) + 1)
-                .or_insert((u32_from_usize(position), u32_from_usize(position) + 1));
+                .and_modify(|span| span.1 = start + 1)
+                .or_insert((start, start + 1));
         }
         (children, spans)
     }
