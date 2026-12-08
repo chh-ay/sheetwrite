@@ -8,7 +8,7 @@ import type {
 import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
-import { hasExcelDataModel, readExcelDataModel } from "./data-model.js";
+import { type ExcelModelMeasures, hasExcelDataModel, readExcelDataModel } from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
@@ -252,7 +252,7 @@ async function workbook_data_model(
     workbookRelationships: workbook_relationships,
   } = loaded;
   // Sheetwrite's own metadata holds the model by stable IDs; Excel's data
-  // model holds the relationships Excel added or kept, merged in by name.
+  // model holds the relationships and measures Excel added or kept, merged in by name.
   const saved = metadata?.workbook.dataModel;
   if (!hasExcelDataModel(workbook_root)) return saved;
   const connections_part = workbook_relationships.find(
@@ -265,7 +265,37 @@ async function workbook_data_model(
   if (readable) await package_file.load([connections_part]);
   const connections = readable ? package_file.readXml(connections_part) : undefined;
   if (readable) package_file.release([connections_part]);
-  return readExcelDataModel(workbook_root, connections, sheets, saved, context);
+  const excel_measures = await model_measures(loaded, context);
+  return readExcelDataModel(workbook_root, connections, sheets, saved, context, excel_measures);
+}
+
+/**
+ * The measures of the workbook's `item.data`, read by a module loaded only
+ * when the file has one; undefined, and reported, when it cannot be read.
+ */
+async function model_measures(
+  loaded: LoadedWorkbookPackage,
+  context: XlsxCodecContext,
+): Promise<ExcelModelMeasures | undefined> {
+  const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
+  const part = workbook_relationships.find(
+    (relationship) =>
+      relationshipTypeMatches(relationship.type, "powerPivotData") && !relationship.external,
+  )?.target;
+  if (part === undefined || package_file.contentType(part) === undefined) return undefined;
+  const { measureFormula: measure_formula, readExcelMeasures: read_excel_measures } =
+    await import("./model/measure-import.js");
+  const bytes = await package_file.readBytes(part);
+  const measures = read_excel_measures(bytes, context.limits.maxEntryUncompressedBytes);
+  if (measures === undefined) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message:
+        "The measures of the Excel data model were not imported because its model part could not be read",
+    });
+    return undefined;
+  }
+  return { measures, formula: measure_formula };
 }
 
 async function load_workbook_objects(

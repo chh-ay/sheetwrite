@@ -13,6 +13,7 @@ import {
 } from "@sheetwrite/core";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
+import { writeModelBackup } from "../src/model/container.js";
 import { packageProblems } from "./raw-opc.js";
 import {
   book,
@@ -582,4 +583,87 @@ it("imports Excel's active relationships between worksheet tables and reports th
     const reported = entry.deleted ? [] : [outside, double_join];
     expect(warnings.map((warning) => warning.message)).toEqual(reported);
   }
+});
+
+it("imports the measures of Excel's model part, as far as the measure language evaluates them", async () => {
+  // The MDX script of Excel's model ([MS-XLDM] 2.2.2): one command per measure.
+  const commands = [
+    "CALCULATE; \nCREATE MEMBER CURRENTCUBE.Measures.[__No measures defined] AS 1, VISIBLE = 0; ",
+    "-- PowerPivot measures command (do not modify manually) --\n\n\nCREATE MEASURE 'Orders'[Total]=SUM(Orders[Amount]);\n",
+    "-- PowerPivot measures command (do not modify manually) --\n\n\nCREATE MEASURE 'Clients'[East total]=CALCULATE([Total], 'Clients'[Region]=\"East\");\n",
+    // A measure Excel made for a pivot's summary belongs to that pivot.
+    "-- Excel measure command (do not modify manually) --\n\n\nCREATE MEASURE [Model].'Orders'[Sum of Amount]=SUM('Orders'[Amount]);\n",
+    "-- PowerPivot measures command (do not modify manually) --\n\n\nCREATE MEASURE 'Orders'[Picked]=SELECTEDVALUE(Orders[Amount]);\n",
+  ];
+  const escaped = (text: string) =>
+    text
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  const script = `<MdxScript><Commands>${commands.map((text) => `<Command><Text>${escaped(text)}</Text></Command>`).join("")}</Commands></MdxScript>`;
+  const cube = "4D1B1E83-0D43-4F41-8C3B-0E3F1A2B3C4D.0.db\\Model.0.cub";
+  const item_data = writeModelBackup({
+    databaseId: "4D1B1E83-0D43-4F41-8C3B-0E3F1A2B3C4D",
+    partitions: [],
+    groups: [
+      {
+        objectClass: 8,
+        id: "MdxScript",
+        name: "MdxScript",
+        objectVersion: 0,
+        folder: cube,
+        objectId: "9C0D1E2F-3A4B-4C5D-8E6F-7A8B9C0D1E2F",
+        files: [
+          { path: `${cube}\\MdxScript.0.scr.xml`, content: new TextEncoder().encode(script) },
+        ],
+      },
+    ],
+  });
+  // Sheetwrite saved Total doubled; Excel's edit wins and the measure keeps its ID.
+  const saved_model = {
+    relationships: [orders_to_customers],
+    measures: [{ id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])*2" }],
+  };
+  const saved = editParts(await toXlsxWorkbook(authored(saved_model)), {
+    "xl/workbook.xml": (xml) =>
+      xml
+        .replace(/<definedNames>.*<\/definedNames>/su, "")
+        .replace(/<extLst>.*<\/extLst>/su, "")
+        .replace("</workbook>", `${DATA_MODEL_EXTENSION}</workbook>`),
+    "xl/connections.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${connection("WorksheetConnection_Orders", "Orders", 1)}${connection("WorksheetConnection_Customers", "Customers", 2)}</connections>`,
+    "xl/model/item.data": item_data,
+  });
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const reopened = await fromXlsxWorkbook(withoutSidecar(saved), { onWarning: on_warning });
+
+  // The model table Clients is the worksheet table Customers.
+  const table_names = new Map(
+    (sheetAt(reopened).tables ?? []).map((table) => [table.id, table.name]),
+  );
+  expect(
+    reopened.workbook.dataModel?.measures?.map(({ table, ...measure }) => ({
+      ...measure,
+      table: table_names.get(table),
+    })),
+  ).toEqual([
+    { id: "excel-measure-1", name: "Total", table: "Orders", formula: "=SUM(Orders[Amount])" },
+    {
+      id: "excel-measure-2",
+      name: "East total",
+      table: "Customers",
+      formula: '=CALCULATE([Total], Customers[Region]="East")',
+    },
+  ]);
+  expect(warnings.map((warning) => warning.message)).toContain(
+    "Excel data model measure Picked was not imported because it calls SELECTEDVALUE, which Sheetwrite's measures do not evaluate",
+  );
+
+  const with_metadata = await fromXlsxWorkbook(saved);
+  expect(with_metadata.workbook.dataModel?.measures?.[0]).toEqual({
+    id: "total",
+    name: "Total",
+    table: "orders",
+    formula: "=SUM(Orders[Amount])",
+  });
 });
