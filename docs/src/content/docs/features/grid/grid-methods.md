@@ -305,9 +305,9 @@ interface Grid {
 
 - Drag a split bar to move it, or both where they cross. Drag it onto the headers or past the window's edge, or double-click it, to remove it. **View › Split** again removes the whole split.
 - A click in a pane makes it the active pane: the active cell, the editor and the fill handle go there, and the keyboard scrolls that pane. Selections, search matches, notes and charts show in every pane that shows them, each clipped by its pane, and a press on a chart in any pane selects, moves or resizes it.
-- The mouse wheel or touchpad scrolls the pane under the pointer. On touch, a split shows and the bars stay where they are, as Excel's phone and tablet apps have no Split command.
-- A zoom leaves the bars where they are in the window, as Excel measures a split in window units ([MS-XLS Pane](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xls/9dcaa80b-6315-4aea-a802-872ccd4e8d1b)), and each pane keeps its first cell.
-- Splitting and freezing are exclusive, as in Excel: Freeze Panes over a split freezes at the split, and **View › Split** over frozen panes unfreezes them first.
+- The mouse wheel or touchpad scrolls the active pane, wherever the pointer is, as Excel does. On touch, a split shows and the bars stay where they are, as Excel's phone and tablet apps have no Split command.
+- A zoom keeps each pane's first cell, and the bars move with the cells, so the top and left panes keep their rows and columns, as in Excel.
+- Splitting and freezing are exclusive, as in Excel: Freeze Panes over a split freezes at the split, and **View › Split** over frozen panes only unfreezes them, leaving one pane.
 - The split is view state, like the active cell: `Sheet.split` holds the bars' positions and the bottom-right pane's first cell, an XLSX export writes them as Excel's `<pane>`, and no undo step records a change.
 
 ## Lifecycle

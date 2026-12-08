@@ -47,6 +47,8 @@ export interface FormulaValue {
   readonly blockedSpill?: { readonly rows: number; readonly cols: number };
   /** For a formula's own `#CALC!`: Excel's sub-type for why. */
   readonly calcSubType?: number;
+  /** Whether Excel calculates the formula always: volatile, circular, a blocked spill, or reading one. */
+  readonly calculateAlways?: true;
 }
 
 /** Columns per row in a `SheetDynamicArrays` key; above any sheet's column count. */
@@ -239,18 +241,21 @@ export function cellXml(
       sheet,
       context,
     );
+    // Excel stores a formula it calculates always with `ca`, and an array one
+    // also with `aca`, in this attribute order.
+    const always = formula_value?.calculateAlways === true;
     if (
       spill === undefined &&
       (value.kind !== "formula" || context.arrayFormulas?.has(value.src) !== true)
     ) {
-      return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f>${text}</f>${cached.element}</c>`;
+      return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;
     const area =
       spill && (spill.rows > 1 || spill.cols > 1)
         ? `${reference}:${cellA1(spill.row + spill.rows - 1, spill.col + spill.cols - 1)}`
         : reference;
-    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"${cached.metadata}><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
+    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"${cached.metadata}><f t="array"${always ? ' aca="1"' : ""} ref="${area}"${always ? ' ca="1"' : ""}>${text}</f>${cached.element}</c>`;
   }
   // A typed error constant is an error cell, as Excel writes `#N/A` typed in
   // a cell. Excel saves a typed `#GETTING_DATA` as `#N/A`, and the newer

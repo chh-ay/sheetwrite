@@ -42,6 +42,7 @@ class CellStore
     addSheet: (n_cols: number, row_count: number) => number;
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, col: number, op: number) => number;
+    alwaysCalculatedCells: () => Uint32Array;
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
@@ -258,6 +259,8 @@ interface InitOutput
     readonly cellstore_addSheet: (a: number, b: number, c: number) => number;
     readonly cellstore_admitSourceRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
+      number];
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;

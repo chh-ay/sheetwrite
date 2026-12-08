@@ -2457,6 +2457,26 @@ export class StoreDataEngine {
     return this.wasm.blockedSpillRanges(this.sheets.handleOf(sheet));
   }
 
+  /**
+   * The formula cells of `sheets` that Excel calculates always, as `row, col`
+   * pairs by sheet: volatile formulas, circular references, blocked spills
+   * and every formula that reads one. One engine call walks the dependency
+   * graph for the whole workbook.
+   */
+  alwaysCalculatedCells(sheets: readonly SheetId[]): Map<SheetId, number[]> {
+    const ids = new Map(sheets.map((sheet) => [this.sheets.handleOf(sheet), sheet]));
+    const packed = this.wasm.alwaysCalculatedCells();
+    const cells = new Map<SheetId, number[]>();
+    for (let index = 0; index + 2 < packed.length; index += 3) {
+      const sheet = ids.get(packed[index] ?? -1);
+      if (sheet === undefined) continue;
+      let pairs = cells.get(sheet);
+      if (pairs === undefined) cells.set(sheet, (pairs = []));
+      pairs.push(packed[index + 1] ?? 0, packed[index + 2] ?? 0);
+    }
+    return cells;
+  }
+
   /** Plain-reference target at `addr`, or null when the cell is not a ref. */
   getRefTarget(addr: CellAddress): CellAddress | null {
     return referenceTargetFromPacked(

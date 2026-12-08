@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test
 import { validateWorkbookSnapshot } from "../src/document-protocol.js";
 import { GridImpl, initSheetwrite } from "../src/grid.js";
 import { SheetwriteStore } from "../src/store.js";
+import { filterScopeAt, withTableFilterButtons } from "../src/store/autofilter.js";
 import { installCanvasTestStubs } from "../src/testing.js";
 import type {
   CellScalar,
@@ -303,7 +304,27 @@ describe("table AutoFilter", () => {
     disposers.push(() => reloaded.dispose());
     expect(shown(reloaded)).toEqual(filtered);
 
-    // Filter Button off removes the AutoFilter and its filters, as Data › Filter does.
+    // Verified in Excel 16.0.20625: Filter Button off hides the buttons and
+    // keeps the filter; on again shows them with the filter.
+    const buttons = (shown_buttons: boolean) =>
+      grid.applyTransaction({
+        patches: [
+          {
+            op: "updateTable",
+            sheet: "s1",
+            tableId: "t1",
+            patch: { autoFilter: withTableFilterButtons(FILTER_BUTTONS, 2, shown_buttons) },
+          },
+        ],
+      });
+    expect(buttons(false).status).toBe("applied");
+    expect(shown(store)).toEqual(filtered);
+    expect(filterScopeAt(store.getWorkbook().sheets[0]!, 1, 1)).toBeUndefined();
+    buttons(true);
+    expect(shown(store)).toEqual(filtered);
+    expect(filterScopeAt(store.getWorkbook().sheets[0]!, 1, 1)?.table?.id).toBe("t1");
+
+    // Removing the AutoFilter removes its filters, as Data › Filter does.
     grid.applyTransaction({
       patches: [{ op: "updateTable", sheet: "s1", tableId: "t1", patch: { autoFilter: null } }],
     });
@@ -333,7 +354,7 @@ describe("table AutoFilter", () => {
     expect([...grid.getColumnFilters().keys()]).toEqual([3]);
   });
 
-  it("refuses a sheet AutoFilter over a table, and Data › Filter in a table toggles the table's", () => {
+  it("refuses a sheet AutoFilter over a table, and Data › Filter in a table toggles the table's", async () => {
     const { grid, store } = mount(snapshot(ROWS, [TABLE]));
     expect(grid.setAutoFilter(RANGE).status).toBe("rejected");
 
@@ -344,5 +365,49 @@ describe("table AutoFilter", () => {
     expect(grid.getAutoFilter()).toBeNull();
     grid.actions.toggleAutoFilter();
     expect(table()?.autoFilter).toBeDefined();
+
+    // Verified in Excel 16.0.20625: over the table and cells beside it, Data ›
+    // Filter is greyed out and does nothing.
+    grid.setSelection({
+      kind: "range",
+      range: { sheet: "s1", start: { row: 1, col: 0 }, end: { row: 7, col: 3 } },
+    });
+    expect(grid.getCommandState("filter").disabled).toBe(true);
+    grid.actions.toggleAutoFilter();
+    expect([table()?.autoFilter !== undefined, grid.getAutoFilter()]).toEqual([true, null]);
+
+    // In a table without a header row, it brings the header row back with its buttons.
+    grid.applyTransaction({
+      patches: [
+        {
+          op: "set",
+          addr: { sheet: "s1", row: 1, col: 0 },
+          value: { kind: "literal", value: null },
+        },
+        {
+          op: "set",
+          addr: { sheet: "s1", row: 1, col: 1 },
+          value: { kind: "literal", value: null },
+        },
+        {
+          op: "updateTable",
+          sheet: "s1",
+          tableId: "t1",
+          patch: {
+            headerRow: false,
+            autoFilter: null,
+            range: { sheet: "s1", start: { row: 2, col: 0 }, end: { row: 7, col: 1 } },
+          },
+        },
+      ],
+    });
+    grid.setSelection({ kind: "cell", addr: { sheet: "s1", row: 3, col: 1 } });
+    // The command's code loads first; the header row's change marks the end.
+    const changed = Promise.withResolvers<void>();
+    const stop = store.on("change", () => changed.resolve());
+    grid.actions.toggleAutoFilter();
+    await changed.promise;
+    stop();
+    expect([table()?.headerRow, table()?.autoFilter !== undefined]).toEqual([true, true]);
   });
 });

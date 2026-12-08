@@ -16,6 +16,7 @@ use crate::types::{
 
 mod dirty_walk;
 
+pub(crate) use dirty_walk::always_calculated_formulas;
 pub(super) use dirty_walk::collect_affected_formulas;
 pub(super) use dirty_walk::direct_readers;
 
