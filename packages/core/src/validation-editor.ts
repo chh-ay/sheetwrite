@@ -122,7 +122,7 @@ export class ValidationEditor {
 
     const list_id = `sheetwrite-validation-list-${++list_count}`;
     const input = h("input", {
-      className: "sheetwrite-validation-input",
+      class: "sheetwrite-validation-input",
       type: "text",
       value: options.filter,
       role: "combobox",
@@ -136,7 +136,7 @@ export class ValidationEditor {
     input.addEventListener("blur", this.on_blur);
 
     const listbox = h("div", {
-      className: "sheetwrite-menu sheetwrite-validation-list",
+      class: "sheetwrite-menu sheetwrite-validation-list",
       "data-density": "compact",
       id: list_id,
       role: "listbox",
@@ -181,7 +181,7 @@ export class ValidationEditor {
       const option = h(
         "div",
         {
-          className: "sheetwrite-row",
+          class: "sheetwrite-row",
           id: `${listbox.id}-${position}`,
           role: "option",
           "aria-selected": "false",
@@ -206,7 +206,7 @@ export class ValidationEditor {
 
     const root = h("button", {
       type: "button",
-      className: "sheetwrite-validation-checkbox",
+      class: "sheetwrite-validation-checkbox",
       role: "checkbox",
       "aria-label": options.rule.helpText || "Toggle checkbox",
     });

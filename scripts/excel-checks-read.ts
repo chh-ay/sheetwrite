@@ -230,6 +230,7 @@ function chart_summary(chart_space: XmlNode | undefined): ChartSummary {
       .map((run) => run.text)
       .join("")}"`,
     `pivot ${pivot_source ? textOf(childOf(pivot_source, "name")) || "yes" : "no"}`,
+    `category axis ${descendants(plot, "dateAx").length > 0 ? "date" : "text"}`,
     `noMultiLvlLbl ${childOf(descendants(plot, "catAx")[0], "noMultiLvlLbl")?.attributes.val ?? "absent"}`,
   ];
   const drawn: string[] = [];
@@ -290,12 +291,27 @@ function drawn_from_cells(pkg: XlsxPackage, summary: ChartSummary): string {
  * draws its cells, so those are what Excel should draw.
  */
 function charts(sheet: string): void {
-  const our_charts = ours.charts(sheet);
-  const saved_charts = saved.charts(sheet);
+  const our_charts = ours.charts(sheet).map((entry) => chart_summary(entry.chartSpace));
+  const saved_charts = saved.charts(sheet).map((entry) => chart_summary(entry.chartSpace));
+  // Excel may save a sheet's charts in another order, so each chart is paired with
+  // the saved chart over the same values, and the rest in order.
+  const unpaired = new Set(saved_charts.keys());
+  const pairs = our_charts.map((chart) => {
+    const key = chart_key(chart);
+    const match = [...unpaired].find((index) => {
+      const saved_chart = saved_charts[index];
+      return key !== "" && saved_chart !== undefined && chart_key(saved_chart) === key;
+    });
+    if (match !== undefined) unpaired.delete(match);
+    return match;
+  });
+  const rest = [...unpaired];
   const count = Math.max(our_charts.length, saved_charts.length);
   for (let index = 0; index < count; index++) {
-    const our_chart = chart_summary(our_charts[index]?.chartSpace);
-    const saved_chart = chart_summary(saved_charts[index]?.chartSpace);
+    const empty = chart_summary(undefined);
+    const our_chart = our_charts[index] ?? empty;
+    const paired = index < our_charts.length ? (pairs[index] ?? rest.shift()) : rest.shift();
+    const saved_chart = (paired === undefined ? undefined : saved_charts[paired]) ?? empty;
     compare(`chart ${index + 1}`, our_chart.shape, saved_chart.shape);
     compare(
       `chart ${index + 1} draws`,
@@ -303,6 +319,13 @@ function charts(sheet: string): void {
       saved_chart.drawn || "nothing cached",
     );
   }
+}
+
+/** A chart's values ranges, written the same way whether Sheetwrite or Excel quoted them. */
+function chart_key(chart: ChartSummary): string {
+  return chart.series
+    .map((series) => (series.values ?? "").replaceAll("'", "").replaceAll("$", "").toLowerCase())
+    .join(",");
 }
 
 /** Every cell of a sheet Sheetwrite writes as values, such as a dashboard. */

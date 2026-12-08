@@ -128,7 +128,7 @@ export function colorPalette(
 ): ColorPalette {
   let current = value === null ? null : hexColor(value);
   const element = h("div", {
-    className: "sheetwrite-color-palette",
+    class: "sheetwrite-color-palette",
     role: "radiogroup",
     "aria-label": label,
   });
@@ -154,7 +154,7 @@ export function colorPalette(
   ] as const) {
     // A theme colour's shades sit under it; a phone turns them into its row.
     const grid = h("div", {
-      className: "sheetwrite-color-palette-grid",
+      class: "sheetwrite-color-palette-grid",
       "data-shades": swatches === THEME_SWATCHES ? "" : null,
     });
     for (const [color, name] of swatches) {
@@ -239,28 +239,28 @@ export function colorButton(
   onChange: (value: string | null) => void,
 ): ColorButton {
   const element = h("div", "sheetwrite-dialog-field sheetwrite-color-field");
-  const title = h("span", { id: `${id}-label`, className: "sheetwrite-dialog-label" }, label);
+  const title = h("span", { id: `${id}-label`, class: "sheetwrite-dialog-label" }, label);
 
-  const chip = h("span", { className: "sheetwrite-swatch", "aria-hidden": "true" });
+  const chip = h("span", { class: "sheetwrite-swatch", "aria-hidden": "true" });
   const name = h("span", "sheetwrite-label");
   const button = h(
     "button",
     {
       type: "button",
       id,
-      className: "sheetwrite-button sheetwrite-color-button",
+      class: "sheetwrite-button sheetwrite-color-button",
       "aria-labelledby": `${title.id} ${id}`,
       "aria-controls": `${id}-palette`,
       "aria-expanded": "false",
     },
     chip,
     name,
-    h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+    h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
   );
 
   const popover = h("div", {
     id: `${id}-palette`,
-    className: "sheetwrite-popover sheetwrite-color-popover",
+    class: "sheetwrite-popover sheetwrite-color-popover",
     hidden: true,
   });
 

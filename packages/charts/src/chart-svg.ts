@@ -1,7 +1,8 @@
 import {
   type ChartAxis,
   type ChartKind,
-  type ChartMarkerSymbol,
+  type ChartMarker,
+  type ChartSeries,
   type ChartSeriesView,
   type ChartView,
   formatNumber,
@@ -11,6 +12,7 @@ import {
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_BORDER_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
   chartCssColor,
@@ -19,6 +21,7 @@ import {
 import {
   areaAttributes,
   categoryAxisFormat,
+  COMPOUND_STROKES,
   isStrokedSymbol,
   labelText,
   markerPath,
@@ -30,6 +33,7 @@ import {
   strokeAttributes,
   valueAxisFormat,
 } from "./chart-format.js";
+import { type DateSlots, dateSlots } from "./date-axis.js";
 import { type SvgAttributes, SvgBuilder } from "./svg-dom.js";
 import { thinToPixels } from "./thin.js";
 import { boundedTickScale, type TickScale, tickScale } from "./ticks.js";
@@ -64,9 +68,9 @@ const ELLIPSIS = "…";
 const OUTER_PADDING = 8;
 const AXIS_LABEL_GAP = 4;
 /** Smallest pixel distance between value ticks on a vertical axis. */
-const VERTICAL_TICK_SPACING = 32;
+const VERTICAL_TICK_SPACING = 18;
 /** Smallest pixel distance between value ticks on a horizontal axis. */
-const HORIZONTAL_TICK_SPACING = 64;
+const HORIZONTAL_TICK_SPACING = 32;
 /** Below this plot size in pixels, axes and marks cannot be read, so they are not drawn. */
 const MIN_PLOT_SIZE = 8;
 /** Category labels of a bar chart take at most this share of the width; rotated labels, of the height. */
@@ -74,9 +78,12 @@ const CATEGORY_LABEL_MAX_SHARE = 0.3;
 /** Lines an outer category label wraps onto before it ends with an ellipsis. */
 const MAX_GROUP_LABEL_LINES = 3;
 
-const AREA_FILL_OPACITY = 0.45;
 const LINE_WIDTH = CHART_AUTOMATIC_LINE_POINTS * POINTS_TO_PIXELS;
 const POINT_RADIUS = 3;
+/** A smoothed line's control points sit a sixth of the neighbouring chord from their point. */
+const SMOOTH_SHARE = 6;
+/** Points per curve segment when a smoothed line is offset for a Compound type. */
+const CURVE_STEPS = 16;
 /** Inner radius of a doughnut as a share of its outer radius. */
 const DOUGHNUT_HOLE_SHARE = 0.5;
 /** Pie labels sit at this share of the radius. */
@@ -454,16 +461,19 @@ function draw_legend_key(
   const series = chart.series[entry.index];
   const width = legend_key_width(chart, entry);
   if (legend_key_has_line(chart, entry)) {
-    context.svg.element(
-      "path",
-      {
-        class: "sheetwrite-chart-legend-key",
-        d: `M${x} ${center_y}h${width}`,
-        fill: "none",
-        ...strokeAttributes(series?.line, entry.color, LINE_WIDTH),
-        "stroke-linecap": "round",
-      },
+    // The key's line is drawn as the series's line is: its width, dash and Compound type.
+    const key_line = [
+      [x, center_y],
+      [x + width, center_y],
+    ] as const;
+    const straight = series === undefined ? undefined : { ...series, smooth: false };
+    draw_series_line(
+      context,
       parent,
+      key_line,
+      straight,
+      entry.color,
+      "sheetwrite-chart-legend-key",
     );
   }
   // A line series without markers shows none; a scatter series draws its automatic marker.
@@ -716,6 +726,8 @@ function draw_value_axis(
     if (index % stride !== 0) return;
 
     const label = labels[index] ?? "";
+    // A deleted axis has no labels.
+    if (label === "") return;
     context.svg.text(label, value_label_position(plot, pixel, vertical, far), group);
   });
 }
@@ -771,8 +783,13 @@ function draw_category_labels(
   plot: Box,
   vertical: boolean,
   label_width: number,
+  placement: CategoryLabelPlacement = {},
 ): void {
   if (labels.length === 0) return;
+  // Excel puts the labels next to the category axis line, which sits at zero.
+  const axis_line = placement.axisLine ?? (vertical ? plot.left : plot.bottom);
+  const tick_step =
+    (vertical ? plot.bottom - plot.top : plot.right - plot.left) / Math.max(1, labels.length - 1);
 
   const group = context.svg.element(
     "g",
@@ -799,12 +816,12 @@ function draw_category_labels(
   let drawn_right = Number.NEGATIVE_INFINITY;
   for (let index = 0; index < labels.length; index += stride) {
     const label = labels[index] ?? "";
-    const center = (index + 0.5) * band;
+    const center = placement.onTicks ? index * tick_step : (index + 0.5) * band;
     if (vertical) {
       context.svg.text(
         fit_text(label, label_width),
         {
-          x: plot.left - AXIS_LABEL_GAP,
+          x: axis_line - AXIS_LABEL_GAP,
           y: plot.top + center,
           "text-anchor": "end",
           "dominant-baseline": "central",
@@ -823,11 +840,19 @@ function draw_category_labels(
       drawn_right = x + half;
       context.svg.text(
         text,
-        { x, y: plot.bottom + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
+        { x, y: axis_line + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
         group,
       );
     }
   }
+}
+
+/** Where category labels go: on the tick marks instead of between them, and along which axis line. */
+interface CategoryLabelPlacement {
+  /** Axis position › On tick marks: each label sits on its tick, the first and last at the plot's ends. */
+  readonly onTicks?: boolean;
+  /** The pixel of the category axis line across the value axis; the plot's edge without it. */
+  readonly axisLine?: number;
 }
 
 /** Pixels between a data table cell's text and its borders. */
@@ -1321,18 +1346,21 @@ function draw_bars(
   horizontal: boolean,
   categories: readonly string[],
   flip: boolean,
+  slots?: Pick<DateSlots, "positions" | "count">,
 ): void {
   const { series, chart } = context.view;
-  const count = point_count(series);
-  if (count === 0 || series.length === 0) return;
+  const points = point_count(series);
+  if (points === 0 || series.length === 0) return;
+  // A date axis has a slot per day (month, year); its bars sit in their dates' slots.
+  const count = slots?.count ?? points;
 
   const length = horizontal ? plot.bottom - plot.top : plot.right - plot.left;
   const is_dense = count > length;
   const band = length / count;
   // Excel's layout: a band holds the bars, overlapping by the overlap share of
   // one bar's width, and the gap width share of one bar's width between groups.
-  const overlap = CHART_AUTOMATIC_OVERLAP / 100;
-  const gap = CHART_AUTOMATIC_GAP_WIDTH / 100;
+  const overlap = (chart.overlap ?? CHART_AUTOMATIC_OVERLAP) / 100;
+  const gap = (chart.gapWidth ?? CHART_AUTOMATIC_GAP_WIDTH) / 100;
   const bar_size = band / (series.length - (series.length - 1) * overlap + gap);
   const bar_step = bar_size * (1 - overlap);
   const group_offset = (bar_size * gap) / 2;
@@ -1361,7 +1389,8 @@ function draw_bars(
 
       const value_pixel = axis_pixel(axis, value);
       // `flip` runs the categories, and the bars in each, from the far end of the axis.
-      const position = flip ? count - 1 - index : index;
+      const slot_index = slots?.positions[index] ?? index;
+      const position = flip ? count - 1 - slot_index : slot_index;
       const slot = flip ? series.length - 1 - series_index : series_index;
       const along = position * band + group_offset + slot * bar_step;
       const low = Math.min(value_pixel, baseline);
@@ -1428,11 +1457,15 @@ function path_data(run: ReadonlyArray<readonly [number, number]>): string {
   return run.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x} ${y}`).join("");
 }
 
-/** The markers of one series at `points`, as one path. */
+/**
+ * The markers of one series at `points`, as one path: filled with the
+ * marker's Fill and outlined with its Border, both the series color at 0.75
+ * pt when Automatic, as Excel draws them. An X, star or plus is all border.
+ */
 function draw_markers(
   context: DrawContext,
   group: Element,
-  marker: { readonly symbol?: ChartMarkerSymbol; readonly size?: number },
+  marker: Readonly<ChartMarker>,
   color: string,
   points: ReadonlyArray<readonly [number, number]>,
   class_name = "sheetwrite-chart-markers",
@@ -1442,19 +1475,141 @@ function draw_markers(
   const size = (marker.size ?? CHART_AUTOMATIC_MARKER_POINTS) * POINTS_TO_PIXELS;
   let d = "";
   for (const [x, y] of points) d += markerPath(symbol, x, y, size);
+  const border = strokeAttributes(
+    marker.line,
+    color,
+    CHART_AUTOMATIC_MARKER_BORDER_POINTS * POINTS_TO_PIXELS,
+  );
+  const fill = marker.fill === undefined ? color : chartCssColor(marker.fill);
   context.svg.element(
     "path",
     {
       class: class_name,
       d,
-      ...(isStrokedSymbol(symbol)
-        ? { fill: "none", stroke: color, "stroke-width": LINE_WIDTH }
-        : { fill: color }),
+      fill: isStrokedSymbol(symbol) ? "none" : fill,
+      ...border,
     },
     group,
   );
 }
 
+/** One cubic segment of a smoothed line: its start, two control points and end. */
+type CurveSegment = readonly [number, number, number, number, number, number, number, number];
+
+/**
+ * The cubic segments of a smoothed line through `run`. Each control point
+ * sits a sixth of the neighbouring points' chord from its point (a
+ * Catmull-Rom spline), which matches Excel 16.0.20625's pictures.
+ */
+function curve_segments(run: ReadonlyArray<readonly [number, number]>): CurveSegment[] {
+  const segments: CurveSegment[] = [];
+  for (let index = 0; index < run.length - 1; index += 1) {
+    const [x0, y0] = run[Math.max(0, index - 1)] ?? [0, 0];
+    const [x1, y1] = run[index] ?? [0, 0];
+    const [x2, y2] = run[index + 1] ?? [0, 0];
+    const [x3, y3] = run[Math.min(run.length - 1, index + 2)] ?? [0, 0];
+    segments.push([
+      x1,
+      y1,
+      x1 + (x2 - x0) / SMOOTH_SHARE,
+      y1 + (y2 - y0) / SMOOTH_SHARE,
+      x2 - (x3 - x1) / SMOOTH_SHARE,
+      y2 - (y3 - y1) / SMOOTH_SHARE,
+      x2,
+      y2,
+    ]);
+  }
+  return segments;
+}
+
+/** The SVG path of a line through `run`, in curves when `smooth`. */
+function line_path(run: ReadonlyArray<readonly [number, number]>, smooth: boolean): string {
+  const first = run[0];
+  if (!smooth || run.length < 3 || !first) return path_data(run);
+  let d = `M${first[0]} ${first[1]}`;
+  for (const [, , c1x, c1y, c2x, c2y, x2, y2] of curve_segments(run)) {
+    d += `C${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}`;
+  }
+  return d;
+}
+
+/** `run` shifted `distance` pixels to its left, each point along the average normal of its segments. */
+function offset_run(
+  run: ReadonlyArray<readonly [number, number]>,
+  distance: number,
+): Array<[number, number]> {
+  return run.map(([x, y], index) => {
+    const [px, py] = run[Math.max(0, index - 1)] ?? [x, y];
+    const [nx, ny] = run[Math.min(run.length - 1, index + 1)] ?? [x, y];
+    const dx = nx - px;
+    const dy = ny - py;
+    const length = Math.hypot(dx, dy) || 1;
+    return [x + (dy / length) * distance, y - (dx / length) * distance];
+  });
+}
+
+/**
+ * Draws the line of a line or scatter series through `run`: its stroke, cap
+ * and join (round, as Excel's lines are, when Automatic), smoothed when the
+ * series is, and split into the strokes of its Compound type.
+ */
+function draw_series_line(
+  context: DrawContext,
+  group: Element,
+  run: ReadonlyArray<readonly [number, number]>,
+  series: Readonly<ChartSeries> | undefined,
+  color: string,
+  class_name = "sheetwrite-chart-line",
+): void {
+  const line = series?.line;
+  const stroke = strokeAttributes(line, color, LINE_WIDTH);
+  if (stroke.stroke === "none" || run.length < 2) return;
+  const smooth = series?.smooth === true;
+  const width = Number(stroke["stroke-width"] ?? LINE_WIDTH);
+  const attributes = {
+    class: class_name,
+    fill: "none",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    ...stroke,
+  };
+  const compound = line?.compound ?? "single";
+  if (compound === "single") {
+    context.svg.element("path", { ...attributes, d: line_path(run, smooth) }, group);
+    return;
+  }
+  // Each stroke follows the line at its offset; a smoothed line is offset along its curve.
+  const points = smooth ? flatten_curve(run) : run;
+  for (const part of COMPOUND_STROKES[compound] ?? []) {
+    context.svg.element(
+      "path",
+      {
+        ...attributes,
+        d: path_data(offset_run(points, part.offset * width)),
+        "stroke-width": part.width * width,
+      },
+      group,
+    );
+  }
+}
+
+/** The smoothed line through `run` as a polyline of `CURVE_STEPS` points per segment. */
+function flatten_curve(run: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const points: Array<[number, number]> = [];
+  for (const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] of curve_segments(run)) {
+    for (let step = 0; step < CURVE_STEPS; step += 1) {
+      const t = step / CURVE_STEPS;
+      const u = 1 - t;
+      points.push([
+        u * u * u * x1 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x2,
+        u * u * u * y1 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y2,
+      ]);
+    }
+  }
+  const last = run[run.length - 1];
+  if (last) points.push([last[0], last[1]]);
+  return points;
+}
 /**
  * The label placements of the drawn points of one series. A series with more
  * points than pixels across the plot has no labels: they could not be read.
@@ -1512,26 +1667,14 @@ function draw_lines(
           {
             class: "sheetwrite-chart-area",
             d: `${path_data(run)}L${last[0]} ${baseline}L${first[0]} ${baseline}Z`,
-            ...(format?.fill === undefined
-              ? { fill: color, "fill-opacity": AREA_FILL_OPACITY }
-              : { fill: chartCssColor(format.fill) }),
+            // Excel fills areas opaquely, so a later area hides an earlier one.
+            fill: format?.fill === undefined ? color : chartCssColor(format.fill),
             ...stroke,
           },
           group,
         );
       } else if (run.length > 1) {
-        if (stroke.stroke === "none") continue;
-        context.svg.element(
-          "path",
-          {
-            class: "sheetwrite-chart-line",
-            d: path_data(run),
-            fill: "none",
-            ...stroke,
-            "stroke-linejoin": "round",
-          },
-          group,
-        );
+        draw_series_line(context, group, run, format, color);
       } else if (format?.marker === undefined) {
         // A point between two gaps has no segment, so it gets a marker to stay visible.
         context.svg.element(
@@ -1577,16 +1720,8 @@ function draw_points(
     const runs = point_runs(points, indices, axis);
 
     // A scatter series draws no line unless it has one.
-    const stroke = format?.line && strokeAttributes(format.line, color, LINE_WIDTH);
-    if (stroke && stroke.stroke !== "none") {
-      for (const run of runs) {
-        if (run.length < 2) continue;
-        context.svg.element(
-          "path",
-          { class: "sheetwrite-chart-line", d: path_data(run), fill: "none", ...stroke },
-          group,
-        );
-      }
+    if (format?.line !== undefined) {
+      for (const run of runs) draw_series_line(context, group, run, format, color);
     }
     draw_markers(context, group, format?.marker ?? {}, color, runs.flat());
     const placements = point_labels(context, series_index, points, indices, axis, width);
@@ -1679,6 +1814,15 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     level_source.categoryLevels.length > 0 &&
     chart.axes?.multiLevelLabels !== false;
   const tiers = has_tiers ? category_tiers(level_source, count) : null;
+  // A date axis places each category by its date, as Excel's Automatic axis does for dates.
+  const dates =
+    kind === "scatter" || tiers
+      ? null
+      : dateSlots(series, count, category_format, (serial, code) =>
+          format_value(serial, code, level_source?.numberLocale ?? null),
+        );
+  const slot_count = dates?.count ?? count;
+  const axis_labels = dates?.labels ?? labels;
   // A data table's names sit left of the plot area and its rows under it.
   const table = data_table(context.view, region.right - region.left);
   const names_right = region.left + (table?.names_width ?? 0);
@@ -1689,13 +1833,17 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     // order runs them from the top, and the value axis crosses there.
     const reverse = category_format?.reverse === true;
     const flip = !reverse;
-    const drawn_labels = flip ? labels.toReversed() : labels;
+    const drawn_labels = flip ? axis_labels.toReversed() : axis_labels;
     const drawn_tiers = tiers && flip ? reversed_tiers(tiers, count) : tiers;
-    const value_room = LINE_HEIGHT + AXIS_LABEL_GAP;
-    const category_width = Math.min(
-      Math.max(0, ...(tiers?.inner ?? labels).map((label) => text_width(label))),
-      (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
-    );
+    const value_hidden = value_format.hidden === true;
+    const category_hidden = category_format?.hidden === true;
+    const value_room = value_hidden ? 0 : LINE_HEIGHT + AXIS_LABEL_GAP;
+    const category_width = category_hidden
+      ? 0
+      : Math.min(
+          Math.max(0, ...(tiers?.inner ?? labels).map((label) => text_width(label))),
+          (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
+        );
     const outer_width = (tiers?.outer.length ?? 0) * (LINE_HEIGHT + AXIS_LABEL_GAP);
     const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
     // The last label is centered on the plot's right edge, so half of it is past the plot.
@@ -1717,25 +1865,29 @@ function draw_cartesian(context: DrawContext, box: Box): void {
 
     const axis = { scale: value.scale, start: plot.left, end: plot.right };
     draw_plot_area(context, plot);
-    if (category_format?.majorGridlines) draw_category_gridlines(context, plot, count, true);
+    if (category_format?.majorGridlines) draw_category_gridlines(context, plot, slot_count, true);
     draw_value_axis(
       context,
       axis,
       plot,
       false,
-      value.labels,
+      value_hidden ? [] : value.labels,
       value.widest + AXIS_LABEL_GAP,
       value_format,
       reverse,
     );
-    draw_bars(context, axis, plot, true, labels, flip);
-    draw_baseline(context, plot, baseline_pixel(axis), true);
-    if (drawn_tiers) {
+    draw_bars(context, axis, plot, true, labels, flip, dates ?? undefined);
+    const zero = baseline_pixel(axis);
+    if (!category_hidden) draw_baseline(context, plot, zero, true);
+    // A deleted category axis draws no labels.
+    if (!category_hidden && drawn_tiers) {
       const band = (plot.bottom - plot.top) / count;
       const layout = tier_layout(drawn_tiers, band, true, category_width);
       draw_category_tiers(context, drawn_tiers, layout, plot, true);
-    } else {
-      draw_category_labels(context, drawn_labels, plot, true, category_width);
+    } else if (!category_hidden) {
+      draw_category_labels(context, drawn_labels, plot, true, category_width, {
+        axisLine: Math.min(Math.max(zero, plot.left), plot.right),
+      });
     }
     if (table)
       draw_data_table(context, table, plot, plot.bottom + LINE_HEIGHT + AXIS_LABEL_GAP, labels);
@@ -1749,8 +1901,14 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   );
   // Categories in reverse order runs them from the right, and the value axis crosses there.
   const reverse = kind !== "scatter" && category_format?.reverse === true;
-  const value_room = value.widest + AXIS_LABEL_GAP;
-  const drawn_labels = reverse ? labels.toReversed() : labels;
+  // A deleted axis (Chart Elements › Axes cleared) draws no labels and takes no room.
+  const value_hidden = value_format.hidden === true;
+  const category_hidden = category_format?.hidden === true;
+  // Axis position › On tick marks; Excel's area charts have it by default.
+  const on_ticks =
+    (kind === "line" || kind === "area") && (category_format?.onTickMarks ?? kind === "area");
+  const value_room = value_hidden ? 0 : value.widest + AXIS_LABEL_GAP;
+  const drawn_labels = reverse ? axis_labels.toReversed() : axis_labels;
   const drawn_tiers = tiers && reverse ? reversed_tiers(tiers, count) : tiers;
   const left = Math.max(region.left + (reverse ? 0 : value_room), names_right);
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
@@ -1763,7 +1921,13 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     drawn_tiers && !table
       ? tier_layout(drawn_tiers, (right - left) / count, false, max_rotated)
       : null;
-  const below = table ? table.height : layout ? tier_extent(layout) : LINE_HEIGHT + AXIS_LABEL_GAP;
+  const below = table
+    ? table.height
+    : category_hidden
+      ? 0
+      : layout
+        ? tier_extent(layout)
+        : LINE_HEIGHT + AXIS_LABEL_GAP;
   const plot = {
     left,
     right,
@@ -1775,29 +1939,41 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const axis = { scale: value.scale, start: plot.bottom, end: plot.top };
   draw_plot_area(context, plot);
   if (!scatter && category_format?.majorGridlines) {
-    draw_category_gridlines(context, plot, count, false);
+    draw_category_gridlines(context, plot, slot_count, false);
   }
-  draw_value_axis(context, axis, plot, true, value.labels, LINE_HEIGHT, value_format, reverse);
+  const value_labels = value_hidden ? [] : value.labels;
+  draw_value_axis(context, axis, plot, true, value_labels, LINE_HEIGHT, value_format, reverse);
 
   if (kind === "column") {
-    draw_bars(context, axis, plot, false, labels, reverse);
+    draw_bars(context, axis, plot, false, labels, reverse, dates ?? undefined);
   } else if (scatter) {
     draw_scatter(context, axis, plot, scatter, category_format);
   } else {
-    const band = (plot.right - plot.left) / Math.max(1, count);
+    const band = (plot.right - plot.left) / Math.max(1, slot_count);
+    const tick_step = (plot.right - plot.left) / Math.max(1, slot_count - 1);
+    const x_of = (position: number) =>
+      plot.left + (on_ticks ? position * tick_step : (position + 0.5) * band);
+    const slot_of = (index: number) => dates?.positions[index] ?? index;
     const plotted = series.map((entry) => ({
-      xs: entry.values.map(
-        (_, index) => plot.left + ((reverse ? count - 1 - index : index) + 0.5) * band,
+      xs: entry.values.map((_, index) =>
+        x_of(reverse ? slot_count - 1 - slot_of(index) : slot_of(index)),
       ),
       values: entry.values,
     }));
     draw_lines(context, axis, plot, plotted, kind === "area", labels);
   }
 
-  draw_baseline(context, plot, baseline_pixel(axis), false);
+  const zero = baseline_pixel(axis);
+  if (!category_hidden) draw_baseline(context, plot, zero, false);
   if (table) draw_data_table(context, table, plot, plot.bottom, labels, reverse);
+  else if (category_hidden) return;
   else if (drawn_tiers && layout) draw_category_tiers(context, drawn_tiers, layout, plot, false);
-  else draw_category_labels(context, drawn_labels, plot, false, 0);
+  else {
+    draw_category_labels(context, drawn_labels, plot, false, 0, {
+      onTicks: on_ticks,
+      axisLine: Math.min(Math.max(zero, plot.top), plot.bottom),
+    });
+  }
 }
 
 /** The x values of a scatter chart and the ticks of its horizontal value axis. */
@@ -1906,7 +2082,8 @@ function draw_baseline(context: DrawContext, plot: Box, pixel: number, vertical:
     : { x1: plot.left, x2: plot.right, y1: pixel, y2: pixel };
   context.svg.element(
     "line",
-    { class: "sheetwrite-chart-baseline", ...ends, stroke: TEXT_COLOR },
+    // Excel's category axis line is the light grey of its gridlines.
+    { class: "sheetwrite-chart-baseline", ...ends, stroke: GRID_LINE_COLOR },
     context.root,
   );
 }

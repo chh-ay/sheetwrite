@@ -6,6 +6,7 @@ import {
   type PaneFrame,
   sidewaysBlitSafe,
 } from "./canvas-paint.js";
+import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type {
@@ -40,12 +41,10 @@ export class CanvasRenderer implements Renderer {
 
   mount(host: HTMLElement, theme: Theme): void {
     this.theme = theme;
-    const canvas = document.createElement("canvas");
-    canvas.className = "sheetwrite-canvas";
-    canvas.style.position = "absolute";
-    canvas.style.top = "0";
-    canvas.style.left = "0";
-    canvas.style.pointerEvents = "none";
+    const canvas = h("canvas", {
+      class: "sheetwrite-canvas",
+      style: { position: "absolute", top: "0", left: "0", pointerEvents: "none" },
+    });
     host.appendChild(canvas);
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) {

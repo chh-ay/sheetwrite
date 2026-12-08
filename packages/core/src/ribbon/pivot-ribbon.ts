@@ -7,6 +7,7 @@
 
 import { chartsInstalled } from "../chart-backend.js";
 import { CHART_KINDS } from "../chart-kinds.js";
+import { h } from "../dom.js";
 import { loadedPanels, loadPanels, requestPanel } from "../panels/panel-loader.js";
 import { pivotCellAt } from "../panels/pivot-cell.js";
 import {
@@ -582,9 +583,7 @@ const THUMBNAIL_COLS = 4;
 
 /** A picture of `name` (None when empty) over a small pivot, in the grid's theme. */
 function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
-  const picture = document.createElement("span");
-  picture.className = "sheetwrite-table-thumbnail";
-  picture.setAttribute("aria-hidden", "true");
+  const picture = h("span", { class: "sheetwrite-table-thumbnail", "aria-hidden": "true" });
   const style: PivotStyle = name === NO_PIVOT_STYLE ? {} : { name };
   const theme = grid.getTheme();
   const last_row = THUMBNAIL_ROWS - 1;
@@ -625,7 +624,7 @@ function pivot_thumbnail(grid: Grid, name: string): HTMLElement {
   const gridlines = name === NO_PIVOT_STYLE ? `1px solid ${theme.gridLine}` : null;
   for (let row = 0; row < THUMBNAIL_ROWS; row++) {
     for (let col = 0; col < THUMBNAIL_COLS; col++) {
-      const cell = document.createElement("span");
+      const cell = h("span");
       const cell_style = region.styleAt(row, col);
       cell.style.backgroundColor = cell_style?.backgroundColor ?? theme.bg;
       for (const side of ["top", "bottom"] as const) {

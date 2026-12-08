@@ -256,7 +256,7 @@ impl DiffKernel {
         let run_start = self.page.len();
 
         while ordinal < total && self.page.len() < self.limit {
-            let row = ordinal / cols;
+            let row = ordinal.div_euclid(cols);
             let col = ordinal % cols;
             // In range: both windows hold the piece, checked above.
             let after_index =

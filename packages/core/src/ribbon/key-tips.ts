@@ -59,7 +59,7 @@ export class KeyTips {
 
   constructor(ribbon: KeyTipRibbon) {
     this.ribbon = ribbon;
-    this.layer = h("div", { className: "sheetwrite-key-tips", "aria-hidden": "true" });
+    this.layer = h("div", { class: "sheetwrite-key-tips", "aria-hidden": "true" });
   }
 
   get active(): boolean {

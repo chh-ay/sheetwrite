@@ -5,10 +5,13 @@
  */
 
 /** Width in points of a line or scatter series line without a width. */
-export const CHART_AUTOMATIC_LINE_POINTS = 1.5;
+export const CHART_AUTOMATIC_LINE_POINTS = 2.25;
 
 /** Size in points of an automatic marker. */
 export const CHART_AUTOMATIC_MARKER_POINTS = 5;
+
+/** Width in points of a marker's automatic border, in the series color. */
+export const CHART_AUTOMATIC_MARKER_BORDER_POINTS = 0.75;
 
 /**
  * Format Data Series › Gap Width of column and bar charts: the gap between

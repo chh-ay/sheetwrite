@@ -116,7 +116,7 @@ function resize_handle(
   title: string,
 ): [HTMLElement, () => void] {
   const handle = h("div", {
-    className: "sheetwrite-panel-resize",
+    class: "sheetwrite-panel-resize",
     tabIndex: 0,
     role: "separator",
     "aria-orientation": "vertical",
@@ -186,7 +186,7 @@ export function mountSidePanel(
   const title_id = `${panel_id}-title`;
 
   const panel = h("section", {
-    className: "sheetwrite-panel sheetwrite-surface",
+    class: "sheetwrite-panel sheetwrite-surface",
     id: panel_id,
     role: "complementary",
     "aria-labelledby": title_id,
@@ -196,22 +196,18 @@ export function mountSidePanel(
     "button",
     {
       type: "button",
-      className: "sheetwrite-panel-close sheetwrite-icon-button",
+      class: "sheetwrite-panel-close sheetwrite-icon-button",
       "data-variant": "ghost",
       title: "Close",
       "aria-label": `Close ${content.title}`,
     },
-    h(
-      "span",
-      { className: "sheetwrite-icon-slot", "aria-hidden": "true" },
-      iconNode("close", icons),
-    ),
+    h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode("close", icons)),
   );
   close_button.addEventListener("click", () => close());
   const header = h(
     "div",
     "sheetwrite-panel-header",
-    h("h2", { className: "sheetwrite-panel-title", id: title_id }, content.title),
+    h("h2", { class: "sheetwrite-panel-title", id: title_id }, content.title),
     close_button,
   );
 
