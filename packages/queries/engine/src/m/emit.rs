@@ -167,37 +167,37 @@ impl Writer<'_> {
                 text(out, needle);
                 out.push(')');
             }
-            Predicate::And { predicates } | Predicate::Or { predicates } => {
-                let operator = if matches!(predicate, Predicate::And { .. }) {
-                    " and "
-                } else {
-                    " or "
-                };
-
-                // An empty conjunction is true and an empty disjunction is false, as in the engine.
-                if predicates.is_empty() {
-                    out.push_str(if operator == " and " { "true" } else { "false" });
-                    return;
-                }
-
-                out.push('(');
-                for (index, child) in predicates.iter().enumerate() {
-                    if index > 0 {
-                        out.push_str(operator);
-                    }
-
-                    out.push('(');
-                    self.predicate(out, child);
-                    out.push(')');
-                }
-                out.push(')');
-            }
+            Predicate::And { predicates } => self.junction(out, predicates, true),
+            Predicate::Or { predicates } => self.junction(out, predicates, false),
             Predicate::Not { predicate: inner } => {
                 out.push_str("not (");
                 self.predicate(out, inner);
                 out.push(')');
             }
         }
+    }
+
+    /// `predicates` joined by `and` when `is_and`, else by `or`, each in
+    /// parentheses.
+    fn junction(&self, out: &mut String, predicates: &[Predicate], is_and: bool) {
+        // An empty conjunction is true and an empty disjunction is false, as in the engine.
+        if predicates.is_empty() {
+            out.push_str(if is_and { "true" } else { "false" });
+            return;
+        }
+
+        let operator = if is_and { " and " } else { " or " };
+        out.push('(');
+        for (index, child) in predicates.iter().enumerate() {
+            if index > 0 {
+                out.push_str(operator);
+            }
+
+            out.push('(');
+            self.predicate(out, child);
+            out.push(')');
+        }
+        out.push(')');
     }
 
     fn sort(out: &mut String, input: &str, names: &[&str]) {
@@ -337,6 +337,26 @@ impl Writer<'_> {
         }
     }
 
+    /// The M list function of `aggregate` and the type of the column it makes:
+    /// a minimum or maximum keeps its source column's type.
+    fn aggregate_function(&self, aggregate: &Aggregate) -> (&'static str, ColumnType) {
+        let source_kind = || {
+            aggregate
+                .column
+                .as_deref()
+                .and_then(|id| self.columns.iter().find(|column| column.id == id))
+                .map_or(ColumnType::Mixed, |column| column.kind)
+        };
+        match aggregate.op {
+            AggregateOp::CountRows => ("Table.RowCount", ColumnType::Number),
+            AggregateOp::Count => ("List.NonNullCount", ColumnType::Number),
+            AggregateOp::Sum => ("List.Sum", ColumnType::Number),
+            AggregateOp::Average => ("List.Average", ColumnType::Number),
+            AggregateOp::Min => ("List.Min", source_kind()),
+            AggregateOp::Max => ("List.Max", source_kind()),
+        }
+    }
+
     fn group(&mut self, out: &mut String, input: &str, keys: &[String], aggregates: &[Aggregate]) {
         let key_names: Vec<String> = keys.iter().map(|id| self.name(id).to_owned()).collect();
         let key_refs: Vec<&str> = key_names.iter().map(String::as_str).collect();
@@ -363,25 +383,7 @@ impl Writer<'_> {
             grouped.push('{');
             text(&mut grouped, &aggregate.name);
             grouped.push_str(", each ");
-            let (function, kind) = match aggregate.op {
-                AggregateOp::CountRows => ("Table.RowCount", ColumnType::Number),
-                AggregateOp::Count => ("List.NonNullCount", ColumnType::Number),
-                AggregateOp::Sum => ("List.Sum", ColumnType::Number),
-                AggregateOp::Average => ("List.Average", ColumnType::Number),
-                AggregateOp::Min | AggregateOp::Max => {
-                    let kind = aggregate
-                        .column
-                        .as_deref()
-                        .and_then(|id| self.columns.iter().find(|column| column.id == id))
-                        .map_or(ColumnType::Mixed, |column| column.kind);
-                    let function = if matches!(aggregate.op, AggregateOp::Min) {
-                        "List.Min"
-                    } else {
-                        "List.Max"
-                    };
-                    (function, kind)
-                }
-            };
+            let (function, kind) = self.aggregate_function(aggregate);
             grouped.push_str(function);
             grouped.push('(');
             match &source {

@@ -127,11 +127,11 @@ impl Column {
                 return Err(Diagnostic::new("shape"));
             }
 
-            if column_type == ColumnType::Mixed && is_error {
-                let code = column.error_code(row)?;
-                if value != Value::Error(code) {
-                    return Err(Diagnostic::new("shape"));
-                }
+            if column_type == ColumnType::Mixed
+                && is_error
+                && value != Value::Error(column.error_code(row)?)
+            {
+                return Err(Diagnostic::new("shape"));
             }
 
             if matches!(value, Value::Number(number) if !number.is_finite()) {
