@@ -285,7 +285,7 @@ The built-in widgets (toolbar, find bar, menus, panels and the dashboard) read w
 | `--sheetwrite-widget-muted-bg` | Dashboard background under its cards | `--sheetwrite-widget-fg` mixed 4% with `--sheetwrite-widget-bg` |
 | `--sheetwrite-widget-error` | Error text and outlines | red mixed 80% with `--sheetwrite-widget-fg` |
 | `--sheetwrite-menu-shadow` | Menu and popup shadow | a soft dark shadow |
-| `--sheetwrite-menu-disabled-opacity` | Disabled context-menu rows | `0.5` |
+| `--sheetwrite-menu-disabled-opacity` | Fades disabled context-menu rows, which already take the disabled text colour | `1` |
 
 The bundled menu uses these public classes:
 
@@ -326,7 +326,7 @@ Every size and color in the stylesheet comes from a few inputs in `@sheetwrite/c
 
 | Input | Default | Controls |
 | --- | --- | --- |
-| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, check box and corner is made of: spaces are 2, 4, 6, 8, 12, 16, 20 and 24 px at the default. Controls take the targets below, and grow past them when a line and two 6 px spaces (at the default) need more |
+| `--sheetwrite-unit` | 4 px at a 13 px font (`4/13` of the font size) | The step every space, row, check box and corner is made of: spaces are 2, 4, 6, 8, 12, 16, 20 and 24 px at the default, a menu or list row 28 px. Controls take the targets below, and grow past them when a line and two 6 px spaces (at the default) need more |
 | `--sheetwrite-font-size` | the inherited size (the theme's `font`) | The body text. Captions, labels, subtitles and titles are 11, 12, 14 and 16 px at a 13 px body |
 | `data-density` | `standard` | An attribute on a widget or a `.sheetwrite-scope`: `compact` sets 24 px controls and rows (the ribbon, the toolbar and dense lists use it), `touch` the 44 px touch targets a touch screen gets on its own |
 | `--sheetwrite-radius-scale` | `1` | Multiplies every corner: `0` square, `1.5` softer |
@@ -354,6 +354,25 @@ This makes every control roomier and squarer, and gives the chrome a blue accent
 ```
 
 An input set on one widget applies inside it only. Hosts set inputs; the derived tokens (`--sheetwrite-space-*`, `--sheetwrite-size-*`, `--sheetwrite-text-*`, `--sheetwrite-color-*`, `--sheetwrite-elevation-*` and the rest of `tokens.css`) are recomputed on every control, so setting one directly is overwritten.
+
+One component can be restyled without the others through its hooks. Each is an input the component reads before the color role or scale step it uses by default, so it costs nothing until you set it:
+
+| Hook | Default |
+| --- | --- |
+| `--sheetwrite-button-height`, `--sheetwrite-button-padding-x`, `--sheetwrite-button-radius` | the control size, the side padding, the control corner |
+| `--sheetwrite-button-bg`, `-bg-hover`, `-bg-pressed`, `-border`, `-border-hover`, `-fg` | the surface, the hover and pressed fills, the default and hover borders, the text |
+| `--sheetwrite-button-primary-bg`, `-bg-hover`, `-bg-pressed`, `-fg` | the accent and its hover and pressed shades, the on-accent text |
+| `--sheetwrite-input-height`, `--sheetwrite-input-radius`, `--sheetwrite-input-bg`, `--sheetwrite-input-border`, `--sheetwrite-input-border-strong` | the control size and corner, the surface, the default border, the 3:1 bottom edge |
+| `--sheetwrite-checkbox-size`, `--sheetwrite-checkbox-radius` | 16 px (20 on touch), the mark corner |
+| `--sheetwrite-menu-row-height` | 28 px (24 compact, the target on touch) |
+| `--sheetwrite-menu-radius`, `--sheetwrite-menu-padding` | the overlay corner, 4 px |
+
+```css partial="host-scoped visual override" title="Square, taller buttons only"
+.my-app .sheetwrite {
+  --sheetwrite-button-radius: 0;
+  --sheetwrite-button-height: 36px;
+}
+```
 
 `@sheetwrite/core/styles/primitives.css` defines the shared controls the built-in widgets use: `.sheetwrite-button`, `.sheetwrite-icon-button`, `.sheetwrite-input`, `.sheetwrite-select`, `.sheetwrite-check`, `.sheetwrite-chip`, `.sheetwrite-menu`, `.sheetwrite-row` and the others listed in that file. Your own controls next to the grid can use the same classes to match it. `.sheetwrite-select` is the button of Sheetwrite's dropdown, holding a `.sheetwrite-label` and a `.sheetwrite-chevron`; its list is a `.sheetwrite-dropdown` menu. The built-in dialogs and panels use no native `<select>`, so the list looks the same in every browser and stays inside the window on a phone.
 

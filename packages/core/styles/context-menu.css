@@ -37,6 +37,12 @@
   mask: var(--sheetwrite-check-mark) center / 75% no-repeat;
 }
 
+/* A disabled row takes the disabled text colour, as every primitive does; a
+   host that wants Excel's faded rows sets --sheetwrite-menu-disabled-opacity. */
+.sheetwrite-context-menu-item-disabled {
+  opacity: var(--sheetwrite-menu-disabled-opacity, 1);
+}
+
 /* A shortcut or submenu arrow keeps clear of a long label: the gap plus two
    py. The Back row's arrow sits in the icon column instead. */
 .sheetwrite-context-menu .sheetwrite-row-hint,
@@ -186,8 +192,8 @@
 .sheetwrite-autofilter-list {
   position: relative;
   flex: 0 1 auto;
-  min-height: calc(2 * var(--sheetwrite-size-control));
-  max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-size-control));
+  min-height: calc(2 * var(--sheetwrite-size-row));
+  max-height: calc(var(--sheetwrite-autofilter-visible-rows) * var(--sheetwrite-size-row));
   padding-block: var(--sheetwrite-space-xs);
   overflow-y: auto;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
@@ -201,17 +207,17 @@
 }
 
 .sheetwrite-autofilter-spacer {
-  height: calc(var(--sheetwrite-autofilter-rows) * var(--sheetwrite-size-control));
+  height: calc(var(--sheetwrite-autofilter-rows) * var(--sheetwrite-size-row));
 }
 
 .sheetwrite-autofilter-option {
   position: absolute;
   inset-inline: var(--sheetwrite-space-xs);
   top: calc(
-    var(--sheetwrite-space-xs) + var(--sheetwrite-autofilter-index) * var(--sheetwrite-size-control)
+    var(--sheetwrite-space-xs) + var(--sheetwrite-autofilter-index) * var(--sheetwrite-size-row)
   );
   width: auto;
-  height: var(--sheetwrite-size-control);
+  height: var(--sheetwrite-size-row);
   cursor: pointer;
 }
 

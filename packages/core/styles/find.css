@@ -198,7 +198,7 @@
    scope). The rows sit in a spacer inset from the list's border, so their
    corners are concentric with the list's. */
 .sheetwrite-find-results-list {
-  max-block-size: calc(9 * var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
+  max-block-size: calc(9 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
 }
 
 .sheetwrite-find-results-rows {
