@@ -18,6 +18,7 @@ import {
   readAxis,
   readChartColors,
   readChartLabels,
+  readDataTable,
   readSeriesFormat,
   readShape,
 } from "./chart-format-xml.js";
@@ -294,6 +295,7 @@ function read_definition(
   }
   const chart_area = readShape(xmlChild(root, "spPr"));
   const plot_shape = readShape(xmlChild(plot_area, "spPr"));
+  const data_table = readDataTable(xmlChild(plot_area, "dTable"));
 
   const title = chart_text(xmlChild(chart, "title"));
   const legend_node = xmlChild(chart, "legend");
@@ -312,6 +314,7 @@ function read_definition(
     ...(axes ? { axes } : {}),
     ...(chart_area ? { chartArea: chart_area } : {}),
     ...(plot_shape ? { plotArea: plot_shape } : {}),
+    ...(data_table ? { dataTable: data_table } : {}),
     ...(pivot?.pivot === undefined ? {} : { pivot: pivot.pivot }),
     ...(pivot?.pivotValues === undefined ? {} : { pivotValues: [...pivot.pivotValues] }),
   };
