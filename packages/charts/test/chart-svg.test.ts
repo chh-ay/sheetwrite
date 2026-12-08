@@ -324,11 +324,12 @@ describe("renderChartSvg", () => {
 
   it("places scatter points at their numeric x categories", () => {
     const growth = seriesView("Growth", [1, 2, 3], { categories: [0, 10, 100] });
-    const points = render(chartView("scatter", [growth])).querySelectorAll(
-      ".sheetwrite-chart-point",
+    const markers = render(chartView("scatter", [growth])).querySelector(
+      ".sheetwrite-chart-markers",
     );
-    const [first = 0, second = 0, third = 0] = [...points].map((point) =>
-      number_attribute(point, "cx"),
+    // Each automatic circle marker starts at its left edge, so the starts are spaced as the centers are.
+    const [first = 0, second = 0, third = 0] = path_points(markers?.getAttribute("d")).map(
+      ([x]) => x,
     );
 
     expect((third - second) / (second - first)).toBeCloseTo(9);
@@ -515,4 +516,74 @@ describe("renderChartSvg", () => {
 
 it("keeps a gap marker so a line thinned to pixels still breaks", () => {
   expect(thinToPixels([0, 0, 0, 0, 0, 0], [1, 2, null, null, 3, 4])).toEqual([0, 2, 5]);
+});
+
+// Excel 16.0.20625's legend, from `Chart.Export` pictures of charts it built.
+describe("legend", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [3, 5, 7, 6], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const keys = (svg: Element) => [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+  const plot_right = (svg: Element) =>
+    Math.max(
+      ...[...svg.querySelectorAll(".sheetwrite-chart-bar")].map(
+        (bar) => number_attribute(bar, "x") + number_attribute(bar, "width"),
+      ),
+    );
+
+  it("keys a line series with a line, a scatter series with its marker and a column with a square", () => {
+    expect(keys(render(chartView("line", [NORTH, SOUTH]))).map((key) => key.tagName)).toEqual([
+      "path",
+      "path",
+    ]);
+    const line = keys(render(chartView("line", [NORTH])))[0];
+    expect(line?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+h28$/);
+    const scatter = keys(render(chartView("scatter", [NORTH])));
+    expect(scatter).toHaveLength(1);
+    expect(scatter[0]?.getAttribute("d")).toContain("a");
+    const square = keys(render(chartView("column", [NORTH])))[0];
+    expect([square?.tagName, square?.getAttribute("width")]).toEqual(["rect", "7"]);
+  });
+
+  it("lists a bar chart's series bottom up and leaves out deleted entries", () => {
+    expect(
+      texts(render(chartView("bar", [NORTH, SOUTH])), ".sheetwrite-chart-legend-item text"),
+    ).toEqual(["South", "North"]);
+    const deleted = render(chartView("column", [NORTH, SOUTH], { deletedLegendEntries: [0] }));
+    expect(texts(deleted, ".sheetwrite-chart-legend-item text")).toEqual(["South"]);
+  });
+
+  it("puts a Top Right legend at the top and lets an overlaid legend keep the plot's size", () => {
+    const corner = render(chartView("column", [NORTH, SOUTH], { legend: "topRight" }));
+    const right = render(chartView("column", [NORTH, SOUTH], { legend: "right" }));
+    const first_y = (svg: Element) =>
+      number_attribute(svg.querySelector(".sheetwrite-chart-legend-item text"), "y");
+    expect(first_y(corner)).toBeLessThan(first_y(right));
+    // The plot keeps the chart's width under a Top Right legend.
+    expect(plot_right(corner)).toBeGreaterThan(plot_right(right));
+    const overlaid = render(
+      chartView("column", [NORTH, SOUTH], { legend: "right", legendOverlay: true }),
+    );
+    expect(plot_right(overlaid)).toBeGreaterThan(plot_right(right));
+    expect(overlaid.lastElementChild?.getAttribute("class")).toBe("sheetwrite-chart-legend");
+  });
+
+  it("wraps a bottom legend that does not fit into equal columns", () => {
+    const names = [
+      "North America",
+      "South America",
+      "Western Europe",
+      "Eastern Europe",
+      "Asia Pacific",
+      "Middle East and Africa",
+    ];
+    const series = names.map((name) => seriesView(name, [1, 2]));
+    const svg = render(chartView("column", series, { legend: "bottom" }));
+    const items = [...svg.querySelectorAll(".sheetwrite-chart-legend-item text")];
+    const xs = [...new Set(items.map((item) => number_attribute(item, "x")))];
+    const ys = [...new Set(items.map((item) => number_attribute(item, "y")))];
+    expect(ys.length).toBeGreaterThan(1);
+    // Entries in one column share their x, so there are fewer distinct xs than entries.
+    expect(xs.length).toBeLessThan(items.length);
+    expect(xs.length * ys.length).toBeGreaterThanOrEqual(items.length);
+  });
 });
