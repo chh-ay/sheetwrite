@@ -168,6 +168,26 @@ fn date_and_time_functions() {
     );
 }
 
+/// Verified in Excel 16.0.20625: EDATE and EOMONTH treat February 1900 as a
+/// month without the leap day, serial 0 is the day before January 1, 1900,
+/// and WEEKNUM's ISO type starts week 1 on the first Monday of 1900.
+#[test]
+fn month_arithmetic_and_week_numbers_around_serial_0() {
+    assert_results(&[
+        ("=EOMONTH(1,1)", "59"),
+        ("=EOMONTH(60,0)", "59"),
+        ("=EOMONTH(0,0)", "31"),
+        ("=EOMONTH(0,1)", "59"),
+        ("=EDATE(31,1)", "59"),
+        ("=EDATE(60,0)", "59"),
+        ("=EDATE(60,1)", "89"),
+        ("=EDATE(90,-1)", "59"),
+        ("=EDATE(0,1)", "31"),
+        ("=WEEKNUM(1,21)", "52"),
+        ("=WEEKNUM(8,21)", "1"),
+    ]);
+}
+
 /// The NETWORKDAYS.INTL, WORKDAY.INTL, ISOWEEKNUM and DATEDIF examples,
 /// holidays, weekend masks, reversed dates, the 1900 leap day and errors.
 #[cfg(feature = "analysis")]
@@ -205,6 +225,10 @@ fn calendar_functions() {
             ("=DATEDIF(1,2,\"Q\")", "#NUM!"),
             ("=ISOWEEKNUM(-1)", "#NUM!"),
             ("=NETWORKDAYS.INTL(1,5,1,B1)", "#NUM!"),
+            // Verified in Excel 16.0.20625: serial 1 is a Sunday.
+            ("=ISOWEEKNUM(1)", "52"),
+            ("=ISOWEEKNUM(8)", "1"),
+            ("=ISOWEEKNUM(0)", "52"),
         ],
     );
 }
@@ -234,7 +258,7 @@ fn analysis_text_functions() {
             (r#"=TEXTAFTER("éÉend","é",2,1)"#, "end"),
             (r#"=TEXTBEFORE("abc","",-1)"#, "abc"),
             (r#"=TEXTAFTER("abc","",-1)"#, ""),
-            (r#"=TEXTBEFORE("","x")"#, ""),
+            (r#"=TEXTBEFORE("","x")"#, "#N/A"),
             (r#"=TEXTBEFORE("a","x",,,, "missing")"#, "missing"),
             (r#"=TEXTAFTER("a-b","-",,,,1/0)"#, "b"),
             // An array of delimiters: the first match of any of them counts.
@@ -336,8 +360,17 @@ fn analysis_text_functions() {
                 r#"=ARRAYTOTEXT(TEXTSPLIT("aXbxc","x",,FALSE,1),1)"#,
                 r#"{"a","b","c"}"#,
             ),
-            ("=ARRAYTOTEXT(B1:C2,1)", r#"{"say ""hi""",2;TRUE,""}"#),
+            ("=ARRAYTOTEXT(B1:C2,1)", r#"{"say ""hi""",2;TRUE,}"#),
             ("=ARRAYTOTEXT(B1:C2)", "say \"hi\", 2, TRUE, "),
+            // Verified in Excel 16.0.20625: empty text, and a single error.
+            (r#"=TEXTSPLIT("",",")"#, "#VALUE!"),
+            (r#"=TEXTAFTER(""," ")"#, "#N/A"),
+            (r#"=TEXTBEFORE(""," ",,,1)"#, "#N/A"),
+            (r#"=TEXTAFTER("","")"#, ""),
+            (r#"=TEXTAFTER(""," ",,,,"none")"#, "none"),
+            (r#"=TEXTAFTER(""," ",-1)"#, "#VALUE!"),
+            ("=ARRAYTOTEXT(1/0,1)", "#DIV/0!"),
+            ("=ARRAYTOTEXT({1,2}/0)", "#DIV/0!, #DIV/0!"),
         ],
     );
 }

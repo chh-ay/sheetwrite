@@ -928,7 +928,15 @@ impl Axis {
                 group
             } else {
                 changed = true;
-                self.insert(parent, hash, value.clone(), level as u32 + 1, row)
+                let group = AxisGroup {
+                    label: value.clone(),
+                    donor: row,
+                    parent,
+                    depth: level as u32 + 1,
+                    rows: 0,
+                    next_same_hash: NO_GROUP,
+                };
+                self.insert(hash, group)
             };
             self.groups[group as usize].rows += 1;
             parent = group;
@@ -948,16 +956,10 @@ impl Axis {
         None
     }
 
-    fn insert(&mut self, parent: u32, hash: u64, label: Value, depth: u32, donor: u32) -> u32 {
-        let next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
-        let group = AxisGroup {
-            label,
-            donor,
-            parent,
-            depth,
-            rows: 0,
-            next_same_hash,
-        };
+    /// Stores the new `group` under its key's `hash`, at the head of the
+    /// chain of groups whose keys share it.
+    fn insert(&mut self, hash: u64, mut group: AxisGroup) -> u32 {
+        group.next_same_hash = self.by_hash.get(&hash).copied().unwrap_or(NO_GROUP);
 
         let index = if let Some(index) = self.free.pop() {
             self.groups[index as usize] = group;
@@ -1647,30 +1649,44 @@ impl Partial {
             }
             CONTRIBUTION_ERROR if aggregation.shows_errors() => {
                 let error = FormulaError::from_slot(payload).unwrap_or(FormulaError::Value);
-                if adding {
-                    self.errors.get_or_insert_default().insert(row, error);
-                } else if let Some(errors) = &mut self.errors {
-                    errors.remove(&row);
-                    if errors.is_empty() {
-                        self.errors = None;
-                    }
-                }
+                self.count_error(row, error, adding);
                 None
             }
             _ => None,
         };
 
         if let Some(key) = multiset_key.filter(|_| aggregation.keeps_multiset()) {
-            let multiset = self.multiset.get_or_insert_default();
-            if adding {
-                *multiset.entry(key).or_insert(0) += 1;
-            } else if let Some(count) = multiset.get_mut(&key) {
-                *count -= 1;
-                if *count == 0 {
-                    multiset.remove(&key);
-                    if multiset.is_empty() {
-                        self.multiset = None;
-                    }
+            self.count_key(key, adding);
+        }
+    }
+
+    /// Adds or removes the `error` of source `row`. Inlined into
+    /// [`Self::update`], as its body was.
+    #[inline(always)]
+    fn count_error(&mut self, row: u32, error: FormulaError, adding: bool) {
+        if adding {
+            self.errors.get_or_insert_default().insert(row, error);
+        } else if let Some(errors) = &mut self.errors {
+            errors.remove(&row);
+            if errors.is_empty() {
+                self.errors = None;
+            }
+        }
+    }
+
+    /// Adds or removes one occurrence of `key` in the multiset. Inlined into
+    /// [`Self::update`], as its body was.
+    #[inline(always)]
+    fn count_key(&mut self, key: (u8, u64), adding: bool) {
+        let multiset = self.multiset.get_or_insert_default();
+        if adding {
+            *multiset.entry(key).or_insert(0) += 1;
+        } else if let Some(count) = multiset.get_mut(&key) {
+            *count -= 1;
+            if *count == 0 {
+                multiset.remove(&key);
+                if multiset.is_empty() {
+                    self.multiset = None;
                 }
             }
         }

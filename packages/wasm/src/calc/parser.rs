@@ -659,7 +659,12 @@ impl<'a> Parser<'a, '_> {
                 })),
             });
         }
-        let AreaEnd::Cell(row, col, cell_flags) = start else {
+        let AreaEnd::Cell(CellRef {
+            row,
+            column: col,
+            flags: cell_flags,
+        }) = start
+        else {
             return Err(LONE_AXIS.into());
         };
         let flags = cell_flags.with_quoted(quoted);
@@ -696,8 +701,8 @@ impl<'a> Parser<'a, '_> {
         ) = if matches!(self.peek(), Some(Tok::Colon)) {
             let _ = self.next();
             (false, self.area_after_colon(start)?)
-        } else if let AreaEnd::Cell(row, col, flags) = start {
-            (true, normalize_range(row, col, flags, row, col, flags))
+        } else if let AreaEnd::Cell(cell) = start {
+            (true, normalize_range(cell, cell))
         } else {
             return Err(LONE_AXIS.into());
         };

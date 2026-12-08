@@ -4,8 +4,9 @@
 use crate::calc::{
     bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
     refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RefFlags,
-    SheetRef, SheetResolver, SpanPlacer, TableRefresh, UnresolvedStructuredRef, WrittenNames,
+    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RangeFlags,
+    RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, TableRefresh,
+    UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::convert::{u32_from_usize, usize_from_u32};
@@ -287,44 +288,31 @@ impl ReadSet {
     /// read in place. The shift travels as an argument, not a thread-local
     /// read per reference.
     fn collect(&mut self, ast: &Ast, names: NameScope<'_>, shift: (u32, u32)) {
-        let formula_sheet = names.sheet;
-        let collect = |reads: &mut Self, child: &Ast| reads.collect(child, names, shift);
+        let placed_cell = |sheet: u32, row: u32, col: u32, flags: RefFlags| {
+            let (placed_row, placed_col) = shifted_cell(shift, row, col, flags);
+            AbsCellKey {
+                sheet,
+                row: placed_row,
+                col: placed_col,
+            }
+        };
+        let placed_range = |sheet: u32, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
+            shifted_range(shift, sheet, start, end, flags)
+        };
         match ast {
-            Ast::LetSlot { expression, .. } => collect(self, expression),
+            Ast::LetSlot { expression, .. } => self.collect(expression, names, shift),
             Ast::DefinedName(id, _) => self.collect_name(*id, names, shift),
             Ast::Cell(row, col, flags) => {
-                let (placed_row, placed_col) = shifted_cell(shift, *row, *col, *flags);
-                self.push_cell(AbsCellKey {
-                    sheet: formula_sheet,
-                    row: placed_row,
-                    col: placed_col,
-                });
+                self.push_cell(placed_cell(names.sheet, *row, *col, *flags));
             }
             Ast::AbsCell(sheet, row, col, flags) => {
-                let (placed_row, placed_col) = shifted_cell(shift, *row, *col, *flags);
-                self.push_cell(AbsCellKey {
-                    sheet: sheet.handle,
-                    row: placed_row,
-                    col: placed_col,
-                });
+                self.push_cell(placed_cell(sheet.handle, *row, *col, *flags));
             }
-            Ast::Range(row_start, col_start, row_end, col_end, flags) => {
-                self.push_range(shifted_range(
-                    shift,
-                    formula_sheet,
-                    (*row_start, *col_start),
-                    (*row_end, *col_end),
-                    *flags,
-                ));
+            Ast::Range(r0, c0, r1, c1, flags) => {
+                self.push_range(placed_range(names.sheet, (*r0, *c0), (*r1, *c1), *flags));
             }
-            Ast::AbsRange(sheet, row_start, col_start, row_end, col_end, flags) => {
-                self.push_range(shifted_range(
-                    shift,
-                    sheet.handle,
-                    (*row_start, *col_start),
-                    (*row_end, *col_end),
-                    *flags,
-                ));
+            Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
+                self.push_range(placed_range(sheet.handle, (*r0, *c0), (*r1, *c1), *flags));
             }
             Ast::Structured(reference) => self.push_range(CellRange::new(
                 reference.sheet,
@@ -333,65 +321,25 @@ impl ReadSet {
                 reference.row_end,
                 reference.col,
             )),
-            Ast::SheetSpan(span) => {
-                for &sheet in &span.sheets {
-                    self.push_range(shifted_range(
-                        shift,
-                        sheet,
-                        (span.row_start, span.col_start),
-                        (span.row_end, span.col_end),
-                        span.flags,
-                    ));
-                }
-            }
+            Ast::SheetSpan(span) => self.push_span(span, shift),
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
             Ast::Func(Func::Areas, ..) => {}
-            // SUMIF and AVERAGEIF read as many sum cells as the criteria
-            // range has, whatever size the sum range is written with.
             Ast::Func(Func::SumIf | Func::AverageIf, args, _) if args.len() == 3 => {
-                for arg in args {
-                    collect(self, arg);
-                }
-                if let (Some(criteria), Some(sum)) = (
-                    crate::eval::static_range(&args[0], names),
-                    crate::eval::static_range(&args[2], names),
-                ) {
-                    self.push_range(crate::eval::sum_range_extent(
-                        sum,
-                        criteria.row_end - criteria.row_start + 1,
-                        criteria.col_end - criteria.col_start + 1,
-                    ));
-                }
+                self.collect_conditional_sum(args, names, shift);
             }
-            // Static operands read only the shared cells; an empty
-            // intersection is a constant #NULL! and reads nothing.
-            Ast::Func(Func::Intersect, operands, _) => match intersection_range(operands, names) {
-                Ok(range) => self.push_range(range),
-                Err(FormulaError::Null) => {}
-                Err(_) => {
-                    for operand in operands {
-                        collect(self, operand);
-                    }
-                }
-            },
-            Ast::Func(_, args, _) => {
-                for arg in args {
-                    collect(self, arg);
-                }
+            Ast::Func(Func::Intersect, operands, _) => {
+                self.collect_intersection(operands, names, shift);
             }
-            Ast::UnknownFunc(call) => {
-                for arg in &call.args {
-                    collect(self, arg);
-                }
-            }
+            Ast::Func(_, args, _) => self.collect_all(args, names, shift),
+            Ast::UnknownFunc(call) => self.collect_all(&call.args, names, shift),
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                collect(self, left);
-                collect(self, right);
+                self.collect(left, names, shift);
+                self.collect(right, names, shift);
             }
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-                collect(self, inner)
+                self.collect(inner, names, shift);
             }
             Ast::SheetCell(..)
             | Ast::SheetRange(..)
@@ -408,7 +356,56 @@ impl ReadSet {
             #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::RegexPattern(_) => {}
             #[cfg(feature = "analysis")]
-            Ast::Lambda(definition) => collect(self, &definition.body),
+            Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
+        }
+    }
+
+    /// Add the reads of each of `children`; see [`Self::collect`].
+    fn collect_all(&mut self, children: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        for child in children {
+            self.collect(child, names, shift);
+        }
+    }
+
+    /// Add the range of a 3-D reference on each sheet of its span, its
+    /// relative references moved by `shift`.
+    fn push_span(&mut self, span: &SheetSpanRef, shift: (u32, u32)) {
+        for &sheet in &span.sheets {
+            self.push_range(shifted_range(
+                shift,
+                sheet,
+                (span.row_start, span.col_start),
+                (span.row_end, span.col_end),
+                span.flags,
+            ));
+        }
+    }
+
+    /// Add the reads of the three `args` of SUMIF or AVERAGEIF. Besides its
+    /// arguments, it reads as many sum cells as the criteria range has,
+    /// whatever size the sum range is written with.
+    fn collect_conditional_sum(&mut self, args: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        self.collect_all(args, names, shift);
+        if let (Some(criteria), Some(sum)) = (
+            crate::eval::static_range(&args[0], names),
+            crate::eval::static_range(&args[2], names),
+        ) {
+            self.push_range(crate::eval::sum_range_extent(
+                sum,
+                criteria.row_end - criteria.row_start + 1,
+                criteria.col_end - criteria.col_start + 1,
+            ));
+        }
+    }
+
+    /// Add the reads of an intersection. Static operands read only the
+    /// shared cells; an empty intersection is a constant #NULL! and reads
+    /// nothing. Any other operands add their own reads.
+    fn collect_intersection(&mut self, operands: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        match intersection_range(operands, names) {
+            Ok(range) => self.push_range(range),
+            Err(FormulaError::Null) => {}
+            Err(_) => self.collect_all(operands, names, shift),
         }
     }
 
@@ -647,12 +644,12 @@ pub(crate) struct FormulaEntry {
 // One per stored formula, in every workbook's formula table.
 #[cfg(target_arch = "wasm32")]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 64,
+    size_of::<FormulaEntry>() == 64,
     "FormulaEntry changed size: measure, then update this number"
 );
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 104,
+    size_of::<FormulaEntry>() == 104,
     "FormulaEntry changed size: measure, then update this number"
 );
 
@@ -1187,21 +1184,21 @@ impl FormulaEntry {
             self.reads
                 .cells
                 .len()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
             self.reads
                 .cells
                 .capacity()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
         );
         out.add_payload(
             self.reads
                 .ranges
                 .len()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
             self.reads
                 .ranges
                 .capacity()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
         );
         if let Some(ast) = &self.ast {
             ast.heap_memory_stats(out);
@@ -1377,7 +1374,7 @@ impl StringStorage {
     }
 
     pub(crate) const fn retained_bytes(&self) -> usize {
-        self.bytes.len() + self.spans.len() * std::mem::size_of::<PoolSpan>()
+        self.bytes.len() + self.spans.len() * size_of::<PoolSpan>()
     }
 
     /// A new pool that holds only the strings `marks` marks, with the map
@@ -1394,7 +1391,7 @@ impl StringStorage {
             .filter(|(_, marked)| **marked)
             .map(|(span, _)| span.len as usize)
             .sum::<usize>();
-        let live_bytes = live_utf8 + live_count * std::mem::size_of::<PoolSpan>();
+        let live_bytes = live_utf8 + live_count * size_of::<PoolSpan>();
 
         if !force
             && (self.retained_bytes() <= live_bytes.saturating_mul(2)

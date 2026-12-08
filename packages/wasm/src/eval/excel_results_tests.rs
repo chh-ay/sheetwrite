@@ -617,9 +617,10 @@ fn lookup_and_array_functions_follow_the_microsoft_rules() {
     ]);
 }
 
-/// The byte functions count one byte per character; ASC and DBCS change
-/// character width, splitting and joining voiced katakana and leaving
-/// other text alone; BAHTTEXT shows the example of its Microsoft page.
+/// The byte functions count one byte per character, and ASC and DBCS return
+/// their text unchanged, as Excel does when the editing language is not a
+/// double-byte one (verified in Excel 16.0.20625); BAHTTEXT shows the
+/// example of its Microsoft page.
 #[cfg(feature = "analysis")]
 #[test]
 fn byte_width_and_baht_functions() {
@@ -627,12 +628,11 @@ fn byte_width_and_baht_functions() {
         ("=LENB(Data!D2)", "1"),
         ("=LEFTB(Data!A3&\"ab\",2)", "3a"),
         ("=FINDB(\"x\",Data!D2)", "1"),
-        ("=DBCS(Data!D2)", "ｘ"),
+        ("=DBCS(Data!D2)", "x"),
         ("=ASC(DBCS(Data!D2&Data!A1))", "x1"),
-        ("=ASC(\"ガパヴァン\")", "ｶﾞﾊﾟｳﾞｧﾝ"),
-        ("=DBCS(\"ｶﾞﾊﾟｳﾞｧﾝ\")", "ガパヴァン"),
-        ("=DBCS(\"ｱﾞ\")", "ア゛"),
-        ("=ASC(\"日本 ヰ\")", "日本 ヰ"),
+        ("=ASC(\"ガパヴァン\")", "ガパヴァン"),
+        ("=DBCS(\"ｶﾞﾊﾟｳﾞｧﾝ\")", "ｶﾞﾊﾟｳﾞｧﾝ"),
+        ("=ASC(\"ＡＢＣ１２３\")", "ＡＢＣ１２３"),
         ("=DBCS(\"日本\")", "日本"),
         ("=BAHTTEXT(1234)", "หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน"),
     ]);
@@ -723,6 +723,36 @@ fn a_formula_that_reads_an_empty_cell_holds_0() {
         ("=COUNTBLANK(Data!F1:F2)", "2"),
         ("=TRANSPOSE(Data!F1)", "0"),
         ("=SORT(Data!F1)", "0"),
+        // Verified in Excel 16.0.20625: an empty cell given alone where an
+        // array goes is #VALUE! to these functions.
+        ("=SUMPRODUCT(Data!F1)", "#VALUE!"),
+        ("=SUMPRODUCT(Data!A1,Data!F1)", "#VALUE!"),
+        ("=SUMPRODUCT(Data!F1:F2)", "0"),
+        ("=MODE.SNGL(Data!F1,2,2)", "#VALUE!"),
+        ("=MODE.SNGL(Data!F1:F2,2,2)", "2"),
+        ("=EOMONTH(Data!F1,0)", "31"),
+        #[cfg(feature = "analysis")]
+        ("=MODE(Data!F1,2,2)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=MODE.MULT(Data!F1,2,2)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=WRAPCOLS(Data!F1,3)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=WRAPROWS(Data!F1,3)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=ARRAYTOTEXT(Data!F1)", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=VALUETOTEXT(Data!F1,1)", ""),
+        #[cfg(feature = "analysis")]
+        ("=TEXTSPLIT(Data!F1,\",\")", "#VALUE!"),
+        #[cfg(feature = "analysis")]
+        ("=TEXTAFTER(Data!F1,\"x\")", "#N/A"),
+        #[cfg(feature = "analysis")]
+        ("=SERIESSUM(Data!F1,0,1,{1,2})", "#NUM!"),
+        #[cfg(feature = "analysis")]
+        ("=XNPV(Data!F1,{-100,110},{39448,39508})", "#NUM!"),
+        #[cfg(feature = "analysis")]
+        ("=VDB(Data!F1,300,10,0,1)", "-300"),
         #[cfg(feature = "analysis")]
         ("=LAMBDA(cell,cell)(Data!F1)", "0"),
     ]);
@@ -819,6 +849,13 @@ fn text_applies_the_number_format_codes() {
         ("=TEXT(40944,\"ddd, dd\")", "Sun, 05"),
         ("=TEXT(0.5,\"h:mm AM/PM\")", "12:00 PM"),
         ("=TEXT(0.75,\"h:mm:ss A/P\")", "6:00:00 P"),
+        // Verified in Excel 16.0.20625: AM/PM shows in capitals however it is
+        // written, while A/P keeps each letter's case.
+        ("=TEXT(0.75,\"h:mm am/pm\")", "6:00 PM"),
+        ("=TEXT(0.25,\"h:mm Am/Pm\")", "6:00 AM"),
+        ("=TEXT(0.75,\"h am/pm mm\")", "6 PM 00"),
+        ("=TEXT(0.25,\"h:mm a/P\")", "6:00 a"),
+        ("=TEXT(0.75,\"h:mm a/P\")", "6:00 P"),
         ("=TEXT(TIME(13,5,9),\"h:m:s\")", "13:5:9"),
         (
             "=TEXT(TIME(1,2,3)+0.5/86400,\"hh:mm:ss.00\")",

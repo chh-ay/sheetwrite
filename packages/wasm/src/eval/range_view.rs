@@ -435,7 +435,7 @@ impl<'a> RangeView<'a> {
     /// array byte budget.
     fn check_text_budget(&self, cells: usize) -> Result<(), FormulaError> {
         let mut bytes = cells
-            .checked_mul(std::mem::size_of::<Value>())
+            .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
         for col in self.col_start..self.col_start + self.cols {
             for row in self.row_start..self.row_start + self.rows {
