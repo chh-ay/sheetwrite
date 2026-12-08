@@ -41,8 +41,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
     'ARRAYTOTEXT({TRUE,#VALUE!;1234.01234,"Seattle"},0)="TRUE, #VALUE!, 1234.01234, Seattle"',
     'ARRAYTOTEXT({TRUE,#VALUE!;1234.01234,"Seattle"},1)="{TRUE,#VALUE!;1234.01234,""Seattle""}"',
   ],
-  // Katakana shown as images on the page (full-width エクセル -> half-width ｴｸｾﾙ).
-  ASC: ['ASC("エクセル")="ｴｸｾﾙ"', 'ASC("EXCEL")="EXCEL"'],
+  // The page converts katakana width under a double-byte editing language;
+  // Excel with a single-byte one, as Sheetwrite assumes, returns the text
+  // unchanged (verified in Excel 16.0.20625).
+  ASC: ['ASC("エクセル")="エクセル"', 'ASC("EXCEL")="EXCEL"'],
   ASIN: ["ASIN(0)=0", "ABS(ASIN(1)-PI()/2)<1E-15"],
   ASINH: ["ASINH(0)=0", "ABS(SINH(ASINH(2))-2)<1E-14"],
   ATAN: ["ATAN(0)=0", "ABS(ATAN(1)-PI()/4)<1E-15"],
@@ -237,9 +239,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
     "ABS(DB(1000000,100000,6,1,7)-(186083.33))<5E-3",
     "ABS(DB(1000000,100000,6,7,7)-(15845.1))<5E-3",
   ],
-  // Katakana shown as images on the page (half-width ｴｸｾﾙ to full-width エクセル). Second assertion
-  // from the argument text: text with no half-width letters or katakana is not changed.
-  DBCS: ['DBCS("ｴｸｾﾙ")="エクセル"', 'DBCS("エクセル")="エクセル"'],
+  // The page converts katakana width under a double-byte editing language;
+  // Excel with a single-byte one returns the text unchanged (verified in
+  // Excel 16.0.20625).
+  DBCS: ['DBCS("ｴｸｾﾙ")="ｴｸｾﾙ"', 'DBCS("エクセル")="エクセル"'],
   DCOUNT: ['DCOUNT(E1:I7,"Age",K1:M2)=1', "DCOUNT(E1:I7,3,K1:M2)=1"],
   DCOUNTA: ['DCOUNTA(E1:I7,"Profit",K1:M2)=1', "DCOUNTA(E1:I7,5,K1:M2)=1"],
   DDB: ["ABS(DDB(2400,300,10*365,1)-(1.32))<5E-3", "ABS(DDB(2400,300,10,2,1.5)-(306))<5E-3"],

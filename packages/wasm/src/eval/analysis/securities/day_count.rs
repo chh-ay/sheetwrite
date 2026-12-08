@@ -5,7 +5,7 @@
 //! coupon dates step back from maturity one period at a time, so a day that
 //! a short month clamps stays clamped.
 
-use super::super::super::date::{date_parts, date_serial, YearMonthDay};
+use super::super::super::date::{date_parts, date_serial, days_from_civil, YearMonthDay};
 use crate::types::FormulaError;
 
 const MONTHS_PER_YEAR: i64 = 12;
@@ -67,10 +67,13 @@ impl Basis {
         }
     }
 
-    /// The days in a regular coupon period from `previous` to `next`.
+    /// The days in a regular coupon period from `previous` to `next`. The
+    /// actual basis counts real days, without serial 60's February 29, 1900:
+    /// the coupon period from November 15, 1899 to May 15, 1900 has 181
+    /// (verified in Excel 16.0.20625).
     pub(crate) fn period_days(self, previous: Date, next: Date, frequency: f64) -> f64 {
         match self {
-            Self::ActualActual => actual_days(previous, next),
+            Self::ActualActual => real_days(previous, next),
             Self::Actual365 => DAYS_PER_YEAR / frequency,
             Self::UsThirty | Self::Actual360 | Self::EuropeanThirty => {
                 DAYS_PER_30_360_YEAR / frequency
@@ -109,14 +112,31 @@ pub(crate) struct Date {
 }
 
 impl Date {
-    /// Reads a date serial. Excel truncates the time of day. A serial that
-    /// is not a date is `#VALUE!`, as the function pages say.
+    /// Serial 0, which Excel shows as 1900-01-00: the earliest date a
+    /// security function reads, and where a coupon date before 1900 stops.
+    pub(crate) const DAY_ZERO: Self = Self {
+        year: 1900,
+        month: 1,
+        day: 0,
+    };
+    const FIRST_OF_1900: Self = Self {
+        year: 1900,
+        month: 1,
+        day: 1,
+    };
+
+    /// Reads a date serial. Excel truncates the time of day. A negative
+    /// serial is not a date and is `#VALUE!`; serial 0 is 1900-01-00
+    /// (verified in Excel 16.0.20625).
     #[inline(never)]
     pub(crate) fn from_serial(serial: f64) -> Result<Self, FormulaError> {
         let whole = serial.trunc();
 
-        if whole < 1.0 {
+        if whole < 0.0 {
             return Err(FormulaError::Value);
+        }
+        if whole < 1.0 {
+            return Ok(Self::DAY_ZERO);
         }
 
         let YearMonthDay { year, month, day } = date_parts(whole).ok_or(FormulaError::Value)?;
@@ -124,10 +144,20 @@ impl Date {
         Ok(Self { year, month, day })
     }
 
-    /// The date serial, or NaN for a date after the last Excel date.
+    /// The date serial, or NaN for a date after the last Excel date. A date
+    /// before 1900 counts real days back from 1900-01-01, serial 1.
     #[inline(never)]
     pub(crate) fn serial(self) -> f64 {
+        if self < Self::FIRST_OF_1900 {
+            return 1.0 - real_days(self, Self::FIRST_OF_1900);
+        }
         date_serial(self.year, self.month, self.day).unwrap_or(f64::NAN)
+    }
+
+    /// The days since an arbitrary fixed day in the real calendar, which has
+    /// no February 29, 1900.
+    fn calendar_day(self) -> i64 {
+        days_from_civil(self.year, self.month, self.day)
     }
 
     pub(crate) const fn month(self) -> i64 {
@@ -211,6 +241,19 @@ impl Coupons {
             remaining: elapsed_months as f64 * frequency / MONTHS_PER_YEAR as f64,
         }
     }
+
+    /// Whether the previous coupon date falls before serial 0, so the
+    /// coupon count and the bond functions that need it are #NUM! (verified
+    /// in Excel 16.0.20625).
+    pub(crate) fn starts_before_excel_dates(self) -> bool {
+        self.previous < Date::DAY_ZERO
+    }
+
+    /// The previous coupon date as COUPPCD and COUPDAYBS see it: no earlier
+    /// than serial 0.
+    pub(crate) fn excel_previous(self) -> Date {
+        self.previous.max(Date::DAY_ZERO)
+    }
 }
 
 pub(crate) const fn period_months(frequency: f64) -> i64 {
@@ -219,6 +262,11 @@ pub(crate) const fn period_months(frequency: f64) -> i64 {
 
 pub(crate) fn actual_days(start: Date, end: Date) -> f64 {
     end.serial() - start.serial()
+}
+
+/// The days from `start` to `end` in the real calendar.
+fn real_days(start: Date, end: Date) -> f64 {
+    (end.calendar_day() - start.calendar_day()) as f64
 }
 
 /// US 30/360 days. A start date on the 31st or on the last day of February
@@ -285,7 +333,8 @@ fn actual_year_days(start: Date, end: Date) -> f64 {
             day: 1,
         };
 
-        return actual_days(first, after_last) / years as f64;
+        // Real days, so 1900 has 365 (verified in Excel 16.0.20625).
+        return real_days(first, after_last) / years as f64;
     }
 
     if holds_leap_day(start, end) {

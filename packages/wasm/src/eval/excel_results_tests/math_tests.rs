@@ -55,6 +55,9 @@ fn analysis_math_functions() {
             "=SERIESSUM(PI()/4,0,2,{1,-0.5,0.0416666666666667,-0.00138888888888889})",
             "~0.707103",
         ),
+        // Verified in Excel 16.0.20625: each term is x^power as POWER gives it.
+        ("=SERIESSUM(0,0,1,{1,2})", "#NUM!"),
+        ("=SERIESSUM(0,1,1,{1,2})", "0"),
     ]);
 }
 
@@ -196,6 +199,10 @@ fn math_functions() {
             ("=EVEN(9223372036854775808)", "#NUM!"),
             ("=ODD(-9223372036854775808)", "#NUM!"),
             ("=MROUND(1E308,1E-308)=1E308", "TRUE"),
+            // Verified in Excel 16.0.20625: a text or logical value given
+            // directly counts as 0.
+            ("=SUMPRODUCT(\"2\",3)", "0"),
+            ("=SUMPRODUCT(TRUE)", "0"),
         ],
     );
 }
