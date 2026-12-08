@@ -80,9 +80,8 @@ function changed(
 }
 
 // Each foundation input reaches every primitive it shapes. The exceptions are
-// by design: a check, radio and switch are sized by the text alone, a tooltip
-// has its own density, a radio and a switch are always round and a chip is
-// always a pill; a swatch shows its own colour and a resting row has no fill.
+// by design: a radio and a switch are always round and a chip is always a
+// pill; a swatch shows its own colour and a resting row has no fill.
 test.describe("CSS primitives @portability", () => {
   const cases: readonly {
     input: string;
@@ -91,20 +90,10 @@ test.describe("CSS primitives @portability", () => {
     unaffected: readonly Primitive[];
   }[] = [
     { input: "font", value: "17", aspect: "size", unaffected: [] },
+    { input: "unit", value: "6", aspect: "size", unaffected: [] },
     {
-      input: "py",
-      value: "0.9",
-      aspect: "size",
-      unaffected: [
-        "sheetwrite-check",
-        "sheetwrite-radio",
-        "sheetwrite-switch",
-        "sheetwrite-tooltip",
-      ],
-    },
-    {
-      input: "policy",
-      value: "1",
+      input: "radius",
+      value: "2",
       aspect: "radius",
       unaffected: ["sheetwrite-radio", "sheetwrite-switch", "sheetwrite-chip"],
     },

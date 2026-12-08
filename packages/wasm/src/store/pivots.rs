@@ -1368,6 +1368,11 @@ impl CellStore {
             return;
         };
         let finished = |sheet: usize| sheets.clone().into_iter().any(|done| done == sheet);
+        let changes = PassChanges {
+            sheets: &self.sheets,
+            slots: &self.formula_slots,
+            affected,
+        };
 
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
@@ -1385,14 +1390,7 @@ impl CellStore {
                     } else {
                         &mut dependency_changes
                     };
-                    capture_source(
-                        &self.sheets[rect.sheet],
-                        rect,
-                        finished(rect.sheet),
-                        affected,
-                        pending,
-                        &self.formula_slots,
-                    );
+                    capture_source(changes, rect, finished(rect.sheet), pending);
                 }
                 if !dependency_changes.is_empty() {
                     pivot.pending.rebuild = true;
@@ -1590,7 +1588,8 @@ impl CellStore {
         });
         if let Some(layout) = intact {
             if let Some(offsets) = cache.take_changes(layout) {
-                return self.write_pivot_cells(owner, anchor, cache, layout, &offsets);
+                let at = AbsCellKey::from_local(owner, anchor);
+                return self.write_pivot_cells(at, cache, layout, &offsets);
             }
         } else {
             cache.clear_changes();
@@ -1627,6 +1626,22 @@ impl CellStore {
             return self.show_pivot_error(owner, pivot, FormulaError::Spill, Some(range));
         }
 
+        self.install_pivot_output(owner, pivot, layout, range)
+    }
+
+    /// Places the output of `layout` at `range`, the pivot's admitted
+    /// footprint, then writes its measure values, which the cache's output
+    /// leaves blank. Returns whether a cell changed.
+    fn install_pivot_output(
+        &mut self,
+        owner: usize,
+        pivot: &mut Pivot,
+        layout: PivotLayout,
+        range: SpillRange,
+    ) -> bool {
+        let Some(cache) = pivot.cache.as_ref() else {
+            return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
+        };
         let measure_cells = match &pivot.saved.source {
             SourceRef::Model { table, fields } => {
                 self.pivot_measure_cells(cache, &layout, table, fields)
@@ -1644,6 +1659,7 @@ impl CellStore {
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
+                let anchor = pivot.saved.anchor;
                 self.write_pivot_values(owner, anchor, cols, measure_cells) || placed_changed
             }
             Err(error) => {
@@ -1729,11 +1745,10 @@ impl CellStore {
         Ok(())
     }
 
-    /// Writes the changed `offsets` of installed output in place.
+    /// Writes the changed `offsets` of the output installed at `at` in place.
     fn write_pivot_cells(
         &mut self,
-        owner: usize,
-        anchor: CellKey,
+        at: AbsCellKey,
         cache: &PivotCache,
         layout: &PivotLayout,
         offsets: &[usize],
@@ -1750,7 +1765,7 @@ impl CellStore {
         let values = offsets
             .iter()
             .map(|&offset| (offset, cache.cell(layout, offset)));
-        self.write_pivot_values(owner, anchor, layout.cols, values)
+        self.write_pivot_values(at.sheet as usize, at.local(), layout.cols, values)
     }
 
     /// Writes `(offset, value)` cells into installed output that is `cols`
@@ -1953,17 +1968,31 @@ impl CellStore {
     }
 }
 
+/// What a pass changed, as pivots read it before the pass clears it: the
+/// sheets, whose dirty seeds name their written cells, and the formula
+/// results stored in the pass, whose ids `slots` resolves.
+#[derive(Clone, Copy)]
+struct PassChanges<'a> {
+    sheets: &'a [SheetData],
+    slots: &'a FormulaStore,
+    affected: Option<&'a FormulaWork>,
+}
+
 /// Records in `pending` the changes to the source `rect`: the dirty seeds of
 /// its sheet when `capture_dirty` (the pass finished that sheet), and the
-/// formula results in `affected`.
+/// formula results the pass stored.
 fn capture_source(
-    data: &SheetData,
+    changes: PassChanges<'_>,
     rect: SourceRect,
     capture_dirty: bool,
-    affected: Option<&FormulaWork>,
     pending: &mut Pending,
-    slots: &FormulaStore,
 ) {
+    let PassChanges {
+        sheets,
+        slots,
+        affected,
+    } = changes;
+    let data = &sheets[rect.sheet];
     if pending.rebuild {
         return;
     }

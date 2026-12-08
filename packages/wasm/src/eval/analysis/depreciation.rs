@@ -78,10 +78,13 @@ fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
     let end = number_arg(values, 4, None)?;
     let no_switch = bool_arg(values, 6, Some(false))?;
 
-    ensure(asset.cost >= 0.0 && asset.salvage >= 0.0 && asset.salvage <= asset.cost)?;
+    ensure(asset.cost >= 0.0 && asset.salvage >= 0.0)?;
     ensure(asset.life > 0.0 && asset.factor > 0.0)?;
     ensure(start >= 0.0 && start <= end && end <= asset.life && end <= MAX_PERIODS)?;
 
+    if asset.salvage > asset.cost {
+        return Ok(asset.appreciation_between(start, end, no_switch));
+    }
     if no_switch {
         Ok(asset.declining_between(start, end))
     } else {
@@ -97,6 +100,19 @@ struct Asset {
 }
 
 impl Asset {
+    /// An asset whose salvage is above its cost: with the switch to straight
+    /// line, the whole negative difference falls in the first period and a
+    /// fraction of it takes that fraction; without it nothing is
+    /// depreciated. `VDB(100,300,10,0,0.5)` is -100 (verified in Excel
+    /// 16.0.20625).
+    fn appreciation_between(&self, start: f64, end: f64, no_switch: bool) -> f64 {
+        let first_period_share = end.min(1.0) - start.min(1.0);
+        if no_switch || first_period_share <= 0.0 {
+            return 0.0;
+        }
+        (self.cost - self.salvage) * first_period_share
+    }
+
     /// The declining balance depreciation of one whole period, as DDB.
     fn declining_balance(&self, cost: f64, period: f64) -> f64 {
         let full_rate = self.factor / self.life;

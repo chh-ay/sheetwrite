@@ -43,7 +43,9 @@ pub(super) fn host_clock_serial() -> f64 {
     milliseconds as f64 / MILLISECONDS_PER_DAY + UNIX_EPOCH_SERIAL as f64
 }
 
-fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
+/// The days from 1970-01-01 to a date of the real (proleptic Gregorian)
+/// calendar, which has no February 29, 1900.
+pub(super) fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
     year -= i64::from(month <= 2);
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
@@ -335,10 +337,13 @@ fn second_follows(rest: &[u8]) -> bool {
     false
 }
 
+/// The length of `am/pm` at the start of a lowercase code.
+const AM_PM_LEN: usize = 5;
+
 /// The length of `am/pm` or `a/p` at the start of a lowercase code, or 0.
 fn meridiem_len(rest: &[u8]) -> usize {
     if rest.starts_with(b"am/pm") {
-        5
+        AM_PM_LEN
     } else if rest.starts_with(b"a/p") {
         3
     } else {
@@ -380,7 +385,9 @@ fn date_name(
 }
 
 /// The text at `index` of a date or time section that shows no number, and
-/// how many bytes it takes: `AM/PM` or `A/P` as the code spells it, quoted
+/// how many bytes it takes: `AM`/`PM` in capitals however `am/pm` is
+/// written, `A/P` as the code spells each letter (verified in Excel
+/// 16.0.20625), quoted
 /// text, an escaped character, padding, or a run of bytes that start no
 /// code. `code` is `section` in lowercase; both are UTF-8, and every cut
 /// falls between characters, so the text stays UTF-8.
@@ -400,6 +407,9 @@ fn text_part<'s>(
     let next_end = (index + 2 + continuation).min(code.len());
     let meridiem = meridiem_len(&code[index..]);
     let (shown, used) = match code[index] {
+        b'a' if meridiem == AM_PM_LEN => {
+            return (if is_before_noon { b"AM" } else { b"PM" }, meridiem);
+        }
         b'a' if meridiem > 0 => {
             let split = index + meridiem / 2;
             if is_before_noon {
@@ -555,8 +565,24 @@ const fn is_leap_year(year: i64) -> bool {
     year == 1900 || (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))
 }
 
+/// The days of a month in the real calendar, where February 1900 has 28.
+/// EDATE and EOMONTH count months this way, though serial 60 shows as
+/// February 29, 1900: `EOMONTH(1,1)` and `EDATE(60,0)` are 59 (verified in
+/// Excel 16.0.20625).
+fn calendar_days_in_month(year: i64, month: i64) -> i64 {
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    days_from_civil(next_year, next_month, 1) - days_from_civil(year, month, 1)
+}
+
+/// EDATE and EOMONTH. Serial 0 is 1900-01-00, so `EOMONTH(0,0)` is 31 and
+/// `EDATE(0,1)` is day 0 of February, January 31.
 fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, FormulaError> {
-    let YearMonthDay { year, month, day } = date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay { year, month, day } =
+        excel_date_parts(serial as f64).ok_or(FormulaError::Num)?;
     let total_months = year
         .checked_mul(12)
         .and_then(|value| value.checked_add(month - 1))
@@ -567,12 +593,14 @@ fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, Formu
     if !(0..=9999).contains(&target_year) {
         return Err(FormulaError::Num);
     }
+    let month_days = calendar_days_in_month(target_year, target_month);
     let target_day = if end_of_month {
-        days_in_month(target_year, target_month)
+        month_days
     } else {
-        day.min(days_in_month(target_year, target_month))
+        day.min(month_days)
     };
-    let result = exact_date(target_year, target_month, target_day).ok_or(FormulaError::Num)?;
+    let first = exact_date(target_year, target_month, 1).ok_or(FormulaError::Num)?;
+    let result = first + (target_day - 1) as f64;
     if (0.0..=MAX_DATE_SERIAL as f64).contains(&result) {
         Ok(result)
     } else {
@@ -602,13 +630,17 @@ fn weekday_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
     }
 }
 
-fn iso_week_number(serial: i64) -> Result<i64, FormulaError> {
-    let YearMonthDay { year, month, day } = date_parts(serial as f64).ok_or(FormulaError::Num)?;
-    let days = if (year, month, day) == (1900, 2, 29) {
-        days_from_civil(1900, 3, 1)
-    } else {
-        days_from_civil(year, month, day)
-    };
+/// ISOWEEKNUM and WEEKNUM's return type 21. Before March 1900 Excel's
+/// serials run one day behind the real calendar, which has no February 29,
+/// 1900, so the week follows the weekday WEEKDAY gives: serial 1 is a Sunday
+/// in week 52 of 1899, and serial 8 a Sunday in week 1 (verified in Excel
+/// 16.0.20625).
+pub(super) fn iso_week_number(serial: i64) -> Result<i64, FormulaError> {
+    const MARCH_FIRST_1900_SERIAL: i64 = 61;
+    if !(0..=MAX_DATE_SERIAL).contains(&serial) {
+        return Err(FormulaError::Num);
+    }
+    let days = days_from_civil(1900, 3, 1) + serial - MARCH_FIRST_1900_SERIAL;
     let monday_zero = (days + 3).rem_euclid(7);
     let thursday = days + 3 - monday_zero;
     let iso_year = civil_from_days(thursday).year;
@@ -906,7 +938,7 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(total.rem_euclid(SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
 )]
@@ -922,109 +954,103 @@ fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, Form
     } as f64)
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]
 pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> {
     let result = match func {
-        Func::Date => {
-            let result = require_arity(values, 3, 3).and_then(|_| {
-                let serial = date_serial(
-                    integer_arg(values, 0, None)?,
-                    integer_arg(values, 1, None)?,
-                    integer_arg(values, 2, None)?,
-                )?;
-                // The calendar starts at serial 0, so a date before it is no date.
-                if serial < 0.0 {
-                    return Err(FormulaError::Num);
-                }
-                Ok(serial)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::DateValue => {
-            let result = require_arity(values, 1, 1).and_then(|_| {
-                let text = text_arg(values, 0, None)?;
-                parse_date_value(&text).ok_or(FormulaError::Value)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Day | Func::Month | Func::Year => {
-            let result = require_arity(values, 1, 1).and_then(|_| {
-                let serial = number_arg(values, 0, None)?;
-                let YearMonthDay { year, month, day } =
-                    excel_date_parts(serial).ok_or(FormulaError::Num)?;
-                Ok(match func {
-                    Func::Day => day,
-                    Func::Month => month,
-                    Func::Year => year,
-                    _ => unreachable!(),
-                } as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Time => time_function(values).map_or_else(Value::Error, Value::number),
-        Func::TimeValue => {
-            let result = require_arity(values, 1, 1).and_then(|_| {
-                let text = text_arg(values, 0, None)?;
-                parse_time_with_date(&text)
-                    .map(|parsed| parsed.time)
-                    .ok_or(FormulaError::Value)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Hour | Func::Minute | Func::Second => {
-            time_component(values, func).map_or_else(Value::Error, Value::number)
-        }
-        Func::Days => {
-            let result = require_arity(values, 2, 2).and_then(|_| {
-                Ok((serial_date_arg(values, 0)? - serial_date_arg(values, 1)?) as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::EDate | Func::EOMonth => {
-            let result = require_arity(values, 2, 2).and_then(|_| {
-                add_months(
-                    serial_date_arg(values, 0)?,
-                    integer_arg(values, 1, None)?,
-                    func == Func::EOMonth,
-                )
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Weekday => {
-            let result = require_arity(values, 1, 2).and_then(|_| {
-                Ok(weekday_number(
-                    serial_date_arg(values, 0)?,
-                    integer_arg(values, 1, Some(1))?,
-                )? as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::WeekNum => {
-            let result = require_arity(values, 1, 2).and_then(|_| {
-                Ok(week_number(
-                    serial_date_arg(values, 0)?,
-                    integer_arg(values, 1, Some(1))?,
-                )? as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
-        Func::Workday => workday(values).map_or_else(Value::Error, Value::number),
-        Func::NetworkDays => networkdays(values).map_or_else(Value::Error, Value::number),
-        Func::YearFrac => yearfrac(values).map_or_else(Value::Error, Value::number),
-        Func::Days360 => {
-            let result = require_arity(values, 2, 3).and_then(|_| {
-                Ok(days_360(
-                    serial_date_arg(values, 0)?,
-                    serial_date_arg(values, 1)?,
-                    bool_arg(values, 2, Some(false))?,
-                )? as f64)
-            });
-            result.map_or_else(Value::Error, Value::number)
-        }
+        Func::Date => date_function(values),
+        Func::DateValue => date_value_function(values),
+        Func::Day | Func::Month | Func::Year => require_arity(values, 1, 1).and_then(|_| {
+            let serial = number_arg(values, 0, None)?;
+            let YearMonthDay { year, month, day } =
+                excel_date_parts(serial).ok_or(FormulaError::Num)?;
+            Ok(match func {
+                Func::Day => day,
+                Func::Month => month,
+                Func::Year => year,
+                _ => unreachable!(),
+            } as f64)
+        }),
+        Func::Time => time_function(values),
+        Func::TimeValue => time_value_function(values),
+        Func::Hour | Func::Minute | Func::Second => time_component(values, func),
+        Func::Days => require_arity(values, 2, 2)
+            .and_then(|_| Ok((serial_date_arg(values, 0)? - serial_date_arg(values, 1)?) as f64)),
+        Func::EDate | Func::EOMonth => require_arity(values, 2, 2).and_then(|_| {
+            add_months(
+                serial_date_arg(values, 0)?,
+                integer_arg(values, 1, None)?,
+                func == Func::EOMonth,
+            )
+        }),
+        Func::Weekday => weekday_function(values),
+        Func::WeekNum => week_num_function(values),
+        Func::Workday => workday(values),
+        Func::NetworkDays => networkdays(values),
+        Func::YearFrac => yearfrac(values),
+        Func::Days360 => days_360_function(values),
         _ => return None,
     };
-    Some(result)
+    Some(result.map_or_else(Value::Error, Value::number))
+}
+
+/// DATE(year, month, day); `#NUM!` for a date before the calendar starts.
+fn date_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 3, 3)?;
+    let serial = date_serial(
+        integer_arg(values, 0, None)?,
+        integer_arg(values, 1, None)?,
+        integer_arg(values, 2, None)?,
+    )?;
+    // The calendar starts at serial 0, so a date before it is no date.
+    if serial < 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok(serial)
+}
+
+/// DATEVALUE(text).
+fn date_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 1)?;
+    let text = text_arg(values, 0, None)?;
+    parse_date_value(&text).ok_or(FormulaError::Value)
+}
+
+/// TIMEVALUE(text): the time of day, dropping any date in the text.
+fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 1)?;
+    let text = text_arg(values, 0, None)?;
+    parse_time_with_date(&text)
+        .map(|parsed| parsed.time)
+        .ok_or(FormulaError::Value)
+}
+
+/// `WEEKDAY(serial, [return_type])`.
+fn weekday_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 2)?;
+    Ok(weekday_number(
+        serial_date_arg(values, 0)?,
+        integer_arg(values, 1, Some(1))?,
+    )? as f64)
+}
+
+/// `WEEKNUM(serial, [return_type])`.
+fn week_num_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 1, 2)?;
+    Ok(week_number(
+        serial_date_arg(values, 0)?,
+        integer_arg(values, 1, Some(1))?,
+    )? as f64)
+}
+
+/// DAYS360(start, end, [european]).
+fn days_360_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
+    require_arity(values, 2, 3)?;
+    Ok(days_360(
+        serial_date_arg(values, 0)?,
+        serial_date_arg(values, 1)?,
+        bool_arg(values, 2, Some(false))?,
+    )? as f64)
 }

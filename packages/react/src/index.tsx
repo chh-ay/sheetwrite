@@ -62,6 +62,7 @@ type GridAdapterEventHandlerName =
   | "onLoadingChange"
   | "onExportError"
   | "onKeyBindingsChange"
+  | "onCustomListsChange"
   | "onReady"
   | "onInitializationError";
 type AssertNever<Value extends never> = Value;
@@ -97,6 +98,8 @@ export interface SheetwriteGridProps<Id extends RowBridgeId = RowBridgeId>
   onExportError?: GridAdapterEventHandlers["onExportError"];
   /** Receives the user's key bindings after each change in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
+  /** Receives the user's custom lists after each change in the Custom Lists dialog. */
+  onCustomListsChange?: GridAdapterEventHandlers["onCustomListsChange"];
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: GridAdapterEventHandlers["onReady"];
   /** Additional class appended to the required `sheetwrite` host class. */
@@ -141,6 +144,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       onLoadingChange: on_loading_change,
       onExportError: on_export_error,
       onKeyBindingsChange: on_key_bindings_change,
+      onCustomListsChange: on_custom_lists_change,
       onReady: on_ready,
       rowBridge: row_bridge,
       workbook,
@@ -204,6 +208,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
         onLoadingChange: on_loading_change,
         onExportError: on_export_error,
         onKeyBindingsChange: on_key_bindings_change,
+        onCustomListsChange: on_custom_lists_change,
         onReady: on_ready,
         onInitializationError: on_initialization_error,
       };
@@ -227,6 +232,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
       on_loading_change,
       on_export_error,
       on_key_bindings_change,
+      on_custom_lists_change,
       on_ready,
       on_initialization_error,
     ]);
@@ -268,6 +274,7 @@ const SheetwriteGridComponent = forwardRef<Grid, SheetwriteGridProps>(
           onLoadingChange: (event) => handlers.current?.onLoadingChange?.(event),
           onExportError: (event) => handlers.current?.onExportError?.(event),
           onKeyBindingsChange: (event) => handlers.current?.onKeyBindingsChange?.(event),
+          onCustomListsChange: (event) => handlers.current?.onCustomListsChange?.(event),
           onReady: (event) => handlers.current?.onReady?.(event),
           onInitializationError: (error) => handlers.current?.onInitializationError?.(error),
         },

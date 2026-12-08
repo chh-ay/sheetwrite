@@ -1882,7 +1882,18 @@ const BLOCK_FIELDS = fieldRules({
 
 const validate_cell_position = recordCheck({ row: "index", col: "index" });
 const validate_merge_shape = recordCheck({ r0: "index", c0: "index", r1: "index", c1: "index" });
-const validate_sort_key = recordCheck({ col: "index", ascending: "boolean" });
+const SORT_KEY_FIELDS = fieldRules({ col: "index", ascending: "boolean" });
+
+/** A sort key: its column, direction and, optionally, a custom list of text entries. */
+function validate_sort_key(value: unknown, path: string, errors: DocumentValidationError[]): void {
+  const key = recordAt(value, path, errors);
+  if (!key) return;
+  checkFields(key, path, errors, SORT_KEY_FIELDS);
+  checkEntries(key, "customList", path, errors, (entry, entry_path, sink) => {
+    if (typeof entry !== "string") invalid(sink, entry_path, "customList entries must be strings");
+  });
+}
+
 const validate_row_group = recordCheck({ start: "index", end: "index", collapsed: "boolean" });
 
 function sheet_visibility(value: unknown): boolean {

@@ -4,14 +4,14 @@
 //!
 //! The byte functions count one byte per character, as Excel does when the
 //! default editing language is not a double-byte language, so each one
-//! evaluates with its character function.
+//! evaluates with its character function. Under such a language ASC and DBCS
+//! return their text unchanged (verified in Excel 16.0.20625).
 
 mod baht;
-mod width;
 
 use super::super::functions::{apply_func, require_arity, text_arg, FuncAccumulator};
 use crate::calc::Func;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, Value};
 
 family_functions! {
     ASC,
@@ -26,10 +26,6 @@ family_functions! {
     SEARCHB,
 }
 
-/// The longest text a width conversion may return, as for other text
-/// functions.
-const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let character_function = match function {
         Function::LENB => Func::Len,
@@ -39,26 +35,15 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
         Function::REPLACEB => Func::Replace,
         Function::FINDB => Func::Find,
         Function::SEARCHB => Func::Search,
-        Function::ASC => return convert_width(values, width::half_width),
-        Function::DBCS => return convert_width(values, width::full_width),
+        Function::ASC | Function::DBCS => return unchanged_text(values),
         Function::BAHTTEXT => return baht::baht_text(values),
     };
 
     apply_func(character_function, values)
 }
 
-fn convert_width(values: &FuncAccumulator, convert: fn(&str) -> String) -> EvalResult {
-    let result = require_arity(values, 1, 1)
+fn unchanged_text(values: &FuncAccumulator) -> EvalResult {
+    require_arity(values, 1, 1)
         .and_then(|_| text_arg(values, 0, None))
-        .and_then(|text| {
-            let converted = convert(&text);
-
-            if converted.len() > MAX_TEXT_OUTPUT_BYTES {
-                Err(FormulaError::Num)
-            } else {
-                Ok(Value::text(converted))
-            }
-        });
-
-    result.unwrap_or_else(Value::Error)
+        .map_or_else(Value::Error, Value::text)
 }

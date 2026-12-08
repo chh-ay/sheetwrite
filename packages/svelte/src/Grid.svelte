@@ -52,6 +52,7 @@ let {
   onLoadingChange: on_loading_change,
   onExportError: on_export_error,
   onKeyBindingsChange: on_key_bindings_change,
+  onCustomListsChange: on_custom_lists_change,
   onReady: on_ready,
   onInitializationError: on_initialization_error,
   grid = $bindable(),
@@ -102,6 +103,8 @@ const handlers: GridAdapterEventHandlers = {
     on_export_error?.(event),
   onKeyBindingsChange: (event: Parameters<NonNullable<typeof on_key_bindings_change>>[0]) =>
     on_key_bindings_change?.(event),
+  onCustomListsChange: (event: Parameters<NonNullable<typeof on_custom_lists_change>>[0]) =>
+    on_custom_lists_change?.(event),
   onReady: (event: Parameters<NonNullable<typeof on_ready>>[0]) => on_ready?.(event),
   onInitializationError: (error: Parameters<NonNullable<typeof on_initialization_error>>[0]) =>
     on_initialization_error?.(error),

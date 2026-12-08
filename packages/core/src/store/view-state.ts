@@ -17,6 +17,7 @@ import {
 } from "./autofilter.js";
 import { EngineHiddenRows } from "./engine-hidden-rows.js";
 import type { SheetRegistry } from "./sheet-registry.js";
+import { sortKeyArguments } from "./sort-key-arguments.js";
 import { KIND_NUMBER, KIND_STRING, KIND_BOOL } from "./wire-tags.js";
 
 const EMPTY_U32 = new Uint32Array(0);
@@ -442,15 +443,18 @@ export class StoreViewState {
       return;
     }
 
-    const cols = new Uint32Array(state.sortKeys.length);
-    const ascending = new Uint8Array(state.sortKeys.length);
-
-    for (const [i, key] of state.sortKeys.entries()) {
-      cols[i] = key.col;
-      ascending[i] = key.ascending ? 1 : 0;
-    }
-
-    this.set_order(sheet, this.wasm.sortRowsMulti(handle, cols, ascending, survivors ?? EMPTY_U32));
+    const { cols, ascending, list_lengths, list_entries } = sortKeyArguments(state.sortKeys);
+    this.set_order(
+      sheet,
+      this.wasm.sortRowsMulti(
+        handle,
+        cols,
+        ascending,
+        survivors ?? EMPTY_U32,
+        list_lengths,
+        list_entries,
+      ),
+    );
   }
 
   private run_filters(handle: number, filters: ReadonlyMap<number, ColumnFilter>): Uint32Array {

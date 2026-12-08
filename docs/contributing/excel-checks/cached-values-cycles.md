@@ -12,6 +12,6 @@ Excel writes each formula's last result in the file as the cell's cached value, 
 
 1. Download `excel-checks-0.8.0.xlsx` from the release tracker and open it, so Excel opens it in Protected View. Sheetwrite: before **Enable Editing**, every formula cell shows the value it showed in Sheetwrite, not a blank.
 2. In a new workbook, type `=A1+1` in A1 and close the circular-reference warning. Type `=1/0` in B1 and `=1=1` in C1. Save as `cached-values-excel.xlsx`.
-3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Sheetwrite writes `<c r="A1"><f>A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`.
+3. Rename a copy to `.zip` and open `xl/worksheets/sheet1.xml`. Excel 16.0.20625 writes `<c r="A1"><f ca="1">A1+1</f><v>0</v></c>`, `<c r="B1" t="e"><f>1/0</f><v>#DIV/0!</v></c>` and `<c r="C1" t="b"><f>1=1</f><v>1</v></c>`, and Sheetwrite writes the same: `ca="1"` marks the circular formula, which Excel calculates on every recalculation.
 
 Record what step 1 shows and the three cells Excel wrote in step 3.
