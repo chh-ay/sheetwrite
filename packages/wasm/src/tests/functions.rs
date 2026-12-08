@@ -13,7 +13,7 @@ use crate::convert::u32_from_usize;
 /// value left they are `#VALUE!`, as their Microsoft Support pages say.
 /// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
 /// and COUNTA pages say; the counting functions that read cells do too.
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(
@@ -202,8 +202,8 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
 /// result, and the cell shows its code. It is no formula.
 #[test]
 fn typed_error_constants_are_errors_to_every_reader() {
-    let na = u32_from_usize(crate::types::FormulaError::Na.slot());
-    let div_zero = u32_from_usize(crate::types::FormulaError::DivZero.slot());
+    let na = u32_from_usize(FormulaError::Na.slot());
+    let div_zero = u32_from_usize(FormulaError::DivZero.slot());
     let mut store = CellStore::new();
     let sheet = store.add_sheet(3, 13);
     // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.
@@ -218,9 +218,9 @@ fn typed_error_constants_are_errors_to_every_reader() {
     assert_eq!(formula_text(&store, sheet, 1, 0), "");
     // The cell read keeps the typed error's kind, so the host can tell it
     // from text; a formula's error still reads as text.
-    assert_eq!(store.get_cell(sheet, 1, 0).kind(), crate::types::KIND_ERROR);
+    assert_eq!(store.get_cell(sheet, 1, 0).kind(), KIND_ERROR);
     // A packed block names an error by its slot, as the entry's number.
-    let kinds = [crate::types::KIND_ERROR; 2];
+    let kinds = [KIND_ERROR; 2];
     assert_eq!(
         store.set_column_block_packed(
             sheet,
@@ -238,7 +238,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
             &[],
             &[],
         ),
-        crate::store::BLOCK_OK,
+        store::BLOCK_OK,
     );
     assert_eq!(shown(&store, sheet, 5, 0), "#N/A");
     assert_eq!(shown(&store, sheet, 6, 0), "");
@@ -253,10 +253,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
         .chunks(8)
         .find(|record| record[..2] == [1.0, 0.0])
         .expect("A2 is persisted");
-    assert_eq!(
-        record[2..4],
-        [f64::from(crate::types::KIND_ERROR), f64::from(na)]
-    );
+    assert_eq!(record[2..4], [f64::from(KIND_ERROR), f64::from(na)]);
 
     assert_formulas(
         &mut store,

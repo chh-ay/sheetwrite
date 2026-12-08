@@ -302,7 +302,7 @@ impl CellStore {
                 let (row, col) = (key.0 as usize, key.1 as usize);
                 if sheet.cells.contains_cell(row, col) {
                     let style = sheet.cells.style_at(sheet.cells.idx(row, col));
-                    let _ = sheet.write_cell(row, col, KIND_EMPTY, 0, style, None);
+                    let _ = sheet.write_cell(row, col, SourceCell::new(KIND_EMPTY, 0, style), None);
                 }
             }
         }

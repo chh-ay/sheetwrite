@@ -33,7 +33,7 @@ const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
     }
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the last function of the group takes the fallback arm; listing the 200 other Func variants adds nothing"
 )]
@@ -83,7 +83,7 @@ fn unary(func: Func, number: f64) -> FormulaResult<f64> {
 
 /// COT, CSC, SEC, COTH, CSCH and SECH: one over TAN, SIN, COS, TANH, SINH
 /// and COSH. A zero denominator is `#DIV/0!`.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the last function of the group takes the fallback arm; listing the 200 other Func variants adds nothing"
 )]

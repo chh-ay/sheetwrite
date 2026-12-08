@@ -13,9 +13,9 @@ fn mixed_error_lane_and_sparse_record_must_select_the_same_code() {
         validity: vec![0],
         error_rows: vec![0],
         error_codes: vec![1],
+        offsets: vec![0],
         tags: vec![ERROR_TAG],
         indexes: vec![0],
-        offsets: vec![0],
         ..ColumnBuffers::default()
     };
 

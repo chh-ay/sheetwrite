@@ -7,9 +7,16 @@
     <!-- The page under test is core's own stylesheet; this page only lays it out. -->
     <link rel="stylesheet" href="../../../packages/core/styles.css" />
     <style>
-      body { margin: 0; font: 13px system-ui, sans-serif; }
+      /* A webfont, so a screenshot renders the same text on every Linux machine. */
+      @font-face {
+        font-family: "Primitives Sans";
+        font-display: block;
+        font-weight: 400 700;
+        src: url("../../../docs/node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2-variations");
+      }
+      body { margin: 0; font: 13px "Primitives Sans", system-ui, sans-serif; }
       [data-theme="dark"] body { background: #0b0b0c; }
-      .page { padding: 16px; }
+      .page { padding: 16px; --sheetwrite-font: 13px / 1.4 "Primitives Sans", sans-serif; }
       .inputs { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; margin-bottom: 16px; }
       .inputs label { display: grid; gap: 2px; font-size: 12px; }
       table { border-collapse: collapse; }
@@ -23,10 +30,9 @@
   <body>
     <main class="page sheetwrite sheetwrite-scope" id="scope">
       <form class="inputs" id="inputs" aria-label="Foundation inputs">
-        <label>py (em) <input name="py" type="number" step="0.05" value="0.5" /></label>
-        <label>px (em) <input name="px" type="number" step="0.05" value="0.75" /></label>
+        <label>unit (px, empty: 4 at 13) <input name="unit" type="number" step="0.5" value="" /></label>
         <label>font size (px) <input name="font" type="number" step="1" value="13" /></label>
-        <label>radius policy <input name="policy" type="range" min="0" max="1" step="0.025" value="0.375" /></label>
+        <label>radius scale <input name="radius" type="range" min="0" max="2" step="0.05" value="1" /></label>
         <label>surface <input name="surface" type="color" value="#ffffff" /></label>
         <label>ink <input name="ink" type="color" value="#111111" /></label>
         <label>accent <input name="accent" type="color" value="#00744f" /></label>
@@ -63,7 +69,7 @@
                 <button class="sheetwrite-button" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="paste"></span></span><span class="sheetwrite-label">Paste</span></button>
                 <button class="sheetwrite-icon-button" aria-label="Paste options" aria-haspopup="menu" type="button"><span class="sheetwrite-chevron"></span></button>
               </span>
-              <button class="sheetwrite-button" data-size="sm" data-variant="ghost" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="bold"></span></span><span class="sheetwrite-label">Dense</span></button>
+              <button class="sheetwrite-button" data-density="compact" data-variant="ghost" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="bold"></span></span><span class="sheetwrite-label">Dense</span></button>
             </td>
             <td><button class="sheetwrite-icon-button" aria-pressed="true" aria-label="Bold" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="bold"></span></span></button></td>
             <td><button class="sheetwrite-icon-button" disabled aria-label="Copy" type="button"><span class="sheetwrite-icon-slot"><span class="sheetwrite-icon" data-icon="copy"></span></span></button></td>
@@ -202,6 +208,29 @@
             <td></td>
             <td></td>
           </tr>
+          <tr data-primitive="states">
+            <th>States</th>
+            <td class="stack">
+              <button class="sheetwrite-button" data-force="hover" type="button"><span class="sheetwrite-label">Hover</span></button>
+              <button class="sheetwrite-button" data-force="active hover" type="button"><span class="sheetwrite-label">Pressed</span></button>
+              <button class="sheetwrite-button" data-force="focus-visible focus" type="button"><span class="sheetwrite-label">Focus</span></button>
+              <button class="sheetwrite-button" data-variant="primary" data-force="hover" type="button"><span class="sheetwrite-label">Primary hover</span></button>
+              <button class="sheetwrite-button" data-variant="primary" data-force="active hover" type="button"><span class="sheetwrite-label">Primary pressed</span></button>
+              <button class="sheetwrite-select" data-force="hover" type="button"><span class="sheetwrite-label">Select hover</span><span class="sheetwrite-chevron"></span></button>
+              <input class="sheetwrite-input" data-force="focus-visible focus" value="Field focus" />
+              <input class="sheetwrite-check" type="checkbox" data-force="hover" aria-label="Check hover" />
+              <input class="sheetwrite-check" type="checkbox" checked data-force="focus-visible focus" aria-label="Check focus" />
+            </td>
+            <td>
+              <div class="sheetwrite-menu surface-demo" role="menu">
+                <div class="sheetwrite-row" role="menuitem" data-force="hover"><span class="sheetwrite-label">Hover row</span><span class="sheetwrite-row-hint">Ctrl+C</span></div>
+                <div class="sheetwrite-row" role="menuitem" data-force="active hover"><span class="sheetwrite-label">Pressed row</span></div>
+                <div class="sheetwrite-row" role="menuitem" tabindex="-1" data-force="focus-visible focus"><span class="sheetwrite-label">Focus row</span></div>
+              </div>
+            </td>
+            <td></td>
+            <td></td>
+          </tr>
         </tbody>
       </table>
     </main>
@@ -211,9 +240,10 @@
       const form = document.getElementById("inputs");
       const apply = () => {
         const data = new FormData(form);
-        scope.style.setProperty("--sheetwrite-py", `${data.get("py")}em`);
-        scope.style.setProperty("--sheetwrite-px", `${data.get("px")}em`);
-        scope.style.setProperty("--sheetwrite-radius-policy", String(data.get("policy")));
+        const unit = String(data.get("unit"));
+        if (unit === "") scope.style.removeProperty("--sheetwrite-unit");
+        else scope.style.setProperty("--sheetwrite-unit", `${unit}px`);
+        scope.style.setProperty("--sheetwrite-radius-scale", String(data.get("radius")));
         scope.style.fontSize = `${data.get("font")}px`;
         for (const name of ["surface", "ink", "accent"]) {
           const value = String(data.get(name));
