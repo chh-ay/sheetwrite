@@ -385,6 +385,8 @@ fn loaded_runs(loaded: &[bool], band_start: usize, band_end: usize) -> Vec<u32> 
         } else if let Some(start) = run.take() {
             runs.push(u32_from_usize(start));
             runs.push(u32_from_usize(row));
+        } else {
+            // Unloaded rows outside a run.
         }
     }
     if let Some(start) = run {

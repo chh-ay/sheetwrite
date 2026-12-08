@@ -773,7 +773,8 @@
   }
 }
 
-/* Segmented control and dialog tabs: segments in a track. Every segment is
+/* Segmented control: segments in a track (dialog tabs are an underline
+   strip, in grid.css). Every segment is
    inset by exactly one --sheetwrite-space-xs on all sides (the track's
    padding, no margins, stretched), and takes the mark radius; the track's
    is that plus the inset and its hairline, so the corners are concentric.

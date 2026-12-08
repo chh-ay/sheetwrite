@@ -121,6 +121,12 @@
   /* A control's and a row's side padding: 10 at a 13 px body, 5 in a dense
      area, or the tier's own. */
   --sheetwrite-pad-inline: var(--sheetwrite-tier-pad, calc(var(--sheetwrite-space-unit) * 2.5));
+  /* A list or table cell's padding (a dialog's rule list, sort levels, the
+     shortcuts table): the same for the header and every row, so text edges
+     line up down the list and the header sits as far from the first row as
+     the rows sit from each other. */
+  --sheetwrite-list-cell-block: var(--sheetwrite-space-sm);
+  --sheetwrite-list-cell-inline: var(--sheetwrite-pad-inline);
 
   /* Size tiers. A control is the tier's height, the pointer's target (data-
      density sets the tier): 32 px standard and 24 px compact (the ribbon,
@@ -247,6 +253,9 @@
     --sheetwrite-line,
     var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee))
   );
+  /* The divider role: the hairline between a list's rows, under a header or
+     a tab strip. */
+  --sheetwrite-color-divider: var(--sheetwrite-color-border-subtle);
   --sheetwrite-color-border: color-mix(
     in srgb,
     var(--sheetwrite-color-text) 20%,

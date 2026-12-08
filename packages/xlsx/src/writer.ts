@@ -76,6 +76,7 @@ export type ExtraRelationship = {
 
 export type WorkbookWriteHookResolver = (
   validated: WorkbookSnapshot,
+  content: EngineContent,
 ) => WorkbookWriteHook | undefined;
 
 export interface WorkbookWriteHook {
@@ -87,6 +88,10 @@ export interface WorkbookWriteHook {
   readonly externalBooks?: readonly string[];
   /** The names of the kept slicer and timeline caches, lower-cased, which new caches avoid. */
   readonly slicerCacheNames?: ReadonlySet<string>;
+  /** Whole `<definedName>` elements the hook adds, such as the data model's `_xlcn.` names. */
+  readonly definedNames?: readonly string[];
+  /** Whole `<ext>` elements the hook adds to the workbook `<extLst>`, after the slicer lists. */
+  readonly workbookExtensions?: readonly string[];
   /**
    * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`,
    * which the writer wraps in `<pivotCaches>` and `<externalReferences>`, and
@@ -302,7 +307,8 @@ function workbook_xml(
   extensions: readonly string[],
   /**
    * Whole `<definedName>` elements the codec writes itself: those of the
-   * slicer and timeline caches, and the hidden name of each query table's range.
+   * slicer and timeline caches, the hidden name of each query table's range,
+   * and the hidden `_xlcn.` name of each data model table.
    */
   codec_names: readonly string[],
 ): Uint8Array {
@@ -486,7 +492,7 @@ function* write_workbook_parts(
     );
   }
   snapshot = checked.value;
-  const hook = resolve_hook?.(snapshot);
+  const hook = resolve_hook?.(snapshot, content);
   const links = new ExternalLinkExport(
     snapshot.workbook.externalLinks ?? [],
     hook?.externalBooks ?? [],
@@ -700,11 +706,14 @@ function* write_workbook_parts(
       context,
       pivot_caches,
       external_references,
-      slicerListExtensions("workbook", [
-        workbook_extra?.slicerLists,
-        slicers?.workbookLists(slicer_ids),
-      ]),
-      [...(slicers?.definedNames ?? []), ...query_table_names],
+      [
+        ...slicerListExtensions("workbook", [
+          workbook_extra?.slicerLists,
+          slicers?.workbookLists(slicer_ids),
+        ]),
+        ...(hook?.workbookExtensions ?? []),
+      ],
+      [...(slicers?.definedNames ?? []), ...query_table_names, ...(hook?.definedNames ?? [])],
     ),
   };
   yield {

@@ -1,0 +1,165 @@
+import type { Browser, Locator, Page } from "@playwright/test";
+
+import type { Grid } from "../../packages/core/src/types.js";
+import { expect, nextFrames, siteUrl, test } from "./fixtures.js";
+
+declare global {
+  interface Window {
+    __sheetwriteSpreadsheetGrid?: Grid;
+  }
+}
+
+// Screenshot assertions for the chrome on the spreadsheet showcase: each
+// surface at 1440 in both themes and at 390, the phone layout.
+
+/** The widget font of the spreadsheet showcase (docs/src/styles/tokens.css). */
+const SHOWCASE_FONT = '13px "Instrument Sans Variable"';
+const BOOT_TIMEOUT_MS = 40_000;
+/**
+ * The share of pixels a screenshot may differ by: antialiasing at glyph and
+ * curve edges, never a changed size, colour or state.
+ */
+const MAX_DIFF_PIXEL_RATIO = 0.002;
+
+const LOOKS = [
+  { width: 1_440, height: 900, theme: "light" },
+  { width: 1_440, height: 900, theme: "dark" },
+  { width: 390, height: 844, theme: "light" },
+] as const;
+
+type Look = (typeof LOOKS)[number];
+
+/**
+ * The spreadsheet showcase in one width and theme, its webfont in the
+ * cache: the site loads it with `font-display: optional`, so the page is
+ * opened twice and the second load draws with it from the start.
+ */
+async function open_showcase(browser: Browser, look: Look): Promise<Page> {
+  const touch = look.width < 600;
+  const context = await browser.newContext({
+    baseURL: siteUrl(),
+    viewport: { width: look.width, height: look.height },
+    colorScheme: look.theme,
+    hasTouch: touch,
+    isMobile: touch,
+  });
+  await context.addInitScript(
+    (theme) => localStorage.setItem("sheetwrite-theme", theme),
+    look.theme,
+  );
+  const page = await context.newPage();
+  for (let load = 0; load < 2; load++) {
+    await page.goto("/showcases/spreadsheet/");
+    await page.evaluate((font) => document.fonts.load(font), SHOWCASE_FONT);
+  }
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__sheetwriteSpreadsheetGrid)), {
+      timeout: BOOT_TIMEOUT_MS,
+    })
+    .toBe(true);
+  return page;
+}
+
+async function name_box(page: Page, reference: string): Promise<void> {
+  const box = page.getByRole("textbox", { name: "Cell reference" }).first();
+  await box.fill(reference);
+  await box.press("Enter");
+}
+
+/** Opens the Conditional Formatting menu, through More groups on a narrow ribbon. */
+async function open_cf_menu(page: Page): Promise<void> {
+  const ribbon = page.getByRole("region", { name: "Ribbon" }).first();
+  const command = page
+    .getByRole("button", { name: "Conditional Formatting", exact: true })
+    .locator("visible=true");
+  if ((await command.count()) === 0) {
+    const more = ribbon.getByRole("button", { name: "More groups" });
+    if (await more.isVisible()) await more.click();
+    else await ribbon.getByRole("button", { name: "Styles", exact: true }).click();
+  }
+  await command.first().click();
+  await expect(page.locator("[role=menu]").locator("visible=true").first()).toBeVisible();
+}
+
+async function menu_item(page: Page, name: string | RegExp): Promise<void> {
+  await page
+    .locator("[role=menuitem]")
+    .filter({ hasText: name })
+    .locator("visible=true")
+    .first()
+    .click();
+}
+
+/** Two rules on the sales data: data bars over Units and a colour scale over Unit price. */
+async function seed_rules(page: Page): Promise<void> {
+  await name_box(page, "E2:E40");
+  await open_cf_menu(page);
+  await menu_item(page, "Data Bars");
+  await page.getByRole("menuitem", { name: /Blue/ }).locator("visible=true").first().click();
+  await name_box(page, "F2:F40");
+  await open_cf_menu(page);
+  await menu_item(page, "Color Scales");
+  await page
+    .getByRole("menuitem", { name: /Green - Yellow - Red/ })
+    .locator("visible=true")
+    .first()
+    .click();
+  await name_box(page, "C2:G40");
+}
+
+async function shoot(page: Page, dialog: Locator, name: string): Promise<void> {
+  await expect(dialog).toBeVisible();
+  await page.mouse.move(0, 0);
+  await nextFrames(page);
+  await expect(dialog).toHaveScreenshot(name, {
+    animations: "disabled",
+    caret: "hide",
+    maxDiffPixelRatio: MAX_DIFF_PIXEL_RATIO,
+  });
+}
+
+// The baselines are rendered on Linux, as CI renders them. Each dialog is
+// shot at 1440 in both themes and as the phone sheet at 390.
+test.describe("dialogs look", () => {
+  test.skip(process.platform !== "linux", "screenshot baselines are rendered on Linux");
+
+  for (const look of LOOKS) {
+    const tag = `${look.width}-${look.theme}`;
+
+    test(`Rules Manager and New Formatting Rule, ${tag}`, async ({ browser }) => {
+      const page = await open_showcase(browser, look);
+      await seed_rules(page);
+      await open_cf_menu(page);
+      await menu_item(page, "Manage Rules…");
+      const manager = page.getByRole("dialog", { name: "Conditional Formatting Rules Manager" });
+      await shoot(page, manager, `rules-manager-${tag}.png`);
+      // The selected rule takes the tint; on a phone its row expands to the
+      // Applies to field.
+      await manager.getByRole("row").nth(1).click();
+      await expect(manager.getByRole("row").nth(1)).toHaveAttribute("aria-selected", "true");
+      await shoot(page, manager, `rules-manager-selected-${tag}.png`);
+      await manager.getByRole("button", { name: "New Rule…" }).click();
+      await shoot(page, page.getByRole("dialog").nth(1), `new-rule-${tag}.png`);
+      await page.context().close();
+    });
+
+    test(`Format Cells and Sort, ${tag}`, async ({ browser }) => {
+      const page = await open_showcase(browser, look);
+      await name_box(page, "B3");
+      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.formatCells());
+      const format_cells = page.getByRole("dialog", { name: "Format Cells" });
+      await format_cells.getByRole("tab", { name: "Font" }).click();
+      await shoot(page, format_cells, `format-cells-font-${tag}.png`);
+      // The strip keeps each label on one line and scrolls the shown tab into view.
+      await format_cells.getByRole("tab", { name: "Alignment" }).click();
+      await shoot(page, format_cells, `format-cells-alignment-${tag}.png`);
+      await page.keyboard.press("Escape");
+      await expect(format_cells).toHaveCount(0);
+
+      await name_box(page, "A1:H40");
+      await page.evaluate(() => window.__sheetwriteSpreadsheetGrid?.actions.customSort());
+      await shoot(page, page.getByRole("dialog", { name: "Sort" }), `sort-${tag}.png`);
+      await page.context().close();
+    });
+  }
+});

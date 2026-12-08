@@ -216,4 +216,33 @@ grid.setPivot({
 
 ## XLSX files
 
-Relationships and pivots over related tables are saved in Sheetwrite metadata, so a Sheetwrite file opens with them again. Import also reads the active relationships of an Excel data model between worksheet tables, by table and column name, including the tables Excel added to the model, and reports the relationships it cannot use. When Excel saved a Sheetwrite file, the relationships made in Excel join the ones Sheetwrite saved, and a saved relationship that Excel deleted between two of its model tables is gone. Sheetwrite does not write an Excel data model, so Excel opens the file without relationships. A model pivot, measures included, is written as the cells of its current output with its number formats, so Excel shows its values without a pivot; Sheetwrite reopens it as a live pivot. See [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/#excel-data-model).
+Relationships, measures and pivots over related tables are saved in Sheetwrite metadata, so a Sheetwrite file opens with them again.
+
+Export also writes the model as Excel's own data model: the `xl/model/item.data` part ([MS-XLDM](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xldm/)), a connection for each model table and the `x15:dataModel` declaration ([MS-XLSX](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/) sections 2.6.128–2.6.132). The model tables are the tables that relationships, measures and model pivots use. Each column takes the type Excel gives it: Text, Whole Number, Decimal Number, Date (a number column whose cells have a date format) or TRUE/FALSE. A measure is written as its DAX text, so Excel lists it in its measures and calculates it. The writer is TypeScript, so it runs the same in every browser and under Node or Bun.
+
+Export keeps the model in Sheetwrite metadata only, and reports why, when Excel could not load it:
+
+- a measure calls a function DAX lacks, names something other than a model table, column or measure, or has the name of a model column;
+- the key column of a relationship has blanks or repeated values, or its type differs from the other key column's;
+- a table has no header row or no data rows, or a cell of a model table holds an error;
+- a table or column name has a character a file name cannot hold, or a `.`;
+- the workbook has other data connections, such as those of a file it was opened from.
+
+A model pivot is written as the cells of its current output with its number formats, so Excel shows its values without a pivot; Sheetwrite reopens it as a live pivot.
+
+Import reads the active relationships of an Excel data model between worksheet tables, by table and column name, including the tables Excel added to the model, and reports the relationships it cannot use. When Excel saved a Sheetwrite file, the relationships made in Excel join the ones Sheetwrite saved, and a saved relationship that Excel deleted between two of its model tables is gone. See [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/#excel-data-model).
+
+## Data model on Mac
+
+Excel's Power Pivot and data model run only in Excel for Windows. Sheetwrite's data model runs wherever Sheetwrite does: in any browser on a Mac, an iPad or Linux, and in Node or Bun. Relationships, measures, `CALCULATE` and pivots over related tables work there as this page describes, and only the full engine computes model pivots and measures.
+
+What each Excel sees in a file that Sheetwrite exported with a data model:
+
+| | Excel for Windows | Excel for Mac | Excel for the web |
+| --- | --- | --- | --- |
+| Cell values and tables | Yes | Yes | Yes |
+| Relationships | In Manage Relationships | Kept in the file, not shown | Kept in the file, not shown |
+| Measures | In the data model's measures, calculated by Excel | Kept in the file, not shown | Kept in the file, not shown |
+| Model pivots | Their last values, as cells | Their last values, as cells | Their last values, as cells |
+
+Excel for Windows 16.0.20625 opens such files without a repair, with the relationships and measures in its data model; Data › Refresh All reloads the model tables from the worksheet. Excel for Mac and Excel for the web keep a data model they cannot edit; the Sheetwrite checks have not opened these files in them yet.
