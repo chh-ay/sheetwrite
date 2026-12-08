@@ -11,7 +11,7 @@ use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
 use super::super::{EvalAt, EvalPass};
-use super::args::number_arg;
+use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -73,12 +73,12 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 /// the caller takes the general path.
 pub(in crate::eval) fn streamed_sum_squares(
     store: &CellStore,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> Option<EvalResult> {
-    let [argument] = args else {
+    let [argument] = arguments else {
         return None;
     };
     // Scalar cells and let slots keep the accumulator's coercion rules.
@@ -184,16 +184,16 @@ impl<'a> NumberCursor<'a> {
 pub(in crate::eval) fn streamed_paired_squares(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> Option<EvalResult> {
     let EvalAt { sheet, depth } = at;
-    let [left, right] = args else {
+    let [left, right] = arguments else {
         return None;
     };
     let names = store.name_scope(sheet);
-    if !args
+    if !arguments
         .iter()
         .all(|argument| is_range_argument(argument, names))
     {
