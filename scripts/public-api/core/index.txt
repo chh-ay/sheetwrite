@@ -411,6 +411,7 @@ interface ChartAxis
     onTickMarks?: boolean;
     type?: "text"
       | "date";
+    text?: ChartText;
   }
 
 interface ChartCategoryLevel
@@ -469,6 +470,7 @@ interface ChartDataLabels
     percent?: boolean;
     position?: ChartLabelPosition;
     numberFormat?: string;
+    text?: ChartText;
   }
 
 interface ChartDataTable
@@ -495,6 +497,9 @@ interface ChartDefinition
     colors?: ChartColors;
     style?: number;
     legacyStyle?: number;
+    text?: ChartText;
+    titleText?: ChartText;
+    legendText?: ChartText;
     chartArea?: ChartShape;
     plotArea?: ChartShape;
     legend?: "none"
@@ -639,6 +644,14 @@ interface ChartShape
     fill?: ChartColor
       | "none";
     line?: ChartLine;
+  }
+
+interface ChartText
+  export interface ChartText {
+    size?: number;
+    color?: ChartColor;
+    bold?: boolean;
+    italic?: boolean;
   }
 
 interface ChartView
@@ -4849,6 +4862,7 @@ interface Workbook
     xlsxSource?: XlsxSourceSnapshot;
     calculation?: CalculationSettings;
     defaultFont?: WorkbookFont;
+    themeColors?: WorkbookThemeColors;
     dataModel?: DataModel;
     queries?: SavedQuery[];
     externalLinks?: ExternalLink[];
@@ -4871,6 +4885,7 @@ interface WorkbookSnapshot
       xlsxSource?: XlsxSourceSnapshot;
       calculation?: CalculationSettings;
       defaultFont?: WorkbookFont;
+      themeColors?: WorkbookThemeColors;
       dataModel?: DataModel;
       queries?: SavedQuery[];
       externalLinks?: ExternalLink[];
@@ -4987,6 +5002,22 @@ interface WorkbookTableXmlElement
     text: string;
     children: WorkbookTableXmlElement[];
     differentialStyle?: CellStyle;
+  }
+
+interface WorkbookThemeColors
+  export interface WorkbookThemeColors {
+    dark1: string;
+    light1: string;
+    dark2: string;
+    light2: string;
+    accent1: string;
+    accent2: string;
+    accent3: string;
+    accent4: string;
+    accent5: string;
+    accent6: string;
+    hyperlink: string;
+    followedHyperlink: string;
   }
 
 interface XlsxFormulaEngine

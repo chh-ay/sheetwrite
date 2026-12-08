@@ -1,13 +1,14 @@
-import type { ChartRef, ChartRenderer, MountedChart } from "@sheetwrite/core";
+import type { ChartRef, ChartRenderer, MountedChart, Store } from "@sheetwrite/core";
 
 import { renderChartSvg } from "./chart-svg.js";
 import type { ChartViewCache } from "./view-cache.js";
 
 /**
- * The SVG chart renderer over one view cache, which it disposes with itself.
- * All mounted charts share the cache. A chart redraws after a chart-change
- * event names it, or after a resize, at most once per animation frame.
- * Scrolling never redraws a chart.
+ * The SVG chart renderer over one view cache of `store`, which it disposes
+ * with itself. All mounted charts share the cache and draw in the workbook
+ * theme's colors. A chart redraws after a chart-change event names it, or
+ * after a resize, at most once per animation frame. Scrolling never redraws
+ * a chart.
  *
  * This module is the chart drawing code the charts add-on loads lazily. It
  * shares no module of this package with the add-on's eager code (the add-on
@@ -15,7 +16,7 @@ import type { ChartViewCache } from "./view-cache.js";
  * bundler has no module in common to place it beside in the page's initial
  * chunks.
  */
-export function createSvgChartRenderer(views: ChartViewCache): ChartRenderer {
+export function createSvgChartRenderer(views: ChartViewCache, store: Store): ChartRenderer {
   const mounted = new Set<MountedChart>();
 
   return {
@@ -31,7 +32,11 @@ export function createSvgChartRenderer(views: ChartViewCache): ChartRenderer {
         const view = views.get(chart);
         if (view)
           host.replaceChildren(
-            renderChartSvg(view, { width, height }, { document: host.ownerDocument }),
+            renderChartSvg(
+              view,
+              { width, height },
+              { document: host.ownerDocument, themeColors: store.getWorkbook().themeColors },
+            ),
           );
         else host.replaceChildren();
       };

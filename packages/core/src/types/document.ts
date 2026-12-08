@@ -222,6 +222,30 @@ export interface WorkbookFont {
   fontSize: number;
 }
 
+/**
+ * The workbook theme's colors (Page Layout › Colors in Excel), each
+ * `#rrggbb`. Charts draw their automatic series colors from the accents,
+ * as Excel does. A workbook without them uses Excel's default Office theme.
+ */
+export interface WorkbookThemeColors {
+  /** Text/Background - Dark 1. */
+  dark1: string;
+  /** Text/Background - Light 1. */
+  light1: string;
+  /** Text/Background - Dark 2. */
+  dark2: string;
+  /** Text/Background - Light 2. */
+  light2: string;
+  accent1: string;
+  accent2: string;
+  accent3: string;
+  accent4: string;
+  accent5: string;
+  accent6: string;
+  hyperlink: string;
+  followedHyperlink: string;
+}
+
 /** Live workbook schema containing ordered sheets and the active sheet ID. */
 export interface Workbook {
   /** Sheets in display/tab order. */
@@ -236,6 +260,8 @@ export interface Workbook {
   calculation?: CalculationSettings;
   /** Font of cells without their own family or size; absent means `Theme.font`. */
   defaultFont?: WorkbookFont;
+  /** Colors of the workbook theme; absent means Excel's default Office theme. */
+  themeColors?: WorkbookThemeColors;
   /** Relationships between workbook tables; absent means none. */
   dataModel?: DataModel;
   /** Saved refreshable queries; absent means none. */
@@ -821,6 +847,8 @@ export interface WorkbookSnapshot {
     calculation?: CalculationSettings;
     /** Font of cells without their own family or size; omitted when the workbook has none. */
     defaultFont?: WorkbookFont;
+    /** Colors of the workbook theme; omitted when the workbook has none of its own. */
+    themeColors?: WorkbookThemeColors;
     /** Relationships between workbook tables; omitted when there are none. */
     dataModel?: DataModel;
     /** Saved refreshable queries; omitted when there are none. */

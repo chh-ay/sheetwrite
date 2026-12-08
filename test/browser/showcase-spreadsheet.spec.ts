@@ -1865,7 +1865,14 @@ test("Format Legend moves the legend to Top Right and deletes an entry", async (
     "topRight",
   );
 
-  await pane.locator(".sheetwrite-panel-check input").last().uncheck();
+  // The last entry's check box in Legend Entries; the Font section's check boxes follow it.
+  await pane
+    .locator(".sheetwrite-panel-section", {
+      has: page.getByRole("heading", { name: "Legend Entries" }),
+    })
+    .locator(".sheetwrite-panel-check input")
+    .last()
+    .uncheck();
   await expect(items).toHaveCount(count - 1);
 });
 

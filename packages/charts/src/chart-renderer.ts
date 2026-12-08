@@ -24,5 +24,5 @@ import { createChartViewCache } from "./view-cache.js";
  * ```
  */
 export function createChartRenderer(store: Store): ChartRenderer {
-  return createSvgChartRenderer(createChartViewCache(store));
+  return createSvgChartRenderer(createChartViewCache(store), store);
 }

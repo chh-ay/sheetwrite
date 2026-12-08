@@ -50,6 +50,7 @@ const WORKBOOK_FIELDS = {
   xlsxSource: true,
   calculation: true,
   defaultFont: true,
+  themeColors: true,
   dataModel: true,
   queries: true,
   externalLinks: true,
