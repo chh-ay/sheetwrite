@@ -476,6 +476,8 @@ export interface SlicerWrite {
   readonly dropped: ReadonlyMap<XlsxSourceGraph, string>;
   /** View parts without dropped views, and drawings without their shapes. */
   readonly rewritten: ReadonlyMap<string, Uint8Array>;
+  /** The names of the kept caches, lower-cased, which new caches avoid. */
+  readonly cacheNames: ReadonlySet<string>;
   /** The relationship ids of the caches of `graphs`, related by `ids`, by the workbook list that names them. */
   workbookLists(graphs: readonly XlsxSourceGraph[], ids: readonly string[]): SlicerLists;
   /** The relationship ids of the view parts of `graphs`, related by `ids`, by the worksheet list that names them. */
@@ -593,6 +595,7 @@ export function keepSlicers(
   return {
     dropped,
     rewritten,
+    cacheNames: new Set([...caches.keys()].map((name) => decodeXstring(name).toLowerCase())),
     workbookLists: (owned, ids) => listed_ids(cache_kinds, owned, ids),
     sheetLists: (owned, ids) => listed_ids(view_kinds, owned, ids),
     renumbered(numbers) {

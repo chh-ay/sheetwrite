@@ -291,11 +291,11 @@ impl Fixture {
             CREDIT | LATE_CREDIT => Value::Number(credit),
             COUNT => Value::Number(visible.len() as f64),
             SHARE => {
-                let amounts = amounts(&in_cell);
-                if amounts.is_empty() {
+                let cell_amounts = amounts(&in_cell);
+                if cell_amounts.is_empty() {
                     Value::Blank
                 } else {
-                    Value::Number(amounts.iter().sum::<f64>() / credit)
+                    Value::Number(cell_amounts.iter().sum::<f64>() / credit)
                 }
             }
             // The region comparison replaces the region label and filter.
@@ -360,10 +360,10 @@ impl Fixture {
                 let actual = settled(&self.store, self.output, row, col);
                 let expected = self.expected(VALUES[slot], region, month);
                 match (&actual, &expected) {
-                    (Value::Number(actual), Value::Number(expected)) => {
+                    (Value::Number(actual_number), Value::Number(expected_number)) => {
                         assert!(
-                            (actual - expected).abs() < 1e-9,
-                            "{region:?} {month:?} slot {slot}: {actual} vs {expected}"
+                            (actual_number - expected_number).abs() < 1e-9,
+                            "{region:?} {month:?} slot {slot}: {actual_number} vs {expected_number}"
                         );
                     }
                     _ => assert_eq!(actual, expected, "{region:?} {month:?} slot {slot}"),
