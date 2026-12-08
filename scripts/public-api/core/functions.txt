@@ -23,6 +23,9 @@ interface FormulaArgumentMetadata
     readonly types: readonly string[];
     readonly optional?: boolean;
     readonly repeating?: boolean;
+    readonly paired?: boolean;
+    readonly refusesValues?: true
+      | "first";
     readonly choices?: readonly FormulaArgumentChoice[];
   }
 

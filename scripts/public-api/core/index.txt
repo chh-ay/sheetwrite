@@ -205,7 +205,10 @@ type CellErrorCode
     | "#REF!"
     | "#NAME?"
     | "#NUM!"
-    | "#N/A";
+    | "#N/A"
+    | "#SPILL!"
+    | "#CALC!"
+    | "#GETTING_DATA";
 
 type CellFormat
   export type CellFormat = "general"
@@ -4949,6 +4952,7 @@ interface XlsxFormulaEngine
     lexes(formula: string): boolean;
     copy(formula: string, rowDelta: number, colDelta: number): string;
     refusedNames(snapshot: WorkbookSnapshot): Map<NamedRangeSnapshot, string>;
+    refusedFormulas(formulas: readonly string[]): Map<number, string>;
   }
 
 class XlsxResourceError
@@ -5095,6 +5099,7 @@ interface XlsxWorkbookWarning
       | "external-relationship"
       | "external-formula"
       | "format-loss"
+      | "formula-loss"
       | "validation-loss"
       | "invalid-metadata"
       | "query-loss";

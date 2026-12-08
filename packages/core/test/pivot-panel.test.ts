@@ -1,7 +1,7 @@
 import { it } from "bun:test";
 import assert from "node:assert/strict";
 
-import { createGrid, initSheetwrite } from "../src/index.js";
+import { createGrid, initSheetwrite, PIVOT_GROUP_FIELD_BASE } from "../src/index.js";
 import type { DocumentOp, PivotDefinition } from "../src/index.js";
 import { loadPanels } from "../src/panels/panel-loader.js";
 import { pivotsAddon } from "../src/pivots.js";
@@ -66,12 +66,13 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
   };
 
   try {
-    // Date holds serials in a date format; Shipped holds serials in a date column.
+    // Date holds serials in a date format, in January and February; Shipped
+    // holds serials in a date column, all in January.
     const data = [
       ["Region", "Month", "Amount", "Date", "Shipped"],
       ["East", "Jan", 10, 45662, 45663],
       ["West", "Jan", 20, 45663, 45664],
-      ["East", "Feb", 5, 45694, 45695],
+      ["East", "Feb", 5, 45694, 45665],
     ];
     const patches = data.flatMap((row, r) =>
       row.map((value, col): DocumentOp => ({
@@ -167,11 +168,30 @@ it("inserts a pivot and edits its field list with one setPivot per action", asyn
     tick("Amount", true);
     assert.deepEqual(last_op().values, [{ field: 2, aggregation: "SUM" }]);
     tick("Date", true);
+    // Verified in Excel 16.0.20625: dates in two months of one year group by
+    // Months and Days above the date field, each with its items collapsed.
+    assert.deepEqual(
+      [last_op().rows, last_op().groups, last_op().collapsed],
+      [
+        [0, PIVOT_GROUP_FIELD_BASE, PIVOT_GROUP_FIELD_BASE + 1, 3],
+        [
+          { field: 3, dates: { by: "months" } },
+          { field: 3, dates: { by: "days" } },
+        ],
+        [
+          { field: PIVOT_GROUP_FIELD_BASE, all: true },
+          { field: PIVOT_GROUP_FIELD_BASE + 1, all: true },
+        ],
+      ],
+      "a date field goes to Rows with Excel's automatic grouping",
+    );
+    run_menu("Months (Date) in Rows actions", "Remove Field");
+    run_menu("Days (Date) in Rows actions", "Remove Field");
     tick("Shipped", true);
     assert.deepEqual(
       [last_op().rows, last_op().values.length],
       [[0, 3, 4], 1],
-      "a date field goes to Rows, by its format or its column's type",
+      "a date field goes to Rows, by its format or its column's type; dates in one month stay daily",
     );
     run_menu("Region field actions", "Add to Report Filter");
     tick("Region", false);

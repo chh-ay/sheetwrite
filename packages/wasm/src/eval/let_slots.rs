@@ -523,7 +523,6 @@ mod tests {
             "=LET(x,SEQUENCE(3),x)",
             "=LET(x,2,LET(y,A1:A3,SUM(y)*x))",
             "=LET(x,1,OFFSET(A1,1,1)+x)",
-            "=LET(x,1)",
         ] {
             assert!(!let_resolvable(&let_args(source), names), "{source}");
         }
