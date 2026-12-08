@@ -109,7 +109,10 @@ const preset =
       add_rule(grid, target, when);
       return;
     }
-    grid.setConditionalFormats(rules.with(replaced, rule_over(target, when)));
+    const replacement = rule_over(target, when);
+    grid.setConditionalFormats(
+      rules.map((rule, index) => (index === replaced ? replacement : rule)),
+    );
   };
 
 /**
