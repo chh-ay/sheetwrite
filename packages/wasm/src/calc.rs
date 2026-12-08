@@ -76,6 +76,8 @@ pub(crate) use lexer::*;
 pub(crate) use parser::*;
 pub(crate) use relative::*;
 pub(crate) use rename::*;
+#[cfg(feature = "analysis")]
+pub(crate) use signatures::profile_of;
 pub(crate) use structural::*;
 pub(crate) use template::*;
 pub(crate) use write::*;

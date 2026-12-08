@@ -40,6 +40,48 @@ pub(super) struct Signature {
 
 include!("signature_table.rs");
 
+/// How the registered upper-case name `registered` sorts against the
+/// upper-case `name`, as `registered_name_cmp` sorts them, at compile time.
+const fn name_order(registered: &[u8], name: &[u8]) -> Ordering {
+    if registered.len() != name.len() {
+        return if registered.len() < name.len() {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
+    }
+    let mut at = 0;
+    while at < registered.len() {
+        if registered[at] != name[at] {
+            return if registered[at] < name[at] {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
+        at += 1;
+    }
+    Ordering::Equal
+}
+
+/// The index in `PROFILES` of the shape of the function spelled `name`, upper
+/// case; 0, which checks nothing, for a name the inventory does not list.
+/// Only constants call it, so the names never ship.
+pub(crate) const fn profile_of(name: &str) -> u8 {
+    let mut low = 0;
+    let mut high = PROFILE_BY_NAME.len();
+    while low < high {
+        let middle = low + ((high - low) >> 1);
+        let (registered, profile) = PROFILE_BY_NAME[middle];
+        match name_order(registered.as_bytes(), name.as_bytes()) {
+            Ordering::Less => low = middle + 1,
+            Ordering::Greater => high = middle,
+            Ordering::Equal => return profile,
+        }
+    }
+    0
+}
+
 impl Signature {
     /// Whether argument `index` must be a reference.
     fn refuses_value(self, index: usize) -> bool {
@@ -74,14 +116,15 @@ fn is_written_value(ast: &Ast, depth: usize) -> bool {
     }
 }
 
-/// Why Excel refuses a call of the built-in function `name` with
-/// `arguments` when it is entered; `None` when it takes the call or `name`
-/// has no signature.
-pub(super) fn entry_refusal(name: &str, arguments: &[Ast]) -> Option<String> {
-    let index = SIGNATURES
-        .binary_search_by(|(registered, _)| registered_name_cmp(registered, name))
-        .ok()?;
-    let (canonical, signature) = SIGNATURES.get(index)?;
+/// Why Excel refuses a call of the built-in function `func` with
+/// `arguments` when it is entered; `None` when it takes the call or `func`
+/// has no shape.
+pub(super) fn entry_refusal(func: Func, arguments: &[Ast]) -> Option<String> {
+    let profile = func_profile(func);
+    if profile == 0 {
+        return None;
+    }
+    let signature = PROFILES.get(usize::from(profile))?;
     let count = arguments.len();
     let pairs_broken = signature.pairs_offset.is_some_and(|offset| {
         count >= usize::from(offset) && rem_floor(count - usize::from(offset), 2) != 0
@@ -96,7 +139,12 @@ pub(super) fn entry_refusal(name: &str, arguments: &[Ast]) -> Option<String> {
     if count >= usize::from(signature.min) && !too_many && !pairs_broken && value_at.is_none() {
         return None;
     }
-    Some(refusal_message(canonical, *signature, count, value_at))
+    Some(refusal_message(
+        func_name(func),
+        *signature,
+        count,
+        value_at,
+    ))
 }
 
 /// The message of a refused call, built only once the call is refused.

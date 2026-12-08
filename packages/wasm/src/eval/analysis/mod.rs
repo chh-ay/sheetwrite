@@ -179,7 +179,7 @@ mod securities;
 mod text;
 mod units;
 
-use crate::calc::Ast;
+use crate::calc::{profile_of, Ast};
 use crate::families::Module;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, Value};
@@ -487,6 +487,53 @@ const _: () = {
         family += 1;
     }
 };
+
+/// The number of analysis functions, every family's names together.
+const NAME_COUNT: usize = {
+    let mut count = 0;
+    let mut family = 0;
+    while family < FAMILIES.len() {
+        count += FAMILIES[family].names.len();
+        family += 1;
+    }
+    count
+};
+
+/// Where each family's names start in `NAME_PROFILES`.
+const FIRST_NAMES: [usize; FAMILIES.len()] = {
+    let mut first = [0; FAMILIES.len()];
+    let mut family = 1;
+    while family < FAMILIES.len() {
+        first[family] = first[family - 1] + FAMILIES[family - 1].names.len();
+        family += 1;
+    }
+    first
+};
+
+/// Each analysis function's argument shape (`calc::profile_of`), family by
+/// family; found from the names at compile time, so no name ships with it.
+static NAME_PROFILES: [u8; NAME_COUNT] = {
+    let mut profiles = [0; NAME_COUNT];
+    let mut family = 0;
+    while family < FAMILIES.len() {
+        let mut index = 0;
+        while index < FAMILIES[family].names.len() {
+            profiles[FIRST_NAMES[family] + index] = profile_of(FAMILIES[family].names[index]);
+            index += 1;
+        }
+        family += 1;
+    }
+    profiles
+};
+
+/// The index of analysis function `id`'s argument shape; 0 checks nothing.
+pub(crate) fn profile(id: u16) -> u8 {
+    FIRST_NAMES
+        .get(usize::from(id >> FAMILY_SHIFT))
+        .and_then(|first| NAME_PROFILES.get(first + usize::from(id & NAME_MASK)))
+        .copied()
+        .unwrap_or(0)
+}
 
 // Finds the registry id of `input` at compile time, so the named ids below stay right when
 // families or names move. An unregistered name panics, which fails the build.

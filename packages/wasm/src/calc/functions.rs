@@ -315,6 +315,24 @@ macro_rules! define_function_registry {
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }
         }
+
+        /// The index of `func`'s argument shape in `signatures::PROFILES`,
+        /// found from its name at compile time; 0 checks nothing.
+        #[cfg_attr(
+            not(feature = "analysis"),
+            expect(
+                clippy::missing_const_for_fn,
+                reason = "with the analysis feature it reads the family table, which a const fn cannot"
+            )
+        )]
+        pub(super) fn func_profile(func: Func) -> u8 {
+            match func {
+                $(Func::$variant => const { super::signatures::profile_of($canonical) },)+
+                Func::AnchorArray | Func::Union | Func::Intersect | Func::Single => 0,
+                #[cfg(feature = "analysis")]
+                Func::Analysis(id) => crate::eval::analysis::profile(id),
+            }
+        }
     };
 }
 
