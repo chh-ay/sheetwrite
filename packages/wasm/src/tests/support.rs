@@ -91,6 +91,8 @@ pub(crate) fn write_cells(store: &mut CellStore, sheet: usize, data: &[&[&str]])
                 store.set_number(sheet, row, col, number, 0);
             } else if !input.is_empty() {
                 store.set_string(sheet, row, col, input, 0);
+            } else {
+                // An empty input leaves the cell blank.
             }
         }
     }
@@ -271,8 +273,8 @@ pub(super) fn decode_window(mut view: WindowView) -> DecodedWindow {
         "the conditional section ends the buffer"
     );
 
-    let decode_u32 = |start: usize, len: usize| {
-        (0..len)
+    let decode_u32 = |start: usize, count: usize| {
+        (0..count)
             .map(|index| {
                 u32::from_le_bytes(
                     packed[start + index * 4..start + index * 4 + 4]

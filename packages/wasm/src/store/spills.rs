@@ -103,13 +103,13 @@ impl CellStore {
         };
         let clamped_row_start = row_start.min(data.cells.row_count());
         let clamped_row_end = row_end.min(data.cells.row_count());
-        let Some(len) = clamped_row_end
+        let Some(count) = clamped_row_end
             .saturating_sub(clamped_row_start)
             .checked_mul(cols.len())
         else {
             return Vec::new();
         };
-        let mut mask = vec![0; len];
+        let mut mask = vec![0; count];
         for (col_index, &col) in cols.iter().enumerate() {
             if col as usize >= data.cells.n_cols() {
                 continue;

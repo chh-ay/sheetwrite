@@ -236,6 +236,90 @@ describe("native XLSX charts", () => {
     }
   });
 
+  // Excel 16.0.20625 saves Top Right as `tr`, an overlaid legend as `overlay val="1"`, and a
+  // deleted entry by its place in the legend, which runs bottom up on a bar chart.
+  it("round trips Top Right, an overlaid legend and deleted entries as Excel numbers them", async () => {
+    const snapshot = authored();
+    const charts = sheetAt(snapshot).charts ?? [];
+    const [column, bar] = charts;
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    Object.assign(column, { legend: "topRight", legendOverlay: true, deletedLegendEntries: [0] });
+    Object.assign(bar, { deletedLegendEntries: [1] });
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toContain(
+      '<c:legend><c:legendPos val="tr"/><c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry><c:overlay val="1"/></c:legend>',
+    );
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-2.xml")).toContain(
+      '<c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry>',
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column).toMatchObject({
+      legend: "topRight",
+      legendOverlay: true,
+      deletedLegendEntries: [0],
+    });
+    expect(restored_bar?.deletedLegendEntries).toEqual([1]);
+    expect(packageProblems(bytes)).toEqual([]);
+  });
+
+  // Excel 16.0.20625 drops a deleted legend entry from a chart without cached points, so a
+  // store's export caches each series's name, categories and values, as Excel's save does.
+  it("caches the points of a chart over cells when it exports a store", async () => {
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const chart = partText(await toXlsxWorkbook(store), "xl/charts/sheetwrite-chart1-1.xml");
+    store.dispose();
+    expect(chart).toContain(
+      '<c:f>&apos;O&apos;&apos;Brien sales&apos;!$A$1:$A$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache>',
+    );
+    expect(chart).toContain(
+      '<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>3</c:v></c:pt></c:numCache>',
+    );
+  });
+
+  // Excel 16.0.20625 saves a chart title or an axis title nobody typed as a `c:title` without
+  // `c:tx`, and draws it as "Chart Title", the series name on a pie, or "Axis Title".
+  it("reads a title without text as the automatic title Excel draws", async () => {
+    const without_text = (xml: string) =>
+      xml.replaceAll(/<c:title><c:tx>.*?<\/c:tx>/g, "<c:title>");
+    // A store's export caches the series names, as Excel's files do.
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const exported = await toXlsxWorkbook(store);
+    store.dispose();
+    const bytes = editParts(withoutSidecar(exported), {
+      "xl/charts/sheetwrite-chart1-1.xml": without_text,
+      "xl/charts/sheetwrite-chart1-5.xml": without_text,
+    });
+    const charts = sheetAt(await fromXlsxWorkbook(bytes)).charts ?? [];
+    const column = charts.find((chart) => chart.kind === "column");
+    const pie = charts.find((chart) => chart.kind === "pie");
+    expect(column?.title).toBe("Chart Title");
+    expect(column?.axes).toMatchObject({ xTitle: "Axis Title", yTitle: "Axis Title" });
+    expect(pie?.title).toBe("Sales");
+  });
+
+  // Excel 16.0.20625 saves Categories in reverse order as the category axis's
+  // `orientation maxMin`, with the value axis at the top of a bar chart.
+  it("round trips Categories in reverse order as Excel saves it", async () => {
+    const snapshot = authored();
+    const [column, bar] = sheetAt(snapshot).charts ?? [];
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    column.axes = { ...column.axes, x: { ...column.axes?.x, reverse: true } };
+    bar.axes = { ...bar.axes, y: { ...bar.axes?.y, reverse: true } };
+    const bytes = await toXlsxWorkbook(snapshot);
+    const bar_xml = partText(bytes, "xl/charts/sheetwrite-chart1-2.xml");
+    expect(bar_xml).toMatch(/<c:catAx>.*?<c:orientation val="maxMin"\/>.*?<\/c:catAx>/);
+    expect(bar_xml).toMatch(/<c:valAx>.*?<c:axPos val="t"\/>/);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toMatch(
+      /<c:valAx>.*?<c:axPos val="r"\/>/,
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column?.axes?.x?.reverse).toBe(true);
+    expect(restored_bar?.axes?.y?.reverse).toBe(true);
+  });
+
   it("writes no drawing or chart part for a workbook without charts", async () => {
     const snapshot = authored();
     delete sheetAt(snapshot).charts;

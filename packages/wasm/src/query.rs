@@ -227,7 +227,7 @@ impl CellStore {
 
         let row_count = s.cells.row_count();
         let base = col * row_count;
-        let mut acc = NumericAccumulator::new();
+        let mut accumulator = NumericAccumulator::new();
 
         // Dense columns scan their slices directly. A run read per cell adds a
         // dirty-overlay probe, a payload load and bounds checks for cells that
@@ -259,7 +259,7 @@ impl CellStore {
                     _ => None,
                 };
                 if let Some(found) = value {
-                    acc.add(found, op);
+                    accumulator.add(found, op);
                 }
             }
         } else {
@@ -271,14 +271,14 @@ impl CellStore {
                 let run = s.cells.run(start, end);
                 for index in run.start..run.end {
                     if let Some(value) = numeric_cell_value(s, index, &self.formula_slots) {
-                        acc.add(value, op);
+                        accumulator.add(value, op);
                     }
                 }
                 start = run.end;
             }
         }
 
-        acc.result(op)
+        accumulator.result(op)
     }
 
     /// Data-row indices whose column text contains `needle` (case-insensitive).
@@ -371,7 +371,7 @@ impl CellStore {
         }
 
         let vertical = d_row != 0;
-        let (pos, limit, step) = if vertical {
+        let (position, limit, step) = if vertical {
             (row, s.cells.row_count(), d_row.signum() as isize)
         } else {
             (col, s.cells.n_cols(), d_col.signum() as isize)
@@ -389,13 +389,13 @@ impl CellStore {
         let occupied = |p: usize| -> bool { s.cells.kind_at(index_of(p)) != KIND_EMPTY };
 
         let last = limit - 1;
-        let next = pos as isize + step;
+        let next = position as isize + step;
         if next < 0 || next as usize > last {
             return if step < 0 { 0 } else { last as u32 };
         }
         let next_index = next as usize;
 
-        if occupied(pos) && occupied(next_index) {
+        if occupied(position) && occupied(next_index) {
             let mut p = next_index;
             loop {
                 let ahead = p as isize + step;
@@ -429,6 +429,7 @@ impl CellStore {
     #[wasm_bindgen(js_name = search)]
     #[expect(
         clippy::too_many_arguments,
+        clippy::fn_params_excessive_bools,
         reason = "a WebAssembly export: JavaScript passes the sheet, columns, query and three flags as plain arguments, without building an object per call"
     )]
     pub fn search(
@@ -440,7 +441,16 @@ impl CellStore {
         whole_cell: bool,
         formulas: bool,
     ) -> Vec<u32> {
-        let Some(find) = FindQuery::new(query, case_insensitive, whole_cell, formulas) else {
+        let settings = FindSettings {
+            case_insensitive,
+            whole_cell,
+            look_in: if formulas {
+                LookIn::Formulas
+            } else {
+                LookIn::Values
+            },
+        };
+        let Some(find) = FindQuery::new(query, settings) else {
             return Vec::new();
         };
 
@@ -1577,23 +1587,59 @@ pub(crate) fn key_for_index(sheet: &SheetData, index: usize) -> Option<CellKey> 
 /// lowercased when the match ignores case, and whether it must equal the
 /// whole cell. A scan builds it once and passes it to every cell.
 #[derive(Clone, Copy)]
-struct TextNeedle<'a> {
-    text: &'a str,
-    case_insensitive: bool,
-    whole_cell: bool,
+pub(crate) struct TextNeedle<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) case_insensitive: bool,
+    pub(crate) whole_cell: bool,
 }
 
 impl TextNeedle<'_> {
-    /// Whether `hay` matches, as [`matches_needle`] decides.
-    #[inline]
-    fn matches(self, hay: &str) -> bool {
-        matches_needle(hay, self.text, self.case_insensitive, self.whole_cell)
+    /// Whether `hay` matches, as a substring or the whole cell.
+    ///
+    /// The case-insensitive path is allocation-free for ASCII haystacks — the
+    /// overwhelmingly common case for sheet text and formatted numbers —
+    /// folding case byte-by-byte in place. It falls back to a heap
+    /// `to_lowercase` only for non-ASCII Unicode, where the lowercase mapping
+    /// can change length and a byte comparison would be unsound.
+    pub(crate) fn matches(self, hay: &str) -> bool {
+        let needle = self.text;
+        if !self.case_insensitive {
+            return if self.whole_cell {
+                hay == needle
+            } else {
+                hay.contains(needle)
+            };
+        }
+
+        if hay.is_ascii() && needle.is_ascii() {
+            let hay_bytes = hay.as_bytes();
+            let needle_bytes = needle.as_bytes();
+            return if self.whole_cell {
+                hay_bytes.eq_ignore_ascii_case(needle_bytes)
+            } else {
+                ascii_contains_ignore_case(hay_bytes, needle_bytes)
+            };
+        }
+
+        let lower = hay.to_lowercase();
+        if self.whole_cell {
+            lower == needle
+        } else {
+            lower.contains(needle)
+        }
     }
 
-    /// Whether a number's text matches, as [`number_matches_text`] decides.
-    #[inline]
-    fn matches_number(self, value: f64) -> bool {
-        number_matches_text(value, self.text, self.case_insensitive, self.whole_cell)
+    /// Whether a numeric cell's textual form matches. The text is the one
+    /// `f64::to_string` gives, written on the stack so a cell does not
+    /// allocate.
+    pub(crate) fn matches_number(self, value: f64) -> bool {
+        // A finite number's text has only digits, `-` and `.`, none of which
+        // has a case: a needle with any other character cannot match it, so
+        // the number is not written out.
+        if value.is_finite() && !self.text.bytes().all(is_number_text_byte) {
+            return false;
+        }
+        self.matches(NumberText::of(value).as_str())
     }
 }
 
@@ -1618,46 +1664,6 @@ fn literal_matches_text(
     }
 }
 
-/// Substring/whole-cell match. `needle` is already lowercased by callers when
-/// `case_insensitive`.
-///
-/// The case-insensitive path is allocation-free for ASCII haystacks — the
-/// overwhelmingly common case for sheet text and formatted numbers — folding
-/// case byte-by-byte in place. It falls back to a heap `to_lowercase` only for
-/// non-ASCII Unicode, where the lowercase mapping can change length and a byte
-/// comparison would be unsound.
-pub(crate) fn matches_needle(
-    hay: &str,
-    needle: &str,
-    case_insensitive: bool,
-    whole_cell: bool,
-) -> bool {
-    if !case_insensitive {
-        return if whole_cell {
-            hay == needle
-        } else {
-            hay.contains(needle)
-        };
-    }
-
-    if hay.is_ascii() && needle.is_ascii() {
-        let hay_bytes = hay.as_bytes();
-        let needle_bytes = needle.as_bytes();
-        return if whole_cell {
-            hay_bytes.eq_ignore_ascii_case(needle_bytes)
-        } else {
-            ascii_contains_ignore_case(hay_bytes, needle_bytes)
-        };
-    }
-
-    let lower = hay.to_lowercase();
-    if whole_cell {
-        lower == needle
-    } else {
-        lower.contains(needle)
-    }
-}
-
 /// Case-insensitive ASCII substring test that never allocates. Anchors on the
 /// first needle byte so most positions are rejected with a single comparison.
 pub(crate) fn ascii_contains_ignore_case(hay: &[u8], needle: &[u8]) -> bool {
@@ -1674,30 +1680,6 @@ pub(crate) fn ascii_contains_ignore_case(hay: &[u8], needle: &[u8]) -> bool {
         hay[i].to_ascii_lowercase() == first
             && hay[i..i + needle.len()].eq_ignore_ascii_case(needle)
     })
-}
-
-/// Match a numeric cell's textual form against `needle`. The text is the
-/// one `f64::to_string` gives, written on the stack so a cell does not
-/// allocate.
-pub(crate) fn number_matches_text(
-    value: f64,
-    needle: &str,
-    case_insensitive: bool,
-    whole_cell: bool,
-) -> bool {
-    // A finite number's text has only digits, `-` and `.`, none of which
-    // has a case: a needle with any other character cannot match it, so the
-    // number is not written out.
-    if value.is_finite() && !needle.bytes().all(is_number_text_byte) {
-        return false;
-    }
-
-    matches_needle(
-        NumberText::of(value).as_str(),
-        needle,
-        case_insensitive,
-        whole_cell,
-    )
 }
 
 const fn is_number_text_byte(byte: u8) -> bool {
@@ -1747,7 +1729,8 @@ impl MatchCache {
     }
 }
 
-/// Whether the pool text `id` matches `needle`, as [`matches_needle`] decides.
+/// Whether the pool text `id` matches `needle`, as [`TextNeedle::matches`]
+/// decides.
 #[inline(never)]
 fn pool_text_matches(strings: &StringStorage, id: u32, needle: TextNeedle<'_>) -> bool {
     string_from_pool_ref(strings, id).is_some_and(|text| needle.matches(text))
@@ -1762,68 +1745,79 @@ enum FindText {
     Pattern(Wildcard),
 }
 
-/// A Find query, parsed once per scan, with Excel's "Look in" choice.
-struct FindQuery {
-    text: FindText,
+/// Excel's Find "Look in" choice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LookIn {
+    /// Every cell matches by its value.
+    Values,
+    /// A formula cell matches by its formula text.
+    Formulas,
+}
+
+/// Excel's Find options: Match case (unset in `case_insensitive`), Match
+/// entire cell contents and Look in.
+#[derive(Clone, Copy)]
+struct FindSettings {
     case_insensitive: bool,
     whole_cell: bool,
-    /// Look in formulas: a formula cell matches by its formula text.
-    formulas: bool,
+    look_in: LookIn,
+}
+
+/// A Find query, parsed once per scan, with its options.
+struct FindQuery {
+    text: FindText,
+    settings: FindSettings,
 }
 
 impl FindQuery {
     /// `None` for an empty query, or a pattern that cannot be allocated.
-    fn new(query: &str, case_insensitive: bool, whole_cell: bool, formulas: bool) -> Option<Self> {
+    fn new(query: &str, settings: FindSettings) -> Option<Self> {
         if query.is_empty() {
             return None;
         }
         let pattern = Wildcard::parse(query).ok()?;
         let text = if !pattern.has_wildcards() {
-            FindText::Plain(if case_insensitive {
+            FindText::Plain(if settings.case_insensitive {
                 query.to_lowercase()
             } else {
                 query.to_owned()
             })
-        } else if whole_cell {
+        } else if settings.whole_cell {
             FindText::Pattern(pattern)
         } else {
             FindText::Pattern(pattern.within_text()?)
         };
-        Some(Self {
-            text,
-            case_insensitive,
-            whole_cell,
-            formulas,
-        })
+        Some(Self { text, settings })
+    }
+
+    /// The plain text `needle` with this query's case and extent.
+    const fn needle<'a>(&self, needle: &'a str) -> TextNeedle<'a> {
+        TextNeedle {
+            text: needle,
+            case_insensitive: self.settings.case_insensitive,
+            whole_cell: self.settings.whole_cell,
+        }
     }
 
     fn matches_text(&self, text: &str) -> bool {
         match &self.text {
-            FindText::Plain(needle) => {
-                matches_needle(text, needle, self.case_insensitive, self.whole_cell)
+            FindText::Plain(needle) => self.needle(needle).matches(text),
+            FindText::Pattern(pattern) => {
+                pattern.matches_with_case(text, !self.settings.case_insensitive)
             }
-            FindText::Pattern(pattern) => pattern.matches_with_case(text, !self.case_insensitive),
         }
     }
 
     /// Whether `cell` matches: by its formula text when the query looks in
     /// formulas and the cell holds one, otherwise by its value.
     fn cell_matches(&self, cell: FilterCell<'_>, cache: &mut MatchCache) -> bool {
-        if self.formulas {
+        if self.settings.look_in == LookIn::Formulas {
             if let Some(matched) = with_formula_source(cell, |source| self.matches_text(source)) {
                 return matched;
             }
         }
         match &self.text {
-            FindText::Plain(needle) => cell_matches_text(
-                cell,
-                TextNeedle {
-                    text: needle,
-                    case_insensitive: self.case_insensitive,
-                    whole_cell: self.whole_cell,
-                },
-                cache,
-            ),
+            FindText::Plain(needle) => cell_matches_text(cell, self.needle(needle), cache),
             FindText::Pattern(_) => {
                 with_value_text(cell, |text| self.matches_text(text)).unwrap_or_default()
             }
@@ -2036,7 +2030,7 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
     }
 
     let mut scratch = vec![(0, 0); n];
-    let mut src_is_pairs = true;
+    let mut source_is_pairs = true;
 
     for (pass, histogram) in counts.iter().enumerate() {
         // Every key shares this byte (sheet data is rarely full-range f64:
@@ -2053,43 +2047,43 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
         }
 
         // Ping-pong between the two buffers instead of copying back per pass.
-        let (src, dst) = if src_is_pairs {
+        let (source, target) = if source_is_pairs {
             (&*pairs, &mut *scratch)
         } else {
             (&*scratch, &mut *pairs)
         };
         let shift = pass * 8;
-        for &pair in src {
+        for &pair in source {
             let bucket = ((pair.0 >> shift) & 0xff) as usize;
-            dst[offsets[bucket]] = pair;
+            target[offsets[bucket]] = pair;
             offsets[bucket] += 1;
         }
-        src_is_pairs = !src_is_pairs;
+        source_is_pairs = !source_is_pairs;
     }
 
-    if !src_is_pairs {
+    if !source_is_pairs {
         pairs.copy_from_slice(&scratch);
     }
 }
 
-fn edge_scan(mut pos: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
+fn edge_scan(mut at: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
     if limit == 0 || step == 0 {
-        return pos.min(limit.saturating_sub(1));
+        return at.min(limit.saturating_sub(1));
     }
     let last = limit - 1;
-    let next = pos as isize + step;
+    let next = at as isize + step;
     if next < 0 || next as usize > last {
         return if step < 0 { 0 } else { last };
     }
     let next_index = next as usize;
-    if occupied(pos) && occupied(next_index) {
-        pos = next_index;
+    if occupied(at) && occupied(next_index) {
+        at = next_index;
         loop {
-            let ahead = pos as isize + step;
+            let ahead = at as isize + step;
             if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                return pos;
+                return at;
             }
-            pos = ahead as usize;
+            at = ahead as usize;
         }
     }
     let mut candidate = next_index as isize;

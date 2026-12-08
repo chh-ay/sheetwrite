@@ -9,7 +9,6 @@ import type {
 } from "@sheetwrite/core";
 import {
   CHART_AUTOMATIC_GAP_WIDTH,
-  CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_OVERLAP,
   colToA1,
 } from "@sheetwrite/core/codec";
@@ -26,6 +25,7 @@ import {
   dataTableXml,
   gridlinesXml,
   labelsXml,
+  legendXml,
   scalingXml,
   seriesFormatXml,
   shapeXml,
@@ -49,7 +49,6 @@ const CATEGORY_AXIS_ID = 1;
 const VALUE_AXIS_ID = 2;
 /** Excel's default doughnut hole, as a percentage of the radius. */
 const DOUGHNUT_HOLE_PERCENT = 50;
-const LEGEND_CODES = { top: "t", right: "r", bottom: "b", left: "l" } as const;
 
 /**
  * `c:smooth` of a line or scatter series. Excel smooths a series without
@@ -94,13 +93,30 @@ function rich_title(title: string | undefined): string {
 
 type ReferenceType = "numRef" | "strRef" | "multiLvlStrRef";
 
+/**
+ * A reference to `reference`, with `cache` after its formula. Excel reads a
+ * chart's points from the cache until it recalculates, and applies cached
+ * entries, such as a deleted legend entry, only when the cache is there.
+ */
 function reference_xml(
   tag: string,
   reference: ChartRange,
   snapshot: WorkbookSnapshot,
   type: ReferenceType,
+  cache = "",
 ): string {
-  return `<c:${tag}><c:${type}><c:f>${escapeXml(formula(reference, snapshot))}</c:f></c:${type}></c:${tag}>`;
+  return `<c:${tag}><c:${type}><c:f>${escapeXml(formula(reference, snapshot))}</c:f>${cache}</c:${type}></c:${tag}>`;
+}
+
+/** The text cache of a series name or of one level of categories. */
+function str_cache(values: readonly ChartValue[]): string {
+  return `<c:strCache><c:ptCount val="${values.length}"/>${points_xml(values, false)}</c:strCache>`;
+}
+
+/** The number cache of values or scatter X values, with their format. */
+function num_cache(values: readonly ChartValue[], formats: readonly (string | null)[]): string {
+  const format = escapeXml(formats.find((code) => code !== null) ?? "General");
+  return `<c:numCache><c:formatCode>${format}</c:formatCode><c:ptCount val="${values.length}"/>${points_xml(values, true)}</c:numCache>`;
 }
 
 /**
@@ -272,12 +288,32 @@ function pivot_link(data: PivotChartData | undefined, sheet: string): PivotLink 
   return { sheet, points, ...(pivot_table === undefined ? {} : { pivotTable: pivot_table }) };
 }
 
-function series_xml(chart: ChartDefinition, snapshot: WorkbookSnapshot, xml: XmlBuffer): void {
+/**
+ * Series of a chart over cells. With `view`, each reference caches the points
+ * the chart shows, as Excel's own save does.
+ */
+function series_xml(
+  chart: ChartDefinition,
+  snapshot: WorkbookSnapshot,
+  xml: XmlBuffer,
+  view: ChartView | undefined,
+): void {
   const scatter = chart.kind === "scatter";
   for (const [index, series] of chart.series.entries()) {
+    const shown = view?.series[index];
+    const cache = (make: (points: ChartSeriesView) => string) =>
+      shown === undefined ? "" : make(shown);
     xml.append(`<c:ser><c:idx val="${index}"/><c:order val="${index}"/>`);
     if (series.nameRange !== undefined)
-      xml.append(reference_xml("tx", series.nameRange, snapshot, "strRef"));
+      xml.append(
+        reference_xml(
+          "tx",
+          series.nameRange,
+          snapshot,
+          "strRef",
+          cache((points) => str_cache([points.name])),
+        ),
+      );
     else if (series.name !== undefined)
       xml.append(`<c:tx><c:v>${chart_text(series.name)}</c:v></c:tx>`);
     xml.append(seriesFormatXml(chart, series, index, point_count(series.values)));
@@ -285,11 +321,18 @@ function series_xml(chart: ChartDefinition, snapshot: WorkbookSnapshot, xml: Xml
     if (series.categories !== undefined) {
       const tag = scatter ? "xVal" : "cat";
       const type = category_type(series.categories, scatter);
-      xml.append(reference_xml(tag, series.categories, snapshot, type));
+      const categories = cache((points) => {
+        if (type === "multiLvlStrRef") return levels_cache_xml(points);
+        return type === "numRef"
+          ? num_cache(points.categories, points.categoryFormats)
+          : str_cache(points.categories);
+      });
+      xml.append(reference_xml(tag, series.categories, snapshot, type, categories));
     } else if (scatter) {
       xml.append(position_literal(point_count(series.values)));
     }
-    xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef"));
+    const values = cache((points) => num_cache(points.values, points.numberFormats));
+    xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef", values));
     xml.append(`${smooth_xml(chart)}</c:ser>`);
   }
 }
@@ -338,6 +381,7 @@ function chart_xml(
   snapshot: WorkbookSnapshot,
   context: XlsxCodecContext,
   pivot_chart?: PivotChartData,
+  cell_view?: ChartView,
 ): Uint8Array {
   const bar = chart.kind === "column" || chart.kind === "bar";
   const circular = chart.kind === "pie" || chart.kind === "doughnut";
@@ -369,7 +413,7 @@ function chart_xml(
   else if (chart.kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
   xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
   if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
-  else series_xml(chart, snapshot, xml);
+  else series_xml(chart, snapshot, xml, cell_view);
   xml.append(labelsXml(chart.dataLabels, chart.kind));
   if (bar) {
     xml.append(
@@ -388,6 +432,8 @@ function chart_xml(
   if (!circular) {
     const horizontal_bar = chart.kind === "bar";
     const axes = chart.axes;
+    const reversed =
+      chart.kind !== "scatter" && (horizontal_bar ? axes?.y : axes?.x)?.reverse === true;
     xml.append(
       axis_xml({
         tag: chart.kind === "scatter" ? "valAx" : "catAx",
@@ -405,7 +451,8 @@ function chart_xml(
         tag: "valAx",
         id: VALUE_AXIS_ID,
         crossAxis: CATEGORY_AXIS_ID,
-        position: horizontal_bar ? "b" : "l",
+        // With Categories in reverse order, the value axis crosses at the far end, as Excel saves it.
+        position: reversed ? (horizontal_bar ? "t" : "r") : horizontal_bar ? "b" : "l",
         title: horizontal_bar ? axes?.xTitle : axes?.yTitle,
         value: true,
         format: horizontal_bar ? axes?.x : axes?.y,
@@ -417,9 +464,14 @@ function chart_xml(
   xml.append(`${shapeXml(chart.plotArea)}</c:plotArea>`);
 
   if (chart.legend !== "none") {
-    xml.append(
-      `<c:legend><c:legendPos val="${LEGEND_CODES[chart.legend ?? CHART_AUTOMATIC_LEGEND]}"/><c:overlay val="0"/></c:legend>`,
-    );
+    const series = pivot_chart ? pivot_chart.view.series.length : chart.series.length;
+    const first = chart.series[0];
+    const slices = pivot_chart
+      ? (pivot_chart.view.series[0]?.values.length ?? 0)
+      : first === undefined
+        ? 0
+        : point_count(first.values);
+    xml.append(legendXml(chart, circular ? slices : series));
   }
   xml.append(
     `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>${shapeXml(chart.chartArea)}</c:chartSpace>`,
@@ -450,7 +502,12 @@ export function writeCharts(
   sheetNumber: number,
   keptParts: ReadonlySet<string>,
   context: XlsxCodecContext,
-  pivotCharts?: ReadonlyMap<string, PivotChartData>,
+  views: {
+    /** The data of each chart over a pivot, by chart ID. */
+    readonly pivotCharts?: ReadonlyMap<string, PivotChartData>;
+    /** The resolved view of each chart over cells, by chart ID, for the caches. */
+    readonly cellCharts?: ReadonlyMap<string, ChartView>;
+  } = {},
 ): SheetCharts | undefined {
   if (!sheet.charts?.length) return undefined;
 
@@ -461,7 +518,14 @@ export function writeCharts(
     const part = freePartName(`xl/charts/sheetwrite-chart${sheetNumber}-${index + 1}`, keptParts);
     parts.push({
       name: part,
-      data: chart_xml(chart, sheet, snapshot, context, pivotCharts?.get(chart.id)),
+      data: chart_xml(
+        chart,
+        sheet,
+        snapshot,
+        context,
+        views.pivotCharts?.get(chart.id),
+        views.cellCharts?.get(chart.id),
+      ),
     });
     overrides.push({ part, contentType: CHART_CONTENT });
     // Office's Chart Colors and Chart Style parts name the palette and the

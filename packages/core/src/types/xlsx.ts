@@ -209,6 +209,12 @@ export interface XlsxWorkbookExportContext {
   readonly pivotOutputs?: readonly DashboardExport[];
   /** The resolved view of each worksheet chart over a pivot, by sheet and chart ID. */
   readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
+  /**
+   * The resolved view of each worksheet chart over cells, by sheet and chart
+   * ID. Excel files cache a chart's points in its series, and Excel applies
+   * some chart settings, such as a deleted legend entry, only with the cache.
+   */
+  readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
   /** The rows each worksheet AutoFilter hides, by sheet; Excel stores them hidden. */
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
   /**
