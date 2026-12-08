@@ -312,7 +312,7 @@ function legend_sections(
         const rest = (target.deletedLegendEntries ?? []).filter((entry) => entry !== index);
         const next = row.box.checked
           ? rest
-          : [...rest, index].toSorted((left, right) => left - right);
+          : [...rest, index].sort((left, right) => left - right);
         return with_key(target, "deletedLegendEntries", next.length === 0 ? undefined : next);
       });
     });
