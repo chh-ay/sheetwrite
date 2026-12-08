@@ -237,6 +237,53 @@ export function dropInactiveTableFilters(table: WorkbookTable): void {
   for (const column of table.columns) delete column.filter;
 }
 
+/** Excel's flag on a table AutoFilter's `filterColumn` that hides its button. */
+const HIDDEN_BUTTON = "hiddenButton";
+
+/**
+ * The sheet columns of `table` whose filter button is hidden: Excel saves
+ * Table Design › Filter Button off as `hiddenButton="1"` on each column's
+ * `filterColumn`, and keeps the filters (verified in Excel 16.0.20625).
+ */
+export function tableHiddenButtons(table: WorkbookTable): Set<number> {
+  const hidden = new Set<number>();
+  for (const child of table.autoFilter?.children ?? []) {
+    if (child.name === "filterColumn" && child.attributes[HIDDEN_BUTTON] === "1") {
+      hidden.add(table.range.start.col + Number(child.attributes.colId));
+    }
+  }
+  return hidden;
+}
+
+/**
+ * `autoFilter` with every one of `count` columns' button shown or hidden, as
+ * Table Design › Filter Button sets them. A `filterColumn` that only carried
+ * the flag goes when the button shows again.
+ */
+export function withTableFilterButtons(
+  autoFilter: WorkbookTableXmlElement,
+  count: number,
+  shown: boolean,
+): WorkbookTableXmlElement {
+  const others = autoFilter.children.filter((child) => child.name !== "filterColumn");
+  const columns = new Map(
+    autoFilter.children
+      .filter((child) => child.name === "filterColumn")
+      .map((child) => [Number(child.attributes.colId), child] as const),
+  );
+  const flagged: WorkbookTableXmlElement[] = [];
+  for (let col_id = 0; col_id < count; col_id++) {
+    const kept = columns.get(col_id);
+    const { [HIDDEN_BUTTON]: _hidden, ...attributes } = kept?.attributes ?? { colId: `${col_id}` };
+    const element = { name: "filterColumn", text: "", children: [], ...kept, attributes };
+    if (!shown) flagged.push({ ...element, attributes: { ...attributes, [HIDDEN_BUTTON]: "1" } });
+    else if (element.children.length > 0 || Object.keys(attributes).length > 1) {
+      flagged.push(element);
+    }
+  }
+  return { ...autoFilter, children: [...flagged, ...others] };
+}
+
 /**
  * One AutoFilter and its column filters: the worksheet's, or a table's. A
  * scope's filters hide rows of its own body only; a row any scope hides is
@@ -253,6 +300,8 @@ export interface FilterScope {
   readonly filters: ReadonlyMap<number, ColumnFilter>;
   /** The table whose AutoFilter this is; none for the worksheet's. */
   readonly table?: WorkbookTable;
+  /** The sheet columns whose button is hidden; their filters still apply. */
+  readonly hiddenButtons?: ReadonlySet<number>;
 }
 
 /**
@@ -277,7 +326,13 @@ export function filterScopes(
     // The header row and the data rows, without the totals row.
     const { range } = table;
     const end = { row: range.end.row - (table.totalsRow ? 1 : 0), col: range.end.col };
-    scopes.push({ autoFilter: { range: { ...range, end } }, filters, table });
+    const hidden = tableHiddenButtons(table);
+    scopes.push({
+      autoFilter: { range: { ...range, end } },
+      filters,
+      table,
+      ...(hidden.size > 0 ? { hiddenButtons: hidden } : {}),
+    });
   }
   return scopes;
 }
@@ -288,9 +343,14 @@ export function filterScopeAt(
   row: number,
   col: number,
 ): FilterScope | undefined {
-  return filterScopes(sheet).find(({ autoFilter: auto_filter }) => {
+  return filterScopes(sheet).find(({ autoFilter: auto_filter, hiddenButtons: hidden }) => {
     const range = auto_filter?.range;
-    return range?.start.row === row && col >= range.start.col && col <= range.end.col;
+    return (
+      range?.start.row === row &&
+      col >= range.start.col &&
+      col <= range.end.col &&
+      hidden?.has(col) !== true
+    );
   });
 }
 
