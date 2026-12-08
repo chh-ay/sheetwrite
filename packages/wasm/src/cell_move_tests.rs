@@ -2,6 +2,7 @@
 //! the moved cells follows them
 //! (<https://support.microsoft.com/en-us/office/move-or-copy-cells-and-cell-contents-803d65eb-6a3e-4534-8c6f-ff12d1c4139e>).
 
+use crate::convert::u32_from_usize;
 use crate::permute::PERMUTE_PARTIAL_SPILL;
 use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK};
 use crate::tests::support::{formula_text as text, number};
@@ -144,7 +145,7 @@ fn losses_list_the_formulas_a_move_back_cannot_restore() {
     // A1 lands on C5; A1:A10 keeps its address, and A1 follows back.
     assert_eq!(
         store.move_cells_losses(data, 0, 0, 1, 1, data, 4, 2, false),
-        [summary as u32, 0, 0]
+        [u32_from_usize(summary), 0, 0]
     );
 }
 
