@@ -123,7 +123,32 @@ describe("dynamic arrays in XLSX", () => {
     ["a boolean", "=1=1", null, '<c r="A1" t="b"><f>1=1</f><v>1</v></c>'],
     ["text", '="a<b"', null, '<c r="A1" t="str"><f>&quot;a&lt;b&quot;</f><v>a&lt;b</v></c>'],
     ["an error", "=1/0", null, '<c r="A1" t="e"><f>1/0</f><v>#DIV/0!</v></c>'],
-    ["a circular reference, as Excel's 0", "=A1+1", null, '<c r="A1"><f>A1+1</f><v>0</v></c>'],
+    // Excel calculates always, and stores `ca="1"` on, a circular formula, a volatile
+    // one, a formula that reads one, and with `aca` too on an array formula.
+    [
+      "a circular reference, as Excel's 0",
+      "=A1+1",
+      null,
+      '<c r="A1"><f ca="1">A1+1</f><v>0</v></c>',
+    ],
+    [
+      "a volatile formula",
+      "=ROWS(OFFSET(A2,0,0))",
+      null,
+      '<c r="A1"><f ca="1">ROWS(OFFSET(A2,0,0))</f><v>1</v></c>',
+    ],
+    [
+      "a reader of a volatile formula",
+      "=A2*0",
+      formula("=RAND()"),
+      '<c r="A1"><f ca="1">A2*0</f><v>0</v></c>',
+    ],
+    [
+      "a volatile dynamic array",
+      "=RANDARRAY(1)*0",
+      null,
+      '<c r="A1" cm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.RANDARRAY(1)*0</f><v>0</v></c>',
+    ],
     [
       "a blocked spill's error",
       "=SEQUENCE(2)",
