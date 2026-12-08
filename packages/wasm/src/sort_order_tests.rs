@@ -3,6 +3,7 @@
 //! "Learn about sort orders"). Each case sorts one column and checks the
 //! data-row permutation ascending and, where the case gives one, descending.
 
+use crate::convert::u32_from_usize;
 use crate::store::CellStore;
 
 const SORT_COLUMN: usize = 0;
@@ -43,6 +44,8 @@ fn sorted(store: &CellStore, sheet: usize, ascending: bool) -> Vec<u32> {
         &[SORT_COLUMN as u32],
         &[u8::from(ascending)],
         &candidates,
+        &[],
+        Vec::new(),
     );
     assert_eq!(single, multi, "single-key and multi-key order differ");
     single
@@ -135,4 +138,79 @@ fn text_characters_follow_excel_order() {
     let ascending: Vec<u32> = (0..excel_order.len() as u32).rev().collect();
 
     assert_eq!(sorted(&store, sheet, true), ascending);
+}
+
+/// The rows sorted by a custom list, through both the all-rows and the
+/// candidate-rows paths, which must agree.
+fn sorted_by_list(store: &CellStore, sheet: usize, list: &[&str], ascending: bool) -> Vec<u32> {
+    let entries: Vec<String> = list.iter().map(|entry| (*entry).to_owned()).collect();
+    let lengths = [u32_from_usize(list.len())];
+    let cols = [u32_from_usize(SORT_COLUMN)];
+    let directions = [u8::from(ascending)];
+    let all = store.sort_rows_multi(sheet, &cols, &directions, &[], &lengths, entries.clone());
+    let candidates: Vec<u32> = (0..u32_from_usize(all.len())).collect();
+    let chosen = store.sort_rows_multi(sheet, &cols, &directions, &candidates, &lengths, entries);
+    assert_eq!(all, chosen, "all-rows and candidate-rows order differ");
+    all
+}
+
+/// Data › Sort with Order › Custom List…, verified in Excel 16.0.20625:
+/// text equal to an entry, ignoring case, sorts by the entry's place and
+/// before every other value; other values follow in the usual order, and
+/// equal entries keep their order. Descending reverses all of that, with
+/// blank cells still last.
+#[test]
+fn custom_lists_sort_their_entries_first_in_list_order() {
+    use Entry::{Blank, Bool, Formula, Number, Text};
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let (store, sheet) = column(&[
+        Text("Wed"),
+        Text("mon"),
+        Text("pear"),
+        Text("Fri"),
+        Text("Sunday"),
+        Text("apple"),
+        Text("Tue"),
+        Text("MON"),
+        Text("Mon"),
+        Text("Thu"),
+        Text("Sat"),
+        Text("Sun"),
+        Text("Banana"),
+        Number(3.0),
+        Blank,
+    ]);
+    assert_eq!(
+        sorted_by_list(&store, sheet, &days, true),
+        [11, 1, 7, 8, 6, 0, 9, 3, 10, 13, 5, 12, 2, 4, 14]
+    );
+    assert_eq!(
+        sorted_by_list(&store, sheet, &days, false),
+        [4, 2, 12, 5, 13, 10, 3, 9, 0, 6, 1, 7, 8, 11, 14]
+    );
+
+    let levels = ["High", "Medium", "Low"];
+    let (store, sheet) = column(&[
+        Text("High"),
+        Text("zeta"),
+        Text("low"),
+        Text("Medium"),
+        Text("alpha"),
+        Text("HIGH"),
+        Text("Low"),
+        Number(5.0),
+        Text("medium "),
+        Blank,
+        Text("Mid"),
+        Bool(true),
+        Formula("=NA()"),
+    ]);
+    assert_eq!(
+        sorted_by_list(&store, sheet, &levels, true),
+        [0, 5, 3, 2, 6, 7, 4, 8, 10, 1, 11, 12, 9]
+    );
+    assert_eq!(
+        sorted_by_list(&store, sheet, &levels, false),
+        [12, 11, 1, 10, 8, 4, 7, 2, 6, 3, 0, 5, 9]
+    );
 }

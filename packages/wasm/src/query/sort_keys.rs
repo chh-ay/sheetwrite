@@ -1,7 +1,9 @@
 //! Sort keys as Excel's sort compares them: the value class of each cell,
-//! collated text ranks, and the packed keys a multi-column sort orders by.
+//! collated text ranks, custom list places, and the packed keys a
+//! multi-column sort orders by.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 /// The value of a sort key cell, as Excel's sort compares it.
 #[derive(Debug, Eq, PartialEq)]
@@ -100,13 +102,62 @@ impl<'a> ComparableCell<'a> {
     }
 }
 
-/// Classes of sort keys, in Excel's ascending order of value types. Blank
-/// cells have the highest class because they sort last in both directions.
-const CLASS_NUMBER: u8 = 0;
-const CLASS_TEXT: u8 = 1;
-const CLASS_BOOL: u8 = 2;
-const CLASS_ERROR: u8 = 3;
-const CLASS_EMPTY: u8 = 4;
+/// Classes of sort keys, in Excel's ascending order of value types. Text in
+/// the key's custom list has the lowest class, because Excel 16.0.20625 puts
+/// it before numbers ascending and, as the reverse, after errors descending.
+/// Blank cells have the highest class because they sort last in both
+/// directions.
+const CLASS_LISTED: u8 = 0;
+const CLASS_NUMBER: u8 = 1;
+const CLASS_TEXT: u8 = 2;
+const CLASS_BOOL: u8 = 3;
+const CLASS_ERROR: u8 = 4;
+const CLASS_EMPTY: u8 = 5;
+
+/// A pool string whose custom list place is not looked up yet.
+const PLACE_UNKNOWN: u32 = u32::MAX;
+/// A pool string that matches no entry of the custom list.
+const NOT_LISTED: u32 = u32::MAX - 1;
+
+/// One sort key's custom list, as the Sort dialog's Order › Custom List…
+/// sets it. Text equal to an entry, ignoring case, sorts by the entry's
+/// place in the list; Excel matches whole entries only, so `Sunday` is not
+/// `Sun`. Each distinct pool string is looked up once per sort call.
+pub(crate) struct CustomList {
+    /// The entries in lower case, in the list's order.
+    folded_entries: Vec<String>,
+    place_by_pool_id: Vec<u32>,
+}
+
+impl CustomList {
+    pub(crate) fn new(entries: &[String]) -> Self {
+        Self {
+            folded_entries: entries.iter().map(|entry| entry.to_lowercase()).collect(),
+            place_by_pool_id: Vec::new(),
+        }
+    }
+
+    /// The place of pool string `id` in the list, or `None` when it matches
+    /// no entry.
+    fn place(&mut self, id: u32, text: &str) -> Option<u32> {
+        let slot = usize_from_u32(id);
+        if slot >= self.place_by_pool_id.len() {
+            self.place_by_pool_id.resize(slot + 1, PLACE_UNKNOWN);
+        }
+
+        let mut place = self.place_by_pool_id[slot];
+        if place == PLACE_UNKNOWN {
+            let folded = text.to_lowercase();
+            place = self
+                .folded_entries
+                .iter()
+                .position(|entry| *entry == folded)
+                .map_or(NOT_LISTED, u32_from_usize);
+            self.place_by_pool_id[slot] = place;
+        }
+        (place != NOT_LISTED).then_some(place)
+    }
+}
 
 /// The collation key of one distinct string: its span in the arena, and
 /// whether the string holds a hyphen, which decides a tie.
@@ -155,6 +206,19 @@ impl SortKeyBuilder {
 
         self.classes.push(class);
         self.values.push(value);
+    }
+
+    /// [`Self::push`] for a key with a custom list: text in the list keeps
+    /// its place there instead of a collation rank.
+    pub(crate) fn push_listed(&mut self, cell: ComparableCell<'_>, list: &mut CustomList) {
+        if let ComparableCell::Text { id, text } = cell {
+            if let Some(place) = list.place(id, text) {
+                self.classes.push(CLASS_LISTED);
+                self.values.push(u64::from(place));
+                return;
+            }
+        }
+        self.push(cell);
     }
 
     /// The index of the collation key of pool string `id`, collated on its
@@ -222,8 +286,8 @@ impl SortKeyBuilder {
 }
 
 /// Ranked sort keys of one sort call: a class and a value per key. A number
-/// value holds its `f64` bits, text its collation rank, and a logical value
-/// 0 or 1.
+/// value holds its `f64` bits, text its collation rank, listed text its
+/// place in the custom list, and a logical value 0 or 1.
 pub(crate) struct SortKeys {
     classes: Vec<u8>,
     values: Vec<u64>,
@@ -232,11 +296,11 @@ pub(crate) struct SortKeys {
 impl SortKeys {
     /// Key `key` as an integer whose unsigned order is [`Self::compare`]'s
     /// order, shifted left 32 bits to leave room for a tie-break: the class
-    /// above a value (a number's order-preserving bits, a text rank, 0 or 1
-    /// for a logical value, 0 for an error). Descending flips both, except
-    /// for blank cells, which stay last. A NaN number (only `setNumber` can
-    /// store one) sorts after every other number, where `compare` calls it
-    /// equal to all of them.
+    /// above a value (a number's order-preserving bits, a text rank, a list
+    /// place, 0 or 1 for a logical value, 0 for an error). Descending flips
+    /// both, except for blank cells, which stay last. A NaN number (only
+    /// `setNumber` can store one) sorts after every other number, where
+    /// `compare` calls it equal to all of them.
     pub(crate) fn packed(&self, key: usize, ascending: bool) -> u128 {
         let class = self.classes[key];
         let value = match class {
@@ -262,12 +326,14 @@ impl SortKeys {
     }
 
     /// [`Self::packed`] in 64 bits for a key that is not a number: the class
-    /// above a 32-bit value (a text rank, 0 or 1 for a logical value, 0 for
-    /// an error or a blank cell), shifted left [`NARROW_SLOT_BITS`] to leave
-    /// room for the tie-break. Its unsigned order is that of [`Self::packed`].
+    /// above a 32-bit value (a text rank, a list place, 0 or 1 for a logical
+    /// value, 0 for an error or a blank cell), shifted left
+    /// [`NARROW_SLOT_BITS`] to leave room for the tie-break. Its unsigned
+    /// order is that of [`Self::packed`].
     pub(super) fn packed_narrow(&self, key: usize, ascending: bool) -> u64 {
         let class = self.classes[key];
-        // A text rank counts the distinct strings of one sort call, so it fits.
+        // A text rank counts the distinct strings of one sort call and a
+        // list place the entries of one list, so each fits.
         let value = match class {
             CLASS_ERROR | CLASS_EMPTY => 0,
             _ => self.values[key] as u32,
@@ -280,8 +346,9 @@ impl SortKeys {
         (u64::from(directed_class) << 32 | u64::from(directed_value)) << NARROW_SLOT_BITS
     }
 
-    /// Excel's sort order of keys `left` and `right`: numbers, text, `FALSE`
-    /// before `TRUE`, then errors, which are all equal. A descending sort
+    /// Excel's sort order of keys `left` and `right`: text in the key's
+    /// custom list by its place there, numbers, text, `FALSE` before `TRUE`,
+    /// then errors, which are all equal. A descending sort
     /// reverses this order, but blank cells are last in both directions.
     /// The sorts use [`Self::packed`]; tests check it against this.
     #[cfg(test)]

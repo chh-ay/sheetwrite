@@ -13,6 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::cells::{
     dense_resolved, payload_is_str, payload_num, payload_str_id, source_kind, CellRun,
 };
+use crate::convert::usize_from_u32;
 use crate::eval::{excel_date_parts, Criterion, Wildcard};
 use crate::float_text::NumberText;
 use crate::formula_slots::FormulaStore;
@@ -27,7 +28,7 @@ use crate::types::{
 
 mod sort_keys;
 
-use sort_keys::{ComparableCell, SortKeyBuilder, SortKeys};
+use sort_keys::{ComparableCell, CustomList, SortKeyBuilder, SortKeys};
 
 #[derive(Hash, Eq, PartialEq)]
 enum DistinctKey<'a> {
@@ -1026,15 +1027,23 @@ impl CellStore {
     }
 
     /// The ranked sort keys of `rows` in `cols`, key-major: key `k` of the
-    /// row at position `p` is `k * rows.len() + p`.
-    fn ranked_row_keys(&self, data: &SheetData, cols: &[u32], rows: &[u32]) -> SortKeys {
+    /// row at position `p` is `k * rows.len() + p`. Key `k` orders text by
+    /// `lists[k]` when that list is given.
+    fn ranked_row_keys(
+        &self,
+        data: &SheetData,
+        cols: &[u32],
+        rows: &[u32],
+        lists: &mut [Option<CustomList>],
+    ) -> SortKeys {
         let row_count = rows.len();
         // Decorate-sort-undecorate per key, for the reason `sort_rows` gives.
         // Keys are stored key-major, so the first key, which orders nearly
         // every row, stays contiguous.
         let mut keys = SortKeyBuilder::with_capacity(row_count * cols.len());
-        for &col in cols {
+        for (key, &col) in cols.iter().enumerate() {
             let base = col as usize * data.cells.row_count();
+            let mut list = lists.get_mut(key).and_then(Option::as_mut);
 
             let mut cached_run: Option<CellRun<'_>> = None;
             for &row in rows {
@@ -1044,17 +1053,31 @@ impl CellStore {
                 if index < run.start || index >= run.end {
                     *run = data.cells.run(index, base + data.cells.row_count());
                 }
-                keys.push(ComparableCell::from_run(
-                    data,
-                    &self.strings,
-                    run,
-                    index,
-                    &self.formula_slots,
-                ));
+                let cell =
+                    ComparableCell::from_run(data, &self.strings, run, index, &self.formula_slots);
+                match list.as_deref_mut() {
+                    Some(custom_list) => keys.push_listed(cell, custom_list),
+                    None => keys.push(cell),
+                }
             }
         }
         keys.rank()
     }
+}
+
+/// Each sort key's custom list: key `k` takes the next `lengths[k]` of
+/// `entries`, and a length of 0 gives it none.
+fn custom_lists(lengths: &[u32], entries: &[String]) -> Vec<Option<CustomList>> {
+    let mut start = 0;
+    lengths
+        .iter()
+        .map(|&length| {
+            let end = start + usize_from_u32(length);
+            let list = entries.get(start..end).filter(|list| !list.is_empty());
+            start = end;
+            list.map(CustomList::new)
+        })
+        .collect()
 }
 
 /// Positions `0..rows.len()` sorted by `key_count` keys, then by row.
@@ -1203,16 +1226,24 @@ fn sort_runs_by_key<K: PackedSortKey>(
 impl CellStore {
     /// The rows of `sheet` sorted by the columns `cols`, the first column
     /// deciding first. Key `i` sorts ascending unless `ascending[i]` is 0; a
-    /// missing entry sorts ascending. When `candidates` is not empty, only
-    /// those rows take part. Equal rows keep their order. Empty when the
-    /// sheet or a column does not exist.
+    /// missing entry sorts ascending. Key `i` orders text by a custom list
+    /// when `list_lengths[i]` is above 0: the next that many of
+    /// `list_entries`. When `candidates` is not empty, only those rows take
+    /// part. Equal rows keep their order. Empty when the sheet or a column
+    /// does not exist.
     #[wasm_bindgen(js_name = sortRowsMulti)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+    )]
     pub fn sort_rows_multi(
         &self,
         sheet: usize,
         cols: &[u32],
         ascending: &[u8],
         candidates: &[u32],
+        list_lengths: &[u32],
+        list_entries: Vec<String>,
     ) -> Vec<u32> {
         let Some(data) = self.sheets.get(sheet) else {
             return Vec::new();
@@ -1220,7 +1251,8 @@ impl CellStore {
         if cols.is_empty() {
             return candidates.to_vec();
         }
-        if cols.len() == 1 && candidates.is_empty() {
+        let mut lists = custom_lists(list_lengths, &list_entries);
+        if cols.len() == 1 && candidates.is_empty() && lists.iter().all(Option::is_none) {
             return self.sort_rows(
                 sheet,
                 cols[0] as usize,
@@ -1239,7 +1271,7 @@ impl CellStore {
                 .filter(|&row| (row as usize) < data.cells.row_count())
                 .collect()
         };
-        let ranked = self.ranked_row_keys(data, cols, &rows);
+        let ranked = self.ranked_row_keys(data, cols, &rows, &mut lists);
 
         sort_positions_by_keys(&ranked, &rows, cols.len(), ascending)
             .into_iter()
@@ -2618,7 +2650,7 @@ mod packed_order_tests {
         ascending: &[u8],
         rows: &[u32],
     ) -> Vec<u32> {
-        let ranked = store.ranked_row_keys(&store.sheets[sheet], cols, rows);
+        let ranked = store.ranked_row_keys(&store.sheets[sheet], cols, rows, &mut []);
         let mut positions: Vec<usize> = (0..rows.len()).collect();
         positions.sort_by(|&left, &right| {
             (0..cols.len())
@@ -2659,12 +2691,12 @@ mod packed_order_tests {
             }
 
             assert_eq!(
-                store.sort_rows_multi(sheet, &cols, &ascending, &candidates),
+                store.sort_rows_multi(sheet, &cols, &ascending, &candidates, &[], Vec::new()),
                 compared_order(&store, sheet, &cols, &ascending, &candidates),
                 "keys {cols:?}, ascending {ascending:?}, shuffled candidates"
             );
             assert_eq!(
-                store.sort_rows_multi(sheet, &cols, &ascending, &[]),
+                store.sort_rows_multi(sheet, &cols, &ascending, &[], &[], Vec::new()),
                 compared_order(&store, sheet, &cols, &ascending, &all_rows),
                 "keys {cols:?}, ascending {ascending:?}, all rows"
             );
