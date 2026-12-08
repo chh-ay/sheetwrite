@@ -308,7 +308,7 @@
   inset-inline-end: 0;
   bottom: calc(100% + var(--sheetwrite-space-xs));
   min-width: calc(7 * var(--sheetwrite-size-control));
-  max-height: calc(9 * var(--sheetwrite-size-control));
+  max-height: calc(9 * var(--sheetwrite-size-row));
 }
 
 .sheetwrite-tab-unhide-menu[popover],
