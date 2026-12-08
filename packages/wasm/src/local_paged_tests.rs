@@ -2,6 +2,7 @@
 //! store path that branches on paged storage as the dense sheet it replaced.
 
 use crate::cells::SourceCell;
+use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::types::{KIND_NUMBER, KIND_STRING};
 
@@ -19,7 +20,7 @@ fn twin_sheets(rows: usize) -> (CellStore, usize, usize) {
     let local = store.add_sheet(COLS, rows);
     for sheet in [dense, local] {
         for row in 0..rows {
-            store.set_number(sheet, row, 0, ((row * 7_919) % 1_009) as f64, 0);
+            store.set_number(sheet, row, 0, f64_from_usize((row * 7_919) % 1_009), 0);
             if row % 3 == 0 {
                 store.set_string(sheet, row, 1, &format!("k{}", (row * 31) % 97), 0);
             }

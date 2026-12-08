@@ -206,6 +206,13 @@ struct RangeGroup {
     end: u32,
 }
 
+/// How a rebuild of the range groups moved them: each old group's new id,
+/// or `None` when it lost every reader, and the ids of the new groups.
+struct RangeRegroup {
+    remap: Vec<Option<usize>>,
+    added_ids: Vec<usize>,
+}
+
 impl DepIndex {
     /// The groups whose ranges contain `cell`, in `matches`, in column index
     /// order (start, end and group, descending). Both axes are stabbed a step
@@ -589,24 +596,51 @@ impl DepIndex {
         removals.sort_unstable();
         additions.sort_unstable();
         if removals.len() + additions.len() <= IN_PLACE_EDGES {
-            let mut regrouped = false;
-            for &(range, reader) in removals.iter() {
-                regrouped |= self.remove_range_reader(range, reader);
-            }
-            for &(range, reader) in additions.iter() {
-                regrouped |= self.add_range_reader(range, reader);
-            }
-            if regrouped {
-                for sheet in &mut self.range_sheets {
-                    accumulate_max_end(&mut sheet.row_intervals);
-                    accumulate_max_end(&mut sheet.col_intervals);
-                }
-            }
-            trim_spare(&mut self.range_groups);
-            trim_spare(&mut self.range_readers);
+            self.patch_ranges_in_place(removals, additions);
             return;
         }
+        let regroup = self.rebuild_range_groups(removals, additions);
+        if regroup.added_ids.is_empty() && regroup.remap.iter().all(Option::is_some) {
+            return;
+        }
+        self.renumber_intervals(&regroup.remap);
+        self.insert_intervals(&regroup.added_ids);
+        for sheet in &mut self.range_sheets {
+            accumulate_max_end(&mut sheet.row_intervals);
+            accumulate_max_end(&mut sheet.col_intervals);
+        }
+    }
 
+    /// Applies a short batch of range edges one by one.
+    fn patch_ranges_in_place(
+        &mut self,
+        removals: &[(CellRange, FormulaId)],
+        additions: &[(CellRange, FormulaId)],
+    ) {
+        let mut regrouped = false;
+        for &(range, reader) in removals {
+            regrouped |= self.remove_range_reader(range, reader);
+        }
+        for &(range, reader) in additions {
+            regrouped |= self.add_range_reader(range, reader);
+        }
+        if regrouped {
+            for sheet in &mut self.range_sheets {
+                accumulate_max_end(&mut sheet.row_intervals);
+                accumulate_max_end(&mut sheet.col_intervals);
+            }
+        }
+        trim_spare(&mut self.range_groups);
+        trim_spare(&mut self.range_readers);
+    }
+
+    /// Rebuilds the range groups and their readers with the sorted batch
+    /// applied, in one merge of the old groups with the batch's runs.
+    fn rebuild_range_groups(
+        &mut self,
+        removals: &[(CellRange, FormulaId)],
+        additions: &[(CellRange, FormulaId)],
+    ) -> RangeRegroup {
         let previous = std::mem::take(&mut self.range_groups);
         let previous_readers = std::mem::take(&mut self.range_readers);
         let mut groups = Vec::with_capacity(previous.len() + additions.len());
@@ -615,15 +649,20 @@ impl DepIndex {
         let mut added_ids = Vec::new();
         let mut removed = removals.chunk_by(|a, b| a.0 == b.0).peekable();
         let mut added = additions.chunk_by(|a, b| a.0 == b.0).peekable();
+        let mut push_added = |run: &[(CellRange, FormulaId)],
+                              groups: &mut Vec<RangeGroup>,
+                              readers: &mut Vec<FormulaId>| {
+            added_ids.push(groups.len());
+            readers.extend(run.iter().map(|&(_, reader)| reader));
+            groups.push(RangeGroup {
+                range: run[0].0,
+                end: readers.len() as u32,
+            });
+        };
         let mut start = 0;
         for group in &previous {
             while let Some(run) = added.next_if(|run| run[0].0 < group.range) {
-                added_ids.push(groups.len());
-                readers.extend(run.iter().map(|&(_, reader)| reader));
-                groups.push(RangeGroup {
-                    range: run[0].0,
-                    end: readers.len() as u32,
-                });
+                push_added(run, &mut groups, &mut readers);
             }
             while removed.next_if(|run| run[0].0 < group.range).is_some() {}
             let removed_run = removed
@@ -653,23 +692,18 @@ impl DepIndex {
             }
         }
         for run in added {
-            added_ids.push(groups.len());
-            readers.extend(run.iter().map(|&(_, reader)| reader));
-            groups.push(RangeGroup {
-                range: run[0].0,
-                end: readers.len() as u32,
-            });
+            push_added(run, &mut groups, &mut readers);
         }
         groups.shrink_to_fit();
         readers.shrink_to_fit();
-        let regrouped = !added_ids.is_empty() || remap.iter().any(Option::is_none);
         self.range_groups = groups;
         self.range_readers = readers;
-        if !regrouped {
-            return;
-        }
+        RangeRegroup { remap, added_ids }
+    }
 
-        // Remapping is monotonic, so retained intervals stay sorted.
+    /// Moves each interval to its group's new id, dropping those of removed
+    /// groups. Remapping is monotonic, so retained intervals stay sorted.
+    fn renumber_intervals(&mut self, remap: &[Option<usize>]) {
         for sheet in &mut self.range_sheets {
             for intervals in [&mut sheet.row_intervals, &mut sheet.col_intervals] {
                 intervals.retain_mut(|interval| match remap[interval.group] {
@@ -681,7 +715,11 @@ impl DepIndex {
                 });
             }
         }
+    }
 
+    /// Merges the row and column intervals of the new groups `added_ids`,
+    /// which are in sheet order, into each sheet's interval lists.
+    fn insert_intervals(&mut self, added_ids: &[usize]) {
         let groups = &self.range_groups;
         for ids in added_ids.chunk_by(|&a, &b| groups[a].range.sheet == groups[b].range.sheet) {
             let Some(sheet) = self
@@ -703,11 +741,6 @@ impl DepIndex {
                 .unzip();
             merge_intervals(&mut sheet.row_intervals, rows);
             merge_intervals(&mut sheet.col_intervals, cols);
-        }
-
-        for sheet in &mut self.range_sheets {
-            accumulate_max_end(&mut sheet.row_intervals);
-            accumulate_max_end(&mut sheet.col_intervals);
         }
     }
 
@@ -902,59 +935,20 @@ pub(crate) fn build_dep_index(sheets: &[SheetData], slots: &FormulaStore) -> Dep
     }
 
     sort_cell_formulas_column_major(&mut exact_edges);
-    let mut exact = Vec::new();
-    let mut exact_sources = 0;
-    let mut band_edges = Vec::new();
-    for column in exact_edges.chunk_by(|a, b| (a.0.sheet, a.0.col) == (b.0.sheet, b.0.col)) {
-        let bands = column
-            .chunk_by(|a, b| a.0.row / FORMULA_INDEX_PAGE_ROWS == b.0.row / FORMULA_INDEX_PAGE_ROWS)
-            .map(|run| {
-                band_edges.clear();
-                band_edges.extend(run.iter().map(|&(cell, reader)| (cell.row, reader)));
-                let band =
-                    ExactBand::from_edges(run[0].0.row / FORMULA_INDEX_PAGE_ROWS, &band_edges);
-                exact_sources += band.sources.len();
-                band
-            })
-            .collect();
-        exact.push(ExactColumn {
-            sheet: column[0].0.sheet,
-            col: column[0].0.col,
-            bands,
-        });
-    }
+    let exact = exact_columns(&exact_edges);
+    let exact_sources = exact
+        .iter()
+        .flat_map(|column| &column.bands)
+        .map(|band| band.sources.len())
+        .sum();
     // The bands hold what they need; free the edges before the range index grows.
     _ = std::mem::take(&mut exact_edges);
 
     range_edges.sort_unstable();
-    let mut range_groups = Vec::with_capacity(range_edges.chunk_by(|a, b| a.0 == b.0).count());
+    let range_groups = range_groups(&range_edges);
     let range_readers: Vec<FormulaId> = range_edges.iter().map(|&(_, reader)| reader).collect();
-    let mut end = 0;
-    for run in range_edges.chunk_by(|a, b| a.0 == b.0) {
-        end += run.len() as u32;
-        range_groups.push(RangeGroup {
-            range: run[0].0,
-            end,
-        });
-    }
     _ = std::mem::take(&mut range_edges);
-
-    let mut range_sheets: Vec<RangeSheetIndex> = (0..sheets.len())
-        .map(|_| RangeSheetIndex::default())
-        .collect();
-    for (group, RangeGroup { range, .. }) in range_groups.iter().enumerate() {
-        if let Some(sheet) = range_sheets.get_mut(range.sheet as usize) {
-            sheet
-                .row_intervals
-                .push(RangeInterval::new(range.row_start, range.row_end, group));
-            sheet
-                .col_intervals
-                .push(RangeInterval::new(range.col_start, range.col_end, group));
-        }
-    }
-    for sheet in &mut range_sheets {
-        sheet.finish();
-    }
+    let range_sheets = range_sheet_indexes(&range_groups, sheets.len());
 
     DepIndex {
         exact,
@@ -969,6 +963,65 @@ pub(crate) fn build_dep_index(sheets: &[SheetData], slots: &FormulaStore) -> Dep
         dynamic_array_formulas,
         has_formula_dependencies,
     }
+}
+
+/// The exact index of `edges`, sorted column-major: one column per source
+/// column, one band per run of `FORMULA_INDEX_PAGE_ROWS` rows.
+fn exact_columns(edges: &[(AbsCellKey, FormulaId)]) -> Vec<ExactColumn> {
+    let mut exact = Vec::new();
+    let mut band_edges = Vec::new();
+    for column in edges.chunk_by(|a, b| (a.0.sheet, a.0.col) == (b.0.sheet, b.0.col)) {
+        let bands = column
+            .chunk_by(|a, b| a.0.row / FORMULA_INDEX_PAGE_ROWS == b.0.row / FORMULA_INDEX_PAGE_ROWS)
+            .map(|run| {
+                band_edges.clear();
+                band_edges.extend(run.iter().map(|&(cell, reader)| (cell.row, reader)));
+                ExactBand::from_edges(run[0].0.row / FORMULA_INDEX_PAGE_ROWS, &band_edges)
+            })
+            .collect();
+        exact.push(ExactColumn {
+            sheet: column[0].0.sheet,
+            col: column[0].0.col,
+            bands,
+        });
+    }
+    exact
+}
+
+/// One group per distinct range of the sorted `edges`, each ending where its
+/// readers end in the reader list.
+fn range_groups(edges: &[(CellRange, FormulaId)]) -> Vec<RangeGroup> {
+    let mut groups = Vec::with_capacity(edges.chunk_by(|a, b| a.0 == b.0).count());
+    let mut end = 0;
+    for run in edges.chunk_by(|a, b| a.0 == b.0) {
+        end += run.len() as u32;
+        groups.push(RangeGroup {
+            range: run[0].0,
+            end,
+        });
+    }
+    groups
+}
+
+/// Each sheet's row and column interval lists over `groups`.
+fn range_sheet_indexes(groups: &[RangeGroup], sheet_count: usize) -> Vec<RangeSheetIndex> {
+    let mut sheets: Vec<RangeSheetIndex> = (0..sheet_count)
+        .map(|_| RangeSheetIndex::default())
+        .collect();
+    for (group, RangeGroup { range, .. }) in groups.iter().enumerate() {
+        if let Some(sheet) = sheets.get_mut(range.sheet as usize) {
+            sheet
+                .row_intervals
+                .push(RangeInterval::new(range.row_start, range.row_end, group));
+            sheet
+                .col_intervals
+                .push(RangeInterval::new(range.col_start, range.col_end, group));
+        }
+    }
+    for sheet in &mut sheets {
+        sheet.finish();
+    }
+    sheets
 }
 
 fn prepare_interval_index(intervals: &mut [RangeInterval]) {
@@ -1147,7 +1200,13 @@ pub(super) fn seed_dependency_depth_errors(
     index: &DepIndex,
     results: &mut FormulaResults,
 ) -> bool {
-    seed_depth_errors(sheets, slots, affected, index, results, false)
+    let inputs = DepthWalkInputs {
+        sheets,
+        slots,
+        affected,
+        index,
+    };
+    seed_depth_errors(inputs, results, false)
 }
 
 /// Spill expansion may add formulas, but must not replace values of components
@@ -1159,17 +1218,38 @@ pub(super) fn seed_additional_depth_errors(
     index: &DepIndex,
     results: &mut FormulaResults,
 ) -> bool {
-    seed_depth_errors(sheets, slots, affected, index, results, true)
+    let inputs = DepthWalkInputs {
+        sheets,
+        slots,
+        affected,
+        index,
+    };
+    seed_depth_errors(inputs, results, true)
 }
 
+/// What a depth walk reads: the sheets and formulas, the formulas a pass
+/// recomputes, and the dependency index.
+#[derive(Clone, Copy)]
+struct DepthWalkInputs<'a> {
+    sheets: &'a [SheetData],
+    slots: &'a FormulaStore,
+    affected: &'a FormulaWork,
+    index: &'a DepIndex,
+}
+
+/// Seeds the depth and cycle errors the walk over `inputs` finds; with
+/// `preserve_results`, only for formulas `results` holds no value for.
 fn seed_depth_errors(
-    sheets: &[SheetData],
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    index: &DepIndex,
+    inputs: DepthWalkInputs<'_>,
     results: &mut FormulaResults,
     preserve_results: bool,
 ) -> bool {
+    let DepthWalkInputs {
+        sheets,
+        slots,
+        affected,
+        index,
+    } = inputs;
     if !index.has_formula_dependencies {
         return false;
     }
