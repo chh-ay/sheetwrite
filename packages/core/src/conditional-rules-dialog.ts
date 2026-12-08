@@ -1092,6 +1092,15 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         rulePicture(entry.rule.when, entry.rule.style),
       );
       const applies = text_box(applies_to_text(entry.rule, context), "Applies to");
+      // A phone's compact row shows the reference as text; the selected row
+      // expands to the field (grid.css).
+      const range_text = h("span", null, applies.value);
+      const range = h(
+        "span",
+        { className: "sheetwrite-rules-range" },
+        h("span", "sheetwrite-rules-hidden", "Applies to "),
+        range_text,
+      );
       applies.addEventListener("change", () => {
         const areas = parse_applies_to(applies.value, context);
         if (areas === null) {
@@ -1105,16 +1114,13 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         dirty = true;
         error.textContent = "";
         applies.removeAttribute("aria-invalid");
+        range_text.textContent = applies.value;
       });
-      // On a phone the columns' headers give way to a caption beside each
-      // control; the controls keep their own accessible names.
-      const caption = (text: string) =>
-        h("span", { className: "sheetwrite-rules-caption", "aria-hidden": "true" }, text);
       const applies_cell = h(
         "span",
         { role: "gridcell", className: "sheetwrite-rules-applies" },
-        caption("Applies to"),
-        applies,
+        range,
+        h("span", "sheetwrite-rules-field", applies),
       );
       const stop = h("input", {
         type: "checkbox",
@@ -1132,18 +1138,26 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         entry.rule = stop.checked ? { ...rest, stopIfTrue: true } : rest;
         dirty = true;
       });
-      const stop_cell = h(
-        "span",
-        { role: "gridcell", className: "sheetwrite-rules-stop" },
-        h("label", "sheetwrite-choice", stop, caption("Stop If True")),
-      );
+      const stop_cell = h("span", { role: "gridcell", className: "sheetwrite-rules-stop" }, stop);
       line.append(description, picture, applies_cell, stop_cell);
-      line.addEventListener("click", () => {
+      const select = (): void => {
         selected = entry;
         for (const other of table.querySelectorAll("[aria-selected]")) {
           other.setAttribute("aria-selected", String(other === line));
         }
         sync_buttons();
+      };
+      line.addEventListener("click", select);
+      // Tab into a row's check, or Enter on the row, selects the rule; Enter
+      // also takes the keys to its Applies to field.
+      line.addEventListener("focusin", () => {
+        if (selected !== entry) select();
+      });
+      line.addEventListener("keydown", (event) => {
+        if (event.target !== line || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        select();
+        applies.focus();
       });
       line.addEventListener("dblclick", () => void edit());
       return line;
