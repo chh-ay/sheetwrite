@@ -444,32 +444,30 @@ const SAMPLE_WARMUP_FIXTURES = 3;
 /** Knobs for one aggregated timing sample: a wall-clock total over repeated fixture runs. */
 export interface AggregatedSampleOptions {
   /** Untimed fixture runs before the timed loop; each one also checks correctness. */
-  readonly warmupFixtures: number;
-  /**
-   * Keep warming up, unchecked, until the warm-up runs add up to this many
-   * milliseconds. For rows whose engine code is still being optimised by the
-   * JavaScript engine after `warmupFixtures` runs; zero or absent adds none.
+  readonly warmupFixtures: nu  er;
+   **
+   * Keep warming up, unchecked, until the warm-up runs add up to this   ny
+   * milliseconds. For rows whose engine code is still being optimised b   he
+   * JavaScript engine after `warmupFixtures` runs; zero or absent adds    e.
    */
   readonly minimumWarmupMs?: number;
   /** Timed fixture runs repeat until their total wall time reaches this floor. */
   readonly minimumSampleDurationMs: number;
-}
-
+} 
 /**
- * One aggregated sample. `samplesMs` holds the per-iteration mean so a sample
- * stays comparable across workloads, while `totalMs` and `iterations` keep the
- * raw duration and the repetition count auditable.
+ * One aggregated sample. `samplesMs` holds the per-iteration mean so a s mple
+ * stays comparable across workloads, while `totalMs` and `iterations` kee  the
+ * raw duration and the repetition count audit ble.
  */
 export interface AggregatedWorkloadSample extends CompleteFormulaWorkloadResult {
   readonly iterations: number;
   readonly totalMs: number;
   readonly warmupFixtures: number;
-}
-
+} 
 /**
- * Run and check the untimed warm-up fixtures, then keep running unchecked
- * warm-ups until they add up to `minimum_warmup_ms`. A restorable fixture is
- * returned restored, ready for the timed loop.
+ * Run and check the untimed warm-up fixtures, then keep running unch cked
+ * warm-ups until they add up to `minimum_warmup_ms`. A restorable fixtu e is
+ * returned restored, ready for the timed  oop.
  */
 function warm_up_fixtures(
   id: string,
@@ -505,20 +503,19 @@ function warm_up_fixtures(
     }
   }
   return fixture;
-}
-
+} 
 /**
  * Collect one aggregated timing sample: untimed warm-up fixtures first, then
- * repeated timed runs until their summed time reaches `minimumSampleDurationMs`.
- * A single run of a cheap workload sits close to timer and scheduler noise; the
- * aggregate averages that noise away while keeping one auditable sample.
+ * repeated timed runs until their summed time reaches `minimumSampleDuratio Ms`.
+ * A single run of a cheap workload sits close to timer and scheduler noise  the
+ * aggregate averages that noise away while keeping one auditable sa pl .
  *
- * A fixture that can restore itself is built once and restored, untimed,
+ * A fixture that can restore itself is built once and restored, unt med,
  * between runs; others get a fresh fixture per run. Every run repeats the same
  * work, so only the first and last runs are checked. The store-wide checks cost
- * far more than a microsecond edit and would otherwise dominate the sample's
+ * far more than a microsecond edit and would otherwise dominate the sam le's
  * wall time. Allocation comes from the first run, so the exact byte rule does
- * not depend on how many edit/restore cycles fit into the time floor.
+ * not depend on how many edit/restore cycles fit into the time f oor.
  */
 export function collectAggregatedSample(
   id: string,
@@ -626,13 +623,12 @@ function collect_fixture(
     output,
   };
 }
-
-/**
- * An earlier release's engine, captured as a release baseline, predates some
- * rows of the expanded matrix: it lacks their API or answers them differently.
+ /**
+ * An earlier release's engine, captured as a release baseline, predates  ome
+ * rows of the expanded matrix: it lacks their API or answers them differen ly.
  * Such a row is left out, as in any recorded capture of an older matrix, and
- * the release comparison shows it as new in the candidate. Every engine must
- * run the core rows.
+ * the release comparison shows it as new in the candidate. Every engine  ust
+ * run the core r ws.
  */
 function run_workloads(smoke: boolean): CompleteFormulaWorkloadResult[] {
   const samples = smoke ? SMOKE_SAMPLES : DEFAULT_SAMPLES;
@@ -661,11 +657,10 @@ export interface FormulaGateCapture {
   /** Workloads this engine cannot run, with the missing API. */
   skipped: Record<string, string>;
 }
-
-/**
- * A fixture written for a newer engine may call a CellStore export an older
- * base lacks. Only a TypeError naming a method that is absent from this
- * engine's CellStore counts as that; anything else is a real failure.
+ /**
+ * A fixture written for a newer engine may call a CellStore export an o der
+ * base lacks. Only a TypeError naming a method that is absent from  his
+ * engine's CellStore counts as that; anything else is a real fail re.
  */
 const MISSING_METHOD = /\.(\w+) is not a function/u;
 
@@ -674,51 +669,58 @@ function missing_cell_store_method(error: unknown): string | undefined {
   const method = MISSING_METHOD.exec(error.message)?.[1];
   return method !== undefined && !(method in CellStore.prototype) ? method : undefined;
 }
-
-/**
- * Rows whose engine code JavaScriptCore is still optimising after the standard
- * warm-up, with the untimed warm-up (ms) that reaches steady state first. In a
+ /**
+ * Rows whose engine code JavaScriptCore is still optimising after the stan ard
+ * warm-up, with the untimed warm-up (ms) that reaches steady state first.  n a
  * fresh Bun process on Linux, `unicode-text-date-edit` takes 4.5–4.8 ms per run
- * for the first 50 ms and 1.6 ms after one second, so a 50 ms sample measured
- * tier-up timing instead of the engine (#325).
+ * for the first 50 ms and 1.6 ms after one second, so a 50 ms sample meas red
+ * tier-up timing instead of the engine (#3 5) 
  *
  * `independent-first-recompute` at 10,000 formulas runs right after the
  * 10,000-formula parse/load row, whose code is still being compiled in the
  * background on the pinned core. Its runs take 7–10 ms until that finishes and
- * 1.7–1.9 ms after, with no wasm memory growth; with synchronous compilation
- * or an idle pause before the row they start at steady speed (#463).
+ * 1.7–1.9 ms after, with no wasm memory growth; with synchronous compila ion
+ * or an idle pause before the row they start at steady speed (#4 3) 
  *
  * `diamond-edit` runs in about 30 µs, so its 50 ms sample falls inside the
  * tier-up of the recompute path. A change to that path's code moved the
- * sample's result by 10–15% under the gate (30 µs to 34 µs) while both
- * engines ran at 29.2–29.5 µs per edit after warm-up; with 500 ms of warm-up
- * the gate measured the same 1.007.
+ * sample's result by 10–15% under the gate (30 µs to 34 µs) while  oth
+ * engines ran at 29.2–29.5 µs per edit after warm-up; with 500 ms of war -up
+ * the gate measured the same 1. 07 
  *
- * `independent-parse-load` at 10,000 formulas measured the same race: until
- * JavaScriptCore's optimizing tier has compiled the parse path on the pinned
- * core, a 10,000-formula load takes about 21 ms on Linux; after it, about
- * 10 ms. Three warm-up fixtures end well before that (a fresh process reaches
+ * `independent-parse-load` at 10,000 formulas measured the same race: u til
+ * JavaScriptCore's optimizing tier has compiled the parse path on the pi ned
+ * core, a 10,000-formula load takes about 21 ms on Linux; after it, a out
+ * 10 ms. Three warm-up fixtures end well before that (a fresh process rea hes
  * steady speed after 1–2 s of loads), so the row swung with the compiler, not
  * the engine. Two seconds of warm-up make it measure the steady state. The
- * 1,000-formula row has no entry: about one process in five runs it at about
- * twice the time of the others, and 5 s of warm-up does not remove that mode,
- * so it is not tier-up. Its cause is not known yet.
+ * 1,000-formula row has no entry: about one process in five runs it at a out
+ * twice the time of the others, and 5 s of warm-up does not remove that m de,
+ * so it is not tier-up. Its cause is not known  et 
  *
  * `linear-chain` at 8 formulas recalculates in a few microseconds, so its
  * 50 ms sample falls inside the tier-up of the recompute path, as for
- * `diamond-edit`. A change that adds hot code to the parse path delays that
+ * `diamond-edit`. A change that adds hot code to the parse path delays  hat
  * tier-up on the pinned core and moved the sample by up to 1.46 under the
  * gate, while both engines ran at 2.9–3.1 µs per recalculation after one
- * second of warm-up (#625).
+ * second of warm-up (#6 5) 
  *
- * `conditional-format-window` and `xlookup-mixed-exact` at 10,000 cells
- * measured the same race after #1596 moved the evaluator's call routing
- * into functions of its own: those functions still reached the optimizing
+ * `conditional-format-window` and `xlookup-mixed-exact` at 10,000 c lls
+ * measured the same race after #1596 moved the evaluator's call rou ing
+ * into functions of its own: those functions still reached the optimi ing
  * tier on the pinned core during the 10,000-cell sample. Against develop the
  * gate measured 1.17 and 1.10 on Linux; in the same row order, after one
- * second of warm-up, 8 pairs measured 0.95 and 0.99. The 100,000-cell rows,
- * which run after them, measured 0.94 and 1.00 in the gate. One second of
- * warm-up makes both rows measure the steady state.
+ * second of warm-up, 8 pairs measured 0.95 and 0.99. The 100,000-cell r ws,
+ * which run after them, measured 0.94 and 1.00 in the gate. One secon  of
+ * warm-up makes both rows measure the steady st te 
+ *
+ * `measure-pivot` at 10,000 rows is the only workload that runs the DAX
+ * family, which loads with the first model pivot, so its 50 ms sa ple
+ * races that family's tier-up; develop's measures ran on the  ell
+ * evaluator, which every earlier row has already compiled. Against dev lop
+ * the gate measured 1.43 on Linux, while 400 runs of each side meas red
+ * 0.55 ms against 0.85 ms, and the 100,000-row sample, which runs af er
+ * it, measured 0.60. One second of warm-up makes it measure the steady state.
  */
 const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=unicode-text-date-edit;size=1000": 1_000,
@@ -728,6 +730,7 @@ const GATE_TIER_UP_WARMUP_MS: Readonly<Record<string, number>> = {
   "workload=linear-chain;size=8": 1_000,
   "workload=conditional-format-window;size=10000": 1_000,
   "workload=xlookup-mixed-exact;size=10000": 1_000,
+  "workload=measure-pivot;size=10000": 1_000,
 };
 
 /** SHA-256 of the engine glue, WASM binary and resident family modules this process loaded. */
@@ -738,13 +741,12 @@ function engine_digest(): string {
         readFileSync(path),
       ),
     ),
-  );
-}
+  ); }
 
 /**
- * Capture one gate side in this process. Every workload is one aggregated
- * sample of at least `SAMPLE_AGGREGATE_MS`, so 1-3 ms rows average dozens of
- * runs instead of resting on a single cold run.
+ * Capture one gate side in this process. Every workload is one agg egated
+ * sample of at least `SAMPLE_AGGREGATE_MS`, so 1-3 ms rows average do ens of
+ * runs instead of resting on a single co d run.
  */
 function capture_gate_side(): FormulaGateCapture {
   const capture: FormulaGateCapture = {
@@ -863,8 +865,8 @@ function markdown(result: CompleteFormulaBenchmarkResult): string {
 }
 
 /**
- * Checks that the report at `path` is a passed paired A/A gate of the engine this process loaded,
- * and returns its bytes' SHA-256 for the baseline's gate record.
+ * Checks that the report at `path` is a passed paired A/A gate o  the engine this process loaded,
+ * and returns its bytes' SHA-25  for the baseline's gate record.
  */
 async function read_paired_aa_gate(path: string): Promise<string> {
   if (!/^results\/[\w.-]+\.json$/u.test(path)) {
