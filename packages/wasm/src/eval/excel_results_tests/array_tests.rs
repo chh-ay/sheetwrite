@@ -337,3 +337,48 @@ fn matrix_functions() {
         ],
     );
 }
+
+/// GROUPBY and PIVOTBY as Excel 16.0.20625 lays them out: a blank, 0 and
+/// FALSE are three keys (the blank last, however the keys sort), headers show
+/// only for `field_headers` 2 or 3, totals are the grand total alone unless
+/// `total_depth` asks for subtotals (then `Grand Total`, and a subtotal's
+/// remaining labels empty), and PIVOTBY leaves a row and column with no
+/// sources rows in common empty. Each expected text is Excel's ARRAYTOTEXT.
+#[test]
+fn group_and_pivot_keys_headers_and_totals_follow_excel() {
+    // Key, Sub (twice, for two column fields side by side) and Val. Excel
+    // gives the same with HSTACK, which keeps a blank as a blank.
+    let data: &[&[&str]] = &[
+        &["Key", "Sub", "Sub", "Val"],
+        &["b", "x", "x", "1"],
+        &["a", "y", "y", "2"],
+        &["0", "x", "x", "3"],
+        &["=FALSE", "y", "y", "4"],
+        &["", "x", "x", "5"],
+        &["a", "x", "x", "6"],
+        &["0", "y", "y", "7"],
+        &["=TRUE", "x", "x", "8"],
+    ];
+    let cases: Vec<(String, &str)> = [
+        ("GROUPBY(A2:A9,D2:D9,SUM)", r#"{0,10;"a",8;"b",1;FALSE,4;TRUE,8;,5;"Total",36}"#),
+        ("GROUPBY(A2:A9,D2:D9,SUM,2)", r#"{"Row Field 1","Value 1";0,10;"a",8;"b",1;FALSE,4;TRUE,8;,5;"Total",36}"#),
+        ("GROUPBY(A1:A9,D1:D9,SUM,3)", r#"{"Key","Val";0,10;"a",8;"b",1;FALSE,4;TRUE,8;,5;"Total",36}"#),
+        ("GROUPBY(A2:A9,D2:D9,SUM,,0)", r#"{0,10;"a",8;"b",1;FALSE,4;TRUE,8;,5}"#),
+        ("GROUPBY(A2:A9,D2:D9,SUM,,-1)", r#"{"Total",36;0,10;"a",8;"b",1;FALSE,4;TRUE,8;,5}"#),
+        ("GROUPBY(A2:A9,D2:D9,SUM,,,-1)", r#"{TRUE,8;FALSE,4;"b",1;"a",8;0,10;,5;"Total",36}"#),
+        ("GROUPBY(A2:A9,D2:D9,SUM,,,2)", r#"{"b",1;FALSE,4;,5;"a",8;TRUE,8;0,10;"Total",36}"#),
+        ("GROUPBY(A2:A9,D2:D9,SUM,,,,D2:D9>3)", r#"{0,7;"a",6;FALSE,4;TRUE,8;,5;"Total",30}"#),
+        ("GROUPBY(A2:B9,D2:D9,SUM)", r#"{0,"x",3;0,"y",7;"a","x",6;"a","y",2;"b","x",1;FALSE,"y",4;TRUE,"x",8;,"x",5;"Total","",36}"#),
+        ("GROUPBY(A2:B9,D2:D9,SUM,,2)", r#"{0,"x",3;0,"y",7;0,"",10;"a","x",6;"a","y",2;"a","",8;"b","x",1;"b","",1;FALSE,"y",4;FALSE,"",4;TRUE,"x",8;TRUE,"",8;,"x",5;,"",5;"Grand Total","",36}"#),
+        ("GROUPBY(A2:B9,D2:D9,SUM,,-2)", r#"{"Grand Total","",36;0,"",10;0,"x",3;0,"y",7;"a","",8;"a","x",6;"a","y",2;"b","",1;"b","x",1;FALSE,"",4;FALSE,"y",4;TRUE,"",8;TRUE,"x",8;,"",5;,"x",5}"#),
+        ("PIVOTBY(A2:A9,B2:B9,D2:D9,SUM)", r#"{"","x","y","Total";0,3,7,10;"a",6,2,8;"b",1,"",1;FALSE,"",4,4;TRUE,8,"",8;,5,"",5;"Total",23,13,36}"#),
+        ("PIVOTBY(A2:A9,B2:B9,D2:D9,COUNT)", r#"{"","x","y","Total";0,1,1,2;"a",1,1,2;"b",1,"",1;FALSE,"",1,1;TRUE,1,"",1;,1,"",1;"Total",5,3,8}"#),
+        ("PIVOTBY(A1:A9,B1:B9,D1:D9,SUM,3)", r#"{"","Sub","","";"","x","y","Total";"Key","Val","Val","Val";0,3,7,10;"a",6,2,8;"b",1,"",1;FALSE,"",4,4;TRUE,8,"",8;,5,"",5;"Total",23,13,36}"#),
+        ("PIVOTBY(A2:A9,B2:B9,D2:D9,SUM,2)", r#"{"","Column Field 1","","";"","x","y","Total";"Row Field 1","Value 1","Value 1","Value 1";0,3,7,10;"a",6,2,8;"b",1,"",1;FALSE,"",4,4;TRUE,8,"",8;,5,"",5;"Total",23,13,36}"#),
+        ("PIVOTBY(A2:A9,B2:C9,D2:D9,SUM,,,,2)", r#"{"","x","x","y","y","Grand Total";"","x","","y","","";0,3,3,7,7,10;"a",6,6,2,2,8;"b",1,1,"","",1;FALSE,"","",4,4,4;TRUE,8,8,"","",8;,5,5,"","",5;"Total",23,23,13,13,36}"#),
+    ]
+    .into_iter()
+    .map(|(call, expected)| (format!("=ARRAYTOTEXT({call},1)"), expected))
+    .collect();
+    assert_results_on(data, &cases);
+}

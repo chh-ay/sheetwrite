@@ -11,12 +11,12 @@ use crate::types::{FormulaError, Value};
 /// The label of a subtotal or grand-total row or column.
 pub(crate) const TOTAL_LABEL: &str = "Total";
 
-/// A hash bucket for a group key. Blank compares equal to zero, `FALSE` and
-/// empty text, so they share one bucket; [`compare_group_values`] then
-/// separates unequal nonblank keys inside a bucket.
+/// A hash bucket for a group key. A blank, zero, `FALSE` and empty text are
+/// four keys, as Excel 16.0.20625 groups them; [`compare_group_values`] then
+/// separates unequal keys inside a bucket (text without case).
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum KeyPart {
-    Zero,
+    Blank,
     Number(u64),
     Text(String),
     Bool(bool),
@@ -26,11 +26,11 @@ pub(crate) enum KeyPart {
 /// grouping reports it instead.
 pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
     Ok(match value {
-        Value::Blank | Value::Bool(false) => KeyPart::Zero,
-        Value::Number(number) if *number == 0.0 => KeyPart::Zero,
+        Value::Blank => KeyPart::Blank,
+        // -0 and 0 are one key.
+        Value::Number(number) if *number == 0.0 => KeyPart::Number(0.0_f64.to_bits()),
         Value::Number(number) if number.is_finite() => KeyPart::Number(number.to_bits()),
         Value::Number(_) => return Err(FormulaError::Num),
-        Value::Text(text) if text.is_empty() => KeyPart::Zero,
         Value::Text(text) => KeyPart::Text(text.to_lowercase()),
         Value::Bool(boolean) => KeyPart::Bool(*boolean),
         Value::Error(error) => return Err(*error),
@@ -38,10 +38,15 @@ pub(crate) fn key_part(value: &Value) -> Result<KeyPart, FormulaError> {
 }
 
 /// Orders two key values that [`key_part`] accepted: numbers, then text
-/// without case, then booleans.
+/// without case, then booleans, and a blank last.
 pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
-    // `key_part` rejected error values, so the comparison cannot fail.
-    compare_values(left, right).unwrap_or(Ordering::Equal)
+    match (left, right) {
+        (Value::Blank, Value::Blank) => Ordering::Equal,
+        (Value::Blank, _) => Ordering::Greater,
+        (_, Value::Blank) => Ordering::Less,
+        // `key_part` rejected error values, so the comparison cannot fail.
+        _ => compare_values(left, right).unwrap_or(Ordering::Equal),
+    }
 }
 
 /// How a value from a range takes part in `SUM`, `AVERAGE`, `MIN` and `MAX`:
