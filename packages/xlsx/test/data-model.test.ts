@@ -180,9 +180,9 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
   expect(texts.get("A5")).toBe("Region");
   expect(texts.get("A7")).toBe("Total");
   // The Sum value keeps its field's number format (0.00 is Excel's built-in 2); the measure is General.
-  // Style 1 is the text columns' Text format, so the Sum value's style is 2.
+  // The text columns are General, so style 1 is the Sum value's 0.00.
   expect(partText(saved, "xl/styles.xml")).toMatch(/<xf numFmtId="2"/u);
-  expect(xml).toMatch(/<c r="B6" s="2"><v>7<\/v><\/c>/u);
+  expect(xml).toMatch(/<c r="B6" s="1"><v>7<\/v><\/c>/u);
   expect(xml).toMatch(/<c r="C6"><v>7<\/v><\/c>/u);
   expect(warnings.map((warning) => warning.message)).toEqual([
     "Pivot table By region was not written as a native pivot because a model pivot needs an Excel data-model binary; its current values were written as cells and it remains in Sheetwrite metadata",
@@ -191,10 +191,20 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
   // cell is one record: the field's number format wins, the cell's other formatting stays.
   expect(packageProblems(saved)).toEqual([]);
   const plain = await sheetwriteWorkbookBackend.fromXlsxWorkbook(withoutSidecar(saved));
+  // Without the sidecar, a column takes the number format that all its formatted cells share,
+  // so a cell shows its own format or its column's.
+  const columns = sheetAt(plain).columns;
   expect(
     cellsOf(plain)
       .filter((cell) => cell.row === 6 && cell.col > 0)
-      .map((cell) => [cell.col, cell.value, cell.style]),
+      .map((cell) => [
+        cell.col,
+        cell.value,
+        {
+          ...cell.style,
+          numberFormat: cell.style?.numberFormat ?? columns[cell.col]?.numberFormat,
+        },
+      ]),
   ).toEqual([
     [1, { kind: "literal", value: 7 }, { numberFormat: "0.00" }],
     [2, { kind: "literal", value: 7 }, { numberFormat: "$#,##0", bold: true }],
