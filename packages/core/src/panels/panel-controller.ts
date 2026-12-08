@@ -7,6 +7,7 @@
 // Everything goes through the public Grid API, and Insert › Chart also reads
 // the cells in view (visible-cells.ts).
 
+import type { ChartType } from "../chart-kinds.js";
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
 import { h } from "../dom.js";
@@ -14,7 +15,7 @@ import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import type { PlacedPivot } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
 import { newSheetShape, nextSheetName } from "../sheet-commands.js";
-import type { ChartKind, ChartRef } from "../types/chart.js";
+import type { ChartRef } from "../types/chart.js";
 import type { CellAddress, SheetId } from "../types/coordinates.js";
 import type { DashboardItem } from "../types/dashboard.js";
 import type { SheetSnapshot } from "../types/document.js";
@@ -421,7 +422,7 @@ export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement
 /**
  * Insert › Chart: a chart of the selection, every range of a multi-range
  * selection included (a column chart unless the ribbon menu picked another
- * kind), in one undo step. The chart goes beside the selection, inside the
+ * type), in one undo step. The chart goes beside the selection, inside the
  * cells in view once its panel docks (see {@link chartAnchorInView}). The
  * chart is selected and its panel opens, except where a panel would cover
  * the grid, as on a phone: there the chart shows, and its menu's Edit chart
@@ -429,9 +430,9 @@ export function showChartElements(grid: Grid, ref: ChartRef, anchor: HTMLElement
  * PivotChart of that pivot, as Excel inserts one. Returns false when nothing
  * was inserted.
  */
-export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
+export function insertChart(grid: Grid, type: ChartType = { kind: "column" }): boolean {
   const pivot = selectedPivot(grid);
-  if (pivot !== null) return insert_worksheet_pivot_chart(grid, pivot, kind);
+  if (pivot !== null) return insert_worksheet_pivot_chart(grid, pivot, type);
 
   const sheets = grid.store.getWorkbook().sheets;
   const source = selectionRanges(grid.getSelection(), sheets);
@@ -445,8 +446,9 @@ export function insertChart(grid: Grid, kind: ChartKind = "column"): boolean {
     chartSourceReader(grid.store, owner, source),
     nextChartId(grid.getCharts(sheet)),
     owner.columns.length,
-    kind,
+    type.kind,
   );
+  if (type.grouping !== undefined) chart.grouping = type.grouping;
   const cells = visibleCellsOf(grid);
   if (cells !== undefined && sheet === grid.getActiveSheet()) {
     const focus = grid.getActiveSheetCell();
@@ -476,12 +478,12 @@ const PIVOT_CHART_BOX = { w: 6, h: 8 } as const;
  * its panel opens. False when no pivot is in reach or the store refuses the
  * change.
  */
-export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolean {
+export function insertPivotChart(grid: Grid, type: ChartType = { kind: "column" }): boolean {
   const sheet = grid.getActiveSheet();
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
   if (!isDashboard(owner)) {
     const pivot = selectedPivot(grid);
-    return pivot !== null && insert_worksheet_pivot_chart(grid, pivot, kind);
+    return pivot !== null && insert_worksheet_pivot_chart(grid, pivot, type);
   }
 
   const items = owner?.dashboard?.items ?? [];
@@ -509,7 +511,8 @@ export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolea
         sheet,
         chart: {
           id,
-          kind,
+          kind: type.kind,
+          ...(type.grouping === undefined ? {} : { grouping: type.grouping }),
           ...(title === undefined ? {} : { title }),
           anchor,
           series: [],
@@ -523,7 +526,7 @@ export function insertPivotChart(grid: Grid, kind: ChartKind = "column"): boolea
 }
 
 /** {@link insertPivotChart} on a worksheet, over the pivot `hit`. */
-function insert_worksheet_pivot_chart(grid: Grid, hit: PlacedPivot, kind: ChartKind): boolean {
+function insert_worksheet_pivot_chart(grid: Grid, hit: PlacedPivot, type: ChartType): boolean {
   const sheet = hit.range.sheet;
   const owner = grid.store.getWorkbook().sheets.find((candidate) => candidate.id === sheet);
   if (owner === undefined) return false;
@@ -540,7 +543,8 @@ function insert_worksheet_pivot_chart(grid: Grid, hit: PlacedPivot, kind: ChartK
   };
   const chart = {
     id,
-    kind,
+    kind: type.kind,
+    ...(type.grouping === undefined ? {} : { grouping: type.grouping }),
     ...(title === undefined ? {} : { title }),
     anchor,
     series: [],

@@ -9,13 +9,7 @@ import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { iconNode } from "../icons/resolve.js";
-import type {
-  ChartDefinition,
-  ChartKind,
-  ChartRange,
-  ChartRef,
-  ChartSeries,
-} from "../types/chart.js";
+import type { ChartDefinition, ChartRange, ChartRef, ChartSeries } from "../types/chart.js";
 import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import { pivotValueCaptions, plotsPivotValue, withPivotValue } from "./chart-model.js";
 import {
@@ -117,7 +111,7 @@ function render_chart_panel(
     role: "radiogroup",
     "aria-label": "Chart type",
   });
-  const kind_buttons = CHART_KINDS.map(({ kind, label, icon }) => {
+  const kind_buttons = CHART_KINDS.map(({ kind, grouping, label, icon }, index) => {
     const button = h(
       "button",
       {
@@ -125,29 +119,43 @@ function render_chart_panel(
         class: "sheetwrite-panel-kind",
         role: "radio",
         "data-kind": kind,
-        "data-focus-key": `kind-${kind}`,
+        ...(grouping === undefined ? {} : { "data-grouping": grouping }),
+        "data-focus-key": `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}`,
       },
       h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
       h("span", null, label),
     );
-    button.addEventListener("click", () => select_kind(kind));
+    button.addEventListener("click", () => select_kind(index));
     return button;
   });
   kinds.append(...kind_buttons);
   kind_section.appendChild(kinds);
 
-  const select_kind = (kind: ChartKind): void => {
-    if (read()?.kind !== kind) commit((chart) => ({ ...chart, kind }));
-    show_kind(kind);
-    kind_buttons.find((button) => button.dataset.kind === kind)?.focus();
-  };
-  const show_kind = (kind: ChartKind | undefined): void => {
-    for (const button of kind_buttons) {
-      const checked = button.dataset.kind === kind;
-      button.setAttribute("aria-checked", String(checked));
-      // Roving tab stop: Tab reaches the group once, on the checked kind.
-      button.tabIndex = checked ? 0 : -1;
+  // Picking a type sets the kind and its Stacked or 100% Stacked type, and
+  // a plain type clears the stacking, as Change Chart Type does.
+  const select_kind = (index: number): void => {
+    const entry = CHART_KINDS[index];
+    if (entry === undefined) return;
+    const current = read();
+    if (current?.kind !== entry.kind || current.grouping !== entry.grouping) {
+      commit(({ grouping: _grouping, ...chart }) => ({
+        ...chart,
+        kind: entry.kind,
+        ...(entry.grouping === undefined ? {} : { grouping: entry.grouping }),
+      }));
     }
+    show_kind(entry);
+    kind_buttons[index]?.focus();
+  };
+  const show_kind = (chart: Pick<ChartDefinition, "kind" | "grouping"> | undefined): void => {
+    CHART_KINDS.forEach(({ kind, grouping }, index) => {
+      const button = kind_buttons[index];
+      if (button === undefined) return;
+      const checked = chart?.kind === kind && chart.grouping === grouping;
+      button.setAttribute("aria-checked", String(checked));
+      // Roving tab stop: Tab reaches the group once, on the checked type.
+      button.tabIndex = checked ? 0 : -1;
+    });
   };
   kinds.addEventListener("keydown", (event) => {
     const index = kind_buttons.findIndex((button) => button === event.target);
@@ -162,10 +170,9 @@ function render_chart_panel(
       End: count - 1,
     };
     const next = moves[event.key];
-    const kind = next === undefined ? undefined : CHART_KINDS[next]?.kind;
-    if (kind === undefined) return;
+    if (next === undefined) return;
     event.preventDefault();
-    select_kind(kind);
+    select_kind(next);
   });
 
   // Series: one group of A1 fields per series.
@@ -304,7 +311,7 @@ function render_chart_panel(
       return;
     }
 
-    show_kind(chart.kind);
+    show_kind(chart);
     // A chart over a pivot takes its data from the pivot, not from ranges.
     series_section.hidden = chart.pivot !== undefined;
     value_section.hidden = chart.pivot === undefined;

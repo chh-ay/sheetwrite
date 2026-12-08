@@ -458,16 +458,26 @@ export function dataTableXml(table: ChartDataTable | undefined): string {
 /**
  * The position of entry `index` in a legend of `count` entries. Excel 16.0.20625
  * numbers a `c:legendEntry` by its place in the legend, which runs bottom up
- * (`bottom_up`) on a bar chart without Categories in reverse order, so it is
- * its own inverse.
+ * (`bottom_up`, see {@link legend_bottom_up}), so it is its own inverse.
  */
 function legend_place(bottom_up: boolean, count: number, index: number): number {
   return bottom_up ? count - 1 - index : index;
 }
 
-/** Whether `chart`'s legend lists its series bottom up, as a bar chart's bars stack. */
-export function legendBottomUp(chart: Pick<ChartDefinition, "kind" | "axes">): boolean {
-  return chart.kind === "bar" && chart.axes?.y?.reverse !== true;
+/**
+ * Whether `chart`'s legend lists its series bottom up, as Excel 16.0.20625
+ * lists them: on a clustered bar chart without Categories in reverse order,
+ * as its bars run, and in a stacked column, line or area chart's legend at
+ * the side, as its series stack. A stacked bar chart's series run left to right.
+ */
+function legend_bottom_up(
+  chart: Pick<ChartDefinition, "kind" | "axes" | "grouping" | "legend">,
+): boolean {
+  const { kind, legend } = chart;
+  if (chart.grouping !== undefined && kind !== "pie" && kind !== "doughnut" && kind !== "scatter") {
+    return kind !== "bar" && (legend === "right" || legend === "left" || legend === "topRight");
+  }
+  return kind === "bar" && chart.axes?.y?.reverse !== true;
 }
 
 /**
@@ -482,7 +492,7 @@ export function legendXml(chart: ChartDefinition, count: number): string {
     ];
   const deleted = (chart.deletedLegendEntries ?? [])
     .filter((index) => index < count)
-    .map((index) => legend_place(legendBottomUp(chart), count, index))
+    .map((index) => legend_place(legend_bottom_up(chart), count, index))
     .toSorted((left, right) => left - right)
     .map((place) => `<c:legendEntry><c:idx val="${place}"/><c:delete val="1"/></c:legendEntry>`)
     .join("");
@@ -551,11 +561,12 @@ function boolean_of(element: XmlElement | undefined): boolean | undefined {
 
 /**
  * The legend fields of a `c:legend`: an absent `c:legendPos` is on the right,
- * as Excel draws it. `count` is the number of legend entries.
+ * as Excel draws it. `count` is the number of legend entries, and `chart`
+ * decides their order (see {@link legend_bottom_up}).
  */
 export function readLegend(
   legend: XmlElement,
-  bottom_up: boolean,
+  chart: Pick<ChartDefinition, "kind" | "axes" | "grouping">,
   count: number,
 ): Pick<ChartDefinition, "legend" | "legendOverlay" | "deletedLegendEntries"> {
   const code = value_of(legend, "legendPos") ?? "r";
@@ -567,7 +578,7 @@ export function readLegend(
     .filter((entry) => boolean_of(xmlChild(entry, "delete")))
     .map((entry) => Number(value_of(entry, "idx") ?? Number.NaN))
     .filter((place) => Number.isInteger(place) && place >= 0 && place < count)
-    .map((place) => legend_place(bottom_up, count, place))
+    .map((place) => legend_place(legend_bottom_up({ ...chart, legend: position }), count, place))
     .toSorted((left, right) => left - right);
   return {
     legend: position,
