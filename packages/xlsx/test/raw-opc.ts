@@ -1,8 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-import { cellRecordProblems } from "./cell-rules.js";
-import { columnProblems } from "./column-rules.js";
-import { tablePartProblems } from "./table-rules.js";
+import { PACKAGE_RULES } from "./package-rules.js";
 
 export const FIXED_ZIP_TIME = new Date(1980, 0, 1);
 export const PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -27,8 +25,7 @@ function resolve_target(source: string, target: string): string {
  * Structural checks Excel applies before it offers to repair a file: every
  * part has a content type, every internal relationship target exists, every
  * `r:` reference resolves, a macro workbook keeps its macro content type, and
- * the worksheet cells, columns and table parts keep the rules of `cell-rules.ts`,
- * `column-rules.ts` and `table-rules.ts`.
+ * the package keeps the rule sets of `package-rules.ts`.
  */
 export function packageProblems(bytes: Uint8Array): string[] {
   const files = unzipSync(bytes);
@@ -85,12 +82,7 @@ export function packageProblems(bytes: Uint8Array): string[] {
   ) {
     problems.push("workbook content type does not match its macro project");
   }
-  return [
-    ...problems,
-    ...cellRecordProblems(files),
-    ...tablePartProblems(files),
-    ...columnProblems(files),
-  ];
+  return [...problems, ...PACKAGE_RULES.flatMap((rule) => rule(files))];
 }
 
 interface RawSheet {

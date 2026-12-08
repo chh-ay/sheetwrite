@@ -36,7 +36,7 @@ import {
 
 import { type CellRect, parseCellRect, rectA1 } from "./cell-reference.js";
 import { staticCell } from "./dashboard.js";
-import { isoDateSerial, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
+import { isoDateSerial, MAIN_NS, RELATIONSHIPS_NS, serialIsoDate } from "./format.js";
 import {
   type ContentTypeOverride,
   type OpcPackage,
@@ -85,6 +85,9 @@ import type { ZipPart } from "./zip.js";
  * - The writer emits a cache with refreshOnLoad and no records, so Excel and
  *   LibreOffice rebuild the output from the source cells when they open the
  *   file. Pivots that OOXML cannot express stay only in Sheetwrite metadata.
+ *   With no records, Excel needs the items of every field a grouping groups,
+ *   as dates for a date grouping, as its own save lists them; else it drops
+ *   the pivot in repair.
  */
 
 const PIVOT_TABLE_REL = `${RELATIONSHIPS_NS}/pivotTable`;
@@ -1526,8 +1529,12 @@ class FieldStats {
     }
   }
 
-  /** `CT_SharedItems` attributes; each default is written only when it is false. */
-  attributes(): string {
+  /**
+   * `CT_SharedItems` attributes; each default is written only when it is
+   * false. With `dates`, the numbers are dates, as Excel writes the field a
+   * date grouping groups.
+   */
+  attributes(dates = false): string {
     const kinds = Number(this.hasString) + Number(this.hasNumber) + Number(this.hasBoolean);
     const attributes: string[] = [];
     if (!this.hasString && !this.hasBlank && !this.hasBoolean && !this.hasFormula) {
@@ -1536,7 +1543,12 @@ class FieldStats {
     if (!this.hasString && !this.hasFormula) attributes.push('containsString="0"');
     if (this.hasBlank) attributes.push('containsBlank="1"');
     if (kinds > 1) attributes.push('containsMixedTypes="1"');
-    if (this.hasNumber) {
+    if (this.hasNumber && dates) {
+      if (kinds === 1 && !this.hasFormula) attributes.push('containsNonDate="0"');
+      attributes.push(
+        `containsDate="1" minDate="${serialIsoDate(this.min)}" maxDate="${serialIsoDate(this.max)}"`,
+      );
+    } else if (this.hasNumber) {
       attributes.push('containsNumber="1"');
       if (this.isInteger) attributes.push('containsInteger="1"');
       attributes.push(`minValue="${this.min}" maxValue="${this.max}"`);
@@ -1563,12 +1575,13 @@ function new_plan(
   with_fields: boolean,
   more_items: ReadonlySet<number> = new Set(),
 ): WritePlan {
-  // Base fields of Group Selections and of Show Values As list their items too.
+  // Base fields of groupings and of Show Values As list their items too: with
+  // no records, Excel places a grouping's items from its base field's items.
   const itemized = new Set([
     ...pivot.rows,
     ...pivot.columns,
     ...(pivot.filters ?? []).map((filter) => filter.field),
-    ...(pivot.groups ?? []).flatMap((group) => ("items" in group ? [group.field] : [])),
+    ...(pivot.groups ?? []).map((group) => group.field),
     ...pivot.values.flatMap((value) =>
       "field" in value ? (value.showValuesAs?.baseField ?? []) : [],
     ),
@@ -1844,11 +1857,12 @@ function native_write_blocker(
   return typeof layout === "string" ? layout : undefined;
 }
 
-function shared_item_xml(value: CellScalar): string {
+/** A shared item; with `dates`, a number is a date (`d`). */
+function shared_item_xml(value: CellScalar, dates = false): string {
   if (value === null) return "<m/>";
   if (typeof value === "string") return `<s v="${escapeXml(encodeXstring(value))}"/>`;
   if (typeof value === "boolean") return `<b v="${value ? 1 : 0}"/>`;
-  return `<n v="${value}"/>`;
+  return dates ? `<d v="${serialIsoDate(value)}"/>` : `<n v="${value}"/>`;
 }
 
 /**
@@ -1879,6 +1893,10 @@ function cache_definition_xml(
     `<cacheSource type="worksheet"><worksheetSource ${plan.source.reference}/></cacheSource>`,
   );
   xml.append(`<cacheFields count="${layout.names.length}">`);
+  // Excel repairs a date grouping of a field whose items are numbers, not dates.
+  const date_bases = new Set(
+    (plan.pivot.groups ?? []).flatMap((group) => ("dates" in group ? [group.field] : [])),
+  );
   const field_group = (index: number) => {
     const parent = layout.parents.get(index);
     const par = parent === undefined ? "" : ` par="${parent}"`;
@@ -1912,11 +1930,12 @@ function cache_definition_xml(
     const format = field_number_format(plan, index);
     const format_id = format === undefined ? 0 : styles.numberFormatId(format);
     xml.append(`<cacheField name="${caption}" numFmtId="${format_id}">`);
+    const dates = date_bases.has(index);
     if (stats.items) {
-      xml.append(`<sharedItems${stats.attributes()} count="${stats.items.length}">`);
-      for (const value of stats.items) xml.append(shared_item_xml(value));
+      xml.append(`<sharedItems${stats.attributes(dates)} count="${stats.items.length}">`);
+      for (const value of stats.items) xml.append(shared_item_xml(value, dates));
       xml.append("</sharedItems>");
-    } else xml.append(`<sharedItems${stats.attributes()}/>`);
+    } else xml.append(`<sharedItems${stats.attributes(dates)}/>`);
     field_group(index);
     xml.append("</cacheField>");
   }

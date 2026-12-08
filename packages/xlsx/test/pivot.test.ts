@@ -17,6 +17,7 @@ import { xlsxAddon } from "../src/index.js";
 import { preparePivots } from "../src/pivot.js";
 import { createCodecContext } from "../src/resources.js";
 import { StylesRegistry } from "../src/styles.js";
+import { packageProblems } from "./raw-opc.js";
 import {
   block,
   book,
@@ -716,11 +717,12 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
         ],
       }),
     ],
-  ])("round-trips %s as a native pivot", async (_feature, pivot) => {
+  ])("round-trips %s as a native pivot that Excel opens", async (_feature, pivot) => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const saved = await toXlsxWorkbook(dated([pivot]), { onWarning: on_warning });
     expect(warnings).toEqual([]);
     expect(partNames(saved)).toContain(TABLE_ONE);
+    expect(packageProblems(saved)).toEqual([]);
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
   });
 
