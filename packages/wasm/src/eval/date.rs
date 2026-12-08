@@ -1,6 +1,8 @@
 //! Excel serial date conversion, parsing, and formatting.
 
 use crate::calc::Func;
+use crate::convert::div_floor;
+use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
@@ -50,8 +52,10 @@ pub(super) fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
     let shifted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let day_of_year = div_floor_nonnegative(153 * shifted_month + 2, 5) + day - 1;
+    let day_of_era = year_of_era * 365 + div_floor_nonnegative(year_of_era, 4)
+        - div_floor_nonnegative(year_of_era, 100)
+        + day_of_year;
     era * 146_097 + day_of_era - 719_468
 }
 
@@ -59,12 +63,18 @@ fn civil_from_days(days: i64) -> YearMonthDay {
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era = div_floor_nonnegative(
+        day_of_era - div_floor_nonnegative(day_of_era, 1_460)
+            + div_floor_nonnegative(day_of_era, 36_524)
+            - div_floor_nonnegative(day_of_era, 146_096),
+        365,
+    );
     let mut year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + div_floor_nonnegative(year_of_era, 4)
+            - div_floor_nonnegative(year_of_era, 100));
+    let shifted_month = div_floor_nonnegative(5 * day_of_year + 2, 153);
+    let day = day_of_year - div_floor_nonnegative(153 * shifted_month + 2, 5) + 1;
     let month = shifted_month + if shifted_month < 10 { 3 } else { -9 };
     year += i64::from(month <= 2);
     YearMonthDay { year, month, day }
@@ -225,7 +235,7 @@ pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
             if !(1..=12).contains(&hour) {
                 return None;
             }
-            hour %= 12;
+            hour = rem_floor_nonnegative(hour, 12);
             if pm {
                 hour += 12;
             }
@@ -411,7 +421,7 @@ fn text_part<'s>(
             return (if is_before_noon { b"AM" } else { b"PM" }, meridiem);
         }
         b'a' if meridiem > 0 => {
-            let split = index + meridiem / 2;
+            let split = index + div_floor(meridiem, 2);
             if is_before_noon {
                 (index..split, meridiem)
             } else {
@@ -429,11 +439,11 @@ fn text_part<'s>(
         b'_' => return (b" ", next_end - index),
         b'*' => (index..index, next_end - index),
         _ => {
-            let len = code[index + 1..]
+            let length = code[index + 1..]
                 .iter()
                 .position(|next| CODE_BYTES.contains(next))
                 .map_or(code.len() - index, |offset| offset + 1);
-            (index..index + len, len)
+            (index..index + length, length)
         }
     };
     (&section[shown], used)
@@ -484,11 +494,11 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
         .map_or(0, |at| run_len(code, at + 2).min(MAX_SECOND_DIGITS));
     let fraction_scale = 10u64.pow(fraction_digits as u32);
     let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
-    let seconds = units / fraction_scale;
-    let days = seconds / SECONDS_PER_DAY as u64;
+    let seconds = units.div_euclid(fraction_scale);
+    let days = seconds.div_euclid(SECONDS_PER_DAY as u64);
     let YearMonthDay { year, month, day } = excel_date_parts(days as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
-    let hour = day_seconds / SECONDS_PER_HOUR;
+    let hour = day_seconds.div_euclid(SECONDS_PER_HOUR);
     let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
     let weekday_name = packed_name(WEEKDAY_NAMES, &WEEKDAY_NAME_ENDS, ((days + 6) % 7) as usize);
 
@@ -507,7 +517,7 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
             b'y' if run <= 2 => Some((year as u64 % 100, 2)),
             b'y' => Some((year as u64, 4)),
             b'm' if run <= 2 && (after_hour || second_follows(&code[index + run..])) => {
-                Some((day_seconds / SECONDS_PER_MINUTE % 60, run))
+                Some((day_seconds.div_euclid(SECONDS_PER_MINUTE) % 60, run))
             }
             b'm' if run <= 2 => Some((month as u64, run)),
             b'd' if run <= 2 => Some((day as u64, run)),
@@ -529,7 +539,7 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
                 used = end + 1 - index;
                 is_code = unit != 0;
                 is_hour = unit == SECONDS_PER_HOUR;
-                is_code.then(|| (seconds / unit, end - index - 1))
+                is_code.then(|| (seconds.div_euclid(unit), end - index - 1))
             }
             _ => {
                 (text, used) = text_part(section.as_bytes(), code, index, hour < 12);
@@ -646,7 +656,7 @@ pub(super) fn iso_week_number(serial: i64) -> Result<i64, FormulaError> {
     let iso_year = civil_from_days(thursday).year;
     let january_fourth = days_from_civil(iso_year, 1, 4);
     let week_one_monday = january_fourth - (january_fourth + 3).rem_euclid(7);
-    Ok((thursday - week_one_monday) / 7 + 1)
+    Ok(div_floor_nonnegative(thursday - week_one_monday, 7) + 1)
 }
 
 fn week_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
@@ -744,14 +754,14 @@ fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     };
     while lower < upper {
         if days > 0 {
-            let middle = lower + (upper - lower) / 2;
+            let middle = lower + div_floor_nonnegative(upper - lower, 2);
             if working_days_between(current + 1, middle)? >= requested {
                 upper = middle;
             } else {
                 lower = middle + 1;
             }
         } else {
-            let middle = lower + (upper - lower + 1) / 2;
+            let middle = lower + div_floor_nonnegative(upper - lower + 1, 2);
             if working_days_between(middle, current - 1)? >= requested {
                 lower = middle;
             } else {
@@ -767,13 +777,13 @@ fn cyclic_weekdays(start: i64, end: i64) -> Result<i64, FormulaError> {
         return Ok(0);
     }
     let length = end - start + 1;
-    let mut count = length / 7 * 5;
+    let mut count = div_floor_nonnegative(length, 7) * 5;
     let mut weekday = sunday_zero_weekday(start)?;
-    for _ in 0..length % 7 {
+    for _ in 0..rem_floor_nonnegative(length, 7) {
         if !matches!(weekday, 0 | 6) {
             count += 1;
         }
-        weekday = (weekday + 1) % 7;
+        weekday = rem_floor_nonnegative(weekday + 1, 7);
     }
     Ok(count)
 }
@@ -947,9 +957,9 @@ fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, Form
     let serial = temporal_serial(values.arg_value(0).ok_or(FormulaError::Value)?)?;
     let total_seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY as f64 + 1e-9).floor() as i64;
     Ok(match component {
-        Func::Hour => total_seconds / 3_600,
-        Func::Minute => total_seconds % 3_600 / 60,
-        Func::Second => total_seconds % 60,
+        Func::Hour => div_floor_nonnegative(total_seconds, 3_600),
+        Func::Minute => div_floor_nonnegative(rem_floor_nonnegative(total_seconds, 3_600), 60),
+        Func::Second => rem_floor_nonnegative(total_seconds, 60),
         _ => unreachable!(),
     } as f64)
 }

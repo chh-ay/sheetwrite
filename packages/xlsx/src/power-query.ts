@@ -5,10 +5,11 @@ import type {
   XlsxUnsupportedQuery,
 } from "@sheetwrite/core";
 import { validateWorkbookSnapshot } from "@sheetwrite/core/codec";
-import { inflateSync, unzipSync, zipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 import { CONTENT_TYPES_NS, MAIN_NS, PACKAGE_RELATIONSHIPS_NS, RELATIONSHIPS_NS } from "./format.js";
 import { type OpcPackage, relationshipTypeMatches } from "./opc.js";
+import { retainedPartBytes } from "./preservation.js";
 import { queriesDigest, queryWarning, textDigest } from "./query-digest.js";
 import type { QueryTableBinding } from "./query-table.js";
 import type { XlsxCodecContext } from "./resources.js";
@@ -571,7 +572,7 @@ function prepare_power_query(
     const mashup = source.graphs.find(
       (graph) => graph.queries === digest && graph !== retained,
     )?.target;
-    const item = mashup === undefined ? undefined : retained_part_bytes(source, mashup);
+    const item = mashup === undefined ? undefined : retainedPartBytes(source, mashup);
     const patched = item && filled_mashup_item(item, query_fills(snapshot, queries, members));
     return {
       workbookRelationships: [],
@@ -668,19 +669,6 @@ function prepare_power_query(
   };
 }
 
-/** The bytes of retained part `name`, inflated. */
-function retained_part_bytes(
-  source: NonNullable<WorkbookSnapshot["workbook"]["xlsxSource"]>,
-  name: string,
-): Uint8Array | undefined {
-  const part = source.parts.find((candidate) => candidate.name === name);
-  if (!part) return undefined;
-  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
-  return part.method === 0
-    ? compressed
-    : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
-}
-
 /** Connection ids in a retained connections part, by the query each one names. */
 function retained_bindings(
   source: NonNullable<WorkbookSnapshot["workbook"]["xlsxSource"]>,
@@ -689,7 +677,7 @@ function retained_bindings(
   members: readonly string[],
 ): Map<string, QueryTableBinding> {
   const bindings = new Map<string, QueryTableBinding>();
-  const bytes = retained_part_bytes(source, target);
+  const bytes = retainedPartBytes(source, target);
   if (!bytes) return bindings;
   const text = utf8_decoder.decode(bytes);
 

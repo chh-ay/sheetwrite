@@ -2,7 +2,7 @@
 //! the number out must give the same answer as matching its text.
 
 use crate::float_text::NumberText;
-use crate::query::{matches_needle, number_matches_text};
+use crate::query::TextNeedle;
 
 #[test]
 fn numeric_matches_equal_matching_the_number_text() {
@@ -50,9 +50,14 @@ fn numeric_matches_equal_matching_the_number_text() {
         for needle in needles {
             for case_insensitive in [false, true] {
                 for whole_cell in [false, true] {
+                    let text_needle = TextNeedle {
+                        text: needle,
+                        case_insensitive,
+                        whole_cell,
+                    };
                     assert_eq!(
-                        number_matches_text(number, needle, case_insensitive, whole_cell),
-                        matches_needle(text.as_str(), needle, case_insensitive, whole_cell),
+                        text_needle.matches_number(number),
+                        text_needle.matches(text.as_str()),
                         "{number:?} {needle:?} case_insensitive={case_insensitive} whole_cell={whole_cell}"
                     );
                 }

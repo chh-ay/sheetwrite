@@ -588,38 +588,33 @@ fn formula_is_volatile(ast: &Ast, names: NameScope<'_>, uses_names: bool) -> boo
     }
 }
 
-/// The reads and volatility of `ast`; `contains_let` is
-/// [`ast_contains_let`] of it, which the caller may need too, and
-/// `uses_names` whether the formula may use a defined name.
-fn formula_metadata(
-    ast: &Ast,
-    names: NameScope<'_>,
-    contains_let: bool,
-    uses_names: bool,
-) -> (ReadSet, bool) {
-    if !contains_let {
-        return (
-            ReadSet::from_ast(ast, names),
-            formula_is_volatile(ast, names, uses_names),
-        );
-    }
-    let expanded = expand_let_reachable_ast(ast).ok();
-    let metadata = expanded.as_ref().unwrap_or(ast);
+/// The reads and volatility of `ast`, a formula's tree as
+/// [`let_reachable`] gives it; `uses_names` whether the formula may use a
+/// defined name.
+fn formula_metadata(ast: &Ast, names: NameScope<'_>, uses_names: bool) -> (ReadSet, bool) {
     (
-        ReadSet::from_ast(metadata, names),
-        formula_is_volatile(metadata, names, uses_names),
+        ReadSet::from_ast(ast, names),
+        formula_is_volatile(ast, names, uses_names),
     )
+}
+
+/// `ast` with the LET bindings that references reach written in place, as
+/// the read and volatility walks see it: `ast` itself without a LET
+/// (`contains_let` is [`ast_contains_let`] of it) or when expansion fails.
+fn let_reachable(ast: &Ast, contains_let: bool) -> Cow<'_, Ast> {
+    let expanded = if contains_let {
+        expand_let_reachable_ast(ast).ok()
+    } else {
+        None
+    };
+    expanded.map_or(Cow::Borrowed(ast), Cow::Owned)
 }
 
 /// The reads of `ast` after an edit rewrote its references. A rewrite of
 /// references changes no function call and no name, so the formula's
 /// volatility stays as it was and is not worked out again.
 fn rewritten_reads(ast: &Ast, names: NameScope<'_>) -> ReadSet {
-    if !ast_contains_let(ast) {
-        return ReadSet::from_ast(ast, names);
-    }
-    let expanded = expand_let_reachable_ast(ast).ok();
-    ReadSet::from_ast(expanded.as_ref().unwrap_or(ast), names)
+    ReadSet::from_ast(&let_reachable(ast, ast_contains_let(ast)), names)
 }
 
 /// Stored derived-cell metadata: parsed formulas and plain references share the
@@ -828,7 +823,8 @@ impl FormulaEntry {
             shapes::mark(&mut ast, names);
         }
         let contains_let = ast_contains_let(&ast);
-        let (reads, volatile) = formula_metadata(&ast, names, contains_let, features.names);
+        let (reads, volatile) =
+            formula_metadata(&let_reachable(&ast, contains_let), names, features.names);
 
         let mut entry = Self {
             ast: None,

@@ -28,7 +28,7 @@ impl PagedStorage {
                 record.col,
                 record.page,
                 record.clean,
-                record.prev,
+                record.previous,
                 record.next,
                 record.state as u32,
                 u32::from(record.pins),
@@ -162,12 +162,12 @@ impl PagedStorage {
             for field in &mut fields {
                 *field = input.u32()?;
             }
-            let [col, page, clean, prev, next, state, pins] = fields;
+            let [col, page, clean, previous, next, state, pins] = fields;
             self.records.push(PageRecord {
                 col,
                 page,
                 clean,
-                prev,
+                previous,
                 next,
                 last_access: Cell::new(input.u64()?),
                 state: PageState::from_transfer(state).ok_or("invalid transferred page state")?,

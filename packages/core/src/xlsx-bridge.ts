@@ -1,3 +1,4 @@
+import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
@@ -8,6 +9,7 @@ import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
+import type { ChartView } from "./types/chart.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { ColumnarData } from "./types/data.js";
 import type { SheetSnapshot, Workbook, WorkbookSnapshot } from "./types/document.js";
@@ -236,8 +238,10 @@ async function with_engine_content(
   const formula_values = engine
     ? sheet_formula_values(engine, sheets)
     : new Map<SheetId, XlsxFormulaValueExport[]>();
+  const chart_views = cell_chart_views(store, sheets);
   const context = {
     ...source.context,
+    ...(chart_views.size > 0 ? { chartViews: chart_views } : {}),
     ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
     ...(spills.size > 0 ? { spills } : {}),
     ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
@@ -261,6 +265,26 @@ async function with_engine_content(
     ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
     ...(dashboards || charts ? pivot_view_exports(store) : {}),
   };
+}
+
+/** The view of each worksheet chart over cells, whose points the chart part caches. */
+function cell_chart_views(
+  store: SheetwriteStore,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, Map<string, ChartView>> {
+  const views = new Map<SheetId, Map<string, ChartView>>();
+  for (const sheet of sheets) {
+    if (isDashboard(sheet)) continue;
+    for (const chart of sheet.charts ?? []) {
+      if (chart.pivot !== undefined) continue;
+      const view = resolveChartView(store, sheet.id, chart.id);
+      if (view === null) continue;
+      const sheet_views = views.get(sheet.id) ?? new Map<string, ChartView>();
+      sheet_views.set(chart.id, view);
+      views.set(sheet.id, sheet_views);
+    }
+  }
+  return views;
 }
 
 /**

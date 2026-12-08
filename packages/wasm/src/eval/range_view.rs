@@ -704,19 +704,19 @@ impl ValueRows {
 
     /// The `len` rows from `start` of this array, without copying them.
     #[must_use]
-    pub(super) fn span(self, start: usize, len: usize) -> Self {
+    pub(super) fn span(self, start: usize, length: usize) -> Self {
         let mut base = self.into_base();
         base.rows = match std::mem::replace(&mut base.rows, RowSet::Span { start: 0 }) {
             RowSet::Span { start: first } => RowSet::Span {
                 start: first + start,
             },
             RowSet::List(mut list) => {
-                list.truncate(start + len);
+                list.truncate(start + length);
                 list.drain(..start);
                 RowSet::List(list)
             }
         };
-        base.len = len;
+        base.len = length;
         Self::Rows(base)
     }
 
