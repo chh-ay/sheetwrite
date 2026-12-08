@@ -446,7 +446,7 @@ impl SafetyWalk<'_> {
     /// defined name's LAMBDA, whose formula is walked once.
     #[cfg_attr(
         not(feature = "host-functions"),
-        allow(
+        expect(
             unused_variables,
             clippy::unused_self,
             clippy::needless_pass_by_ref_mut,

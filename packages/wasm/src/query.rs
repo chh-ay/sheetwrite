@@ -485,7 +485,7 @@ impl CellStore {
         }
         QUERY_STATS.with(|stats| {
             let mut current = stats.get();
-            #[allow(
+            #[expect(
                 clippy::naive_bytecount,
                 reason = "one count per query for its statistics; not worth the `bytecount` dependency"
             )]

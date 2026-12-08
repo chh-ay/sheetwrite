@@ -5,6 +5,11 @@ use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
+    #[expect(
+        non_camel_case_types,
+        clippy::upper_case_acronyms,
+        reason = "variants spell the Excel names, with `_` for `.`"
+    )]
     BETA_DIST = "BETA.DIST",
     BETA_INV = "BETA.INV",
     BINOM_DIST = "BINOM.DIST",

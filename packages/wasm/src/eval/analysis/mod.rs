@@ -7,17 +7,13 @@
 /// gives it after `=`. A function's registry index is its position in both
 /// lists, so an id always names the same variant.
 macro_rules! family_functions {
-    ($($function:ident $(= $name:literal)?,)+) => {
+    ($(#[$attribute:meta])* $($function:ident $(= $name:literal)?,)+) => {
         pub(crate) const NAMES: &[&str] = &[
             $(family_functions!(@name $function $(= $name)?)),+
         ];
 
         /// The functions of this family, in the order of [`NAMES`].
-        #[allow(
-            non_camel_case_types,
-            clippy::upper_case_acronyms,
-            reason = "variants spell the Excel names, with `_` for `.`"
-        )]
+        $(#[$attribute])*
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub(crate) enum Function {
             $($function),+

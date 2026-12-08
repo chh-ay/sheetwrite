@@ -1434,7 +1434,7 @@ impl CellStore {
         for (at, sheet, ast) in written {
             #[cfg_attr(
                 not(feature = "analysis"),
-                allow(
+                expect(
                     unused_mut,
                     reason = "only the analysis build numbers LAMBDA parameters in place"
                 )
