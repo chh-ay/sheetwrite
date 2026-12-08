@@ -510,7 +510,7 @@
   }
 
   .sheetwrite-dialog[data-size="large"] {
-    width: 100%;
+    width: calc(100% + var(--sheetwrite-dialog-gutter, 0px));
     max-width: none;
     max-height: 100%;
     margin-block-end: 0;
@@ -707,14 +707,20 @@
     grid-column: 1 / -1;
   }
 
-  /* A text field in a list row (a rule's Applies to) reads as the row's
-     text, without a box or a fill of its own, until it takes focus; it keeps
-     its whole target, and an invalid one its danger edge. Pickers (a select,
-     a combobox, a sort level's lists) keep their outline, so they still read
-     as something that opens. */
+  /* A text field in a list row reads as the row's text, without a box or a
+     fill of its own, until it takes focus; it keeps its whole target, and an
+     invalid one its danger edge. Pickers (a select, a combobox, a sort
+     level's lists) keep their outline, so they still read as something that
+     opens, and so does a selected rule's expanded Applies to field. */
   .sheetwrite-modal
     :is([role="row"], tr)
-    .sheetwrite-input:not([role="combobox"], [list], :focus, [aria-invalid="true"]) {
+    .sheetwrite-input:not(
+      [role="combobox"],
+      [list],
+      :focus,
+      [aria-invalid="true"],
+      .sheetwrite-rules-field > *
+    ) {
     border-color: transparent;
     background-color: transparent;
   }
@@ -958,12 +964,30 @@
   min-width: 0;
 }
 
-/* The reference field is compact in its row, the target on touch. */
-.sheetwrite-rules-applies > .sheetwrite-input {
+/* The reference field is compact in its row, the target on touch. On a
+   desktop it is always shown; the text copy is the phone's. */
+.sheetwrite-rules-field {
+  display: contents;
+}
+
+.sheetwrite-rules-field > .sheetwrite-input {
   --sheetwrite-tier-control: var(--sheetwrite-size-compact);
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
+}
+
+.sheetwrite-rules-range {
+  display: none;
+}
+
+.sheetwrite-rules-hidden {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The format sample and Stop If True's check sit centred under their
@@ -975,60 +999,138 @@
   justify-self: center;
 }
 
-/* The captions stand in for the column headers on a phone only. */
-.sheetwrite-rules-caption {
-  display: none;
-}
-
-/* On a phone each rule takes two lines in two columns: its name and its
-   format sample, then "Applies to" with the reference, which reads as text
-   with a dotted underline until a tap edits it, and Stop If True, a
-   labelled check whose label is the whole target. The second line starts
-   at the name's text edge, and Stop If True sits under the sample, both
-   centred in the column the "Format" header names. The other two headers
-   name the captioned controls to a screen reader only. */
+/* On a phone each rule is a compact two-line row, at least a whole target
+   tall: its format sample leads, the name and then the reference in small
+   secondary text share one text edge, and Stop If True's check ends the
+   row. The sample and the check sit centred on the two lines, and stay
+   there when the row grows. The selected row expands: its reference gives
+   way to the Applies to field, a whole target, at the motion tokens' pace.
+   The header is one caption-size line: the rules' order, and the check's
+   column; the other two name their columns to a screen reader only. */
 @media (max-width: 37.5em) {
   .sheetwrite-rules-table {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .sheetwrite-rules-name,
-  .sheetwrite-rules-head > :nth-child(1) {
-    grid-area: 1 / 1;
+  .sheetwrite-rules-row {
+    row-gap: 0;
+    align-items: start;
+    min-height: 0;
+    padding-block: var(--sheetwrite-space-lg);
+    line-height: var(--sheetwrite-leading-tight);
   }
 
-  .sheetwrite-rules-format,
-  .sheetwrite-rules-head > :nth-child(2) {
+  .sheetwrite-rules-format {
+    grid-area: 1 / 1 / 3;
+    display: grid;
+    place-items: center;
+    width: calc(var(--sheetwrite-unit-length) * 5);
+    height: calc(var(--sheetwrite-unit-length) * 5);
+    margin-block-start: calc(
+      (var(--sheetwrite-rules-lines) - var(--sheetwrite-unit-length) * 5) / 2
+    );
+    overflow: hidden;
+  }
+
+  .sheetwrite-rules-format > .sheetwrite-rule-picture {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* A style's sample is "Aa" in its colours, weight and slant; the long
+     sample text, its accessible content, is pushed out of the box. */
+  .sheetwrite-rules-format > .sheetwrite-rule-picture[data-kind="style"] {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    padding: 0;
+    border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+    font-size: var(--sheetwrite-text-caption);
+    line-height: calc(var(--sheetwrite-unit-length) * 5 - 2 * var(--sheetwrite-hairline));
+    text-indent: 200%;
+    overflow: hidden;
+  }
+
+  .sheetwrite-rules-format > .sheetwrite-rule-picture[data-kind="style"]::before {
+    content: "Aa";
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    text-indent: 0;
+  }
+
+  .sheetwrite-rules-name,
+  .sheetwrite-rules-head > :nth-child(1) {
     grid-area: 1 / 2;
   }
 
   .sheetwrite-rules-applies {
-    grid-area: 2 / 1;
+    display: grid;
+    grid-area: 2 / 2;
+    grid-template-rows: auto 0fr;
+    /* Stretched, so a collapsed track clips its item to nothing. */
+    align-items: stretch;
+    gap: 0;
+    transition: grid-template-rows var(--sheetwrite-duration-base) var(--sheetwrite-ease-standard);
+  }
+
+  .sheetwrite-rules-stop,
+  .sheetwrite-rules-head > :nth-child(4) {
+    grid-area: 1 / 3 / 3;
   }
 
   .sheetwrite-rules-stop {
-    grid-area: 2 / 2;
+    margin-block-start: calc((var(--sheetwrite-rules-lines) - var(--sheetwrite-size-check)) / 2);
   }
 
-  .sheetwrite-rules-applies > .sheetwrite-input {
-    field-sizing: content;
-    width: auto;
-    padding-inline: var(--sheetwrite-space-xs);
-  }
-
-  .sheetwrite-rules-applies > .sheetwrite-input:not(:focus) {
-    text-decoration: underline dotted var(--sheetwrite-color-border-strong);
-    text-underline-offset: var(--sheetwrite-space-xs);
-  }
-
-  .sheetwrite-rules-caption {
-    display: inline;
-    flex: none;
-    color: var(--sheetwrite-color-text-tertiary);
+  .sheetwrite-rules-range {
+    display: block;
+    min-height: 0;
+    overflow: hidden;
+    color: var(--sheetwrite-color-text-secondary);
     font-size: var(--sheetwrite-text-label);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .sheetwrite-rules-head > :nth-child(n + 3) {
+  /* Clipped while it grows, all but its focus ring. */
+  .sheetwrite-rules-field {
+    display: block;
+    min-height: 0;
+    overflow: clip;
+    overflow-clip-margin: calc(var(--sheetwrite-focus-width) + var(--sheetwrite-focus-offset));
+  }
+
+  .sheetwrite-rules-field > .sheetwrite-input {
+    display: none;
+    margin-block-start: var(--sheetwrite-space-xs);
+    transition: display var(--sheetwrite-duration-base) allow-discrete;
+  }
+
+  .sheetwrite-rules-row[aria-selected="true"] > .sheetwrite-rules-applies {
+    grid-template-rows: 0fr 1fr;
+  }
+
+  .sheetwrite-rules-row[aria-selected="true"] .sheetwrite-rules-field > .sheetwrite-input {
+    display: block;
+  }
+
+  .sheetwrite-rules-head {
+    padding-block: var(--sheetwrite-space-xs);
+    font-size: var(--sheetwrite-text-caption);
+  }
+
+  .sheetwrite-rules-head > :nth-child(1) {
+    grid-column: 1 / 3;
+  }
+
+  .sheetwrite-rules-head > :nth-child(4) {
+    margin-block-start: 0;
+  }
+
+  .sheetwrite-rules-head > :nth-child(2),
+  .sheetwrite-rules-head > :nth-child(3) {
     position: absolute;
     width: var(--sheetwrite-hairline);
     height: var(--sheetwrite-hairline);

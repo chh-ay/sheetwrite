@@ -133,6 +133,11 @@ test.describe("dialogs look", () => {
       await menu_item(page, "Manage Rules…");
       const manager = page.getByRole("dialog", { name: "Conditional Formatting Rules Manager" });
       await shoot(page, manager, `rules-manager-${tag}.png`);
+      // The selected rule takes the tint; on a phone its row expands to the
+      // Applies to field.
+      await manager.getByRole("row").nth(1).click();
+      await expect(manager.getByRole("row").nth(1)).toHaveAttribute("aria-selected", "true");
+      await shoot(page, manager, `rules-manager-selected-${tag}.png`);
       await manager.getByRole("button", { name: "New Rule…" }).click();
       await shoot(page, page.getByRole("dialog").nth(1), `new-rule-${tag}.png`);
       await page.context().close();

@@ -1128,6 +1128,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     const box = await dialog.boundingBox();
     if (!box) throw new Error("Format Cells must have a box");
     if (viewport.width < 600) {
+      // The sheet spans the window, reaching over a classic scroll bar's
+      // gutter as a centred dialog does.
       expect(box.width).toBeCloseTo(viewport.width, 0);
       expect(box.y + box.height).toBeCloseTo(viewport.height, 0);
     } else {
