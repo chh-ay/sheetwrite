@@ -44,6 +44,13 @@ pub(crate) struct ParseFeatures {
     pub(crate) regex: bool,
 }
 
+/// A formula parsed with its sheets and tables bound, and the resolution
+/// steps it still needs.
+pub(crate) struct ParsedFormula {
+    pub(crate) ast: Ast,
+    pub(crate) features: ParseFeatures,
+}
+
 /// Binary operator levels, loosest first. A comparison does not chain.
 const COMPARISON: u8 = 1;
 const CONCATENATION: u8 = 2;
@@ -848,13 +855,15 @@ pub(crate) fn parse_bound_with_features(
     resolve: &SheetResolver<'_>,
     place_span: &SpanPlacer<'_>,
     bind_table: &TableBinder<'_>,
-) -> Result<(Ast, ParseFeatures), FormulaError> {
+) -> Result<ParsedFormula, FormulaError> {
     let binding = SheetBinding {
         resolve,
         place_span,
         bind_table,
     };
-    parse_source(src, Some(binding)).map_err(|_| FormulaError::Value)
+    parse_source(src, Some(binding))
+        .map(|(ast, features)| ParsedFormula { ast, features })
+        .map_err(|_| FormulaError::Value)
 }
 
 /// Formula text without its surrounding space and leading `=`.
