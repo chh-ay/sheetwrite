@@ -20,8 +20,7 @@
     "clippy::panic": 5,
     "clippy::too_many_arguments": 56,
     "clippy::too_many_lines": 46,
-    "clippy::type_complexity": 113,
-    "single_use_lifetimes": 3,
+    "single_use_lifetimes": 2,
     "trivial_casts": 2,
     "unused_qualifications": 145,
     "variant_size_differences": 7
