@@ -213,10 +213,27 @@ export async function parseSheet(
       : undefined;
 
   const validation_collection = xmlChild(root, "dataValidations");
+  // Excel writes a rule over whole columns to the sheet's last row and does
+  // not keep `<dimension>` in sync with its rules, so a rule grows the sheet
+  // like the cells do and only clamps to the sheet limits.
+  const last_row = context.limits.maxRowsPerSheet - 1;
+  const last_col = context.limits.maxColumnsPerSheet - 1;
   const validations = validation_collection
-    ? xmlChildren(validation_collection, "dataValidation").flatMap((validation) =>
-        parseValidation(validation, context, reference.name, date1904),
-      )
+    ? xmlChildren(validation_collection, "dataValidation")
+        .flatMap((validation) => parseValidation(validation, context, reference.name, date1904))
+        .flatMap((validation) => {
+          const { start, end } = validation.range;
+          if (start.row > last_row || start.col > last_col) {
+            emitWarning(context, {
+              code: "validation-loss",
+              message: "Excel validation outside the sheet limits was dropped",
+              sheet: reference.name,
+            });
+            return [];
+          }
+          const clamped = { row: Math.min(end.row, last_row), col: Math.min(end.col, last_col) };
+          return [{ ...validation, range: { start, end: clamped } }];
+        })
     : [];
   if (validations.length > MAX_VALIDATION_RULES) {
     emitWarning(context, {
@@ -263,7 +280,7 @@ export async function parseSheet(
     max_row = Math.max(max_row, hyperlink.range.end.row);
     max_col = Math.max(max_col, hyperlink.range.end.col);
   }
-  for (const rule of conditional_formats) {
+  for (const rule of [...conditional_formats, ...validations]) {
     max_row = Math.max(max_row, rule.range.end.row);
     max_col = Math.max(max_col, rule.range.end.col);
   }

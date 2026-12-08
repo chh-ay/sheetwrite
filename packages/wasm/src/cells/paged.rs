@@ -318,10 +318,7 @@ struct PageRecord {
 
 // There is one record per page of a paged sheet, so its size matters. The
 // queued bit lives in the access stamp, so the record needs no second stamp.
-const _: () = assert!(
-    std::mem::size_of::<PageRecord>() == 32,
-    "PageRecord changed size: measure, then update this number"
-);
+assert_size!(PageRecord, 32);
 
 impl PageRecord {
     /// A new record starts as [`PageState::Pinned`] with no pins: its caller
@@ -465,10 +462,7 @@ struct SingleBlock {
 }
 
 // One per isolated unacknowledged edit of a paged sheet.
-const _: () = assert!(
-    std::mem::size_of::<SingleBlock>() == 8,
-    "SingleBlock changed size: measure, then update this number"
-);
+assert_size!(SingleBlock, 8);
 
 const FREE_SINGLE_BLOCK: SingleBlock = SingleBlock {
     col: FREE_ENTRY,

@@ -8,6 +8,7 @@ use crate::calc::{
     SheetRef, SheetResolver, SpanPlacer, TableRefresh, UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{
     expand_let_reachable_ast, intersection_range, read_shifted, reference_shift, shifted_cell,
     shifted_range,
@@ -104,6 +105,9 @@ pub(crate) enum FormulaError {
     Null,
 }
 
+// Every error value is one byte, so `Value::Error` adds nothing to `Value`.
+assert_size!(FormulaError, 1);
+
 /// A count or size past what its integer type holds: Excel shows `#NUM!`, as
 /// for any result too large to compute.
 impl From<std::num::TryFromIntError> for FormulaError {
@@ -195,16 +199,10 @@ pub(crate) enum Value {
 
 // Every cell value, argument and array element is a `Value`: a larger
 // `Value` grows every evaluation buffer. Change these only with a measurement.
-#[cfg(target_arch = "wasm32")]
-const _: () = assert!(
-    std::mem::size_of::<Value>() == 16,
-    "Value changed size: measure, then update this number"
-);
-#[cfg(not(target_arch = "wasm32"))]
-const _: () = assert!(
-    std::mem::size_of::<Value>() == 24,
-    "Value changed size: measure, then update this number"
-);
+assert_size!(Value, wasm32: 16, native: 24);
+// A LET slot holds an `Option<EvalResult>`; `None` fits in `Value`'s spare
+// tags, so a slot costs no more than its value.
+assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 
 impl Value {
     pub(crate) const fn number(value: f64) -> Self {
@@ -1298,21 +1296,21 @@ impl StringStorage {
         reason = "pool text is valid UTF-8 by construction; a checked `str` slice measured 35 instead of 23 native instructions per read"
     )]
     pub(crate) fn get(&self, id: u32) -> Option<&str> {
-        let span = self.spans.get(id as usize)?;
-        let start = span.offset as usize;
-        let bytes = &self.bytes[start..start + span.len as usize];
+        let span = self.spans.get(usize_from_u32(id))?;
+        let start = usize_from_u32(span.offset);
+        let bytes = &self.bytes[start..start + usize_from_u32(span.len)];
         // SAFETY: `push` only appends whole valid UTF-8 strings, and every
         // span covers exactly one pushed string.
         Some(unsafe { std::str::from_utf8_unchecked(bytes) })
     }
 
     fn push(&mut self, text: &str) -> u32 {
-        let id = self.spans.len() as u32;
-        let offset = self.bytes.len() as u32;
+        let id = u32_from_usize(self.spans.len());
+        let offset = u32_from_usize(self.bytes.len());
         self.bytes.extend_from_slice(text.as_bytes());
         self.spans.push(PoolSpan {
             offset,
-            len: text.len() as u32,
+            len: u32_from_usize(text.len()),
         });
         id
     }
