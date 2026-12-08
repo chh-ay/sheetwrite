@@ -198,18 +198,10 @@ impl Axis {
                 continue;
             }
 
-            if let Some(last) = joined.last_mut() {
-                let continues = if last.origin == NONE {
-                    segment.origin == NONE
-                } else {
-                    segment.origin == last.origin + last.len
-                };
-
-                if continues {
-                    last.len += segment.len;
-                    start += segment.len;
-                    continue;
-                }
+            if let Some(last) = joined.last_mut().filter(|last| continues(last, &segment)) {
+                last.len += segment.len;
+                start += segment.len;
+                continue;
             }
 
             joined.push(Segment { start, ..segment });
@@ -217,6 +209,16 @@ impl Axis {
         }
 
         self.segments = joined;
+    }
+}
+
+/// Whether `next` carries on where `last` ends: both inserted lines, or
+/// original lines that follow each other.
+const fn continues(last: &Segment, next: &Segment) -> bool {
+    if last.origin == NONE {
+        next.origin == NONE
+    } else {
+        next.origin == last.origin + last.len
     }
 }
 
