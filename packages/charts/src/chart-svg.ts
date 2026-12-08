@@ -7,7 +7,14 @@ import {
   formatNumber,
   type ReadonlyChartDefinition,
 } from "@sheetwrite/core";
-import { chartCssColor } from "@sheetwrite/core/codec";
+import {
+  CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_POINTS,
+  CHART_AUTOMATIC_OVERLAP,
+  chartCssColor,
+} from "@sheetwrite/core/codec";
 
 import {
   areaAttributes,
@@ -66,10 +73,8 @@ const CATEGORY_LABEL_MAX_SHARE = 0.3;
 /** Lines an outer category label wraps onto before it ends with an ellipsis. */
 const MAX_GROUP_LABEL_LINES = 3;
 
-/** Share of each category band that the column or bar group fills; the rest is the gap between groups. */
-const BAR_GROUP_SHARE = 0.7;
 const AREA_FILL_OPACITY = 0.45;
-const LINE_WIDTH = 2;
+const LINE_WIDTH = CHART_AUTOMATIC_LINE_POINTS * POINTS_TO_PIXELS;
 const POINT_RADIUS = 3;
 /** Inner radius of a doughnut as a share of its outer radius. */
 const DOUGHNUT_HOLE_SHARE = 0.5;
@@ -87,7 +92,6 @@ const LEGEND_SWATCH_GAP = 4;
 const LEGEND_ITEM_GAP = 12;
 const LEGEND_MAX_SHARE = 0.35;
 const MAX_LEGEND_ROWS = 3;
-const DEFAULT_LEGEND = "bottom";
 
 const TRUNCATED_NOTE = "Not all points are shown: a source has more cells than a chart can draw.";
 const REFERENCE_ERROR_NOTE = "#REF!: a source range was deleted.";
@@ -129,8 +133,6 @@ interface Axis {
 
 /** Data labels sit this many pixels from their point or bar end. */
 const LABEL_OFFSET = 4;
-/** Excel's automatic marker size, in points. */
-const DEFAULT_MARKER_POINTS = 5;
 
 /** Lines and scatter series draw a line, so their color is the line's. */
 function draws_line(kind: ChartKind): boolean {
@@ -495,7 +497,7 @@ function draw_row_legend(
 }
 
 function draw_legend(context: DrawContext, box: Box): Box {
-  const placement = context.view.chart.legend ?? DEFAULT_LEGEND;
+  const placement = context.view.chart.legend ?? CHART_AUTOMATIC_LEGEND;
   const entries = legend_entries(context.view);
   if (placement === "none" || entries.length === 0) return box;
 
@@ -1193,8 +1195,13 @@ function draw_bars(
   const length = horizontal ? plot.bottom - plot.top : plot.right - plot.left;
   const is_dense = count > length;
   const band = length / count;
-  const bar_size = (band * BAR_GROUP_SHARE) / series.length;
-  const group_offset = (band * (1 - BAR_GROUP_SHARE)) / 2;
+  // Excel's layout: a band holds the bars, overlapping by the overlap share of
+  // one bar's width, and the gap width share of one bar's width between groups.
+  const overlap = CHART_AUTOMATIC_OVERLAP / 100;
+  const gap = CHART_AUTOMATIC_GAP_WIDTH / 100;
+  const bar_size = band / (series.length - (series.length - 1) * overlap + gap);
+  const bar_step = bar_size * (1 - overlap);
+  const group_offset = (bar_size * gap) / 2;
   const baseline = baseline_pixel(axis);
 
   series.forEach((entry, series_index) => {
@@ -1219,7 +1226,7 @@ function draw_bars(
       if (value === null) return;
 
       const value_pixel = axis_pixel(axis, value);
-      const along = index * band + group_offset + series_index * bar_size;
+      const along = index * band + group_offset + series_index * bar_step;
       const low = Math.min(value_pixel, baseline);
       const extent = Math.abs(value_pixel - baseline);
       const rect = horizontal
@@ -1294,7 +1301,7 @@ function draw_markers(
 ): void {
   const symbol = marker.symbol ?? "circle";
   if (symbol === "none" || points.length === 0) return;
-  const size = (marker.size ?? DEFAULT_MARKER_POINTS) * POINTS_TO_PIXELS;
+  const size = (marker.size ?? CHART_AUTOMATIC_MARKER_POINTS) * POINTS_TO_PIXELS;
   let d = "";
   for (const [x, y] of points) d += markerPath(symbol, x, y, size);
   context.svg.element(
@@ -1443,17 +1450,7 @@ function draw_points(
         );
       }
     }
-    if (format?.marker !== undefined) {
-      draw_markers(context, group, format.marker, color, runs.flat());
-    } else {
-      for (const [x, y] of runs.flat()) {
-        context.svg.element(
-          "circle",
-          { class: "sheetwrite-chart-point", cx: x, cy: y, r: POINT_RADIUS },
-          group,
-        );
-      }
-    }
+    draw_markers(context, group, format?.marker ?? {}, color, runs.flat());
     const placements = point_labels(context, series_index, points, indices, axis, width);
     draw_data_labels(context, series_index, placements, categories);
   });
