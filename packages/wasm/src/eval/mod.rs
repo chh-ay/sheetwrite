@@ -62,6 +62,7 @@ mod wildcard;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::Cell;
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::calc::{write_col, Ast, Func, NameId, RangeFlags, RefFlags, SHEET_COLS, SHEET_ROWS};
 use crate::cells::{encode_num, encode_str_id, payload_num, payload_str_id, DenseSourceRun};
@@ -730,7 +731,10 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
 #[cfg(not(feature = "analysis"))]
 const fn shift_parameters(_ast: &mut Ast, _by: u16) {}
 
-/// The match and search modes of XMATCH and XLOOKUP.
+/// The match mode (exact, next smaller, next larger, wildcard) and search
+/// mode (direction, or a halving search over sorted values) of a lookup, as
+/// `XLOOKUP` and `XMATCH` take them.
+#[derive(Clone, Copy)]
 struct LookupModes {
     match_mode: i32,
     search_mode: i32,
@@ -931,36 +935,38 @@ impl ChangedOutputs {
             (bounds.sheet, bounds.row_start) <= (read.sheet, read.row_end)
         });
 
-        let mut latest = None;
         if first < end {
-            self.visit(1, (0, self.leaves), (first, end), read, &mut latest);
+            self.visit(1, 0..self.leaves, first..end, read)
+        } else {
+            None
         }
-        latest
     }
 
+    /// The latest change among the outputs at `outputs` that meet `read`,
+    /// within the subtree of `node`, which covers the leaves at `leaves`.
     fn visit(
         &self,
         node: usize,
-        (start, stop): (usize, usize),
-        (first, end): (usize, usize),
+        leaves: Range<usize>,
+        outputs: Range<usize>,
         read: CellRange,
-        latest: &mut Option<usize>,
-    ) {
-        if stop <= first || end <= start || self.last_rows[node] < read.row_start {
-            return;
+    ) -> Option<usize> {
+        if leaves.end <= outputs.start
+            || outputs.end <= leaves.start
+            || self.last_rows[node] < read.row_start
+        {
+            return None;
         }
 
-        if stop - start == 1 {
-            let (bounds, sequence) = self.outputs[start];
-            if ranges_intersect(read, bounds) {
-                *latest = (*latest).max(Some(sequence));
-            }
-            return;
+        if leaves.len() == 1 {
+            let (bounds, sequence) = self.outputs[leaves.start];
+            return ranges_intersect(read, bounds).then_some(sequence);
         }
 
-        let middle = start + (stop - start) / 2;
-        self.visit(2 * node, (start, middle), (first, end), read, latest);
-        self.visit(2 * node + 1, (middle, stop), (first, end), read, latest);
+        let middle = leaves.start + leaves.len() / 2;
+        let left = self.visit(2 * node, leaves.start..middle, outputs.clone(), read);
+        let right = self.visit(2 * node + 1, middle..leaves.end, outputs, read);
+        left.max(right)
     }
 }
 
@@ -985,6 +991,17 @@ fn stale_runtime_readers(
                 })
         })
         .collect()
+}
+
+/// Where [`CellStore::eval_conditional_ast`] evaluates an expression: the
+/// sheet, the target cell as (row, column), and the target's distance from
+/// the cell the expression is written for, which its relative references
+/// move by. The caller keeps every shifted reference inside the sheet.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ConditionalPlace {
+    pub(crate) sheet: usize,
+    pub(crate) target: (u32, u32),
+    pub(crate) shift: (u32, u32),
 }
 
 impl CellStore {
@@ -1170,21 +1187,21 @@ impl CellStore {
         }
     }
 
-    /// Evaluate a conditional-format rule's parsed expression at one target
-    /// cell. `shift` is the target's distance from the cell the expression
-    /// is written for, which its relative references move by; the caller
-    /// keeps every shifted reference inside the sheet. The pass recomputes
-    /// nothing, so referenced formula cells give their stored results. The
-    /// origin guard gives zero-argument ROW/COLUMN the target cell's
-    /// coordinates.
+    /// Evaluate a conditional-format rule's or a measure's parsed expression
+    /// at `place`. The pass recomputes nothing, so referenced formula cells
+    /// give their stored results. The origin guard gives zero-argument
+    /// ROW/COLUMN the target cell's coordinates.
     pub(crate) fn eval_conditional_ast(
         &self,
         ast: &Ast,
-        sheet: usize,
-        target: (u32, u32),
-        shift: (u32, u32),
+        place: ConditionalPlace,
         results: &mut FormulaResults,
     ) -> EvalResult {
+        let ConditionalPlace {
+            sheet,
+            target,
+            shift,
+        } = place;
         let affected = FormulaWork::default();
         let mut pass = EvalPass {
             affected: &affected,

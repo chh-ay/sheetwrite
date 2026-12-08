@@ -146,6 +146,197 @@ enum BlockInputOrder {
     ColumnMajor,
 }
 
+/// The packed text of a block write: `buf` holds the UTF-8 bytes of every
+/// `KIND_STRING` entry in entry order, and the n-th owns
+/// `offsets[n]..offsets[n + 1]`. A block without strings passes an empty
+/// buffer and `&[0]`.
+#[derive(Clone, Copy)]
+struct BlockText<'a> {
+    buf: &'a [u8],
+    offsets: &'a [u32],
+}
+
+impl<'a> BlockText<'a> {
+    /// Whether the offsets run from 0 to the end of the buffer, ascending.
+    fn offsets_fit(self) -> bool {
+        self.offsets.first() == Some(&0)
+            && self.offsets.last() == Some(&(self.buf.len() as u32))
+            && self.offsets.windows(2).all(|bounds| bounds[0] <= bounds[1])
+    }
+
+    /// The text, when the buffer is UTF-8.
+    fn utf8(self) -> Option<BlockStrings<'a>> {
+        let text = std::str::from_utf8(self.buf).ok()?;
+        Some(BlockStrings {
+            text,
+            bounds: self.offsets,
+        })
+    }
+}
+
+/// The UTF-8 text of a block write with the bounds of its strings, as in
+/// [`BlockText`].
+#[derive(Clone, Copy)]
+struct BlockStrings<'a> {
+    text: &'a str,
+    bounds: &'a [u32],
+}
+
+impl<'a> BlockStrings<'a> {
+    /// Whether there is one string for each of `strings` entries, each
+    /// starting and ending on a character boundary.
+    fn slices_fit(self, strings: usize) -> bool {
+        self.bounds.len() == strings + 1
+            && self
+                .bounds
+                .iter()
+                .all(|&bound| self.text.is_char_boundary(bound as usize))
+    }
+
+    /// Each string, in entry order. The bounds were checked.
+    fn slices(self) -> impl Iterator<Item = &'a str> {
+        self.bounds
+            .windows(2)
+            .map(move |bounds| &self.text[bounds[0] as usize..bounds[1] as usize])
+    }
+}
+
+/// The formula and reference cells of a block write. Each offset names an
+/// entry of a sparse block, or a cell of a packed block in its input order.
+#[derive(Clone, Copy)]
+struct BlockSources<'a> {
+    formula_offsets: &'a [u32],
+    formula_sources: &'a [String],
+    reference_offsets: &'a [u32],
+    /// The sheet, row and column of each reference's target.
+    reference_targets: &'a [u32],
+}
+
+impl<'a> BlockSources<'a> {
+    /// Whether each formula has its source and each reference its target.
+    const fn shape_fits(&self) -> bool {
+        self.formula_offsets.len() == self.formula_sources.len()
+            && self.reference_targets.len() == self.reference_offsets.len().saturating_mul(3)
+    }
+
+    const fn is_empty(&self) -> bool {
+        self.formula_offsets.is_empty() && self.reference_offsets.is_empty()
+    }
+
+    const fn len(&self) -> usize {
+        self.formula_offsets
+            .len()
+            .saturating_add(self.reference_offsets.len())
+    }
+
+    /// Each reference's offset with its target.
+    fn references(&self) -> impl Iterator<Item = (u32, AbsCellKey)> + 'a {
+        let targets = self.reference_targets.as_chunks::<3>().0;
+        self.reference_offsets
+            .iter()
+            .zip(targets)
+            .map(|(&offset, &[sheet, row, col])| (offset, AbsCellKey { sheet, row, col }))
+    }
+
+    /// The offsets of every formula and reference, or `None` when one is
+    /// repeated or `listed` refuses it.
+    fn distinct_offsets(&self, listed: impl Fn(u32) -> bool) -> Option<FxHashSet<u32>> {
+        let mut seen = FxHashSet::with_capacity_and_hasher(self.len(), FxBuildHasher);
+        for &offset in self.formula_offsets.iter().chain(self.reference_offsets) {
+            if !listed(offset) || !seen.insert(offset) {
+                return None;
+            }
+        }
+        Some(seen)
+    }
+}
+
+/// Whether the `rows` by `cols` block from `(start_row, start_col)` lies on
+/// `sheet`, with at most `u32::MAX` cells and every coordinate within `u32`.
+fn block_fits(
+    sheet: &SheetData,
+    start_row: usize,
+    start_col: usize,
+    rows: usize,
+    cols: usize,
+) -> bool {
+    rows != 0
+        && cols != 0
+        && rows
+            .checked_mul(cols)
+            .is_some_and(|cells| u32::try_from(cells).is_ok())
+        && start_row
+            .checked_add(rows)
+            .is_some_and(|end| end <= sheet.cells.row_count())
+        && u32::try_from(start_row).is_ok()
+        && rows - 1 <= u32::MAX as usize - start_row
+        && start_col
+            .checked_add(cols)
+            .is_some_and(|end| end <= sheet.cells.n_cols())
+        && u32::try_from(start_col).is_ok()
+        && cols - 1 <= u32::MAX as usize - start_col
+}
+
+/// Flat input arrays of one sparse block write, as documented on
+/// [`CellStore::set_sparse_block`].
+struct SparseBlock<'a> {
+    sheet: usize,
+    start_row: usize,
+    start_col: usize,
+    rows: usize,
+    cols: usize,
+    offsets: &'a [u32],
+    kinds: &'a [u8],
+    numbers: &'a [f64],
+    text: BlockText<'a>,
+    styles: &'a [u32],
+    sources: BlockSources<'a>,
+}
+
+/// The cells a sparse block writes, in entry order, and its entry offsets.
+struct SparseDestinations {
+    cells: Vec<(usize, usize)>,
+    offsets: FxHashSet<u32>,
+}
+
+impl SparseBlock<'_> {
+    /// Whether the block lies on `sheet`, every entry has its kind, number
+    /// and style, and the text bounds and sources have their shape.
+    fn shape_fits(&self, sheet: &SheetData) -> bool {
+        let entries = self.offsets.len();
+        block_fits(sheet, self.start_row, self.start_col, self.rows, self.cols)
+            && self.kinds.len() == entries
+            && self.numbers.len() == entries
+            && self.styles.len() == entries
+            && self.text.offsets_fit()
+            && self.sources.shape_fits()
+    }
+
+    /// The sheet cell of the block cell at `offset`, row-major.
+    const fn cell(&self, offset: u32) -> (usize, usize) {
+        let index = offset as usize;
+        (
+            self.start_row + index / self.cols,
+            self.start_col + index % self.cols,
+        )
+    }
+
+    /// The cells of the entries; `None` when an offset lies outside the
+    /// block or repeats.
+    fn destinations(&self) -> Option<SparseDestinations> {
+        let cell_count = self.rows * self.cols;
+        let mut cells = Vec::with_capacity(self.offsets.len());
+        let mut offsets = FxHashSet::with_capacity_and_hasher(self.offsets.len(), FxBuildHasher);
+        for &offset in self.offsets {
+            if offset as usize >= cell_count || !offsets.insert(offset) {
+                return None;
+            }
+            cells.push(self.cell(offset));
+        }
+        Some(SparseDestinations { cells, offsets })
+    }
+}
+
 /// Flat input arrays of one packed block write, as documented on
 /// [`CellStore::set_block_packed`].
 struct PackedBlock<'a> {
@@ -157,13 +348,60 @@ struct PackedBlock<'a> {
     cols: usize,
     kinds: &'a [u8],
     numbers: &'a [f64],
-    text_buf: &'a [u8],
-    text_offsets: &'a [u32],
+    text: BlockText<'a>,
     styles: &'a [u32],
-    formula_offsets: &'a [u32],
-    formula_sources: &'a [String],
-    reference_offsets: &'a [u32],
-    reference_targets: &'a [u32],
+    sources: BlockSources<'a>,
+}
+
+impl PackedBlock<'_> {
+    /// Whether the block lies on `sheet`, every cell has its kind, number
+    /// and style, and the text bounds and sources have their shape.
+    fn shape_fits(&self, sheet: &SheetData) -> bool {
+        let cell_count = self.rows.saturating_mul(self.cols);
+        block_fits(sheet, self.start_row, self.start_col, self.rows, self.cols)
+            && self.kinds.len() == cell_count
+            && self.numbers.len() == cell_count
+            && self.styles.len() == cell_count
+            && self.text.offsets_fit()
+            && self.sources.shape_fits()
+    }
+
+    /// The key of the sheet cell at input `offset`.
+    fn cell_key(&self, offset: u32) -> Option<CellKey> {
+        let (row, col) = self
+            .order
+            .coordinates(offset as usize, self.rows, self.cols);
+        cell_key(self.start_row + row, self.start_col + col)
+    }
+}
+
+/// The formula and reference cells of a checked packed block.
+struct PackedSources {
+    /// The source kind of each cell, 1 for a formula and 2 for a reference;
+    /// empty for a block without sources.
+    kinds: Vec<u8>,
+    /// The entry each source cell writes, by cell.
+    entries: FxHashMap<CellKey, FormulaEntry>,
+}
+
+/// The source kind of each cell of a packed block, as [`PackedSources`]
+/// keeps it; `None` when an offset lies outside the block or repeats.
+fn packed_source_kinds(sources: BlockSources<'_>, cell_count: usize) -> Option<Vec<u8>> {
+    sources.distinct_offsets(|offset| (offset as usize) < cell_count)?;
+    // A block without formulas or references, such as a columnar import,
+    // needs no per-cell source kinds; reads treat a missing entry as a
+    // literal.
+    if sources.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut kinds = vec![0u8; cell_count];
+    for &offset in sources.formula_offsets {
+        kinds[offset as usize] = 1;
+    }
+    for &offset in sources.reference_offsets {
+        kinds[offset as usize] = 2;
+    }
+    Some(kinds)
 }
 
 impl BlockInputOrder {
@@ -220,237 +458,27 @@ impl CellStore {
         reference_offsets: &[u32],
         reference_targets: &[u32],
     ) -> u32 {
-        let hydrating = self.loading_page > 0;
-        let dirty_revision = if hydrating {
-            None
-        } else {
-            self.local_dirty_revision()
-        };
-
-        let Some(cell_count) = rows.checked_mul(cols) else {
-            return BLOCK_INVALID;
-        };
-
-        let Some(existing) = self.sheets.get(sheet) else {
-            return BLOCK_INVALID;
-        };
-
-        if rows == 0
-            || cols == 0
-            || cell_count > u32::MAX as usize
-            || offsets.len() != kinds.len()
-            || offsets.len() != numbers.len()
-            || offsets.len() != styles.len()
-            || text_offsets.first() != Some(&0)
-            || text_offsets.last() != Some(&(text_buf.len() as u32))
-            || text_offsets.windows(2).any(|bounds| bounds[0] > bounds[1])
-            || formula_offsets.len() != formula_sources.len()
-            || reference_targets.len() != reference_offsets.len().saturating_mul(3)
-            || start_row
-                .checked_add(rows)
-                .is_none_or(|end| end > existing.cells.row_count())
-            || start_row > u32::MAX as usize
-            || rows - 1 > u32::MAX as usize - start_row
-            || start_col
-                .checked_add(cols)
-                .is_none_or(|end| end > existing.cells.n_cols())
-            || start_col > u32::MAX as usize
-            || cols - 1 > u32::MAX as usize - start_col
-        {
-            return BLOCK_INVALID;
-        }
-
-        let Ok(text) = std::str::from_utf8(text_buf) else {
-            return BLOCK_SOURCE_INVALID;
-        };
-        let string_entries = kinds
-            .iter()
-            .fold(0, |count, &kind| count + usize::from(kind == KIND_STRING));
-        if text_offsets.len() != string_entries + 1
-            || text_offsets
-                .iter()
-                .any(|&bound| !text.is_char_boundary(bound as usize))
-        {
-            return BLOCK_SOURCE_INVALID;
-        }
-
-        // Literal-only blocks take the column-by-column path. Formulas and
-        // references need per-cell sources, spills need per-cell detachment,
-        // and an edit of a datasource-paged sheet needs the dirty-overlay
-        // preflight. A page load needs no preflight: it leaves edited cells
-        // alone.
-        if !offsets.is_empty()
-            && formula_offsets.is_empty()
-            && reference_offsets.is_empty()
-            && (hydrating || !existing.cells.is_datasource_paged())
-            && existing.spill.is_empty()
-        {
-            let mut block = SparseLiteralBlock {
-                start: (start_row, start_col),
-                dimensions: (rows, cols),
-                offsets,
-                kinds,
-                numbers,
-                styles,
-                string_ids: Vec::new(),
-            };
-            let Some(columns) = block.column_entries() else {
-                return BLOCK_INVALID;
-            };
-            if string_entries != 0 {
-                block.string_ids = vec![NO_STRING; offsets.len()];
-                let mut bounds = text_offsets.windows(2);
-                for (index, &kind) in kinds.iter().enumerate() {
-                    if kind == KIND_STRING {
-                        let Some(&[start, end]) = bounds.next() else {
-                            return BLOCK_SOURCE_INVALID;
-                        };
-                        block.string_ids[index] = self.intern(&text[start as usize..end as usize]);
-                    }
-                }
-            }
-            self.write_sparse_columns(sheet, &block, &columns, hydrating);
-            return BLOCK_OK;
-        }
-
-        let mut destination_cells = Vec::with_capacity(offsets.len());
-        let mut entry_offsets = FxHashSet::with_capacity_and_hasher(offsets.len(), FxBuildHasher);
-
-        for &offset in offsets {
-            if offset as usize >= cell_count || !entry_offsets.insert(offset) {
-                return BLOCK_INVALID;
-            }
-
-            let cell_offset = offset as usize;
-            destination_cells.push((
-                start_row + cell_offset / cols,
-                start_col + cell_offset % cols,
-            ));
-        }
-
-        let mut source_offsets = FxHashSet::with_capacity_and_hasher(
-            formula_offsets
-                .len()
-                .saturating_add(reference_offsets.len()),
-            FxBuildHasher,
-        );
-
-        for &offset in formula_offsets {
-            if !entry_offsets.contains(&offset) || !source_offsets.insert(offset) {
-                return BLOCK_SOURCE_INVALID;
-            }
-        }
-
-        for &offset in reference_offsets {
-            if !entry_offsets.contains(&offset) || !source_offsets.insert(offset) {
-                return BLOCK_SOURCE_INVALID;
-            }
-        }
-
-        let mut prepared_sources =
-            FxHashMap::with_capacity_and_hasher(source_offsets.len(), FxBuildHasher);
-
-        for (&offset, source) in formula_offsets.iter().zip(formula_sources.iter()) {
-            let offset_index = offset as usize;
-            let row = start_row + offset_index / cols;
-            let col = start_col + offset_index % cols;
-            let Some(key) = cell_key(row, col) else {
-                return BLOCK_SOURCE_INVALID;
-            };
-
-            prepared_sources.insert(
-                offset,
-                self.parse_formula_entry(source, sheet as u32, key.0, key.1),
-            );
-        }
-
-        for (index, &offset) in reference_offsets.iter().enumerate() {
-            let target_index = index * 3;
-            let target = AbsCellKey {
-                sheet: reference_targets[target_index],
-                row: reference_targets[target_index + 1],
-                col: reference_targets[target_index + 2],
-            };
-            let target_sheet = target.sheet as usize;
-
-            if self.sheet_alive.get(target_sheet) != Some(&true)
-                || !self.sheets[target_sheet]
-                    .cells
-                    .contains_cell(target.row as usize, target.col as usize)
-            {
-                return BLOCK_SOURCE_INVALID;
-            }
-
-            prepared_sources.insert(offset, FormulaEntry::reference(target));
-        }
-
-        if let Some(revision) = dirty_revision {
-            if !self.sheets[sheet]
-                .cells
-                .prepare_dirty_cells(&destination_cells, revision)
-            {
-                return BLOCK_RESOURCE_LIMIT;
-            }
-        }
-
-        let mut string_ids = vec![NO_STRING; offsets.len()];
-        // Sourceless blocks (the common interactive edit) own no source offsets,
-        // so the containment probe can be skipped for every edited cell.
-        let has_sources = !source_offsets.is_empty();
-
-        let mut text_bounds = text_offsets.windows(2);
-        for (index, &kind) in kinds.iter().enumerate() {
-            if kind != KIND_STRING {
-                continue;
-            }
-            // The bounds were checked above: one per string entry, ascending,
-            // on character boundaries.
-            let Some(&[start, end]) = text_bounds.next() else {
-                return BLOCK_SOURCE_INVALID;
-            };
-            if !(has_sources && source_offsets.contains(&offsets[index])) {
-                string_ids[index] = self.intern(&text[start as usize..end as usize]);
-            }
-        }
-
-        for (index, &offset) in offsets.iter().enumerate() {
-            let offset_usize = offset as usize;
-            let row = start_row + offset_usize / cols;
-            let col = start_col + offset_usize % cols;
-            let source = if prepared_sources.is_empty() {
-                None
-            } else {
-                prepared_sources.remove(&offset)
-            };
-
-            let (kind, payload) = if source.is_some() {
-                (KIND_FORMULA, 0)
-            } else {
-                packed_literal(kinds[index], numbers[index], || string_ids[index])
-            };
-
-            let accepted = self.replace_cell_source(CellSourceWrite {
-                sheet,
-                row,
-                col,
-                kind,
-                payload,
-                style: styles[index],
-                source,
-                revision: dirty_revision,
-                hydrating,
-            });
-
-            if !accepted {
-                if hydrating {
-                    continue;
-                }
-
-                return BLOCK_RESOURCE_LIMIT;
-            }
-        }
-
-        BLOCK_OK
+        self.write_sparse_block(&SparseBlock {
+            sheet,
+            start_row,
+            start_col,
+            rows,
+            cols,
+            offsets,
+            kinds,
+            numbers,
+            text: BlockText {
+                buf: text_buf,
+                offsets: text_offsets,
+            },
+            styles,
+            sources: BlockSources {
+                formula_offsets,
+                formula_sources: &formula_sources,
+                reference_offsets,
+                reference_targets,
+            },
+        })
     }
 
     /// Atomically write one row-major mixed literal/formula/reference block
@@ -486,7 +514,7 @@ impl CellStore {
         reference_offsets: &[u32],
         reference_targets: &[u32],
     ) -> u32 {
-        self.write_packed_block(PackedBlock {
+        self.write_packed_block(&PackedBlock {
             order: BlockInputOrder::RowMajor,
             sheet,
             start_row,
@@ -495,13 +523,17 @@ impl CellStore {
             cols,
             kinds,
             numbers,
-            text_buf,
-            text_offsets,
+            text: BlockText {
+                buf: text_buf,
+                offsets: text_offsets,
+            },
             styles,
-            formula_offsets,
-            formula_sources: &formula_sources,
-            reference_offsets,
-            reference_targets,
+            sources: BlockSources {
+                formula_offsets,
+                formula_sources: &formula_sources,
+                reference_offsets,
+                reference_targets,
+            },
         })
     }
 
@@ -535,7 +567,7 @@ impl CellStore {
         reference_offsets: &[u32],
         reference_targets: &[u32],
     ) -> u32 {
-        self.write_packed_block(PackedBlock {
+        self.write_packed_block(&PackedBlock {
             order: BlockInputOrder::ColumnMajor,
             sheet,
             start_row,
@@ -544,219 +576,382 @@ impl CellStore {
             cols,
             kinds,
             numbers,
-            text_buf,
-            text_offsets,
+            text: BlockText {
+                buf: text_buf,
+                offsets: text_offsets,
+            },
             styles,
-            formula_offsets,
-            formula_sources: &formula_sources,
-            reference_offsets,
-            reference_targets,
+            sources: BlockSources {
+                formula_offsets,
+                formula_sources: &formula_sources,
+                reference_offsets,
+                reference_targets,
+            },
         })
     }
+}
 
-    /// Shared body of [`Self::set_block_packed`] and
-    /// [`Self::set_column_block_packed`].
-    fn write_packed_block(&mut self, block: PackedBlock<'_>) -> u32 {
-        let PackedBlock {
-            order,
-            sheet,
-            start_row,
-            start_col,
-            rows,
-            cols,
-            kinds,
-            numbers,
-            text_buf,
-            text_offsets,
-            styles,
-            formula_offsets,
-            formula_sources,
-            reference_offsets,
-            reference_targets,
-        } = block;
-        let Some(cell_count) = rows.checked_mul(cols) else {
-            return BLOCK_INVALID;
-        };
-        let dirty_revision = self.local_dirty_revision();
-        let Some(existing) = self.sheets.get(sheet) else {
-            return BLOCK_INVALID;
-        };
-        if rows == 0
-            || cols == 0
-            || cell_count > u32::MAX as usize
-            || kinds.len() != cell_count
-            || numbers.len() != cell_count
-            || styles.len() != cell_count
-            || text_offsets.is_empty()
-            || text_offsets.first() != Some(&0)
-            || text_offsets.last() != Some(&(text_buf.len() as u32))
-            || text_offsets.windows(2).any(|bounds| bounds[0] > bounds[1])
-            || formula_offsets.len() != formula_sources.len()
-            || reference_targets.len() != reference_offsets.len().saturating_mul(3)
-            || start_row
-                .checked_add(rows)
-                .is_none_or(|end| end > existing.cells.row_count())
-            || start_row > u32::MAX as usize
-            || rows - 1 > u32::MAX as usize - start_row
-            || start_col
-                .checked_add(cols)
-                .is_none_or(|end| end > existing.cells.n_cols())
-            || start_col > u32::MAX as usize
-            || cols - 1 > u32::MAX as usize - start_col
-        {
-            return BLOCK_INVALID;
-        }
-        let source_text = match std::str::from_utf8(text_buf) {
-            Ok(valid) => valid,
-            Err(_) => return BLOCK_SOURCE_INVALID,
-        };
-        if dirty_revision.is_some()
-            && !existing
-                .cells
-                .can_dirty_rect(start_row, start_col, rows, cols)
-        {
-            return BLOCK_RESOURCE_LIMIT;
-        }
-
-        // A block without formulas or references, such as a columnar import,
-        // needs no per-cell source kinds; reads below treat a missing entry
-        // as a literal.
-        let mut source_kinds = if formula_offsets.is_empty() && reference_offsets.is_empty() {
-            Vec::new()
+impl CellStore {
+    /// Body of [`Self::set_sparse_block`]: checks the block's shape and
+    /// text, then writes a literal-only block column by column and any other
+    /// block entry by entry.
+    fn write_sparse_block(&mut self, block: &SparseBlock<'_>) -> u32 {
+        let hydrating = self.loading_page > 0;
+        let dirty_revision = if hydrating {
+            None
         } else {
-            vec![0u8; cell_count]
+            self.local_dirty_revision()
         };
-        let mut seen_offsets = FxHashSet::with_capacity_and_hasher(
-            formula_offsets
-                .len()
-                .saturating_add(reference_offsets.len()),
-            FxBuildHasher,
-        );
-        for &offset in formula_offsets {
-            let cell_offset = offset as usize;
-            if cell_offset >= cell_count || !seen_offsets.insert(cell_offset as u32) {
-                return BLOCK_SOURCE_INVALID;
-            }
-            source_kinds[cell_offset] = 1;
+        let Some(existing) = self.sheets.get(block.sheet) else {
+            return BLOCK_INVALID;
+        };
+        if !block.shape_fits(existing) {
+            return BLOCK_INVALID;
         }
-        for &offset in reference_offsets {
-            let cell_offset = offset as usize;
-            if cell_offset >= cell_count || !seen_offsets.insert(cell_offset as u32) {
-                return BLOCK_SOURCE_INVALID;
-            }
-            source_kinds[cell_offset] = 2;
-        }
-
-        let mut prepared = FxHashMap::with_capacity_and_hasher(seen_offsets.len(), FxBuildHasher);
-        for (&offset, source) in formula_offsets.iter().zip(formula_sources.iter()) {
-            let cell_offset = offset as usize;
-            let (row_offset, col_offset) = order.coordinates(cell_offset, rows, cols);
-            let row = start_row + row_offset;
-            let col = start_col + col_offset;
-            let Some(key) = cell_key(row, col) else {
-                return BLOCK_SOURCE_INVALID;
-            };
-            prepared.insert(
-                key,
-                self.parse_formula_entry(source, sheet as u32, key.0, key.1),
-            );
-        }
-        for (index, &offset) in reference_offsets.iter().enumerate() {
-            let target_index = index * 3;
-            let target = AbsCellKey {
-                sheet: reference_targets[target_index],
-                row: reference_targets[target_index + 1],
-                col: reference_targets[target_index + 2],
-            };
-            let target_sheet = target.sheet as usize;
-            if self.sheet_alive.get(target_sheet) != Some(&true)
-                || !self.sheets[target_sheet]
-                    .cells
-                    .contains_cell(target.row as usize, target.col as usize)
-            {
-                return BLOCK_SOURCE_INVALID;
-            }
-            let cell_offset = offset as usize;
-            let (row_offset, col_offset) = order.coordinates(cell_offset, rows, cols);
-            let row = start_row + row_offset;
-            let col = start_col + col_offset;
-            let Some(key) = cell_key(row, col) else {
-                return BLOCK_SOURCE_INVALID;
-            };
-            prepared.insert(key, FormulaEntry::reference(target));
-        }
-
-        // Check every text slice before reserving dirty capacity or interning,
-        // so a rejected block adds no strings to the append-only pool.
-        let text_count = text_offsets.len() - 1;
-        #[allow(
-            clippy::naive_bytecount,
-            reason = "one count per block; the engine takes no `bytecount` dependency for it"
-        )]
-        let string_cells = kinds.iter().filter(|&&kind| kind == KIND_STRING).count();
-        if string_cells != text_count
-            || text_offsets
-                .iter()
-                .any(|&bound| !source_text.is_char_boundary(bound as usize))
-        {
+        let string_entries = block
+            .kinds
+            .iter()
+            .fold(0, |count, &kind| count + usize::from(kind == KIND_STRING));
+        let Some(strings) = block
+            .text
+            .utf8()
+            .filter(|strings| strings.slices_fit(string_entries))
+        else {
             return BLOCK_SOURCE_INVALID;
+        };
+
+        // Literal-only blocks take the column-by-column path. Formulas and
+        // references need per-cell sources, spills need per-cell detachment,
+        // and an edit of a datasource-paged sheet needs the dirty-overlay
+        // preflight. A page load needs no preflight: it leaves edited cells
+        // alone.
+        if !block.offsets.is_empty()
+            && block.sources.is_empty()
+            && (hydrating || !existing.cells.is_datasource_paged())
+            && existing.spill.is_empty()
+        {
+            return self.write_sparse_literals(block, strings, string_entries);
         }
+        self.write_sparse_entries(block, strings, dirty_revision)
+    }
+
+    /// Writes a checked literal-only sparse block column by column.
+    fn write_sparse_literals(
+        &mut self,
+        block: &SparseBlock<'_>,
+        strings: BlockStrings<'_>,
+        string_entries: usize,
+    ) -> u32 {
+        let mut literals = SparseLiteralBlock {
+            start: (block.start_row, block.start_col),
+            dimensions: (block.rows, block.cols),
+            offsets: block.offsets,
+            kinds: block.kinds,
+            numbers: block.numbers,
+            styles: block.styles,
+            string_ids: Vec::new(),
+        };
+        let Some(columns) = literals.column_entries() else {
+            return BLOCK_INVALID;
+        };
+        if string_entries != 0 {
+            let mut string_ids = vec![NO_STRING; block.offsets.len()];
+            if !self.intern_block_text(block.kinds, strings, &mut string_ids, |_| false) {
+                return BLOCK_SOURCE_INVALID;
+            }
+            literals.string_ids = string_ids;
+        }
+        let hydrating = self.loading_page > 0;
+        self.write_sparse_columns(block.sheet, &literals, &columns, hydrating);
+        BLOCK_OK
+    }
+
+    /// Writes a checked sparse block entry by entry: checks every offset and
+    /// source, reserves dirty capacity, then writes each entry through
+    /// [`Self::replace_cell_source`].
+    fn write_sparse_entries(
+        &mut self,
+        block: &SparseBlock<'_>,
+        strings: BlockStrings<'_>,
+        dirty_revision: Option<u64>,
+    ) -> u32 {
+        let Some(destinations) = block.destinations() else {
+            return BLOCK_INVALID;
+        };
+        let Some(source_offsets) = block
+            .sources
+            .distinct_offsets(|offset| destinations.offsets.contains(&offset))
+        else {
+            return BLOCK_SOURCE_INVALID;
+        };
+        let Some(prepared_sources) = self.prepare_sparse_sources(block, source_offsets.len())
+        else {
+            return BLOCK_SOURCE_INVALID;
+        };
 
         if let Some(revision) = dirty_revision {
-            if !self.sheets[sheet]
+            if !self.sheets[block.sheet]
                 .cells
-                .prepare_dirty_rect(start_row, start_col, rows, cols, revision)
+                .prepare_dirty_cells(&destinations.cells, revision)
             {
                 return BLOCK_RESOURCE_LIMIT;
             }
         }
 
-        // Only string cells read their pool ids, so a block without text,
-        // such as an all-number import, allocates none.
-        let mut string_ids = if text_count == 0 {
-            Vec::new()
-        } else {
-            vec![NO_STRING; cell_count]
-        };
-        let mut text_bounds = text_offsets.windows(2);
-        for (offset, &kind) in kinds.iter().enumerate() {
+        let mut string_ids = vec![NO_STRING; block.offsets.len()];
+        // Sourceless blocks (the common interactive edit) own no source offsets,
+        // so the containment probe can be skipped for every edited cell.
+        let has_sources = !source_offsets.is_empty();
+        let owned = |index: usize| has_sources && source_offsets.contains(&block.offsets[index]);
+        if !self.intern_block_text(block.kinds, strings, &mut string_ids, owned) {
+            return BLOCK_SOURCE_INVALID;
+        }
+        self.write_sparse_cells(block, &string_ids, prepared_sources, dirty_revision)
+    }
+
+    /// The entries the formula and reference entries of `block` write, by
+    /// entry offset; `None` when a formula's cell has no key or a
+    /// reference's target is gone.
+    fn prepare_sparse_sources(
+        &self,
+        block: &SparseBlock<'_>,
+        count: usize,
+    ) -> Option<FxHashMap<u32, FormulaEntry>> {
+        let sources = block.sources;
+        let mut prepared = FxHashMap::with_capacity_and_hasher(count, FxBuildHasher);
+        for (&offset, source) in sources.formula_offsets.iter().zip(sources.formula_sources) {
+            let (row, col) = block.cell(offset);
+            let key = cell_key(row, col)?;
+            prepared.insert(
+                offset,
+                self.parse_formula_entry(source, block.sheet as u32, key.0, key.1),
+            );
+        }
+        for (offset, target) in sources.references() {
+            prepared.insert(offset, self.reference_entry(target)?);
+        }
+        Some(prepared)
+    }
+
+    /// Writes each entry of a checked sparse block: its prepared source, or
+    /// its literal. A page load skips a cell it cannot write; an edit stops
+    /// there.
+    fn write_sparse_cells(
+        &mut self,
+        block: &SparseBlock<'_>,
+        string_ids: &[u32],
+        mut prepared_sources: FxHashMap<u32, FormulaEntry>,
+        revision: Option<u64>,
+    ) -> u32 {
+        let hydrating = self.loading_page > 0;
+        for (index, &offset) in block.offsets.iter().enumerate() {
+            let (row, col) = block.cell(offset);
+            let source = if prepared_sources.is_empty() {
+                None
+            } else {
+                prepared_sources.remove(&offset)
+            };
+
+            let (kind, payload) = if source.is_some() {
+                (KIND_FORMULA, 0)
+            } else {
+                packed_literal(block.kinds[index], block.numbers[index], || {
+                    string_ids[index]
+                })
+            };
+
+            let accepted = self.replace_cell_source(CellSourceWrite {
+                sheet: block.sheet,
+                row,
+                col,
+                kind,
+                payload,
+                style: block.styles[index],
+                source,
+                revision,
+                hydrating,
+            });
+            if !accepted && !hydrating {
+                return BLOCK_RESOURCE_LIMIT;
+            }
+        }
+        BLOCK_OK
+    }
+
+    /// The entry of a reference to `target`, or `None` when its sheet was
+    /// deleted or the cell lies past that sheet's edge.
+    pub(super) fn reference_entry(&self, target: AbsCellKey) -> Option<FormulaEntry> {
+        let live = self.sheet_alive.get(target.sheet as usize) == Some(&true)
+            && self.sheets[target.sheet as usize]
+                .cells
+                .contains_cell(target.row as usize, target.col as usize);
+        live.then(|| FormulaEntry::reference(target))
+    }
+
+    /// Interns the text of each string entry of `kinds` that a source does
+    /// not own (`owned` of its index), into `ids` at that index. `false` when
+    /// the text runs out of strings, which a checked block never does.
+    fn intern_block_text(
+        &mut self,
+        kinds: &[u8],
+        strings: BlockStrings<'_>,
+        ids: &mut [u32],
+        owned: impl Fn(usize) -> bool,
+    ) -> bool {
+        let mut slices = strings.slices();
+        for (index, &kind) in kinds.iter().enumerate() {
             if kind != KIND_STRING {
                 continue;
             }
-            // Bounds were validated above: ascending, on char boundaries, one per string cell.
-            let Some(&[start, end]) = text_bounds.next() else {
-                return BLOCK_SOURCE_INVALID;
+            let Some(text) = slices.next() else {
+                return false;
             };
-            if source_kinds.get(offset).is_some_and(|&source| source != 0) {
-                continue;
+            if !owned(index) {
+                ids[index] = self.intern(text);
             }
-            string_ids[offset] = self.intern(&source_text[start as usize..end as usize]);
+        }
+        true
+    }
+
+    /// Shared body of [`Self::set_block_packed`] and
+    /// [`Self::set_column_block_packed`].
+    fn write_packed_block(&mut self, block: &PackedBlock<'_>) -> u32 {
+        let Some(cell_count) = block.rows.checked_mul(block.cols) else {
+            return BLOCK_INVALID;
+        };
+        let dirty_revision = self.local_dirty_revision();
+        let Some(existing) = self.sheets.get(block.sheet) else {
+            return BLOCK_INVALID;
+        };
+        if !block.shape_fits(existing) {
+            return BLOCK_INVALID;
+        }
+        let Some(strings) = block.text.utf8() else {
+            return BLOCK_SOURCE_INVALID;
+        };
+        if dirty_revision.is_some()
+            && !existing.cells.can_dirty_rect(
+                block.start_row,
+                block.start_col,
+                block.rows,
+                block.cols,
+            )
+        {
+            return BLOCK_RESOURCE_LIMIT;
+        }
+        let Some(sources) = self.prepare_packed_sources(block, cell_count) else {
+            return BLOCK_SOURCE_INVALID;
+        };
+
+        // Check every text slice before reserving dirty capacity or interning,
+        // so a rejected block adds no strings to the append-only pool.
+        #[allow(
+            clippy::naive_bytecount,
+            reason = "one count per block; the engine takes no `bytecount` dependency for it"
+        )]
+        let string_cells = block
+            .kinds
+            .iter()
+            .filter(|&&kind| kind == KIND_STRING)
+            .count();
+        if !strings.slices_fit(string_cells) {
+            return BLOCK_SOURCE_INVALID;
         }
 
-        if self.replace_range_sources(
-            sheet,
-            (start_row, start_col),
-            (rows, cols),
-            dirty_revision,
-            prepared,
-            |row, col| {
-                let offset = order.index(row, col, rows, cols);
-                if source_kinds.get(offset).is_some_and(|&source| source != 0) {
-                    return StyledCell::formula(styles[offset]);
-                }
-                let (kind, payload) =
-                    packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
-                StyledCell {
-                    kind,
-                    payload,
-                    style: styles[offset],
-                }
-            },
-        ) {
+        let block_rect =
+            DirtyRect::of_block(block.start_row, block.start_col, block.rows, block.cols);
+        if let (Some(revision), Some(rect)) = (dirty_revision, block_rect) {
+            if !self.sheets[block.sheet]
+                .cells
+                .prepare_dirty_rect(rect, revision)
+            {
+                return BLOCK_RESOURCE_LIMIT;
+            }
+        }
+        self.write_packed_cells(block, strings, sources, dirty_revision)
+    }
+
+    /// Writes a checked packed block whose dirty capacity is reserved:
+    /// interns its literal text, then replaces every cell's source.
+    fn write_packed_cells(
+        &mut self,
+        block: &PackedBlock<'_>,
+        strings: BlockStrings<'_>,
+        sources: PackedSources,
+        revision: Option<u64>,
+    ) -> u32 {
+        let PackedSources {
+            kinds: source_kinds,
+            entries,
+        } = sources;
+        // Only string cells read their pool ids, so a block without text,
+        // such as an all-number import, allocates none.
+        let mut string_ids = if strings.bounds.len() == 1 {
+            Vec::new()
+        } else {
+            vec![NO_STRING; block.rows * block.cols]
+        };
+        let owned = |offset: usize| source_kinds.get(offset).is_some_and(|&source| source != 0);
+        if !self.intern_block_text(block.kinds, strings, &mut string_ids, owned) {
+            return BLOCK_SOURCE_INVALID;
+        }
+
+        let at = RangeWriteAt {
+            sheet: block.sheet,
+            start: (block.start_row, block.start_col),
+            revision,
+        };
+        let PackedBlock {
+            order,
+            rows,
+            cols,
+            kinds,
+            numbers,
+            styles,
+            ..
+        } = *block;
+        if self.replace_range_sources(at, (rows, cols), entries, |row, col| {
+            let offset = order.index(row, col, rows, cols);
+            if source_kinds.get(offset).is_some_and(|&source| source != 0) {
+                return StyledCell::formula(styles[offset]);
+            }
+            let (kind, payload) =
+                packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
+            StyledCell {
+                kind,
+                payload,
+                style: styles[offset],
+            }
+        }) {
             BLOCK_OK
         } else {
             BLOCK_RESOURCE_LIMIT
         }
+    }
+
+    /// The sources of `block`'s `cell_count` cells; `None` when an offset
+    /// lies outside the block or repeats, a cell has no key, or a
+    /// reference's target is gone.
+    fn prepare_packed_sources(
+        &self,
+        block: &PackedBlock<'_>,
+        cell_count: usize,
+    ) -> Option<PackedSources> {
+        let sources = block.sources;
+        let kinds = packed_source_kinds(sources, cell_count)?;
+        let mut entries = FxHashMap::with_capacity_and_hasher(sources.len(), FxBuildHasher);
+        for (&offset, source) in sources.formula_offsets.iter().zip(sources.formula_sources) {
+            let key = block.cell_key(offset)?;
+            entries.insert(
+                key,
+                self.parse_formula_entry(source, block.sheet as u32, key.0, key.1),
+            );
+        }
+        for (offset, target) in sources.references() {
+            let entry = self.reference_entry(target)?;
+            entries.insert(block.cell_key(offset)?, entry);
+        }
+        Some(PackedSources { kinds, entries })
     }
 }
 
@@ -800,8 +995,7 @@ impl CellStore {
                 self.graph.replace_entry(
                     &mut sheet_data.formulas,
                     &mut self.formula_slots,
-                    sheet,
-                    key,
+                    AbsCellKey::from_local(sheet, key),
                     None,
                 );
             }

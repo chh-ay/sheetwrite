@@ -401,7 +401,13 @@ fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
             Value::Error(error) => return Err(error),
             Value::Text(_) | Value::Bool(_) | Value::Blank => return Err(FormulaError::Value),
         };
-        sum += coefficient * x.powf(first_power + index as f64 * power_step);
+        let power = first_power + index as f64 * power_step;
+        // Each term is x^power as POWER gives it: 0^0 is #NUM!
+        // (verified in Excel 16.0.20625).
+        if x == 0.0 && power == 0.0 {
+            return Err(FormulaError::Num);
+        }
+        sum += coefficient * x.powf(power);
     }
     Ok(sum)
 }

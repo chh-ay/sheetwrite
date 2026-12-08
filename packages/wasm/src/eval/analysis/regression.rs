@@ -48,6 +48,17 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
     }
 }
 
+/// PERCENTILE, QUARTILE and PERCENTRANK read their data as PERCENTILE.INC
+/// does: text in a one-cell reference is skipped, so `PERCENTILE(A1,0.3)` is
+/// #NUM! when A1 holds text (verified in Excel 16.0.20625). See
+/// [`super::Family::reference_cells`].
+pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
+    matches!(
+        function,
+        Function::PERCENTILE | Function::QUARTILE | Function::PERCENTRANK
+    )
+}
+
 const STATS_ROWS: usize = 5;
 const PROBABILITY_TOLERANCE: f64 = 1e-12;
 const QR_DEPENDENCE_FACTOR: f64 = 64.0;
@@ -405,37 +416,7 @@ pub(crate) fn evaluate_array(
     } else {
         x_matrix
     };
-    let predictor_count = fit.coefficients.len();
-    let Extent { rows, cols } = prediction_shape(
-        predictor_count,
-        is_vertical,
-        predictions.rows,
-        predictions.cols,
-    )?;
-    let output_count = rows * cols;
-    let layout = PredictorLayout {
-        predictors: predictor_count,
-        observations: output_count,
-        is_vertical,
-    };
-    let mut values = Vec::with_capacity(output_count);
-    for observation in 0..output_count {
-        let mut prediction = fit.intercept;
-        for (predictor, coefficient) in fit.coefficients.iter().enumerate() {
-            let index = layout.index(observation, predictor);
-            prediction += coefficient * strict_number(&predictions.values[index])?;
-        }
-        let result = if is_exponential {
-            prediction.exp()
-        } else {
-            prediction
-        };
-        if !result.is_finite() {
-            return Err(FormulaError::Num);
-        }
-        values.push(Value::number(result));
-    }
-    Ok(EvalMatrix::new(rows, cols, values))
+    fit.predict(&predictions, options)
 }
 
 /// Regression inputs must be numbers: blank cells, text and logical values
@@ -500,7 +481,13 @@ fn modes(evaluation: &mut Evaluation<'_, '_>, args: &[Ast]) -> Result<EvalMatrix
         let names = evaluation.store.name_scope(evaluation.sheet);
         let from_range =
             is_reference(arg, names) || ast_produces_array(arg, evaluation.pass.shapes(names));
-        for value in &evaluation.matrix(arg)?.values {
+        let matrix = evaluation.matrix(arg)?;
+        // An empty cell given alone is #VALUE!, as in MODE.SNGL (verified in
+        // Excel 16.0.20625).
+        if matches!(matrix.values.as_slice(), [Value::Blank]) {
+            return Err(FormulaError::Value);
+        }
+        for value in &matrix.values {
             if let Some(number) = aggregate_number(value, from_range)? {
                 // -0 and 0 are the same value.
                 numbers.push(number + 0.0);
@@ -934,6 +921,46 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 impl Fit {
+    /// TREND's or GROWTH's values at the predictors in `predictions`, laid out
+    /// like them; `#NUM!` when a value overflows.
+    fn predict(
+        &self,
+        predictions: &EvalMatrix,
+        options: FitOptions,
+    ) -> Result<EvalMatrix, FormulaError> {
+        let predictor_count = self.coefficients.len();
+        let Extent { rows, cols } = prediction_shape(
+            predictor_count,
+            options.is_vertical,
+            predictions.rows,
+            predictions.cols,
+        )?;
+        let output_count = rows * cols;
+        let layout = PredictorLayout {
+            predictors: predictor_count,
+            observations: output_count,
+            is_vertical: options.is_vertical,
+        };
+        let mut values = Vec::with_capacity(output_count);
+        for observation in 0..output_count {
+            let mut prediction = self.intercept;
+            for (predictor, coefficient) in self.coefficients.iter().enumerate() {
+                let index = layout.index(observation, predictor);
+                prediction += coefficient * strict_number(&predictions.values[index])?;
+            }
+            let result = if options.is_exponential {
+                prediction.exp()
+            } else {
+                prediction
+            };
+            if !result.is_finite() {
+                return Err(FormulaError::Num);
+            }
+            values.push(Value::number(result));
+        }
+        Ok(EvalMatrix::new(rows, cols, values))
+    }
+
     fn statistics(self, rows: usize, is_exponential: bool) -> Result<EvalMatrix, FormulaError> {
         let cols = self.coefficients.len() + 1;
         let mut values = vec![Value::Error(FormulaError::Na); rows * cols];
