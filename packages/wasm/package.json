@@ -21,7 +21,6 @@
     "formula-engine"
   ],
   "main": "./loader.mjs",
-  "module": "./loader.mjs",
   "types": "./loader.d.ts",
   "exports": {
     ".": {
