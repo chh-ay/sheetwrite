@@ -4,18 +4,24 @@ import {
   type ChartMarker,
   type ChartSeries,
   type ChartSeriesView,
+  type ChartText,
   type ChartView,
   formatNumber,
   type ReadonlyChartDefinition,
+  type WorkbookThemeColors,
 } from "@sheetwrite/core";
 import {
+  CHART_AUTOMATIC_AXIS_TITLE_POINTS as AXIS_TITLE_POINTS,
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_LINE_POINTS,
   CHART_AUTOMATIC_MARKER_BORDER_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_TEXT_POINTS as TEXT_POINTS,
+  CHART_AUTOMATIC_TITLE_POINTS as TITLE_POINTS,
   chartCssColor,
+  setChartThemeColors,
 } from "@sheetwrite/core/codec";
 
 import {
@@ -50,17 +56,24 @@ export interface ChartSize {
 export interface ChartSvgOptions {
   /** Document that owns the new elements; the global `document` by default. */
   document?: Document;
+  /**
+   * The workbook theme's colors, which the chart's automatic and theme
+   * colors follow; without them, Excel's default Office theme.
+   */
+  themeColors?: WorkbookThemeColors;
 }
 
-const TEXT_COLOR = "var(--sheetwrite-fg)";
+/** Excel's chart text is Text 1 at 65%: #595959 on white, which a chart outside a grid draws. */
+const TEXT_COLOR = "var(--sheetwrite-color-text-secondary, #595959)";
 const BACKGROUND_COLOR = "var(--sheetwrite-bg)";
 const GRID_LINE_COLOR = "var(--sheetwrite-grid-line)";
+/** Excel's chart area border: a 0.75 pt line in the gridlines' grey. */
+const CHART_AREA_BORDER_WIDTH = 1;
 
-const FONT_SIZE = 11;
-/** Excel's chart title: 14 pt, regular weight. */
-const TITLE_FONT_SIZE = 18.67;
-const LINE_HEIGHT = Math.round(FONT_SIZE * 1.4);
-const TITLE_LINE_HEIGHT = Math.round(TITLE_FONT_SIZE * 1.4);
+const FONT_SIZE = TEXT_POINTS * POINTS_TO_PIXELS;
+/** A line of text takes this multiple of its font size. */
+const LINE_SPACING = 1.4;
+const LINE_HEIGHT = Math.round(FONT_SIZE * LINE_SPACING);
 /** Average glyph width as a share of the font size. The SVG is often detached, so text cannot be measured. */
 const GLYPH_WIDTH_RATIO = 0.6;
 const ELLIPSIS = "…";
@@ -92,12 +105,11 @@ const PIE_LABEL_RADIUS_SHARE = 0.65;
 const INSIDE_END_SHARE = 0.8;
 /** A slice narrower than this angle in radians gets no label, because the label would not fit. */
 const MIN_LABELED_SLICE_ANGLE = 0.3;
-const LABEL_HALO_WIDTH = 3;
 const PERCENT_FORMAT = "0%";
 
-// Excel's legend, measured from its pictures: 9 pt text, 7 px square keys,
-// 28 px line keys, entries 10 px apart and rows 22 px apart.
-const LEGEND_FONT_SIZE = 12;
+// Excel's legend, measured from its pictures: 7 px square keys, 28 px line
+// keys, entries 10 px apart, and rows 22 px apart for 9 pt text; rows grow
+// with a larger font.
 const LEGEND_ROW_HEIGHT = 22;
 const LEGEND_SWATCH_SIZE = 7;
 const LEGEND_LINE_KEY_WIDTH = 28;
@@ -133,10 +145,61 @@ interface LegendEntry {
   index: number;
 }
 
+/** A chart element's text: its font size and line height in pixels, and the attributes that draw it. */
+interface TextStyle {
+  readonly size: number;
+  readonly line: number;
+  readonly attributes: SvgAttributes;
+}
+
+/** The text of each chart element: its own font, then the chart's, then Excel's defaults. */
+interface ChartTexts {
+  readonly title: TextStyle;
+  readonly axisTitle: TextStyle;
+  readonly value: TextStyle;
+  readonly category: TextStyle;
+  readonly legend: TextStyle;
+  readonly labels: TextStyle;
+  /** The data table's text. */
+  readonly table: TextStyle;
+}
+
 interface DrawContext {
   svg: SvgBuilder;
   root: SVGSVGElement;
   view: ChartView;
+  text: ChartTexts;
+}
+
+/** The style of text in `fonts`, the first that sets each field winning, at `points` without a size. */
+function text_style(points: number, ...fonts: (Readonly<ChartText> | undefined)[]): TextStyle {
+  const size = (fonts.find((font) => font?.size !== undefined)?.size ?? points) * POINTS_TO_PIXELS;
+  const color = fonts.find((font) => font?.color !== undefined)?.color;
+  const bold = fonts.find((font) => font?.bold !== undefined)?.bold === true;
+  const italic = fonts.find((font) => font?.italic !== undefined)?.italic === true;
+  return {
+    size,
+    line: Math.round(size * LINE_SPACING),
+    attributes: {
+      "font-size": size,
+      ...(color === undefined ? {} : { fill: chartCssColor(color) }),
+      ...(bold ? { "font-weight": "bold" } : {}),
+      ...(italic ? { "font-style": "italic" } : {}),
+    },
+  };
+}
+
+function chart_texts(chart: ReadonlyChartDefinition): ChartTexts {
+  const base = chart.text;
+  return {
+    title: text_style(TITLE_POINTS, chart.titleText, base),
+    axisTitle: text_style(AXIS_TITLE_POINTS, base),
+    value: text_style(TEXT_POINTS, valueAxisFormat(chart)?.text, base),
+    category: text_style(TEXT_POINTS, categoryAxisFormat(chart)?.text, base),
+    legend: text_style(TEXT_POINTS, chart.legendText, base),
+    labels: text_style(TEXT_POINTS, chart.dataLabels?.text, base),
+    table: text_style(TEXT_POINTS, base),
+  };
 }
 
 /** One numeric axis mapped onto a pixel interval; `start` is the pixel of `scale.min`. */
@@ -272,9 +335,17 @@ interface ValueTicks {
   widest: number;
 }
 
-function value_ticks(scale: TickScale, label: (tick: number) => string): ValueTicks {
+function value_ticks(
+  scale: TickScale,
+  label: (tick: number) => string,
+  font_size: number,
+): ValueTicks {
   const labels = scale.ticks.map(label);
-  return { scale, labels, widest: Math.max(0, ...labels.map((text) => text_width(text))) };
+  return {
+    scale,
+    labels,
+    widest: Math.max(0, ...labels.map((text) => text_width(text, font_size))),
+  };
 }
 
 /**
@@ -284,7 +355,8 @@ function value_ticks(scale: TickScale, label: (tick: number) => string): ValueTi
  * and drops until the widest label fits between neighbouring ticks.
  * `axis_length` is the length of the axis once the widest label is known,
  * because an end label can need room past the plot. `bounds` are Format
- * Axis's Bounds and Major unit, which win over the rounded ticks.
+ * Axis's Bounds and Major unit, which win over the rounded ticks. Labels are
+ * `font_size` pixels.
  */
 function horizontal_value_ticks(
   min: number,
@@ -292,11 +364,12 @@ function horizontal_value_ticks(
   label: (tick: number) => string,
   axis_length: (widest: number) => number,
   bounds: Parameters<typeof boundedTickScale>[1],
+  font_size: number,
 ): ValueTicks {
   let max_ticks = max_tick_count(axis_length(0), HORIZONTAL_TICK_SPACING);
   for (;;) {
     const scale = boundedTickScale(tickScale(min, max, max_ticks, true), bounds, max_ticks);
-    const ticks = value_ticks(scale, label);
+    const ticks = value_ticks(scale, label, font_size);
     const steps = ticks.scale.ticks.length - 1;
     const pitch = axis_length(ticks.widest) / Math.max(1, steps);
     if (max_ticks <= 1 || steps <= 1 || pitch >= ticks.widest + AXIS_LABEL_GAP) return ticks;
@@ -371,19 +444,20 @@ function draw_title(context: DrawContext, box: Box): Box {
   const title = context.view.chart.title;
   if (!title) return box;
 
+  const style = context.text.title;
   const width = box.right - box.left;
   context.svg.text(
-    fit_text(title, width, TITLE_FONT_SIZE),
+    fit_text(title, width, style.size),
     {
       class: "sheetwrite-chart-title",
       x: box.left + width / 2,
-      y: box.top + TITLE_FONT_SIZE,
+      y: box.top + style.size,
       "text-anchor": "middle",
-      "font-size": TITLE_FONT_SIZE,
+      ...style.attributes,
     },
     context.root,
   );
-  return { ...box, top: box.top + TITLE_LINE_HEIGHT };
+  return { ...box, top: box.top + style.line };
 }
 
 function draw_notes(context: DrawContext, box: Box): Box {
@@ -501,21 +575,27 @@ function draw_legend_item(
   const item = context.svg.element("g", { class: "sheetwrite-chart-legend-item" }, parent);
   draw_legend_key(context, item, entry, x, center_y);
   const key_width = legend_key_width(context.view.chart, entry) + LEGEND_SWATCH_GAP;
+  const style = context.text.legend;
   context.svg.text(
-    fit_text(entry.label, max_width - key_width, LEGEND_FONT_SIZE),
+    fit_text(entry.label, max_width - key_width, style.size),
     {
       x: x + key_width,
       y: center_y,
       "dominant-baseline": "central",
-      "font-size": LEGEND_FONT_SIZE,
+      ...style.attributes,
     },
     item,
   );
 }
 
-function legend_item_width(chart: ReadonlyChartDefinition, entry: LegendEntry): number {
-  const key = legend_key_width(chart, entry) + LEGEND_SWATCH_GAP;
-  return key + text_width(entry.label, LEGEND_FONT_SIZE);
+function legend_item_width(context: DrawContext, entry: LegendEntry): number {
+  const key = legend_key_width(context.view.chart, entry) + LEGEND_SWATCH_GAP;
+  return key + text_width(entry.label, context.text.legend.size);
+}
+
+/** The height of a legend row: Excel's rows, grown in step with a larger font. */
+function legend_row_height(context: DrawContext): number {
+  return Math.round((LEGEND_ROW_HEIGHT * context.text.legend.size) / FONT_SIZE);
 }
 
 /** A legend on the left or the right, centred down the side; Top Right sits at the top. */
@@ -525,10 +605,10 @@ function draw_side_legend(
   side: "left" | "right" | "topRight",
   box: Box,
 ): Box {
-  const { chart } = context.view;
-  const widest = Math.max(...entries.map((entry) => legend_item_width(chart, entry)));
+  const widest = Math.max(...entries.map((entry) => legend_item_width(context, entry)));
   const width = Math.min(widest, (box.right - box.left) * LEGEND_MAX_SHARE);
-  const rows = Math.max(1, Math.floor((box.bottom - box.top) / LEGEND_ROW_HEIGHT));
+  const row = legend_row_height(context);
+  const rows = Math.max(1, Math.floor((box.bottom - box.top) / row));
   const fitting = entries.slice(0, rows);
   const legend = context.svg.element(
     "g",
@@ -536,11 +616,11 @@ function draw_side_legend(
     context.root,
   );
   const x = side === "left" ? box.left : box.right - width;
-  const height = fitting.length * LEGEND_ROW_HEIGHT;
+  const height = fitting.length * row;
   const top = side === "topRight" ? box.top : (box.top + box.bottom - height) / 2;
 
   fitting.forEach((entry, index) => {
-    const center_y = top + (index + 0.5) * LEGEND_ROW_HEIGHT;
+    const center_y = top + (index + 0.5) * row;
     draw_legend_item(context, legend, entry, x, center_y, width);
   });
 
@@ -562,9 +642,9 @@ function draw_row_legend(
   side: "top" | "bottom",
   box: Box,
 ): Box {
-  const { chart } = context.view;
   const available = box.right - box.left;
-  const widths = entries.map((entry) => Math.min(legend_item_width(chart, entry), available));
+  const widths = entries.map((entry) => Math.min(legend_item_width(context, entry), available));
+  const row = legend_row_height(context);
   const gaps = LEGEND_ITEM_GAP * (widths.length - 1);
   const one_row = widths.reduce((sum, width) => sum + width, 0) + gaps;
   const legend = context.svg.element(
@@ -575,11 +655,11 @@ function draw_row_legend(
 
   let rows = 1;
   if (one_row <= available) {
-    const top = side === "top" ? box.top : box.bottom - LEGEND_ROW_HEIGHT;
+    const top = side === "top" ? box.top : box.bottom - row;
     let x = box.left + (available - one_row) / 2;
     entries.forEach((entry, index) => {
       const width = widths[index] ?? 0;
-      draw_legend_item(context, legend, entry, x, top + LEGEND_ROW_HEIGHT / 2, width);
+      draw_legend_item(context, legend, entry, x, top + row / 2, width);
       x += width + LEGEND_ITEM_GAP;
     });
   } else {
@@ -588,15 +668,15 @@ function draw_row_legend(
     rows = Math.min(MAX_LEGEND_ROWS, Math.ceil(entries.length / columns));
     const used = Math.min(columns, entries.length) * column - LEGEND_ITEM_GAP;
     const left = box.left + (available - used) / 2;
-    const top = side === "top" ? box.top : box.bottom - rows * LEGEND_ROW_HEIGHT;
+    const top = side === "top" ? box.top : box.bottom - rows * row;
     entries.slice(0, rows * columns).forEach((entry, index) => {
       const x = left + (index % columns) * column;
-      const center_y = top + (Math.floor(index / columns) + 0.5) * LEGEND_ROW_HEIGHT;
+      const center_y = top + (Math.floor(index / columns) + 0.5) * row;
       draw_legend_item(context, legend, entry, x, center_y, column - LEGEND_ITEM_GAP);
     });
   }
 
-  const height = rows * LEGEND_ROW_HEIGHT;
+  const height = rows * row;
   return side === "top"
     ? { ...box, top: box.top + height + AXIS_LABEL_GAP }
     : { ...box, bottom: box.bottom - height - AXIS_LABEL_GAP };
@@ -623,27 +703,28 @@ function draw_axis_titles(context: DrawContext, box: Box): Box {
   const axes = context.view.chart.axes;
   const region = { ...box };
 
+  const style = context.text.axisTitle;
   if (axes?.xTitle) {
     context.svg.text(
-      fit_text(axes.xTitle, region.right - region.left),
+      fit_text(axes.xTitle, region.right - region.left, style.size),
       {
         class: "sheetwrite-chart-axis-title",
         "data-axis": "x",
         x: (region.left + region.right) / 2,
         y: region.bottom - AXIS_LABEL_GAP,
         "text-anchor": "middle",
-        "font-size": FONT_SIZE,
+        ...style.attributes,
       },
       context.root,
     );
-    region.bottom -= LINE_HEIGHT;
+    region.bottom -= style.line;
   }
 
   if (axes?.yTitle) {
-    const center_x = region.left + FONT_SIZE;
+    const center_x = region.left + style.size;
     const center_y = (region.top + region.bottom) / 2;
     context.svg.text(
-      fit_text(axes.yTitle, region.bottom - region.top),
+      fit_text(axes.yTitle, region.bottom - region.top, style.size),
       {
         class: "sheetwrite-chart-axis-title",
         "data-axis": "y",
@@ -651,11 +732,11 @@ function draw_axis_titles(context: DrawContext, box: Box): Box {
         y: center_y,
         "text-anchor": "middle",
         transform: `rotate(-90 ${center_x} ${center_y})`,
-        "font-size": FONT_SIZE,
+        ...style.attributes,
       },
       context.root,
     );
-    region.left += LINE_HEIGHT;
+    region.left += style.line;
   }
 
   return region;
@@ -706,9 +787,10 @@ function draw_value_axis(
   far = false,
 ): void {
   if (format?.minorGridlines) draw_minor_gridlines(context, axis, plot, vertical);
+  const style = context.text.value;
   const group = context.svg.element(
     "g",
-    { class: "sheetwrite-chart-value-axis", "font-size": FONT_SIZE },
+    { class: "sheetwrite-chart-value-axis", ...style.attributes },
     context.root,
   );
   const stride = label_stride(axis, label_extent);
@@ -728,7 +810,7 @@ function draw_value_axis(
     const label = labels[index] ?? "";
     // A deleted axis has no labels.
     if (label === "") return;
-    context.svg.text(label, value_label_position(plot, pixel, vertical, far), group);
+    context.svg.text(label, value_label_position(plot, pixel, vertical, far, style.size), group);
   });
 }
 
@@ -742,6 +824,7 @@ function value_label_position(
   pixel: number,
   vertical: boolean,
   far: boolean,
+  font_size: number,
 ): Record<string, string | number> {
   if (vertical) {
     return {
@@ -751,7 +834,7 @@ function value_label_position(
       "dominant-baseline": "central",
     };
   }
-  const y = far ? plot.top - AXIS_LABEL_GAP : plot.bottom + AXIS_LABEL_GAP + FONT_SIZE;
+  const y = far ? plot.top - AXIS_LABEL_GAP : plot.bottom + AXIS_LABEL_GAP + font_size;
   return { x: pixel, y, "text-anchor": "middle" };
 }
 
@@ -791,16 +874,17 @@ function draw_category_labels(
   const tick_step =
     (vertical ? plot.bottom - plot.top : plot.right - plot.left) / Math.max(1, labels.length - 1);
 
+  const style = context.text.category;
   const group = context.svg.element(
     "g",
-    { class: "sheetwrite-chart-category-axis", "font-size": FONT_SIZE },
+    { class: "sheetwrite-chart-category-axis", ...style.attributes },
     context.root,
   );
   const length = vertical ? plot.bottom - plot.top : plot.right - plot.left;
   const band = length / labels.length;
   const label_extent = vertical
-    ? LINE_HEIGHT
-    : Math.max(...labels.map((label) => text_width(label))) + AXIS_LABEL_GAP;
+    ? style.line
+    : Math.max(...labels.map((label) => text_width(label, style.size))) + AXIS_LABEL_GAP;
   const fit_stride = Math.max(1, Math.ceil(label_extent / band));
   // A horizontal label wider than its band is clamped inside the plot (see
   // below), so the first label moves right by up to half the difference. The
@@ -819,7 +903,7 @@ function draw_category_labels(
     const center = placement.onTicks ? index * tick_step : (index + 0.5) * band;
     if (vertical) {
       context.svg.text(
-        fit_text(label, label_width),
+        fit_text(label, label_width, style.size),
         {
           x: axis_line - AXIS_LABEL_GAP,
           y: plot.top + center,
@@ -829,18 +913,18 @@ function draw_category_labels(
         group,
       );
     } else {
-      const text = fit_text(label, band * stride - AXIS_LABEL_GAP);
+      const text = fit_text(label, band * stride - AXIS_LABEL_GAP, style.size);
       // A label wider than its band is clamped inside the plot's left and
       // right edges. Past the left edge, the first label would run into the
       // lowest label of the value axis. A label that would still reach the
       // label drawn before it is left out.
-      const half = text_width(text) / 2;
+      const half = text_width(text, style.size) / 2;
       const x = Math.min(Math.max(plot.left + center, plot.left + half), plot.right - half);
       if (x - half < drawn_right + AXIS_LABEL_GAP) continue;
       drawn_right = x + half;
       context.svg.text(
         text,
-        { x, y: axis_line + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
+        { x, y: axis_line + AXIS_LABEL_GAP + style.size, "text-anchor": "middle" },
         group,
       );
     }
@@ -857,8 +941,6 @@ interface CategoryLabelPlacement {
 
 /** Pixels between a data table cell's text and its borders. */
 const TABLE_CELL_PADDING = 3;
-/** One data table row: a line of text and its padding. */
-const TABLE_ROW_HEIGHT = LINE_HEIGHT + 2 * TABLE_CELL_PADDING;
 /** The share of the chart's width the series names of a data table may take. */
 const TABLE_NAMES_MAX_SHARE = 0.3;
 /** The kinds Excel draws a data table for. */
@@ -870,21 +952,26 @@ interface DataTable {
   names_width: number;
   /** The height of the category row and the series rows. */
   height: number;
+  /** The height of one row: a line of text and its padding. */
+  row_height: number;
   /** The series of each row, top down: a bar chart lists them bottom up, as its bars stack. */
   order: number[];
   legend_keys: boolean;
 }
 
 /** The chart's data table, measured for a chart `width` wide; null when it shows none. */
-function data_table(view: ChartView, width: number): DataTable | null {
+function data_table(context: DrawContext, width: number): DataTable | null {
+  const { view } = context;
   const table = view.chart.dataTable;
   if (table === undefined || !TABLE_KINDS.has(view.chart.kind) || view.series.length === 0) {
     return null;
   }
 
+  const style = context.text.table;
   const legend_keys = table.legendKeys === true;
   const key_width = legend_keys ? LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP : 0;
-  const widest = Math.max(...view.series.map((entry) => text_width(entry.name)));
+  const widest = Math.max(...view.series.map((entry) => text_width(entry.name, style.size)));
+  const row_height = style.line + 2 * TABLE_CELL_PADDING;
   const order = view.series.map((_, index) => index);
   if (view.chart.kind === "bar" && view.chart.axes?.y?.reverse !== true) order.reverse();
   return {
@@ -893,7 +980,8 @@ function data_table(view: ChartView, width: number): DataTable | null {
       Math.ceil(widest + key_width + 2 * TABLE_CELL_PADDING),
       width * TABLE_NAMES_MAX_SHARE,
     ),
-    height: (view.series.length + 1) * TABLE_ROW_HEIGHT,
+    height: (view.series.length + 1) * row_height,
+    row_height,
     order,
     legend_keys,
   };
@@ -916,7 +1004,7 @@ function draw_data_table(
   const { chart, series } = context.view;
   const group = context.svg.element(
     "g",
-    { class: "sheetwrite-chart-data-table", "font-size": FONT_SIZE },
+    { class: "sheetwrite-chart-data-table", ...context.text.table.attributes },
     context.root,
   );
   const band = (plot.right - plot.left) / Math.max(1, labels.length);
@@ -924,13 +1012,13 @@ function draw_data_table(
   const bottom = top + table.height;
   // A cell too narrow for even an ellipsis stays empty.
   const cell = (text: string, column: number, row: number): void => {
-    const fitted = fit_text(text, band - 2 * TABLE_CELL_PADDING);
+    const fitted = fit_text(text, band - 2 * TABLE_CELL_PADDING, context.text.table.size);
     if (fitted === "") return;
     context.svg.text(
       fitted,
       {
         x: plot.left + ((flip ? labels.length - 1 - column : column) + 0.5) * band,
-        y: top + (row + 0.5) * TABLE_ROW_HEIGHT,
+        y: top + (row + 0.5) * table.row_height,
         "text-anchor": "middle",
         "dominant-baseline": "central",
       },
@@ -943,7 +1031,7 @@ function draw_data_table(
     const entry = series[series_index];
     if (entry === undefined) return;
     const row = position + 1;
-    const center = top + (row + 0.5) * TABLE_ROW_HEIGHT;
+    const center = top + (row + 0.5) * table.row_height;
     let x = left + TABLE_CELL_PADDING;
     if (table.legend_keys) {
       context.svg.element(
@@ -960,7 +1048,7 @@ function draw_data_table(
       x += LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP;
     }
     context.svg.text(
-      fit_text(entry.name, plot.left - TABLE_CELL_PADDING - x),
+      fit_text(entry.name, plot.left - TABLE_CELL_PADDING - x, context.text.table.size),
       { x, y: center, "dominant-baseline": "central" },
       group,
     );
@@ -976,7 +1064,7 @@ function draw_data_table(
   // the series names, and under the category row; Horizontal and Vertical
   // are the lines inside, between the series rows and the categories.
   const format = chart.dataTable;
-  const header_bottom = top + TABLE_ROW_HEIGHT;
+  const header_bottom = top + table.row_height;
   const path: string[] = [];
   if (format?.outline !== false) {
     path.push(
@@ -986,7 +1074,7 @@ function draw_data_table(
   }
   if (format?.horizontalBorders !== false) {
     for (let row = 2; row <= table.order.length; row += 1) {
-      path.push(`M${left} ${top + row * TABLE_ROW_HEIGHT}H${plot.right}`);
+      path.push(`M${left} ${top + row * table.row_height}H${plot.right}`);
     }
   }
   if (format?.verticalBorders !== false) {
@@ -1077,8 +1165,8 @@ function category_tiers(source: ChartSeriesView, count: number): CategoryTiers {
  * the labels of outer category levels. The last line ends with an ellipsis
  * when text is left over.
  */
-function wrap_text(text: string, max_width: number): string[] {
-  const characters = Math.floor(max_width / (FONT_SIZE * GLYPH_WIDTH_RATIO));
+function wrap_text(text: string, max_width: number, font_size: number): string[] {
+  const characters = Math.floor(max_width / (font_size * GLYPH_WIDTH_RATIO));
   const lines: string[] = [];
   let rest = text;
 
@@ -1089,7 +1177,7 @@ function wrap_text(text: string, max_width: number): string[] {
     rest = rest.slice(space + 1);
   }
 
-  lines.push(fit_text(rest, max_width));
+  lines.push(fit_text(rest, max_width, font_size));
   return lines;
 }
 
@@ -1110,25 +1198,29 @@ interface TierLayout {
  * axis the inner labels take `inner_size` and each outer label reads upward,
  * because Excel has no horizontal outer labels in bar charts. On a horizontal
  * axis inner labels that do not fit turn upward and take at most
- * `inner_size`, and outer labels wrap within their group.
+ * `inner_size`, and outer labels wrap within their group. Labels are drawn
+ * in `style`.
  */
 function tier_layout(
   tiers: CategoryTiers,
   band: number,
   vertical: boolean,
   inner_size: number,
+  style: TextStyle,
 ): TierLayout {
-  const widest = Math.max(0, ...tiers.inner.map((label) => text_width(label)));
+  const widest = Math.max(0, ...tiers.inner.map((label) => text_width(label, style.size)));
   const rotated = !vertical && widest + AXIS_LABEL_GAP > band;
-  const stride = vertical || rotated ? Math.max(1, Math.ceil(LINE_HEIGHT / band)) : 1;
-  const sizes = [vertical ? inner_size : rotated ? Math.min(widest, inner_size) : LINE_HEIGHT];
+  const stride = vertical || rotated ? Math.max(1, Math.ceil(style.line / band)) : 1;
+  const sizes = [vertical ? inner_size : rotated ? Math.min(widest, inner_size) : style.line];
 
   const lines = tiers.outer.map((groups) => {
     const row = groups.map((group) => {
       const span = (group.end - group.start) * band - AXIS_LABEL_GAP;
-      return vertical ? [fit_text(group.label, span)] : wrap_text(group.label, span);
+      return vertical
+        ? [fit_text(group.label, span, style.size)]
+        : wrap_text(group.label, span, style.size);
     });
-    sizes.push(Math.max(1, ...row.map((group_lines) => group_lines.length)) * LINE_HEIGHT);
+    sizes.push(Math.max(1, ...row.map((group_lines) => group_lines.length)) * style.line);
     return row;
   });
 
@@ -1181,9 +1273,10 @@ function draw_category_tiers(
     context.svg.element("line", ends, dividers);
   }
 
+  const style = context.text.category;
   const group = context.svg.element(
     "g",
-    { class: "sheetwrite-chart-category-axis", "font-size": FONT_SIZE },
+    { class: "sheetwrite-chart-category-axis", ...style.attributes },
     context.root,
   );
   const inner_size = layout.sizes[0] ?? 0;
@@ -1206,8 +1299,12 @@ function draw_category_tiers(
             "dominant-baseline": "central",
             transform: `rotate(-90 ${center} ${y})`,
           }
-        : { x: center, y: y + FONT_SIZE, "text-anchor": "middle" };
-    const fitted = fit_text(label, vertical || layout.rotated ? inner_size : band - AXIS_LABEL_GAP);
+        : { x: center, y: y + style.size, "text-anchor": "middle" };
+    const fitted = fit_text(
+      label,
+      vertical || layout.rotated ? inner_size : band - AXIS_LABEL_GAP,
+      style.size,
+    );
     context.svg.text(fitted, { ...attributes, "data-level": 0 }, group);
   }
 
@@ -1220,7 +1317,7 @@ function draw_category_tiers(
       (row[group_index] ?? []).forEach((line, line_index) => {
         if (line === "") return;
 
-        const x = plot.left - near - LINE_HEIGHT / 2;
+        const x = plot.left - near - style.line / 2;
         const attributes: Record<string, string | number> = vertical
           ? {
               x,
@@ -1231,7 +1328,7 @@ function draw_category_tiers(
             }
           : {
               x: center,
-              y: plot.bottom + near + FONT_SIZE + line_index * LINE_HEIGHT,
+              y: plot.bottom + near + style.size + line_index * style.line,
               "text-anchor": "middle",
             };
         context.svg.text(line, { ...attributes, "data-level": row_index + 1 }, group);
@@ -1261,18 +1358,18 @@ function draw_data_labels(
   placements: readonly LabelPlacement[],
   categories: readonly string[],
 ): void {
-  const labels = seriesLabels(context.view.chart, series_index);
+  const { chart } = context.view;
+  const labels = seriesLabels(chart, series_index);
   const series = context.view.series[series_index];
   if (!labels || !series || placements.length === 0) return;
+  // Excel draws data labels in the chart's text color, with no outline, even over a bar.
+  const style = text_style(TEXT_POINTS, labels.text, chart.dataLabels?.text, chart.text);
   const group = context.svg.element(
     "g",
     {
       class: "sheetwrite-chart-data-labels",
-      "font-size": FONT_SIZE,
       "dominant-baseline": "central",
-      stroke: BACKGROUND_COLOR,
-      "stroke-width": LABEL_HALO_WIDTH,
-      "paint-order": "stroke",
+      ...style.attributes,
     },
     context.root,
   );
@@ -1294,10 +1391,11 @@ function bar_label(
   across: number,
   horizontal: boolean,
   position: string | undefined,
+  font_size: number,
 ): LabelPlacement {
   // The direction the bar grows in, in pixels.
   const grows = end >= base ? 1 : -1;
-  const offset = horizontal ? LABEL_OFFSET : LABEL_OFFSET + FONT_SIZE / 2;
+  const offset = horizontal ? LABEL_OFFSET : LABEL_OFFSET + font_size / 2;
   const along =
     position === "center"
       ? (end + base) / 2
@@ -1319,6 +1417,7 @@ function point_label(
   y: number,
   position: string | undefined,
   automatic: string,
+  font_size: number,
 ): LabelPlacement {
   switch (position ?? automatic) {
     case "left":
@@ -1326,9 +1425,9 @@ function point_label(
     case "right":
       return { index, x: x + LABEL_OFFSET, y, anchor: "start" };
     case "above":
-      return { index, x, y: y - LABEL_OFFSET - FONT_SIZE / 2, anchor: "middle" };
+      return { index, x, y: y - LABEL_OFFSET - font_size / 2, anchor: "middle" };
     case "below":
-      return { index, x, y: y + LABEL_OFFSET + FONT_SIZE / 2, anchor: "middle" };
+      return { index, x, y: y + LABEL_OFFSET + font_size / 2, anchor: "middle" };
     default:
       return { index, x, y, anchor: "middle" };
   }
@@ -1406,7 +1505,15 @@ function draw_bars(
       if (showsLabels(labels)) {
         const across = (horizontal ? plot.top : plot.left) + along + bar_size / 2;
         placements.push(
-          bar_label(index, value_pixel, baseline, across, horizontal, labels?.position),
+          bar_label(
+            index,
+            value_pixel,
+            baseline,
+            across,
+            horizontal,
+            labels?.position,
+            context.text.labels.size,
+          ),
         );
       }
     });
@@ -1630,7 +1737,16 @@ function point_labels(
     const value = points.values[index] ?? null;
     const x = points.xs[index] ?? Number.NaN;
     if (value === null || !Number.isFinite(x)) continue;
-    placements.push(point_label(index, x, axis_pixel(axis, value), labels?.position, automatic));
+    placements.push(
+      point_label(
+        index,
+        x,
+        axis_pixel(axis, value),
+        labels?.position,
+        automatic,
+        context.text.labels.size,
+      ),
+    );
   }
   return placements;
 }
@@ -1824,8 +1940,9 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const slot_count = dates?.count ?? count;
   const axis_labels = dates?.labels ?? labels;
   // A data table's names sit left of the plot area and its rows under it.
-  const table = data_table(context.view, region.right - region.left);
+  const table = data_table(context, region.right - region.left);
   const names_right = region.left + (table?.names_width ?? 0);
+  const { value: value_text, category: category_text_style } = context.text;
 
   if (horizontal) {
     // Excel puts the first category next to the origin, at the bottom, and
@@ -1837,14 +1954,17 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const drawn_tiers = tiers && flip ? reversed_tiers(tiers, count) : tiers;
     const value_hidden = value_format.hidden === true;
     const category_hidden = category_format?.hidden === true;
-    const value_room = value_hidden ? 0 : LINE_HEIGHT + AXIS_LABEL_GAP;
+    const value_room = value_hidden ? 0 : value_text.line + AXIS_LABEL_GAP;
     const category_width = category_hidden
       ? 0
       : Math.min(
-          Math.max(0, ...(tiers?.inner ?? labels).map((label) => text_width(label))),
+          Math.max(
+            0,
+            ...(tiers?.inner ?? labels).map((label) => text_width(label, category_text_style.size)),
+          ),
           (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
         );
-    const outer_width = (tiers?.outer.length ?? 0) * (LINE_HEIGHT + AXIS_LABEL_GAP);
+    const outer_width = (tiers?.outer.length ?? 0) * (category_text_style.line + AXIS_LABEL_GAP);
     const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
     // The last label is centered on the plot's right edge, so half of it is past the plot.
     const value = horizontal_value_ticks(
@@ -1853,6 +1973,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       value_label,
       (widest) => region.right - widest / 2 - left,
       value_format,
+      value_text.size,
     );
     const plot = {
       left,
@@ -1882,15 +2003,17 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     // A deleted category axis draws no labels.
     if (!category_hidden && drawn_tiers) {
       const band = (plot.bottom - plot.top) / count;
-      const layout = tier_layout(drawn_tiers, band, true, category_width);
+      const layout = tier_layout(drawn_tiers, band, true, category_width, category_text_style);
       draw_category_tiers(context, drawn_tiers, layout, plot, true);
     } else if (!category_hidden) {
       draw_category_labels(context, drawn_labels, plot, true, category_width, {
         axisLine: Math.min(Math.max(zero, plot.left), plot.right),
       });
     }
-    if (table)
-      draw_data_table(context, table, plot, plot.bottom + LINE_HEIGHT + AXIS_LABEL_GAP, labels);
+    if (table) {
+      const top = plot.bottom + value_text.line + AXIS_LABEL_GAP;
+      draw_data_table(context, table, plot, top, labels);
+    }
     return;
   }
 
@@ -1898,6 +2021,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const value = value_ticks(
     boundedTickScale(tickScale(value_min, value_max, value_count, true), value_format, value_count),
     value_label,
+    value_text.size,
   );
   // Categories in reverse order runs them from the right, and the value axis crosses there.
   const reverse = kind !== "scatter" && category_format?.reverse === true;
@@ -1913,13 +2037,15 @@ function draw_cartesian(context: DrawContext, box: Box): void {
   const left = Math.max(region.left + (reverse ? 0 : value_room), names_right);
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
   const scatter =
-    kind === "scatter" ? scatter_x_ticks(series, region.right, left, category_format ?? {}) : null;
+    kind === "scatter"
+      ? scatter_x_ticks(series, region.right, left, category_format ?? {}, category_text_style.size)
+      : null;
   const right = region.right - (scatter ? scatter.ticks.widest / 2 : reverse ? value_room : 0);
   const max_rotated = (region.bottom - region.top) * CATEGORY_LABEL_MAX_SHARE;
   // A data table's category row takes the place of the category labels.
   const layout =
     drawn_tiers && !table
-      ? tier_layout(drawn_tiers, (right - left) / count, false, max_rotated)
+      ? tier_layout(drawn_tiers, (right - left) / count, false, max_rotated, category_text_style)
       : null;
   const below = table
     ? table.height
@@ -1927,11 +2053,11 @@ function draw_cartesian(context: DrawContext, box: Box): void {
       ? 0
       : layout
         ? tier_extent(layout)
-        : LINE_HEIGHT + AXIS_LABEL_GAP;
+        : category_text_style.line + AXIS_LABEL_GAP;
   const plot = {
     left,
     right,
-    top: region.top + FONT_SIZE / 2,
+    top: region.top + value_text.size / 2,
     bottom: region.bottom - below,
   };
   if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
@@ -1942,7 +2068,7 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     draw_category_gridlines(context, plot, slot_count, false);
   }
   const value_labels = value_hidden ? [] : value.labels;
-  draw_value_axis(context, axis, plot, true, value_labels, LINE_HEIGHT, value_format, reverse);
+  draw_value_axis(context, axis, plot, true, value_labels, value_text.line, value_format, reverse);
 
   if (kind === "column") {
     draw_bars(context, axis, plot, false, labels, reverse, dates ?? undefined);
@@ -1984,13 +2110,15 @@ interface ScatterX {
 
 /**
  * Scatter x ticks for a plot that starts at `left` and leaves half the last
- * label before `right`; `format` holds the X axis's bounds, unit and number format.
+ * label before `right`; `format` holds the X axis's bounds, unit and number
+ * format, and labels are `font_size` pixels.
  */
 function scatter_x_ticks(
   series: readonly ChartSeriesView[],
   right: number,
   left: number,
   format: Readonly<ChartAxis>,
+  font_size: number,
 ): ScatterX {
   const values = series.map(scatter_xs);
   let min = Number.POSITIVE_INFINITY;
@@ -2009,6 +2137,7 @@ function scatter_x_ticks(
     (tick) => format_value(tick, code, locale),
     (widest) => right - widest / 2 - left,
     format,
+    font_size,
   );
   return { values, ticks };
 }
@@ -2033,9 +2162,10 @@ function draw_scatter(
       context.svg.element("line", grid_line(plot, axis_pixel(x_axis, tick), false), gridlines);
     }
   }
+  const style = context.text.category;
   const group = context.svg.element(
     "g",
-    { class: "sheetwrite-chart-category-axis", "font-size": FONT_SIZE },
+    { class: "sheetwrite-chart-category-axis", ...style.attributes },
     context.root,
   );
   // The lowest y label ends AXIS_LABEL_GAP left of the plot at its bottom
@@ -2047,15 +2177,16 @@ function draw_scatter(
   const next_left =
     next_tick === undefined
       ? Number.POSITIVE_INFINITY
-      : axis_pixel(x_axis, next_tick) - text_width(x.ticks.labels[stride] ?? "") / 2;
-  const first_fits = plot.left + text_width(x.ticks.labels[0] ?? "") + AXIS_LABEL_GAP <= next_left;
+      : axis_pixel(x_axis, next_tick) - text_width(x.ticks.labels[stride] ?? "", style.size) / 2;
+  const first_fits =
+    plot.left + text_width(x.ticks.labels[0] ?? "", style.size) + AXIS_LABEL_GAP <= next_left;
   ticks.forEach((tick, index) => {
     if (index % stride !== 0 || (index === 0 && !first_fits)) return;
     context.svg.text(
       x.ticks.labels[index] ?? "",
       {
         x: index === 0 ? plot.left : axis_pixel(x_axis, tick),
-        y: plot.bottom + AXIS_LABEL_GAP + FONT_SIZE,
+        y: plot.bottom + AXIS_LABEL_GAP + style.size,
         "text-anchor": index === 0 ? "start" : "middle",
       },
       group,
@@ -2178,12 +2309,9 @@ function draw_pie(context: DrawContext, box: Box): void {
     "g",
     {
       class: data_labels ? "sheetwrite-chart-data-labels" : "sheetwrite-chart-slice-labels",
-      "font-size": FONT_SIZE,
       "text-anchor": "middle",
       "dominant-baseline": "central",
-      stroke: BACKGROUND_COLOR,
-      "stroke-width": LABEL_HALO_WIDTH,
-      "paint-order": "stroke",
+      ...text_style(TEXT_POINTS, data_labels?.text, chart.dataLabels?.text, chart.text).attributes,
     },
     context.root,
   );
@@ -2235,10 +2363,13 @@ function draw_pie(context: DrawContext, box: Box): void {
 /**
  * Draws a chart view as a standalone SVG element of `size` CSS pixels.
  *
- * Series colors read `--sheetwrite-chart-1` to `--sheetwrite-chart-8`, or
- * the chart's palette and format, where `accent1` to `accent6` read the first
- * six. Text reads the grid theme variables, so the chart follows the host
- * theme. The function reads no cells and keeps no state.
+ * Series colors are Excel's: the theme accents in turn, then darker and
+ * lighter variations of them, or the chart's palette and format, where
+ * `accent1` to `accent6` read the six accents. An accent reads
+ * `--sheetwrite-chart-1` to `-6` when the host sets them, else the
+ * workbook theme's accent from `options.themeColors`, else Excel's default
+ * Office theme. Text reads the grid theme variables, so the chart follows the
+ * host theme. The function reads no cells and keeps no state.
  *
  * @example
  * ```ts
@@ -2275,15 +2406,26 @@ export function renderChartSvg(
   svg.element("title", {}, root).textContent = chart_name(view);
   svg.element("desc", {}, root).textContent = chart_description(view);
 
-  const context: DrawContext = { svg, root, view };
-  const chart_area = areaAttributes(view.chart.chartArea);
-  if (chart_area) {
-    svg.element(
-      "rect",
-      { class: "sheetwrite-chart-chart-area", width, height, ...chart_area },
-      root,
-    );
-  }
+  setChartThemeColors(root, options.themeColors);
+  const context: DrawContext = { svg, root, view, text: chart_texts(view.chart) };
+  // Excel draws a thin grey border around the chart area unless its format has another.
+  const chart_area = view.chart.chartArea;
+  const border = strokeAttributes(chart_area?.line, GRID_LINE_COLOR, CHART_AREA_BORDER_WIDTH);
+  // The border is stroked inside the chart's edge, which clips anything past it.
+  const inset = border.stroke === "none" ? 0 : Number(border["stroke-width"] ?? 0) / 2;
+  svg.element(
+    "rect",
+    {
+      class: "sheetwrite-chart-chart-area",
+      x: inset,
+      y: inset,
+      width: Math.max(0, width - 2 * inset),
+      height: Math.max(0, height - 2 * inset),
+      ...areaAttributes(chart_area ?? {}),
+      ...border,
+    },
+    root,
+  );
   let box: Box = {
     left: OUTER_PADDING,
     top: OUTER_PADDING,

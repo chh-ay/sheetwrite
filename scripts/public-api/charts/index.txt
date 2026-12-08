@@ -36,6 +36,9 @@ interface ChartDefinition
     colors?: ChartColors;
     style?: number;
     legacyStyle?: number;
+    text?: ChartText;
+    titleText?: ChartText;
+    legendText?: ChartText;
     chartArea?: ChartShape;
     plotArea?: ChartShape;
     legend?: "none"

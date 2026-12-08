@@ -633,7 +633,7 @@ function first_placement(pivot: PivotDefinition, field: number): PivotPlacement 
 
 /** A list of field rows; the search reads the names of its rows. */
 function field_list(label: string): HTMLUListElement {
-  return h("ul", { class: "sheetwrite-panel-fields", "aria-label": label });
+  return h("ul", { class: "sheetwrite-list sheetwrite-panel-fields", "aria-label": label });
 }
 
 /**
@@ -649,7 +649,7 @@ function field_row(
   const { element, box } = panelCheckbox(name, checked, focus_key);
   element.classList.add("sheetwrite-panel-field-name");
   box.addEventListener("change", () => toggle(box.checked));
-  return h("li", "sheetwrite-panel-field-item", element);
+  return h("li", "sheetwrite-list-row sheetwrite-panel-field-item", element);
 }
 
 /**

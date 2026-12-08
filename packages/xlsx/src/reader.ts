@@ -423,6 +423,7 @@ export async function readWorkbook(
       ...(named_ranges?.length ? { namedRanges: structuredClone(named_ranges) } : {}),
       ...(calculation ? { calculation } : {}),
       ...(default_font ? { defaultFont: default_font } : {}),
+      ...(loaded.styles.themeColors ? { themeColors: loaded.styles.themeColors } : {}),
       // A model with only measures is still a model.
       ...(data_model?.relationships.length || data_model?.measures?.length
         ? { dataModel: structuredClone(data_model) }

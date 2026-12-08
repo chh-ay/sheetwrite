@@ -6,21 +6,22 @@
 
 import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
+import { iconNode } from "../icons/resolve.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { RelationshipStatus, TableRelationship } from "../types/data-model.js";
 import type { DocumentOp } from "../types/document.js";
-import type { Grid, GridPanel } from "../types/grid.js";
+import type { Grid, GridPanel, IconOverrides } from "../types/grid.js";
 import type { WorkbookTable } from "../types/table.js";
 import { countText } from "./field-words.js";
 import {
   panelActions,
   panelButton,
-  panelCard,
   panelCheckbox,
   panelField,
-  panelList,
-  panelMeta,
+  panelIconButton,
   panelNote,
+  panelRow,
+  panelRows,
   panelSection,
   panelSubmit,
   rejectionMessage,
@@ -73,17 +74,17 @@ function next_relationship_id(relationships: readonly TableRelationship[]): stri
  * box is Excel's: filters follow an inactive relationship only where a
  * measure's `USERELATIONSHIP` turns it on.
  */
-export function relationshipPanel(grid: Grid): GridPanel {
+export function relationshipPanel(grid: Grid, icons?: IconOverrides): GridPanel {
   return {
     title: "Data Model",
     render(body) {
       const tables_section = panelSection("Tables");
-      const table_list = panelList("Tables");
+      const table_list = panelRows("Tables");
       tables_section.append(table_list);
 
       const list_section = panelSection("Relationships");
       const empty = panelNote("No relationships yet. Pick two tables and their key columns below.");
-      const entries = panelList("Relationships");
+      const entries = panelRows("Relationships");
       list_section.append(empty, entries);
 
       const editor_section = panelSection("Relationship");
@@ -122,6 +123,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
       const edit = (relationship: TableRelationship | undefined): void => {
         editing = relationship?.id;
         active.box.checked = relationship?.active !== false;
+        draw();
         if (relationship !== undefined) {
           from_table.control.value = relationship.from.table;
           fill_columns(from_table.control, from_column.control);
@@ -154,46 +156,54 @@ export function relationshipPanel(grid: Grid): GridPanel {
       editor_section.append(form);
       body.append(tables_section, list_section, editor_section);
 
+      // The relationship being edited is the selected row, and the form
+      // opens inside it; a new relationship's form is its own section's.
       const draw = (): void => {
         const workbook_tables = tables();
         table_list.replaceChildren(
           ...workbook_tables.map((table) => {
-            const item = panelCard(table.name);
             const rows =
               table.range.end.row -
               table.range.start.row +
               1 -
               (table.headerRow ? 1 : 0) -
               (table.totalsRow ? 1 : 0);
-            item.append(
-              panelMeta(`${countText(table.columns.length, "column")} · ${countText(rows, "row")}`),
-            );
-            return item;
+            return panelRow({
+              lead: iconNode("table", icons),
+              name: table.name,
+              detail: `${countText(table.columns.length, "column")} · ${countText(rows, "row")}`,
+            });
           }),
         );
 
         const engine = storeEngine(grid.store);
+        editor_section.append(form);
+        editor_section.hidden = false;
         entries.replaceChildren();
         empty.hidden = relationships().length > 0;
         for (const relationship of relationships()) {
           const label = `${column_label(workbook_tables, relationship.from.table, relationship.from.column)} → ${column_label(workbook_tables, relationship.to.table, relationship.to.column)}`;
-          const row = panelCard(label);
-          const change = panelButton("Edit", () => edit(relationship));
-          change.setAttribute("aria-label", `Edit ${label}`);
-          const remove = panelButton("Delete", () => {
+          const remove = (): void => {
             const result = grid.applyTransaction({
               patches: [{ op: "removeRelationship", id: relationship.id }],
             });
             to_column.setError(rejectionMessage(result));
-          });
-          remove.setAttribute("aria-label", `Delete ${label}`);
+          };
           const status = status_text(
             engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
           );
-          row.append(
-            panelMeta(relationship.active === false ? `Inactive · ${status}` : status),
-            panelActions(change, remove),
-          );
+          const row = panelRow({
+            lead: iconNode("relationships", icons),
+            name: label,
+            detail: relationship.active === false ? `Inactive · ${status}` : status,
+            pick: { label: `Edit ${label}`, run: () => edit(relationship) },
+            end: [panelIconButton("delete", `Delete ${label}`, remove, icons)],
+          });
+          if (relationship.id === editing) {
+            row.setAttribute("aria-selected", "true");
+            row.append(h("div", "sheetwrite-list-editor", form));
+            editor_section.hidden = true;
+          }
           entries.append(row);
         }
         fill_tables();

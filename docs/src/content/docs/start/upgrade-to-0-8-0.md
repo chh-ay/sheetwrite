@@ -405,6 +405,18 @@ A `SheetwriteError` that Sheetwrite writes now carries a `messageId`, such as
 reference](/docs/reference/errors/) lists every id. This is additive: `code`
 and the English `message` are unchanged.
 
+## Chart colors follow the workbook theme
+
+Charts take Excel's colors: the six accents of the workbook theme, then
+darker and lighter variations of them. An imported workbook keeps its theme's
+colors in `workbook.themeColors`; a new one uses Excel's default Office
+theme. The stylesheet no longer declares `--sheetwrite-chart-1` to `-8`; its
+default colors are `--sheetwrite-chart-default-1` to `-6`.
+
+A host that set `--sheetwrite-chart-1` to `-6` keeps its colors, which win
+over the workbook theme. `--sheetwrite-chart-7` and `-8` no longer do
+anything: the seventh series onward takes variations of the first six.
+
 ## The deprecated tab style tokens are removed
 
 The three sheet tab variables that 0.7.2 deprecated no longer do anything.
