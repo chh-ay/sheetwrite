@@ -44,6 +44,11 @@ pub(crate) fn compare_group_values(left: &Value, right: &Value) -> Ordering {
     compare_values(left, right).unwrap_or(Ordering::Equal)
 }
 
+/// Whether `candidate` is a key value equal to `item` without case.
+pub(crate) fn same_group_value(candidate: &Value, item: &Value) -> bool {
+    key_part(candidate).is_ok() && compare_group_values(candidate, item).is_eq()
+}
+
 /// How a value from a range takes part in `SUM`, `AVERAGE`, `MIN` and `MAX`:
 /// a number counts, text, booleans and blanks are skipped, and an error
 /// stops the aggregate.
