@@ -322,6 +322,7 @@ fn calls_volatile_custom(ast: &Ast, functions: &CustomFunctions, names: NameScop
 #[cfg(target_arch = "wasm32")]
 mod javascript {
     use super::{CellStore, CustomArgument, CustomFunction, FormulaError, Value};
+    use crate::convert::u32_from_usize;
     use std::rc::Rc;
     use wasm_bindgen::prelude::*;
 
