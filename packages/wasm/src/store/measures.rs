@@ -171,13 +171,19 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
 }
 
 /// The current cell of an update.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct CurrentCell {
+    /// The cell's row and column groups; [`NO_CELL`] before the first.
     groups: (u32, u32),
     rows: Rc<[u32]>,
-    /// Whether a cell was entered yet.
-    entered: bool,
+    /// The levels that filter the cell: every report filter, and on each
+    /// axis the levels above the cell's depth. A context that keeps these
+    /// sees the cell's own rows.
+    constraining: u64,
 }
+
+/// The groups of no cell: a pivot never has `u32::MAX` groups on an axis.
+const NO_CELL: (u32, u32) = (u32::MAX, u32::MAX);
 
 /// The cell filter of a model pivot: its levels, and the current cell's
 /// items at them.
@@ -233,7 +239,11 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             cache,
             base,
             levels,
-            current: RefCell::new(CurrentCell::default()),
+            current: RefCell::new(CurrentCell {
+                groups: NO_CELL,
+                rows: Rc::from([]),
+                constraining: 0,
+            }),
             indexes: RefCell::new(FxHashMap::default()),
             ancestors: RefCell::new(Vec::new()),
         })
@@ -242,12 +252,12 @@ impl<'p, 'm> PivotCells<'p, 'm> {
     /// Makes `cell` the current cell; `true` when its groups changed.
     fn enter(&self, cell: &MeasureCell<'_>) -> bool {
         let mut current = self.current.borrow_mut();
-        if current.entered && current.groups == cell.groups {
+        if current.groups == cell.groups {
             return false;
         }
-        current.entered = true;
         current.groups = cell.groups;
         current.rows = cell.rows.into();
+        current.constraining = self.constraining(self.depths_of(cell.groups));
         true
     }
 
@@ -259,8 +269,27 @@ impl<'p, 'm> PivotCells<'p, 'm> {
             .fold(0, |bits, (index, _)| bits | 1 << index)
     }
 
+    /// The levels that filter a cell at `depths`; see
+    /// [`CurrentCell::constraining`].
+    fn constraining(&self, depths: CellDepths) -> u64 {
+        self.bits(|candidate| match candidate.place {
+            LevelPlace::Axis {
+                on_rows: true,
+                level,
+            } => level < depths.rows,
+            LevelPlace::Axis {
+                on_rows: false,
+                level,
+            } => level < depths.columns,
+            LevelPlace::Filter { .. } => true,
+        })
+    }
+
     fn depths(&self) -> CellDepths {
-        let groups = self.current.borrow().groups;
+        self.depths_of(self.current.borrow().groups)
+    }
+
+    fn depths_of(&self, groups: (u32, u32)) -> CellDepths {
         CellDepths {
             rows: self.cache.group_depth(true, groups.0),
             columns: self.cache.group_depth(false, groups.1),
@@ -427,8 +456,13 @@ impl CellFilter for PivotCells<'_, '_> {
             return Ok(None);
         }
         if table == self.base && activation == Activation::MODEL {
-            if levels == reached {
-                return Ok(Some(RowSet::listed(Rc::clone(&self.current.borrow().rows))));
+            let own_rows = {
+                let current = self.current.borrow();
+                let constraining = reached & current.constraining;
+                (kept & constraining == constraining).then(|| Rc::clone(&current.rows))
+            };
+            if let Some(rows) = own_rows {
+                return Ok(Some(RowSet::listed(rows)));
             }
             if let Some(keep) = self.kept_depths(kept) {
                 return Ok(Some(RowSet::listed(self.ancestor_rows(keep))));

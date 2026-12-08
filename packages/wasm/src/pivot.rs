@@ -2288,18 +2288,22 @@ fn dense_ancestors(axis: &Axis, depth: u32) -> DenseAncestors {
     (ids, leaves, count as usize)
 }
 
-/// Orders `rows` stably by `key_of[row]`. Every key is below `keys`.
-fn counting_sort(rows: &[u32], keys: usize, key_of: &[u32]) -> Vec<u32> {
+/// Orders `rows` stably by `key_of[row]`. Every key is below `keys`; with
+/// one key or none the rows are already in order.
+fn counting_sort(rows: Vec<u32>, keys: usize, key_of: &[u32]) -> Vec<u32> {
+    if keys <= 1 {
+        return rows;
+    }
     let key = |row: u32| key_of[row as usize];
     let mut starts = vec![0u32; keys + 1];
-    for &row in rows {
+    for &row in &rows {
         starts[key(row) as usize + 1] += 1;
     }
     for index in 1..starts.len() {
         starts[index] += starts[index - 1];
     }
     let mut sorted = vec![0; rows.len()];
-    for &row in rows {
+    for &row in &rows {
         let slot = &mut starts[key(row) as usize];
         sorted[*slot as usize] = row;
         *slot += 1;
@@ -2416,8 +2420,8 @@ impl PivotCache {
         }
         // Column ids first, then a stable pass by row id: each pair's rows
         // are one run, in row order.
-        let by_col = counting_sort(&grouped, col_count, &col_of);
-        let order = counting_sort(&by_col, row_count, &row_of);
+        let by_col = counting_sort(grouped, col_count, &col_of);
+        let order = counting_sort(by_col, row_count, &row_of);
 
         let mut row_runs = vec![0u32; row_count + 1];
         let mut run_cols = Vec::new();
@@ -2506,9 +2510,13 @@ impl PivotCache {
                 let cols = ShownAncestors::new(&self.col_axis, col_depth, |group| {
                     layout.shows_group(false, group)
                 });
-                // Both id lists hold groups the output shows, so the cell
-                // index stays under the output cell bound and fits in `u32`.
+                // A depth pair the output shows no cell of has nothing to visit.
+                // Otherwise both id lists hold groups the output shows, so the
+                // cell index stays under the output cell bound and fits in `u32`.
                 let width = cols.groups.len();
+                if rows.groups.is_empty() || width == 0 {
+                    continue;
+                }
                 let mut scratch = CellScratch::new(
                     rows.groups.len() * width,
                     self.row_leaf.len(),

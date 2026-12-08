@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
-use super::bind::{comparison, swapped, Expr, ExprId, Function, TableFunction};
-use super::eval::{frames_of, DuplicateRows, Evaluator, Item, RowFrame, TableValue};
+use super::bind::{comparison, swapped, Arguments, Expr, ExprId, Function, TableFunction};
+use super::eval::{frame_at, DuplicateRows, Evaluator, Item, RowFrame, TableValue};
 use super::filter::{blank_row_visible, CellFilter, Context, Filter, KeySet, RowSet, ValueKey};
 use super::model::{ColumnId, TableIndex, BLANK_ROW};
 use super::scalar::truth;
@@ -39,16 +39,20 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
                 })
             }
             Expr::Constructor { columns, values } => {
-                let ids: Vec<ExprId> = self.program.arguments(values).to_vec();
-                let values = ids.iter().map(|id| self.scalar(*id, context)).collect();
+                let program = self.program;
+                let scalars = program
+                    .arguments(values)
+                    .iter()
+                    .map(|id| self.scalar(*id, context))
+                    .collect();
                 Ok(Rc::new(TableValue::Tuples {
                     columns: vec![None; usize_from_u32(columns)].into(),
-                    values,
+                    values: scalars,
                 }))
             }
             Expr::Call(Function::Table(kind), arguments) => {
-                let ids: Vec<ExprId> = self.program.arguments(arguments).to_vec();
-                self.table_call(kind, &ids, context)
+                let program = self.program;
+                self.table_call(kind, program.arguments(arguments), context)
             }
             Expr::Call(..)
             | Expr::Worksheet { .. }
@@ -138,7 +142,8 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
     ) -> Result<Rc<TableValue>, FormulaError> {
         let source = self.table(table, context)?;
         let mut kept = Vec::new();
-        for frame in frames_of(&source) {
+        for index in 0..source.len() {
+            let frame = frame_at(&source, index);
             let row = match &frame {
                 RowFrame::Row { row, .. } => *row,
                 RowFrame::Tuple { index, .. } => u32_from_usize(*index),
@@ -314,9 +319,10 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         if let Err(error) = self.transition(&mut inner) {
             return Value::Error(error);
         }
+        let program = self.program;
         let removed = added.iter().try_for_each(|argument| match argument {
-            FilterArgument::Remove(function, ids) => {
-                self.remove_filters(*function, ids, &mut inner)
+            FilterArgument::Remove(function, arguments) => {
+                self.remove_filters(*function, program.arguments(*arguments), &mut inner)
             }
             FilterArgument::Add(_) => Ok(()),
         });
@@ -348,10 +354,7 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             arguments,
         ) = expression
         {
-            return Ok(FilterArgument::Remove(
-                function,
-                self.program.arguments(arguments).to_vec(),
-            ));
+            return Ok(FilterArgument::Remove(function, arguments));
         }
         if let Expr::Binary(operator, ..) = expression {
             if comparison(operator).is_some() {
@@ -570,7 +573,7 @@ struct RowKey {
 /// One evaluated `CALCULATE` filter argument.
 enum FilterArgument {
     /// `ALL` or `ALLEXCEPT` with its arguments, applied after context transition.
-    Remove(TableFunction, Vec<ExprId>),
+    Remove(TableFunction, Arguments),
     Add(Filter),
 }
 

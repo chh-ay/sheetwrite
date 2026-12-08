@@ -12,9 +12,11 @@ use crate::cells::payload_num;
 use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::data_model::{BLANK_KEY, KEY_ERROR, NO_MATCH};
 use crate::eval::settled_cell_value;
+use crate::formula_slots::FormulaStore;
+use crate::sheet::SheetData;
 use crate::store::relationships::{ColumnRef, Relationship};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value, KIND_NUMBER};
+use crate::types::{FormulaError, StringStorage, Value, KIND_NUMBER};
 
 /// Index of a table in [`Model::tables`].
 pub(crate) type TableIndex = u32;
@@ -239,43 +241,22 @@ impl<'s> Model<'s> {
         })
     }
 
-    /// The value of data row `row` of `column`.
+    /// The value of data row `row` of `column`; BLANK for the blank row and
+    /// for rows a removed table no longer has.
     pub(crate) fn value(&self, column: ColumnId, row: u32) -> Value {
-        let table = self.table(column.table);
-        if row >= table.rows {
-            // The blank row, and rows a removed table no longer has.
-            return Value::Blank;
-        }
-        settled_cell_value(
-            &self.store.sheets[table.sheet],
-            &self.store.strings,
-            usize_from_u32(table.first_row + row),
-            usize_from_u32(self.column(column).col),
-            &self.store.formula_slots,
-        )
+        self.column_cells(column).value(row)
     }
 
-    /// The number data row `row` of `column` holds as a literal, read from
-    /// its payload without building a value; `None` for every other cell,
-    /// which [`Model::value`] reads.
-    pub(crate) fn literal_number(&self, column: ColumnId, row: u32) -> Option<f64> {
+    /// The cells of `column`, resolved once for a scan of its rows.
+    pub(crate) fn column_cells(&self, column: ColumnId) -> ColumnCells<'s> {
         let table = self.table(column.table);
-        if row >= table.rows {
-            return None;
-        }
-        let cells = &self.store.sheets[table.sheet].cells;
-        let (line, col) = (
-            usize_from_u32(table.first_row + row),
-            usize_from_u32(self.column(column).col),
-        );
-        if !cells.contains_cell(line, col) {
-            return None;
-        }
-        match cells.loaded_source_at(line, col) {
-            Some((KIND_NUMBER, payload)) => {
-                Some(payload_num(payload)).filter(|number| number.is_finite())
-            }
-            _ => None,
+        ColumnCells {
+            sheet: &self.store.sheets[table.sheet],
+            strings: &self.store.strings,
+            slots: &self.store.formula_slots,
+            first_row: usize_from_u32(table.first_row),
+            col: usize_from_u32(self.column(column).col),
+            rows: table.rows,
         }
     }
 
@@ -428,5 +409,55 @@ impl<'s> Model<'s> {
             }
         }
         Ok(Some(current))
+    }
+}
+
+/// The cells of one model column, with the sheet and offsets that a scan
+/// of its rows would otherwise look up for every row.
+pub(crate) struct ColumnCells<'s> {
+    sheet: &'s SheetData,
+    strings: &'s StringStorage,
+    slots: &'s FormulaStore,
+    /// The sheet row of data row 0.
+    first_row: usize,
+    /// The sheet column.
+    col: usize,
+    /// The table's data rows; others read as BLANK.
+    rows: u32,
+}
+
+impl ColumnCells<'_> {
+    /// The number data row `row` holds as a literal, read from its payload
+    /// without building a value; `None` for every other cell, which
+    /// [`ColumnCells::value`] reads.
+    #[inline]
+    pub(crate) fn literal_number(&self, row: u32) -> Option<f64> {
+        if row >= self.rows {
+            return None;
+        }
+        let line = self.first_row + usize_from_u32(row);
+        if !self.sheet.cells.contains_cell(line, self.col) {
+            return None;
+        }
+        match self.sheet.cells.loaded_source_at(line, self.col) {
+            Some((KIND_NUMBER, payload)) => {
+                Some(payload_num(payload)).filter(|number| number.is_finite())
+            }
+            _ => None,
+        }
+    }
+
+    /// The settled value of data row `row`; BLANK for the blank row.
+    pub(crate) fn value(&self, row: u32) -> Value {
+        if row >= self.rows {
+            return Value::Blank;
+        }
+        settled_cell_value(
+            self.sheet,
+            self.strings,
+            self.first_row + usize_from_u32(row),
+            self.col,
+            self.slots,
+        )
     }
 }
