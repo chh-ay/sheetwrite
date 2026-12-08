@@ -48,9 +48,7 @@ use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
 use crate::memory::MemoryOwnerStats;
 use crate::tables::TableSlots;
-use crate::types::{
-    AbsCellKey, CellRange, FormulaEntry, FormulaError, Value, FORMULA_RECURSION_LIMIT,
-};
+use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
 
 #[cfg(test)]
 thread_local! {
@@ -664,7 +662,7 @@ impl<'a> NameScope<'a> {
         'a: 't,
     {
         let mut expression = ast;
-        for _ in 0..FORMULA_RECURSION_LIMIT {
+        for _ in 0..crate::types::FORMULA_RECURSION_LIMIT {
             expression = match expression {
                 Ast::LetSlot {
                     expression: bound, ..
