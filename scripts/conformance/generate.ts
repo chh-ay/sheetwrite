@@ -214,7 +214,10 @@ const CATEGORY_ASSERTIONS_BY_OPERATOR: Readonly<
   union: {
     empty: "AND(COUNT((C1,C2))=0,SUM((C1,C2))=0)",
     mixed: "AND(SUM((C1,C2))=0,COUNTA((C1,C2))=1)",
-    error: "AND(ISERROR(SUM((C1,1/0))),ISERROR((C1,C2)),ISERROR(INDEX((C1,C2),1,1,3)))",
+    // OFFSET returns a reference, so Excel accepts this union at entry; it
+    // refuses `(C1,1/0)`, a value beside the comma.
+    error:
+      "AND(ISERROR(SUM((C1,OFFSET(C1,1/0,0)))),ISERROR((C1,C2)),ISERROR(INDEX((C1,C2),1,1,3)))",
     boundary: "AND(AREAS((C1,C1))=2,INDEX((D1,C1),1,1,2)=0,SUM((C1,C1))=0)",
     "range-array": "AND(SUM((C1:C2,C1))=4,AREAS((C1:C2,C1:C2))=2)",
   },
@@ -415,18 +418,27 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   },
   HLOOKUP: { "range-array": "ROWS(HLOOKUP(C1:C2,A1:B3,2,FALSE))=2" },
   // FORMULATEXT and ISFORMULA describe the referenced cell, never its value,
-  // and corpus inputs are literals.
+  // and corpus inputs are literals. Each takes only a reference, so the error
+  // reaches it through OFFSET: Excel refuses `ISFORMULA(1/0)` at entry.
   FORMULATEXT: {
     empty: "ISNA(FORMULATEXT(C1))",
     mixed: "ISNA(FORMULATEXT(C1))",
+    error: "ISERROR(FORMULATEXT(OFFSET(A1,1/0,0)))",
     boundary: "ISNA(FORMULATEXT(C1))",
     "range-array": "ISNA(FORMULATEXT(C1:C2))",
   },
   ISFORMULA: {
     empty: "ISFORMULA(C1)=FALSE",
     mixed: "ISFORMULA(C1)=FALSE",
+    error: "ISERROR(ISFORMULA(OFFSET(A1,1/0,0)))",
     boundary: "ISFORMULA(C1)=FALSE",
     "range-array": "ISFORMULA(C1:C2)=FALSE",
+  },
+  // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)` and
+  // `LAMBDA(C1:C2,…)` at entry, so the input goes in the calculation.
+  LAMBDA: {
+    error: "ISERROR(LAMBDA(x,x+1/0)(1))",
+    "range-array": "LAMBDA(x,ROWS(C1:C2)*x)(1)=2",
   },
   CELL: {
     empty: 'CELL("type",C1)="b"',
@@ -585,13 +597,17 @@ const REFUSED_ARGUMENT_CATEGORY: Readonly<
 /**
  * Functions whose first argument must be a reference. Excel refuses the
  * error category's call, which gives it `1/0`, when the formula is entered
- * (`=COUNTIF(1/0,">1")`); Sheetwrite's formula bar refuses it too, and a
- * loaded file's cell shows #VALUE!.
+ * (`=COUNTIF(1/0,">1")`) and removes it from a workbook it opens, so these
+ * checks stay out of the Excel workbook; Sheetwrite's formula bar refuses
+ * them too, and a loaded file's cell shows #VALUE!.
  */
 const REFUSED_REFERENCE_ARGUMENT: ReadonlySet<string> = new Set(
-  "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS".split(
-    " ",
-  ),
+  [
+    "COUNTIF COUNTIFS SUMIF SUMIFS AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROW COLUMN AREAS",
+    "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP",
+  ]
+    .join(" ")
+    .split(" "),
 );
 
 /** The input each category passes to the function it checks. */
@@ -818,6 +834,8 @@ interface CategoryFormula {
   oracle: string;
   /** The result when it is not the property's `TRUE`. */
   expected?: ConformanceCase["expected"];
+  /** Excel refuses the formula at entry; see `ConformanceCase.refusedAtEntry`. */
+  refusedAtEntry?: true;
 }
 
 /**
@@ -840,6 +858,7 @@ function zero_argument_formula(
       oracle:
         "Excel refuses an argument to a function that takes none when the formula is entered; Sheetwrite flags the call and the cell shows #VALUE!.",
       expected: { type: "error", error: "#VALUE!" },
+      refusedAtEntry: true,
     };
   }
   const property = CATEGORY_ASSERTIONS_BY_FUNCTION[name]?.[category];
@@ -898,6 +917,7 @@ function category_formula(
       oracle:
         "Excel refuses a value where the argument must be a reference when the formula is entered; Sheetwrite's formula bar refuses it too, and the cell of a loaded file shows #VALUE!.",
       expected: { type: "error", error: "#VALUE!" },
+      refusedAtEntry: true,
     };
   }
   const direct_override =
@@ -1005,6 +1025,7 @@ function generated_formula_cases(inventory: FormulaInventory, count: number): Co
       formula: property.formula,
       target: "D4",
       expected: property.expected ?? { type: "boolean", value: true },
+      ...(property.refusedAtEntry === true ? { refusedAtEntry: true as const } : {}),
       observations: [],
     });
   });
@@ -1449,9 +1470,10 @@ const NUMBER_FORMAT_CASES_URL = new URL(
 );
 
 /**
- * TEXT with the shared number format cases that no Excel capture has
- * confirmed: those whose note starts with "unsure". An Excel capture of these
- * cases settles them.
+ * TEXT with the shared number format cases only Excel settles: those whose
+ * note starts with "unsure", which no Excel capture has confirmed, and those
+ * whose note starts with "Excel 365", which the Excel check
+ * fraction-text-formats confirmed.
  */
 function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
   const text = supportedInventorySubjects(inventory).find(
@@ -1469,7 +1491,7 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
     cases: [value: number, code: string, shown: string, note: string][];
   };
   return fixture.cases
-    .filter(([, , , note]) => note.startsWith("unsure"))
+    .filter(([, , , note]) => /^(unsure|Excel 365): /.test(note))
     .map(([value, code, shown, note]) =>
       finalized_case({
         id: `formula.text-format.${sha256([value, code]).slice(0, 12)}`,
@@ -1483,7 +1505,7 @@ function number_format_cases(inventory: FormulaInventory): ConformanceCase[] {
         evidence: {
           kind: "property",
           basis: "documented-semantics",
-          oracle: `TEXT(${value}, "${code}") is "${shown}" by the documented rules; ${note}.`,
+          oracle: `TEXT(${value}, "${code}") is "${shown}"; ${note}.`,
         },
         tolerance: { kind: "exact" },
         inputs: [],
