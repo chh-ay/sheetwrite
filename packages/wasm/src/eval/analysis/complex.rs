@@ -8,7 +8,7 @@
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::number_format::general_text;
-use super::args::number_arg;
+use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {

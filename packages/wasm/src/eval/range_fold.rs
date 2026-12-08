@@ -31,25 +31,25 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn eval_sum_family(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
-        if let [arg] = args {
+        if let [argument] = arguments {
             let names = self.name_scope(sheet);
-            let range = super::matrix::range_from_ast(arg, names)?;
+            let range = super::matrix::range_from_ast(argument, names)?;
 
             // A direct range argument stops at the recursion limit before it
             // reads a cell; other one-range forms check depth per cell.
-            let direct = super::matrix::is_range_argument(arg, names);
+            let direct = super::matrix::is_range_argument(argument, names);
             if direct && depth > FORMULA_RECURSION_LIMIT {
                 return Some(Value::Error(FormulaError::Num));
             }
             return Some(self.eval_shared_range_sum(range, pass, depth));
         }
 
-        self.eval_mixed_sum(args, sheet, pass, depth)
+        self.eval_mixed_sum(arguments, sheet, pass, depth)
     }
 
     /// The mixed-argument half of [`Self::eval_sum_family`], kept out of line
@@ -57,31 +57,31 @@ impl CellStore {
     #[inline(never)]
     fn eval_mixed_sum(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
         let names = self.name_scope(sheet);
-        if args.is_empty()
-            || args.len() > MAX_FUNCTION_ARGS
-            || args
+        if arguments.is_empty()
+            || arguments.len() > MAX_FUNCTION_ARGS
+            || arguments
                 .iter()
-                .all(|arg| super::matrix::range_from_ast(arg, names).is_some())
-            || !args
-                .iter()
-                .all(|arg| sum_scalar_or_range(arg, names, || pass.shapes(names)).is_some())
+                .all(|argument| super::matrix::range_from_ast(argument, names).is_some())
+            || !arguments.iter().all(|argument| {
+                sum_scalar_or_range(argument, names, || pass.shapes(names)).is_some()
+            })
         {
             return None;
         }
 
         let mut fold = ReductionFold::new(Func::Sum)?;
         let mut deferred = None;
-        for arg in args {
-            let result = match sum_scalar_or_range(arg, names, || pass.shapes(names))? {
+        for argument in arguments {
+            let result = match sum_scalar_or_range(argument, names, || pass.shapes(names))? {
                 SumArg::Range(range) => self.fold_range(range, &mut fold, pass, depth).map(|_| ()),
                 SumArg::Scalar { reference } => {
-                    let value = self.eval_ast(arg, sheet, pass, depth);
+                    let value = self.eval_ast(argument, sheet, pass, depth);
                     if let Value::Error(error) = value {
                         return Some(Value::Error(error));
                     }
@@ -312,24 +312,24 @@ enum SumArg {
 /// arguments. `shapes` is built only for a node whose shape is decided when
 /// asked ([`produces_array_with`]).
 fn sum_scalar_or_range<'s>(
-    arg: &Ast,
+    argument: &Ast,
     names: NameScope<'_>,
     shapes: impl Fn() -> Shapes<'s>,
 ) -> Option<SumArg> {
-    match arg {
+    match argument {
         Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(_) => {
-            super::matrix::range_from_ast(arg, names).map(SumArg::Range)
+            super::matrix::range_from_ast(argument, names).map(SumArg::Range)
         }
         Ast::DefinedName(id, _) => match names.range_family(*id) {
             Some(range) => Some(SumArg::Range(range)),
-            None if produces_array_with(arg, &shapes) || has_areas(arg, names) => None,
+            None if produces_array_with(argument, &shapes) || has_areas(argument, names) => None,
             None => Some(SumArg::Scalar { reference: false }),
         },
         Ast::Cell(..) | Ast::AbsCell(..) => Some(SumArg::Scalar {
             reference: treats_cell_as_reference(Func::Sum),
         }),
         Ast::Missing | Ast::Func(Func::Union | Func::Intersect, ..) | Ast::SheetSpan(_) => None,
-        _ if produces_array_with(arg, &shapes) => None,
+        _ if produces_array_with(argument, &shapes) => None,
         Ast::Num(_)
         | Ast::Str(_)
         | Ast::Bool(_)

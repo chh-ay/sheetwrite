@@ -4,7 +4,7 @@ use crate::float_text::fixed_text;
 use crate::types::{EvalResult, Value};
 
 use super::super::super::functions::{require_arity, FuncAccumulator};
-use super::super::args::number_arg;
+use super::super::arguments::number_arg;
 
 const DIGITS: [&str; 10] = [
     "ศูนย์",
