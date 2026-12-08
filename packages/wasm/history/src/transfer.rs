@@ -133,7 +133,7 @@ impl<'a> Reader<'a> {
         let mut offset = 0;
         while offset < length {
             let run = self.u32()?;
-            let count = usize_from_u32((run >> 1));
+            let count = usize_from_u32(run >> 1);
             if count == 0 || count > length - offset {
                 return Err(InvalidTransfer);
             }

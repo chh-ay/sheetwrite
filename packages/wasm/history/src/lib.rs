@@ -108,7 +108,7 @@ impl DiffKernel {
             touches: Touches::default(),
         }));
 
-        u32_from_usize((self.sheets.len() - 1))
+        u32_from_usize(self.sheets.len() - 1)
     }
 
     /// Stop tracking a removed sheet.
@@ -260,7 +260,7 @@ impl DiffKernel {
             let col = ordinal % cols;
             // In range: both windows hold the piece, checked above.
             let after_index =
-                usize_from_u32((piece_col + col)) * window_rows + usize_from_u32((piece_row + row));
+                usize_from_u32(piece_col + col) * window_rows + usize_from_u32(piece_row + row);
             let after = compare::Cell {
                 block: &self.after,
                 index: after_index,
