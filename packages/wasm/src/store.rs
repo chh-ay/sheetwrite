@@ -75,28 +75,28 @@ pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use range_transfer::RangeSnapshot;
 
 #[cfg(not(feature = "analysis"))]
-fn utf16_slices<'a>(buf: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a str> {
+fn utf16_slices<'a>(joined: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a str> {
     let mut slices = Vec::with_capacity(limit);
 
-    if buf.is_ascii() {
+    if joined.is_ascii() {
         let mut start = 0usize;
 
-        for &len in utf16_lens.iter().take(limit) {
-            let end = (start + len as usize).min(buf.len());
-            slices.push(&buf[start..end]);
+        for &unit_count in utf16_lens.iter().take(limit) {
+            let end = (start + unit_count as usize).min(joined.len());
+            slices.push(&joined[start..end]);
             start = end;
         }
 
         return slices;
     }
 
-    let mut chars = buf.char_indices().peekable();
+    let mut chars = joined.char_indices().peekable();
 
-    for &len in utf16_lens.iter().take(limit) {
-        let start = chars.peek().map_or(buf.len(), |&(idx, _)| idx);
+    for &unit_count in utf16_lens.iter().take(limit) {
+        let start = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
         let mut units = 0u32;
 
-        while units < len {
+        while units < unit_count {
             let Some((_, ch)) = chars.next() else {
                 break;
             };
@@ -104,8 +104,8 @@ fn utf16_slices<'a>(buf: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a s
             units += ch.len_utf16() as u32;
         }
 
-        let end = chars.peek().map_or(buf.len(), |&(idx, _)| idx);
-        slices.push(&buf[start..end]);
+        let end = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
+        slices.push(&joined[start..end]);
     }
 
     slices
@@ -747,7 +747,8 @@ impl CellStore {
     #[wasm_bindgen(js_name = clearRange)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        clippy::fn_params_excessive_bools,
+        reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
     pub fn clear_range(
         &mut self,
@@ -1163,7 +1164,7 @@ impl CellStore {
         sheet: usize,
         row: usize,
         col: usize,
-        src: &str,
+        source: &str,
         style: u32,
     ) -> f64 {
         let Some(key) = cell_key(row, col) else {
@@ -1179,7 +1180,7 @@ impl CellStore {
             return f64::NAN;
         }
 
-        let entry = self.parse_formula_entry(src, sheet as u32, key.0, key.1);
+        let entry = self.parse_formula_entry(source, sheet as u32, key.0, key.1);
         let carried = if entry.source_error().is_some() {
             0.0
         } else {

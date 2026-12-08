@@ -31,10 +31,10 @@ const KINDS: [TokenKind; 18] = [
     TokenKind::Bad,
 ];
 
-fn tokens(src: &str) -> Vec<Token> {
-    let packed = formula_tokens(src);
+fn tokens(source: &str) -> Vec<Token> {
+    let packed = formula_tokens(source);
     let (fields, rest) = packed.as_chunks::<4>();
-    assert!(rest.is_empty(), "{src}: a partial token");
+    assert!(rest.is_empty(), "{source}: a partial token");
 
     fields
         .iter()
@@ -42,13 +42,13 @@ fn tokens(src: &str) -> Vec<Token> {
         .collect()
 }
 
-fn kinds(src: &str) -> Vec<TokenKind> {
-    tokens(src).into_iter().map(|(kind, ..)| kind).collect()
+fn kinds(source: &str) -> Vec<TokenKind> {
+    tokens(source).into_iter().map(|(kind, ..)| kind).collect()
 }
 
-/// Asserts that `src` has a syntax error over UTF-16 `from..to` with `message`.
-fn assert_error(src: &str, from: u32, to: u32, incomplete: bool, message: &str) {
-    let found = check_formula_syntax(src).map(|error| {
+/// Asserts that `source` has a syntax error over UTF-16 `from..to` with `message`.
+fn assert_error(source: &str, from: u32, to: u32, incomplete: bool, message: &str) {
+    let found = check_formula_syntax(source).map(|error| {
         (
             error.from(),
             error.to(),
@@ -59,7 +59,7 @@ fn assert_error(src: &str, from: u32, to: u32, incomplete: bool, message: &str) 
     assert_eq!(
         found,
         Some((from, to, incomplete, message.to_owned())),
-        "{src}"
+        "{source}"
     );
 }
 
@@ -98,8 +98,8 @@ fn tokens_carry_utf16_offsets_and_the_space_before_them() {
             ],
         ),
     ];
-    for &(src, expected) in cases {
-        assert_eq!(tokens(src), expected, "{src}");
+    for &(source, expected) in cases {
+        assert_eq!(tokens(source), expected, "{source}");
     }
 }
 
@@ -135,8 +135,8 @@ fn tells_every_kind_apart() {
             ],
         ),
     ];
-    for &(src, expected) in cases {
-        assert_eq!(kinds(src), expected, "{src}");
+    for &(source, expected) in cases {
+        assert_eq!(kinds(source), expected, "{source}");
     }
 }
 
@@ -162,8 +162,8 @@ fn reports_the_span_and_message_of_a_syntax_error() {
         ("={1,2", (5, 5, true, "Add } to close the array constant.")),
         ("=A1:", (4, 4, true, "Enter a cell, column or row after :.")),
     ];
-    for (src, (from, to, incomplete, message)) in cases {
-        assert_error(src, from, to, incomplete, message);
+    for (source, (from, to, incomplete, message)) in cases {
+        assert_error(source, from, to, incomplete, message);
     }
 
     // Excel refuses a call with more than 255 arguments when it is entered.
@@ -211,11 +211,11 @@ fn rejects_exactly_what_the_parser_rejects() {
         "=1E999",
     ];
 
-    for src in sources {
-        let syntax_error = check_formula_syntax(src);
-        assert_eq!(syntax_error.is_none(), parse(src).is_ok(), "{src}");
-        if let (Some(found), Err(message)) = (syntax_error, parse(src)) {
-            assert_eq!(found.message(), message, "{src}");
+    for source in sources {
+        let syntax_error = check_formula_syntax(source);
+        assert_eq!(syntax_error.is_none(), parse(source).is_ok(), "{source}");
+        if let (Some(found), Err(message)) = (syntax_error, parse(source)) {
+            assert_eq!(found.message(), message, "{source}");
         }
     }
 }

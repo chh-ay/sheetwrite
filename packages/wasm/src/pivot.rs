@@ -53,6 +53,7 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
+pub(crate) use layout::Form;
 use layout::{page_words, report_filters};
 pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
 
@@ -1158,18 +1159,11 @@ impl Axis {
         false
     }
 
-    /// The displayed groups in output order. Siblings sort by key in the
-    /// level's direction, or by value on a level `order` sorts by value.
-    /// `subtotals_first` puts each subtotal before its children (compact
-    /// rows), otherwise after them. With `include_root`, the grand total is
-    /// last. An axis without fields has only the root.
-    fn ordered(
-        &self,
-        order: &AxisOrder<'_>,
-        include_subtotals: bool,
-        subtotals_first: bool,
-        include_root: bool,
-    ) -> Vec<u32> {
+    /// Every group with rows in output order, each subtotal before its
+    /// children, as compact rows show them; an axis without fields has only
+    /// the root. Siblings sort by key in the level's direction, or by value
+    /// on a level `order` sorts by value.
+    fn ordered(&self, order: &AxisOrder<'_>) -> Vec<u32> {
         if self.width == 0 {
             return vec![ROOT];
         }
@@ -1196,7 +1190,7 @@ impl Axis {
                 .or_insert(position as u32..position as u32 + 1);
         }
 
-        let mut order = Vec::with_capacity(children.len() + 1);
+        let mut order = Vec::with_capacity(children.len());
         let mut stack: Vec<(u32, u32)> =
             vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.start))];
         while let Some(&mut (group, ref mut cursor)) = stack.last_mut() {
@@ -1204,21 +1198,11 @@ impl Axis {
             if *cursor < end {
                 let child = children[*cursor as usize];
                 *cursor += 1;
-                let depth = self.groups[child as usize].depth as usize;
-                if subtotals_first && (depth == self.width || include_subtotals) {
-                    order.push(child);
-                }
+                order.push(child);
                 stack.push((child, spans.get(&child).map_or(0, |span| span.start)));
                 continue;
             }
             stack.pop();
-            let depth = self.groups[group as usize].depth as usize;
-            if group != ROOT && !subtotals_first && (depth == self.width || include_subtotals) {
-                order.push(group);
-            }
-        }
-        if include_root {
-            order.push(ROOT);
         }
         order
     }
@@ -2185,18 +2169,15 @@ struct CellScratch {
     cell_of_row: Vec<u32>,
     /// Base rows grouped by cell.
     order: Vec<u32>,
-    /// Also visit cells with no base rows, for measures over other tables.
-    include_empty: bool,
 }
 
 impl CellScratch {
-    fn new(cells: usize, rows: usize, include_empty: bool) -> Self {
+    fn new(cells: usize, rows: usize) -> Self {
         Self {
             starts: vec![0; cells + 1],
             next: Vec::with_capacity(cells + 1),
             cell_of_row: vec![NO_GROUP; rows],
             order: vec![0; rows],
-            include_empty,
         }
     }
 }
@@ -2489,13 +2470,12 @@ impl PivotCache {
     /// rows of that cell's filter context. For each pair of axis depths,
     /// every leaf group maps to the dense id of its ancestor at that depth
     /// that the layout shows, and one counting pass over the rows lists each
-    /// cell's rows together. Cells with no base rows are visited only with
-    /// `include_empty`.
+    /// cell's rows together. Every cell is visited, with base rows or none:
+    /// a measure can read other tables.
     #[inline(never)]
     pub(crate) fn visit_measure_cells(
         &self,
         layout: &PivotLayout,
-        include_empty: bool,
         evaluate: &mut MeasureVisit<'_>,
     ) {
         if layout.placeholder || !self.outputs.iter().any(|value| value.measure.is_some()) {
@@ -2517,11 +2497,7 @@ impl PivotCache {
                 if rows.groups.is_empty() || width == 0 {
                     continue;
                 }
-                let mut scratch = CellScratch::new(
-                    rows.groups.len() * width,
-                    self.row_leaf.len(),
-                    include_empty,
-                );
+                let mut scratch = CellScratch::new(rows.groups.len() * width, self.row_leaf.len());
                 for (row, cell) in scratch.cell_of_row.iter_mut().enumerate() {
                     let (row_leaf, col_leaf) = (self.row_leaf[row], self.col_leaf[row]);
                     if row_leaf == NO_GROUP || col_leaf == NO_GROUP {
@@ -2542,9 +2518,9 @@ impl PivotCache {
     }
 
     /// Places each row under its cell (counts in `starts[cell + 1]`, rows
-    /// stay ascending inside a cell) and evaluates every cell that has rows,
-    /// and with `include_empty` every other one. Cell `c` pairs row group
-    /// `axes[0].groups[c / width]` with column group `axes[1].groups[c % width]`.
+    /// stay ascending inside a cell) and evaluates every cell. Cell `c` pairs
+    /// row group `axes[0].groups[c / width]` with column group
+    /// `axes[1].groups[c % width]`.
     fn visit_cells(
         &self,
         layout: &PivotLayout,
@@ -2557,7 +2533,6 @@ impl PivotCache {
             next,
             cell_of_row,
             order,
-            include_empty,
         } = scratch;
         for index in 1..starts.len() {
             starts[index] += starts[index - 1];
@@ -2573,9 +2548,6 @@ impl PivotCache {
         let width = axes[1].groups.len();
         for cell in 0..starts.len() - 1 {
             let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
-            if rows.is_empty() && !*include_empty {
-                continue;
-            }
             let pair = (axes[0].groups[cell / width], axes[1].groups[cell % width]);
             for (slot, value) in self.outputs.iter().enumerate() {
                 if value.measure.is_none() {
@@ -2729,7 +2701,7 @@ impl PivotCache {
         }
         for row in 0..rows {
             if cache.enter_row(row, source, false) {
-                cache.apply_row(row, true, false);
+                cache.apply_row(row, true, update::PairLevels::Leaf);
             }
             if cache.group_count() > MAX_PIVOT_GROUPS {
                 return Err(FormulaError::Num);
@@ -3027,7 +2999,7 @@ impl PivotCache {
     fn show_as_axis(&self, on_rows: bool, order: &AxisOrder<'_>) -> ShowAsAxis {
         let axis = self.axis(on_rows);
         let groups: Vec<_> = axis
-            .ordered(order, true, true, false)
+            .ordered(order)
             .into_iter()
             .filter(|&group| group != ROOT)
             .map(|group| {
@@ -3272,7 +3244,7 @@ mod tests {
             column_descending: vec![false],
             row_totals: true,
             column_totals: true,
-            options: OutputOptions::uniform(1, 1, true, false),
+            options: OutputOptions::uniform(1, 1, Form::Tabular, false),
             groups: Vec::new(),
             calculated: Vec::new(),
             value_sorts: Vec::new(),

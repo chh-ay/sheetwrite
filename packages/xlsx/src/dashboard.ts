@@ -146,10 +146,16 @@ export function staticDashboard(
 
     if (exported.chart !== undefined) {
       // The view shares the store's read-only definition; the written chart gets its own arrays.
-      const { pivot: _pivot, pivotValues: pivot_values, ...chart } = exported.chart.chart;
+      const {
+        pivot: _pivot,
+        pivotValues: pivot_values,
+        deletedLegendEntries: deleted_entries,
+        ...chart
+      } = exported.chart.chart;
       chart_definitions.push({
         ...chart,
         ...(pivot_values === undefined ? {} : { pivotValues: [...pivot_values] }),
+        ...(deleted_entries === undefined ? {} : { deletedLegendEntries: [...deleted_entries] }),
         anchor: {
           row: item.box.y,
           col: item.box.x,

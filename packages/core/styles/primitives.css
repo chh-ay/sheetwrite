@@ -23,7 +23,7 @@
   min-height: var(--sheetwrite-size-control);
   margin: 0;
   padding: 0 var(--sheetwrite-pad-inline);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-strong);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border);
   border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background-color: var(--sheetwrite-color-surface);
   color: var(--sheetwrite-color-text);
@@ -66,7 +66,10 @@
   }
 }
 
-/* Buttons. The default look is outlined; ghost is for toolbars and menus. */
+/* Buttons. The default look is a quiet outline on a slightly raised face;
+   ghost is for toolbars and menus; primary answers a dialog; danger deletes.
+   Each part reads its hook (--sheetwrite-button-*, an input a host sets)
+   before the colour role. */
 .sheetwrite-button,
 .sheetwrite-icon-button,
 .sheetwrite-segment {
@@ -76,9 +79,27 @@
   user-select: none;
 }
 
+.sheetwrite-button,
+.sheetwrite-icon-button {
+  min-height: var(--sheetwrite-button-height, var(--sheetwrite-size-control));
+  border-color: var(--sheetwrite-button-border, var(--sheetwrite-color-border));
+  border-radius: var(
+    --sheetwrite-button-radius,
+    var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
+  );
+  background-color: var(--sheetwrite-button-bg, var(--sheetwrite-color-surface));
+  box-shadow: var(--sheetwrite-elevation-1);
+  color: var(--sheetwrite-button-fg, var(--sheetwrite-color-text));
+}
+
+.sheetwrite-button {
+  padding-inline: var(--sheetwrite-button-padding-x, var(--sheetwrite-pad-inline));
+  font-weight: var(--sheetwrite-weight-medium);
+}
+
 .sheetwrite-icon-button {
   justify-content: center;
-  min-width: var(--sheetwrite-size-control);
+  min-width: var(--sheetwrite-button-height, var(--sheetwrite-size-control));
   padding: 0;
 }
 
@@ -86,48 +107,76 @@
 .sheetwrite-icon-button[data-variant="ghost"] {
   border-color: transparent;
   background-color: transparent;
+  box-shadow: none;
+  font-weight: inherit;
 }
 
-.sheetwrite-button:hover,
-.sheetwrite-icon-button:hover,
-.sheetwrite-segment:hover {
+/* Hover and press never reach a disabled control. The guards sit in
+   :where(), so each state keeps the specificity it had and the order below
+   decides as before. */
+.sheetwrite-button:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-icon-button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-button-border-hover, var(--sheetwrite-color-border-hover));
+  background-color: var(--sheetwrite-button-bg-hover, var(--sheetwrite-color-fill-hover));
+}
+
+.sheetwrite-segment:hover:where(:not(:disabled, [aria-disabled="true"])) {
   background-color: var(--sheetwrite-color-fill-hover);
 }
 
-.sheetwrite-button:active,
-.sheetwrite-icon-button:active,
-.sheetwrite-segment:active {
+.sheetwrite-button[data-variant="ghost"]:hover,
+.sheetwrite-icon-button[data-variant="ghost"]:hover {
+  border-color: transparent;
+}
+
+.sheetwrite-button:active:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-icon-button:active:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-button[aria-expanded="true"],
+.sheetwrite-icon-button[aria-expanded="true"] {
+  background-color: var(--sheetwrite-button-bg-pressed, var(--sheetwrite-color-fill-pressed));
+  box-shadow: none;
+}
+
+.sheetwrite-segment:active:where(:not(:disabled, [aria-disabled="true"])) {
   background-color: var(--sheetwrite-color-fill-pressed);
 }
 
-/* On (a pressed toggle, a selected segment or chip): an accent tint with a
-   two-hairline accent edge. The edge carries the state: the accent keeps at
-   least 3:1 against the surface in both themes, where the unpressed control
-   shows a grey hairline or nothing. */
+/* On (a pressed toggle, a selected segment or chip): the accent tint, the
+   accent ink and one accent hairline. The hairline keeps 3:1 against the
+   surface in both themes, where the control at rest shows a grey hairline
+   or nothing; it stays one hairline, so on never reads as the 2 px focus
+   ring. */
 .sheetwrite-button[aria-pressed="true"],
 .sheetwrite-icon-button[aria-pressed="true"] {
   border-color: var(--sheetwrite-color-accent);
   background-color: var(--sheetwrite-color-fill-on);
-  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  box-shadow: none;
+  color: var(--sheetwrite-color-text-accent);
 }
 
-.sheetwrite-button[aria-expanded="true"],
-.sheetwrite-icon-button[aria-expanded="true"] {
-  background-color: var(--sheetwrite-color-fill-pressed);
+.sheetwrite-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-icon-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-fill-selected-hover);
 }
 
 .sheetwrite-button[data-variant="primary"] {
-  border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-accent);
-  color: var(--sheetwrite-color-text-on-accent);
+  border-color: var(--sheetwrite-button-primary-bg, var(--sheetwrite-color-accent));
+  background-color: var(--sheetwrite-button-primary-bg, var(--sheetwrite-color-accent));
+  color: var(--sheetwrite-button-primary-fg, var(--sheetwrite-color-text-on-accent));
 }
 
-.sheetwrite-button[data-variant="primary"]:hover {
-  background-color: var(--sheetwrite-color-accent-hover);
+.sheetwrite-button[data-variant="primary"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
+  background-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
 }
 
-.sheetwrite-button[data-variant="primary"]:active {
-  background-color: var(--sheetwrite-color-accent-pressed);
+.sheetwrite-button[data-variant="primary"]:active:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-button-primary-bg-pressed, var(--sheetwrite-color-accent-pressed));
+  background-color: var(
+    --sheetwrite-button-primary-bg-pressed,
+    var(--sheetwrite-color-accent-pressed)
+  );
 }
 
 .sheetwrite-button[data-variant="danger"] {
@@ -136,8 +185,14 @@
   color: var(--sheetwrite-color-text-on-danger);
 }
 
-.sheetwrite-button[data-variant="danger"]:hover {
+.sheetwrite-button[data-variant="danger"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-danger-hover);
   background-color: var(--sheetwrite-color-danger-hover);
+}
+
+.sheetwrite-button[data-variant="danger"]:active:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-danger-pressed);
+  background-color: var(--sheetwrite-color-danger-pressed);
 }
 
 /* On a touch screen a dialog's buttons paint a lighter box than the
@@ -188,6 +243,7 @@
     ) {
     border-color: transparent;
     background-color: var(--sheetwrite-color-fill-hover);
+    box-shadow: none;
   }
 
   .sheetwrite-modal
@@ -452,18 +508,35 @@
   rotate: -90deg;
 }
 
-/* Text fields. */
+/* Text fields and selects: a quiet frame over a bottom edge at 3:1, the
+   edge that identifies a field (WCAG 1.4.11). Each reads its hook
+   (--sheetwrite-input-*) first. */
+.sheetwrite-input,
+.sheetwrite-textarea,
+.sheetwrite-select,
+.sheetwrite-field {
+  min-height: var(--sheetwrite-input-height, var(--sheetwrite-size-control));
+  border-color: var(--sheetwrite-input-border, var(--sheetwrite-color-border));
+  border-bottom-color: var(--sheetwrite-input-border-strong, var(--sheetwrite-color-border-strong));
+  border-radius: var(
+    --sheetwrite-input-radius,
+    var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
+  );
+  background-color: var(--sheetwrite-input-bg, var(--sheetwrite-color-surface));
+}
+
 .sheetwrite-input,
 .sheetwrite-textarea,
 .sheetwrite-field {
   cursor: text;
 }
 
-.sheetwrite-input:hover,
-.sheetwrite-textarea:hover,
-.sheetwrite-select:hover,
-.sheetwrite-field:hover {
-  border-color: var(--sheetwrite-color-border-strong-hover);
+.sheetwrite-input:hover:where(:not(:disabled)),
+.sheetwrite-textarea:hover:where(:not(:disabled)),
+.sheetwrite-select:hover:where(:not(:disabled)),
+.sheetwrite-field:hover:where(:not(:has(> .sheetwrite-field-input:disabled))) {
+  border-color: var(--sheetwrite-color-border-hover);
+  border-bottom-color: var(--sheetwrite-color-border-strong-hover);
 }
 
 .sheetwrite-input::placeholder,
@@ -524,11 +597,12 @@
 }
 
 /* Its list: a menu fixed over the page, at most ten rows tall before it
-   scrolls inside itself. The chosen option carries a check. */
+   scrolls inside itself. The chosen option carries a check, not a fill: the
+   fill follows the pointer and the keyboard, as in Excel's lists. */
 .sheetwrite-dropdown {
   position: fixed;
   z-index: var(--sheetwrite-z-float);
-  max-height: calc(10 * var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs));
+  max-height: calc(10 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
   transition: opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard);
 }
 
@@ -556,6 +630,14 @@
   visibility: visible;
 }
 
+.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"] {
+  background-color: transparent;
+}
+
+.sheetwrite-dropdown .sheetwrite-row[aria-selected="true"]:is(:hover, :focus, [data-active]) {
+  background-color: var(--sheetwrite-color-fill-hover);
+}
+
 /* Checkbox, radio and switch: a native input or any element with
    aria-checked (true, false or mixed). */
 .sheetwrite-check,
@@ -570,7 +652,10 @@
   margin: 0;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-strong);
   /* A check's corner is the mark radius. */
-  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+  border-radius: var(
+    --sheetwrite-checkbox-radius,
+    var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs))
+  );
   background-color: var(--sheetwrite-color-surface);
   font: inherit;
   line-height: var(--sheetwrite-leading-tight);
@@ -578,10 +663,11 @@
   cursor: pointer;
 }
 
-.sheetwrite-check:hover,
-.sheetwrite-radio:hover,
-.sheetwrite-switch:hover {
+.sheetwrite-check:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-radio:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-switch:hover:where(:not(:disabled, [aria-disabled="true"])) {
   border-color: var(--sheetwrite-color-border-strong-hover);
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 .sheetwrite-check:checked,
@@ -696,7 +782,8 @@
   }
 }
 
-/* Segmented control and dialog tabs: segments in a track. Every segment is
+/* Segmented control: segments in a track (dialog tabs are an underline
+   strip, in grid.css). Every segment is
    inset by exactly one --sheetwrite-space-xs on all sides (the track's
    padding, no margins, stretched), and takes the mark radius; the track's
    is that plus the inset and its hairline, so the corners are concentric.
@@ -746,14 +833,14 @@
   background-color: transparent;
 }
 
-/* The selected thumb keeps its box (the same hairline border, recoloured)
-   and draws its second hairline inside, so it never moves or grows. */
+/* The selected thumb keeps its box (the same hairline border, recoloured),
+   so it never moves or grows. */
 .sheetwrite-segment[aria-selected="true"],
 .sheetwrite-segment[aria-pressed="true"],
 .sheetwrite-segment[aria-checked="true"] {
   border-color: var(--sheetwrite-color-accent);
   background-color: var(--sheetwrite-color-fill-on);
-  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text-accent);
 }
 
 /* Chips and tags are pills; a key chip keeps the control radius, as a key.
@@ -800,7 +887,7 @@ button.sheetwrite-chip:hover {
 .sheetwrite-chip[aria-selected="true"] {
   border-color: var(--sheetwrite-color-accent);
   background-color: var(--sheetwrite-color-fill-on);
-  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text-accent);
 }
 
 .sheetwrite-kbd {
@@ -884,14 +971,26 @@ button.sheetwrite-chip:hover {
 .sheetwrite-menu {
   display: flex;
   flex-direction: column;
-  padding: var(--sheetwrite-space-xs);
+  padding: var(--sheetwrite-menu-padding, var(--sheetwrite-space-xs));
+  border-radius: var(
+    --sheetwrite-menu-radius,
+    var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))
+  );
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+/* A tooltip reads its hooks (--sheetwrite-tooltip-bg, -fg and -radius)
+   before the surface, the text and the overlay corner. */
 .sheetwrite-tooltip {
   padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  border-radius: var(
+    --sheetwrite-tooltip-radius,
+    var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))
+  );
+  background-color: var(--sheetwrite-tooltip-bg, var(--sheetwrite-color-surface));
   box-shadow: var(--sheetwrite-elevation-1);
+  color: var(--sheetwrite-tooltip-fg, var(--sheetwrite-color-text));
   font-size: var(--sheetwrite-text-label);
   white-space: nowrap;
 }
@@ -932,15 +1031,16 @@ button.sheetwrite-chip:hover {
   background: var(--sheetwrite-color-scrim);
 }
 
-/* Rows: menu items, list options, autocomplete items. The row's radius is
-   the control radius, its surface's overlay radius less the inset. */
+/* Rows: menu items, list options, autocomplete items, on the row tier (28
+   px; 24 compact; the target on touch). The row's radius is the control
+   radius, its surface's overlay radius less the inset. */
 .sheetwrite-row {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--sheetwrite-gap);
   width: 100%;
-  min-height: var(--sheetwrite-size-control);
+  min-height: var(--sheetwrite-menu-row-height, var(--sheetwrite-size-row));
   margin: 0;
   padding: 0 var(--sheetwrite-pad-inline);
   border: 0;
@@ -979,7 +1079,16 @@ button.sheetwrite-chip:hover {
   flex: none;
   color: var(--sheetwrite-color-text-tertiary);
   font-size: var(--sheetwrite-text-label);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* A menu leads with its labels: an enabled row's icon and submenu arrow are
+   muted, as its shortcut hint is. A disabled row's take its disabled ink. */
+.sheetwrite-menu
+  .sheetwrite-row:not([aria-disabled="true"])
+  > :is(.sheetwrite-icon-slot, .sheetwrite-chevron) {
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 /* A table row in a panel: the cells take the control height. */
@@ -1017,7 +1126,7 @@ tr.sheetwrite-row > th {
   padding: var(--sheetwrite-space-xs) var(--sheetwrite-pad-inline);
   color: var(--sheetwrite-color-text-tertiary);
   font-size: var(--sheetwrite-text-caption);
-  font-weight: var(--sheetwrite-weight-strong);
+  font-weight: var(--sheetwrite-weight-medium);
 }
 
 /* Invalid fields: the border and the focus ring turn to danger. */
@@ -1030,7 +1139,8 @@ tr.sheetwrite-row > th {
   border-color: var(--sheetwrite-color-danger);
 }
 
-/* Disabled. */
+/* Disabled: the disabled colours, not a faded control, so a disabled button
+   still reads as a button and its label stays legible at about 2:1. */
 .sheetwrite-button:disabled,
 .sheetwrite-button[aria-disabled="true"],
 .sheetwrite-icon-button:disabled,
@@ -1040,11 +1150,22 @@ tr.sheetwrite-row > th {
 .sheetwrite-select:disabled,
 .sheetwrite-field:has(> .sheetwrite-field-input:disabled),
 .sheetwrite-segment:disabled,
-.sheetwrite-segment[aria-disabled="true"],
+.sheetwrite-segment[aria-disabled="true"] {
+  border-color: var(--sheetwrite-color-border-subtle);
+  background-color: var(--sheetwrite-color-fill-disabled);
+  box-shadow: none;
+  color: var(--sheetwrite-color-text-disabled);
+  cursor: default;
+}
+
 .sheetwrite-row:disabled,
-.sheetwrite-row[aria-disabled="true"],
+.sheetwrite-row[aria-disabled="true"] {
+  color: var(--sheetwrite-color-text-disabled);
+  cursor: default;
+}
+
 .sheetwrite-swatch:disabled {
-  opacity: var(--sheetwrite-disabled-opacity);
+  opacity: 0.4;
   cursor: default;
 }
 
@@ -1077,14 +1198,15 @@ tr.sheetwrite-row > th {
   cursor: default;
 }
 
-.sheetwrite-button:disabled,
-.sheetwrite-button[aria-disabled="true"],
-.sheetwrite-icon-button:disabled,
-.sheetwrite-icon-button[aria-disabled="true"],
+.sheetwrite-button[data-variant="ghost"]:disabled,
+.sheetwrite-button[data-variant="ghost"][aria-disabled="true"],
+.sheetwrite-icon-button[data-variant="ghost"]:disabled,
+.sheetwrite-icon-button[data-variant="ghost"][aria-disabled="true"],
 .sheetwrite-segment:disabled,
 .sheetwrite-segment[aria-disabled="true"],
 .sheetwrite-row:disabled,
 .sheetwrite-row[aria-disabled="true"] {
+  border-color: transparent;
   background-color: transparent;
 }
 

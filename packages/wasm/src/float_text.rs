@@ -90,7 +90,7 @@ impl Digits {
 pub(crate) fn rounded_digits(number: f64, count: u32) -> Digits {
     let binary = Binary::of(number);
     let scaled = Scaled::of(&binary, count, binary.exponent_guess());
-    let digits = scaled.digits + u64::from(rounds_up(scaled.half, scaled.digits));
+    let digits = scaled.digits + u64::from(rounds_up(scaled.rounding.half, scaled.digits));
     Digits::new(digits, count, scaled.exponent)
 }
 
@@ -197,22 +197,34 @@ pub(crate) fn shortest_digits(number: f64) -> Digits {
     for count in first_count..=MAX_DIGITS {
         let scaled = Scaled::of(&binary, count, exponent);
         exponent = scaled.exponent;
-        if let Some(round_up) = shortest_round_up(scaled.half, scaled.below_fits, scaled.above_fits)
-        {
+        if let Some(round_up) = scaled.rounding.round_up() {
             return Digits::new(scaled.digits + u64::from(round_up), count, scaled.exponent);
         }
     }
     unreachable!("17 significant digits read back as every double")
 }
 
-/// Whether the shortest form at one digit count rounds the truncated digits
-/// up: when both candidates read back, the closer one, halfway rounding up;
-/// `None` when neither reads back.
-fn shortest_round_up(half: Ordering, below_fits: bool, above_fits: bool) -> Option<bool> {
-    match (below_fits, above_fits) {
-        (true, true) => Some(half != Ordering::Less),
-        (below, above) if below || above => Some(above),
-        _ => None,
+/// Where the dropped digits of a shortest-form candidate sit, and which of
+/// its two neighbours read back as the number.
+struct Rounding {
+    /// The remainder against half a unit of the last kept digit.
+    half: Ordering,
+    /// The truncated digits read back as the number.
+    below_fits: bool,
+    /// The truncated digits plus one unit read back as the number.
+    above_fits: bool,
+}
+
+impl Rounding {
+    /// Whether the shortest form at one digit count rounds the truncated
+    /// digits up: when both candidates read back, the closer one, halfway
+    /// rounding up; `None` when neither reads back.
+    fn round_up(&self) -> Option<bool> {
+        match (self.below_fits, self.above_fits) {
+            (true, true) => Some(self.half != Ordering::Less),
+            (below, above) if below || above => Some(above),
+            _ => None,
+        }
     }
 }
 
@@ -260,9 +272,12 @@ fn shortest_from_one_scaling(binary: &Binary) -> Option<Digits> {
         } else {
             below_distance
         };
-        let below_fits = fits(lower_reach.cmp(&gap), binary.inclusive);
-        let above_fits = fits(above_distance.cmp(&gap), binary.inclusive);
-        if let Some(round_up) = shortest_round_up(half, below_fits, above_fits) {
+        let rounding = Rounding {
+            half,
+            below_fits: fits(lower_reach.cmp(&gap), binary.inclusive),
+            above_fits: fits(above_distance.cmp(&gap), binary.inclusive),
+        };
+        if let Some(round_up) = rounding.round_up() {
             return Some(Digits::new(
                 below + u64::from(round_up),
                 MAX_DIGITS - dropped,
@@ -322,7 +337,7 @@ impl NumberText {
 
     pub(crate) fn as_str(&self) -> &str {
         match self {
-            Self::Short { bytes, len } => ascii(&bytes[..*len]),
+            Self::Short { bytes, len: length } => ascii(&bytes[..*length]),
             Self::Long(text) => text,
         }
     }
@@ -354,12 +369,12 @@ impl NumberText {
     /// stack buffer.
     fn push(&mut self, more: &[u8]) {
         match self {
-            Self::Short { bytes, len } if *len + more.len() <= SHORT_TEXT_CAPACITY => {
-                bytes[*len..*len + more.len()].copy_from_slice(more);
-                *len += more.len();
+            Self::Short { bytes, len: length } if *length + more.len() <= SHORT_TEXT_CAPACITY => {
+                bytes[*length..*length + more.len()].copy_from_slice(more);
+                *length += more.len();
             }
-            Self::Short { bytes, len } => {
-                let mut text = String::from(ascii(&bytes[..*len]));
+            Self::Short { bytes, len: length } => {
+                let mut text = String::from(ascii(&bytes[..*length]));
                 text.push_str(ascii(more));
                 *self = Self::Long(text);
             }
@@ -403,12 +418,8 @@ struct Scaled {
     digits: u64,
     /// The power of ten of the first digit.
     exponent: i32,
-    /// The remainder against half a unit of the last digit.
-    half: Ordering,
-    /// The truncated digits read back as the number.
-    below_fits: bool,
-    /// The truncated digits plus one unit read back as the number.
-    above_fits: bool,
+    /// Where the remainder sits, and which neighbours read back.
+    rounding: Rounding,
 }
 
 /// The double as `mantissa × 2^binary_exponent` and the range of numbers
@@ -469,9 +480,11 @@ impl Scaled {
                     return Self {
                         digits: digits as u64,
                         exponent,
-                        half,
-                        below_fits: fits(below, binary.inclusive),
-                        above_fits: fits(above, binary.inclusive),
+                        rounding: Rounding {
+                            half,
+                            below_fits: fits(below, binary.inclusive),
+                            above_fits: fits(above, binary.inclusive),
+                        },
                     };
                 }
             }
@@ -644,23 +657,23 @@ impl Big {
 
     /// Subtracts `other`, which is not larger.
     fn sub(&mut self, other: &Self) {
-        let len = self.len.max(other.len);
+        let length = self.len.max(other.len);
         let mut borrow = false;
-        for (limb, &subtrahend) in self.limbs[..len].iter_mut().zip(&other.limbs[..len]) {
+        for (limb, &subtrahend) in self.limbs[..length].iter_mut().zip(&other.limbs[..length]) {
             let (difference, first) = limb.overflowing_sub(subtrahend);
             let (borrowed, second) = difference.overflowing_sub(u32::from(borrow));
             *limb = borrowed;
             borrow = first || second;
         }
-        self.len = len;
+        self.len = length;
     }
 
     fn cmp(&self, other: &Self) -> Ordering {
-        let len = self.len.max(other.len);
-        self.limbs[..len]
+        let length = self.len.max(other.len);
+        self.limbs[..length]
             .iter()
             .rev()
-            .cmp(other.limbs[..len].iter().rev())
+            .cmp(other.limbs[..length].iter().rev())
     }
 
     #[cfg(feature = "analysis")]

@@ -149,6 +149,8 @@ impl Asset {
                 term *= end.min(whole_start + 1.0) - start;
             } else if period == whole_end {
                 term *= end + 1.0 - whole_end;
+            } else {
+                // A whole period between the ends counts in full.
             }
 
             total += term;

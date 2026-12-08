@@ -121,6 +121,12 @@
   /* A control's and a row's side padding: 10 at a 13 px body, 5 in a dense
      area, or the tier's own. */
   --sheetwrite-pad-inline: var(--sheetwrite-tier-pad, calc(var(--sheetwrite-space-unit) * 2.5));
+  /* A list or table cell's padding (a dialog's rule list, sort levels, the
+     shortcuts table): the same for the header and every row, so text edges
+     line up down the list and the header sits as far from the first row as
+     the rows sit from each other. */
+  --sheetwrite-list-cell-block: var(--sheetwrite-space-sm);
+  --sheetwrite-list-cell-inline: var(--sheetwrite-pad-inline);
 
   /* Size tiers. A control is the tier's height, the pointer's target (data-
      density sets the tier): 32 px standard and 24 px compact (the ribbon,
@@ -137,7 +143,11 @@
     --sheetwrite-target,
     var(--sheetwrite-tier-row, calc(var(--sheetwrite-unit-length) * 7))
   );
-  --sheetwrite-size-check: var(--sheetwrite-tier-check, calc(var(--sheetwrite-unit-length) * 4));
+  /* A check, radio or switch box; --sheetwrite-checkbox-size is its hook. */
+  --sheetwrite-size-check: var(
+    --sheetwrite-checkbox-size,
+    var(--sheetwrite-tier-check, calc(var(--sheetwrite-unit-length) * 4))
+  );
   --sheetwrite-pill: calc(var(--sheetwrite-size-control) / 2);
 
   /* Radius scale, 2, 4, 6 and 8 at a 13 px body, times the host's scale.
@@ -243,6 +253,9 @@
     --sheetwrite-line,
     var(--sheetwrite-widget-border, var(--sheetwrite-grid-line, #eeeeee))
   );
+  /* The divider role: the hairline between a list's rows, under a header or
+     a tab strip. */
+  --sheetwrite-color-divider: var(--sheetwrite-color-border-subtle);
   --sheetwrite-color-border: color-mix(
     in srgb,
     var(--sheetwrite-color-text) 20%,
@@ -324,7 +337,6 @@
     var(--sheetwrite-color-text)
   );
   --sheetwrite-focus-color: var(--sheetwrite-color-accent);
-  --sheetwrite-disabled-opacity: var(--sheetwrite-menu-disabled-opacity, 0.5);
 
   /* Elevation: a contact shadow, an ambient one and a faint ring, so a raised
      surface separates on any page. The dark theme strengthens them below. */

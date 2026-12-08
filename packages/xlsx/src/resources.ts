@@ -38,6 +38,8 @@ export interface XlsxCodecContext {
   richErrorCodes?: readonly (RichErrorCode | undefined)[];
   /** On export, the file spelling of a formula that names linked workbooks (`[1]` for `[Budget.xlsx]`). */
   externalFormula?: (formula: string) => string;
+  /** On export, a cell formula on the named sheet with its GETPIVOTDATA calls over model pivots in Excel's model names. */
+  modelFormula?: (formula: string, sheet: string) => string;
   /** On export, the table that worksheet text cells refer to. */
   sharedStrings?: SharedStringTable;
   /** On export, the rich error values that worksheet error cells refer to. */

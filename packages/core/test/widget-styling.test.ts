@@ -68,9 +68,10 @@ function inject_style(css: string): void {
 }
 
 describe("built-in widget styling", () => {
-  // No widget paints a light-theme colour under a dark theme. The menu shadow
-  // and the disabled row opacity are the same in every theme. A fallback may
-  // also read a token, which tokens.css derives from the seeded colours.
+  // No widget paints a light-theme colour under a dark theme. The menu
+  // shadow, the disabled row opacity and the menu's lengths are the same in
+  // every theme, and may fall back to a radius role a host sets. A fallback
+  // may also read a token, which tokens.css derives from the seeded colours.
   it("derives every unseeded widget custom property from seeded ones", async () => {
     const { host } = await make_grid();
     const tokens = new Set(
@@ -84,6 +85,15 @@ describe("built-in widget styling", () => {
     const constants: Readonly<Record<string, true>> = {
       "--sheetwrite-menu-shadow": true,
       "--sheetwrite-menu-disabled-opacity": true,
+      "--sheetwrite-menu-row-height": true,
+      "--sheetwrite-menu-padding": true,
+      "--sheetwrite-menu-radius": true,
+    };
+    const radius_roles: Readonly<Record<string, true>> = {
+      "--sheetwrite-radius-mark": true,
+      "--sheetwrite-radius-control": true,
+      "--sheetwrite-radius-frame": true,
+      "--sheetwrite-radius-overlay": true,
     };
     const reads: { name: string; fallback: string }[] = [];
     for (const css of [
@@ -107,7 +117,7 @@ describe("built-in widget styling", () => {
     const problems = reads.filter(({ name, fallback }) => {
       if (seeded(name)) return false;
       const used = [...fallback.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1] ?? "");
-      if (constants[name]) return !used.every((read) => tokens.has(read));
+      if (constants[name]) return !used.every((read) => tokens.has(read) || radius_roles[read]);
       return used.length === 0 || !used.every((read) => seeded(read) || tokens.has(read));
     });
 
