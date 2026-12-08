@@ -82,14 +82,20 @@ export interface ExportFormulas {
   readonly formulas: ReadonlyMap<string, string>;
   /** The sources whose result is an array, which Excel needs marked as dynamic arrays. */
   readonly arrayFormulas: ReadonlySet<string>;
+  /**
+   * Why the engine refuses each source it refuses: one that does not parse,
+   * or a call Excel refuses at entry. Excel would remove such a formula, so
+   * its cell is written as its value.
+   */
+  readonly refusedFormulas: ReadonlyMap<string, string>;
 }
 
 /**
  * Convert the workbook's distinct formula sources to OOXML spelling and find
- * those whose result is an array, in one engine call that reads each source
- * once. Plain sources keep their spelling, and only a range can make one an
- * array, so a plain source without `:` skips the engine; a workbook with no
- * other formula leaves the engine unloaded.
+ * those whose result is an array and those the engine refuses, in one engine
+ * session. Plain sources keep their spelling, and only a range can make one
+ * an array, so a plain source without `:` skips the engine; a workbook with
+ * no other formula leaves the engine unloaded.
  */
 export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promise<ExportFormulas> {
   const sources = workbookFormulaSources(snapshot);
@@ -98,11 +104,19 @@ export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promis
   );
   const array_formulas = new Set<string>();
   const converted = new Map<string, string>();
+  const refused_formulas = new Map<string, string>();
   if (pending.length > 0) {
-    const exported = await withXlsxFormulaEngine((engine) => engine.exportFormulas(pending));
+    const { exported, refused } = await withXlsxFormulaEngine((engine) => ({
+      exported: engine.exportFormulas(pending),
+      refused: engine.refusedFormulas(pending),
+    }));
     for (const index of exported.arrayIndices) {
       const source = pending[index];
       if (source !== undefined) array_formulas.add(source);
+    }
+    for (const [index, reason] of refused) {
+      const source = pending[index];
+      if (source !== undefined) refused_formulas.set(source, reason);
     }
     for (let index = 0; index < pending.length; index += 1) {
       const source = pending[index];
@@ -113,12 +127,9 @@ export async function exportWorkbookFormulas(snapshot: WorkbookSnapshot): Promis
       converted.set(source, result);
     }
   }
-  if (pending.length === sources.length)
-    return { formulas: converted, arrayFormulas: array_formulas };
-
   const formulas = new Map(converted);
   for (const source of sources) {
     if (!formulas.has(source)) formulas.set(source, source);
   }
-  return { formulas, arrayFormulas: array_formulas };
+  return { formulas, arrayFormulas: array_formulas, refusedFormulas: refused_formulas };
 }

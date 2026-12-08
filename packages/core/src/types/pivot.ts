@@ -489,8 +489,8 @@ export interface PivotSourceField {
   /**
    * For a field of numbers, the date parts Excel's automatic grouping adds
    * when it is a date field put on Rows or Columns: years, quarters and
-   * months for dates over a whole year or more, months for dates in part of
-   * a year, none for one month. Empty otherwise.
+   * months for dates in two or more years, months and days for dates in two
+   * or more months of one year, none for one month. Empty otherwise.
    */
   automaticDateGroups: PivotDateGroupBy[];
 }

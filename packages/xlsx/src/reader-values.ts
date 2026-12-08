@@ -144,7 +144,7 @@ export function literalFromCell(
     return { kind: "literal", value: serial };
   }
   if (type === "e") {
-    // One of the seven error constants is an error value, as in Excel.
+    // One of the error constants a user can type is an error value, as in Excel.
     const error = CELL_ERROR_CODES.find((code) => code === value_text);
     if (error !== undefined) return { kind: "error", error };
     emitWarning(context, {

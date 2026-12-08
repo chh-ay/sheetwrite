@@ -23,8 +23,11 @@
 //! - Difference From and % Difference From leave the base item's own cells
 //!   blank; % Of shows them as 100%. `(previous)` of the first item and
 //!   `(next)` of the last are the item itself.
-//! - A cell without source rows whose base item has a value is `#NULL!`; a
-//!   cell whose base item has no value is blank.
+//! - Difference From counts a cell without source rows as 0, on either side.
+//!   For % Of and % Difference From, such a cell is `#NULL!` when its base
+//!   item has a value, and a cell whose base item has no value is blank. A
+//!   base item that lacks the cell's inner item gives a blank cell for every
+//!   calculation (verified in Excel 16.0.20625).
 //! - Running totals carry the total forward through items without values,
 //!   and an error carries forward too.
 //! - Ranks are dense: two items tied for first are both 1 and the next is 2.
@@ -472,11 +475,13 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
                     (Comparison::Difference | Comparison::PercentDifference, _) => Value::Blank,
                 };
             }
-            let base_value = axis
-                .path_below(along.group, along.base.level, &mut grid.path)
+            // A base item without the cell's inner item gives a blank cell,
+            // whatever the calculation (verified in Excel 16.0.20625).
+            axis.path_below(along.group, along.base.level, &mut grid.path)
                 .and_then(|()| axis.descend(base_item, &grid.path))
-                .map_or(Value::Blank, |group| grid.value_along(along, group));
-            compared(comparison, &own, &base_value)
+                .map_or(Value::Blank, |group| {
+                    compared(comparison, &own, &grid.value_along(along, group))
+                })
         })
     }
 
@@ -565,18 +570,37 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
     }
 }
 
-/// A cell's value compared with its base item's: blank when the base has
-/// none, `#NULL!` when only the base has one.
+/// A cell's value compared with its base item's. Difference From takes a
+/// blank on either side as 0; the percentages are blank when the base has
+/// no value and `#NULL!` when only the base has one.
 fn compared(comparison: Comparison, own: &Value, base: &Value) -> Value {
+    let percent_difference = match comparison {
+        Comparison::Difference => return difference(own, base),
+        Comparison::PercentDifference => true,
+        Comparison::Percent => false,
+    };
     match (own, base) {
         (_, Value::Blank) => Value::Blank,
         (Value::Blank, _) => Value::Error(FormulaError::Null),
-        (Value::Number(cell), Value::Number(base_number)) => match comparison {
-            Comparison::Difference => Value::number(cell - base_number),
-            Comparison::PercentDifference => ratio(&Value::Number(cell - base_number), base),
-            Comparison::Percent => ratio(own, base),
-        },
+        (Value::Number(cell), Value::Number(base_number)) if percent_difference => {
+            ratio(&Value::Number(cell - base_number), base)
+        }
+        (Value::Number(_), Value::Number(_)) => ratio(own, base),
         (Value::Number(_), other) | (other, _) => other.clone(),
+    }
+}
+
+/// Difference From: `own - base`, a blank on either side counting as 0, or
+/// the first error or text.
+fn difference(own: &Value, base: &Value) -> Value {
+    let as_number = |value: &Value| match value {
+        Value::Blank => Ok(0.0),
+        Value::Number(number) => Ok(*number),
+        Value::Text(_) | Value::Bool(_) | Value::Error(_) => Err(value.clone()),
+    };
+    match (as_number(own), as_number(base)) {
+        (Ok(cell), Ok(base_number)) => Value::number(cell - base_number),
+        (Err(other), _) | (Ok(_), Err(other)) => other,
     }
 }
 
@@ -787,7 +811,7 @@ mod tests {
     }
 
     /// Contextures, Pivot Table Show Difference: dates down, regions across,
-    /// and no East sales on Feb 20.
+    /// and no East sales on Feb 20. The expected values are Excel 16.0.20625's.
     fn weekly() -> Pivot {
         Pivot::new(
             &[&["Jan 15"], &["Jan 29"], &["Feb 20"], &["Feb 28"]],
@@ -816,29 +840,33 @@ mod tests {
 
     #[test]
     fn difference_from_previous_follows_excel() {
-        // The first date is blank, Feb 20 without East data is #NULL!, Feb
-        // 28 after it is blank, and the grand total row is blank.
+        // The first date and the grand total row are blank. Difference From
+        // counts Feb 20's missing East sales as 0, on both sides; % Difference
+        // From gives #NULL! for Feb 20 and leaves Feb 28 after it blank.
         let previous = BaseRef {
             base: Some(ROWS),
             item: BaseItem::Previous,
         };
-        let expected = |middle: Value| {
-            vec![
-                Value::Blank,
-                middle,
-                Value::Error(FormulaError::Null),
-                Value::Blank,
-                Value::Blank,
-            ]
-        };
         let pivot = weekly();
         assert_eq!(
             pivot.show(&ShowAs::Difference(previous.clone()), &east_column()),
-            expected(Value::Number(5.0))
+            [
+                Value::Blank,
+                Value::Number(5.0),
+                Value::Number(-15.0),
+                Value::Number(5.0),
+                Value::Blank
+            ]
         );
         assert_eq!(
             pivot.show(&ShowAs::PercentDifference(previous.clone()), &east_column()),
-            expected(Value::Number(0.5))
+            [
+                Value::Blank,
+                Value::Number(0.5),
+                Value::Error(FormulaError::Null),
+                Value::Blank,
+                Value::Blank
+            ]
         );
         // % Of shows the first item, its own base, as 100%.
         assert_eq!(
@@ -854,8 +882,8 @@ mod tests {
             pivot.show(&ShowAs::Difference(next), &east_column()),
             [
                 Value::Number(-5.0),
-                Value::Blank,
-                Value::Error(FormulaError::Null),
+                Value::Number(15.0),
+                Value::Number(-5.0),
                 Value::Blank,
                 Value::Blank
             ]

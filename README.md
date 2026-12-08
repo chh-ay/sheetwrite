@@ -93,7 +93,7 @@ Call `initSheetwrite()` with no arguments; you can call it more than once. To lo
 
 ## Formula engine
 
-The engine, `@sheetwrite/wasm`, installs with the core and computes every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table and data model. The first download holds the common functions. Families such as statistics, finance, text and pivot tables load the first time a formula needs them; until its family arrives, the formula shows `#LOADING!` and then recalculates. Node loads every family with the engine.
+The engine, `@sheetwrite/wasm`, installs with the core and computes every function, `LAMBDA`, `GROUPBY` and `PIVOTBY`, pivot table and data model. The first download holds the common functions. Families such as statistics, finance, text and pivot tables load the first time a formula needs them; until its family arrives, the formula shows `#GETTING_DATA` and then recalculates. Node loads every family with the engine.
 
 To load families before the first formula needs them, name them, or `"all"`:
 
