@@ -750,7 +750,7 @@
    without a popover's shadow. */
 .sheetwrite-dialog-listbox {
   max-height: calc(
-    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs)
+    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
   );
   box-shadow: none;
 }
@@ -1368,7 +1368,7 @@
 /* The three lists line up, as Excel's: each as tall as its seven rows. */
 .sheetwrite-format-cells-font .sheetwrite-dialog-listbox {
   height: calc(
-    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-control) + 2 * var(--sheetwrite-space-xs)
+    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
   );
 }
 

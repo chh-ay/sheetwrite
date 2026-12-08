@@ -15,6 +15,8 @@ import type {
   ChartShape,
 } from "@sheetwrite/core";
 import {
+  CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_POINTS,
   CHART_PALETTES,
   type ChartPaletteColor,
   chartPaletteColor,
@@ -179,18 +181,36 @@ export function shapeXml(
   return content === "" ? "" : `<c:spPr>${content}</c:spPr>`;
 }
 
-function marker_xml(
-  marker: ChartMarker | undefined,
-  automatic: ChartPaletteColor | undefined,
-): string {
-  if (marker === undefined && automatic === undefined) return "";
-  const symbol = marker?.symbol === undefined ? "" : `<c:symbol val="${marker.symbol}"/>`;
-  const size = marker?.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
+/**
+ * The marker a line or scatter series draws, in full. Excel reads an absent
+ * marker, symbol or size as its automatic marker, which varies by series, so
+ * the writer writes this: none on a line series without markers, and a
+ * circle of the automatic size otherwise.
+ */
+export function drawnMarker(kind: ChartKind, marker: ChartMarker | undefined): ChartMarker {
+  const symbol = marker === undefined && kind === "line" ? "none" : (marker?.symbol ?? "circle");
+  return symbol === "none"
+    ? { symbol }
+    : { symbol, size: marker?.size ?? CHART_AUTOMATIC_MARKER_POINTS };
+}
+
+function marker_xml(marker: ChartMarker, automatic: ChartPaletteColor | undefined): string {
+  const size = marker.size === undefined ? "" : `<c:size val="${marker.size}"/>`;
   const colors =
-    automatic && marker?.symbol !== "none"
+    automatic && marker.symbol !== "none"
       ? `<c:spPr>${fill_xml(automatic)}${line_xml(undefined, automatic)}</c:spPr>`
       : "";
-  return `<c:marker>${symbol}${size}${colors}</c:marker>`;
+  return `<c:marker><c:symbol val="${marker.symbol}"/>${size}${colors}</c:marker>`;
+}
+
+/**
+ * The line a line or scatter series draws. Excel draws an absent width with
+ * its own default and an absent scatter line as a line, so the writer writes
+ * this: the automatic width, and no line on a scatter series without one.
+ */
+export function drawnLine(kind: ChartKind, line: ChartLine | undefined): ChartLine {
+  if (kind === "scatter" && line === undefined) return { color: "none" };
+  return { width: CHART_AUTOMATIC_LINE_POINTS, ...line };
 }
 
 /** A `c:dLbls` for `labels`, or nothing without labels. */
@@ -224,8 +244,11 @@ export function seriesFormatXml(
   const round = kind === "pie" || kind === "doughnut";
   const line = LINE_KINDS.has(kind);
   const automatic = automatic_color(chart, index);
-  let xml = shapeXml(series, round ? undefined : automatic, line);
-  if (line) xml += marker_xml(series?.marker, automatic);
+  const shape = line ? { ...series, line: drawnLine(kind, series?.line) } : series;
+  let xml = shapeXml(shape, round ? undefined : automatic, line);
+  if (line) xml += marker_xml(drawnMarker(kind, series?.marker), automatic);
+  // Excel draws a negative bar without its fill unless told otherwise.
+  else if (kind === "column" || kind === "bar") xml += '<c:invertIfNegative val="0"/>';
   // A pie's palette colors its slices.
   if (round && chart.colors !== undefined) {
     for (let point = 0; point < points; point++) {
@@ -445,24 +468,27 @@ export function readSeriesFormat(
   const marker = xmlChild(series, "marker");
   const symbol = value_of(marker, "symbol");
   const size = number_of(marker, "size");
+  const markers = LINE_KINDS.has(chart.kind);
   return {
-    ...readShape(xmlChild(series, "spPr"), automatic, LINE_KINDS.has(chart.kind)),
+    ...readShape(xmlChild(series, "spPr"), automatic, markers),
     ...defined({
+      // Excel draws its automatic marker on a line or scatter series without one.
       marker:
-        marker &&
-        defined<ChartMarker>({
-          symbol:
-            symbol !== undefined && MARKER_SYMBOLS.has(symbol)
-              ? (symbol as ChartMarkerSymbol)
-              : undefined,
-          size:
-            size !== undefined &&
-            Number.isInteger(size) &&
-            size >= MIN_MARKER_POINTS &&
-            size <= MAX_MARKER_POINTS
-              ? size
-              : undefined,
-        }),
+        (marker &&
+          defined<ChartMarker>({
+            symbol:
+              symbol !== undefined && MARKER_SYMBOLS.has(symbol)
+                ? (symbol as ChartMarkerSymbol)
+                : undefined,
+            size:
+              size !== undefined &&
+              Number.isInteger(size) &&
+              size >= MIN_MARKER_POINTS &&
+              size <= MAX_MARKER_POINTS
+                ? size
+                : undefined,
+          })) ??
+        (markers ? {} : undefined),
       dataLabels: read_labels(xmlChild(series, "dLbls"), chart.dataLabels !== undefined),
     }),
   };
