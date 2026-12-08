@@ -38,6 +38,7 @@ use std::cmp::Ordering;
 
 use rustc_hash::FxHashMap;
 
+use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::types::{FormulaError, Value};
 
@@ -162,7 +163,7 @@ impl ShowAsAxis {
         };
         let mut order = Vec::new();
         for (group, parent, depth, key) in groups {
-            let (index, parent_index) = (group as usize, parent as usize);
+            let (index, parent_index) = (usize_from_u32(group), usize_from_u32(parent));
             axis.parents[index] = parent;
             axis.depths[index] = depth;
             axis.child_starts[parent_index + 1] += 1;
@@ -178,10 +179,10 @@ impl ShowAsAxis {
         let mut next = axis.child_starts.clone();
         axis.children = vec![0; order.len()];
         for group in order {
-            let parent = axis.parents[group as usize] as usize;
+            let parent = usize_from_u32(axis.parents[usize_from_u32(group)]);
             let slot = next[parent];
-            axis.positions[group as usize] = slot - axis.child_starts[parent];
-            axis.children[slot as usize] = group;
+            axis.positions[usize_from_u32(group)] = slot - axis.child_starts[parent];
+            axis.children[usize_from_u32(slot)] = group;
             next[parent] += 1;
         }
         axis
@@ -189,13 +190,16 @@ impl ShowAsAxis {
 
     fn parent(&self, group: u32) -> u32 {
         self.parents
-            .get(group as usize)
+            .get(usize_from_u32(group))
             .copied()
             .unwrap_or(NO_GROUP)
     }
 
     fn depth(&self, group: u32) -> u32 {
-        self.depths.get(group as usize).copied().unwrap_or_default()
+        self.depths
+            .get(usize_from_u32(group))
+            .copied()
+            .unwrap_or_default()
     }
 
     fn ancestor(&self, mut group: u32, depth: u32) -> u32 {
@@ -206,12 +210,14 @@ impl ShowAsAxis {
     }
 
     fn children(&self, group: u32) -> &[u32] {
-        let index = group as usize;
+        let index = usize_from_u32(group);
         match (
             self.child_starts.get(index),
             self.child_starts.get(index + 1),
         ) {
-            (Some(&start), Some(&end)) => &self.children[start as usize..end as usize],
+            (Some(&start), Some(&end)) => {
+                &self.children[usize_from_u32(start)..usize_from_u32(end)]
+            }
             _ => &[],
         }
     }
@@ -221,7 +227,7 @@ impl ShowAsAxis {
         path.clear();
         let mut current = group;
         while self.depth(current) > depth {
-            path.push(self.parts.get(current as usize)?.clone()?);
+            path.push(self.parts.get(usize_from_u32(current))?.clone()?);
             current = self.parent(current);
         }
         path.reverse();
@@ -274,7 +280,7 @@ impl Run {
                 } else {
                     self.ranked.len() - below
                 };
-                Value::Number(rank as f64)
+                Value::Number(f64_from_usize(rank))
             }
         }
     }
@@ -480,7 +486,7 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
         let anchor = axis.ancestor(along.group, along.base.level);
         let parent = axis.parent(anchor);
         let siblings = axis.children(parent);
-        let position = *axis.positions.get(anchor as usize)? as usize;
+        let position = usize_from_u32(*axis.positions.get(usize_from_u32(anchor))?);
         match item {
             BaseItem::Item(key) => {
                 let part = key_part(key).ok()?;
@@ -520,12 +526,12 @@ impl<'a, F: Fn(u32, u32) -> Value> ShowAsGrid<'a, F> {
             }
             let position = axis
                 .positions
-                .get(anchor as usize)
+                .get(usize_from_u32(anchor))
                 .copied()
                 .unwrap_or_default();
-            grid.runs
-                .get(&key)
-                .map_or(Value::Blank, |run| run.view(view, position as usize, &own))
+            grid.runs.get(&key).map_or(Value::Blank, |run| {
+                run.view(view, usize_from_u32(position), &own)
+            })
         })
     }
 
@@ -612,6 +618,7 @@ pub(crate) fn compare_by_value(left: &Value, right: &Value, descending: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::convert::u32_from_usize;
 
     /// An item's keys, outer first.
     type Path = &'static [&'static str];
@@ -640,13 +647,13 @@ mod tests {
         ids.insert(Vec::new(), ROOT);
         let mut entries = Vec::new();
         for path in paths {
-            let id = ids.len() as u32;
+            let id = u32_from_usize(ids.len());
             ids.insert(path.to_vec(), id);
             let parent = ids[&path[..path.len() - 1].to_vec()];
             entries.push((
                 id,
                 parent,
-                path.len() as u32,
+                u32_from_usize(path.len()),
                 Value::text(*path.last().unwrap()),
             ));
         }
