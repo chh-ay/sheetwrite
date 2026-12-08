@@ -43,7 +43,6 @@ export {
 } from "./conditional-format.js";
 export { predicateFormula } from "./conditional-formulas.js";
 export { dateToSerial, serialToDate } from "./date-serial.js";
-export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   DEFAULT_MAX_CHANGE,
   DEFAULT_MAX_ITERATIONS,
