@@ -164,6 +164,13 @@ impl Drop for FormulaTemplatesHold {
     }
 }
 
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        variant_size_differences,
+        reason = "one lookup result per ingested formula, returned and matched at once; boxing the tree would allocate on every hit"
+    )
+)]
 enum Lookup {
     /// The formula's tree, built from a kept formula, and what its parse
     /// would find.
@@ -526,28 +533,33 @@ impl Template {
             let value = match *site {
                 RefSite::Fixed => SiteValue::Fixed,
                 RefSite::Cell((start, end)) => {
-                    let Some((row, col, flags)) =
+                    let Some(CellRef { row, column, flags }) =
                         same_then_cell(text, (text_at, start), body, &mut body_at)
                     else {
                         return false;
                     };
                     text_at = end;
-                    SiteValue::Cell(row, col, flags)
+                    SiteValue::Cell(row, column, flags)
                 }
                 RefSite::Range((first_start, first_end), (last_start, last_end)) => {
-                    let Some((row, col, flags)) =
+                    let Some(start_cell) =
                         same_then_cell(text, (text_at, first_start), body, &mut body_at)
                     else {
                         return false;
                     };
-                    let Some((end_row, end_col, end_flags)) =
+                    let Some(end_cell) =
                         same_then_cell(text, (first_end, last_start), body, &mut body_at)
                     else {
                         return false;
                     };
                     text_at = last_end;
-                    let (r0, c0, r1, c1, range_flags) =
-                        normalize_range(row, col, flags, end_row, end_col, end_flags);
+                    let AreaRef {
+                        first_row: r0,
+                        first_column: c0,
+                        last_row: r1,
+                        last_column: c1,
+                        flags: range_flags,
+                    } = normalize_range(start_cell, end_cell);
                     SiteValue::Range(r0, c0, r1, c1, range_flags)
                 }
             };
@@ -556,9 +568,6 @@ impl Template {
         text.get(text_at..) == body.as_bytes().get(body_at..)
     }
 }
-
-/// The row, column and `$` markers of a cell reference.
-type CellParts = (u32, u32, RefFlags);
 
 /// The cell reference in `body` at `*body_at` after the text between
 /// `gap.0` and `gap.1` of `text`, when `body` repeats that text there; it
@@ -571,21 +580,21 @@ fn same_then_cell(
     gap: (usize, usize),
     body: &str,
     body_at: &mut usize,
-) -> Option<CellParts> {
+) -> Option<CellRef> {
     let between = text.get(gap.0..gap.1)?;
     let start = body_at.checked_add(between.len())?;
     if body.as_bytes().get(*body_at..start)? != between {
         return None;
     }
     let rest = body.as_bytes().get(start..)?;
-    let len = rest
+    let length = rest
         .iter()
         .position(|&byte| {
             byte.is_ascii()
                 && !(byte.is_ascii_alphanumeric() || matches!(byte, b'$' | b'_' | b'.' | b'\\'))
         })
         .unwrap_or(rest.len());
-    *body_at = start + len;
+    *body_at = start + length;
     parse_a1(body.get(start..*body_at)?)
 }
 

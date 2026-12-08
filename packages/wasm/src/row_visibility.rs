@@ -211,17 +211,18 @@ impl RowVisibility {
         };
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        let size = std::mem::size_of::<HiddenRuns>();
+        let size = size_of::<HiddenRuns>();
         metadata.add_payload(size, size);
         metadata.add_vec::<RowRun>(runs.manual.len(), runs.manual.capacity());
         metadata.add_vec::<RowRun>(runs.filtered.len(), runs.filtered.capacity());
     }
 
     pub(crate) fn write_transfer(&self, out: &mut Writer) {
-        let (manual, filtered) = self.0.as_deref().map_or((&[][..], &[][..]), |runs| {
-            ((&*runs.manual), (&*runs.filtered))
-        });
-        for runs in [manual, filtered] {
+        let run_lists = self
+            .0
+            .as_deref()
+            .map_or([&[][..], &[][..]], |runs| [&*runs.manual, &*runs.filtered]);
+        for runs in run_lists {
             out.usize(runs.len());
             for run in runs {
                 out.u32(run.start);

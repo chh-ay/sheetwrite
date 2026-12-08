@@ -106,7 +106,7 @@ function DataModelShowcase() {
               props={{
                 filename: "sheetwrite-data-model.xlsx",
                 opens:
-                  "Excel shows the tables, and the pivot's current values as plain cells, without a data model: no relationships, no measure and no PivotTable.",
+                  "Excel for Windows lists the relationships and the measure in its data model, and shows the pivot as a PivotTable over the model, which it refreshes.",
                 check: "showcase-download-data-model",
               }}
             />

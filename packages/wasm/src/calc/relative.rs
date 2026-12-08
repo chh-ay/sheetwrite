@@ -13,7 +13,12 @@ use super::*;
 /// translates a copy here only at a cell where [`relative_reach`] says the
 /// shift could not keep every reference in the sheet.
 pub(crate) fn translate_relative_refs(ast: &mut Ast, row_delta: i64, col_delta: i64) {
-    if !translate_relative_refs_inner(ast, row_delta, col_delta, false) {
+    let translation = Translation {
+        row_delta,
+        col_delta,
+        wrap: false,
+    };
+    if !translate_relative_refs_inner(ast, translation) {
         *ast = Ast::InvalidRef;
     }
 }
@@ -111,30 +116,12 @@ fn add_children_reach(ast: &Ast, depth: usize, reach: &mut (u32, u32)) {
 /// or column wraps around to the first, so a name can refer to cells above
 /// or left of the cell that uses it.
 pub(crate) fn translate_name_refs(ast: &mut Ast, row: u32, col: u32) {
-    translate_relative_refs_inner(ast, i64::from(row), i64::from(col), true);
-}
-
-/// A coordinate moved by `delta` unless it is absolute. Past the sheet it is
-/// `None`, or with `wrap` the coordinate it reaches from the other edge.
-fn translated_coordinate(
-    value: u32,
-    delta: i64,
-    absolute: bool,
-    axis: Axis,
-    wrap: bool,
-) -> Option<u32> {
-    if absolute {
-        return Some(value);
-    }
-    let shifted = i64::from(value).checked_add(delta)?;
-    let translated = if wrap {
-        shifted.rem_euclid(i64::from(axis.len()))
-    } else {
-        shifted
+    let translation = Translation {
+        row_delta: i64::from(row),
+        col_delta: i64::from(col),
+        wrap: true,
     };
-    u32::try_from(translated)
-        .ok()
-        .filter(|&index| index < axis.len())
+    translate_relative_refs_inner(ast, translation);
 }
 
 /// Put one axis of a range back in order after a wrapping translation moved
@@ -149,120 +136,177 @@ const fn order_wrapped_edges(start: &mut u32, end: &mut u32, flags: &mut RangeFl
     }
 }
 
-fn translate_relative_refs_inner(
-    ast: &mut Ast,
+/// How [`translate_relative_refs_inner`] moves the relative parts of
+/// references: by `row_delta` rows and `col_delta` columns, wrapping around
+/// to the other edge of the sheet when `wrap` is set.
+#[derive(Clone, Copy)]
+struct Translation {
     row_delta: i64,
     col_delta: i64,
     wrap: bool,
-) -> bool {
-    let row = |value, absolute| translated_coordinate(value, row_delta, absolute, Axis::Row, wrap);
-    let col = |value, absolute| translated_coordinate(value, col_delta, absolute, Axis::Col, wrap);
+}
+
+/// The corners and `$` markers of a range reference, borrowed from its node
+/// so that [`Translation::move_range`] can move them in place.
+struct RangeCorners<'a> {
+    row_start: &'a mut u32,
+    col_start: &'a mut u32,
+    row_end: &'a mut u32,
+    col_end: &'a mut u32,
+    flags: &'a mut RangeFlags,
+}
+
+impl<'a> RangeCorners<'a> {
+    /// The corners of a range reference to a sheet named in its own text.
+    const fn of_detached(reference: &'a mut DetachedRangeRef) -> Self {
+        let DetachedRangeRef {
+            sheet: _,
+            row_start,
+            col_start,
+            row_end,
+            col_end,
+            flags,
+        } = reference;
+
+        Self {
+            row_start,
+            col_start,
+            row_end,
+            col_end,
+            flags,
+        }
+    }
+
+    /// The corners of a 3-D reference, which every sheet of its span shares.
+    const fn of_span(span: &'a mut SheetSpanRef) -> Self {
+        let SheetSpanRef {
+            row_start,
+            col_start,
+            row_end,
+            col_end,
+            flags,
+            ..
+        } = span;
+
+        Self {
+            row_start,
+            col_start,
+            row_end,
+            col_end,
+            flags,
+        }
+    }
+}
+
+impl Translation {
+    /// The row `value` after this translation; see [`Self::coordinate`].
+    fn row(self, value: u32, absolute: bool) -> Option<u32> {
+        self.coordinate(value, self.row_delta, absolute, Axis::Row)
+    }
+
+    /// The column `value` after this translation; see [`Self::coordinate`].
+    fn col(self, value: u32, absolute: bool) -> Option<u32> {
+        self.coordinate(value, self.col_delta, absolute, Axis::Col)
+    }
+
+    /// A coordinate on `axis` moved by `delta` unless it is absolute. Past
+    /// the sheet it is `None`, or with `wrap` the coordinate it reaches from
+    /// the other edge.
+    fn coordinate(self, value: u32, delta: i64, absolute: bool, axis: Axis) -> Option<u32> {
+        if absolute {
+            return Some(value);
+        }
+        let shifted = i64::from(value).checked_add(delta)?;
+        let translated = if self.wrap {
+            shifted.rem_euclid(i64::from(axis.len()))
+        } else {
+            shifted
+        };
+        u32::try_from(translated)
+            .ok()
+            .filter(|&index| index < axis.len())
+    }
+
+    /// Move the cell reference at (`row`, `col`) in place. Returns false,
+    /// leaving it as it was, when it would leave the sheet.
+    fn move_cell(self, row: &mut u32, col: &mut u32, flags: RefFlags) -> bool {
+        let (Some(next_row), Some(next_col)) = (
+            self.row(*row, flags.row_abs()),
+            self.col(*col, flags.col_abs()),
+        ) else {
+            return false;
+        };
+        *row = next_row;
+        *col = next_col;
+        true
+    }
+
+    /// Move the range reference with `corners` in place, putting its edges
+    /// back in order after a wrap. Returns false, leaving it as it was, when
+    /// a corner would leave the sheet.
+    fn move_range(self, corners: RangeCorners<'_>) -> bool {
+        let RangeCorners {
+            row_start: r0,
+            col_start: c0,
+            row_end: r1,
+            col_end: c1,
+            flags,
+        } = corners;
+
+        let (Some(next_r0), Some(next_c0), Some(next_r1), Some(next_c1)) = (
+            self.row(*r0, flags.start.row_abs()),
+            self.col(*c0, flags.start.col_abs()),
+            self.row(*r1, flags.end.row_abs()),
+            self.col(*c1, flags.end.col_abs()),
+        ) else {
+            return false;
+        };
+        (*r0, *c0, *r1, *c1) = (next_r0, next_c0, next_r1, next_c1);
+        if self.wrap {
+            order_wrapped_edges(r0, r1, flags, true);
+            order_wrapped_edges(c0, c1, flags, false);
+        }
+        true
+    }
+}
+
+/// Move the relative references in `ast` by `translation`. Returns false
+/// when `ast` is itself a reference that would leave the sheet; a child that
+/// would becomes `#REF!` in place.
+fn translate_relative_refs_inner(ast: &mut Ast, translation: Translation) -> bool {
     // A child that leaves the sheet becomes `#REF!`; its parent stays.
     let mut translate_child = |child: &mut Ast| {
-        if !translate_relative_refs_inner(child, row_delta, col_delta, wrap) {
+        if !translate_relative_refs_inner(child, translation) {
             *child = Ast::InvalidRef;
         }
         false
     };
     match ast {
-        Ast::Cell(r, c, flags) | Ast::AbsCell(_, r, c, flags) => {
-            let (Some(next_row), Some(next_col)) =
-                (row(*r, flags.row_abs()), col(*c, flags.col_abs()))
-            else {
-                return false;
-            };
-            *r = next_row;
-            *c = next_col;
-            true
+        Ast::Cell(row, col, flags) | Ast::AbsCell(_, row, col, flags) => {
+            translation.move_cell(row, col, *flags)
         }
         Ast::SheetCell(reference) => {
             let DetachedCellRef {
                 sheet: _,
-                row: r,
-                col: c,
+                row,
+                col,
                 flags,
             } = &mut **reference;
 
-            let (Some(next_row), Some(next_col)) =
-                (row(*r, flags.row_abs()), col(*c, flags.col_abs()))
-            else {
-                return false;
-            };
-            *r = next_row;
-            *c = next_col;
-            true
+            translation.move_cell(row, col, *flags)
         }
-        Ast::Range(r0, c0, r1, c1, flags) | Ast::AbsRange(_, r0, c0, r1, c1, flags) => {
-            let (Some(next_r0), Some(next_c0), Some(next_r1), Some(next_c1)) = (
-                row(*r0, flags.start.row_abs()),
-                col(*c0, flags.start.col_abs()),
-                row(*r1, flags.end.row_abs()),
-                col(*c1, flags.end.col_abs()),
-            ) else {
-                return false;
-            };
-            (*r0, *c0, *r1, *c1) = (next_r0, next_c0, next_r1, next_c1);
-            if wrap {
-                order_wrapped_edges(r0, r1, flags, true);
-                order_wrapped_edges(c0, c1, flags, false);
-            }
-            true
-        }
-        Ast::SheetRange(reference) => {
-            let DetachedRangeRef {
-                sheet: _,
-                row_start: r0,
-                col_start: c0,
-                row_end: r1,
-                col_end: c1,
+        Ast::Range(row_start, col_start, row_end, col_end, flags)
+        | Ast::AbsRange(_, row_start, col_start, row_end, col_end, flags) => translation
+            .move_range(RangeCorners {
+                row_start,
+                col_start,
+                row_end,
+                col_end,
                 flags,
-            } = &mut **reference;
-
-            let (Some(next_r0), Some(next_c0), Some(next_r1), Some(next_c1)) = (
-                row(*r0, flags.start.row_abs()),
-                col(*c0, flags.start.col_abs()),
-                row(*r1, flags.end.row_abs()),
-                col(*c1, flags.end.col_abs()),
-            ) else {
-                return false;
-            };
-            (*r0, *c0, *r1, *c1) = (next_r0, next_c0, next_r1, next_c1);
-            if wrap {
-                order_wrapped_edges(r0, r1, flags, true);
-                order_wrapped_edges(c0, c1, flags, false);
-            }
-            true
-        }
-        Ast::SheetSpan(span) => {
-            let (Some(row_start), Some(col_start), Some(row_end), Some(col_end)) = (
-                row(span.row_start, span.flags.start.row_abs()),
-                col(span.col_start, span.flags.start.col_abs()),
-                row(span.row_end, span.flags.end.row_abs()),
-                col(span.col_end, span.flags.end.col_abs()),
-            ) else {
-                return false;
-            };
-            (span.row_start, span.col_start) = (row_start, col_start);
-            (span.row_end, span.col_end) = (row_end, col_end);
-            if wrap {
-                order_wrapped_edges(
-                    &mut span.row_start,
-                    &mut span.row_end,
-                    &mut span.flags,
-                    true,
-                );
-                order_wrapped_edges(
-                    &mut span.col_start,
-                    &mut span.col_end,
-                    &mut span.flags,
-                    false,
-                );
-            }
-            true
-        }
-        Ast::LetSlot { expression, .. } => {
-            translate_relative_refs_inner(expression, row_delta, col_delta, wrap)
-        }
+            }),
+        Ast::SheetRange(reference) => translation.move_range(RangeCorners::of_detached(reference)),
+        Ast::SheetSpan(span) => translation.move_range(RangeCorners::of_span(span)),
+        Ast::LetSlot { expression, .. } => translate_relative_refs_inner(expression, translation),
         Ast::Func(..)
         | Ast::UnknownFunc(_)
         | Ast::Bin(..)

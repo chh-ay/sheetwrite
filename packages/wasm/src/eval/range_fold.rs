@@ -10,7 +10,7 @@ use super::value::aggregate_number;
 use super::{literal_cell_value, produces_array_with, EvalPass, Shapes};
 
 use crate::calc::{Ast, Func};
-use crate::cells::{payload_num, CellStorage};
+use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{
@@ -197,7 +197,7 @@ impl CellStore {
             return Ok(false);
         };
 
-        let (kinds, payloads) = sources.raw();
+        let RawCells { kinds, payloads } = sources.raw();
         let row_start = range.row_start as usize;
         let col_start = range.col_start as usize;
 
@@ -264,7 +264,7 @@ fn fold_paged_number_column(
     let mut start = column.start;
     while start < column.end {
         let run = cells.run(start, column.end);
-        let (kinds, _) = run.clean_sources()?;
+        let kinds = run.clean_sources()?.kinds;
         if kinds
             .iter()
             .any(|&kind| kind != KIND_EMPTY && kind != KIND_NUMBER)
@@ -278,8 +278,8 @@ fn fold_paged_number_column(
     while start < column.end {
         let run = cells.run(start, column.end);
         let folded = match run.clean_sources()? {
-            ([], _) => Some(Ok(())),
-            (kinds, payloads) => fold.push_number_column(kinds, payloads),
+            RawCells { kinds: [], .. } => Some(Ok(())),
+            RawCells { kinds, payloads } => fold.push_number_column(kinds, payloads),
         };
         match folded {
             Some(Ok(())) => {}
@@ -293,6 +293,10 @@ fn fold_paged_number_column(
 }
 
 /// How the accumulator reads one `SUM` argument.
+#[expect(
+    variant_size_differences,
+    reason = "a stack value per `SUM` argument; boxing the range would allocate per argument on the common path"
+)]
 enum SumArg {
     Range(CellRange),
     /// A value; `reference` marks a one-cell reference, whose text and
@@ -430,7 +434,7 @@ mod tests {
         store.recompute(sheet);
 
         let number = |row| store.get_cell(sheet, row, 3).num();
-        assert_eq!(number(0), (0..50).sum::<i32>() as f64 - 10.0);
+        assert_eq!(number(0), f64::from((0..50).sum::<i32>()) - 10.0);
         assert_eq!(number(1), 49.0);
         assert_eq!(number(2), 50.0);
         assert_eq!(number(3), 0.0);

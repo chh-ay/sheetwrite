@@ -2,7 +2,7 @@
 //! rows, coordinated so that source writes detach spills and dirty the
 //! formulas that read them.
 
-use crate::cells::CellStorage;
+use crate::cells::{CellStorage, PagedShape, SourceCell};
 use crate::formula_slots::FormulaStore;
 use crate::graph::SheetFormulas;
 use crate::memory::StoreMemoryStats;
@@ -12,7 +12,7 @@ use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError};
+use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,
@@ -22,8 +22,19 @@ pub(crate) struct SheetData {
 }
 
 impl SheetData {
-    pub(crate) fn new(n_cols: usize, row_count: usize) -> Self {
-        Self::try_new(n_cols, row_count).expect("trusted dense sheet dimensions")
+    /// A sheet with no rows or columns, as a removed sheet's slot keeps.
+    pub(crate) fn empty() -> Self {
+        Self::with_cells(CellStorage::empty())
+    }
+
+    /// The error stored as `payload` at (`row`, `col`) and its window kind:
+    /// `KIND_ERROR` for a typed constant, which paints its text even when it
+    /// is `#GETTING_DATA`, else `KIND_STRING`, as a formula's result, which
+    /// paints a loading bar for `#GETTING_DATA`.
+    pub(crate) fn stored_error(&self, row: usize, col: usize, payload: u64) -> (FormulaError, u8) {
+        let typed = self.cells.source_kind_at(self.cells.idx(row, col)) == KIND_ERROR;
+        let kind = if typed { KIND_ERROR } else { KIND_STRING };
+        (FormulaError::of_payload(payload), kind)
     }
 
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {
@@ -38,20 +49,8 @@ impl SheetData {
         )?))
     }
 
-    pub(crate) fn new_paged(
-        n_cols: usize,
-        row_count: usize,
-        chunk_rows: usize,
-        byte_budget: usize,
-        max_dirty_cells: usize,
-    ) -> Result<Self, String> {
-        Ok(Self::with_cells(CellStorage::new_paged(
-            n_cols,
-            row_count,
-            chunk_rows,
-            byte_budget,
-            max_dirty_cells,
-        )?))
+    pub(crate) fn new_paged(shape: PagedShape) -> Result<Self, String> {
+        Ok(Self::with_cells(CellStorage::new_paged(shape)?))
     }
 
     fn with_cells(cells: CellStorage) -> Self {
@@ -76,9 +75,7 @@ impl SheetData {
         &mut self,
         row: usize,
         col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
+        cell: SourceCell,
         dirty_revision: Option<u64>,
     ) -> bool {
         if let Some(revision) = dirty_revision {
@@ -87,19 +84,11 @@ impl SheetData {
             }
         }
         self.prepare_cell_write(row, col);
-        self.cells
-            .write_cell(row, col, kind, payload, style, dirty_revision)
+        self.cells.write_cell(row, col, cell, dirty_revision)
     }
 
-    pub(crate) fn hydrate_cell(
-        &mut self,
-        row: usize,
-        col: usize,
-        kind: u8,
-        payload: u64,
-        style: u32,
-    ) -> bool {
-        if !self.cells.hydrate_cell(row, col, kind, payload, style) {
+    pub(crate) fn hydrate_cell(&mut self, row: usize, col: usize, cell: SourceCell) -> bool {
+        if !self.cells.hydrate_cell(row, col, cell) {
             return false;
         }
         self.prepare_cell_write(row, col);

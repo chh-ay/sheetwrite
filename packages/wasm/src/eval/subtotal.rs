@@ -3,6 +3,7 @@
 //! AGGREGATE, which Excel skips so that a subtotal is not counted twice.
 
 use crate::calc::{Ast, Func};
+use crate::convert::{excel_integer, u32_from_usize, usize_from_u32};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
 use crate::types::{
@@ -100,10 +101,7 @@ fn subtotal_code(value: &Value, missing: bool) -> SubtotalCode {
         return Err(FormulaError::Value);
     }
     let number = number_from_value(value)?;
-    if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
-        return Err(FormulaError::Num);
-    }
-    match number.trunc() as i64 {
+    match excel_integer(number)? {
         code @ 1..=11 => Ok((code, SkippedRows::Filtered)),
         code @ 101..=111 => Ok((code - 100, SkippedRows::Hidden)),
         _ => Err(FormulaError::Value),
@@ -236,13 +234,14 @@ impl SubtotalReader<'_> {
 
         let view = RangeView::clipped(self.store, range, depth)?;
         let (rows, cols) = view.shape();
-        let cells = (rows as u64).saturating_mul(cols as u64);
+        // A product past usize is past the limit too, so saturating is exact.
+        let cells = u64::try_from(rows.saturating_mul(cols)).unwrap_or(u64::MAX);
         if cells > RANGE_CELL_LIMIT || self.cells.saturating_add(cells) > RANGE_CELL_LIMIT {
             return Err(FormulaError::Num);
         }
         self.cells += cells;
 
-        let data = &self.store.sheets[range.sheet as usize];
+        let data = &self.store.sheets[usize_from_u32(range.sheet)];
         let skipped = self.skipped;
         let slots = &self.store.formula_slots;
         let mut hidden = if skips {
@@ -251,7 +250,7 @@ impl SubtotalReader<'_> {
             HiddenRowCursor::default()
         };
         let skips_formula = |row: usize, col: usize| {
-            skips && skipped.skips_cell(data, row as u32, col as u32, slots)
+            skips && skipped.skips_cell(data, u32_from_usize(row), u32_from_usize(col), slots)
         };
         if self.folding {
             view.scan_visible(&mut hidden, skips_formula, pass, &mut self.fold)?;

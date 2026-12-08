@@ -9,6 +9,7 @@ import {
   clearFilters,
   filterBySelection,
   reapplyFilter,
+  selectionStraddlesTable,
   setColumnFilterIn,
   toggleAutoFilter,
 } from "./autofilter-commands.js";
@@ -34,6 +35,7 @@ import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
+import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
@@ -48,6 +50,7 @@ import {
   validateTransactionResources,
 } from "./document-protocol.js";
 import { DomOverlay } from "./dom-overlay.js";
+import { h } from "./dom.js";
 import { type EditDraftSink, registerEditDraft } from "./edit-draft.js";
 import {
   engineFailedError,
@@ -840,6 +843,7 @@ export class GridImpl implements Grid {
     "chart-activate": new Set(),
     "engine-failed": new Set(),
     "key-bindings-change": new Set(),
+    "custom-lists-change": new Set(),
   };
 
   /** Which renderer actually constructed; set by `create_renderer`. */
@@ -1326,6 +1330,10 @@ export class GridImpl implements Grid {
         this.load_command(import("./table-commands.js"), ({ tableRowCommand: set_row }) => {
           if (!this.lifetime.closed) set_row(this.cell_commands(), table, part, on);
         }),
+      filterHeader: (table) =>
+        this.load_command(import("./table-commands.js"), ({ tableFilterHeaderCommand: filter }) => {
+          if (!this.lifetime.closed) filter(this.cell_commands(), table);
+        }),
       regions: async () => {
         const { tableRegion: table_region } = await import("./table-styles.js");
         return (table) => table_region(table, this.theme);
@@ -1373,26 +1381,43 @@ export class GridImpl implements Grid {
     const config = this.config;
     this.create_toolbar(config);
 
-    this.viewport_el = document.createElement("div");
-    this.viewport_el.className = "sheetwrite-viewport";
-    this.viewport_el.style.cssText = `position:absolute;left:0;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.viewport_el = h("div", {
+      class: "sheetwrite-viewport",
+      style: {
+        position: "absolute",
+        left: "0",
+        right: "0",
+        top: `${this.toolbar_height}px`,
+        bottom: `${this.tab_bar_height}px`,
+      },
+    });
     host.appendChild(this.viewport_el);
 
-    this.scroller = document.createElement("div");
-    this.scroller.className = "sheetwrite-scroller";
-    this.scroller.style.cssText = "position:absolute;inset:0;overflow:auto;will-change:transform;";
-    this.sizer = document.createElement("div");
-    this.sizer.className = "sheetwrite-sizer";
-    this.scroller.appendChild(this.sizer);
+    this.sizer = h("div", "sheetwrite-sizer");
+    this.scroller = h(
+      "div",
+      {
+        class: "sheetwrite-scroller",
+        style: { position: "absolute", inset: "0", overflow: "auto", willChange: "transform" },
+      },
+      this.sizer,
+    );
     this.viewport_el.appendChild(this.scroller);
 
     // The side panel docks on the right edge, between the ribbon and the tab
     // bar. On a narrow grid it covers the cells, so it stacks above their
     // overlays (selection, editor, objects: up to 7) and below menus (1000).
-    this.panel_host = document.createElement("div");
-    this.panel_host.className = "sheetwrite-panel-host";
-    this.panel_host.hidden = true;
-    this.panel_host.style.cssText = `position:absolute;z-index:8;right:0;top:${this.toolbar_height}px;bottom:${this.tab_bar_height}px;`;
+    this.panel_host = h("div", {
+      class: "sheetwrite-panel-host",
+      hidden: true,
+      style: {
+        position: "absolute",
+        zIndex: "8",
+        right: "0",
+        top: `${this.toolbar_height}px`,
+        bottom: `${this.tab_bar_height}px`,
+      },
+    });
     this.panel_width = new PanelWidth(
       () => this.host.clientWidth,
       () => {
@@ -1528,6 +1553,7 @@ export class GridImpl implements Grid {
       anchorCell: (row, col) => this.anchor_cell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       rowSpan: (first, last) => this.row_span(first, last),
+      customLists: () => allCustomLists(this.config?.customLists),
       clearSelection: () => this.clear_selection(),
       emitSelection: () => this.emit_selection(),
       scrollToCell: (addr) => this.scrollToCell(addr),
@@ -1751,11 +1777,19 @@ export class GridImpl implements Grid {
       // table's and of a pivot's fields, as in Excel.
       filterHeaders: () => {
         const spans: FilterHeaderSpan[] = [];
-        for (const { autoFilter: auto_filter } of filterScopes(this.sheet())) {
+        for (const { autoFilter: auto_filter, hiddenButtons: hidden } of filterScopes(
+          this.sheet(),
+        )) {
           const range = auto_filter?.range;
           const row = range ? this.to_view_row(range.start.row) : null;
-          if (range && row !== null)
+          if (!range || row === null) continue;
+          if (!hidden) {
             spans.push({ row, start: range.start.col, end: range.end.col });
+            continue;
+          }
+          for (let col = range.start.col; col <= range.end.col; col++) {
+            if (!hidden.has(col)) spans.push({ row, start: col, end: col });
+          }
         }
         for (const button of this.pivot_field_buttons()) {
           const view_row = this.to_view_row(button.row);
@@ -2327,16 +2361,14 @@ export class GridImpl implements Grid {
   }
 
   private build_tab_bar(): void {
-    const bar = document.createElement("div");
-    bar.className = "sheetwrite-scope sheetwrite-tabbar";
-    bar.dataset.size = "sm";
     // Positioning is behavior (the viewport ends above the bar); its height
     // and everything cosmetic live in tabs.css behind CSS custom properties
     // seeded from the theme, so host CSS can restyle freely.
-    bar.style.position = "absolute";
-    bar.style.left = "0";
-    bar.style.right = "0";
-    bar.style.bottom = "0";
+    const bar = h("div", {
+      class: "sheetwrite-scope sheetwrite-tabbar",
+      "data-density": "compact",
+      style: { position: "absolute", left: "0", right: "0", bottom: "0" },
+    });
     this.host.appendChild(bar);
     this.tab_bar = bar;
     this.chrome_resized?.observe(bar);
@@ -3313,7 +3345,7 @@ export class GridImpl implements Grid {
 
   /** The one detached 2D context that auto-fit measures text with; `trimMemory` drops it. */
   private measurement_context(): CanvasRenderingContext2D | null {
-    this.measure_context ??= document.createElement("canvas").getContext("2d");
+    this.measure_context ??= h("canvas").getContext("2d");
     return this.measure_context;
   }
 
@@ -4468,7 +4500,18 @@ export class GridImpl implements Grid {
       this.with_dialogs(import("./sort-dialog.js")),
       ([{ sortDialogCommand: sort_dialog }, dialogs]) => {
         if (this.lifetime.closed) return;
-        sort_dialog({ dialogs, cells: this.cell_commands() });
+        sort_dialog({
+          dialogs,
+          cells: this.cell_commands(),
+          lists: {
+            user: () => this.config?.customLists ?? [],
+            change: (lists) => {
+              this.setConfig({ ...this.config, customLists: lists });
+              const copy = lists.map((list) => [...list]);
+              for (const fn of this.listeners["custom-lists-change"]) fn({ lists: copy });
+            },
+          },
+        });
       },
     );
   }
@@ -4850,13 +4893,22 @@ export class GridImpl implements Grid {
     if (!Number.isFinite(zoom)) return;
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
     if (next === this.zoom) return;
-    // The split bars stay where they are in the window, as Excel's xSplit and
-    // ySplit, and every pane keeps its first cell at the new zoom.
+    // Every pane keeps its first cell at the new zoom, and the split bars
+    // move with the cells, so each leading pane keeps its rows and columns
+    // (Excel 16.0.20625 doubles xSplit and ySplit at 200%).
+    const ratio = next / this.zoom;
     const split = this.geometry.split();
     const top_left = split ? this.with_top_left_cell(split).topLeftCell : undefined;
+    if (split) {
+      this.splits.set(this.active_sheet, {
+        ...split,
+        x: Math.round(split.x * ratio),
+        y: Math.round(split.y * ratio),
+      });
+    }
     const view = this.geometry.splitView;
-    view.top *= next / this.zoom;
-    view.left *= next / this.zoom;
+    view.top *= ratio;
+    view.left *= ratio;
     this.geometry.paneVersion += 1;
     this.zoom = next;
     this.sheet_zooms.set(this.active_sheet, next);
@@ -4930,8 +4982,9 @@ export class GridImpl implements Grid {
   }
 
   /**
-   * Excel's View › Split, in the split bars' chunk. Frozen panes give way
-   * first, as Excel keeps one or the other.
+   * Excel's View › Split, in the split bars' chunk. Over frozen panes it
+   * only unfreezes, leaving one pane, as Excel 16.0.20625 does: it keeps one
+   * or the other and does not split at the active cell then.
    */
   private toggle_split(): void {
     const focus = this.selection.focusCell;
@@ -4940,6 +4993,7 @@ export class GridImpl implements Grid {
       if (!focus || isDashboard(this.sheet())) return;
       if (this.geometry.frozenRowCount() > 0 || this.geometry.frozenColumnCount() > 0) {
         this.setFrozen(0, 0);
+        return;
       }
     }
     this.with_split_bars((bars) => {
@@ -5989,7 +6043,10 @@ export class GridImpl implements Grid {
     }
     if (command === "filter") {
       return {
-        disabled: this.read_only || isDashboard(this.sheet()),
+        disabled:
+          this.read_only ||
+          isDashboard(this.sheet()) ||
+          selectionStraddlesTable(this.sheet(), this.auto_filter().selectedRange()),
         activity: this.sheet().autoFilter ? "active" : "inactive",
       };
     }
@@ -6719,14 +6776,17 @@ function pad_target(
  * flag objects from declarative hosts compare equal. Ribbon settings compare
  * by field so a re-render does not reset the user's layout choice. Arrays,
  * functions, and other nested objects recreated inline compare different
- * (conservatively rebuilding).
+ * (conservatively rebuilding). `customLists` is left out: no chrome shows
+ * it, and the fills and the Sort dialog read it when they run.
  */
 function shallow_equal_config(a: GridConfig | undefined, b: GridConfig | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
 
-  const a_keys = Object.keys(a) as Array<keyof GridConfig>;
-  const b_keys = Object.keys(b) as Array<keyof GridConfig>;
+  const chrome_keys = (config: GridConfig) =>
+    (Object.keys(config) as Array<keyof GridConfig>).filter((key) => key !== "customLists");
+  const a_keys = chrome_keys(a);
+  const b_keys = chrome_keys(b);
   if (a_keys.length !== b_keys.length) return false;
 
   for (const key of a_keys) {

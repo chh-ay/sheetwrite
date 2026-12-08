@@ -18,16 +18,16 @@
 //! columns (see [`CellMove::shift_fate`]).
 
 use rustc_hash::FxHashMap;
-
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{
     sheet_name_needs_quotes, shift_range, Ast, RangeFlags, SheetRef, SHEET_COLS, SHEET_ROWS,
 };
+use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
-use crate::permute::PERMUTE_PARTIAL_SPILL;
-use crate::store::{CellStore, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
+use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
+use crate::types::{cell_key, FormulaEntry, KIND_FORMULA};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,7 +292,7 @@ pub(crate) fn move_cell_refs(ast: &mut Ast, formula_sheet: u32, edit: &CellMove)
 
 /// Follow `edit` in one cell or range reference.
 #[inline(never)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "rewrite_cell_refs passes only cell and range references"
 )]
@@ -349,7 +349,7 @@ pub(crate) fn rehome_refs(ast: &mut Ast, edit: &CellMove) -> bool {
 
 /// Rewrite one cell or range reference for [`rehome_refs`].
 #[inline(never)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "rewrite_cell_refs passes only cell and range references"
 )]
@@ -391,12 +391,6 @@ fn rehome_ref(node: &mut Ast, edit: &CellMove) -> bool {
     true
 }
 
-/// The storage of the moved cells, row by row: kind, payload and style.
-type MovedSlots = Vec<(u8, u64, u32)>;
-
-/// The entries of moved formula and reference cells, keyed by target cell.
-type MovedSources = FxHashMap<(u32, u32), FormulaEntry>;
-
 #[wasm_bindgen]
 impl CellStore {
     /// Move the `rows` by `cols` block whose top-left cell is `row`, `col` of
@@ -412,7 +406,7 @@ impl CellStore {
     /// capacity, or a cell write that failed), `4` a block that holds cells
     /// of a spill range without its formula.
     #[wasm_bindgen(js_name = moveCells)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
     )]
@@ -465,7 +459,7 @@ impl CellStore {
     /// `#REF!`, or a range whose edge moved. Undo restores these cells, and
     /// both blocks, from a capture.
     #[wasm_bindgen(js_name = moveCellsLosses)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
     )]
@@ -640,17 +634,25 @@ impl CellStore {
             if start >= from.row {
                 return true;
             }
-            let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); (from.row - start) as usize];
+            let empty = vec![StyledCell::EMPTY; (from.row - start) as usize];
             return (from.col..from.col + edit.cols).all(|col| {
-                let top = (start as usize, col as usize);
-                self.write_moved_column(sheet, top, revision, MovedSources::default(), &empty)
+                let at = RangeWriteAt {
+                    sheet,
+                    start: (start as usize, col as usize),
+                    revision,
+                };
+                self.write_moved_column(at, FxHashMap::default(), &empty)
             });
         }
         let start = to.col + edit.cols;
-        let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); edit.rows as usize];
+        let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         (start..from.col).all(|col| {
-            let top = (from.row as usize, col as usize);
-            self.write_moved_column(sheet, top, revision, MovedSources::default(), &empty)
+            let at = RangeWriteAt {
+                sheet,
+                start: (from.row as usize, col as usize),
+                revision,
+            };
+            self.write_moved_column(at, FxHashMap::default(), &empty)
         })
     }
 
@@ -660,43 +662,47 @@ impl CellStore {
     fn move_block_cells(&mut self, edit: &CellMove, revision: Option<u64>) -> bool {
         let mut columns = Vec::with_capacity(edit.cols as usize);
         for col in 0..edit.cols {
-            let mut slots: MovedSlots = Vec::with_capacity(edit.rows as usize);
-            let mut sources = MovedSources::default();
+            let mut column = MovedColumn {
+                slots: Vec::with_capacity(edit.rows as usize),
+                sources: FxHashMap::default(),
+            };
             for row in 0..edit.rows {
-                self.read_cell_to_move(edit, (row, col), &mut slots, &mut sources);
+                self.read_cell_to_move(edit, (row, col), &mut column);
             }
-            columns.push((slots, sources));
+            columns.push(column);
         }
 
         let (from, to) = (edit.from, edit.to);
-        let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); edit.rows as usize];
+        let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         let cleared = (from.col..from.col + edit.cols).all(|col| {
-            let top = (from.row as usize, col as usize);
-            self.write_moved_column(
-                from.sheet as usize,
-                top,
+            let at = RangeWriteAt {
+                sheet: from.sheet as usize,
+                start: (from.row as usize, col as usize),
                 revision,
-                MovedSources::default(),
-                &empty,
-            )
+            };
+            self.write_moved_column(at, FxHashMap::default(), &empty)
         });
         cleared
-            && (to.col..).zip(columns).all(|(col, (slots, sources))| {
-                let top = (to.row as usize, col as usize);
-                self.write_moved_column(to.sheet as usize, top, revision, sources, &slots)
+            && (to.col..).zip(columns).all(|(col, column)| {
+                let at = RangeWriteAt {
+                    sheet: to.sheet as usize,
+                    start: (to.row as usize, col as usize),
+                    revision,
+                };
+                self.write_moved_column(at, column.sources, &column.slots)
             })
     }
 
     /// Read the cell at `offset` in the source block: its storage goes to
-    /// `slots` and, for a formula or reference cell, its entry at the target
-    /// to `sources`.
+    /// the column's slots and, for a formula or reference cell, its entry at
+    /// the target to its sources.
     fn read_cell_to_move(
         &self,
         edit: &CellMove,
         (row_offset, col_offset): (u32, u32),
-        slots: &mut MovedSlots,
-        sources: &mut MovedSources,
+        column: &mut MovedColumn,
     ) {
+        let MovedColumn { slots, sources } = column;
         let (from, to) = (edit.from, edit.to);
         let data = &self.sheets[from.sheet as usize];
         let (row, col) = (from.row + row_offset, from.col + col_offset);
@@ -704,7 +710,11 @@ impl CellStore {
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
         if kind != KIND_FORMULA {
-            slots.push((kind, data.cells.source_payload_at(index), style));
+            slots.push(StyledCell {
+                kind,
+                payload: data.cells.source_payload_at(index),
+                style,
+            });
             return;
         }
 
@@ -713,10 +723,10 @@ impl CellStore {
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .and_then(|entry| self.moved_entry(edit, entry, target));
         let Some(moved) = entry else {
-            slots.push((KIND_EMPTY, 0, style));
+            slots.push(StyledCell::empty(style));
             return;
         };
-        slots.push((KIND_FORMULA, 0, style));
+        slots.push(StyledCell::formula(style));
         sources.insert(target, moved);
     }
 

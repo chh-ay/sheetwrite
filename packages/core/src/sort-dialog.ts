@@ -6,6 +6,10 @@
  * one grid operation, so history and sync see one change. The module loads
  * the first time the command runs.
  *
+ * Order › Custom List… opens Custom Lists (custom-lists-dialog.ts); the list
+ * it chooses joins the level's orders with its reverse, as in Excel
+ * 16.0.20625, and stays with the level when its column changes.
+ *
  * The engine sorts by cell value only, case-insensitively and top to bottom,
  * so Sort On offers Cell Values alone and Options… has no Case sensitive or
  * Orientation choice. It holds the view-only sort instead.
@@ -13,30 +17,45 @@
 
 import { colToA1 } from "./a1.js";
 import { type CellCommandsHost, selectedRegion } from "./cell-commands.js";
+import { customListsDialog, type CustomListsDialogHost } from "./custom-lists-dialog.js";
+import type { CustomList } from "./custom-lists.js";
 import { readRowValues } from "./data-window-reads.js";
 import type { DialogHost } from "./dialog-host.js";
 import { h } from "./dom.js";
-import { type DropdownOption, dropdown } from "./dropdown.js";
+import { type Dropdown, type DropdownOption, dropdown } from "./dropdown.js";
+import { nestedDialogHost } from "./nested-dialog-host.js";
 import { numberFormatDateKind } from "./number-format-kind.js";
 import { looksLikeHeader } from "./sort-target.js";
+import type { SortKey } from "./types/document.js";
 import type { ApplyTransactionResult } from "./types/transaction.js";
 
 /** What the command reads and changes in the grid that runs it. */
 export interface SortDialogHost {
   readonly dialogs: DialogHost;
   readonly cells: CellCommandsHost;
+  /** The user's custom lists, which Custom Lists shows and changes. */
+  readonly lists: Omit<CustomListsDialogHost, "dialogs">;
 }
 
-/** One sort level: a column of the range, or -1 before one is chosen, and an order. */
+/**
+ * One sort level: a column of the range, or -1 before one is chosen, an
+ * order, and the custom list it sorts by, if any.
+ */
 interface SortLevel {
   col: number;
   ascending: boolean;
+  list: CustomList | null;
 }
 
 /** Excel allows 64 sort levels. */
 const MAX_LEVELS = 64;
 const ASCENDING = "ascending";
 const DESCENDING = "descending";
+/** A level's custom list in its order, and reversed. */
+const LIST_ASCENDING = "list-ascending";
+const LIST_DESCENDING = "list-descending";
+/** Order › Custom List…, which opens Custom Lists and is never the level's order. */
+const CUSTOM_LIST = "custom-list";
 const TEXT_ORDERS: readonly DropdownOption[] = [
   [ASCENDING, "A to Z"],
   [DESCENDING, "Z to A"],
@@ -74,7 +93,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const id = `sheetwrite-sort-${++dialog_count}`;
   const store = cells.style.store;
   const width = range.end.col - range.start.col + 1;
-  const levels: SortLevel[] = [{ col: -1, ascending: true }];
+  const levels: SortLevel[] = [{ col: -1, ascending: true, list: null }];
   let selected = 0;
   // The column choices and each column's orders, for the header choice.
   let columns: DropdownOption[] = [];
@@ -83,7 +102,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const body = h("div", "sheetwrite-sort-dialog");
   const toolbar = h("div", "sheetwrite-sort-toolbar sheetwrite-dialog-actions");
   const tool = (label: string, run: () => void): HTMLButtonElement => {
-    const button = h("button", { type: "button", className: "sheetwrite-button" }, label);
+    const button = h("button", { type: "button", class: "sheetwrite-button" }, label);
     button.addEventListener("click", run);
     toolbar.append(button);
     return button;
@@ -94,7 +113,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const view_only = code.dialogCheckbox("Sort view only (cells keep their rows)", false);
   const options = h(
     "fieldset",
-    { id: `${id}-options`, className: "sheetwrite-dialog-group", hidden: true },
+    { id: `${id}-options`, class: "sheetwrite-dialog-group", hidden: true },
     h("legend", "sheetwrite-dialog-heading", "Sort Options"),
     view_only.wrapper,
   );
@@ -110,7 +129,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   const rows = h("tbody");
   const table = h("table", "sheetwrite-sort-levels", h("thead", null, head_row), rows);
 
-  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const status = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
 
   // The header row's text names the columns. The first data row tells dates
   // (a date column, or a number shown in a date format, the cell's own before
@@ -152,8 +171,36 @@ export function sortDialogCommand(host: SortDialogHost): void {
     }
   };
 
-  const orders = (col: number): readonly DropdownOption[] =>
-    column_orders[col - range.start.col] ?? TEXT_ORDERS;
+  // A level's orders: its column's two, its custom list both ways, then Custom List….
+  const orders = (level: SortLevel): readonly DropdownOption[] => [
+    ...(column_orders[level.col - range.start.col] ?? TEXT_ORDERS),
+    ...(level.list === null
+      ? []
+      : ([
+          [LIST_ASCENDING, level.list.join(", ")],
+          [LIST_DESCENDING, [...level.list].reverse().join(", ")],
+        ] as const)),
+    [CUSTOM_LIST, "Custom List…"],
+  ];
+  const order_of = (level: SortLevel): string => {
+    if (level.list === null) return level.ascending ? ASCENDING : DESCENDING;
+    return level.ascending ? LIST_ASCENDING : LIST_DESCENDING;
+  };
+
+  // Custom Lists opens over the Sort dialog, which closes it as it closes.
+  const closers = new Set<() => void>();
+  const pick_list = (level: SortLevel, order: Dropdown): void => {
+    const dialogs = {
+      ...nestedDialogHost(host.dialogs, closers, () => order.focus()),
+      code: host.dialogs.code,
+    };
+    void customListsDialog({ ...host.lists, dialogs }, level.list).then((list) => {
+      if (list === null) return;
+      level.list = list;
+      level.ascending = true;
+      order.setOptions(orders(level), LIST_ASCENDING);
+    });
+  };
 
   const show_selected = (): void => {
     for (const [index, row] of [...rows.children].entries()) {
@@ -182,14 +229,24 @@ export function sortDialogCommand(host: SortDialogHost): void {
           control.setAttribute("aria-labelledby", `${label.id} ${id}-${key}`);
           return h("td", null, control);
         };
-        const order = dropdown(orders(level.col), level.ascending ? ASCENDING : DESCENDING);
+        const order = dropdown(orders(level), order_of(level));
         order.addEventListener("change", () => {
-          level.ascending = order.value === ASCENDING;
+          const value = order.value;
+          if (value === CUSTOM_LIST) {
+            order.value = order_of(level);
+            pick_list(level, order);
+            return;
+          }
+          level.ascending = value === ASCENDING || value === LIST_ASCENDING;
+          if (value === ASCENDING || value === DESCENDING) {
+            level.list = null;
+            order.setOptions(orders(level), value);
+          }
         });
         const column = dropdown(columns, level.col < 0 ? "" : String(level.col));
         column.addEventListener("change", () => {
           level.col = Number(column.value);
-          order.setOptions(orders(level.col), order.value);
+          order.setOptions(orders(level), order.value);
           status.textContent = "";
         });
         const row = h(
@@ -220,7 +277,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
     status.textContent = "";
     draw();
   };
-  const add = tool("Add Level", () => insert({ col: -1, ascending: true }));
+  const add = tool("Add Level", () => insert({ col: -1, ascending: true, list: null }));
   const remove = tool("Delete Level", () => {
     levels.splice(selected, 1);
     selected = Math.min(selected, levels.length - 1);
@@ -254,7 +311,7 @@ export function sortDialogCommand(host: SortDialogHost): void {
   read_columns();
   draw();
 
-  code.openDialog(host.dialogs, {
+  const dialog = code.openDialog(host.dialogs, {
     title: "Sort",
     size: "large",
     body,
@@ -272,15 +329,18 @@ export function sortDialogCommand(host: SortDialogHost): void {
       const wrong = blank >= 0 ? blank : repeated;
       if (wrong >= 0) {
         const column = columns[(levels[wrong]?.col ?? 0) - range.start.col]?.[1] ?? "";
+        // Excel 16.0.20625's wording, two spaces included.
         status.textContent =
           blank >= 0
             ? NO_COLUMN
-            : `'${column}' is being sorted by values more than once. Delete the duplicate sort condition and try again.`;
+            : `${column} is being sorted by values more than once.  Delete the duplicate sort criteria and try again.`;
         rows.children[wrong]?.querySelector<HTMLElement>("[role=combobox]")?.focus();
         return false;
       }
       if (levels.length === 0) return true;
-      const keys = levels.map(({ col, ascending }) => ({ col, ascending }));
+      const keys = levels.map(({ col, ascending, list }): SortKey =>
+        list === null ? { col, ascending } : { col, ascending, customList: list },
+      );
       const grid = cells.grid;
       const outcome = view_only.input.checked
         ? grid.setViewSort(keys)
@@ -289,5 +349,8 @@ export function sortDialogCommand(host: SortDialogHost): void {
       status.textContent = message ?? "";
       return message === null;
     },
+  });
+  void dialog.result.then(() => {
+    for (const close of closers) close();
   });
 }

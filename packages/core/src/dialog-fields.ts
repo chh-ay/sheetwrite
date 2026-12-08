@@ -27,7 +27,7 @@ export function dialogTextBox(
   multiline = false,
 ): HTMLInputElement | HTMLTextAreaElement {
   return h(multiline ? "textarea" : "input", {
-    className: `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`,
+    class: `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`,
     maxLength,
     value,
   });
@@ -38,7 +38,7 @@ export function dialogCheckbox(
   label: string | Node,
   checked: boolean,
 ): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
-  const input = h("input", { type: "checkbox", className: "sheetwrite-check", checked });
+  const input = h("input", { type: "checkbox", class: "sheetwrite-check", checked });
   return { wrapper: h("label", "sheetwrite-dialog-choice sheetwrite-choice", input, label), input };
 }
 
@@ -58,7 +58,7 @@ export function dialogRadios(
   const inputs = options.map(([option_value, label]) => {
     const input = h("input", {
       type: "radio",
-      className: "sheetwrite-radio",
+      class: "sheetwrite-radio",
       name,
       value: option_value,
       checked: option_value === value,
@@ -98,13 +98,13 @@ export function dialogListbox(
   value: string,
   onChange: (value: string) => void,
 ): DialogListbox {
-  const title = h("span", { id: `${id}-label`, className: "sheetwrite-dialog-label" }, label);
+  const title = h("span", { id: `${id}-label`, class: "sheetwrite-dialog-label" }, label);
   const rows = options.map(([option_value, text], index) =>
     h(
       "div",
       {
         id: `${id}-option-${index}`,
-        className: "sheetwrite-row",
+        class: "sheetwrite-row",
         role: "option",
         "data-value": option_value,
       },
@@ -114,7 +114,7 @@ export function dialogListbox(
   const list = h(
     "div",
     {
-      className: "sheetwrite-dialog-listbox sheetwrite-menu",
+      class: "sheetwrite-dialog-listbox sheetwrite-menu",
       role: "listbox",
       "aria-labelledby": title.id,
       tabIndex: 0,
@@ -189,13 +189,13 @@ export interface DialogTabs {
 /**
  * Tabs over panels, by the ARIA tabs pattern: Left and Right arrows move
  * between the tabs (wrapping), Home and End go to the first and last, and Tab
- * enters the shown panel. `id` prefixes the elements' IDs.
+ * enters the shown panel. `id` prefixes the elements' IDs. The tabs keep
+ * their labels on one line; on a narrow dialog the strip scrolls sideways
+ * and brings the shown tab into view.
  */
 export function dialogTabs(id: string, label: string): DialogTabs {
-  // A dialog's tabs span its content: equal columns, edges on the fields' edges.
   const list = h("div", {
-    className: "sheetwrite-dialog-tabs sheetwrite-segmented",
-    "data-width": "full",
+    class: "sheetwrite-dialog-tabs",
     role: "tablist",
     "aria-label": label,
   });
@@ -210,7 +210,12 @@ export function dialogTabs(id: string, label: string): DialogTabs {
       const panel = panels[at];
       if (panel) panel.hidden = !selected;
     }
-    if (focus) tabs[index]?.focus();
+    const shown = tabs[index];
+    if (shown === undefined) return;
+    if (list.scrollWidth > list.clientWidth) {
+      shown.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    if (focus) shown.focus();
   };
 
   const add = (text: string): HTMLElement => {
@@ -220,7 +225,7 @@ export function dialogTabs(id: string, label: string): DialogTabs {
       {
         type: "button",
         id: `${id}-tab-${index}`,
-        className: "sheetwrite-dialog-tab sheetwrite-segment",
+        class: "sheetwrite-dialog-tab",
         role: "tab",
         "aria-controls": `${id}-panel-${index}`,
       },
@@ -228,7 +233,7 @@ export function dialogTabs(id: string, label: string): DialogTabs {
     );
     const panel = h("div", {
       id: `${id}-panel-${index}`,
-      className: "sheetwrite-dialog-section",
+      class: "sheetwrite-dialog-section",
       role: "tabpanel",
       "aria-labelledby": tab.id,
     });

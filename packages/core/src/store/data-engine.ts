@@ -275,6 +275,7 @@ import {
 } from "./ranges.js";
 import { SheetRegistry } from "./sheet-registry.js";
 import { StoreSnapshotCodec } from "./snapshot-codec.js";
+import { sortKeyArguments } from "./sort-key-arguments.js";
 import { type StoreValidationReads, storeValidationReads } from "./validation-reads.js";
 import { StoreViewState } from "./view-state.js";
 import { StoreWindowReader } from "./window-reader.js";
@@ -1515,6 +1516,18 @@ export class StoreDataEngine {
     return decodePreview(fields, result);
   }
 
+  /**
+   * Why the formula `text` at `cell` returns `#CALC!`, as the sub-type an
+   * Excel file keeps beside the error: 1 a nested array, 3 an empty array,
+   * 24 a LAMBDA that nothing called. 0 when it only passes on another cell's
+   * `#CALC!` or does not return `#CALC!`.
+   */
+  calcErrorSubType(cell: CellAddress, text: string): number {
+    this.send_held_hidden_rows();
+    const target = Uint32Array.of(this.sheets.handleOf(cell.sheet), cell.row, cell.col);
+    return this.wasm.calcErrorSubType(target, text);
+  }
+
   /** A previewed formula may call SUBTOTAL, so the rows held back until one does go first. */
   private send_held_hidden_rows(): void {
     if (this.view.hasQueuedHiddenRows()) this.view.flushHiddenRows();
@@ -2440,6 +2453,31 @@ export class StoreDataEngine {
     return this.wasm.spillRanges(this.sheets.handleOf(sheet));
   }
 
+  /** Each blocked spill on `sheet` as `row, col, rowEnd, colEnd`: the range its anchor would cover. */
+  blockedSpillRanges(sheet: SheetId): Uint32Array {
+    return this.wasm.blockedSpillRanges(this.sheets.handleOf(sheet));
+  }
+
+  /**
+   * The formula cells of `sheets` that Excel calculates always, as `row, col`
+   * pairs by sheet: volatile formulas, circular references, blocked spills
+   * and every formula that reads one. One engine call walks the dependency
+   * graph for the whole workbook.
+   */
+  alwaysCalculatedCells(sheets: readonly SheetId[]): Map<SheetId, number[]> {
+    const ids = new Map(sheets.map((sheet) => [this.sheets.handleOf(sheet), sheet]));
+    const packed = this.wasm.alwaysCalculatedCells();
+    const cells = new Map<SheetId, number[]>();
+    for (let index = 0; index + 2 < packed.length; index += 3) {
+      const sheet = ids.get(packed[index] ?? -1);
+      if (sheet === undefined) continue;
+      let pairs = cells.get(sheet);
+      if (pairs === undefined) cells.set(sheet, (pairs = []));
+      pairs.push(packed[index + 1] ?? 0, packed[index + 2] ?? 0);
+    }
+    return cells;
+  }
+
   /** Plain-reference target at `addr`, or null when the cell is not a ref. */
   getRefTarget(addr: CellAddress): CellAddress | null {
     return referenceTargetFromPacked(
@@ -3042,11 +3080,14 @@ export class StoreDataEngine {
     const starts = this.visible_record_starts(bounds.sheet, data_start, bounds.end.row, height);
     if (starts.length < 2) return { kind: "unchanged" };
 
+    const { cols, ascending, list_lengths, list_entries } = sortKeyArguments(keys);
     const sorted = this.wasm.sortRowsMulti(
       this.sheets.handleOf(bounds.sheet),
-      Uint32Array.from(keys, (key) => key.col),
-      Uint8Array.from(keys, (key) => (key.ascending ? 1 : 0)),
+      cols,
+      ascending,
       starts,
+      list_lengths,
+      list_entries,
     );
     const order = new Uint32Array(bounds.end.row - data_start + 1);
     for (let offset = 0; offset < order.length; offset++) order[offset] = offset;

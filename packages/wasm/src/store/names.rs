@@ -29,14 +29,17 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 pub(crate) mod shapes;
+mod size;
+
+use size::definition_size;
 
 use super::{workbook_name_key, CellStore};
 use crate::calc::{
     bind_defined_names, for_each_table_ref, invalidate_sheet_refs, is_external_sheet, move_refs,
     moved_span, parse, parse_name, relative_reach, rename_sheet_refs, resolve_structured_refs,
     sheet_name_key, sheet_name_needs_quotes, shift_cols, shift_range, shift_rows,
-    translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, RefFlags,
-    WrittenNames, SHEET_COLS, SHEET_ROWS,
+    translate_name_refs, write_sheet_name, ArrayLiteral, Ast, NameId, NamedRangeRef, NodeVisit,
+    RefFlags, WrittenNames, SHEET_COLS, SHEET_ROWS,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::eval::{current_formula_origin, read_shifted, shifted_cell, shifted_range};
@@ -45,9 +48,7 @@ use crate::formula_slots::{FormulaId, FormulaStore};
 use crate::graph::SheetFormulas;
 use crate::memory::MemoryOwnerStats;
 use crate::tables::TableSlots;
-use crate::types::{
-    AbsCellKey, CellRange, FormulaEntry, FormulaError, Value, FORMULA_RECURSION_LIMIT,
-};
+use crate::types::{AbsCellKey, CellRange, FormulaEntry, FormulaError, Value};
 
 #[cfg(test)]
 thread_local! {
@@ -241,6 +242,25 @@ pub(super) struct Definition {
 pub(super) struct SheetFacts(Vec<(u32, NameFacts)>);
 
 impl Definition {
+    /// A name defined by `source`, parsed and sheet-resolved into `ast`, before
+    /// the bind pass fills its expression, shape and facts.
+    fn parsed(name: String, source: String, ast: Ast) -> Self {
+        let positional = is_positional(&ast);
+        Self {
+            name,
+            source,
+            ast,
+            expression: Ast::Missing,
+            positional,
+            nodes: Cell::new(None),
+            follows_names: true,
+            plain: false,
+            reach: NEVER_IN_PLACE,
+            sheet_shapes: None,
+            facts: NameFacts::default(),
+        }
+    }
+
     /// Whether the formula reads differently on some sheet; see
     /// [`Self::sheet_shapes`].
     const fn sheet_shapes(&self) -> bool {
@@ -642,7 +662,7 @@ impl<'a> NameScope<'a> {
         'a: 't,
     {
         let mut expression = ast;
-        for _ in 0..FORMULA_RECURSION_LIMIT {
+        for _ in 0..crate::types::FORMULA_RECURSION_LIMIT {
             expression = match expression {
                 Ast::LetSlot {
                     expression: bound, ..
@@ -1098,23 +1118,16 @@ impl NameTable {
         let Some(parts) = self.parts.as_deref() else {
             return;
         };
-        metadata.add_payload(
-            std::mem::size_of::<NameParts>(),
-            std::mem::size_of::<NameParts>(),
-        );
+        metadata.add_payload(size_of::<NameParts>(), size_of::<NameParts>());
         metadata.add_hash_table::<Box<str>, NameId>(parts.ids.len(), parts.ids.capacity());
         for key in parts.ids.keys() {
             metadata.add_payload(key.len(), key.len());
         }
-        let bytes = parts.entries.capacity() * std::mem::size_of::<NameEntry>();
-        metadata.add_payload(
-            parts.entries.len() * std::mem::size_of::<NameEntry>(),
-            bytes,
-        );
+        let bytes = parts.entries.capacity() * size_of::<NameEntry>();
+        metadata.add_payload(parts.entries.len() * size_of::<NameEntry>(), bytes);
         for entry in &parts.entries {
             metadata.add_payload(entry.spelling.len(), entry.spelling.len());
-            let bytes =
-                entry.definitions.capacity() * std::mem::size_of::<(Option<u32>, DefinedName)>();
+            let bytes = entry.definitions.capacity() * size_of::<(Option<u32>, DefinedName)>();
             metadata.add_payload(bytes, bytes);
             for (_, definition) in &entry.definitions {
                 match definition {
@@ -1122,7 +1135,7 @@ impl NameTable {
                         metadata.add_payload(range.name.len(), range.name.capacity());
                     }
                     DefinedName::Formula(formula) => {
-                        let bytes = std::mem::size_of::<Definition>();
+                        let bytes = size_of::<Definition>();
                         metadata.add_payload(bytes, bytes);
                         metadata.add_payload(formula.name.len(), formula.name.capacity());
                         metadata.add_payload(formula.source.len(), formula.source.capacity());
@@ -1195,7 +1208,7 @@ impl CellStore {
     /// names a missing sheet.
     #[wasm_bindgen(js_name = setNamedFormula)]
     pub fn set_named_formula(&mut self, name: &str, scope: i32, source: &str) -> bool {
-        let Some(name_scope) = self.defined_name_scope(name, scope) else {
+        let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
         let Some(ast) = parse_name(source)
@@ -1206,19 +1219,7 @@ impl CellStore {
         };
 
         let key = workbook_name_key(name);
-        let definition = Definition {
-            name: name.to_owned(),
-            source: source.to_owned(),
-            positional: is_positional(&ast),
-            ast,
-            expression: Ast::Missing,
-            nodes: Cell::new(None),
-            follows_names: true,
-            plain: false,
-            reach: NEVER_IN_PLACE,
-            sheet_shapes: None,
-            facts: NameFacts::default(),
-        };
+        let definition = Definition::parsed(name.to_owned(), source.to_owned(), ast);
         self.bindings.names.insert(
             name_scope,
             key.clone(),
@@ -1661,19 +1662,7 @@ impl CellStore {
             .and_then(|ast| self.resolve_sheets(ast).ok())
             .ok_or("invalid transferred defined name")?;
         let key = workbook_name_key(&name);
-        let definition = Definition {
-            positional: is_positional(&ast),
-            name: name.clone(),
-            source,
-            ast,
-            expression: Ast::Missing,
-            nodes: Cell::new(None),
-            follows_names: true,
-            plain: false,
-            reach: NEVER_IN_PLACE,
-            sheet_shapes: None,
-            facts: NameFacts::default(),
-        };
+        let definition = Definition::parsed(name.clone(), source, ast);
         self.bindings.names.insert(
             scope,
             key,
@@ -1682,47 +1671,6 @@ impl CellStore {
         );
         Ok(())
     }
-}
-
-/// The nodes a read of the definition `(scope, id)` walks, counting each name
-/// in it at its own size, saturating, and kept in the definition. A name
-/// met again inside its own formula counts as one node, as it reads as
-/// undefined.
-fn definition_size(table: &NameTable, (scope, id): (Option<u32>, NameId), depth: usize) -> usize {
-    let Some(DefinedName::Formula(formula)) = table.defined_at(scope, id) else {
-        return 1;
-    };
-    if let Some(size) = formula.nodes.get() {
-        return size;
-    }
-    // A cycle reads as undefined where it closes.
-    formula.nodes.set(Some(1));
-    let size = if depth > FORMULA_RECURSION_LIMIT {
-        usize::MAX
-    } else {
-        expression_size(table, &formula.expression, scope, depth)
-    };
-    formula.nodes.set(Some(size));
-    size
-}
-
-/// The nodes of `ast`, counting each name in it at the size of its
-/// definition in `scope`, else the workbook's.
-fn expression_size(table: &NameTable, ast: &Ast, scope: Option<u32>, depth: usize) -> usize {
-    if let Ast::DefinedName(id, _) = ast {
-        let own = scope.filter(|_| table.defined_at(scope, *id).is_some());
-        return definition_size(table, (own, *id), depth + 1);
-    }
-    let mut size: usize = 1;
-    #[cfg(feature = "analysis")]
-    if let Ast::Lambda(definition) = ast {
-        size = size.saturating_add(definition.parameters.len());
-    }
-    ast.any_child(&mut |child| {
-        size = size.saturating_add(expression_size(table, child, scope, depth));
-        false
-    });
-    size
 }
 
 /// How a formula uses the changed names.
@@ -1751,7 +1699,7 @@ fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) -> Vec<Form
 
 /// How `ast` uses the names `ids` (or the folded names `keys`, for names it
 /// holds unbound).
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
@@ -1785,7 +1733,7 @@ fn name_use(
     }
 }
 
-fn walk(ast: &Ast, visit: &mut dyn FnMut(&Ast)) {
+fn walk(ast: &Ast, visit: &mut NodeVisit<'_>) {
     visit(ast);
     ast.any_child(&mut |child| {
         walk(child, visit);
@@ -1815,7 +1763,7 @@ const fn holds_lambda(_: &Ast) -> bool {
 /// on `formula_sheet` with its relative axes moved by `shift`: an
 /// unqualified reference reads that sheet. The caller keeps every moved
 /// axis in the sheet.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a single cell or range"
 )]
@@ -1864,10 +1812,6 @@ impl<'a> NameUses<'a> {
 /// calls. A name's formula keeps its LET variables as names, so a LET's
 /// variables are in scope from the value after each one to the end of the
 /// LET, as the binder scopes them.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node uses no name"
-)]
 fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     match ast {
         Ast::Name(name) => uses.add(name),
@@ -1912,10 +1856,6 @@ fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
 /// Whether a name's formula reads differently from different cells: it has
 /// a relative row or column, or a table reference, which can name the row
 /// of the cell that uses it.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node has no reference to read"
-)]
 fn is_positional(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(_, _, flags) | Ast::AbsCell(_, _, _, flags) => {
@@ -1968,7 +1908,7 @@ impl CellStore {
         row_end: usize,
         col_end: usize,
     ) -> bool {
-        let Some(name_scope) = self.defined_name_scope(name, scope) else {
+        let Ok(name_scope) = self.defined_name_scope(name, scope) else {
             return false;
         };
         if self.sheet_alive.get(sheet) != Some(&true)
@@ -2017,25 +1957,33 @@ impl CellStore {
     }
 }
 
+/// A new defined name the workbook cannot take: it is not formula-safe, a
+/// table has it, or its sheet is gone.
+struct UnusableName;
+
 impl CellStore {
     /// The scope of a new defined name `name`: `None` for the workbook (a
-    /// negative `scope`), else the live sheet handle. `None` overall when
-    /// the name is not formula-safe, a table has it, or the sheet is gone.
-    fn defined_name_scope(&self, name: &str, scope: i32) -> Option<Option<u32>> {
+    /// negative `scope`), else the live sheet handle.
+    fn defined_name_scope(&self, name: &str, scope: i32) -> Result<Option<u32>, UnusableName> {
         if name.is_empty()
             || !matches!(parse(name), Ok(Ast::Name(_)))
             || self.bindings.tables.named(name).is_some()
         {
-            return None;
+            return Err(UnusableName);
         }
         let Ok(sheet_scope) = u32::try_from(scope) else {
-            return Some(None);
+            return Ok(None);
         };
-        self.sheet_alive
+        if self
+            .sheet_alive
             .get(sheet_scope as usize)
             .copied()
             .unwrap_or_default()
-            .then_some(Some(sheet_scope))
+        {
+            Ok(Some(sheet_scope))
+        } else {
+            Err(UnusableName)
+        }
     }
 
     /// Follow a row (or, with `columns`, column) insertion or deletion of

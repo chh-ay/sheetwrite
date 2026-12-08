@@ -67,15 +67,23 @@ fn text_literal_memory_counts_reference_counts() {
     let mut stats = MemoryOwnerStats::default();
     literal.heap_memory_stats(&mut stats);
     assert_eq!(stats.logical_bytes, 3);
-    assert_eq!(stats.allocated_bytes, 3 + 2 * std::mem::size_of::<usize>());
+    assert_eq!(stats.allocated_bytes, 3 + 2 * size_of::<usize>());
     // A cloned tree shares the literal and writes it back unchanged.
     assert_eq!(serialize(&literal.clone()), "=\"abc\"");
 }
 
+/// Requires `ast` to report `logical_bytes` logical heap bytes, and at least
+/// as many allocated bytes; `label` names the shape in failures.
+fn assert_logical_heap_bytes(label: &str, ast: &Ast, logical_bytes: usize) {
+    let mut stats = MemoryOwnerStats::default();
+    ast.heap_memory_stats(&mut stats);
+    assert_eq!(stats.logical_bytes, logical_bytes, "{label}");
+    assert!(stats.allocated_bytes >= stats.logical_bytes, "{label}");
+}
+
 #[test]
-fn heap_memory_stats_accounts_owning_ast_shapes() {
-    let boxed = std::mem::size_of::<Ast>();
-    let cases: Vec<(&str, Ast, usize)> = vec![
+fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
+    for (label, ast, logical_bytes) in [
         ("string", Ast::Str("abc".to_owned().into()), 3),
         ("name", Ast::Name("Total".to_owned().into()), 5),
         (
@@ -90,7 +98,7 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
                 column_name: "Amount".to_owned(),
                 section: TableSection::Body,
             })),
-            std::mem::size_of::<UnresolvedStructuredRef>() + 6,
+            size_of::<UnresolvedStructuredRef>() + 6,
         ),
         (
             "qualified structured ref",
@@ -99,7 +107,7 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
                 column_name: "Amount".to_owned(),
                 section: TableSection::Body,
             })),
-            std::mem::size_of::<UnresolvedStructuredRef>() + 12,
+            size_of::<UnresolvedStructuredRef>() + 12,
         ),
         (
             "bound structured ref, inline",
@@ -114,6 +122,14 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
             }),
             0,
         ),
+    ] {
+        assert_logical_heap_bytes(label, &ast, logical_bytes);
+    }
+}
+
+#[test]
+fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
+    for (label, ast, logical_bytes) in [
         (
             "sheet cell",
             Ast::SheetCell(Box::new(DetachedCellRef {
@@ -125,7 +141,7 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
                 col: 0,
                 flags: RefFlags::default(),
             })),
-            std::mem::size_of::<DetachedCellRef>() + 4,
+            size_of::<DetachedCellRef>() + 4,
         ),
         (
             "sheet range",
@@ -140,7 +156,7 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
                 col_end: 1,
                 flags: RangeFlags::default(),
             })),
-            std::mem::size_of::<DetachedRangeRef>() + 4,
+            size_of::<DetachedRangeRef>() + 4,
         ),
         (
             "absolute cell",
@@ -152,6 +168,17 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
             Ast::AbsRange(SheetRef { handle: 1 }, 0, 0, 1, 1, RangeFlags::default()),
             0,
         ),
+        ("inline leaf", Ast::Cell(2, 3, RefFlags::default()), 0),
+        ("invalid reference", Ast::InvalidRef, 0),
+    ] {
+        assert_logical_heap_bytes(label, &ast, logical_bytes);
+    }
+}
+
+#[test]
+fn heap_memory_stats_accounts_call_and_operator_shapes() {
+    let boxed = size_of::<Ast>();
+    for (label, ast, logical_bytes) in [
         (
             "function arguments",
             Ast::call(Func::Rept, (vec![Ast::Num(1.0)]).into()),
@@ -163,7 +190,7 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
                 name: "Foo".to_owned(),
                 arguments: (vec![Ast::Num(1.0), Ast::Num(2.0)]).into(),
             })),
-            std::mem::size_of::<UnknownCall>() + 3 + boxed * 2,
+            size_of::<UnknownCall>() + 3 + boxed * 2,
         ),
         (
             "binary",
@@ -178,15 +205,76 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
         ("negation", Ast::neg(Box::new(Ast::Num(1.0))), boxed),
         ("unary plus", Ast::pos(Box::new(Ast::Num(1.0))), boxed),
         ("percent", Ast::percent(Box::new(Ast::Num(1.0))), boxed),
-        ("inline leaf", Ast::Cell(2, 3, RefFlags::default()), 0),
-        ("invalid reference", Ast::InvalidRef, 0),
-    ];
-    for (label, ast, expected_logical) in cases {
-        let mut stats = MemoryOwnerStats::default();
-        ast.heap_memory_stats(&mut stats);
-        assert_eq!(stats.logical_bytes, expected_logical, "{label}");
-        assert!(stats.allocated_bytes >= stats.logical_bytes, "{label}");
+    ] {
+        assert_logical_heap_bytes(label, &ast, logical_bytes);
     }
+}
+
+#[test]
+fn parse_col_rejects_empty_and_row_qualified_text() {
     assert_eq!(parse_col(""), None);
     assert_eq!(parse_col("A1"), None);
+}
+
+/// The parser refuses the calls Excel refuses at entry and takes the ones it
+/// takes. Each formula was entered in Excel 16.0.20625 through COM: wrong
+/// argument counts, incomplete pairs and values where a reference must be
+/// are refused; references, omitted arguments and complete pairs are not.
+#[test]
+fn calls_excel_refuses_at_entry_do_not_parse() {
+    for source in [
+        "=ABS()",
+        "=ABS(1,2)",
+        "=SUM()",
+        "=IF(1)",
+        "=NOW(1)",
+        "=CHOOSE(1)",
+        "=COUNTIF(A1:A2)",
+        "=COUNTIFS(A1,A1,A1,A1,A1)",
+        "=SUMIFS(A1,A1,A1,A1,A1,A1)",
+        "=IFS(A1,A1,A1)",
+        "=COUNTIF(1,1)",
+        "=COUNTIF({1,2},1)",
+        "=SUMIF(A1:A2,1,{1,2})",
+        "=COUNTBLANK(1)",
+        "=ROW({1})",
+        "=COLUMN(1)",
+        "=SUMIFS(A1:A2,{1,2},1)",
+        "=COUNTIFS(A1,A1,1,A1)",
+        "=OFFSET({1},0,0)",
+        "=SUBTOTAL(9,1)",
+        "=CELL(A1,1)",
+    ] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    // These functions come with the analysis functions.
+    #[cfg(feature = "analysis")]
+    for source in [
+        "=TEXTSPLIT(A1)",
+        "=REDUCE(A1,A1)",
+        "=RANK(1,{1,2})",
+        "=DSUM({1},1,A1:A2)",
+        "=AGGREGATE(A1,A1,A1,A1,1)",
+    ] {
+        assert!(parse(source).is_err(), "{source} should not parse");
+    }
+    for source in [
+        "=SUM(A1)",
+        "=IF(A1,A1)",
+        "=COUNTIF(A1,A1)",
+        "=COUNTIFS(A1,A1,A1,A1)",
+        "=SUMIFS(A1,A1,A1)",
+        "=SWITCH(A1,A1,A1,A1)",
+        "=SORTBY(A1,A1)",
+        "=SORTBY(A1,A1,A1,A1,A1)",
+        "=GETPIVOTDATA(A1,A1,A1)",
+        "=DSUM(A1:A2,1,{1})",
+        "=INDEX(1,1)",
+        "=ROWS(1)",
+        "=AGGREGATE(9,0,1)",
+        "=AGGREGATE(A1,A1,1,1)",
+        "=BYROW(A1)",
+    ] {
+        assert!(parse(source).is_ok(), "{source} should parse");
+    }
 }

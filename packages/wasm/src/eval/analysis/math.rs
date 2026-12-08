@@ -10,9 +10,9 @@ use super::super::lift::ValueArgs;
 use super::super::matrix::{is_range_argument, range_from_ast};
 use super::super::range_reader::RangeReader;
 use super::super::value::aggregate_number;
-use super::super::EvalPass;
+use super::super::{EvalAt, EvalPass};
 use super::arguments::number_arg;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     CEILING_MATH = "CEILING.MATH",
@@ -33,24 +33,24 @@ family_functions! {
 }
 
 /// The arguments of `function` that take one value: every argument, except
-/// the number lists and the coefficients of SERIESSUM.
+/// the number lists and the coefficients of SERIESSUM. FACTDOUBLE, SERIESSUM
+/// and SQRTPI came from the Analysis ToolPak, so a range there is refused.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]),
+        Function::SERIESSUM => ValueArgs::at(&[0, 1, 2]).refusing_ranges(),
         Function::MULTINOMIAL
         | Function::SUMSQ
         | Function::SUMX2MY2
         | Function::SUMX2PY2
         | Function::SUMXMY2 => ValueArgs::NONE,
+        Function::FACTDOUBLE | Function::SQRTPI => ValueArgs::ALL.refusing_ranges(),
         Function::CEILING_MATH
         | Function::COMBIN
         | Function::COMBINA
         | Function::FACT
-        | Function::FACTDOUBLE
         | Function::FLOOR_MATH
         | Function::PERMUT
-        | Function::PERMUTATIONA
-        | Function::SQRTPI => ValueArgs::ALL,
+        | Function::PERMUTATIONA => ValueArgs::ALL,
     }
 }
 
@@ -63,8 +63,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
 /// The largest arguments whose results are finite IEEE doubles.
 const MAX_FACTORIAL_ARGUMENT: f64 = 170.0;
 const MAX_DOUBLE_FACTORIAL_ARGUMENT: f64 = 300.0;
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, Value::number)
@@ -141,7 +139,7 @@ impl RangeContext<'_, '_> {
             _ => aggregate_number(
                 &self
                     .store
-                    .eval_at(sheet, row, col, self.pass, self.depth + 1),
+                    .eval_at(EvalAt::new(sheet, self.depth + 1), row, col, self.pass),
                 true,
             ),
         }
@@ -187,10 +185,10 @@ pub(in crate::eval) fn streamed_paired_squares(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Option<EvalResult> {
+    let EvalAt { sheet, depth } = at;
     let [left, right] = arguments else {
         return None;
     };
@@ -263,7 +261,7 @@ pub(in crate::eval) fn streamed_paired_squares(
     Some(result.map_or_else(Value::Error, Value::number))
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::FACT | Function::FACTDOUBLE => {
             require_arity(values, 1, 1)?;
@@ -272,30 +270,9 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
                 function == Function::FACTDOUBLE,
             )
         }
-        Function::SQRTPI => {
-            require_arity(values, 1, 1)?;
-            let number = number_arg(values, 0, None)?;
-            if number < 0.0 {
-                return Err(FormulaError::Num);
-            }
-            Ok((number * std::f64::consts::PI).sqrt())
-        }
+        Function::SQRTPI => sqrt_pi(values),
         Function::CEILING_MATH | Function::FLOOR_MATH => {
-            require_arity(values, 1, 3)?;
-            let number = number_arg(values, 0, None)?;
-            let significance = number_arg(values, 1, Some(1.0))?.abs();
-            let reverses_negative = number_arg(values, 2, Some(0.0))? != 0.0;
-            if significance == 0.0 {
-                return Ok(0.0);
-            }
-            let rounds_up =
-                (function == Function::CEILING_MATH) != (number < 0.0 && reverses_negative);
-            let multiples = number / significance;
-            Ok(if rounds_up {
-                multiples.ceil()
-            } else {
-                multiples.floor()
-            } * significance)
+            round_math(values, function == Function::CEILING_MATH)
         }
         Function::COMBIN => {
             let (total, chosen) = choice_counts(values)?;
@@ -316,72 +293,123 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
             permutations(total, chosen)
         }
         Function::PERMUTATIONA => choice_counts(values).map(|(total, chosen)| total.powf(chosen)),
-        Function::SUMSQ | Function::MULTINOMIAL => {
-            if values.arg_count() == 0 {
-                return Err(FormulaError::Value);
-            }
-            let mut total = 0.0;
-            let mut result = if function == Function::SUMSQ {
-                0.0
-            } else {
-                1.0
-            };
-            for entry in values.entries() {
-                if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
-                    if function == Function::SUMSQ {
-                        result += number * number;
-                    } else {
-                        if number < 0.0 {
-                            return Err(FormulaError::Num);
-                        }
-                        let whole = number.trunc();
-                        total += whole;
-                        result *= combinations(total, whole)?;
-                    }
-                }
-            }
-            Ok(result)
-        }
-        Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => {
-            require_arity(values, 2, 2)?;
-            let left = values.arg(0).ok_or(FormulaError::Value)?;
-            let right = values.arg(1).ok_or(FormulaError::Value)?;
-            if left.len() != right.len() {
-                return Err(FormulaError::Na);
-            }
-            let mut sum = 0.0;
-            for (left, right) in left.iter().zip(right) {
-                // Pairs with text, logical values, or empty cells are skipped.
-                let (Some(x), Some(y)) = (
-                    aggregate_number(&left.value, true)?,
-                    aggregate_number(&right.value, true)?,
-                ) else {
-                    continue;
-                };
-                sum += paired_term(function, x, y);
-            }
-            Ok(sum)
-        }
-        Function::SERIESSUM => {
-            require_arity(values, 4, 4)?;
-            let x = number_arg(values, 0, None)?;
-            let first_power = number_arg(values, 1, None)?;
-            let power_step = number_arg(values, 2, None)?;
-            let coefficients = values.arg(3).ok_or(FormulaError::Value)?;
-            let mut sum = 0.0;
-            for (index, coefficient_cell) in coefficients.iter().enumerate() {
-                let coefficient = match coefficient_cell.value {
-                    Value::Number(number) => number,
-                    Value::Error(error) => return Err(error),
-                    Value::Text(_) | Value::Bool(_) | Value::Blank => {
-                        return Err(FormulaError::Value)
-                    }
-                };
-                sum += coefficient * x.powf(first_power + index as f64 * power_step);
-            }
-            Ok(sum)
+        Function::SUMSQ => sum_squares(values),
+        Function::MULTINOMIAL => multinomial(values),
+        Function::SUMX2MY2 | Function::SUMX2PY2 | Function::SUMXMY2 => paired_sum(function, values),
+        Function::SERIESSUM => series_sum(values),
+    }
+}
+
+/// SQRTPI(number): the square root of number × π; `#NUM!` below zero.
+fn sqrt_pi(values: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(values, 1, 1)?;
+    let number = number_arg(values, 0, None)?;
+    if number < 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok((number * std::f64::consts::PI).sqrt())
+}
+
+/// CEILING.MATH or FLOOR.MATH(number, [significance], [mode]): a nonzero
+/// mode turns the rounding direction around for negative numbers.
+fn round_math(values: &FuncAccumulator, is_ceiling: bool) -> FormulaResult<f64> {
+    require_arity(values, 1, 3)?;
+    let number = number_arg(values, 0, None)?;
+    let significance = number_arg(values, 1, Some(1.0))?.abs();
+    let reverses_negative = number_arg(values, 2, Some(0.0))? != 0.0;
+    if significance == 0.0 {
+        return Ok(0.0);
+    }
+    let rounds_up = is_ceiling != (number < 0.0 && reverses_negative);
+    let multiples = number / significance;
+    Ok(if rounds_up {
+        multiples.ceil()
+    } else {
+        multiples.floor()
+    } * significance)
+}
+
+/// SUMSQ(number, ...).
+fn sum_squares(values: &FuncAccumulator) -> FormulaResult<f64> {
+    if values.arg_count() == 0 {
+        return Err(FormulaError::Value);
+    }
+    let mut result = 0.0;
+    for entry in values.entries() {
+        if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
+            result += number * number;
         }
     }
+    Ok(result)
+}
+
+/// MULTINOMIAL(number, ...): the factorial of the sum over the product of
+/// the factorials, built as a product of combinations; `#NUM!` below zero.
+fn multinomial(values: &FuncAccumulator) -> FormulaResult<f64> {
+    if values.arg_count() == 0 {
+        return Err(FormulaError::Value);
+    }
+    let mut total = 0.0;
+    let mut result = 1.0;
+    for entry in values.entries() {
+        if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
+            if number < 0.0 {
+                return Err(FormulaError::Num);
+            }
+            let whole = number.trunc();
+            total += whole;
+            result *= combinations(total, whole)?;
+        }
+    }
+    Ok(result)
+}
+
+/// SUMX2MY2, SUMX2PY2 or `SUMXMY2(array_x, array_y)` over the pairs where
+/// both are numbers; `#N/A` for arrays of different sizes.
+fn paired_sum(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(values, 2, 2)?;
+    let left = values.arg(0).ok_or(FormulaError::Value)?;
+    let right = values.arg(1).ok_or(FormulaError::Value)?;
+    if left.len() != right.len() {
+        return Err(FormulaError::Na);
+    }
+    let mut sum = 0.0;
+    for (left, right) in left.iter().zip(right) {
+        // Pairs with text, logical values, or empty cells are skipped.
+        let (Some(x), Some(y)) = (
+            aggregate_number(&left.value, true)?,
+            aggregate_number(&right.value, true)?,
+        ) else {
+            continue;
+        };
+        sum += paired_term(function, x, y);
+    }
+    Ok(sum)
+}
+
+/// SERIESSUM(x, n, m, coefficients): Σ coefficient × x^(n + index × m).
+fn series_sum(values: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(values, 4, 4)?;
+    let x = number_arg(values, 0, None)?;
+    let first_power = number_arg(values, 1, None)?;
+    let power_step = number_arg(values, 2, None)?;
+    let coefficients = values.arg(3).ok_or(FormulaError::Value)?;
+    let mut sum = 0.0;
+    for (index, coefficient_cell) in coefficients.iter().enumerate() {
+        let coefficient = match coefficient_cell.value {
+            Value::Number(number) => number,
+            Value::Error(error) => return Err(error),
+            Value::Text(_) | Value::Bool(_) | Value::Blank => return Err(FormulaError::Value),
+        };
+        let power = first_power + index as f64 * power_step;
+        // Each term is x^power as POWER gives it: 0^0 is #NUM!
+        // (verified in Excel 16.0.20625).
+        if x == 0.0 && power == 0.0 {
+            return Err(FormulaError::Num);
+        }
+        sum += coefficient * x.powf(power);
+    }
+    Ok(sum)
 }
 
 /// The item count and the chosen count of COMBIN, COMBINA, PERMUT and
@@ -411,7 +439,7 @@ fn paired_term(function: Function, x: f64, y: f64) -> f64 {
     }
 }
 
-fn factorial(number: f64, double: bool) -> NumberResult {
+fn factorial(number: f64, double: bool) -> FormulaResult<f64> {
     let limit = if double {
         MAX_DOUBLE_FACTORIAL_ARGUMENT
     } else {
@@ -432,7 +460,7 @@ fn factorial(number: f64, double: bool) -> NumberResult {
 
 /// Every factor is at least 1, and after k steps the product is at least C(2k, k). So the
 /// loop ends, or overflows to #NUM!, within about 515 steps.
-fn combinations(total: f64, picked: f64) -> NumberResult {
+fn combinations(total: f64, picked: f64) -> FormulaResult<f64> {
     if picked > total {
         return Err(FormulaError::Num);
     }
@@ -447,7 +475,7 @@ fn combinations(total: f64, picked: f64) -> NumberResult {
     Ok(result.round())
 }
 
-fn permutations(total: f64, chosen: f64) -> NumberResult {
+fn permutations(total: f64, chosen: f64) -> FormulaResult<f64> {
     if total == 0.0 || chosen > total {
         return Err(FormulaError::Num);
     }

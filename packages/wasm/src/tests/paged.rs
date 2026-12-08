@@ -2,6 +2,7 @@
 //! wait for pages, and parity with dense storage.
 
 use super::*;
+use crate::convert::{excel_integer, f64_from_usize, u32_from_usize};
 
 #[test]
 fn paged_aggregate_counts_loaded_formula_before_first_recompute() {
@@ -71,11 +72,14 @@ fn paged_sheet_allocates_lazily_and_evicts_only_clean_chunks() {
     let sheet = store.add_paged_sheet(1, 1_000_000, 4096, 110_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     assert_eq!(store.paged_stats(sheet), vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     assert_eq!(store.cell_state(sheet, 0, 0), 0);
-    assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 0).as_deref(),
+        Some("#GETTING_DATA")
+    );
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0]);
-    crate::tests::write_number_column(&mut store, sheet, 0, 4096, &[2.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0]);
+    write_number_column(&mut store, sheet, 0, 4096, &[2.0]);
     store.commit_sources();
     let loaded = store.paged_stats(sheet);
     assert_eq!(loaded[0], 2.0);
@@ -86,8 +90,8 @@ fn paged_sheet_allocates_lazily_and_evicts_only_clean_chunks() {
     // the page budget and evict the older chunks; the local edit stays.
     store.set_number(sheet, 0, 0, 10.0, 0);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 8192, &[3.0]);
-    crate::tests::write_number_column(&mut store, sheet, 0, 12288, &[4.0]);
+    write_number_column(&mut store, sheet, 0, 8192, &[3.0]);
+    write_number_column(&mut store, sheet, 0, 12288, &[4.0]);
     store.commit_sources();
     let evicted = store.paged_stats(sheet);
     assert_eq!(evicted[0], 2.0);
@@ -107,20 +111,20 @@ fn viewport_and_mapped_read_pins_have_independent_lifetimes() {
     store.pin_read_window(sheet, 0, 1, &[8], &[0]);
     store.begin_page_load();
     for row in [4, 8] {
-        crate::tests::write_number_column(&mut store, sheet, 0, row, &[row as f64 + 1.0]);
+        write_number_column(&mut store, sheet, 0, row, &[f64_from_usize(row) + 1.0]);
     }
     store.commit_sources();
 
     store.pin_read_window(sheet, 0, 0, &[], &[]);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 12, &[13.0]);
+    write_number_column(&mut store, sheet, 0, 12, &[13.0]);
     store.commit_sources();
     assert_close(number(&store, sheet, 4, 0), 5.0);
     assert_eq!(store.cell_state(sheet, 8, 0), 0);
 
     store.pin_viewport_bands(sheet, &[]);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 16, &[17.0]);
+    write_number_column(&mut store, sheet, 0, 16, &[17.0]);
     store.commit_sources();
     assert_eq!(store.cell_state(sheet, 4, 0), 0);
 }
@@ -131,8 +135,8 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
     let sheet = store.add_paged_sheet(3, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
-    crate::tests::write_number_column(&mut store, sheet, 2, 0, &[5.0, 6.0, 7.0, 8.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, sheet, 2, 0, &[5.0, 6.0, 7.0, 8.0]);
     store.commit_sources();
 
     assert!(store.columns_fully_loaded(sheet, 0, 4, &[0]));
@@ -156,9 +160,9 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
 
     // Loading every remaining cell makes the sheet fully loaded.
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 4, &[0.0; 4]);
-    crate::tests::write_number_column(&mut store, sheet, 1, 0, &[0.0; 8]);
-    crate::tests::write_number_column(&mut store, sheet, 2, 4, &[0.0; 4]);
+    write_number_column(&mut store, sheet, 0, 4, &[0.0; 4]);
+    write_number_column(&mut store, sheet, 1, 0, &[0.0; 8]);
+    write_number_column(&mut store, sheet, 2, 4, &[0.0; 4]);
     store.commit_sources();
     assert!(store.is_fully_loaded(sheet));
 }
@@ -168,16 +172,19 @@ fn scalar_index_only_waits_for_its_selected_paged_cell() {
     let mut store = CellStore::new();
     let sheet = store.add_paged_sheet(3, 6000, 4096, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[17.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[17.0]);
     store.commit_sources();
     store.set_formula(sheet, 0, 1, "=INDEX(A1:A6000,1)", 0);
     store.set_formula(sheet, 0, 2, "=INDEX(A1:A6000,5001)", 0);
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 17.0);
-    assert_eq!(string(&store, sheet, 0, 2).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 2).as_deref(),
+        Some("#GETTING_DATA")
+    );
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
+    write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
     store.commit_sources();
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 17.0);
@@ -190,14 +197,20 @@ fn paged_formulas_propagate_loading_until_dependencies_arrive() {
     let sheet = store.add_paged_sheet(2, 6000, 4096, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.set_formula(sheet, 0, 1, "=A5001+1", 0);
     store.recompute(sheet);
-    assert_eq!(string(&store, sheet, 0, 1).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 1).as_deref(),
+        Some("#GETTING_DATA")
+    );
     let loading_view = decode_window(store.get_window(sheet, 0, 1, &[1]));
     assert_eq!(loading_view.kinds, vec![KIND_STRING]);
     let loading_index = loading_view.string_index[0];
-    assert_eq!(loading_view.strings[loading_index as usize], "#LOADING!");
+    assert_eq!(
+        loading_view.strings[usize::try_from(loading_index).unwrap()],
+        "#GETTING_DATA"
+    );
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
+    write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
     store.commit_sources();
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 42.0);
@@ -286,7 +299,10 @@ fn paged_spills_demand_unknown_output_destinations_and_child_anchor_inputs() {
     let sheet = store.add_paged_sheet(2, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.set_formula(sheet, 0, 0, "=SEQUENCE(4)", 0);
     store.recompute(sheet);
-    assert_eq!(string(&store, sheet, 0, 0).as_deref(), Some("#LOADING!"));
+    assert_eq!(
+        string(&store, sheet, 0, 0).as_deref(),
+        Some("#GETTING_DATA")
+    );
     assert_eq!(
         store.formula_read_bands(sheet, 0, 1, &[0], 8),
         vec![0, 4, 0, 1]
@@ -324,25 +340,26 @@ fn persisted_cell_data_stays_sparse_at_one_billion_rows() {
             7.0,
             -1.0,
             1.0,
-            source.len() as f64,
+            f64_from_usize(source.len()),
         ]
     );
     assert_eq!(data.len(), 8 + source.len().div_ceil(4));
     let mut bytes = Vec::new();
     for word in &data[8..] {
-        bytes.extend_from_slice(&(*word as u32).to_le_bytes());
+        let packed = u32::try_from(excel_integer(*word).unwrap()).unwrap();
+        bytes.extend_from_slice(&packed.to_le_bytes());
     }
     bytes.truncate(source.len());
     assert_eq!(String::from_utf8(bytes).unwrap(), source);
 }
 
 #[test]
-fn loaded_spans_match_per_row_loaded_probes() {
+fn loaded_spans_cover_loaded_and_dirty_rows_inside_the_sheet() {
     let mut store = CellStore::new();
     let sheet = store.add_paged_sheet(3, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
-    crate::tests::write_number_column(&mut store, sheet, 1, 2, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, sheet, 1, 2, &[1.0, 2.0, 3.0, 4.0]);
     store.commit_sources();
     // A local edit is loaded but dirty; both states belong in a run.
     store.set_number(sheet, 7, 0, 9.0, 0);
@@ -355,7 +372,32 @@ fn loaded_spans_match_per_row_loaded_probes() {
     assert_eq!(store.loaded_spans(usize::MAX, 0, 8, 0), Vec::<u32>::new());
     // Rows past the sheet never join a run.
     assert_eq!(store.loaded_spans(sheet, 0, 20, 0), vec![0, 4, 7, 8]);
+}
 
+/// The runs of rows marked in `loaded` within `band_start..band_end`, as
+/// start and end row pairs.
+fn loaded_runs(loaded: &[bool], band_start: usize, band_end: usize) -> Vec<u32> {
+    let mut runs = Vec::new();
+    let mut run: Option<usize> = None;
+    for (row, &is_loaded) in loaded.iter().enumerate().take(band_end).skip(band_start) {
+        if is_loaded {
+            run = run.or(Some(row));
+        } else if let Some(start) = run.take() {
+            runs.push(u32_from_usize(start));
+            runs.push(u32_from_usize(row));
+        } else {
+            // Unloaded rows outside a run.
+        }
+    }
+    if let Some(start) = run {
+        runs.push(u32_from_usize(start));
+        runs.push(u32_from_usize(band_end));
+    }
+    runs
+}
+
+#[test]
+fn loaded_spans_match_per_row_loaded_probes() {
     let mut brute = CellStore::new();
     let brute_sheet = brute.add_paged_sheet(1, 64, 8, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     let mut state = 12_345u32;
@@ -365,28 +407,14 @@ fn loaded_spans_match_per_row_loaded_probes() {
         let is_loaded = !state.is_multiple_of(3);
         loaded.push(is_loaded);
         if is_loaded {
-            brute.set_number(brute_sheet, row, 0, row as f64, 0);
+            brute.set_number(brute_sheet, row, 0, f64_from_usize(row), 0);
         }
     }
     for band_start in [0usize, 5, 17, 33] {
         for band_end in [band_start + 1, band_start + 9, 64] {
-            let mut expected = Vec::new();
-            let mut run: Option<usize> = None;
-            for (row, &is_loaded) in loaded.iter().enumerate().take(band_end).skip(band_start) {
-                if is_loaded {
-                    run = run.or(Some(row));
-                } else if let Some(start) = run.take() {
-                    expected.push(start as u32);
-                    expected.push(row as u32);
-                }
-            }
-            if let Some(start) = run {
-                expected.push(start as u32);
-                expected.push(band_end as u32);
-            }
             assert_eq!(
                 brute.loaded_spans(brute_sheet, band_start, band_end, 0),
-                expected,
+                loaded_runs(&loaded, band_start, band_end),
                 "band {band_start}..{band_end}"
             );
         }
@@ -421,7 +449,7 @@ mod aggregate_storage_parity {
         );
 
         // Load every page as blank first: an unloaded paged cell reads as
-        // #LOADING!, which would hide the spill.
+        // #GETTING_DATA, which would hide the spill.
         paged.begin_page_load();
         for col in 0..COLS {
             for row in 0..ROWS {

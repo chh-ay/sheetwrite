@@ -72,7 +72,8 @@ macro_rules! scalar_hook {
                 $family::$evaluate($family::Function::of(id), values)
             }
         }
-        $hooks::evaluate as ScalarEvaluator
+        let evaluator: ScalarEvaluator = $hooks::evaluate;
+        evaluator
     }};
 }
 
@@ -87,22 +88,18 @@ macro_rules! ast_hook {
         mod $hooks {
             use super::*;
 
-            #[allow(
-                clippy::too_many_arguments,
-                reason = "the hook takes the evaluator's arguments and the function id"
-            )]
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
                 id: u16,
                 arguments: &[Ast],
-                sheet: usize,
+                at: EvalAt,
                 pass: &mut EvalPass<'_>,
-                depth: usize,
             ) -> EvalResult {
-                $family::$evaluate(store, <$input>::of(id), arguments, sheet, pass, depth)
+                $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
             }
         }
-        $hooks::evaluate as AstEvaluator
+        let evaluator: AstEvaluator = $hooks::evaluate;
+        evaluator
     }};
 }
 
@@ -122,7 +119,7 @@ macro_rules! array_hooks {
                 arguments: &[Ast],
                 sheet: usize,
                 pass: &mut EvalPass<'_>,
-            ) -> Result<(usize, usize, usize), FormulaError> {
+            ) -> FormulaResult<ArrayShape> {
                 $family::shape(store, <$input>::of(id), arguments, sheet, pass)
             }
 
@@ -136,19 +133,14 @@ macro_rules! array_hooks {
                 $family::bound(store, <$input>::of(id), arguments, sheet, pass)
             }
 
-            #[allow(
-                clippy::too_many_arguments,
-                reason = "the hook takes the evaluator's arguments and the function id"
-            )]
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
                 id: u16,
                 arguments: &[Ast],
-                sheet: usize,
+                at: EvalAt,
                 pass: &mut EvalPass<'_>,
-                depth: usize,
             ) -> Result<EvalMatrix, FormulaError> {
-                $family::$evaluate(store, <$input>::of(id), arguments, sheet, pass, depth)
+                $family::$evaluate(store, <$input>::of(id), arguments, at, pass)
             }
         }
         ArrayHooks {
@@ -189,15 +181,16 @@ mod securities;
 mod text;
 mod units;
 
-use crate::calc::Ast;
+use crate::calc::{profile_of, Ast};
 use crate::families::Module;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::FuncAccumulator;
 use super::lift::ValueArgs;
 use super::matrix::EvalMatrix;
-use super::EvalPass;
+use super::shape::ArrayShape;
+use super::{EvalAt, EvalPass};
 
 /// The argument coercions families call for every value, inlined into each
 /// family so that `wasm-split` leaves no call into the primary module there.
@@ -209,32 +202,23 @@ mod arguments {
 }
 
 pub(super) type ScalarEvaluator = fn(u16, &FuncAccumulator) -> EvalResult;
-pub(super) type AstEvaluator =
-    fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>, usize) -> EvalResult;
-pub(super) type MatrixEvaluator = fn(
-    &CellStore,
-    u16,
-    &[Ast],
-    usize,
-    &mut EvalPass<'_>,
-    usize,
-) -> Result<EvalMatrix, FormulaError>;
+pub(super) type AstEvaluator = fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> EvalResult;
+pub(super) type MatrixEvaluator =
+    fn(&CellStore, u16, &[Ast], EvalAt, &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError>;
 
 /// Shape and bound hooks receive the pass that asks, so work they share with
 /// the evaluation that follows, such as compiled regex programs, is done once.
-pub(super) type ShapeEvaluator = fn(
-    &CellStore,
-    u16,
-    &[Ast],
-    usize,
-    &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError>;
+pub(super) type ShapeEvaluator =
+    fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>) -> FormulaResult<ArrayShape>;
 pub(super) type BoundEvaluator =
     fn(&CellStore, u16, &[Ast], usize, &mut EvalPass<'_>) -> Result<usize, FormulaError>;
 
+/// Whether a call of a family's function with these arguments returns an array.
+pub(super) type ArrayTest = fn(u16, &[Ast], super::array::Shapes<'_>) -> bool;
+
 /// Array hooks must use the same shape, byte and work limits as built-in arrays.
 pub(super) struct ArrayHooks {
-    pub(super) produces_array: for<'a> fn(u16, &[Ast], super::array::Shapes<'a>) -> bool,
+    pub(super) produces_array: ArrayTest,
     pub(super) shape: ShapeEvaluator,
     pub(super) bound: BoundEvaluator,
     pub(super) evaluate: MatrixEvaluator,
@@ -262,9 +246,31 @@ pub(super) struct Family {
 const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
 /// A family whose functions take one value in every argument.
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
+/// A family of Analysis ToolPak functions that take one value in every
+/// argument and refuse a range there (`eval/lift.rs`).
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
 /// A family whose functions take ranges, arrays or LAMBDAs, and are never
 /// lifted.
 const NO_VALUE_ARGS: fn(u16) -> ValueArgs = |_| ValueArgs::NONE;
+
+/// The arguments of a LAMBDA-family function that take one value:
+/// MAKEARRAY's row and column counts and REDUCE's initial value. A range
+/// there runs the call once for each cell, and each element keeps the
+/// top-left value of its own result (verified in Excel 16.0.20625). The
+/// other arguments are arrays and LAMBDAs.
+const fn lambda_value_args(function: lambda::Function) -> ValueArgs {
+    use lambda::Function;
+    match function {
+        Function::MAKEARRAY => ValueArgs::at(&[0, 1]),
+        Function::REDUCE => ValueArgs::at(&[0]),
+        Function::BYCOL
+        | Function::BYROW
+        | Function::ISOMITTED
+        | Function::LAMBDA
+        | Function::MAP
+        | Function::SCAN => ValueArgs::NONE,
+    }
+}
 
 const FAMILIES: &[Family] = &[
     Family {
@@ -280,7 +286,7 @@ const FAMILIES: &[Family] = &[
         names: aggregate::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| ValueArgs::at(&[0]),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,
@@ -354,7 +360,7 @@ const FAMILIES: &[Family] = &[
         names: engineering::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: |id| engineering::value_args(engineering::Function::of(id)),
         evaluate: Some(scalar_hook!(engineering_scalar: engineering::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -372,7 +378,7 @@ const FAMILIES: &[Family] = &[
         names: bessel::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(bessel_scalar: bessel::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -381,7 +387,7 @@ const FAMILIES: &[Family] = &[
         names: units::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(units_scalar: units::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -408,7 +414,7 @@ const FAMILIES: &[Family] = &[
         names: depreciation::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: |id| depreciation::value_args(depreciation::Function::of(id)),
         evaluate: Some(scalar_hook!(depreciation_scalar: depreciation::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -417,7 +423,7 @@ const FAMILIES: &[Family] = &[
         names: securities::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -435,7 +441,7 @@ const FAMILIES: &[Family] = &[
         names: matrices::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| matrices::value_args(matrices::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(matrices_ast: matrices::evaluate_ast)),
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
@@ -443,7 +449,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: regression::NAMES,
         module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
         value_args: |id| regression::value_args(regression::Function::of(id)),
         evaluate: Some(scalar_hook!(regression_scalar: regression::evaluate)),
         evaluate_ast: None,
@@ -480,7 +486,7 @@ const FAMILIES: &[Family] = &[
         names: lambda::NAMES,
         module: Module::Lambda,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| lambda_value_args(lambda::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),
@@ -505,8 +511,59 @@ const _: () = {
     }
 };
 
+/// The number of analysis functions, every family's names together.
+const NAME_COUNT: usize = {
+    let mut count = 0;
+    let mut family = 0;
+    while family < FAMILIES.len() {
+        count += FAMILIES[family].names.len();
+        family += 1;
+    }
+    count
+};
+
+/// Where each family's names start in `NAME_PROFILES`.
+const FIRST_NAMES: [usize; FAMILIES.len()] = {
+    let mut first = [0; FAMILIES.len()];
+    let mut family = 1;
+    while family < FAMILIES.len() {
+        first[family] = first[family - 1] + FAMILIES[family - 1].names.len();
+        family += 1;
+    }
+    first
+};
+
+/// Each analysis function's argument shape (`calc::profile_of`), family by
+/// family; found from the names at compile time, so no name ships with it.
+static NAME_PROFILES: [u8; NAME_COUNT] = {
+    let mut profiles = [0; NAME_COUNT];
+    let mut family = 0;
+    while family < FAMILIES.len() {
+        let mut index = 0;
+        while index < FAMILIES[family].names.len() {
+            profiles[FIRST_NAMES[family] + index] = profile_of(FAMILIES[family].names[index]);
+            index += 1;
+        }
+        family += 1;
+    }
+    profiles
+};
+
+/// The index of analysis function `id`'s argument shape; 0 checks nothing.
+pub(crate) fn profile(id: u16) -> u8 {
+    FIRST_NAMES
+        .get(usize::from(id >> FAMILY_SHIFT))
+        .and_then(|first| NAME_PROFILES.get(first + usize::from(id & NAME_MASK)))
+        .copied()
+        .unwrap_or(0)
+}
+
 // Finds the registry id of `input` at compile time, so the named ids below stay right when
 // families or names move. An unregistered name panics, which fails the build.
+#[expect(
+    clippy::panic,
+    reason = "only constants call it, so an unregistered name fails the build; the engine never runs it"
+)]
 const fn known_id(input: &str) -> u16 {
     let mut family = 0;
 
@@ -657,4 +714,16 @@ pub(super) fn sorted_positions(
         .into_iter()
         .map(|position| position as usize)
         .collect()
+}
+
+/// How many of `first`, `first + 1`, `first + 2`, … are at most `last`: the
+/// trip count of a loop over whole-numbered periods or counts held as
+/// doubles. Counting with an integer keeps such a loop finite where adding 1
+/// to a double past 2^53 would no longer move it; NaN gives no steps.
+pub(super) fn whole_steps(first: f64, last: f64) -> u64 {
+    if last >= first {
+        ((last - first) as u64).saturating_add(1)
+    } else {
+        0
+    }
 }

@@ -15,6 +15,7 @@ import {
   XlsxResourceError,
 } from "@sheetwrite/core/codec";
 
+import type { RichErrorCode, RichErrorValues } from "./rich-errors.js";
 import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
@@ -27,14 +28,22 @@ export interface XlsxCodecContext {
   formulas?: ReadonlyMap<string, string>;
   /** On export, `ExportFormulas.arrayFormulas`. */
   arrayFormulas?: ReadonlySet<string>;
+  /** On export, `ExportFormulas.refusedFormulas`. */
+  refusedFormulas?: ReadonlyMap<string, string>;
   /** On import, the book name of each `[n]` link index of file formulas. */
   externalBooks?: readonly (string | undefined)[];
   /** On import, the cell `cm` values that mark a formula as a dynamic array. */
   dynamicArrayMetadata?: ReadonlySet<string>;
+  /** On import, the rich error each cell `vm` value names, by `vm` less 1. */
+  richErrorCodes?: readonly (RichErrorCode | undefined)[];
   /** On export, the file spelling of a formula that names linked workbooks (`[1]` for `[Budget.xlsx]`). */
   externalFormula?: (formula: string) => string;
+  /** On export, a cell formula on the named sheet with its GETPIVOTDATA calls over model pivots in Excel's model names. */
+  modelFormula?: (formula: string, sheet: string) => string;
   /** On export, the table that worksheet text cells refer to. */
   sharedStrings?: SharedStringTable;
+  /** On export, the rich error values that worksheet error cells refer to. */
+  richErrorValues?: RichErrorValues;
 }
 
 /** Warnings one conversion reports, so a hostile file cannot flood the host callback. */

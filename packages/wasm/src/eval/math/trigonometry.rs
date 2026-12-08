@@ -1,15 +1,13 @@
 //! Trigonometric, hyperbolic and angle functions. Angles are in radians.
 
 use crate::calc::Func;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::functions::{number_arg, require_arity, FuncAccumulator};
 
 /// COT, CSC, SEC, COTH, CSCH and SECH need an absolute value below 2^27,
 /// as their Microsoft Support pages say.
 const RECIPROCAL_LIMIT: f64 = 134_217_728.0;
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(in crate::eval) fn apply(func: Func, values: &FuncAccumulator) -> EvalResult {
     let result = if func == Func::Atan2 {
@@ -35,11 +33,11 @@ const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
     }
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the last function of the group takes the fallback arm; listing the 200 other Func variants adds nothing"
 )]
-fn unary(func: Func, number: f64) -> NumberResult {
+fn unary(func: Func, number: f64) -> FormulaResult<f64> {
     match func {
         Func::Sin => Ok(number.sin()),
         Func::Cos => Ok(number.cos()),
@@ -85,11 +83,11 @@ fn unary(func: Func, number: f64) -> NumberResult {
 
 /// COT, CSC, SEC, COTH, CSCH and SECH: one over TAN, SIN, COS, TANH, SINH
 /// and COSH. A zero denominator is `#DIV/0!`.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "the last function of the group takes the fallback arm; listing the 200 other Func variants adds nothing"
 )]
-fn reciprocal(func: Func, number: f64) -> NumberResult {
+fn reciprocal(func: Func, number: f64) -> FormulaResult<f64> {
     ensure(number.abs() < RECIPROCAL_LIMIT)?;
 
     let denominator = match func {
@@ -110,7 +108,7 @@ fn reciprocal(func: Func, number: f64) -> NumberResult {
 
 /// `ATAN2(x_num, y_num)`: the angle of the point (x, y), from -pi to pi. The
 /// origin is `#DIV/0!`.
-fn point_angle(values: &FuncAccumulator) -> NumberResult {
+fn point_angle(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
 
     let x = number_arg(values, 0, None)?;

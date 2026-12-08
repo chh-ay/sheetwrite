@@ -7,7 +7,7 @@
 // area.
 
 import { shiftA1Refs } from "./a1.js";
-import { nestedDialogHost, ruleFormatDialog } from "./conditional-format-dialog.js";
+import { ruleFormatDialog } from "./conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "./conditional-format-pictures.js";
 import { ruleOverAreas } from "./conditional-format.js";
 import type { DialogCode } from "./dialog-host.js";
@@ -15,6 +15,7 @@ import type { DialogSurface } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
+import { nestedDialogHost } from "./nested-dialog-host.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./panels/range-text.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type {
@@ -231,7 +232,7 @@ function list(options: readonly DropdownOption[], value: string, label: string) 
 function color_box(value: string, label: string): HTMLInputElement {
   return h("input", {
     type: "color",
-    className: "sheetwrite-dialog-control sheetwrite-rule-color",
+    class: "sheetwrite-dialog-control sheetwrite-rule-color",
     value: value.toLowerCase(),
     "aria-label": label,
   });
@@ -850,9 +851,9 @@ async function rule_editor(
   const body = h("div", "sheetwrite-rule-editor");
   const description = h("div", "sheetwrite-dialog-section");
   const preview_slot = h("span");
-  const format = h("button", { type: "button", className: "sheetwrite-button" }, "Format…");
+  const format = h("button", { type: "button", class: "sheetwrite-button" }, "Format…");
   const preview = row(ui.dialogs.dialogField("Preview:", preview_slot), format);
-  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const error = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
 
   let style = structuredClone(start.style);
   let panel = type_panel(type, start.when, frame);
@@ -1029,7 +1030,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
     "Show formatting rules for",
   );
   const button = (label: string): HTMLButtonElement =>
-    h("button", { type: "button", className: "sheetwrite-button" }, label);
+    h("button", { type: "button", class: "sheetwrite-button" }, label);
   const new_rule = button("New Rule…");
   const edit_rule = button("Edit Rule…");
   const delete_rule = button("Delete Rule");
@@ -1037,11 +1038,11 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   const move_up = button("Move Up");
   const move_down = button("Move Down");
   const table = h("div", {
-    className: "sheetwrite-rules-table",
+    class: "sheetwrite-rules-table",
     role: "grid",
     "aria-label": "Rules, applied in the order shown",
   });
-  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const error = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
   const toolbar = row(new_rule, edit_rule, delete_rule, duplicate_rule, move_up, move_down);
   toolbar.classList.add("sheetwrite-rules-toolbar", "sheetwrite-dialog-actions");
   body.append(
@@ -1063,7 +1064,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
     formula_frame(anchor_of(rule.range), context.active);
 
   const header = (): HTMLElement => {
-    const head = h("div", { className: "sheetwrite-rules-row", role: "row" });
+    const head = h("div", { class: "sheetwrite-rules-row sheetwrite-rules-head", role: "row" });
     for (const text of ["Rule (applied in order shown)", "Format", "Applies to", "Stop If True"]) {
       head.append(h("span", { role: "columnheader" }, text));
     }
@@ -1073,22 +1074,33 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
   const render = (): void => {
     const rows = shown().map((entry) => {
       const line = h("div", {
-        className: "sheetwrite-rules-row",
+        class: "sheetwrite-rules-row",
         role: "row",
         tabIndex: -1,
         "aria-selected": String(entry === selected),
       });
+      const name = describe_rule(entry.rule.when, frame_of(entry.rule));
+      // The name may end in an ellipsis; its title shows it whole.
       const description = h(
         "span",
-        { role: "gridcell" },
-        describe_rule(entry.rule.when, frame_of(entry.rule)),
+        { role: "gridcell", class: "sheetwrite-rules-name", title: name },
+        name,
       );
       const picture = h(
         "span",
-        { role: "gridcell" },
+        { role: "gridcell", class: "sheetwrite-rules-format" },
         rulePicture(entry.rule.when, entry.rule.style),
       );
       const applies = text_box(applies_to_text(entry.rule, context), "Applies to");
+      // A phone's compact row shows the reference as text; the selected row
+      // expands to the field (grid.css).
+      const range_text = h("span", null, applies.value);
+      const range = h(
+        "span",
+        "sheetwrite-rules-range",
+        h("span", "sheetwrite-rules-hidden", "Applies to "),
+        range_text,
+      );
       applies.addEventListener("change", () => {
         const areas = parse_applies_to(applies.value, context);
         if (areas === null) {
@@ -1102,11 +1114,17 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         dirty = true;
         error.textContent = "";
         applies.removeAttribute("aria-invalid");
+        range_text.textContent = applies.value;
       });
-      const applies_cell = h("span", { role: "gridcell" }, applies);
+      const applies_cell = h(
+        "span",
+        { role: "gridcell", class: "sheetwrite-rules-applies" },
+        range,
+        h("span", "sheetwrite-rules-field", applies),
+      );
       const stop = h("input", {
         type: "checkbox",
-        className: "sheetwrite-check",
+        class: "sheetwrite-check",
         "aria-label": "Stop If True",
         checked: entry.rule.stopIfTrue === true,
       });
@@ -1120,14 +1138,26 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
         entry.rule = stop.checked ? { ...rest, stopIfTrue: true } : rest;
         dirty = true;
       });
-      const stop_cell = h("span", { role: "gridcell" }, stop);
+      const stop_cell = h("span", { role: "gridcell", class: "sheetwrite-rules-stop" }, stop);
       line.append(description, picture, applies_cell, stop_cell);
-      line.addEventListener("click", () => {
+      const select = (): void => {
         selected = entry;
         for (const other of table.querySelectorAll("[aria-selected]")) {
           other.setAttribute("aria-selected", String(other === line));
         }
         sync_buttons();
+      };
+      line.addEventListener("click", select);
+      // Tab into a row's check, or Enter on the row, selects the rule; Enter
+      // also takes the keys to its Applies to field.
+      line.addEventListener("focusin", () => {
+        if (selected !== entry) select();
+      });
+      line.addEventListener("keydown", (event) => {
+        if (event.target !== line || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        select();
+        applies.focus();
       });
       line.addEventListener("dblclick", () => void edit());
       return line;

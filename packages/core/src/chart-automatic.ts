@@ -1,0 +1,29 @@
+/**
+ * How the chart renderer draws what a chart definition leaves automatic. The
+ * XLSX writer writes these values where Excel would otherwise read an absent
+ * element its own way, so Excel draws a Sheetwrite chart as Sheetwrite does.
+ */
+
+/** Width in points of a line or scatter series line without a width. */
+export const CHART_AUTOMATIC_LINE_POINTS = 2.25;
+
+/** Size in points of an automatic marker. */
+export const CHART_AUTOMATIC_MARKER_POINTS = 5;
+
+/** Width in points of a marker's automatic border, in the series color. */
+export const CHART_AUTOMATIC_MARKER_BORDER_POINTS = 0.75;
+
+/**
+ * Format Data Series › Gap Width of column and bar charts: the gap between
+ * category groups, as a percentage of one bar's width.
+ */
+export const CHART_AUTOMATIC_GAP_WIDTH = 219;
+
+/**
+ * Format Data Series › Series Overlap of column and bar charts, a percentage
+ * of one bar's width; a negative overlap leaves a gap between the bars.
+ */
+export const CHART_AUTOMATIC_OVERLAP = -27;
+
+/** Where a chart without a legend position draws its legend. */
+export const CHART_AUTOMATIC_LEGEND = "bottom";

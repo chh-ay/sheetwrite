@@ -5,6 +5,7 @@
 //! in `eval/excel_results_tests.rs`.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 /// Argument errors keep their code across families, and the empty
 /// aggregates, lazy branches and arity rules give Excel's results. AND, OR
@@ -12,7 +13,7 @@ use super::*;
 /// value left they are `#VALUE!`, as their Microsoft Support pages say.
 /// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
 /// and COUNTA pages say; the counting functions that read cells do too.
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(
@@ -75,8 +76,8 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=AVG(\"x\")", "#VALUE!"),
             ("=MIN(\"x\")", "#VALUE!"),
             ("=MAX(\"x\")", "#VALUE!"),
-            ("=MIN()", "0"),
-            ("=MAX()", "0"),
+            ("=MIN()", "#VALUE!"),
+            ("=MAX()", "#VALUE!"),
             ("=AND()", "#VALUE!"),
             ("=OR()", "#VALUE!"),
             ("=AND(C1:C3,TRUE)", "TRUE"),
@@ -88,7 +89,7 @@ fn argument_errors_and_lazy_branches_in_every_family() {
             ("=POWER(2)", "#VALUE!"),
             ("=PRODUCT()", "#VALUE!"),
             ("=SUMPRODUCT()", "#VALUE!"),
-            ("=IFERROR(1/0)", "0"),
+            ("=IFERROR(1/0)", "#VALUE!"),
             ("=IFNA(2,1/0)", "2"),
             ("=IFS(FALSE,1/0,TRUE,8)", "8"),
             ("=SWITCH(2,1,1/0,2,9,1/0)", "9"),
@@ -201,10 +202,10 @@ fn number_text_and_wildcards_read_the_same_in_every_function() {
 /// result, and the cell shows its code. It is no formula.
 #[test]
 fn typed_error_constants_are_errors_to_every_reader() {
-    let na = crate::types::FormulaError::Na.slot() as u32;
-    let div_zero = crate::types::FormulaError::DivZero.slot() as u32;
+    let na = u32_from_usize(FormulaError::Na.slot());
+    let div_zero = u32_from_usize(FormulaError::DivZero.slot());
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 12);
+    let sheet = store.add_sheet(3, 13);
     // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.
     store.set_number(sheet, 0, 0, 4.0, 0);
     assert!(store.set_error(sheet, 1, 0, na, 0));
@@ -217,9 +218,9 @@ fn typed_error_constants_are_errors_to_every_reader() {
     assert_eq!(formula_text(&store, sheet, 1, 0), "");
     // The cell read keeps the typed error's kind, so the host can tell it
     // from text; a formula's error still reads as text.
-    assert_eq!(store.get_cell(sheet, 1, 0).kind(), crate::types::KIND_ERROR);
+    assert_eq!(store.get_cell(sheet, 1, 0).kind(), KIND_ERROR);
     // A packed block names an error by its slot, as the entry's number.
-    let kinds = [crate::types::KIND_ERROR; 2];
+    let kinds = [KIND_ERROR; 2];
     assert_eq!(
         store.set_column_block_packed(
             sheet,
@@ -237,7 +238,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
             &[],
             &[],
         ),
-        crate::store::BLOCK_OK,
+        store::BLOCK_OK,
     );
     assert_eq!(shown(&store, sheet, 5, 0), "#N/A");
     assert_eq!(shown(&store, sheet, 6, 0), "");
@@ -252,10 +253,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
         .chunks(8)
         .find(|record| record[..2] == [1.0, 0.0])
         .expect("A2 is persisted");
-    assert_eq!(
-        record[2..4],
-        [f64::from(crate::types::KIND_ERROR), f64::from(na)]
-    );
+    assert_eq!(record[2..4], [f64::from(KIND_ERROR), f64::from(na)]);
 
     assert_formulas(
         &mut store,
@@ -272,6 +270,11 @@ fn typed_error_constants_are_errors_to_every_reader() {
             ("=COUNTIF(A1:A4,\"#N/A\")", "1"),
             ("=SUMIF(A1:A4,\">0\")", "12"),
             ("=SUMPRODUCT(A1:A3,A1:A3)", "#N/A"),
+            // Excel reads #GETTING_DATA, the value of data still loading, as
+            // an error constant (verified in Excel 16.0.20625).
+            ("=ERROR.TYPE(#getting_data)", "8"),
+            ("=ISERROR(#GETTING_DATA)", "TRUE"),
+            ("=#GETTING_DATA", "#GETTING_DATA"),
         ],
     );
 }

@@ -93,7 +93,7 @@ A small fill handle sits at the bottom-right corner of the selection. Drag it **
 | Dates on the same day of the month (`1-Jan`, `1-Apr`), or each on the last day of its month | Steps by whole months or years: `1-Jul`, `1-Oct`, … |
 | Numbers with a constant step, such as 1, 2 | Continues the step: 3, 4, … |
 | Other numbers, such as 1, 2, 4 | Continues their linear trend. |
-| Day or month names (`Mon`, `Monday`, `Jan`, `January`) | Continues the list in the same letter case. |
+| Day or month names (`Mon`, `Monday`, `Jan`, `January`), or an entry of one of `config.customLists` | Continues the list. A lower-case first letter fills in lower case (`mOn` → `tue`), two capitals in capitals (`MOn` → `TUE`), and otherwise the list's own case. |
 | Quarters (`Q3`, `Qtr3`, `Qtr 3`, `Quarter 3`, `3rd Qtr`) | Counts to 4, then starts again at 1: `Qtr4`, `Qtr1`, … |
 | Text that starts with an ordinal (`1st`, `1st Period`) | Counts up: `2nd Period`, `3rd Period`, … |
 | Text that ends in a number (`Item 1`, `Q01`) | Counts the number up, keeping leading zeros. |
@@ -111,8 +111,8 @@ After a drag or a double-click on the fill handle, the **Auto Fill Options** but
 | --- | --- |
 | Copy Cells | Copies the source cells, with their formats. |
 | Fill Series | Continues the series; one number counts up by 1. |
-| Fill Formatting Only | Copies only the formats and the data validation rules; the cells keep their values. |
-| Fill Without Formatting | Fills the values; the cells keep their formats and their data validation rules. |
+| Fill Formatting Only | Copies only the formats; the cells keep their values and their data validation rules. |
+| Fill Without Formatting | Fills the values and the data validation rules; the cells keep their formats. |
 | Fill Days, Fill Weekdays, Fill Months, Fill Years | Offered for dates: steps the first date by a day, a weekday (skipping Saturday and Sunday), a month or a year per cell. |
 
 Any other change, or a switch to another sheet, removes the button, as in Excel. Sheetwrite has no Flash Fill, so the menu does not offer it. A grid with `contextMenu: false` shows no button. See Microsoft's [Fill data automatically in worksheet cells](https://support.microsoft.com/en-us/excel/get-started/fill-data-automatically-in-worksheet-cells).

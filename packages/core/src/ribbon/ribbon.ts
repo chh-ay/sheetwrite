@@ -134,7 +134,7 @@ export class Ribbon {
     this.mode = options.mode ?? "full";
     this.tab_specs = shownTabs(registryTabs(), options.flags ?? {});
 
-    this.popup = new RibbonPopup(host);
+    this.popup = new RibbonPopup(host, options.icons);
     this.context = createCommandContext({
       grid,
       popup: this.popup,
@@ -145,8 +145,8 @@ export class Ribbon {
 
     // A dense token scope: every control inside derives from its inputs.
     this.element = h("div", {
-      className: "sheetwrite-scope sheetwrite-ribbon",
-      "data-size": "sm",
+      class: "sheetwrite-scope sheetwrite-ribbon",
+      "data-density": "compact",
       role: "region",
       "aria-label": "Ribbon",
     });
@@ -156,7 +156,7 @@ export class Ribbon {
     // token scope of its own: it sets the header colours as inputs.
     const tab_row = h("div", "sheetwrite-scope sheetwrite-ribbon-tabs");
     this.tab_list = h("div", {
-      className: "sheetwrite-ribbon-tablist",
+      class: "sheetwrite-ribbon-tablist",
       role: "tablist",
       "aria-label": "Ribbon tabs",
     });
@@ -321,7 +321,7 @@ export class Ribbon {
     const spec = this.tab_specs[index];
     if (spec === undefined) throw new RangeError(`No ribbon tab ${index}`);
     const element = h("div", {
-      className: "sheetwrite-ribbon-panel",
+      class: "sheetwrite-ribbon-panel",
       id: `sheetwrite-ribbon-${this.id}-panel-${index}`,
       role: "tabpanel",
       "aria-labelledby": `sheetwrite-ribbon-${this.id}-tab-${index}`,
@@ -371,14 +371,14 @@ export class Ribbon {
   ): GroupView {
     const group_controls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
     const element = h("div", {
-      className: "sheetwrite-ribbon-group",
+      class: "sheetwrite-ribbon-group",
       "data-size": "large",
       role: "group",
       "aria-label": spec.label,
     });
 
     const body = h("div", {
-      className: "sheetwrite-ribbon-group-body",
+      class: "sheetwrite-ribbon-group-body",
       "data-layout": spec.layout,
     });
     const rows = spec.layout === "rows" ? spec.rows : [spec.controls];
@@ -414,7 +414,7 @@ export class Ribbon {
 
     const label = h(
       "div",
-      { className: "sheetwrite-ribbon-group-label", "aria-hidden": "true" },
+      { class: "sheetwrite-ribbon-group-label", "aria-hidden": "true" },
       spec.label,
     );
     element.append(body, collapsed, label);
@@ -437,6 +437,7 @@ export class Ribbon {
       role: "group",
       label: spec.label,
       focus: keyboard,
+      sheet: spec.label,
       onClose: () => trigger.before(body),
     });
   }
@@ -552,8 +553,19 @@ export class Ribbon {
       delete tab.dataset.overflow;
       name(tab, tab.dataset.label);
     }
-    // Both widths round to whole pixels, so fractional tab widths can differ by one.
-    const overflows = (): boolean => list.scrollWidth > list.clientWidth + 1;
+    // scrollWidth and clientWidth round to whole pixels: an excess of one
+    // pixel may be a fit or a tab poking out by a fraction, so the exact
+    // edges decide it.
+    const overflows = (): boolean => {
+      const excess = list.scrollWidth - list.clientWidth;
+      if (excess <= 0) return false;
+      if (excess > 1) return true;
+      const box = list.getBoundingClientRect();
+      return [...list.children].some((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5);
+      });
+    };
     this.more_tabs_button.hidden = !overflows();
     for (let index = this.tabs.length - 1; index >= 0 && overflows(); index -= 1) {
       const tab = this.tabs[index];
@@ -669,11 +681,11 @@ export class Ribbon {
         h(
           "div",
           {
-            className: "sheetwrite-ribbon-more-section",
+            class: "sheetwrite-ribbon-more-section",
             role: "group",
             "aria-label": group.spec.label,
           },
-          h("div", { className: "sheetwrite-heading", "aria-hidden": "true" }, group.spec.label),
+          h("div", { class: "sheetwrite-heading", "aria-hidden": "true" }, group.spec.label),
           group.body,
         ),
       );
@@ -682,6 +694,8 @@ export class Ribbon {
       role: "group",
       label: "More groups",
       focus: keyboard,
+      // On a phone, fields show under the tab's name: "Slicer", "Table Design".
+      sheet: this.tab_specs[this.active_tab]?.label ?? "More groups",
       onClose: () => {
         for (const group of folded) group.element.prepend(group.body);
       },
@@ -818,14 +832,29 @@ function is_text_field(target: EventTarget | null): boolean {
 }
 
 /**
- * KeyTips for a tab's collapsed group buttons, in order: Z and the first
- * letter of the name that no earlier name took (ZF for Font), so typing it
- * opens the group and shows its commands' letters. The `ribbon-key-tips`
- * Excel check records the letters Excel gives collapsed groups.
+ * The letters Excel 16.0.20625 gives collapsed groups, after Z (the
+ * `ribbon-key-tips` Excel check): Clipboard is ZL and Cells ZC, not their
+ * first free letters.
+ */
+const COLLAPSED_GROUP_LETTERS: Readonly<Record<string, string>> = {
+  Clipboard: "L",
+  Font: "F",
+  Alignment: "A",
+  Number: "N",
+  Cells: "C",
+};
+
+/**
+ * KeyTips for a tab's collapsed group buttons, in order: Z and the group's
+ * letter in Excel, else the first letter of the name that no other group
+ * took (ZS for Styles), so typing it opens the group and shows its
+ * commands' letters.
  */
 function collapsed_key_tips(labels: readonly string[]): string[] {
-  const used = new Set<string>();
+  const used = new Set(labels.flatMap((label) => COLLAPSED_GROUP_LETTERS[label] ?? []));
   return labels.map((label) => {
+    const recorded = COLLAPSED_GROUP_LETTERS[label];
+    if (recorded !== undefined) return `Z${recorded}`;
     const letter = [...label.toUpperCase()].find(
       (character) => character >= "A" && character <= "Z" && !used.has(character),
     );

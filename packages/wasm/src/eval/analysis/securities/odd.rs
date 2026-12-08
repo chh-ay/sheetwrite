@@ -8,8 +8,9 @@
 use super::day_count::{days_360_us, period_months, Basis, Coupons, Date};
 use super::{
     basis_arg, date_arg, ensure, frequency_arg, number_arg, require_arity, solve, FuncAccumulator,
-    NumberResult, FACE_VALUE,
+    FACE_VALUE,
 };
+use crate::types::FormulaResult;
 
 /// The odd first period bond of ODDFPRICE and ODDFYIELD.
 struct FirstPeriodBond {
@@ -25,7 +26,7 @@ struct FirstPeriodBond {
 
 /// ODDFPRICE and ODDFYIELD(settlement, maturity, issue, `first_coupon`, rate,
 /// yld or pr, redemption, frequency, [basis]).
-pub(super) fn first_period(values: &FuncAccumulator, is_yield: bool) -> NumberResult {
+pub(super) fn first_period(values: &FuncAccumulator, is_yield: bool) -> FormulaResult<f64> {
     require_arity(values, 8, 9)?;
 
     let bond = FirstPeriodBond {
@@ -63,7 +64,7 @@ impl FirstPeriodBond {
         self.basis.days(start, end).max(0.0)
     }
 
-    fn months(&self) -> i64 {
+    const fn months(&self) -> i64 {
         period_months(self.frequency)
     }
 
@@ -211,7 +212,7 @@ struct LastPeriodShares {
 
 /// ODDLPRICE and ODDLYIELD(settlement, maturity, `last_interest`, rate, yld
 /// or pr, redemption, frequency, [basis]).
-pub(super) fn last_period(values: &FuncAccumulator, is_yield: bool) -> NumberResult {
+pub(super) fn last_period(values: &FuncAccumulator, is_yield: bool) -> FormulaResult<f64> {
     require_arity(values, 7, 8)?;
 
     let bond = LastPeriodBond {

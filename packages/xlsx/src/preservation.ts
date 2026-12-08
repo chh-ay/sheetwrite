@@ -878,6 +878,7 @@ export function preparePreserved(
     externalBooks: workbook_graphs.flatMap((graph) =>
       graph.externalLink === undefined ? [] : [link_books.get(graph.externalLink) ?? ""],
     ),
+    ...(slicers ? { slicerCacheNames: slicers.cacheNames } : {}),
     workbookXml(ids) {
       const pivot_caches = workbook_graphs.flatMap((graph, index) =>
         graph.cacheId === undefined
@@ -894,7 +895,7 @@ export function preparePreserved(
       return {
         pivotCaches: pivot_caches,
         externalReferences: external_references,
-        extensions: slicers?.workbookExtensions(workbook_graphs, ids) ?? [],
+        slicerLists: slicers?.workbookLists(workbook_graphs, ids) ?? {},
       };
     },
     appendCharts(sheet, charts) {
@@ -937,7 +938,7 @@ export function preparePreserved(
           );
           return drawing < 0 ? "" : `<drawing r:id="${escapeXml(ids[drawing] ?? "")}"/>`;
         },
-        extensions: (ids) => slicers?.sheetExtensions(sheet_graphs, ids) ?? [],
+        slicerLists: (ids) => slicers?.sheetLists(sheet_graphs, ids) ?? {},
       };
     },
     queryTable: (table) => query_tables.get(table.id),
@@ -989,4 +990,17 @@ export function admitPreserved(
     graphs,
     ...(dropped.size ? { dropped: [...dropped] } : {}),
   };
+}
+
+/** The bytes of retained part `name`, inflated. */
+export function retainedPartBytes(
+  source: NonNullable<WorkbookSnapshot["workbook"]["xlsxSource"]>,
+  name: string,
+): Uint8Array | undefined {
+  const part = source.parts.find((candidate) => candidate.name === name);
+  if (!part) return undefined;
+  const compressed = Uint8Array.from(atob(part.data), (character) => character.charCodeAt(0));
+  return part.method === 0
+    ? compressed
+    : inflateSync(compressed, { out: new Uint8Array(part.uncompressedSize) });
 }

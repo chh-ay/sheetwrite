@@ -8,11 +8,11 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
     moved_index, moved_span, parse, parse_bound_with_features, place_span, sheet_name_key,
-    shift_range, Ast, NamedRangeRef, ParseFeatures, StructuredRef, WrittenNames,
+    shift_range, Ast, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
-    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite,
+    encode_num, encode_str_id, payload_num, payload_str_id, DirtyRowWrite, PagedShape, SourceCell,
     DEFAULT_MAX_PAGED_DIRTY_CELLS, DEFAULT_PAGE_CHUNK_ROWS, MAX_DENSE_CELLS, MAX_LOCAL_PAGED_CELLS,
 };
 use crate::eval::{IterationLimits, RandomSource};
@@ -26,12 +26,16 @@ use crate::sorting::sort_by_key96;
 use crate::spill::{SpillBlocker, MAX_SPILL_OWNER_CELLS};
 use crate::tables::{Table, TableColumn};
 use crate::types::{
-    cell_key, string_from_pool, AbsCellKey, FormulaEntry, FormulaError, StringStorage, KIND_BOOL,
-    KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    cell_key, string_from_pool, AbsCellKey, CellKey, FormulaEntry, FormulaError, StringCollection,
+    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    NO_STRING,
 };
 use crate::window::ConditionalRules;
 use names::NameScope;
 
+mod always_calculated;
+#[cfg(test)]
+mod always_calculated_tests;
 mod blocks;
 mod external_links;
 mod hidden_rows;
@@ -56,6 +60,7 @@ mod relationships;
 mod sheets;
 #[cfg(test)]
 mod sparse_tests;
+mod spills;
 mod structural;
 mod tables;
 mod transfer;
@@ -64,28 +69,28 @@ pub(crate) use blocks::{BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
 use range_transfer::RangeSnapshot;
 
 #[cfg(not(feature = "analysis"))]
-fn utf16_slices<'a>(buf: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a str> {
+fn utf16_slices<'a>(joined: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a str> {
     let mut slices = Vec::with_capacity(limit);
 
-    if buf.is_ascii() {
+    if joined.is_ascii() {
         let mut start = 0usize;
 
-        for &len in utf16_lens.iter().take(limit) {
-            let end = (start + len as usize).min(buf.len());
-            slices.push(&buf[start..end]);
+        for &unit_count in utf16_lens.iter().take(limit) {
+            let end = (start + unit_count as usize).min(joined.len());
+            slices.push(&joined[start..end]);
             start = end;
         }
 
         return slices;
     }
 
-    let mut chars = buf.char_indices().peekable();
+    let mut chars = joined.char_indices().peekable();
 
-    for &len in utf16_lens.iter().take(limit) {
-        let start = chars.peek().map_or(buf.len(), |&(idx, _)| idx);
+    for &unit_count in utf16_lens.iter().take(limit) {
+        let start = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
         let mut units = 0u32;
 
-        while units < len {
+        while units < unit_count {
             let Some((_, ch)) = chars.next() else {
                 break;
             };
@@ -93,8 +98,8 @@ fn utf16_slices<'a>(buf: &'a str, utf16_lens: &[u32], limit: usize) -> Vec<&'a s
             units += ch.len_utf16() as u32;
         }
 
-        let end = chars.peek().map_or(buf.len(), |&(idx, _)| idx);
-        slices.push(&buf[start..end]);
+        let end = chars.peek().map_or(joined.len(), |&(byte, _)| byte);
+        slices.push(&joined[start..end]);
     }
 
     slices
@@ -116,7 +121,7 @@ pub struct CellStore {
     /// Live sheet handles in workbook tab order, which 3-D references span.
     /// `None` means ascending handle order: tabs that were only ever appended
     /// cost one pointer and no heap. The list exists once the host reorders.
-    #[allow(
+    #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: a bare `Vec` header would grow every store, and most workbooks never reorder tabs"
     )]
@@ -179,7 +184,7 @@ pub struct CellStore {
     /// Table relationships and measures of the full engine. `None` until the host
     /// sends one, so a workbook without relationships pays one pointer.
     #[cfg(feature = "analysis")]
-    #[allow(
+    #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: most workbooks have no model"
     )]
@@ -222,9 +227,9 @@ impl CellStore {
             loading_page: 0,
             remote_load: false,
             _formula_templates: crate::calc::FormulaTemplatesHold,
+            bindings: names::Bindings::default(),
             mutation_revision: 0,
             active_mutation_revision: None,
-            bindings: names::Bindings::default(),
             volatile_serial: 0.0,
             random: RandomSource::from_host(),
             spill_owner_cell_limit: MAX_SPILL_OWNER_CELLS,
@@ -237,7 +242,7 @@ impl CellStore {
         }
     }
 
-    fn next_mutation_revision(&mut self) -> u64 {
+    const fn next_mutation_revision(&mut self) -> u64 {
         self.mutation_revision = self.mutation_revision.wrapping_add(1);
         if self.mutation_revision == 0 {
             self.mutation_revision = 1;
@@ -330,22 +335,21 @@ impl CellStore {
             return vec![0.0; 6];
         };
 
-        let Some((chunks, loaded, dirty, clean_bytes, dirty_bytes)) = data.cells.paged_stats()
-        else {
+        let Some(stats) = data.cells.paged_stats() else {
             return vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         };
 
         vec![
-            chunks as f64,
-            loaded as f64,
-            dirty as f64,
-            clean_bytes as f64,
+            stats.resident_chunks as f64,
+            stats.loaded_cells as f64,
+            stats.dirty_cells as f64,
+            stats.clean_bytes as f64,
             if data.cells.is_fully_loaded() {
                 1.0
             } else {
                 0.0
             },
-            dirty_bytes as f64,
+            stats.dirty_bytes as f64,
         ]
     }
 
@@ -383,22 +387,29 @@ impl CellStore {
 
     /// Raw string IDs are valid only within this epoch, including window IDs.
     #[wasm_bindgen(js_name = stringPoolEpoch)]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn string_pool_epoch(&self) -> u32 {
         self.strings.epoch
     }
 
     /// Bytes of WebAssembly memory committed so far; 0 in a native build.
     #[wasm_bindgen(js_name = wasmCommittedBytes)]
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "wasm_bindgen exports cannot be const"
+        )
+    )]
     pub fn wasm_committed_bytes(&self) -> usize {
         #[cfg(target_arch = "wasm32")]
-        {
-            core::arch::wasm32::memory_size::<0>().saturating_mul(65_536)
-        }
-
+        let committed = core::arch::wasm32::memory_size::<0>().saturating_mul(65_536);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            0
-        }
+        let committed = 0;
+        committed
     }
 
     /// 0 unloaded, 1 loaded-empty, 2 loaded-value, 3 dirty local edit.
@@ -444,6 +455,10 @@ impl CellStore {
     /// `sheet` is loaded. True for a sheet that is not paged; false when the
     /// sheet does not exist.
     #[wasm_bindgen(js_name = rangeFullyLoaded)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn range_fully_loaded(
         &self,
         sheet: usize,
@@ -487,6 +502,10 @@ impl CellStore {
     /// Marks the cells in rows `start_row..end_row` and columns
     /// `start_col..end_col` of a paged `sheet` clean, keeping their values.
     #[wasm_bindgen(js_name = markRangeClean)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn mark_range_clean(
         &mut self,
         sheet: usize,
@@ -517,6 +536,10 @@ impl CellStore {
     /// Replaces transient read protection without changing viewport pins.
     /// Nonempty `rows` are backing row IDs; otherwise `[start_row, end_row)` is used.
     #[wasm_bindgen(js_name = pinReadWindow)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet, row band and pinned cells as plain arguments, without building an object per call"
+    )]
     pub fn pin_read_window(
         &mut self,
         sheet: usize,
@@ -552,6 +575,10 @@ impl CellStore {
     /// Starts loading a page from the host. Until `commitSources`, writes are
     /// stored values, not local edits, so they don't become dirty.
     #[wasm_bindgen(js_name = beginPageLoad)]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn begin_page_load(&mut self) {
         self.loading_page = self.loading_page.saturating_add(1);
     }
@@ -571,6 +598,10 @@ impl CellStore {
     /// Writes the number `value` with style `style` to the cell at `row`,
     /// `col` of `sheet`.
     #[wasm_bindgen(js_name = setNumber)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+    )]
     pub fn set_number(&mut self, sheet: usize, row: usize, col: usize, value: f64, style: u32) {
         let revision = self.local_dirty_revision();
 
@@ -590,6 +621,10 @@ impl CellStore {
     /// Writes the boolean `value` with style `style` to the cell at `row`,
     /// `col` of `sheet`.
     #[wasm_bindgen(js_name = setBool)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+    )]
     pub fn set_bool(&mut self, sheet: usize, row: usize, col: usize, value: bool, style: u32) {
         let revision = self.local_dirty_revision();
 
@@ -646,6 +681,10 @@ impl CellStore {
     /// Writes the text `value` with style `style` to the cell at `row`, `col`
     /// of `sheet`.
     #[wasm_bindgen(js_name = setString)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell and value as plain arguments, without building an object per cell"
+    )]
     pub fn set_string(&mut self, sheet: usize, row: usize, col: usize, value: &str, style: u32) {
         if cell_key(row, col).is_none() {
             return;
@@ -702,7 +741,8 @@ impl CellStore {
     #[wasm_bindgen(js_name = clearRange)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        clippy::fn_params_excessive_bools,
+        reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
     pub fn clear_range(
         &mut self,
@@ -768,8 +808,12 @@ impl CellStore {
 
                 let next_style = if style { 0 } else { s.cells.style_at(index) };
                 let written = if contents {
-                    s.cells
-                        .write_cell(row, col, kind, payload, next_style, dirty_revision)
+                    s.cells.write_cell(
+                        row,
+                        col,
+                        SourceCell::new(kind, payload, next_style),
+                        dirty_revision,
+                    )
                 } else {
                     s.cells.write_style(row, col, next_style, dirty_revision)
                 };
@@ -782,8 +826,7 @@ impl CellStore {
                         self.graph.replace_entry(
                             &mut s.formulas,
                             &mut self.formula_slots,
-                            sheet,
-                            key,
+                            AbsCellKey::from_local(sheet, key),
                             None,
                         );
                     }
@@ -798,6 +841,10 @@ impl CellStore {
 
     /// Unique style ids present in a rectangle; cost stays inside WASM.
     #[wasm_bindgen(js_name = rangeStyleIds)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn range_style_ids(
         &self,
         sheet: usize,
@@ -1102,12 +1149,16 @@ impl CellStore {
     /// Either way, that recompute visits just the edited formula and its
     /// dependents instead of every formula in the workbook.
     #[wasm_bindgen(js_name = setFormula)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export on the load path: JavaScript passes the cell, source and style as plain arguments, without building an object per cell"
+    )]
     pub fn set_formula(
         &mut self,
         sheet: usize,
         row: usize,
         col: usize,
-        src: &str,
+        source: &str,
         style: u32,
     ) -> f64 {
         let Some(key) = cell_key(row, col) else {
@@ -1123,7 +1174,7 @@ impl CellStore {
             return f64::NAN;
         }
 
-        let entry = self.parse_formula_entry(src, sheet as u32, key.0, key.1);
+        let entry = self.parse_formula_entry(source, sheet as u32, key.0, key.1);
         let carried = if entry.source_error().is_some() {
             0.0
         } else {
@@ -1175,109 +1226,6 @@ impl CellStore {
             .get(key, &self.formula_slots)?
             .reference_target(sheet as u32)?;
         Some(vec![target.sheet, target.row, target.col])
-    }
-
-    /// Replace the host-owned merge/protection collision ranges. Packed as
-    /// `[row_start, col_start, row_end, col_end, ...]`; invalid input fails
-    /// without weakening the old gate.
-    #[wasm_bindgen(js_name = setSpillBlockers)]
-    pub fn set_spill_blockers(&mut self, sheet: usize, bounds: &[u32]) -> bool {
-        if !bounds.len().is_multiple_of(4) || bounds.len() / 4 > 100_000 {
-            return false;
-        }
-        let Some(data) = self.sheets.get(sheet) else {
-            return false;
-        };
-        let mut blockers = Vec::with_capacity(bounds.len() / 4);
-        for range in bounds.as_chunks::<4>().0 {
-            if range[0] > range[2]
-                || range[1] > range[3]
-                || !data
-                    .cells
-                    .contains_cell(range[2] as usize, range[3] as usize)
-            {
-                return false;
-            }
-            blockers.push(SpillBlocker {
-                row_start: range[0],
-                col_start: range[1],
-                row_end: range[2],
-                col_end: range[3],
-            });
-        }
-        let data = &mut self.sheets[sheet];
-        if data.spill.set_blockers(blockers) {
-            data.formulas.mark_all_dirty();
-        }
-        true
-    }
-
-    /// Stable spill owner row, or `u32::MAX` when the cell is not part of a
-    /// materialized spill; the column comes from `spillAnchorCol`.
-    #[wasm_bindgen(js_name = spillAnchorRow)]
-    pub fn spill_anchor_row(&self, sheet: usize, row: usize, col: usize) -> u32 {
-        cell_key(row, col)
-            .and_then(|cell| self.sheets.get(sheet)?.spill.owner(cell))
-            .map_or(u32::MAX, |anchor| anchor.0)
-    }
-
-    /// Stable spill owner column, or `u32::MAX` when the cell is not part of
-    /// a materialized spill; the row comes from `spillAnchorRow`.
-    #[wasm_bindgen(js_name = spillAnchorCol)]
-    pub fn spill_anchor_col(&self, sheet: usize, row: usize, col: usize) -> u32 {
-        cell_key(row, col)
-            .and_then(|cell| self.sheets.get(sheet)?.spill.owner(cell))
-            .map_or(u32::MAX, |anchor| anchor.1)
-    }
-
-    /// `[row, col, row_end, col_end]` of each installed spill on `sheet`, the
-    /// anchor's row and column first; empty for an unknown sheet. An XLSX
-    /// export writes each one as a dynamic array with its values.
-    #[wasm_bindgen(js_name = spillRanges)]
-    pub fn spill_ranges(&self, sheet: usize) -> Vec<u32> {
-        let Some(data) = self.sheets.get(sheet) else {
-            return Vec::new();
-        };
-        data.spill
-            .installed_ranges()
-            .flat_map(|range| [range.anchor.0, range.anchor.1, range.row_end, range.col_end])
-            .collect()
-    }
-
-    /// Row-major mask aligned with render-window layout; `1` marks a derived
-    /// spill cell and deliberately excludes the anchor.
-    #[wasm_bindgen(js_name = spillDerivedMask)]
-    pub fn spill_derived_mask(
-        &self,
-        sheet: usize,
-        row_start: usize,
-        row_end: usize,
-        cols: &[u32],
-    ) -> Vec<u8> {
-        let Some(data) = self.sheets.get(sheet) else {
-            return Vec::new();
-        };
-        let clamped_row_start = row_start.min(data.cells.row_count());
-        let clamped_row_end = row_end.min(data.cells.row_count());
-        let Some(len) = clamped_row_end
-            .saturating_sub(clamped_row_start)
-            .checked_mul(cols.len())
-        else {
-            return Vec::new();
-        };
-        let mut mask = vec![0; len];
-        for (col_index, &col) in cols.iter().enumerate() {
-            if col as usize >= data.cells.n_cols() {
-                continue;
-            }
-            for row_index in 0..clamped_row_end.saturating_sub(clamped_row_start) {
-                let cell = ((clamped_row_start + row_index) as u32, col);
-                if data.spill.owner(cell).is_some_and(|anchor| anchor != cell) {
-                    mask[row_index * cols.len() + col_index] = 1;
-                }
-            }
-        }
-        mask
     }
 
     /// The pool strings for `ids`, in order; an empty string for `NO_STRING`
@@ -1335,6 +1283,10 @@ impl CellStore {
     /// Whether a source rectangle can replace its spill cells without cutting
     /// an installed spill away from its anchor. No owner window crosses WASM.
     #[wasm_bindgen(js_name = admitSourceRange)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn admit_source_range(
         &self,
         sheet: usize,
@@ -1471,6 +1423,17 @@ struct CellSourceWrite {
     /// Page-load writes hydrate stored cells instead of editing user data.
     hydrating: bool,
 }
+
+/// Where a range of replaced sources lands: its sheet, its top-left cell and
+/// the revision that marks its cells dirty. Packed writes, history restores
+/// and moved cells share it through [`CellStore::replace_range_sources`].
+#[derive(Clone, Copy)]
+pub(crate) struct RangeWriteAt {
+    pub(crate) sheet: usize,
+    pub(crate) start: (usize, usize),
+    pub(crate) revision: Option<u64>,
+}
+
 impl CellStore {
     /// Translate coordinates at evaluator boundaries; pass work keeps ids.
     #[inline]
@@ -1515,7 +1478,11 @@ impl CellStore {
             self.strings.postpone_collection();
             return;
         }
-        if let Some((replacement, remap)) = self.strings.collection(&marks, force) {
+        if let Some(StringCollection {
+            strings: replacement,
+            remap,
+        }) = self.strings.collection(&marks, force)
+        {
             for sheet in &mut self.sheets {
                 sheet.cells.remap_string_ids(&remap);
             }
@@ -1568,13 +1535,13 @@ impl CellStore {
         }
 
         let written = if hydrating {
-            sheet_data.hydrate_cell(row, col, kind, payload, style)
+            sheet_data.hydrate_cell(row, col, SourceCell::new(kind, payload, style))
         } else if prepared_rect {
             sheet_data
                 .cells
-                .write_cell(row, col, kind, payload, style, revision)
+                .write_cell(row, col, SourceCell::new(kind, payload, style), revision)
         } else {
-            sheet_data.write_cell(row, col, kind, payload, style, revision)
+            sheet_data.write_cell(row, col, SourceCell::new(kind, payload, style), revision)
         };
         if !written {
             return false;
@@ -1582,8 +1549,7 @@ impl CellStore {
         self.graph.replace_entry(
             &mut sheet_data.formulas,
             &mut self.formula_slots,
-            sheet,
-            key,
+            AbsCellKey::from_local(sheet, key),
             source,
         );
         // A snapshot or datasource page load recalculates the whole sheet; a
@@ -1641,7 +1607,7 @@ impl CellStore {
         }
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata.add_payload(std::mem::size_of::<Self>(), std::mem::size_of::<Self>());
+        metadata.add_payload(size_of::<Self>(), size_of::<Self>());
         if self.iteration.is_some() {
             metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
         }
@@ -1688,8 +1654,7 @@ impl CellStore {
         self.graph.replace_entry(
             &mut data.formulas,
             &mut self.formula_slots,
-            sheet,
-            location.local(),
+            location,
             Some(entry),
         );
         data.formulas.mark_cell_dirty(location.local());
@@ -1773,13 +1738,12 @@ impl CellStore {
             row: formula_row,
             col: formula_col,
         };
-        let (mut ast, features) = parse_bound_with_features(
+        let ParsedFormula { mut ast, features } = parse_bound_with_features(
             source,
             &|name| self.sheet_handle(name),
             &|span| place_span(span, &self.tab_order()),
             &|written| self.bindings.tables.bind(written, at),
-        )
-        .map_err(|_| FormulaError::Value)?;
+        )?;
 
         if features.names {
             ast = self.bind_formula_names(ast, formula_sheet);
@@ -1875,7 +1839,7 @@ pub struct CellOut {
 }
 
 impl CellOut {
-    pub(crate) fn empty() -> Self {
+    pub(crate) const fn empty() -> Self {
         Self {
             kind: KIND_EMPTY,
             num: 0.0,
@@ -1892,6 +1856,10 @@ impl CellOut {
     /// whose kind is `KIND_ERROR`, also with its sentinel in `string`.
     #[wasm_bindgen(getter, js_name = kind)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn kind(&self) -> u8 {
         self.kind
     }
@@ -1900,6 +1868,10 @@ impl CellOut {
     /// kind is `KIND_FORMULA`.
     #[wasm_bindgen(getter, js_name = num)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn num(&self) -> f64 {
         self.num
     }
@@ -1914,6 +1886,10 @@ impl CellOut {
     /// The cell's style id; 0 for a cell outside the sheet or still loading.
     #[wasm_bindgen(getter, js_name = style)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn style(&self) -> u32 {
         self.style
     }

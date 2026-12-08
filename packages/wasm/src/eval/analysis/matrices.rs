@@ -3,15 +3,17 @@
 
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::array::ast_produces_array;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
+use super::super::shape::ArrayShape;
 use super::super::value::number_from_value;
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 
 family_functions! {
     MDETERM,
@@ -23,6 +25,17 @@ family_functions! {
 /// MDETERM returns one number. The other functions return arrays.
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::MDETERM
+}
+
+/// The arguments of `function` that take one value: MUNIT's size, so a
+/// range there runs MUNIT once for each cell and each element keeps the
+/// top-left 1 of its own matrix (verified in Excel 16.0.20625). The other
+/// functions take arrays.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::MUNIT => ValueArgs::at(&[0]),
+        Function::MDETERM | Function::MINVERSE | Function::MMULT => ValueArgs::NONE,
+    }
 }
 
 struct Context<'a, 'p> {
@@ -44,25 +57,38 @@ impl Context<'_, '_> {
 
     /// Reads a matrix whose cells must all be numbers. A single value is a
     /// 1×1 matrix, as Excel reads `MDETERM(5)`.
-    fn numbers(&mut self, ast: &Ast) -> Result<(usize, usize, Vec<f64>), FormulaError> {
+    fn numbers(&mut self, ast: &Ast) -> FormulaResult<NumberMatrix> {
         if !ast_produces_array(ast, self.pass.shapes(self.store.name_scope(self.sheet))) {
             let value = self
                 .store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1);
-            return Ok((1, 1, vec![matrix_number(&value)?]));
+            return Ok(NumberMatrix {
+                rows: 1,
+                cols: 1,
+                numbers: vec![matrix_number(&value)?],
+            });
         }
         let matrix = self
             .store
             .eval_matrix_arg(ast, self.sheet, self.pass, self.depth + 1)?;
         let mut numbers = Vec::new();
-        numbers
-            .try_reserve_exact(matrix.values.len())
-            .map_err(|_| FormulaError::Num)?;
+        numbers.try_reserve_exact(matrix.values.len())?;
         for value in &matrix.values {
             numbers.push(matrix_number(value)?);
         }
-        Ok((matrix.rows, matrix.cols, numbers))
+        Ok(NumberMatrix {
+            rows: matrix.rows,
+            cols: matrix.cols,
+            numbers,
+        })
     }
+}
+
+/// A matrix of numbers, row by row.
+struct NumberMatrix {
+    rows: usize,
+    cols: usize,
+    numbers: Vec<f64>,
 }
 
 /// A matrix cell as a number: text, logical values and blanks are `#VALUE!`.
@@ -78,10 +104,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
@@ -93,9 +119,9 @@ pub(crate) fn evaluate_ast(
     };
     context
         .numbers(argument)
-        .and_then(|(rows, cols, numbers)| {
-            let dimension = square_dimension(rows, cols)?;
-            determinant(dimension, numbers)
+        .and_then(|matrix| {
+            let dimension = square_dimension(matrix.rows, matrix.cols)?;
+            determinant(dimension, matrix.numbers)
         })
         .map_or_else(Value::Error, Value::number)
 }
@@ -106,20 +132,26 @@ pub(crate) fn shape(
     arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let (rows, cols) = match (function, arguments) {
         (Function::MUNIT, [dimension_ast]) => {
             let dimension = literal_dimension(dimension_ast).ok_or(FormulaError::Value)??;
             (dimension, dimension)
         }
         (Function::MINVERSE, [argument]) => {
-            let (rows, cols, _) = store.matrix_shape(argument, sheet, pass)?;
+            let ArrayShape { rows, cols, .. } = store.matrix_shape(argument, sheet, pass)?;
             let dimension = square_dimension(rows, cols)?;
             (dimension, dimension)
         }
         (Function::MMULT, [left, right]) => {
-            let (rows, inner, _) = store.matrix_shape(left, sheet, pass)?;
-            let (right_rows, cols, _) = store.matrix_shape(right, sheet, pass)?;
+            let ArrayShape {
+                rows, cols: inner, ..
+            } = store.matrix_shape(left, sheet, pass)?;
+            let ArrayShape {
+                rows: right_rows,
+                cols,
+                ..
+            } = store.matrix_shape(right, sheet, pass)?;
             if inner != right_rows {
                 return Err(FormulaError::Value);
             }
@@ -128,8 +160,7 @@ pub(crate) fn shape(
         }
         _ => return Err(FormulaError::Value),
     };
-    let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
-    Ok((rows, cols, cells))
+    ArrayShape::of(rows, cols)
 }
 
 /// An MUNIT size that is known only after evaluation is charged once it is
@@ -146,17 +177,17 @@ pub(crate) fn bound(
             return Ok(UNKNOWN_SIZE_PRECHARGE);
         }
     }
-    shape(store, function, arguments, sheet, pass).map(|(_, _, cells)| cells)
+    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 pub(crate) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
@@ -174,13 +205,25 @@ pub(crate) fn evaluate_matrix(
             (dimension, dimension, identity)
         }
         (Function::MINVERSE, [argument]) => {
-            let (rows, cols, numbers) = context.numbers(argument)?;
+            let NumberMatrix {
+                rows,
+                cols,
+                numbers,
+            } = context.numbers(argument)?;
             let dimension = square_dimension(rows, cols)?;
             (dimension, dimension, inverse(dimension, numbers)?)
         }
         (Function::MMULT, [left_ast, right_ast]) => {
-            let (rows, inner, left) = context.numbers(left_ast)?;
-            let (right_rows, cols, right) = context.numbers(right_ast)?;
+            let NumberMatrix {
+                rows,
+                cols: inner,
+                numbers: left,
+            } = context.numbers(left_ast)?;
+            let NumberMatrix {
+                rows: right_rows,
+                cols,
+                numbers: right,
+            } = context.numbers(right_ast)?;
             if inner != right_rows {
                 return Err(FormulaError::Value);
             }
@@ -206,9 +249,7 @@ pub(crate) fn evaluate_matrix(
         _ => return Err(FormulaError::Value),
     };
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(numbers.len())
-        .map_err(|_| FormulaError::Num)?;
+    values.try_reserve_exact(numbers.len())?;
     for number in numbers {
         values.push(Value::number(number));
     }
@@ -317,9 +358,7 @@ fn check_work(rows: usize, inner: usize, cols: usize) -> Result<(), FormulaError
 
 fn zeros(length: usize) -> Result<Vec<f64>, FormulaError> {
     let mut numbers = Vec::new();
-    numbers
-        .try_reserve_exact(length)
-        .map_err(|_| FormulaError::Num)?;
+    numbers.try_reserve_exact(length)?;
     numbers.resize(length, 0.0);
     Ok(numbers)
 }

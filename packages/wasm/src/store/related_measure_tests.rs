@@ -23,6 +23,10 @@ const ROW_TOTALS: u32 = 1;
 const COLUMN_TOTALS: u32 = 1 << 1;
 
 /// Measures as `(id, name, formula)`, in pivot value order.
+#[expect(
+    clippy::type_complexity,
+    reason = "a literal table of three texts per measure"
+)]
 const MEASURES: [(&str, &str, &str); 12] = [
     ("credit", "Credit", "=SUM(customers[credit])"),
     ("count", "Customers", "=COUNTA(customers[id])"),
@@ -83,10 +87,91 @@ struct Customer {
     credit: f64,
 }
 
+impl Customer {
+    /// Customers `C0`..`C9` with growing credit; two have no region.
+    fn generated() -> Vec<Self> {
+        let regions = [
+            "North", "South", "East", "North", "", "South", "East", "North", "South", "",
+        ];
+        regions
+            .iter()
+            .enumerate()
+            .map(|(index, region)| Self {
+                id: format!("C{index}"),
+                region,
+                credit: (index * 10 + 5) as f64,
+            })
+            .collect()
+    }
+}
+
 struct Order {
     customer: String,
     month: f64,
     amount: f64,
+}
+
+impl Order {
+    /// [`ORDERS`] orders over customer keys c0..c11, cycling through the
+    /// months: C10 and C11 match no customer; every seventh key is blank.
+    fn generated() -> Vec<Self> {
+        (0..ORDERS)
+            .map(|row| Self {
+                customer: if row % 7 == 0 {
+                    String::new()
+                } else {
+                    format!("c{}", row * 5 % 12)
+                },
+                month: (row % MONTHS as usize + 1) as f64,
+                amount: (row * 3 % 17 + 1) as f64,
+            })
+            .collect()
+    }
+}
+
+/// Installs the `orders` table over [`ORDERS`] rows and the `customers`
+/// table over `customer_rows` rows, and writes their header rows.
+fn install_tables(
+    store: &mut CellStore,
+    orders_sheet: usize,
+    customers_sheet: usize,
+    customer_rows: usize,
+) {
+    for (table, sheet, rows, ids) in [
+        (
+            "orders",
+            orders_sheet,
+            ORDERS,
+            ["customer", "month", "amount"],
+        ),
+        (
+            "customers",
+            customers_sheet,
+            customer_rows,
+            ["id", "region", "credit"],
+        ),
+    ] {
+        let names: Vec<String> = ids.map(String::from).to_vec();
+        assert!(
+            store.set_table(
+                table,
+                table,
+                sheet,
+                0,
+                0,
+                rows,
+                2,
+                true,
+                false,
+                names.clone(),
+                names
+            ),
+            "the table installs"
+        );
+        for (col, id) in ids.iter().enumerate() {
+            store.set_string(sheet, 0, col, id, 0);
+        }
+    }
 }
 
 struct Fixture {
@@ -105,66 +190,9 @@ impl Fixture {
         let orders_sheet = store.add_sheet(3, ORDERS + 1);
         let customers_sheet = store.add_sheet(3, 11);
         let output = store.add_sheet(64, 40);
-        let regions = [
-            "North", "South", "East", "North", "", "South", "East", "North", "South", "",
-        ];
-        let customers: Vec<Customer> = regions
-            .iter()
-            .enumerate()
-            .map(|(index, region)| Customer {
-                id: format!("C{index}"),
-                region,
-                credit: (index * 10 + 5) as f64,
-            })
-            .collect();
-        // Keys c0..c11: C10 and C11 match no customer; every seventh is blank.
-        let orders: Vec<Order> = (0..ORDERS)
-            .map(|row| Order {
-                customer: if row % 7 == 0 {
-                    String::new()
-                } else {
-                    format!("c{}", row * 5 % 12)
-                },
-                month: (row % MONTHS as usize + 1) as f64,
-                amount: (row * 3 % 17 + 1) as f64,
-            })
-            .collect();
-
-        for (table, sheet, rows, ids) in [
-            (
-                "orders",
-                orders_sheet,
-                ORDERS,
-                ["customer", "month", "amount"],
-            ),
-            (
-                "customers",
-                customers_sheet,
-                customers.len(),
-                ["id", "region", "credit"],
-            ),
-        ] {
-            let names: Vec<String> = ids.map(String::from).to_vec();
-            assert!(
-                store.set_table(
-                    table,
-                    table,
-                    sheet,
-                    0,
-                    0,
-                    rows,
-                    2,
-                    true,
-                    false,
-                    names.clone(),
-                    names
-                ),
-                "the table installs"
-            );
-            for (col, id) in ids.iter().enumerate() {
-                store.set_string(sheet, 0, col, id, 0);
-            }
-        }
+        let customers = Customer::generated();
+        let orders = Order::generated();
+        install_tables(&mut store, orders_sheet, customers_sheet, customers.len());
         for (row, order) in orders.iter().enumerate() {
             if !order.customer.is_empty() {
                 store.set_string(orders_sheet, row + 1, 0, &order.customer, 0);
@@ -183,7 +211,13 @@ impl Fixture {
         for row in 0..fixture.customers.len() {
             fixture.write_customer(row);
         }
+        fixture.define_model();
+        fixture.install();
+        fixture
+    }
 
+    /// Relates orders to customers and defines [`MEASURES`] on customers.
+    fn define_model(&mut self) {
         let mut model = vec!["r1", "orders", "customer", "customers", "id"]
             .into_iter()
             .map(String::from)
@@ -192,11 +226,9 @@ impl Fixture {
             model.extend([id, "customers", formula, "", name].map(String::from));
         }
         assert!(
-            fixture.store.set_relationships(model),
+            self.store.set_relationships(model),
             "the relationships install"
         );
-        fixture.install();
-        fixture
     }
 
     fn write_customer(&mut self, row: usize) {
@@ -262,6 +294,15 @@ impl Fixture {
             .map_or("", |customer| customer.region)
     }
 
+    /// The amounts of the orders `keep` keeps, in order.
+    fn amounts(&self, keep: impl Fn(&Order) -> bool) -> Vec<f64> {
+        self.orders
+            .iter()
+            .filter(|order| keep(order))
+            .map(|order| order.amount)
+            .collect()
+    }
+
     fn expected(&self, measure: usize, region: &Value, month: &Value) -> Value {
         let total = Value::text("Grand Total");
         let in_region = |candidate: &str| {
@@ -275,13 +316,6 @@ impl Fixture {
             .collect();
         let credit: f64 = visible.iter().map(|customer| customer.credit).sum();
         let in_month = |order: &Order| *month == total || Value::Number(order.month) == *month;
-        let amounts = |keep: &dyn Fn(&Order) -> bool| -> Vec<f64> {
-            self.orders
-                .iter()
-                .filter(|order| keep(order))
-                .map(|order| order.amount)
-                .collect()
-        };
         let in_cell = |order: &Order| {
             KEPT_MONTHS.contains(&order.month)
                 && in_month(order)
@@ -291,16 +325,16 @@ impl Fixture {
             CREDIT | LATE_CREDIT => Value::Number(credit),
             COUNT => Value::Number(visible.len() as f64),
             SHARE => {
-                let amounts = amounts(&in_cell);
-                if amounts.is_empty() {
+                let cell_amounts = self.amounts(in_cell);
+                if cell_amounts.is_empty() {
                     Value::Blank
                 } else {
-                    Value::Number(amounts.iter().sum::<f64>() / credit)
+                    Value::Number(cell_amounts.iter().sum::<f64>() / credit)
                 }
             }
             // The region comparison replaces the region label and filter.
             NORTH => {
-                let north = amounts(&|order| {
+                let north = self.amounts(|order| {
                     KEPT_MONTHS.contains(&order.month)
                         && in_month(order)
                         && self.region_of(&order.customer) == "North"
@@ -310,9 +344,9 @@ impl Fixture {
             // ALL removes the region label and filter, so every order of
             // the cell's months counts, also those without a customer.
             REGION_SHARE => {
-                let cell = amounts(&in_cell);
+                let cell = self.amounts(in_cell);
                 let months =
-                    amounts(&|order| KEPT_MONTHS.contains(&order.month) && in_month(order));
+                    self.amounts(|order| KEPT_MONTHS.contains(&order.month) && in_month(order));
                 if cell.is_empty() {
                     Value::Blank
                 } else {
@@ -321,7 +355,7 @@ impl Fixture {
             }
             // ALL removes the month label and filter.
             BIG => {
-                let big = amounts(&|order| {
+                let big = self.amounts(|order| {
                     order.amount > BIG_AMOUNT && in_region(self.region_of(&order.customer))
                 });
                 Value::Number(big.len() as f64)
@@ -360,10 +394,10 @@ impl Fixture {
                 let actual = settled(&self.store, self.output, row, col);
                 let expected = self.expected(VALUES[slot], region, month);
                 match (&actual, &expected) {
-                    (Value::Number(actual), Value::Number(expected)) => {
+                    (Value::Number(actual_number), Value::Number(expected_number)) => {
                         assert!(
-                            (actual - expected).abs() < 1e-9,
-                            "{region:?} {month:?} slot {slot}: {actual} vs {expected}"
+                            (actual_number - expected_number).abs() < 1e-9,
+                            "{region:?} {month:?} slot {slot}: {actual_number} vs {expected_number}"
                         );
                     }
                     _ => assert_eq!(actual, expected, "{region:?} {month:?} slot {slot}"),

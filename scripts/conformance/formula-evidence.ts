@@ -20,8 +20,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   ACOT: ["ABS(ACOT(0)-PI()/2)<1E-15", "ABS(ACOT(1)-PI()/4)<1E-15"],
   ACOTH: ["ABS(COTH(ACOTH(2))-2)<1E-14", "ISERROR(ACOTH(0.5))"],
   ADDRESS: ['ADDRESS(1,2)="$B$1"', 'ADDRESS(3,1)="$A$3"'],
+  // The page's example reads A1:A11. An array constant needs the array form
+  // (functions 14 to 19); the reference form refuses one with #VALUE!.
   AGGREGATE: [
-    "AGGREGATE(4,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34})=96",
+    "AGGREGATE(14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},1)=96",
     "AGGREGATE(14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},3)=72",
   ],
   AMORDEGRC: [
@@ -39,8 +41,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
     'ARRAYTOTEXT({TRUE,#VALUE!;1234.01234,"Seattle"},0)="TRUE, #VALUE!, 1234.01234, Seattle"',
     'ARRAYTOTEXT({TRUE,#VALUE!;1234.01234,"Seattle"},1)="{TRUE,#VALUE!;1234.01234,""Seattle""}"',
   ],
-  // Katakana shown as images on the page (full-width エクセル -> half-width ｴｸｾﾙ).
-  ASC: ['ASC("エクセル")="ｴｸｾﾙ"', 'ASC("EXCEL")="EXCEL"'],
+  // The page converts katakana width under a double-byte editing language;
+  // Excel with a single-byte one, as Sheetwrite assumes, returns the text
+  // unchanged (verified in Excel 16.0.20625).
+  ASC: ['ASC("エクセル")="エクセル"', 'ASC("EXCEL")="EXCEL"'],
   ASIN: ["ASIN(0)=0", "ABS(ASIN(1)-PI()/2)<1E-15"],
   ASINH: ["ASINH(0)=0", "ABS(SINH(ASINH(2))-2)<1E-14"],
   ATAN: ["ATAN(0)=0", "ABS(ATAN(1)-PI()/4)<1E-15"],
@@ -235,9 +239,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
     "ABS(DB(1000000,100000,6,1,7)-(186083.33))<5E-3",
     "ABS(DB(1000000,100000,6,7,7)-(15845.1))<5E-3",
   ],
-  // Katakana shown as images on the page (half-width ｴｸｾﾙ to full-width エクセル). Second assertion
-  // from the argument text: text with no half-width letters or katakana is not changed.
-  DBCS: ['DBCS("ｴｸｾﾙ")="エクセル"', 'DBCS("エクセル")="エクセル"'],
+  // The page converts katakana width under a double-byte editing language;
+  // Excel with a single-byte one returns the text unchanged (verified in
+  // Excel 16.0.20625).
+  DBCS: ['DBCS("ｴｸｾﾙ")="ｴｸｾﾙ"', 'DBCS("エクセル")="エクセル"'],
   DCOUNT: ['DCOUNT(E1:I7,"Age",K1:M2)=1', "DCOUNT(E1:I7,3,K1:M2)=1"],
   DCOUNTA: ['DCOUNTA(E1:I7,"Profit",K1:M2)=1', "DCOUNTA(E1:I7,5,K1:M2)=1"],
   DDB: ["ABS(DDB(2400,300,10*365,1)-(1.32))<5E-3", "ABS(DDB(2400,300,10,2,1.5)-(306))<5E-3"],
@@ -329,7 +334,8 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
     "ABS(FORECAST.LINEAR(30,{6,7,9,15,21},{20,28,31,38,40})-10.607253)<5E-7",
     "ERROR.TYPE(FORECAST.LINEAR(30,{6,7},{5,5}))=2",
   ],
-  FORMULATEXT: ["ISNA(FORMULATEXT(A1))", "ISERROR(FORMULATEXT(1))"],
+  // FORMULATEXT takes only a reference; Excel refuses FORMULATEXT(1) at entry.
+  FORMULATEXT: ["ISNA(FORMULATEXT(A1))", "ISNA(FORMULATEXT(B2))"],
   // Example data is shown in an image on the page (scores A2:A10, bins B2:B4, output 1,2,4,2).
   FREQUENCY: [
     "AND(FREQUENCY({79;85;78;85;50;81;95;88;97},{70;79;89})={1;2;4;2})",
@@ -492,7 +498,8 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   ISERR: ["ISERR(1/0)=TRUE", "ISERR(NA())=FALSE"],
   ISERROR: ["ISERROR(1/0)=TRUE", "ISERROR(1)=FALSE"],
   ISEVEN: ["ISEVEN(2.5)", "NOT(ISEVEN(5))"],
-  ISFORMULA: ["ISFORMULA(A1)=FALSE", "ISERROR(ISFORMULA(1))"],
+  // ISFORMULA takes only a reference; Excel refuses ISFORMULA(1) at entry.
+  ISFORMULA: ["ISFORMULA(A1)=FALSE", "NOT(ISFORMULA(B2))"],
   ISLOGICAL: ["ISLOGICAL(TRUE)=TRUE", "ISLOGICAL(1)=FALSE"],
   ISNA: ["ISNA(NA())=TRUE", "ISNA(1/0)=FALSE"],
   ISNONTEXT: ["ISNONTEXT(1)", 'NOT(ISNONTEXT("a"))'],
@@ -758,11 +765,10 @@ export const AUTHORED_ASSERTIONS: Readonly<Record<string, readonly [string, stri
   RADIANS: ["ABS(RADIANS(180)-PI())<1E-15", "RADIANS(0)=0"],
   RAND: ["AND(RAND()>=0,RAND()<1)", "RAND()<>RAND()"],
   RANDBETWEEN: ["RANDBETWEEN(3,3)=3", "ISERROR(RANDBETWEEN(5,1))"],
-  RANK: ["RANK(3.5,{7;3.5;3.5;1;2},1)=3", "RANK(7,{7;3.5;3.5;1;2},1)=5"],
-  "RANK.AVG": [
-    "RANK.AVG(94,{89,88,92,101,94,97,95})=4",
-    "RANK.AVG(94,{89,88,92,101,94,97,95},1)=4",
-  ],
+  // RANK's `ref` is a reference: Excel refuses an array constant there at
+  // entry, so the page's values sit in E1:E5 and E1:E7.
+  RANK: ["RANK(3.5,E1:E5,1)=3", "RANK(7,E1:E5,1)=5"],
+  "RANK.AVG": ["RANK.AVG(94,E1:E7)=4", "RANK.AVG(94,E1:E7,1)=4"],
   "RANK.EQ": ["RANK.EQ(3,B1:B3)=1", "RANK.EQ(1,B1:B3)=3"],
   RATE: ["ABS(RATE(1,0,-100,110)-0.1)<0.0000001", "RATE(1,0,-100,120)>0"],
   RECEIVED: [
@@ -1079,7 +1085,7 @@ export const DOCUMENTED_EXAMPLES: Readonly<
   },
   AGGREGATE: {
     url: "https://support.microsoft.com/en-us/office/aggregate-function-43b9278e-6aa7-4f17-92b6-e19993fa26df",
-    arguments: "4,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34}",
+    arguments: "14,6,{#DIV/0!;72;30;#NUM!;31;96;32;81;33;53;34},1",
   },
   AMORDEGRC: {
     url: "https://support.microsoft.com/en-us/office/amordegrc-function-a14d0ca1-64a4-42eb-9b3d-b0dededf9e51",
@@ -2467,11 +2473,16 @@ export const DOCUMENTED_EXAMPLES: Readonly<
   },
   RANK: {
     url: "https://support.microsoft.com/en-us/excel/functions/rank-function",
-    arguments: "3.5,{7;3.5;3.5;1;2},1",
+    arguments: "3.5,E1:E5,1",
+    inputs: [7, 3.5, 3.5, 1, 2].map((value, index) => ({ cell: `E${index + 1}`, value })),
   },
   "RANK.AVG": {
     url: "https://support.microsoft.com/en-us/office/rank-avg-function-bd406a6f-eb38-4d73-aa8e-6d1c3c72e83a",
-    arguments: "94,{89,88,92,101,94,97,95}",
+    arguments: "94,E1:E7",
+    inputs: [89, 88, 92, 101, 94, 97, 95].map((value, index) => ({
+      cell: `E${index + 1}`,
+      value,
+    })),
   },
   RECEIVED: {
     url: "https://support.microsoft.com/en-us/office/received-function-7a3f8b93-6611-4f81-8576-828312c9b5e5",

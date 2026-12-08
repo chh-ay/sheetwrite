@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use crate::cells::{payload_num, payload_str_id};
+use crate::cells::{payload_num, payload_str_id, RawCells};
 use crate::row_visibility::HiddenRowCursor;
 use crate::sheet::SheetData;
 use crate::store::CellStore;
@@ -17,7 +17,7 @@ use crate::types::{
 
 use super::matrix::{EvalMatrix, SPILL_MAX_BYTES};
 use super::preview_limits::{self, RangeRead};
-use super::{string_from_pool_ref, EvalPass, LiteralSources};
+use super::{string_from_pool_ref, EvalAt, EvalPass, LiteralSources};
 
 /// The kinds a literal column may hold: every literal kind but a typed error.
 /// A column with an error takes the cell cursor, which returns the error, so
@@ -39,7 +39,24 @@ pub(super) struct RangeView<'a> {
 /// Dense literal cells, as one row slice of kinds and payloads per column.
 pub(super) struct LiteralColumns<'a> {
     pub(super) rows: usize,
-    pub(super) columns: Vec<(&'a [u8], &'a [u64])>,
+    pub(super) columns: Vec<LiteralColumn<'a>>,
+}
+
+/// One column of a literal range: kind bytes and payloads, row by row.
+#[derive(Clone, Copy)]
+pub(super) struct LiteralColumn<'a> {
+    pub(super) kinds: &'a [u8],
+    pub(super) payloads: &'a [u64],
+}
+
+impl LiteralColumn<'_> {
+    /// The column cut to its first `rows` rows, when it has them.
+    pub(super) fn first_rows(self, rows: usize) -> Option<Self> {
+        Some(Self {
+            kinds: self.kinds.get(..rows)?,
+            payloads: self.payloads.get(..rows)?,
+        })
+    }
 }
 
 impl<'a> RangeView<'a> {
@@ -113,7 +130,10 @@ impl<'a> RangeView<'a> {
 
         for col in self.col_start..self.col_start + self.cols {
             let column = self.data.cells.dense_column(col)?;
-            let (column_kinds, payloads) = column.raw_slices();
+            let RawCells {
+                kinds: column_kinds,
+                payloads,
+            } = column.raw_slices();
             let kinds = column_kinds.get(rows.clone())?;
 
             // One OR over the column decides it without a branch per cell; see
@@ -122,7 +142,10 @@ impl<'a> RangeView<'a> {
                 return None;
             }
 
-            columns.push((kinds, payloads.get(rows.clone())?));
+            columns.push(LiteralColumn {
+                kinds,
+                payloads: payloads.get(rows.clone())?,
+            });
         }
 
         Some(LiteralColumns {
@@ -132,7 +155,7 @@ impl<'a> RangeView<'a> {
     }
 
     /// The value of the cell at a zero-based `row` and `col` of the view:
-    /// `#REF!` outside it, `#LOADING!` when its page isn't loaded.
+    /// `#REF!` outside it, `#GETTING_DATA` when its page isn't loaded.
     pub(super) fn cell(&self, row: usize, col: usize, pass: &mut EvalPass<'_>) -> Value {
         if row >= self.rows || col >= self.cols {
             return Value::Error(FormulaError::Ref);
@@ -167,13 +190,13 @@ impl<'a> RangeView<'a> {
             Some(value) => value,
             None => self
                 .store
-                .eval_at(self.sheet, row, col, pass, self.depth + 1),
+                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, col, pass),
         }
     }
 
     /// Reads every cell in row-major order into `sink`, as a function that
     /// reads only the numbers of a range sees it. The first unloaded cell is
-    /// `#LOADING!`, and the first error stops the walk, including the literal
+    /// `#GETTING_DATA`, and the first error stops the walk, including the literal
     /// errors of [`literal_number`].
     pub(super) fn scan_numbers(
         &self,
@@ -205,7 +228,7 @@ impl<'a> RangeView<'a> {
         pass: &mut EvalPass<'_>,
         sink: &mut impl NumberSink,
     ) -> Result<(), FormulaError> {
-        let (kinds, payloads) = literals.sources.raw();
+        let RawCells { kinds, payloads } = literals.sources.raw();
         for row in self.row_start..self.row_start + self.rows {
             for col in self.col_start..self.col_start + self.cols {
                 let index = self.data.cells.idx(row, col);
@@ -262,9 +285,14 @@ impl<'a> RangeView<'a> {
         other: &Self,
         mut visit: impl FnMut(Option<f64>, Option<f64>),
     ) -> Option<Result<(), FormulaError>> {
-        let (left_kinds, left_payloads) = LiteralSources::new(self.data, self.depth)?.sources.raw();
-        let (right_kinds, right_payloads) =
-            LiteralSources::new(other.data, other.depth)?.sources.raw();
+        let RawCells {
+            kinds: left_kinds,
+            payloads: left_payloads,
+        } = LiteralSources::new(self.data, self.depth)?.sources.raw();
+        let RawCells {
+            kinds: right_kinds,
+            payloads: right_payloads,
+        } = LiteralSources::new(other.data, other.depth)?.sources.raw();
         let strings = &self.store.strings;
 
         let mut right_cells = other.cells();
@@ -306,7 +334,7 @@ impl<'a> RangeView<'a> {
             None if self.data.cells.kind_at(index) == KIND_EMPTY => Value::Blank,
             None => self
                 .store
-                .eval_at(self.sheet, row, col, pass, self.depth + 1),
+                .eval_at(EvalAt::new(self.sheet, self.depth + 1), row, col, pass),
         };
         match value {
             Value::Number(number) => sink.number(number),
@@ -319,7 +347,7 @@ impl<'a> RangeView<'a> {
     /// Reads the cells in row-major order into `sink`, as SUBTOTAL reads a
     /// reference: rows that `hidden` skips and formula cells for which
     /// `skips_formula` holds are left out unread. The first unloaded cell is
-    /// `#LOADING!`, and the first error stops the walk, including the literal
+    /// `#GETTING_DATA`, and the first error stops the walk, including the literal
     /// errors of [`literal_number`].
     pub(super) fn scan_visible(
         &self,
@@ -342,7 +370,7 @@ impl<'a> RangeView<'a> {
                 }
 
                 let index = self.data.cells.idx(row, col);
-                let literal = literals.and_then(|(kinds, payloads)| {
+                let literal = literals.and_then(|RawCells { kinds, payloads }| {
                     literal_number(&self.store.strings, kinds, payloads, index)
                         .map(|number| (number, kinds.get(index).copied()))
                 });
@@ -353,10 +381,12 @@ impl<'a> RangeView<'a> {
                     Some((Err(error), _)) => return Err(error),
                     None if skips_formula(row, col)
                         || self.data.cells.kind_at(index) == KIND_EMPTY => {}
-                    None => match self
-                        .store
-                        .eval_at(self.sheet, row, col, pass, self.depth + 1)
-                    {
+                    None => match self.store.eval_at(
+                        EvalAt::new(self.sheet, self.depth + 1),
+                        row,
+                        col,
+                        pass,
+                    ) {
                         Value::Number(number) => sink.number(number),
                         Value::Error(error) => sink.error(error)?,
                         Value::Text(_) | Value::Bool(_) => sink.other(),
@@ -370,7 +400,7 @@ impl<'a> RangeView<'a> {
 
     /// Every cell of the view in one row-major matrix. Fails with `#NUM!`
     /// when the values and their stored text exceed the array byte budget, and
-    /// with `#LOADING!` when any cell isn't loaded.
+    /// with `#GETTING_DATA` when any cell isn't loaded.
     pub(super) fn materialize(&self, pass: &mut EvalPass<'_>) -> Result<EvalMatrix, FormulaError> {
         let total = self.rows * self.cols;
         self.charge_preview(RangeRead::Cells)?;
@@ -405,7 +435,7 @@ impl<'a> RangeView<'a> {
     /// array byte budget.
     fn check_text_budget(&self, cells: usize) -> Result<(), FormulaError> {
         let mut bytes = cells
-            .checked_mul(std::mem::size_of::<Value>())
+            .checked_mul(size_of::<Value>())
             .ok_or(FormulaError::Num)?;
         for col in self.col_start..self.col_start + self.cols {
             for row in self.row_start..self.row_start + self.rows {
@@ -647,12 +677,16 @@ impl ValueRows {
     /// This array's rows over their base, boxed once.
     fn into_base(self) -> Box<BaseRows> {
         match self {
-            Self::Matrix(matrix) => Box::new(BaseRows {
-                len: matrix.rows,
-                cols: matrix.cols,
-                values: BaseValues::Computed(matrix),
-                rows: RowSet::Span { start: 0 },
-            }),
+            Self::Matrix(matrix) => {
+                let row_count = matrix.rows;
+                let cols = matrix.cols;
+                Box::new(BaseRows {
+                    values: BaseValues::Computed(matrix),
+                    rows: RowSet::Span { start: 0 },
+                    len: row_count,
+                    cols,
+                })
+            }
             Self::Rows(base) => base,
         }
     }
@@ -670,19 +704,19 @@ impl ValueRows {
 
     /// The `len` rows from `start` of this array, without copying them.
     #[must_use]
-    pub(super) fn span(self, start: usize, len: usize) -> Self {
+    pub(super) fn span(self, start: usize, length: usize) -> Self {
         let mut base = self.into_base();
         base.rows = match std::mem::replace(&mut base.rows, RowSet::Span { start: 0 }) {
             RowSet::Span { start: first } => RowSet::Span {
                 start: first + start,
             },
             RowSet::List(mut list) => {
-                list.truncate(start + len);
+                list.truncate(start + length);
                 list.drain(..start);
                 RowSet::List(list)
             }
         };
-        base.len = len;
+        base.len = length;
         Self::Rows(base)
     }
 

@@ -1,7 +1,7 @@
 import type { CellScalar, PivotDateGroupBy, PivotFieldGroup } from "@sheetwrite/core";
 import { serialToDate } from "@sheetwrite/core/codec";
 
-import { isoDateSerial } from "./format.js";
+import { isoDateSerial, serialIsoDate } from "./format.js";
 import { type XmlElement, xmlAttribute, xmlBoolean } from "./xml.js";
 
 /*
@@ -105,11 +105,6 @@ function short_date(serial: number): string {
   return `${date.getUTCMonth() + 1}/${date.getUTCDate()}/${date.getUTCFullYear()}`;
 }
 
-/** The `xsd:dateTime` of a serial, as `rangePr` holds its date bounds. */
-function iso_date(serial: number): string {
-  return serialToDate(serial).toISOString().slice(0, 19);
-}
-
 /**
  * The bounds a range grouping lists its items between: its own, else its base
  * field's smallest and largest number, a date start on its day, as the engine
@@ -203,7 +198,7 @@ export function rangePrXml(rule: RangeRule, start: number, end: number): string 
     return `<rangePr${auto} startNum="${start}" endNum="${end}" groupInterval="${rule.numbers.by}"/>`;
   }
   const { by, days = 1 } = rule.dates;
-  return `<rangePr${auto} groupBy="${by}" startDate="${iso_date(start)}" endDate="${iso_date(end)}"${days > 1 ? ` groupInterval="${days}"` : ""}/>`;
+  return `<rangePr${auto} groupBy="${by}" startDate="${serialIsoDate(start)}" endDate="${serialIsoDate(end)}"${days > 1 ? ` groupInterval="${days}"` : ""}/>`;
 }
 
 /**

@@ -12,6 +12,7 @@ import type { CellCommand } from "./cell-commands.js";
 import { cellEditText, parseCellEntry } from "./cell-input.js";
 import type { ClientBox, ContextMenu } from "./context-menu.js";
 import type { CustomEditorController } from "./custom-editor.js";
+import type { CustomList } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import { dateToSerial } from "./date-serial.js";
 import type { DialogSurface } from "./dialog.js";
@@ -235,6 +236,8 @@ interface InteractionDependencies {
   toDataRow: (viewRow: number) => number;
   /** The data rows view rows `first` to `last` span with the rows hidden by hand between them. */
   rowSpan: (first: number, last: number) => { first: number; last: number } | null;
+  /** Every custom list AutoFill continues: Excel's built-in lists, then the user's. */
+  customLists: () => readonly CustomList[];
   clearSelection: () => void;
   emitSelection: () => void;
   scrollToCell: (addr: CellAddress) => void;
@@ -347,6 +350,7 @@ export class InteractionSessions {
       sheet: deps.sheet,
       toDataRow: deps.toDataRow,
       rowSpan: deps.rowSpan,
+      customLists: deps.customLists,
       readOnly: deps.readOnly,
       commit: deps.commit,
       undo: deps.undo,
@@ -1215,7 +1219,7 @@ export class InteractionSessions {
       underline === "double" || underline === "doubleAccounting" ? "double" : "",
     ];
     return {
-      align: cellAlign(style, shown, column.type, this.deps.geometry.rightToLeft),
+      align: cellAlign(style, shown, column.type),
       font: fontFor(theme, style, this.deps.zoom()),
       color: style.color ?? theme.fg,
       decoration: lines.filter(Boolean).join(" ") || "none",

@@ -30,26 +30,27 @@ pub(crate) enum Tok<'a> {
 }
 
 /// Error constants a formula can contain. `#REF!` parses as an invalid
-/// reference; the others parse as error constants.
-const ERROR_LITERALS: [(&str, FormulaError); 9] = [
+/// reference; the others parse as error constants. Excel refuses `#SPILL!`
+/// and `#CALC!` in a formula, though a cell can hold them (verified in Excel
+/// 16.0.20625).
+const ERROR_LITERALS: [(&str, FormulaError); 8] = [
     ("#DIV/0!", FormulaError::DivZero),
     ("#NULL!", FormulaError::Null),
-    ("#SPILL!", FormulaError::Spill),
-    ("#CALC!", FormulaError::Calc),
     ("#VALUE!", FormulaError::Value),
     ("#REF!", FormulaError::Ref),
     ("#NAME?", FormulaError::Name),
     ("#NUM!", FormulaError::Num),
     ("#N/A", FormulaError::Na),
+    ("#GETTING_DATA", FormulaError::Loading),
 ];
 
 fn quoted_token(
-    src: &str,
+    source: &str,
     index: &mut usize,
     quote: u8,
     unterminated: &str,
 ) -> Result<String, String> {
-    let bytes = src.as_bytes();
+    let bytes = source.as_bytes();
     *index += 1;
     let mut segment = *index;
     let mut value = String::new();
@@ -62,7 +63,7 @@ fn quoted_token(
             continue;
         }
 
-        value.push_str(&src[segment..*index]);
+        value.push_str(&source[segment..*index]);
         if bytes.get(*index + 1) == Some(&quote) {
             value.push(quote as char);
             *index += 2;
@@ -128,8 +129,8 @@ fn separates_references(edge: ReferenceEdge, rest: &str) -> bool {
 /// Reads the number at `*index`: digits with one optional decimal point, then
 /// an optional exponent (`E3`, `e-3`, `E+03`). An `E` without exponent digits
 /// is left for the next token.
-fn number_token(src: &str, index: &mut usize) -> Result<f64, String> {
-    let bytes = src.as_bytes();
+fn number_token(source: &str, index: &mut usize) -> Result<f64, String> {
+    let bytes = source.as_bytes();
     let start = *index;
     let mut saw_decimal = false;
     while let Some(&byte) = bytes.get(*index) {
@@ -137,6 +138,8 @@ fn number_token(src: &str, index: &mut usize) -> Result<f64, String> {
             saw_decimal = true;
         } else if !byte.is_ascii_digit() {
             break;
+        } else {
+            // A digit: the number goes on.
         }
         *index += 1;
     }
@@ -152,7 +155,7 @@ fn number_token(src: &str, index: &mut usize) -> Result<f64, String> {
         }
     }
 
-    let number = &src[start..*index];
+    let number = &source[start..*index];
     if number.len() <= EXACT_INTEGER_DIGITS && number.bytes().all(|byte| byte.is_ascii_digit()) {
         let integer = number
             .bytes()
@@ -195,44 +198,49 @@ const fn punctuation_token(byte: u8) -> Option<Tok<'static>> {
 /// The parser's cursor and every other reader of formula text lex with this
 /// one step, so they cannot disagree about where a token ends. After an
 /// error, `*index` is past the bad text when its end is known: an open quote
-/// or bracket runs to the end of `src`; an unknown character is not consumed.
+/// or bracket runs to the end of `source`; an unknown character is not consumed.
 #[inline(always)]
 pub(crate) fn lex_token<'a>(
-    src: &'a str,
+    source: &'a str,
     index: &mut usize,
     previous: Option<&Tok<'a>>,
 ) -> Result<Option<Tok<'a>>, String> {
-    lex_token_after(src, index, ReferenceEdge::after(previous))
+    lex_token_after(source, index, ReferenceEdge::after(previous))
 }
 
 /// [`lex_token`] after a token with `edge`.
 #[inline(always)]
 fn lex_token_after<'a>(
-    src: &'a str,
+    source: &'a str,
     index: &mut usize,
     edge: ReferenceEdge,
 ) -> Result<Option<Tok<'a>>, String> {
-    let bytes = src.as_bytes();
+    let bytes = source.as_bytes();
     let c = bytes[*index];
 
     let tok = if c.is_ascii_whitespace() {
         while bytes.get(*index).is_some_and(u8::is_ascii_whitespace) {
             *index += 1;
         }
-        if !separates_references(edge, &src[*index..]) {
+        if !separates_references(edge, &source[*index..]) {
             return Ok(None);
         }
         Tok::Intersect
     } else if c == b'"' {
-        Tok::Str(quoted_token(src, index, b'"', "Add \" to close the text.")?)
+        Tok::Str(quoted_token(
+            source,
+            index,
+            b'"',
+            "Add \" to close the text.",
+        )?)
     } else if c.is_ascii_digit()
         || (c == b'.' && bytes.get(*index + 1).is_some_and(u8::is_ascii_digit))
     {
-        Tok::Num(number_token(src, index)?)
+        Tok::Num(number_token(source, index)?)
     } else if c == b'\'' {
         Tok::Ident(
             Cow::Owned(quoted_token(
-                src,
+                source,
                 index,
                 b'\'',
                 "Add ' to close the sheet name.",
@@ -252,25 +260,28 @@ fn lex_token_after<'a>(
         *index += literal.len();
         Tok::Error(*error)
     } else if c == b'[' {
-        Tok::Structured(structured_token(src, index)?)
+        Tok::Structured(structured_token(source, index)?)
     } else if c == b'$'
         || c == b'_'
         || c == b'\\'
         || c.is_ascii_alphabetic()
         || (!c.is_ascii()
-            && src[*index..]
+            && source[*index..]
                 .chars()
                 .next()
                 .is_some_and(char::is_alphabetic))
     {
-        ident_token(src, index)
+        ident_token(source, index)
     } else if c == b'<' || c == b'>' || c == b'=' {
         comparison_token(bytes, index)
     } else if let Some(tok) = punctuation_token(c) {
         *index += 1;
         tok
     } else if !c.is_ascii() {
-        let ch = src[*index..].chars().next().expect("valid UTF-8 source");
+        // A non-ASCII byte at `index` starts a character, so there is one.
+        let Some(ch) = source[*index..].chars().next() else {
+            return Err("This is not expected here.".into());
+        };
         if !ch.is_whitespace() {
             return Err(format!("{ch} is not allowed in a formula."));
         }
@@ -285,9 +296,9 @@ fn lex_token_after<'a>(
 
 /// The name at `*index`: letters, digits, `$`, `_`, `.` and `\`. ASCII
 /// bytes, which most names are, are read without decoding a character.
-fn ident_token<'a>(src: &'a str, index: &mut usize) -> Tok<'a> {
+fn ident_token<'a>(source: &'a str, index: &mut usize) -> Tok<'a> {
     let start = *index;
-    let bytes = src.as_bytes();
+    let bytes = source.as_bytes();
 
     while let Some(&byte) = bytes.get(*index) {
         if byte.is_ascii() {
@@ -298,19 +309,21 @@ fn ident_token<'a>(src: &'a str, index: &mut usize) -> Tok<'a> {
             continue;
         }
 
-        let ch = src[*index..].chars().next().expect("valid UTF-8 source");
+        let Some(ch) = source[*index..].chars().next() else {
+            break;
+        };
         if !ch.is_alphanumeric() {
             break;
         }
         *index += ch.len_utf8();
     }
 
-    Tok::Ident(Cow::Borrowed(&src[start..*index]), false)
+    Tok::Ident(Cow::Borrowed(&source[start..*index]), false)
 }
 
 /// `<`, `<=`, `<>`, `>`, `>=` or `=` at `*index`.
 fn comparison_token(bytes: &[u8], index: &mut usize) -> Tok<'static> {
-    let (op, len) = match (bytes[*index], bytes.get(*index + 1)) {
+    let (op, length) = match (bytes[*index], bytes.get(*index + 1)) {
         (b'<', Some(b'=')) => (CmpOp::Le, 2),
         (b'>', Some(b'=')) => (CmpOp::Ge, 2),
         (b'<', Some(b'>')) => (CmpOp::Ne, 2),
@@ -319,13 +332,13 @@ fn comparison_token(bytes: &[u8], index: &mut usize) -> Tok<'static> {
         _ => (CmpOp::Gt, 1),
     };
 
-    *index += len;
+    *index += length;
     Tok::Cmp(op)
 }
 
 /// The `[...]` at `*index`, nested brackets included.
-fn structured_token(src: &str, index: &mut usize) -> Result<String, String> {
-    let bytes = src.as_bytes();
+fn structured_token(source: &str, index: &mut usize) -> Result<String, String> {
+    let bytes = source.as_bytes();
     let start = *index;
     let mut depth = 0usize;
 
@@ -344,7 +357,7 @@ fn structured_token(src: &str, index: &mut usize) -> Result<String, String> {
     if depth != 0 {
         return Err("Add ] to close the table reference.".into());
     }
-    Ok(src[start..*index].to_string())
+    Ok(source[start..*index].to_string())
 }
 
 /// The section and column name of a table reference.
@@ -393,9 +406,9 @@ const LOOKAHEAD: usize = 4;
 /// parse reports in place of any parse error, as a separate tokenizing step
 /// would.
 pub(super) struct Cursor<'a> {
-    src: &'a str,
+    source: &'a str,
     index: usize,
-    /// Formula help's tokens; `None` when lexing `src`.
+    /// Formula help's tokens; `None` when lexing `source`.
     tokens: Option<std::vec::IntoIter<Tok<'a>>>,
     edge: ReferenceEdge,
     ahead: [Option<Tok<'a>>; LOOKAHEAD],
@@ -407,9 +420,9 @@ pub(super) struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
-    pub(super) const fn over_text(src: &'a str) -> Self {
+    pub(super) const fn over_text(source: &'a str) -> Self {
         Self {
-            src,
+            source,
             index: 0,
             tokens: None,
             edge: ReferenceEdge::None,
@@ -437,8 +450,8 @@ impl<'a> Cursor<'a> {
             return None;
         }
 
-        while self.index < self.src.len() {
-            match lex_token_after(self.src, &mut self.index, self.edge) {
+        while self.index < self.source.len() {
+            match lex_token_after(self.source, &mut self.index, self.edge) {
                 Ok(Some(tok)) => {
                     self.edge = ReferenceEdge::after(Some(&tok));
                     return Some(tok);

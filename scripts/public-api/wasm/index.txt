@@ -42,9 +42,12 @@ class CellStore
     addSheet: (n_cols: number, row_count: number) => number;
     admitSourceRange: (sheet: number, r0: number, c0: number, r1: number, c1: number) => boolean;
     aggregate: (sheet: number, col: number, op: number) => number;
+    alwaysCalculatedCells: () => Uint32Array;
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
+    blockedSpillRanges: (sheet: number) => Uint32Array;
+    calcErrorSubType: (cell: Uint32Array | number[], source: string) => number;
     captureRange: (sheet: number, r0: number, c0: number, rows: number, cols: number) => RangeSnapshot | undefined;
     captureReferences: (sheet: number, max_entries: number) => SourceSnapshot | undefined;
     captureSources: (sheet: number, r0: number, c0: number, rows: number, cols: number) => SourceSnapshot | undefined;
@@ -134,7 +137,7 @@ class CellStore
     setColumnBlockPacked: (sheet: number, start_row: number, start_col: number, rows: number, cols: number, kinds: Uint8Array | number[], numbers: Float64Array | number[], text_buf: Uint8Array | number[], text_offsets: Uint32Array | number[], styles: Uint32Array | number[], formula_offsets: Uint32Array | number[], formula_sources: string[], reference_offsets: Uint32Array | number[], reference_targets: Uint32Array | number[]) => number;
     setConditionalRules: (sheet: number, kinds: Uint8Array | number[], bounds: Uint32Array | number[], nums: Float64Array | number[], strs: string[], flags: Uint8Array | number[], thresholds: Float64Array | number[], threshold_formulas: string[], areas: Uint32Array | number[]) => void;
     setError: (sheet: number, row: number, col: number, slot: number, style: number) => boolean;
-    setFormula: (sheet: number, row: number, col: number, src: string, style: number) => number;
+    setFormula: (sheet: number, row: number, col: number, source: string, style: number) => number;
     setHostFunction: (name: string, callback: Function | null | undefined, volatile: boolean, recalculate: boolean) => boolean;
     setIterativeCalculation: (enabled: boolean, max_iterations: number, max_change: number) => boolean;
     setNamedFormula: (name: string, scope: number, source: string) => boolean;
@@ -154,7 +157,7 @@ class CellStore
     sheetSpanFormulaCells: (sheet: number) => Uint32Array;
     snapshotNumbers: (snapshot: RangeSnapshot) => Float64Array;
     snapshotTexts: (snapshot: RangeSnapshot) => string[];
-    sortRowsMulti: (sheet: number, cols: Uint32Array | number[], ascending: Uint8Array | number[], candidates: Uint32Array | number[]) => Uint32Array;
+    sortRowsMulti: (sheet: number, cols: Uint32Array | number[], ascending: Uint8Array | number[], candidates: Uint32Array | number[], list_lengths: Uint32Array | number[], list_entries: string[]) => Uint32Array;
     spillAnchorCol: (sheet: number, row: number, col: number) => number;
     spillAnchorRow: (sheet: number, row: number, col: number) => number;
     spillDerivedMask: (sheet: number, row_start: number, row_end: number, cols: Uint32Array | number[]) => Uint8Array;
@@ -256,9 +259,14 @@ interface InitOutput
     readonly cellstore_addSheet: (a: number, b: number, c: number) => number;
     readonly cellstore_admitSourceRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_aggregate: (a: number, b: number, c: number, d: number) => number;
+    readonly cellstore_alwaysCalculatedCells: (a: number) => [number,
+      number];
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
+    readonly cellstore_blockedSpillRanges: (a: number, b: number) => [number,
+      number];
+    readonly cellstore_calcErrorSubType: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_captureRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureReferences: (a: number, b: number, c: number) => number;
     readonly cellstore_captureSources: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -403,7 +411,7 @@ interface InitOutput
       number];
     readonly cellstore_snapshotTexts: (a: number, b: number) => [number,
       number];
-    readonly cellstore_sortRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number,
+    readonly cellstore_sortRowsMulti: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number,
       number];
     readonly cellstore_spillAnchorCol: (a: number, b: number, c: number, d: number) => number;
     readonly cellstore_spillAnchorRow: (a: number, b: number, c: number, d: number) => number;
@@ -585,7 +593,7 @@ function arrayFormulaIndices
   (engine: Pick<typeof WasmExports, "xlsxArrayFormulas">, formulas: readonly string[]): Uint32Array
 
 function checkFormulaSyntax
-  (src: string): FormulaSyntaxError
+  (source: string): FormulaSyntaxError
     | undefined
 
 function convertXlsxFormulas
@@ -606,7 +614,7 @@ variable families
   }
 
 function formulaTokens
-  (src: string): Uint32Array
+  (source: string): Uint32Array
 
 function formulasForXlsxExport
   (engine: Pick<typeof WasmExports, "exportXlsxFormulas">, formulas: readonly string[]): {

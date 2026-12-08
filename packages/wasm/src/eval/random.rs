@@ -1,12 +1,13 @@
 //! RAND and RANDBETWEEN, and the generator behind them.
 
 use std::cell::Cell;
+use std::ops::RangeInclusive;
 
 use super::value::number_from_value;
-use super::EvalPass;
+use super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 /// `SplitMix64` increment and output mixers (Steele, Lea and Flood, 2014).
 const GOLDEN_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -69,7 +70,7 @@ impl RandomSource {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn from_host() -> Self {
+    pub(crate) const fn from_host() -> Self {
         Self::from_state(NATIVE_SEED)
     }
 
@@ -93,13 +94,13 @@ impl RandomSource {
 
 /// RANDBETWEEN's integer bounds: Excel rounds `bottom` up and `top` down, and
 /// rejects an empty interval with `#NUM!`.
-fn integer_bounds(bottom: f64, top: f64) -> Result<(f64, f64), FormulaError> {
+fn integer_bounds(bottom: f64, top: f64) -> FormulaResult<RangeInclusive<f64>> {
     let (low, high) = (bottom.ceil(), top.floor());
     if low > high {
         return Err(FormulaError::Num);
     }
 
-    Ok((low, high))
+    Ok(low..=high)
 }
 
 /// An integer drawn uniformly from `bottom..=top`. An interval wider than
@@ -121,10 +122,10 @@ impl CellStore {
         &self,
         between: bool,
         arguments: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if !between {
             if !arguments.is_empty() {
                 return Value::Error(FormulaError::Value);
@@ -148,7 +149,9 @@ impl CellStore {
             };
         let bounds = bound(bottom, pass).and_then(|low| integer_bounds(low, bound(top, pass)?));
 
-        match bounds.and_then(|(low, high)| draw_between(self.random.next_unit(), low, high)) {
+        match bounds
+            .and_then(|range| draw_between(self.random.next_unit(), *range.start(), *range.end()))
+        {
             Ok(value) => Value::number(value),
             Err(error) => Value::Error(error),
         }

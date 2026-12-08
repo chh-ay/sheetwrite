@@ -19,7 +19,7 @@ it("loads a family a formula asks for and recalculates the formula", async () =>
   expect(exitCode).toBe(0);
 
   expect(JSON.parse(stdout)).toEqual({
-    before: "#LOADING!",
+    before: "#GETTING_DATA",
     statsBefore: false,
     arrivedStatsOnly: true,
     after: NORM_DIST_AT_ONE,

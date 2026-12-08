@@ -775,6 +775,48 @@ it("shows a failed placement command in its form instead of rejecting", async ()
   expect(error?.textContent).toContain("the panel chunk failed to load");
 });
 
+it("steps a number field by Excel's step with its spin buttons and Up and Down, its unit after the box", async () => {
+  const { grid } = await setup();
+  const popup_host = document.createElement("div");
+  document.body.appendChild(popup_host);
+  let inches = 0.26;
+  const view = renderControl(
+    {
+      kind: "field",
+      id: "slicerButtonHeight",
+      label: "Height",
+      chars: 6,
+      availability: "view",
+      spin: { step: 0.01, unit: '"' },
+      read: () => inches.toFixed(2),
+      apply: (_grid, text) => {
+        inches = Number(text);
+        return null;
+      },
+    },
+    {
+      grid,
+      popup: new RibbonPopup(popup_host),
+      focus: () => ({}) as never,
+      focusGrid: () => {},
+      run: (_key, command) => command(),
+    },
+  );
+  popup_host.appendChild(view.element);
+  view.refresh({ state: () => ({ disabled: false }) as never, focus: {} as never });
+  const input = view.element.querySelector("input");
+  if (input === null) throw new Error("no box");
+  // The unit shows after the box, not in its text.
+  expect(input.value).toBe("0.26");
+  expect(view.element.querySelector(".sheetwrite-ribbon-field-unit")?.textContent).toBe('"');
+  view.element.querySelector<HTMLButtonElement>('[aria-label="Increase Height"]')?.click();
+  expect([inches, input.value]).toEqual([0.27, "0.27"]);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  expect([inches, input.value]).toEqual([0.25, "0.25"]);
+  popup_host.remove();
+});
+
 /** What the Conditional Formatting rows use of a ribbon test grid. */
 interface MenuHarness {
   readonly host: HTMLElement;
@@ -844,6 +886,21 @@ it("applies Excel's conditional-format presets from submenus, and clears rules f
     },
   ]);
 
+  // Verified in Excel 16.0.20625: Solid Fill over the same cells replaces the
+  // gradient data bar instead of adding a second one.
+  menu.open();
+  press(menu.row("Data Bars"));
+  press(menu.row("Blue Data Bar (Solid Fill)"));
+  expect(menu.rules().map((rule) => rule.when)).toEqual([
+    {
+      kind: "dataBar",
+      min: { type: "autoMin" },
+      max: { type: "autoMax" },
+      color: "#638EC6",
+      gradient: false,
+    },
+  ]);
+
   // A new rule comes first, as Excel puts it at the top of Manage Rules.
   menu.open();
   press(menu.row("Color Scales"));
@@ -858,14 +915,16 @@ it("applies Excel's conditional-format presets from submenus, and clears rules f
     ],
   });
 
-  // Clearing A2 leaves each rule over A1 and A3, as one rule.
+  // Clearing A2 leaves each rule over A1 and A3, as one rule. Verified in
+  // Excel 16.0.20625: a data bar or colour scale lists a first area of one
+  // cell last, so Applies to reads A3,A1.
   select(1, 0);
   menu.open();
   press(menu.row("Clear Rules"));
   press(menu.row("Clear Rules from Selected Cells"));
   expect(menu.rules().map((rule) => [rule.range, rule.ranges])).toEqual([
-    [area(0, 0), [area(2, 0)]],
-    [area(0, 0), [area(2, 0)]],
+    [area(2, 0), [area(0, 0)]],
+    [area(2, 0), [area(0, 0)]],
   ]);
 
   menu.open();
@@ -887,16 +946,12 @@ it("adds a Highlight Cells rule from Excel's dialog, its typed formula written f
   menu.open();
   press(menu.row("Highlight Cells Rules"));
   press(menu.row("Greater Than…"));
-  // The rule dialog loads, then the grid's dialog shell, before it opens.
-  await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
-  for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
-  const dialog = host.querySelector("dialog");
-  if (dialog === null) throw new Error("the Greater Than dialog did not open");
-  expect(dialog.querySelector(".sheetwrite-dialog-title")?.textContent).toBe("Greater Than");
+  const dialog = await highlight_dialog(host, "Greater Than");
   const value = dialog.querySelector<HTMLInputElement>("input");
   if (value === null) throw new Error("no value box");
   const ok = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "OK");
-  // An empty box keeps the dialog open with Excel's message.
+  // A cleared box keeps the dialog open with Excel's message.
+  value.value = "";
   ok?.click();
   expect(dialog.isConnected).toBe(true);
   expect(dialog.querySelector(".sheetwrite-dialog-error")?.textContent).toBe("Enter a value.");
@@ -927,9 +982,7 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
     menu.open();
     press(menu.row("Highlight Cells Rules"));
     press(menu.row("Greater Than…"));
-    await Promise.all([import("../src/conditional-format-dialog.js"), import("../src/dialog.js")]);
-    for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
-    const dialog = top_dialog(host, "Greater Than");
+    const dialog = await highlight_dialog(host, "Greater Than");
     const value = dialog.querySelector<HTMLInputElement>("input");
     if (value === null) throw new Error("no value box");
     value.value = typed;
@@ -957,6 +1010,36 @@ it("previews a rule on the sheet while its dialog is open: Cancel clears it, OK 
   grid.undo();
   expect(menu.rules()).toEqual([]);
   expect(fill_at(2)).toBeUndefined();
+});
+
+it("opens Greater Than, Less Than, Between and Equal To on values from the selection, so the rule shows at once", async () => {
+  const harness = await setup();
+  const { host, press, select } = harness;
+  const menu = conditional_formatting(harness);
+  const opened = async (row: string, title: string): Promise<HTMLDialogElement> => {
+    menu.open();
+    press(menu.row("Highlight Cells Rules"));
+    press(menu.row(row));
+    return highlight_dialog(host, title);
+  };
+  const boxes = (dialog: HTMLDialogElement): string[] =>
+    [...dialog.querySelectorAll<HTMLInputElement>("input")].map((box) => box.value);
+  // A1:A3 holds 1, 2 and 3, with A1 active: Greater Than and Less Than open
+  // on the midpoint of the lowest and highest numbers, Between on the points
+  // a quarter and three quarters of the way, Equal To on the active cell.
+  select(0, 0, 2);
+  const expected: readonly (readonly [string, string, readonly string[]])[] = [
+    ["Greater Than…", "Greater Than", ["2"]],
+    ["Less Than…", "Less Than", ["2"]],
+    ["Between…", "Between", ["1.5", "2.5"]],
+    ["Equal To…", "Equal To", ["1"]],
+  ];
+  for (const [row, title, values] of expected) {
+    const dialog = await opened(row, title);
+    expect(boxes(dialog)).toEqual([...values]);
+    dialog_button(dialog, "Cancel").click();
+    for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
+  }
 });
 
 it("drills a submenu in place of its menu, with Back, on a touch screen", async () => {
@@ -994,6 +1077,25 @@ async function rule_dialogs_loaded(): Promise<void> {
     import("../src/dialog-fields.js"),
   ]);
   for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+}
+
+/**
+ * A Highlight Cells Rules dialog, once it opens: it loads on first use, with
+ * the grid's dialog code, after it reads the selection's numbers.
+ */
+async function highlight_dialog(host: HTMLElement, title: string): Promise<HTMLDialogElement> {
+  await Promise.all([
+    import("../src/conditional-format-dialog.js"),
+    import("../src/dialog.js"),
+    import("../src/selection-summary.js"),
+  ]);
+  const open = () =>
+    [...host.querySelectorAll("dialog")].find(
+      (dialog) =>
+        dialog.open && dialog.querySelector(".sheetwrite-dialog-title")?.textContent === title,
+    );
+  for (let turn = 0; turn < 100 && open() === undefined; turn += 1) await Promise.resolve();
+  return top_dialog(host, title);
 }
 
 function top_dialog(host: HTMLElement, title: string): HTMLDialogElement {

@@ -23,6 +23,12 @@ import {
 } from "./xml.js";
 
 /**
+ * The hidden names Excel gives a query table's range, after its queryTable,
+ * and a worksheet table it loads into the data model (`_xlcn.` names).
+ */
+const HIDDEN_RANGE_NAME = /^(?:ExternalData_\d+$|_xlcn\.)/u;
+
+/**
  * Iterative calculation options from `<calcPr>`, or `undefined` when they are
  * the ECMA defaults. Unreadable counts and deltas fall back to the defaults, and
  * counts beyond Excel's range are clamped into it, so a damaged attribute never
@@ -61,6 +67,12 @@ export function parseNativeDefinedNames(
     const raw_name = xmlAttribute(definition, "name");
     if (!raw_name) continue;
     const decoded = decodeXstring(raw_name);
+    // Excel names each query table's range after its queryTable, hidden; the writer names every
+    // query table it writes again, so keeping the name would write it twice. A data model
+    // connection's name belongs to the model, which reads it.
+    if (xmlBoolean(xmlAttribute(definition, "hidden")) && HIDDEN_RANGE_NAME.test(decoded)) {
+      continue;
+    }
     const local_sheet_id = xmlAttribute(definition, "localSheetId");
     // A sheet's print area and titles keep their names without `_xlnm.`, as Name Manager shows them.
     const print_name =

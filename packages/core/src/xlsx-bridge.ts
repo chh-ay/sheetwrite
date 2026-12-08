@@ -1,3 +1,4 @@
+import { resolveChartView } from "./charts-live.js";
 import { isDashboard } from "./dashboard.js";
 import { errorMessage } from "./error-text.js";
 import { normalizeSheetwriteError, SheetwriteError } from "./errors.js";
@@ -8,6 +9,7 @@ import { autoFilterBody, filterScopes } from "./store/autofilter.js";
 import type { StoreDataEngine } from "./store/data-engine.js";
 import { storeEngine } from "./store/engine-registry.js";
 import type { CellScalar } from "./types/cell.js";
+import type { ChartView } from "./types/chart.js";
 import type { SheetId } from "./types/coordinates.js";
 import type { ColumnarData } from "./types/data.js";
 import type { SheetSnapshot, Workbook, WorkbookSnapshot } from "./types/document.js";
@@ -236,8 +238,10 @@ async function with_engine_content(
   const formula_values = engine
     ? sheet_formula_values(engine, sheets)
     : new Map<SheetId, XlsxFormulaValueExport[]>();
+  const chart_views = cell_chart_views(store, sheets);
   const context = {
     ...source.context,
+    ...(chart_views.size > 0 ? { chartViews: chart_views } : {}),
     ...(filtered_rows.size > 0 ? { filteredRows: filtered_rows } : {}),
     ...(spills.size > 0 ? { spills } : {}),
     ...(formula_values.size > 0 ? { formulaValues: formula_values } : {}),
@@ -261,6 +265,26 @@ async function with_engine_content(
     ...(pivots ? { pivotOutputs: worksheet_pivot_exports(store) } : {}),
     ...(dashboards || charts ? pivot_view_exports(store) : {}),
   };
+}
+
+/** The view of each worksheet chart over cells, whose points the chart part caches. */
+function cell_chart_views(
+  store: SheetwriteStore,
+  sheets: readonly SheetSnapshot[],
+): Map<SheetId, Map<string, ChartView>> {
+  const views = new Map<SheetId, Map<string, ChartView>>();
+  for (const sheet of sheets) {
+    if (isDashboard(sheet)) continue;
+    for (const chart of sheet.charts ?? []) {
+      if (chart.pivot !== undefined) continue;
+      const view = resolveChartView(store, sheet.id, chart.id);
+      if (view === null) continue;
+      const sheet_views = views.get(sheet.id) ?? new Map<string, ChartView>();
+      sheet_views.set(chart.id, view);
+      views.set(sheet.id, sheet_views);
+    }
+  }
+  return views;
 }
 
 /**
@@ -316,26 +340,79 @@ function sheet_spills(
   return spills;
 }
 
-/** Each worksheet's formula and reference values, which Excel files cache in the formula cells. */
+/** Columns per row in a formula cell's key; above any sheet's column count. */
+const CELL_KEY_COLUMNS = 2 ** 24;
+
+/** The rows and columns each blocked spill of `sheet` would cover, by its anchor's key. */
+function blocked_spills(
+  engine: StoreDataEngine,
+  sheet: SheetId,
+): Map<number, { rows: number; cols: number }> {
+  const blocked = new Map<number, { rows: number; cols: number }>();
+  const ranges = engine.blockedSpillRanges(sheet);
+  for (let index = 0; index < ranges.length; index += 4) {
+    const [row = 0, col = 0, row_end = 0, col_end = 0] = ranges.subarray(index, index + 4);
+    blocked.set(row * CELL_KEY_COLUMNS + col, {
+      rows: row_end - row + 1,
+      cols: col_end - col + 1,
+    });
+  }
+  return blocked;
+}
+
+/**
+ * Each worksheet's formula and reference values, which Excel files cache in
+ * the formula cells, with why a formula shows `#SPILL!` or `#CALC!`, which
+ * they keep beside the error, and which formulas Excel calculates always.
+ */
 function sheet_formula_values(
   engine: StoreDataEngine,
   sheets: readonly SheetSnapshot[],
 ): Map<SheetId, XlsxFormulaValueExport[]> {
   const values = new Map<SheetId, XlsxFormulaValueExport[]>();
-  for (const sheet of sheets) {
-    if (isDashboard(sheet)) continue;
-    const cells: { row: number; col: number }[] = [];
+  const worksheets = sheets.filter((sheet) => !isDashboard(sheet));
+  const always = engine.alwaysCalculatedCells(worksheets.map((sheet) => sheet.id));
+  for (const sheet of worksheets) {
+    const cells: { row: number; col: number; formula: string | undefined }[] = [];
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
-        if (cell.value.kind === "literal") continue;
-        cells.push({ row: block.startRow + cell.rowOffset, col: block.startCol + cell.colOffset });
+        if (cell.value.kind !== "formula" && cell.value.kind !== "ref") continue;
+        cells.push({
+          row: block.startRow + cell.rowOffset,
+          col: block.startCol + cell.colOffset,
+          formula: cell.value.kind === "formula" ? cell.value.src : undefined,
+        });
       }
     }
     if (cells.length === 0) continue;
+    const pairs = always.get(sheet.id) ?? [];
+    const calculated = new Set<number>();
+    for (let index = 0; index + 1 < pairs.length; index += 2) {
+      calculated.add((pairs[index] ?? 0) * CELL_KEY_COLUMNS + (pairs[index + 1] ?? 0));
+    }
     const resolved = engine.captureResolvedCells(sheet.id, cells);
+    let blocked: Map<number, { rows: number; cols: number }> | undefined;
     values.set(
       sheet.id,
-      cells.map(({ row, col }, index) => ({ row, col, value: resolved[index]?.resolved ?? null })),
+      cells.map(({ row, col, formula }, index): XlsxFormulaValueExport => {
+        const value = resolved[index]?.resolved ?? null;
+        const key = row * CELL_KEY_COLUMNS + col;
+        const entry = calculated.has(key)
+          ? { row, col, value, calculateAlways: true as const }
+          : { row, col, value };
+        if (formula === undefined) return entry;
+        if (value === "#SPILL!") {
+          blocked ??= blocked_spills(engine, sheet.id);
+          const spill = blocked.get(key);
+          return spill ? { ...entry, blockedSpill: spill } : entry;
+        }
+        if (value === "#CALC!") {
+          const source = formula.startsWith("=") ? formula : `=${formula}`;
+          const sub_type = engine.calcErrorSubType({ sheet: sheet.id, row, col }, source);
+          return sub_type > 0 ? { ...entry, calcSubType: sub_type } : entry;
+        }
+        return entry;
+      }),
     );
   }
   return values;

@@ -1,6 +1,7 @@
 //! Binding parsed names to sheets, spans, defined names and tables.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 /// Bind the detached sheet references of a tree to sheet handles: a
 /// sheet-qualified cell or range whose sheet `resolve` finds gets its
@@ -202,7 +203,7 @@ fn refresh_span(span: &mut SheetSpanRef, order: &[u32], names: &[String]) -> Opt
 
     for (endpoint, handle) in [(&mut span.first, first), (&mut span.last, last)] {
         if endpoint.handle != handle {
-            let name = names.get(handle as usize).map_or("", String::as_str);
+            let name = names.get(usize_from_u32(handle)).map_or("", String::as_str);
             endpoint.handle = handle;
             endpoint.name = None;
             endpoint.quoted = sheet_name_needs_quotes(name);
@@ -231,9 +232,12 @@ fn is_local(locals: &[Box<str>], name: &str) -> bool {
     locals.iter().any(|local| local.eq_ignore_ascii_case(name))
 }
 
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node binds through its children"
+#[cfg_attr(
+    feature = "analysis",
+    expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node binds through its children"
+    )
 )]
 fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<Box<str>>) {
     match ast {

@@ -23,10 +23,18 @@ use super::CellStore;
 use crate::calc::{parse, Ast, CmpOp, Func, StructuredRef, TableSection};
 use crate::eval::analysis::grouping::{key_part, KeyPart};
 use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Shapes, Slot};
-use crate::eval::{ast_produces_array, comparison};
+use crate::eval::{ast_produces_array, comparison, ConditionalPlace};
 use crate::formula_slots::FormulaResults;
 use crate::pivot::{AncestorRows, MeasureCell, PivotCache, PivotLayout};
 use crate::types::{FormulaError, Value};
+
+/// A measure has no cell of its own: it evaluates at the first sheet's
+/// top-left cell, unshifted.
+const MEASURE_PLACE: ConditionalPlace = ConditionalPlace {
+    sheet: 0,
+    target: (0, 0),
+    shift: (0, 0),
+};
 
 /// A measure resolved once per pivot pass: its formula with each model
 /// column replaced by a local name, and the columns those names stand for.
@@ -292,18 +300,28 @@ fn keys_hash<'a>(keys: impl Iterator<Item = &'a KeyPart>) -> u32 {
     hasher.finish() as u32
 }
 
+/// The measures of one model pivot, prepared for an update: each value's
+/// prepared measure or its error, and for each table slot (slot 0 is the
+/// base table in the cell's own context) the ancestor depths whose rows it
+/// keeps, or the rows of its related table.
+struct MeasurePass {
+    prepared: Vec<Result<PreparedMeasure, FormulaError>>,
+    kept: Vec<KeptDepths>,
+    /// The rows of each slot after the base; a kept slot's are empty.
+    related: Vec<RelatedRows>,
+}
+
 impl CellStore {
-    /// Measure values of one model pivot's output as `(offset, value)`
-    /// cells. Each formula is prepared once; bound values live only for one
-    /// cell. `fields` are the pivot's model fields.
-    #[inline(never)]
-    pub(super) fn pivot_measure_cells(
+    /// Prepares each value's measure once for an update of a model pivot
+    /// whose base table is `base` and whose model fields are `fields`, and
+    /// reads the rows each table slot sees. A measure over a table whose
+    /// rows cannot be read gets that error.
+    fn prepare_measure_pass(
         &self,
         cache: &PivotCache,
-        layout: &PivotLayout,
         base: &str,
         fields: &[ColumnRef],
-    ) -> Vec<(usize, Value)> {
+    ) -> MeasurePass {
         // Each slot is a table read in one filter context; slot 0 is the
         // base table in the cell's own context.
         let mut slots = vec![(base.to_owned(), 0)];
@@ -348,6 +366,29 @@ impl CellStore {
                 }
             }
         }
+        MeasurePass {
+            prepared,
+            kept,
+            related,
+        }
+    }
+
+    /// Measure values of one model pivot's output as `(offset, value)`
+    /// cells. Each formula is prepared once; bound values live only for one
+    /// cell. `fields` are the pivot's model fields.
+    #[inline(never)]
+    pub(super) fn pivot_measure_cells(
+        &self,
+        cache: &PivotCache,
+        layout: &PivotLayout,
+        base: &str,
+        fields: &[ColumnRef],
+    ) -> Vec<(usize, Value)> {
+        let MeasurePass {
+            prepared,
+            kept,
+            mut related,
+        } = self.prepare_measure_pass(cache, base, fields);
         let include_empty = prepared
             .iter()
             .any(|measure| measure.as_ref().is_ok_and(|ready| !ready.base_only));
@@ -360,7 +401,7 @@ impl CellStore {
         // as every region of one quarter under ALL of the region, share one
         // evaluation; the values are freed with the update.
         let mut identities = vec![u64::MAX; related.len()];
-        let mut known: Vec<((usize, usize, u64), Value)> = Vec::new();
+        let mut known: Vec<KnownValue> = Vec::new();
         // Rows grouped by ancestors, one entry per pair of kept depths met,
         // and for each kept slot the entry and run of the current cell.
         let mut ancestors: Vec<AncestorRows> = Vec::new();
@@ -391,12 +432,18 @@ impl CellStore {
             }
             let mut calculated = Vec::with_capacity(measure.calculations.len());
             for (index, calculation) in measure.calculations.iter().enumerate() {
-                let key = (calculation.slot != NO_SLOT && calculation.slot != MANY_SLOTS)
-                    .then(|| (cell.slot, index, identities[calculation.slot - 1]));
+                let key =
+                    (calculation.slot != NO_SLOT && calculation.slot != MANY_SLOTS).then(|| {
+                        CalculationKey {
+                            slot: cell.slot,
+                            calculation: index,
+                            rows: identities[calculation.slot - 1],
+                        }
+                    });
                 let found =
-                    key.map(|slot_key| known.binary_search_by_key(&slot_key, |entry| entry.0));
+                    key.map(|slot_key| known.binary_search_by_key(&slot_key, |entry| entry.key));
                 if let Some(Ok(position)) = found {
-                    calculated.push(known[position].1.clone());
+                    calculated.push(known[position].value.clone());
                     continue;
                 }
                 collect_rows(measure, index + 1, &related, &kept, &mut visible);
@@ -410,7 +457,13 @@ impl CellStore {
                 };
                 let value = self.measure_family(measure, index + 1, &rows_of, &[]);
                 if let (Some(slot_key), Some(Err(position))) = (key, found) {
-                    known.insert(position, (slot_key, value.clone()));
+                    known.insert(
+                        position,
+                        KnownValue {
+                            key: slot_key,
+                            value: value.clone(),
+                        },
+                    );
                 }
                 calculated.push(value);
             }
@@ -465,9 +518,17 @@ impl CellStore {
         // defined name is refused below.
         let mut expression = self.resolve_parsed_formula(inlined, 0, 0, 0)?;
         let first_context = contexts.len();
-        let mut read = Vec::new();
-        let mut calculated = Vec::new();
-        self.name_columns(&mut expression, &mut read, 0, contexts, &mut calculated)?;
+        let mut reads = MeasureReads {
+            columns: Vec::new(),
+            contexts: &mut *contexts,
+            calculations: Vec::new(),
+        };
+        self.name_columns(&mut expression, 0, &mut reads)?;
+        let MeasureReads {
+            columns: read,
+            calculations: calculated,
+            ..
+        } = reads;
 
         let mut columns = Vec::with_capacity(read.len());
         let mut tables = Vec::with_capacity(read.len());
@@ -515,14 +576,16 @@ impl CellStore {
         for (index, calculation) in calculations.iter_mut().enumerate() {
             number_parameters(&mut calculation.expression, index + 1, &owners, 0);
         }
+        let base_only = tables.iter().all(|&table| table == 0);
+        let reads_base = tables.contains(&0);
         Ok(PreparedMeasure {
             expression,
             columns,
-            base_only: tables.iter().all(|&table| table == 0),
-            reads_base: tables.contains(&0),
             tables,
             owners,
             calculations,
+            base_only,
+            reads_base,
         })
     }
 
@@ -541,6 +604,7 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
 
+        #[expect(clippy::map_err_ignore, reason = "an unparsable column is #NAME?")]
         let mut expression = parse(&measure.from.column).map_err(|_| FormulaError::Name)?;
         stack.push(&measure.id);
         let inlined = self.inline_references(&mut expression, stack);
@@ -648,9 +712,9 @@ impl CellStore {
         }
         let mut predicates = Vec::new();
         for predicate in &edit.predicates {
-            if reaches(&predicate.0) {
+            if reaches(&predicate.column) {
                 predicates.push(predicate);
-                columns.push(predicate.0.clone());
+                columns.push(predicate.column.clone());
             }
         }
         let source = ModelSource::build(self, table, &columns)?;
@@ -673,7 +737,7 @@ impl CellStore {
                     continue 'rows;
                 }
             }
-            for (index, (_, op, wanted)) in predicates.iter().enumerate() {
+            for (index, Predicate { op, wanted, .. }) in predicates.iter().enumerate() {
                 let value = source.value(row, checked + index);
                 if comparison(*op, &value, wanted) != Value::Bool(true) {
                     continue 'rows;
@@ -746,7 +810,7 @@ impl CellStore {
         ) {
             Value::Error(FormulaError::Value)
         } else {
-            self.eval_conditional_ast(expression, 0, (0, 0), (0, 0), &mut results)
+            self.eval_conditional_ast(expression, MEASURE_PLACE, &mut results)
         };
         unbind_slots(&mut results);
         value
@@ -767,7 +831,31 @@ struct ContextEdit {
     /// replaces the filters on its column.
     removed: Vec<ColumnRef>,
     /// Comparisons each row must pass, with the column on the left.
-    predicates: Vec<(ColumnRef, CmpOp, Value)>,
+    predicates: Vec<Predicate>,
+}
+
+/// A comparison each row must pass under `CALCULATE`.
+struct Predicate {
+    /// The compared column, on the left.
+    column: ColumnRef,
+    op: CmpOp,
+    /// The value on the right.
+    wanted: Value,
+}
+
+/// Which calculation of which cell slot over which row set a value is for.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct CalculationKey {
+    slot: usize,
+    calculation: usize,
+    /// The identity of the slot's rows in the current cell.
+    rows: u64,
+}
+
+/// A calculation value found in one measure update.
+struct KnownValue {
+    key: CalculationKey,
+    value: Value,
 }
 
 impl CellStore {
@@ -803,35 +891,52 @@ const fn swapped(op: CmpOp) -> CmpOp {
     }
 }
 
+/// What naming the columns of a measure collects: the distinct columns with
+/// the filter context each is read in, the context edit of each `CALCULATE`
+/// (appended to the caller's), and each `CALCULATE`'s inner expression with
+/// its context.
+struct MeasureReads<'a> {
+    columns: Vec<(StructuredRef, usize)>,
+    contexts: &'a mut Vec<ContextEdit>,
+    calculations: Vec<(usize, Ast)>,
+}
+
+impl MeasureReads<'_> {
+    /// The index of the column `reference` read in `context`, added when it
+    /// is new.
+    fn column_index(&mut self, reference: &StructuredRef, context: usize) -> usize {
+        let columns = &mut self.columns;
+        columns
+            .iter()
+            .position(|(column, read_in)| {
+                column.table == reference.table
+                    && column.col == reference.col
+                    && *read_in == context
+            })
+            .unwrap_or_else(|| {
+                columns.push((*reference, context));
+                columns.len() - 1
+            })
+    }
+}
+
 impl CellStore {
     /// Checks the references of a resolved measure and replaces each model
-    /// column with its local name, collecting the distinct columns with the
-    /// filter context they are read in (0 is the cell's own context; each
-    /// `CALCULATE` adds one to `contexts`). A reference that did not resolve
-    /// is `#REF!`; a measure has no cell position, so cell, range, name and
-    /// position-dependent references are `#VALUE!`, as is a `CALCULATE`
-    /// inside another.
+    /// column with its local name, collecting into `reads` the distinct
+    /// columns with the filter context they are read in (0 is the cell's own
+    /// context; each `CALCULATE` adds one to its contexts). A reference that
+    /// did not resolve is `#REF!`; a measure has no cell position, so cell,
+    /// range, name and position-dependent references are `#VALUE!`, as is a
+    /// `CALCULATE` inside another.
     fn name_columns(
         &self,
         expression: &mut Ast,
-        columns: &mut Vec<(StructuredRef, usize)>,
         context: usize,
-        contexts: &mut Vec<ContextEdit>,
-        calculations: &mut Vec<(usize, Ast)>,
+        reads: &mut MeasureReads<'_>,
     ) -> Result<(), FormulaError> {
         match expression {
             Ast::Structured(reference) if is_data_column(reference) => {
-                let index = columns
-                    .iter()
-                    .position(|(column, read_in)| {
-                        column.table == reference.table
-                            && column.col == reference.col
-                            && *read_in == context
-                    })
-                    .unwrap_or_else(|| {
-                        columns.push((*reference, context));
-                        columns.len() - 1
-                    });
+                let index = reads.column_index(reference, context);
                 *expression = Ast::Name(column_name(index).into_boxed_str());
                 Ok(())
             }
@@ -844,12 +949,13 @@ impl CellStore {
                 if context != 0 || call.args.is_empty() {
                     return Err(FormulaError::Value);
                 }
-                contexts.push(self.calculate_family(&call.args[1..])?);
-                let inner_context = contexts.len() - 1;
+                reads.contexts.push(self.calculate_family(&call.args[1..])?);
+                let inner_context = reads.contexts.len() - 1;
                 let mut inner = std::mem::replace(&mut call.args[0], Ast::Missing);
-                self.name_columns(&mut inner, columns, inner_context, contexts, calculations)?;
-                *expression = Ast::Name(calculation_name(calculations.len()).into_boxed_str());
-                calculations.push((inner_context, inner));
+                self.name_columns(&mut inner, inner_context, reads)?;
+                *expression =
+                    Ast::Name(calculation_name(reads.calculations.len()).into_boxed_str());
+                reads.calculations.push((inner_context, inner));
                 Ok(())
             }
             Ast::Func(
@@ -879,18 +985,19 @@ impl CellStore {
             | Ast::Error(_)
             | Ast::LetSlot { .. }
             | Ast::LetName { .. } => Err(FormulaError::Value),
-            Ast::Func(_, arguments, _) => arguments.iter_mut().try_for_each(|argument| {
-                self.name_columns(argument, columns, context, contexts, calculations)
-            }),
-            Ast::UnknownFunc(call) => call.args.iter_mut().try_for_each(|argument| {
-                self.name_columns(argument, columns, context, contexts, calculations)
-            }),
+            Ast::Func(_, arguments, _) => arguments
+                .iter_mut()
+                .try_for_each(|argument| self.name_columns(argument, context, reads)),
+            Ast::UnknownFunc(call) => call
+                .args
+                .iter_mut()
+                .try_for_each(|argument| self.name_columns(argument, context, reads)),
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                self.name_columns(left, columns, context, contexts, calculations)?;
-                self.name_columns(right, columns, context, contexts, calculations)
+                self.name_columns(left, context, reads)?;
+                self.name_columns(right, context, reads)
             }
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-                self.name_columns(inner, columns, context, contexts, calculations)
+                self.name_columns(inner, context, reads)
             }
             Ast::Num(_) | Ast::Str(_) | Ast::Bool(_) | Ast::Missing | Ast::Array(_) => Ok(()),
         }
@@ -957,24 +1064,27 @@ impl CellStore {
             // Checked in a nested context, so a column or a CALCULATE in the
             // value is refused.
             let mut checked = value.clone();
-            let mut read = Vec::new();
-            self.name_columns(&mut checked, &mut read, 1, &mut Vec::new(), &mut Vec::new())?;
-            if !read.is_empty() {
+            let mut reads = MeasureReads {
+                columns: Vec::new(),
+                contexts: &mut Vec::new(),
+                calculations: Vec::new(),
+            };
+            self.name_columns(&mut checked, 1, &mut reads)?;
+            if !reads.columns.is_empty() {
                 return Err(FormulaError::Value);
             }
-            let result = self.eval_conditional_ast(
-                &checked,
-                0,
-                (0, 0),
-                (0, 0),
-                &mut FormulaResults::default(),
-            );
+            let result =
+                self.eval_conditional_ast(&checked, MEASURE_PLACE, &mut FormulaResults::default());
             if let Value::Error(error) = result {
                 return Err(error);
             }
             let filtered = self.column_ref(column)?;
             edit.removed.push(filtered.clone());
-            edit.predicates.push((filtered, op, result));
+            edit.predicates.push(Predicate {
+                column: filtered,
+                op,
+                wanted: result,
+            });
         }
         Ok(edit)
     }
@@ -1000,7 +1110,7 @@ fn number_parameters(ast: &mut Ast, owner: usize, owners: &[usize], calculated: 
     rename(ast, &index_of);
 }
 
-fn rename(ast: &mut Ast, index_of: &dyn Fn(&str) -> Option<usize>) {
+fn rename<F: Fn(&str) -> Option<usize>>(ast: &mut Ast, index_of: &F) {
     if let Ast::Name(name) = ast {
         if let Some(index) = index_of(name) {
             *ast = Ast::Parameter {

@@ -74,7 +74,7 @@ and [Dynamic arrays and spills](/docs/features/formulas/dynamic-arrays-and-spill
 
 These functions are in the engine's [families](/docs/start/engine-families/),
 which load the first time a formula needs them. Until its family arrives, a
-formula shows `#LOADING!`, then calculates. To have families ready before the
+formula shows `#GETTING_DATA`, then calculates. To have families ready before the
 first grid, preload them:
 
 ```ts prelude="core" partial="requires surrounding host state" title="Load the analysis families with the engine"
@@ -311,7 +311,7 @@ result.
 
 ## Function families
 
-The engine, `@sheetwrite/wasm`, loads these functions by [engine family](/docs/start/engine-families/), the first time a formula calls one; the formula shows `#LOADING!` until its family arrives.
+The engine, `@sheetwrite/wasm`, loads these functions by [engine family](/docs/start/engine-families/), the first time a formula calls one; the formula shows `#GETTING_DATA` until its family arrives.
 
 | Functions | Examples | Engine family |
 | --- | --- | --- |

@@ -13,27 +13,8 @@ import type { DialogSurface } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
+import { nestedDialogHost } from "./nested-dialog-host.js";
 import type { CellBorders, CellStyle } from "./types/cell.js";
-
-/**
- * A host for a dialog opened from inside another, as Format Cells from a
- * rule dialog: the grid's own host would close the outer dialog when it
- * opens. The inner one is added to `closers`, for the outer one to close as
- * it closes, and gives the focus back to `focus`.
- */
-export function nestedDialogHost(
-  host: DialogSurface,
-  closers: Set<() => void>,
-  focus: () => void,
-): DialogSurface {
-  return {
-    host: host.host,
-    theme: () => host.theme(),
-    icons: () => host.icons(),
-    returnFocus: focus,
-    adopt: (close) => closers.add(close),
-  };
-}
 
 /**
  * Open Format Cells, nested in a rule dialog, on a rule's format `style`.
@@ -74,7 +55,7 @@ function with_border_edits(style: CellStyle, edits: BorderEdits | null): CellSty
 
 /** Words between a dialog's controls on one line, as Excel's "and" and "with". */
 function words(text: string): HTMLSpanElement {
-  return h("span", "sheetwrite-dialog-label sheetwrite-rule-dialog-words", text);
+  return h("span", "sheetwrite-rule-dialog-words", text);
 }
 
 /** One value box of a rule dialog. */
@@ -148,7 +129,7 @@ export async function ruleDialog(
   const row = h("div", "sheetwrite-dialog-row sheetwrite-rule-dialog-row");
   const boxes = spec.values.map((field) => {
     const box = h("input", {
-      className: "sheetwrite-dialog-control sheetwrite-input",
+      class: "sheetwrite-dialog-control sheetwrite-input",
       maxLength: MAX_VALUE_LENGTH,
       value: field.value,
     });
@@ -181,7 +162,9 @@ export async function ruleDialog(
     "0",
   );
   preset.setAttribute("aria-label", `${spec.with ?? "with"} format`);
-  row.append(words(spec.with ?? "with"), preset);
+  // "with" and the format wrap together, so on a phone the sentence reads
+  // "[value]", then "with [format]", never a "with" left at a line's end.
+  row.append(h("span", "sheetwrite-rule-dialog-with", words(spec.with ?? "with"), preset));
   // Custom Format… opens Format Cells; Cancel there goes back to the last pick.
   const closers = new Set<() => void>();
   let custom: CellStyle | null = null;
@@ -218,7 +201,7 @@ export async function ruleDialog(
     });
   });
   row.addEventListener("input", refresh);
-  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const error = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
   body.append(row, error);
 
   /** Excel's message for the first box it refuses, or null. */

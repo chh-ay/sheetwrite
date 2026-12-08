@@ -4,7 +4,7 @@ use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
 use super::arguments::{integer_arg, number_arg};
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     CUMIPMT,
@@ -28,21 +28,22 @@ family_functions! {
 }
 
 /// The arguments of `function` that take one value: every argument, except
-/// the schedules, cash flows and dates, which are ranges or arrays.
+/// the schedules, cash flows and dates, which are ranges or arrays. The
+/// functions that came from the Analysis ToolPak refuse a range there.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]),
+        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).refusing_ranges(),
         Function::MIRR => ValueArgs::at(&[1, 2]),
-        Function::XIRR => ValueArgs::at(&[2]),
+        Function::XIRR => ValueArgs::at(&[2]).refusing_ranges(),
         Function::CUMIPMT
         | Function::CUMPRINC
-        | Function::DB
-        | Function::DDB
         | Function::DOLLARDE
         | Function::DOLLARFR
         | Function::EFFECT
+        | Function::NOMINAL => ValueArgs::ALL.refusing_ranges(),
+        Function::DB
+        | Function::DDB
         | Function::ISPMT
-        | Function::NOMINAL
         | Function::NPER
         | Function::PDURATION
         | Function::RRI
@@ -59,8 +60,6 @@ const XIRR_MAX_ITERATIONS: usize = 100;
 const XIRR_TOLERANCE: f64 = 1e-8;
 const DB_RATE_PRECISION: f64 = 1000.0;
 
-type NumberResult = Result<f64, FormulaError>;
-
 pub(crate) fn evaluate(function: Function, arguments: &FuncAccumulator) -> EvalResult {
     match calculate(function, arguments) {
         Ok(number) if number.is_finite() => Value::number(number),
@@ -69,7 +68,7 @@ pub(crate) fn evaluate(function: Function, arguments: &FuncAccumulator) -> EvalR
     }
 }
 
-fn calculate(function: Function, arguments: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, arguments: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::NPER => periods(arguments),
         Function::CUMIPMT | Function::CUMPRINC => {
@@ -82,78 +81,104 @@ fn calculate(function: Function, arguments: &FuncAccumulator) -> NumberResult {
         Function::DOLLARDE | Function::DOLLARFR => {
             dollar_fraction(arguments, function == Function::DOLLARDE)
         }
-        Function::ISPMT => {
-            require_arity(arguments, 4, 4)?;
-            let rate = number_arg(arguments, 0, None)?;
-            let period = number_arg(arguments, 1, None)?;
-            let periods = number_arg(arguments, 2, None)?;
-            let present = number_arg(arguments, 3, None)?;
-            if periods == 0.0 {
-                return Err(FormulaError::DivZero);
-            }
-            Ok(present * rate * (period / periods - 1.0))
-        }
+        Function::ISPMT => interest_payment(arguments),
         Function::EFFECT | Function::NOMINAL => {
-            require_arity(arguments, 2, 2)?;
-            let rate = number_arg(arguments, 0, None)?;
-            let whole_periods = integer_arg(arguments, 1, None)?;
-            if rate <= 0.0 || whole_periods < 1 {
-                return Err(FormulaError::Num);
-            }
-            let periods = whole_periods as f64;
-            Ok(if function == Function::EFFECT {
-                (periods * (rate / periods).ln_1p()).exp_m1()
-            } else {
-                periods * (rate.ln_1p() / periods).exp_m1()
-            })
+            annual_rate(arguments, function == Function::EFFECT)
         }
-        Function::RRI | Function::PDURATION => {
-            require_arity(arguments, 3, 3)?;
-            let rate_or_periods = number_arg(arguments, 0, None)?;
-            let present = number_arg(arguments, 1, None)?;
-            let future = number_arg(arguments, 2, None)?;
-            if rate_or_periods <= 0.0 {
-                return Err(FormulaError::Num);
-            }
-            if function == Function::RRI {
-                if present == 0.0 {
-                    return Err(FormulaError::DivZero);
-                }
-                if future / present < 0.0 {
-                    return Err(FormulaError::Num);
-                }
-            } else if present <= 0.0 || future <= 0.0 {
-                return Err(FormulaError::Num);
-            }
-            Ok(if function == Function::RRI {
-                ((future / present).ln() / rate_or_periods).exp_m1()
-            } else {
-                (future.ln() - present.ln()) / rate_or_periods.ln_1p()
-            })
-        }
-        Function::SLN | Function::SYD => {
-            let arity = if function == Function::SLN { 3 } else { 4 };
-            require_arity(arguments, arity, arity)?;
-            let cost = number_arg(arguments, 0, None)?;
-            let salvage = number_arg(arguments, 1, None)?;
-            let life = number_arg(arguments, 2, None)?;
-            if function == Function::SLN {
-                if life == 0.0 {
-                    return Err(FormulaError::DivZero);
-                }
-                Ok((cost - salvage) / life)
-            } else {
-                let period = number_arg(arguments, 3, None)?;
-                if life <= 0.0 || period <= 0.0 || period > life {
-                    return Err(FormulaError::Num);
-                }
-                Ok((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
-            }
-        }
+        Function::RRI => growth_rate(arguments),
+        Function::PDURATION => growth_duration(arguments),
+        Function::SLN => straight_line(arguments),
+        Function::SYD => sum_of_years(arguments),
     }
 }
 
-fn periods(arguments: &FuncAccumulator) -> NumberResult {
+/// ISPMT(rate, period, periods, present): the interest of one period of a
+/// loan with even principal payments.
+fn interest_payment(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 4, 4)?;
+    let rate = number_arg(arguments, 0, None)?;
+    let period = number_arg(arguments, 1, None)?;
+    let periods = number_arg(arguments, 2, None)?;
+    let present = number_arg(arguments, 3, None)?;
+    if periods == 0.0 {
+        return Err(FormulaError::DivZero);
+    }
+    Ok(present * rate * (period / periods - 1.0))
+}
+
+/// `EFFECT(nominal_rate, periods)` or `NOMINAL(effect_rate, periods)`.
+fn annual_rate(arguments: &FuncAccumulator, is_effect: bool) -> FormulaResult<f64> {
+    require_arity(arguments, 2, 2)?;
+    let rate = number_arg(arguments, 0, None)?;
+    let whole_periods = integer_arg(arguments, 1, None)?;
+    if rate <= 0.0 || whole_periods < 1 {
+        return Err(FormulaError::Num);
+    }
+    let periods = whole_periods as f64;
+    Ok(if is_effect {
+        (periods * (rate / periods).ln_1p()).exp_m1()
+    } else {
+        periods * (rate.ln_1p() / periods).exp_m1()
+    })
+}
+
+/// RRI(periods, present, future): the rate that grows present into future.
+fn growth_rate(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 3, 3)?;
+    let periods = number_arg(arguments, 0, None)?;
+    let present = number_arg(arguments, 1, None)?;
+    let future = number_arg(arguments, 2, None)?;
+    if periods <= 0.0 {
+        return Err(FormulaError::Num);
+    }
+    if present == 0.0 {
+        return Err(FormulaError::DivZero);
+    }
+    if future / present < 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok(((future / present).ln() / periods).exp_m1())
+}
+
+/// PDURATION(rate, present, future): the periods that grow present into
+/// future.
+fn growth_duration(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 3, 3)?;
+    let rate = number_arg(arguments, 0, None)?;
+    let present = number_arg(arguments, 1, None)?;
+    let future = number_arg(arguments, 2, None)?;
+    if rate <= 0.0 || present <= 0.0 || future <= 0.0 {
+        return Err(FormulaError::Num);
+    }
+    Ok((future.ln() - present.ln()) / rate.ln_1p())
+}
+
+/// SLN(cost, salvage, life).
+fn straight_line(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 3, 3)?;
+    let cost = number_arg(arguments, 0, None)?;
+    let salvage = number_arg(arguments, 1, None)?;
+    let life = number_arg(arguments, 2, None)?;
+    if life == 0.0 {
+        return Err(FormulaError::DivZero);
+    }
+    Ok((cost - salvage) / life)
+}
+
+/// SYD(cost, salvage, life, period).
+fn sum_of_years(arguments: &FuncAccumulator) -> FormulaResult<f64> {
+    require_arity(arguments, 4, 4)?;
+    let cost = number_arg(arguments, 0, None)?;
+    let salvage = number_arg(arguments, 1, None)?;
+    let life = number_arg(arguments, 2, None)?;
+    let period = number_arg(arguments, 3, None)?;
+    if life <= 0.0 || period <= 0.0 || period > life {
+        return Err(FormulaError::Num);
+    }
+    Ok((cost - salvage) * (life - period + 1.0) * 2.0 / (life * (life + 1.0)))
+}
+
+fn periods(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 5)?;
     let rate = number_arg(arguments, 0, None)?;
     let payment = number_arg(arguments, 1, None)?;
@@ -185,7 +210,7 @@ fn periods(arguments: &FuncAccumulator) -> NumberResult {
     Ok(ratio.ln() / rate.ln_1p())
 }
 
-fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> NumberResult {
+fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f64> {
     require_arity(arguments, 6, 6)?;
     let rate = number_arg(arguments, 0, None)?;
     let periods = number_arg(arguments, 1, None)?.trunc();
@@ -222,7 +247,7 @@ fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> NumberResult {
     })
 }
 
-fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> NumberResult {
+fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f64> {
     require_arity(arguments, 4, 5)?;
     let cost = number_arg(arguments, 0, None)?;
     let salvage = number_arg(arguments, 1, None)?;
@@ -282,7 +307,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> NumberResult {
 /// truncated fraction below 0 is `#NUM!`, and one of 0 is `#DIV/0!`. The
 /// fractional part is read and written as digits over the next power of 10
 /// at or above the fraction, so 1.02 with fraction 16 means 1 and 2/16.
-fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> NumberResult {
+fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> FormulaResult<f64> {
     require_arity(arguments, 2, 2)?;
     let dollar = number_arg(arguments, 0, None)?;
     let fraction = number_arg(arguments, 1, None)?.trunc();
@@ -302,7 +327,7 @@ fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> NumberResul
     })
 }
 
-fn scheduled_value(arguments: &FuncAccumulator) -> NumberResult {
+fn scheduled_value(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 2, 2)?;
     let mut future = number_arg(arguments, 0, None)?;
     for entry in arguments.arg(1).unwrap_or_default() {
@@ -316,7 +341,7 @@ fn scheduled_value(arguments: &FuncAccumulator) -> NumberResult {
     Ok(future)
 }
 
-fn modified_return(arguments: &FuncAccumulator) -> NumberResult {
+fn modified_return(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 3)?;
     let cash_flows = arguments.arg(0).unwrap_or_default();
     let finance_rate = number_arg(arguments, 1, None)?;
@@ -346,7 +371,7 @@ fn modified_return(arguments: &FuncAccumulator) -> NumberResult {
     Ok((-positive_future / negative_present).powf(1.0 / last_period) - 1.0)
 }
 
-const fn list_number(entry: &FuncValue) -> NumberResult {
+const fn list_number(entry: &FuncValue) -> FormulaResult<f64> {
     match &entry.value {
         Value::Number(number) if number.is_finite() => Ok(*number),
         Value::Blank => Ok(0.0),
@@ -355,7 +380,7 @@ const fn list_number(entry: &FuncValue) -> NumberResult {
     }
 }
 
-fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult {
+fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult<f64> {
     require_arity(arguments, if is_internal { 2 } else { 3 }, 3)?;
     let cash_index = if is_internal { 0 } else { 1 };
     let cash_flows = arguments.arg(cash_index).unwrap_or_default();
@@ -385,13 +410,11 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult 
     let mut rate = number_arg(
         arguments,
         if is_internal { 2 } else { 0 },
-        if is_internal {
-            Some(XIRR_DEFAULT_GUESS)
-        } else {
-            None
-        },
+        is_internal.then_some(XIRR_DEFAULT_GUESS),
     )?;
-    if rate <= -1.0 {
+    // XNPV's rate must be positive: a rate of 0 or below is #NUM! (verified
+    // in Excel 16.0.20625). XIRR's guess only has to stay above -1.
+    if rate <= -1.0 || (!is_internal && rate <= 0.0) {
         return Err(FormulaError::Num);
     }
     let date_count = (last_date - first_date) as usize + 1;
@@ -403,11 +426,14 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult 
             .collect::<Vec<_>>();
         (years, vec![0.0; date_count])
     });
+    let flows = DatedFlows {
+        cash_flows,
+        dates,
+        first_date,
+    };
     let mut discount = |rate| match &mut cached_powers {
-        Some((years, powers)) => {
-            discounted_cached(cash_flows, dates, first_date, years, powers, rate)
-        }
-        None => discounted(cash_flows, dates, first_date, rate),
+        Some((years, powers)) => discounted_cached(flows, years, powers, rate),
+        None => discounted(flows, rate),
     };
     if !is_internal {
         return Ok(discount(rate).0);
@@ -434,12 +460,21 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult 
     Err(FormulaError::Num)
 }
 
-fn discounted(
-    cash_flows: &[FuncValue],
-    dates: &[FuncValue],
+/// The cash flows of XNPV or XIRR, their dates, and the first date, from
+/// which each flow's years count.
+#[derive(Clone, Copy)]
+struct DatedFlows<'a> {
+    cash_flows: &'a [FuncValue],
+    dates: &'a [FuncValue],
     first_date: f64,
-    rate: f64,
-) -> (f64, f64) {
+}
+
+fn discounted(flows: DatedFlows<'_>, rate: f64) -> (f64, f64) {
+    let DatedFlows {
+        cash_flows,
+        dates,
+        first_date,
+    } = flows;
     let mut present = 0.0;
     let mut derivative = 0.0;
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
@@ -462,13 +497,16 @@ fn discounted(
 }
 
 fn discounted_cached(
-    cash_flows: &[FuncValue],
-    dates: &[FuncValue],
-    first_date: f64,
+    flows: DatedFlows<'_>,
     years: &[f64],
     powers: &mut [f64],
     rate: f64,
 ) -> (f64, f64) {
+    let DatedFlows {
+        cash_flows,
+        dates,
+        first_date,
+    } = flows;
     // Repeated dates share a power, but cash flows retain their original summation order.
     for (power, &year) in powers.iter_mut().zip(years) {
         *power = (1.0 + rate).powf(year);

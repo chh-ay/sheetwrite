@@ -11,7 +11,8 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{
     area, lex_token, parse_a1, rewrite_own_sheet_axis, translate_relative_refs, write_ast,
-    write_ast_with_names, AreaEnd, Ast, Axis, AxisChange, Func, Tok, WrittenNames,
+    write_ast_with_names, AreaEnd, AreaRef, Ast, Axis, AxisChange, CellRef, Func, NodeVisit, Tok,
+    WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
 use crate::store::names::NameTable;
@@ -24,7 +25,7 @@ use crate::types::FormulaError;
     js_name = translateFormula,
     return_description = "The formula with its relative references moved; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -63,7 +64,7 @@ pub(crate) fn sort_formula(source: &str, row_delta: i32) -> String {
     js_name = shiftFormulaAxis,
     return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -93,7 +94,7 @@ pub fn shift_formula_axis(
     js_name = moveFormulaAxis,
     return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -122,11 +123,11 @@ pub fn move_formula_axis(
     js_name = moveFormulaCells,
     return_description = "The formula with its references adjusted; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
 )]
@@ -176,7 +177,7 @@ fn rewrite_own_sheet(source: &str, columns: bool, change: AxisChange) -> String 
     js_name = renameStructuredReference,
     return_description = "The formula with the matching structured references renamed; the text unchanged when it can't be read as a formula."
 )]
-#[allow(
+#[expect(
     unreachable_pub,
     reason = "wasm_bindgen exports need `pub`; re-exporting from the crate root instead grew these four exports by 157 B of code"
 )]
@@ -413,7 +414,7 @@ fn has_defined_name(ast: &Ast) -> bool {
 /// [`references`] finds in the text. With `names`, also each qualified
 /// name: an unbound one written with `!`, and a bound one that `table`
 /// writes with a qualifier.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
@@ -421,7 +422,7 @@ fn for_each_reference(
     ast: &Ast,
     names: bool,
     table: Option<&NameTable>,
-    visit: &mut dyn FnMut(&Ast),
+    visit: &mut NodeVisit<'_>,
 ) {
     match ast {
         Ast::Cell(..)
@@ -449,7 +450,7 @@ fn for_each_reference(
     }
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a deleted reference"
 )]
@@ -480,113 +481,144 @@ fn lex(source: &str) -> Option<Vec<Lexeme<'_>>> {
     Some(lexemes)
 }
 
-/// The references in source order. The shapes follow the parser: a name
-/// before `(` is a function, before `[` a table, and before `!` (or as
-/// `First:Last!`) a sheet qualifier of the reference after it; a `[...]`
-/// before `Sheet!` names another workbook, and any other one is a table
-/// reference. An array constant holds values only.
+/// The references in source order; [`reference_lead`] reads the shape at
+/// each lexeme outside an array constant, which holds values only.
 fn references(lexemes: &[Lexeme<'_>]) -> Vec<Reference> {
-    let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
     let mut found = Vec::with_capacity(lexemes.len() / TOKENS_PER_REFERENCE + 1);
     let mut open_arrays = 0usize;
     let mut index = 0;
     while index < lexemes.len() {
-        let start = lexemes[index].start;
-        let (coordinates, qualified) = match (tok(index), tok(index + 1)) {
-            (Some(Tok::LBrace), _) => {
+        let in_array = open_arrays > 0;
+        index = match (&lexemes[index].tok, in_array) {
+            (Tok::LBrace, _) => {
                 open_arrays += 1;
-                index += 1;
-                continue;
+                index + 1
             }
-            (Some(Tok::RBrace), _) => {
+            (Tok::RBrace, _) => {
                 open_arrays = open_arrays.saturating_sub(1);
-                index += 1;
-                continue;
+                index + 1
             }
-            _ if open_arrays > 0 => {
-                index += 1;
-                continue;
-            }
-            (Some(Tok::Error(FormulaError::Ref)), _) => {
-                found.push(Reference::whole(lexemes, index, index));
-                index += 1;
-                continue;
-            }
-            (Some(Tok::Ident(..)), Some(Tok::Structured(_))) => {
-                found.push(Reference::whole(lexemes, index, index + 1));
-                index += 2;
-                continue;
-            }
-            // `[Budget.xlsx]!Total`: a defined name of another workbook.
-            (Some(Tok::Structured(_)), Some(Tok::Bang)) => {
-                if matches!(tok(index + 2), Some(Tok::Ident(_, false))) {
-                    found.push(Reference::name(lexemes, index, index + 2));
-                    index += 3;
-                } else {
-                    index += 2;
+            (_, true) => index + 1,
+            (_, false) => {
+                let lead = reference_lead(lexemes, index);
+                if let Some(reference) = lead.reference {
+                    found.push(reference);
                 }
-                continue;
-            }
-            // `[Budget.xlsx]Annual!Total`: a sheet-scoped name of another workbook.
-            (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
-                if tok(index + 2) == Some(&Tok::Bang) && names_name_at(lexemes, index + 3) =>
-            {
-                found.push(Reference::name(lexemes, index, index + 3));
-                index += 4;
-                continue;
-            }
-            (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
-                if tok(index + 2) == Some(&Tok::Bang) =>
-            {
-                (index + 3, true)
-            }
-            (Some(Tok::Structured(_)), _) => {
-                found.push(Reference::whole(lexemes, index, index));
-                index += 1;
-                continue;
-            }
-            (Some(Tok::Ident(..)), Some(Tok::LParen)) => {
-                index += 2;
-                continue;
-            }
-            // `Sheet2!Rate`: a name scoped to a sheet, or `Budget.xlsx!Total`.
-            (Some(Tok::Ident(..)), Some(Tok::Bang)) if names_name_at(lexemes, index + 2) => {
-                found.push(Reference::name(lexemes, index, index + 2));
-                index += 3;
-                continue;
-            }
-            (Some(Tok::Ident(..)), Some(Tok::Bang)) => (index + 2, true),
-            (Some(Tok::Ident(..)), Some(Tok::Colon))
-                if matches!(
-                    (tok(index + 2), tok(index + 3)),
-                    (Some(Tok::Ident(..)), Some(Tok::Bang))
-                ) =>
-            {
-                (index + 4, true)
-            }
-            (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon)) => (index, false),
-            _ => {
-                index += 1;
-                continue;
+                lead.next
             }
         };
-
-        match reference_at(lexemes, coordinates) {
-            Some((ast, next)) => {
-                found.push(Reference {
-                    ast: Some(ast),
-                    qualified,
-                    name: false,
-                    start,
-                    coordinates_start: lexemes[coordinates].start,
-                    end: lexemes[next - 1].end,
-                });
-                index = next;
-            }
-            None => index = coordinates.max(index + 1),
-        }
     }
     found
+}
+
+/// What starts at a lexeme outside an array constant, as [`references`]
+/// reads it: the reference that starts there, if any, and where reading
+/// resumes.
+struct Lead {
+    /// The reference that starts here, if any.
+    reference: Option<Reference>,
+    /// The lexeme after the reference, or where reading resumes without one.
+    next: usize,
+}
+
+impl Lead {
+    /// No reference starts here; reading resumes at the lexeme `next`.
+    const fn skip(next: usize) -> Self {
+        Self {
+            reference: None,
+            next,
+        }
+    }
+
+    /// `reference` starts here, and `next` is the lexeme after it.
+    const fn found(reference: Reference, next: usize) -> Self {
+        Self {
+            reference: Some(reference),
+            next,
+        }
+    }
+}
+
+/// What starts at lexeme `index`. The shapes follow the parser: a name
+/// before `(` is a function, before `[` a table, and before `!` (or as
+/// `First:Last!`) a sheet qualifier of the reference after it; a `[...]`
+/// before `Sheet!` names another workbook, and any other one is a table
+/// reference.
+fn reference_lead(lexemes: &[Lexeme<'_>], index: usize) -> Lead {
+    let tok = |index: usize| lexemes.get(index).map(|lexeme| &lexeme.tok);
+    match (tok(index), tok(index + 1)) {
+        (Some(Tok::Ident(..)), Some(Tok::Structured(_))) => {
+            Lead::found(Reference::whole(lexemes, index, index + 1), index + 2)
+        }
+        // `[Budget.xlsx]!Total`: a defined name of another workbook.
+        (Some(Tok::Structured(_)), Some(Tok::Bang)) => {
+            if matches!(tok(index + 2), Some(Tok::Ident(_, false))) {
+                Lead::found(Reference::name(lexemes, index, index + 2), index + 3)
+            } else {
+                Lead::skip(index + 2)
+            }
+        }
+        // `[Budget.xlsx]Annual!Total`: a sheet-scoped name of another workbook.
+        (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
+            if tok(index + 2) == Some(&Tok::Bang) && names_name_at(lexemes, index + 3) =>
+        {
+            Lead::found(Reference::name(lexemes, index, index + 3), index + 4)
+        }
+        (Some(Tok::Structured(_)), Some(Tok::Ident(_, false)))
+            if tok(index + 2) == Some(&Tok::Bang) =>
+        {
+            coordinates_lead(lexemes, index, index + 3, true)
+        }
+        (Some(Tok::Error(FormulaError::Ref) | Tok::Structured(_)), _) => {
+            Lead::found(Reference::whole(lexemes, index, index), index + 1)
+        }
+        (Some(Tok::Ident(..)), Some(Tok::LParen)) => Lead::skip(index + 2),
+        // `Sheet2!Rate`: a name scoped to a sheet, or `Budget.xlsx!Total`.
+        (Some(Tok::Ident(..)), Some(Tok::Bang)) if names_name_at(lexemes, index + 2) => {
+            Lead::found(Reference::name(lexemes, index, index + 2), index + 3)
+        }
+        (Some(Tok::Ident(..)), Some(Tok::Bang)) => {
+            coordinates_lead(lexemes, index, index + 2, true)
+        }
+        (Some(Tok::Ident(..)), Some(Tok::Colon))
+            if matches!(
+                (tok(index + 2), tok(index + 3)),
+                (Some(Tok::Ident(..)), Some(Tok::Bang))
+            ) =>
+        {
+            coordinates_lead(lexemes, index, index + 4, true)
+        }
+        (Some(Tok::Ident(..)), _) | (Some(Tok::Num(_)), Some(Tok::Colon)) => {
+            coordinates_lead(lexemes, index, index, false)
+        }
+        _ => Lead::skip(index + 1),
+    }
+}
+
+/// The cell, spill or range reference that starts at lexeme `start`, with
+/// its coordinates at lexeme `coordinates` after a sheet qualifier when
+/// `qualified`. Without one there, reading resumes at `coordinates`, or
+/// after `start` when they are the same lexeme.
+fn coordinates_lead(
+    lexemes: &[Lexeme<'_>],
+    start: usize,
+    coordinates: usize,
+    qualified: bool,
+) -> Lead {
+    match reference_at(lexemes, coordinates) {
+        Some((ast, next)) => Lead::found(
+            Reference {
+                ast: Some(ast),
+                qualified,
+                name: false,
+                start: lexemes[start].start,
+                coordinates_start: lexemes[coordinates].start,
+                end: lexemes[next - 1].end,
+            },
+            next,
+        ),
+        None => Lead::skip(coordinates.max(start + 1)),
+    }
 }
 
 /// The cell, spill or range reference that starts at lexeme `index`, and the
@@ -605,11 +637,22 @@ fn reference_at(lexemes: &[Lexeme<'_>], index: usize) -> Option<(Ast, usize)> {
             end_index += 2;
         }
         let end = AreaEnd::of(tok(end_index)?)?;
-        let (r0, c0, r1, c1, flags) = area(start, end)?;
+        let AreaRef {
+            first_row: r0,
+            first_column: c0,
+            last_row: r1,
+            last_column: c1,
+            flags,
+        } = area(start, end)?;
         return Some((Ast::Range(r0, c0, r1, c1, flags), end_index + 1));
     }
 
-    let AreaEnd::Cell(row, col, flags) = start else {
+    let AreaEnd::Cell(CellRef {
+        row,
+        column: col,
+        flags,
+    }) = start
+    else {
         return None;
     };
     let cell = Ast::Cell(row, col, flags);

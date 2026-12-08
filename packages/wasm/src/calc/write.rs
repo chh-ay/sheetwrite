@@ -94,6 +94,8 @@ pub(crate) fn write_ast(ast: &Ast, out: &mut String) {
     write_ast_with_names(ast, out, &WrittenNames::NONE);
 }
 
+/// Writes `ast` as formula text without its `=`, naming bound sheets,
+/// tables and defined names through `names`.
 pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenNames<'_>) {
     match ast {
         Ast::Num(value) => out.push_str(NumberText::of(*value).as_str()),
@@ -113,281 +115,353 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             reference.section,
             out,
         ),
-        Ast::Structured(reference) => {
-            let bound = names.tables.and_then(|tables| {
-                let table = tables.get(reference.table)?;
-                Some((table.name.as_str(), table.column_at(reference.col)?))
-            });
-            let Some((table_name, column)) = bound else {
-                out.push_str("#REF!");
-                return;
-            };
-            write_structured_ref(
-                reference.qualified.then_some(table_name),
-                &column.name,
-                reference.section,
-                out,
-            );
-        }
+        Ast::Structured(reference) => write_bound_structured_ref(reference, names, out),
         Ast::Cell(row, col, flags) => write_a1(*row, *col, *flags, out),
-        Ast::SheetCell(reference) => {
-            let DetachedCellRef {
-                sheet,
-                row,
-                col,
-                flags,
-            } = &**reference;
-
-            write_sheet_name(&sheet.name, sheet.quoted, out);
-            out.push('!');
-            write_a1(*row, *col, *flags, out);
-        }
+        Ast::SheetCell(reference) => write_detached_cell(reference, out),
         Ast::AbsCell(sheet, row, col, flags) => {
-            let Some(name) = names.sheets.get(sheet.handle as usize) else {
-                out.push_str("#REF!");
-                return;
-            };
-            write_sheet_name(name, flags.quoted(), out);
-            out.push('!');
-            write_a1(*row, *col, *flags, out);
-        }
-        Ast::Range(r0, c0, r1, c1, flags) => write_area(*r0, *c0, *r1, *c1, flags, out),
-        Ast::SheetRange(reference) => {
-            let DetachedRangeRef {
-                sheet,
-                row_start: r0,
-                col_start: c0,
-                row_end: r1,
-                col_end: c1,
-                flags,
-            } = &**reference;
-
-            write_sheet_name(&sheet.name, sheet.quoted, out);
-            out.push('!');
-            write_area(*r0, *c0, *r1, *c1, flags, out);
-        }
-        Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
-            let Some(name) = names.sheets.get(sheet.handle as usize) else {
-                out.push_str("#REF!");
-                return;
-            };
-            write_sheet_name(name, flags.start.quoted(), out);
-            out.push('!');
-            write_area(*r0, *c0, *r1, *c1, flags, out);
-        }
-        Ast::SheetSpan(span) => {
-            let (Some(first), Some(last)) = (
-                span_endpoint_name(&span.first, names.sheets),
-                span_endpoint_name(&span.last, names.sheets),
-            ) else {
-                out.push_str("#REF!");
-                return;
-            };
-            // Excel quotes the whole span once: `'Sheet 1:Sheet 3'!A1`.
-            if span.first.quoted || span.last.quoted {
-                out.push('\'');
-                out.push_str(&first.replace('\'', "''"));
-                out.push(':');
-                out.push_str(&last.replace('\'', "''"));
-                out.push('\'');
-            } else {
-                out.push_str(first);
-                out.push(':');
-                out.push_str(last);
+            if write_bound_sheet(sheet.handle, flags.quoted(), names, out) {
+                write_a1(*row, *col, *flags, out);
             }
-            out.push('!');
-            if span.cell {
-                write_a1(span.row_start, span.col_start, span.flags.start, out);
-            } else {
+        }
+        Ast::Range(r0, c0, r1, c1, flags) => write_area(
+            CellRef::new(*r0, *c0, flags.start),
+            CellRef::new(*r1, *c1, flags.end),
+            out,
+        ),
+        Ast::SheetRange(reference) => write_detached_range(reference, out),
+        Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
+            if write_bound_sheet(sheet.handle, flags.start.quoted(), names, out) {
                 write_area(
-                    span.row_start,
-                    span.col_start,
-                    span.row_end,
-                    span.col_end,
-                    &span.flags,
+                    CellRef::new(*r0, *c0, flags.start),
+                    CellRef::new(*r1, *c1, flags.end),
                     out,
                 );
             }
         }
+        Ast::SheetSpan(span) => write_sheet_span(span, names, out),
         Ast::Missing => {}
         #[cfg(feature = "analysis")]
         Ast::Parameter { name, .. } => out.push_str(name),
         #[cfg(feature = "analysis")]
-        Ast::Lambda(definition) => {
-            out.push_str(func_name(Func::Analysis(crate::eval::analysis::LAMBDA_ID)));
-            out.push('(');
-            for parameter in &definition.parameters {
-                write_ast_with_names(parameter, out, names);
-                out.push(',');
-            }
-            write_ast_with_names(&definition.body, out, names);
-            out.push(')');
-        }
+        Ast::Lambda(definition) => write_lambda(definition, out, names),
         #[cfg(feature = "analysis")]
         Ast::RegexPattern(pattern) => write_text(pattern.text(), out),
         Ast::InvalidRef => out.push_str("#REF!"),
-        Ast::Array(array) => {
-            let ArrayLiteral { cols, values } = &**array;
-
-            out.push('{');
-            for (index, value) in values.iter().enumerate() {
-                if index > 0 {
-                    out.push(if index % *cols as usize == 0 {
-                        ';'
-                    } else {
-                        ','
-                    });
-                }
-                match value {
-                    Value::Number(number) => out.push_str(NumberText::of(*number).as_str()),
-                    Value::Text(text) => write_text(text, out),
-                    Value::Bool(flag) => out.push_str(if *flag { "TRUE" } else { "FALSE" }),
-                    Value::Error(error) => out.push_str(error.sentinel()),
-                    Value::Blank => {}
-                }
-            }
-            out.push('}');
-        }
+        Ast::Array(array) => write_array_literal(array, out),
         Ast::LetSlot { expression, .. } => write_ast_with_names(expression, out, names),
         Ast::Func(Func::AnchorArray, arguments, _) if arguments.len() == 1 => {
-            write_ast_with_names(&arguments[0], out, names);
-            // A deleted anchor writes as #REF!, which has no spill suffix.
-            if !matches!(arguments[0], Ast::InvalidRef) {
-                out.push('#');
-            }
+            write_spill_ref(&arguments[0], out, names);
         }
-        Ast::Func(Func::Union, areas, _) => {
-            out.push('(');
-            for (index, area) in areas.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_ast_with_names(area, out, names);
-            }
-            out.push(')');
-        }
-        Ast::Func(Func::Intersect, operands, _) => {
-            for (index, operand) in operands.iter().enumerate() {
-                if index > 0 {
-                    out.push(' ');
-                }
-                // A signed or percent operand needs its own parentheses, or
-                // the sign or `%` would apply to the whole intersection when
-                // parsed again.
-                let signed = matches!(operand, Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..));
-                if signed {
-                    out.push('(');
-                }
-                write_ast_with_names(operand, out, names);
-                if signed {
-                    out.push(')');
-                }
-            }
-        }
+        Ast::Func(Func::Union, areas, _) => write_union(areas, out, names),
+        Ast::Func(Func::Intersect, operands, _) => write_intersection(operands, out, names),
         Ast::Func(Func::Single, arguments, _) if arguments.len() == 1 => {
-            out.push('@');
-            // `@` takes the operand right after it, so a signed, percent or
-            // intersection operand needs its own parentheses.
-            let grouped = matches!(
-                arguments[0],
-                Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
-            );
-            if grouped {
-                out.push('(');
-            }
-            write_ast_with_names(&arguments[0], out, names);
-            if grouped {
-                out.push(')');
-            }
+            write_implicit_intersection(&arguments[0], out, names);
         }
-        Ast::Func(func, arguments, _) => {
-            out.push_str(func_name(*func));
-            out.push('(');
-            for (index, argument) in arguments.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_ast_with_names(argument, out, names);
-            }
-            out.push(')');
-        }
+        Ast::Func(func, arguments, _) => write_call(func_name(*func), arguments, out, names),
         #[cfg(feature = "analysis")]
         Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
-            let UnknownCall {
-                args: arguments, ..
-            } = &**call;
+            write_lambda_call(&call.args, out, names);
+        }
+        Ast::UnknownFunc(call) => write_call(&call.name, &call.args, out, names),
+        Ast::Bin(op, left, right, _) => write_infix(left, op_symbol(*op), right, out, names),
+        Ast::Cmp(op, left, right, _) => write_infix(left, cmp_symbol(*op), right, out, names),
+        Ast::Neg(inner, _) => write_unary("-(", inner, ")", out, names),
+        Ast::Pos(inner, _) => write_unary("+(", inner, ")", out, names),
+        Ast::Percent(inner, _) => write_unary("(", inner, ")%", out, names),
+    }
+}
 
-            if let Some(callee) = arguments.first() {
-                write_ast_with_names(callee, out, names);
-            }
-            out.push('(');
-            for (index, argument) in arguments.iter().skip(1).enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_ast_with_names(argument, out, names);
-            }
-            out.push(')');
-        }
-        Ast::UnknownFunc(call) => {
-            let UnknownCall {
-                name,
-                args: arguments,
-            } = &**call;
+/// Writes a union as its areas separated by `,`, in parentheses.
+#[inline]
+fn write_union(areas: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    out.push('(');
+    write_arguments(areas, out, names);
+    out.push(')');
+}
 
-            out.push_str(name);
-            out.push('(');
-            for (index, argument) in arguments.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_ast_with_names(argument, out, names);
-            }
-            out.push(')');
-        }
-        Ast::Bin(op, left, right, _) => {
-            out.push('(');
-            write_ast_with_names(left, out, names);
-            out.push(match op {
-                Op::Add => '+',
-                Op::Sub => '-',
-                Op::Mul => '*',
-                Op::Div => '/',
-                Op::Pow => '^',
-                Op::Concat => '&',
+/// Writes a sign or percent operation as its operand between `open` and
+/// `close`, which hold the operator and the operand's parentheses.
+#[inline]
+fn write_unary(open: &str, operand: &Ast, close: &str, out: &mut String, names: &WrittenNames<'_>) {
+    out.push_str(open);
+    write_ast_with_names(operand, out, names);
+    out.push_str(close);
+}
+
+/// Writes a bound table reference with the current names of its table and
+/// column, or `#REF!` when either is gone or `names` has no tables.
+#[inline]
+fn write_bound_structured_ref(
+    reference: &StructuredRef,
+    names: &WrittenNames<'_>,
+    out: &mut String,
+) {
+    let bound = names.tables.and_then(|tables| {
+        let table = tables.get(reference.table)?;
+        Some((table.name.as_str(), table.column_at(reference.col)?))
+    });
+    let Some((table_name, column)) = bound else {
+        out.push_str("#REF!");
+        return;
+    };
+    write_structured_ref(
+        reference.qualified.then_some(table_name),
+        &column.name,
+        reference.section,
+        out,
+    );
+}
+
+/// Writes the current name of the sheet with `handle` and its `!`, and
+/// returns true. For a sheet `names` does not hold, writes `#REF!` in place
+/// of the whole reference and returns false.
+#[inline]
+fn write_bound_sheet(
+    handle: u32,
+    quoted: bool,
+    names: &WrittenNames<'_>,
+    out: &mut String,
+) -> bool {
+    let Some(name) = names.sheets.get(handle as usize) else {
+        out.push_str("#REF!");
+        return false;
+    };
+    write_sheet_name(name, quoted, out);
+    out.push('!');
+    true
+}
+
+/// Writes a cell reference to a sheet named in its own text, as `Sheet!A1`.
+#[inline]
+fn write_detached_cell(reference: &DetachedCellRef, out: &mut String) {
+    let DetachedCellRef {
+        sheet,
+        row,
+        col,
+        flags,
+    } = reference;
+
+    write_sheet_name(&sheet.name, sheet.quoted, out);
+    out.push('!');
+    write_a1(*row, *col, *flags, out);
+}
+
+/// Writes a range reference to a sheet named in its own text, as
+/// `Sheet!A1:B2`.
+#[inline]
+fn write_detached_range(reference: &DetachedRangeRef, out: &mut String) {
+    let DetachedRangeRef {
+        sheet,
+        row_start: r0,
+        col_start: c0,
+        row_end: r1,
+        col_end: c1,
+        flags,
+    } = reference;
+
+    write_sheet_name(&sheet.name, sheet.quoted, out);
+    out.push('!');
+    write_area(
+        CellRef::new(*r0, *c0, flags.start),
+        CellRef::new(*r1, *c1, flags.end),
+        out,
+    );
+}
+
+/// Writes a 3-D reference as `First:Last!A1` or `First:Last!A1:B2`, or
+/// `#REF!` when an endpoint sheet has no name.
+#[inline]
+fn write_sheet_span(span: &SheetSpanRef, names: &WrittenNames<'_>, out: &mut String) {
+    let (Some(first), Some(last)) = (
+        span_endpoint_name(&span.first, names.sheets),
+        span_endpoint_name(&span.last, names.sheets),
+    ) else {
+        out.push_str("#REF!");
+        return;
+    };
+    // Excel quotes the whole span once: `'Sheet 1:Sheet 3'!A1`.
+    if span.first.quoted || span.last.quoted {
+        out.push('\'');
+        out.push_str(&first.replace('\'', "''"));
+        out.push(':');
+        out.push_str(&last.replace('\'', "''"));
+        out.push('\'');
+    } else {
+        out.push_str(first);
+        out.push(':');
+        out.push_str(last);
+    }
+    out.push('!');
+    if span.cell {
+        write_a1(span.row_start, span.col_start, span.flags.start, out);
+    } else {
+        write_area(
+            CellRef::new(span.row_start, span.col_start, span.flags.start),
+            CellRef::new(span.row_end, span.col_end, span.flags.end),
+            out,
+        );
+    }
+}
+
+/// Writes an array constant as `{1,2;3,4}`: `,` between the values of a row
+/// and `;` between rows.
+#[inline]
+fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
+    let ArrayLiteral { cols, values } = array;
+
+    out.push('{');
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            out.push(if index % *cols as usize == 0 {
+                ';'
+            } else {
+                ','
             });
-            write_ast_with_names(right, out, names);
-            out.push(')');
         }
-        Ast::Cmp(op, left, right, _) => {
+        match value {
+            Value::Number(number) => out.push_str(NumberText::of(*number).as_str()),
+            Value::Text(text) => write_text(text, out),
+            Value::Bool(flag) => out.push_str(if *flag { "TRUE" } else { "FALSE" }),
+            Value::Error(error) => out.push_str(error.sentinel()),
+            Value::Blank => {}
+        }
+    }
+    out.push('}');
+}
+
+/// Writes `args` separated by `,`, without parentheses.
+#[inline]
+fn write_arguments(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    for (index, argument) in arguments.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        write_ast_with_names(argument, out, names);
+    }
+}
+
+/// Writes a call of the function `name` as `NAME(arg,...)`.
+#[inline]
+fn write_call(name: &str, arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    out.push_str(name);
+    out.push('(');
+    write_arguments(arguments, out, names);
+    out.push(')');
+}
+
+/// Writes a LAMBDA as `LAMBDA(parameter,...,body)`.
+#[cfg(feature = "analysis")]
+#[inline]
+fn write_lambda(definition: &LambdaDefinition, out: &mut String, names: &WrittenNames<'_>) {
+    out.push_str(func_name(Func::Analysis(crate::eval::analysis::LAMBDA_ID)));
+    out.push('(');
+    for parameter in &definition.parameters {
+        write_ast_with_names(parameter, out, names);
+        out.push(',');
+    }
+    write_ast_with_names(&definition.body, out, names);
+    out.push(')');
+}
+
+/// Writes an immediate call of a lambda, whose first argument is the
+/// callee, as `callee(arg,...)`.
+#[cfg(feature = "analysis")]
+#[inline]
+fn write_lambda_call(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    if let Some(callee) = arguments.first() {
+        write_ast_with_names(callee, out, names);
+    }
+    out.push('(');
+    write_arguments(arguments.get(1..).unwrap_or_default(), out, names);
+    out.push(')');
+}
+
+/// Writes a spill reference as its anchor with the `#` suffix.
+#[inline]
+fn write_spill_ref(anchor: &Ast, out: &mut String, names: &WrittenNames<'_>) {
+    write_ast_with_names(anchor, out, names);
+    // A deleted anchor writes as #REF!, which has no spill suffix.
+    if !matches!(anchor, Ast::InvalidRef) {
+        out.push('#');
+    }
+}
+
+/// Writes an intersection as its operands separated by spaces.
+#[inline]
+fn write_intersection(operands: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    for (index, operand) in operands.iter().enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        // A signed or percent operand needs its own parentheses, or the sign
+        // or `%` would apply to the whole intersection when parsed again.
+        let signed = matches!(operand, Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..));
+        if signed {
             out.push('(');
-            write_ast_with_names(left, out, names);
-            out.push_str(match op {
-                CmpOp::Eq => "=",
-                CmpOp::Ne => "<>",
-                CmpOp::Lt => "<",
-                CmpOp::Le => "<=",
-                CmpOp::Gt => ">",
-                CmpOp::Ge => ">=",
-            });
-            write_ast_with_names(right, out, names);
+        }
+        write_ast_with_names(operand, out, names);
+        if signed {
             out.push(')');
         }
-        Ast::Neg(inner, _) => {
-            out.push_str("-(");
-            write_ast_with_names(inner, out, names);
-            out.push(')');
-        }
-        Ast::Pos(inner, _) => {
-            out.push_str("+(");
-            write_ast_with_names(inner, out, names);
-            out.push(')');
-        }
-        Ast::Percent(inner, _) => {
-            out.push('(');
-            write_ast_with_names(inner, out, names);
-            out.push_str(")%");
-        }
+    }
+}
+
+/// Writes an implicit intersection as `@` before its operand.
+#[inline]
+fn write_implicit_intersection(operand: &Ast, out: &mut String, names: &WrittenNames<'_>) {
+    out.push('@');
+    // `@` takes the operand right after it, so a signed, percent or
+    // intersection operand needs its own parentheses.
+    let grouped = matches!(
+        operand,
+        Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
+    );
+    if grouped {
+        out.push('(');
+    }
+    write_ast_with_names(operand, out, names);
+    if grouped {
+        out.push(')');
+    }
+}
+
+/// Writes a binary or comparison operation as `(left<operator>right)`.
+#[inline]
+fn write_infix(
+    left: &Ast,
+    operator: &str,
+    right: &Ast,
+    out: &mut String,
+    names: &WrittenNames<'_>,
+) {
+    out.push('(');
+    write_ast_with_names(left, out, names);
+    out.push_str(operator);
+    write_ast_with_names(right, out, names);
+    out.push(')');
+}
+
+/// The formula text of the binary operator `op`.
+const fn op_symbol(op: Op) -> &'static str {
+    match op {
+        Op::Add => "+",
+        Op::Sub => "-",
+        Op::Mul => "*",
+        Op::Div => "/",
+        Op::Pow => "^",
+        Op::Concat => "&",
+    }
+}
+
+/// The formula text of the comparison `op`.
+const fn cmp_symbol(op: CmpOp) -> &'static str {
+    match op {
+        CmpOp::Eq => "=",
+        CmpOp::Ne => "<>",
+        CmpOp::Lt => "<",
+        CmpOp::Le => "<=",
+        CmpOp::Gt => ">",
+        CmpOp::Ge => ">=",
     }
 }
 
@@ -408,26 +482,26 @@ pub(crate) fn write_sheet_name(name: &str, quoted: bool, out: &mut String) {
     }
 }
 
-/// Writes a range, in the short form when it covers whole rows (`2:3`) or
-/// whole columns (`B:C`). A range over every cell is written as rows, as
-/// Excel writes `1:1048576`.
-fn write_area(r0: u32, c0: u32, r1: u32, c1: u32, flags: &RangeFlags, out: &mut String) {
-    if spans_all_cols(c0, c1) {
-        write_absolute_marker(flags.start.row_abs(), out);
-        out.push_str(&(u64::from(r0) + 1).to_string());
+/// Writes the range between corners `start` and `end`, in the short form
+/// when it covers whole rows (`2:3`) or whole columns (`B:C`). A range over
+/// every cell is written as rows, as Excel writes `1:1048576`.
+fn write_area(start: CellRef, end: CellRef, out: &mut String) {
+    if spans_all_cols(start.column, end.column) {
+        write_absolute_marker(start.flags.row_abs(), out);
+        out.push_str(&(u64::from(start.row) + 1).to_string());
         out.push(':');
-        write_absolute_marker(flags.end.row_abs(), out);
-        out.push_str(&(u64::from(r1) + 1).to_string());
-    } else if spans_all_rows(r0, r1) {
-        write_absolute_marker(flags.start.col_abs(), out);
-        write_col(c0, out);
+        write_absolute_marker(end.flags.row_abs(), out);
+        out.push_str(&(u64::from(end.row) + 1).to_string());
+    } else if spans_all_rows(start.row, end.row) {
+        write_absolute_marker(start.flags.col_abs(), out);
+        write_col(start.column, out);
         out.push(':');
-        write_absolute_marker(flags.end.col_abs(), out);
-        write_col(c1, out);
+        write_absolute_marker(end.flags.col_abs(), out);
+        write_col(end.column, out);
     } else {
-        write_a1(r0, c0, flags.start, out);
+        write_a1(start.row, start.column, start.flags, out);
         out.push(':');
-        write_a1(r1, c1, flags.end, out);
+        write_a1(end.row, end.column, end.flags, out);
     }
 }
 
@@ -460,5 +534,5 @@ pub(crate) fn write_col(mut col: u32, out: &mut String) {
         }
         col = col / 26 - 1;
     }
-    out.push_str(std::str::from_utf8(&letters[index..]).expect("ASCII column letters"));
+    out.extend(letters[index..].iter().map(|&letter| char::from(letter)));
 }

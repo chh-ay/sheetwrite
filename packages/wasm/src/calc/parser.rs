@@ -44,6 +44,13 @@ pub(crate) struct ParseFeatures {
     pub(crate) regex: bool,
 }
 
+/// A formula parsed with its sheets and tables bound, and the resolution
+/// steps it still needs.
+pub(crate) struct ParsedFormula {
+    pub(crate) ast: Ast,
+    pub(crate) features: ParseFeatures,
+}
+
 /// Binary operator levels, loosest first. A comparison does not chain.
 const COMPARISON: u8 = 1;
 const CONCATENATION: u8 = 2;
@@ -314,7 +321,13 @@ impl<'a> Parser<'a, '_> {
         if matches!(self.peek(), Some(Tok::Colon)) {
             if let Some(start) = AreaEnd::of(&Tok::Num(number)) {
                 let _ = self.next();
-                let (r0, c0, r1, c1, range_flags) = self.area_after_colon(start)?;
+                let AreaRef {
+                    first_row: r0,
+                    first_column: c0,
+                    last_row: r1,
+                    last_column: c1,
+                    flags: range_flags,
+                } = self.area_after_colon(start)?;
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
@@ -355,11 +368,14 @@ impl<'a> Parser<'a, '_> {
             values.push(self.array_element()?);
             row_len += 1;
             match self.next() {
-                Some(Tok::Comma) => continue,
+                // The next value of the row follows.
+                Some(Tok::Comma) => {}
                 Some(separator @ (Tok::Semicolon | Tok::RBrace)) => {
+                    // The first row sets the width every other row must have.
                     if cols == 0 {
                         cols = row_len;
-                    } else if row_len != cols {
+                    }
+                    if row_len != cols {
                         return Err(
                             "All rows of an array constant must have the same length.".into()
                         );
@@ -373,6 +389,7 @@ impl<'a> Parser<'a, '_> {
                 _ => return Err("Use , ; or } between the values of an array constant.".into()),
             }
         }
+        #[expect(clippy::map_err_ignore, reason = "only a width past u32 fails")]
         let width =
             u32::try_from(cols).map_err(|_| "The array constant is too wide.".to_owned())?;
         Ok(Ast::Array(Box::new(ArrayLiteral {
@@ -501,12 +518,18 @@ impl<'a> Parser<'a, '_> {
         if matches!(self.peek(), Some(Tok::Colon)) {
             if let Some(start) = AreaEnd::of_name(name.as_ref()) {
                 let _ = self.next();
-                let (r0, c0, r1, c1, range_flags) = self.area_after_colon(start)?;
+                let AreaRef {
+                    first_row: r0,
+                    first_column: c0,
+                    last_row: r1,
+                    last_column: c1,
+                    flags: range_flags,
+                } = self.area_after_colon(start)?;
                 return Ok(Ast::Range(r0, c0, r1, c1, range_flags));
             }
         }
-        if let Some((row, col, flags)) = parse_a1(name.as_ref()) {
-            Ok(self.spill_suffix(Ast::Cell(row, col, flags)))
+        if let Some(CellRef { row, column, flags }) = parse_a1(name.as_ref()) {
+            Ok(self.spill_suffix(Ast::Cell(row, column, flags)))
         } else {
             self.features.names = true;
             Ok(Ast::Name((name.into_owned()).into()))
@@ -543,6 +566,13 @@ impl<'a> Parser<'a, '_> {
             return Err(TOO_MANY_ARGUMENTS.into());
         }
         self.close_paren()?;
+        // A built-in function's call that Excel refuses at entry, as typed
+        // entry refuses it: a wrong argument count or a value where a
+        // reference must be.
+        let call_args = self.args.get(first..).unwrap_or(&[]);
+        if let Some(refusal) = func.and_then(|found| signatures::entry_refusal(found, call_args)) {
+            return Err(refusal);
+        }
         let arguments: Box<[Ast]> = self.args.drain(first..).collect();
         Ok(if let Some(known) = func {
             Ast::call(known, arguments)
@@ -601,11 +631,20 @@ impl<'a> Parser<'a, '_> {
         self.features.detached_sheets |= bound.is_none();
         if matches!(self.peek(), Some(Tok::Colon)) {
             let _ = self.next();
-            let (end_sheet, end) = self.sheet_range_end(&sheet_name)?;
+            let SheetAreaEnd {
+                sheet: end_sheet,
+                end,
+            } = self.sheet_range_end(&sheet_name)?;
             if sheet_name_key(&end_sheet) != sheet_name_key(&sheet_name) {
                 return Err("A range must stay on one sheet.".into());
             }
-            let (r0, c0, r1, c1, mut flags) = area(start, end).ok_or(MIXED_AREA)?;
+            let AreaRef {
+                first_row: r0,
+                first_column: c0,
+                last_row: r1,
+                last_column: c1,
+                mut flags,
+            } = area(start, end).ok_or(MIXED_AREA)?;
             flags.start = flags.start.with_quoted(quoted);
             return Ok(match bound {
                 Some(handle) => Ast::AbsRange(SheetRef { handle }, r0, c0, r1, c1, flags),
@@ -622,7 +661,12 @@ impl<'a> Parser<'a, '_> {
                 })),
             });
         }
-        let AreaEnd::Cell(row, col, cell_flags) = start else {
+        let AreaEnd::Cell(CellRef {
+            row,
+            column: col,
+            flags: cell_flags,
+        }) = start
+        else {
             return Err(LONE_AXIS.into());
         };
         let flags = cell_flags.with_quoted(quoted);
@@ -647,15 +691,23 @@ impl<'a> Parser<'a, '_> {
     fn sheet_span_at(&mut self, first: String, last: String, quoted: bool) -> Result<Ast, String> {
         self.features.sheet_refs = true;
         let start = self.area_end("!")?;
-        let (cell, (row_start, col_start, row_end, col_end, range_flags)) =
-            if matches!(self.peek(), Some(Tok::Colon)) {
-                let _ = self.next();
-                (false, self.area_after_colon(start)?)
-            } else if let AreaEnd::Cell(row, col, flags) = start {
-                (true, normalize_range(row, col, flags, row, col, flags))
-            } else {
-                return Err(LONE_AXIS.into());
-            };
+        let (
+            cell,
+            AreaRef {
+                first_row: row_start,
+                first_column: col_start,
+                last_row: row_end,
+                last_column: col_end,
+                flags: range_flags,
+            },
+        ) = if matches!(self.peek(), Some(Tok::Colon)) {
+            let _ = self.next();
+            (false, self.area_after_colon(start)?)
+        } else if let AreaEnd::Cell(cell) = start {
+            (true, normalize_range(cell, cell))
+        } else {
+            return Err(LONE_AXIS.into());
+        };
 
         let endpoint = |name: String| match self.sheets.and_then(|binding| (binding.resolve)(&name))
         {
@@ -685,6 +737,8 @@ impl<'a> Parser<'a, '_> {
             self.features.detached_sheets = true;
         } else if let Some(binding) = self.sheets {
             (binding.place_span)(&mut span);
+        } else {
+            // A parse without sheet bindings keeps the span as written.
         }
         Ok(Ast::SheetSpan(Box::new(span)))
     }
@@ -716,13 +770,16 @@ impl<'a> Parser<'a, '_> {
 
     /// The end of `Sheet1!A1:B2` or of `Sheet1!A1:Sheet1!B2`, with the sheet
     /// the end names.
-    fn sheet_range_end(&mut self, sheet_name: &str) -> Result<(String, AreaEnd), String> {
+    fn sheet_range_end(&mut self, sheet_name: &str) -> Result<SheetAreaEnd, String> {
         let first = self.next();
         if let Some(Tok::Ident(end_sheet, _)) = &first {
             if matches!(self.peek(), Some(Tok::Bang)) {
                 let end_sheet_name = end_sheet.to_string();
                 let _ = self.next();
-                return Ok((end_sheet_name, self.area_end("!")?));
+                return Ok(SheetAreaEnd {
+                    sheet: end_sheet_name,
+                    end: self.area_end("!")?,
+                });
             }
         }
 
@@ -730,7 +787,10 @@ impl<'a> Parser<'a, '_> {
             .as_ref()
             .and_then(AreaEnd::of)
             .ok_or_else(|| missing_area_end(":"))?;
-        Ok((sheet_name.to_owned(), end))
+        Ok(SheetAreaEnd {
+            sheet: sheet_name.to_owned(),
+            end,
+        })
     }
 
     /// The cell, column or row in the next token.
@@ -742,13 +802,17 @@ impl<'a> Parser<'a, '_> {
     }
 
     /// The range from `start` to the end after the `:` just read.
-    fn area_after_colon(
-        &mut self,
-        start: AreaEnd,
-    ) -> Result<(u32, u32, u32, u32, RangeFlags), String> {
+    fn area_after_colon(&mut self, start: AreaEnd) -> Result<AreaRef, String> {
         let end = self.area_end(":")?;
         area(start, end).ok_or_else(|| MIXED_AREA.into())
     }
+}
+
+/// The end of a range on one sheet and the sheet that end names, as
+/// `Sheet1!A1:Sheet1!B2` repeats it.
+struct SheetAreaEnd {
+    sheet: String,
+    end: AreaEnd,
 }
 
 const MIXED_AREA: &str = "A range joins two cells, two columns or two rows.";
@@ -816,49 +880,55 @@ fn trailing_token_error(tok: &Tok<'_>) -> String {
 }
 
 /// The leading `=` is optional.
-pub(crate) fn parse(src: &str) -> Result<Ast, String> {
-    parse_with_features(src).map(|(ast, _)| ast)
+pub(crate) fn parse(source: &str) -> Result<Ast, String> {
+    parse_with_features(source).map(|(ast, _)| ast)
 }
 
 /// [`parse`], with the resolution steps the formula needs.
-pub(crate) fn parse_with_features(src: &str) -> ParseResult {
-    parse_source(src, None)
+pub(crate) fn parse_with_features(source: &str) -> ParseResult {
+    parse_source(source, None)
 }
 
 /// [`parse`] for the formula of a defined name, where a comma outside
 /// parentheses is the union operator.
-pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
-    parse_body_with(formula_body(src), None, Parser::name_expr).map(|(ast, _)| ast)
+pub(crate) fn parse_name(source: &str) -> Result<Ast, String> {
+    parse_body_with(formula_body(source), None, Parser::name_expr).map(|(ast, _)| ast)
 }
 
 /// [`parse_with_features`], binding sheet names to their stable handles,
 /// placing 3-D references and binding table references while the tree is
 /// built. During ingest, a formula of the same shape as one parsed before
-/// it gets a copy of that tree instead of a parse (`template`).
+/// it gets a copy of that tree instead of a parse (`template`). A formula
+/// that does not parse is `#VALUE!`; its caller stores the error, not the
+/// parser's message.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the store keeps #VALUE! for a formula that does not parse, not the message"
+)]
 pub(crate) fn parse_bound_with_features(
-    src: &str,
+    source: &str,
     resolve: &SheetResolver<'_>,
     place_span: &SpanPlacer<'_>,
     bind_table: &TableBinder<'_>,
-) -> ParseResult {
-    parse_source(
-        src,
-        Some(SheetBinding {
-            resolve,
-            place_span,
-            bind_table,
-        }),
-    )
+) -> Result<ParsedFormula, FormulaError> {
+    let binding = SheetBinding {
+        resolve,
+        place_span,
+        bind_table,
+    };
+    parse_source(source, Some(binding))
+        .map(|(ast, features)| ParsedFormula { ast, features })
+        .map_err(|_| FormulaError::Value)
 }
 
 /// Formula text without its surrounding space and leading `=`.
-fn formula_body(src: &str) -> &str {
-    let trimmed = src.trim();
+fn formula_body(source: &str) -> &str {
+    let trimmed = source.trim();
     trimmed.strip_prefix('=').unwrap_or(trimmed)
 }
 
-fn parse_source(src: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
-    let body = formula_body(src);
+fn parse_source(source: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
+    let body = formula_body(source);
     // Only ingest binds references, and only ingest meets long runs of
     // formulas of one shape, so only its parses look for a kept tree.
     if let Some(binding) = sheets.filter(|_| looks_for_shapes()) {

@@ -1,9 +1,14 @@
 // Excel's Chart Elements button (+) beside a selected chart: a flyout of
-// check boxes, Axis Titles, Chart Title, Data Labels, Gridlines and Legend,
-// each one `grid.setChart`, so one undo step, and More Options… for the
-// Format pane.
+// check boxes, Axis Titles, Chart Title, Data Labels, Data Table, Gridlines
+// and Legend, each one `grid.setChart`, so one undo step, and More Options…
+// for the Format pane.
 
-import { type ChartElement, hasChartElement, setChartElement } from "../chart-design.js";
+import {
+  type ChartElement,
+  chartHasDataTable,
+  hasChartElement,
+  setChartElement,
+} from "../chart-design.js";
 import { h } from "../dom.js";
 import { fitPopup, popupPosition } from "../menu-surface.js";
 import type { ChartDefinition, ChartRef } from "../types/chart.js";
@@ -11,15 +16,17 @@ import type { Grid } from "../types/grid.js";
 import { panelCheckbox } from "./panel-dom.js";
 
 const ELEMENTS: readonly (readonly [ChartElement, string])[] = [
+  ["axes", "Axes"],
   ["axisTitles", "Axis Titles"],
   ["chartTitle", "Chart Title"],
   ["dataLabels", "Data Labels"],
+  ["dataTable", "Data Table"],
   ["gridlines", "Gridlines"],
   ["legend", "Legend"],
 ];
 
 /** Pies and doughnuts have no axes, so Excel leaves out their axis elements. */
-const AXIS_ELEMENTS: ReadonlySet<ChartElement> = new Set(["axisTitles", "gridlines"]);
+const AXIS_ELEMENTS: ReadonlySet<ChartElement> = new Set(["axes", "axisTitles", "gridlines"]);
 
 /** Pixels between the Chart Elements button and its flyout. */
 const POPUP_GAP = 4;
@@ -39,7 +46,7 @@ export function openChartElements(
     grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
   const chart = read();
   const surface = h("div", {
-    className: "sheetwrite-popover sheetwrite-chart-elements",
+    class: "sheetwrite-popover sheetwrite-chart-elements",
     role: "dialog",
     "aria-label": "Chart Elements",
   });
@@ -48,6 +55,8 @@ export function openChartElements(
   const round = chart.kind === "pie" || chart.kind === "doughnut";
   for (const [element, label] of ELEMENTS) {
     if (round && AXIS_ELEMENTS.has(element)) continue;
+    // Excel offers a data table only on the kinds that draw one.
+    if (element === "dataTable" && !chartHasDataTable(chart.kind)) continue;
     const { element: row, box } = panelCheckbox(label, hasChartElement(chart, element));
     box.addEventListener("change", () => {
       const current = read();
@@ -56,7 +65,7 @@ export function openChartElements(
     });
     surface.appendChild(row);
   }
-  const more = h("button", { type: "button", className: "sheetwrite-button" }, "More Options…");
+  const more = h("button", { type: "button", class: "sheetwrite-button" }, "More Options…");
   surface.append(more);
 
   const close = (): void => {

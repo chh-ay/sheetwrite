@@ -2,6 +2,7 @@
 //! dependency index and volatile functions.
 
 use super::*;
+use crate::convert::{excel_integer, f64_from_usize};
 
 #[test]
 fn scoped_clear_preserves_unrelated_calculated_values_and_recomputes_readers() {
@@ -63,17 +64,17 @@ fn many_scalar_writes_before_a_bulk_write_recompute_every_reader() {
 
     // A formula set by a single-cell write in the formula column is a dirty reader too.
     store.set_formula(sheet, 3, FORMULA_COL, "=C10+1", 0);
-    crate::tests::write_number_column(&mut store, sheet, BULK_COL, 0, &[BULK_VALUE; BULK_ROWS]);
+    write_number_column(&mut store, sheet, BULK_COL, 0, &[BULK_VALUE; BULK_ROWS]);
     store.commit_sources();
 
     assert_close(number(&store, sheet, 0, FORMULA_COL), WRITTEN_VALUE * 2.0);
     assert_close(
         number(&store, sheet, 1, FORMULA_COL),
-        WRITTEN_VALUE * WRITTEN_ROWS as f64,
+        WRITTEN_VALUE * f64_from_usize(WRITTEN_ROWS),
     );
     assert_close(
         number(&store, sheet, 2, FORMULA_COL),
-        BULK_VALUE * BULK_ROWS as f64,
+        BULK_VALUE * f64_from_usize(BULK_ROWS),
     );
     assert_close(number(&store, sheet, 3, FORMULA_COL), WRITTEN_VALUE + 1.0);
     assert_close(number(&store, other, 0, 0), WRITTEN_VALUE + 1.0);
@@ -207,14 +208,14 @@ mod volatile_recalculation {
 
         let mut faces = [false; 6];
         for draw in 0..DRAWS {
-            store.set_number(sheet, 0, EDIT_COL, draw as f64, 0);
+            store.set_number(sheet, 0, EDIT_COL, f64_from_usize(draw), 0);
             store.commit_sources();
 
             let unit = number(&store, sheet, 0, 0);
             assert!((0.0..1.0).contains(&unit), "RAND() = {unit}");
             let face = number(&store, sheet, 0, 1);
             assert!(face.fract() == 0.0 && (1.0..=6.0).contains(&face), "{face}");
-            faces[face as usize - 1] = true;
+            faces[usize::try_from(excel_integer(face).unwrap()).unwrap() - 1] = true;
             assert_close(number(&store, sheet, 0, 2), 3.0);
         }
 

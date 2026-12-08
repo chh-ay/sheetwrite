@@ -266,7 +266,7 @@ export class EditController {
     this.teardown();
 
     const ta = h("textarea", {
-      className: "sheetwrite-editor",
+      class: "sheetwrite-editor",
       value: opts.initial,
       inputMode: opts.type === "number" || opts.type === "currency" ? "decimal" : "text",
       spellcheck: false,
@@ -332,7 +332,7 @@ export class EditController {
       if (ta.scrollWidth > ta.clientWidth) ta.scrollLeft = ta.scrollWidth;
       return;
     }
-    this.measure_context ??= document.createElement("canvas").getContext("2d");
+    this.measure_context ??= h("canvas").getContext("2d");
     const context = this.measure_context;
     if (context === null) return;
     context.font = opts.look?.font ?? opts.theme.font;

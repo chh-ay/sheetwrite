@@ -12,6 +12,7 @@ import {
   chartStyleCount,
   chartStyleNumber,
   type ChartElement,
+  chartHasDataTable,
   quickLayoutCount,
   setChartElement,
 } from "../chart-design.js";
@@ -70,6 +71,16 @@ const element_item = (label: string, element: ChartElement, on: boolean): Ribbon
   run: (grid) => edit_chart(grid, (chart) => setChartElement(chart, element, on)),
 });
 
+/** Data Table › With Legend Keys or No Legend Keys: the table, keeping its borders. */
+const table_item = (label: string, keys: boolean): RibbonMenuItem => ({
+  label: `Data Table › ${label}`,
+  run: (grid) =>
+    edit_chart(grid, (chart) => ({
+      ...chart,
+      dataTable: { ...chart.dataTable, legendKeys: keys },
+    })),
+});
+
 /**
  * Add Chart Element: Excel's submenus, each entry named "Element › Choice".
  * Data labels list the positions of the chart's kind.
@@ -103,6 +114,13 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
     ...(label_positions(chart).length === 0
       ? [labels("Show")]
       : label_positions(chart).map((position) => labels(POSITION_NAMES[position], position))),
+    ...(chartHasDataTable(chart.kind)
+      ? [
+          element_item("Data Table › None", "dataTable", false),
+          table_item("With Legend Keys", true),
+          table_item("No Legend Keys", false),
+        ]
+      : []),
     ...(round
       ? []
       : [
@@ -120,7 +138,7 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
 /** A schematic of a layout or style: a title bar, a plot, labels and a legend. */
 function schematic(chart: ChartDefinition): HTMLElement {
   const picture = h("span", {
-    className: "sheetwrite-chart-thumbnail",
+    class: "sheetwrite-chart-thumbnail",
     "aria-hidden": "true",
     "data-legend": chart.legend ?? "bottom",
   });
@@ -199,7 +217,7 @@ const change_colors: RibbonGallerySpec = {
     },
   ],
   thumbnail: (_grid, value) => {
-    const strip = h("span", { className: "sheetwrite-chart-palette", "aria-hidden": "true" });
+    const strip = h("span", { class: "sheetwrite-chart-palette", "aria-hidden": "true" });
     const palette = value === DEFAULT_PALETTE ? undefined : (value as ChartDefinition["colors"]);
     for (let index = 0; index < 6; index++) {
       const swatch = strip.appendChild(h("span"));

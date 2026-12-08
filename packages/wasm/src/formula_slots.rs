@@ -3,8 +3,11 @@
 use rustc_hash::FxHashMap;
 
 use crate::calc::{for_each_table_ref, unresolved_sheet_names, Ast, TableSection};
+use crate::convert::{div_floor, rem_floor};
 use crate::memory::{StoreMemoryStats, FORMULAS};
-use crate::types::{AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError};
+use crate::types::{
+    AbsCellKey, CellKey, CellRange, EvalResult, FormulaEntry, FormulaError, FormulaResult,
+};
 
 const NO_FREE_SLOT: u32 = u32::MAX;
 const BITS_PER_WORD: usize = u64::BITS as usize;
@@ -26,14 +29,14 @@ const SLOT_PAGE_LEN: usize = BITS_PER_WORD;
 /// of one eighth from the last, so a large store keeps the same bounded
 /// slack. A small store takes several steps at once, until its capacity at
 /// least doubles, so loading copies the array a few times instead of tens.
-fn location_capacity_after(len: usize) -> usize {
-    let target = if len < DOUBLING_SLOT_LIMIT {
-        len.saturating_mul(2).max(SLOT_PAGE_LEN)
+fn location_capacity_after(length: usize) -> usize {
+    let target = if length < DOUBLING_SLOT_LIMIT {
+        length.saturating_mul(2).max(SLOT_PAGE_LEN)
     } else {
-        len + 1
+        length + 1
     };
 
-    let mut capacity = len;
+    let mut capacity = length;
     while capacity < target {
         capacity = capacity.saturating_add((capacity / SLOT_GROWTH_DIVISOR).max(MIN_SLOT_GROWTH));
     }
@@ -44,10 +47,13 @@ fn location_capacity_after(len: usize) -> usize {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub(crate) struct FormulaId(u32);
 
+// Formula ids fill the dependency index, the worklists and every slot table.
+assert_size!(FormulaId, 4);
+
 impl FormulaId {
     /// Locate dense state without hashing a cell address.
     #[inline]
-    pub(crate) fn index(self) -> usize {
+    pub(crate) const fn index(self) -> usize {
         self.0 as usize
     }
 
@@ -73,8 +79,8 @@ impl FormulaBits {
     pub(crate) fn contains(&self, id: FormulaId) -> bool {
         let index = id.index();
         self.words
-            .get(index / BITS_PER_WORD)
-            .is_some_and(|word| word & (1u64 << (index % BITS_PER_WORD)) != 0)
+            .get(div_floor(index, BITS_PER_WORD))
+            .is_some_and(|word| word & (1u64 << rem_floor(index, BITS_PER_WORD)) != 0)
     }
 
     /// Return whether this id is new, so a worklist can reject duplicates.
@@ -134,7 +140,7 @@ impl FormulaBits {
     }
 
     /// Empty membership permits flag storage to be released.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.count == 0
     }
 
@@ -154,7 +160,7 @@ impl FormulaBits {
     }
 
     /// Count owned capacity separately from allocator-private overhead.
-    pub(crate) fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+    pub(crate) const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         stats.add_vec::<u64>(self.words.len(), self.words.capacity());
     }
 }
@@ -216,8 +222,10 @@ enum FormulaSlot {
 }
 
 // A vacant slot holds its link without adding bytes per live formula.
-const _: () =
-    assert!(std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>());
+const _: () = assert!(
+    size_of::<FormulaSlot>() == size_of::<Option<FormulaEntry>>(),
+    "FormulaSlot outgrew Option<FormulaEntry>: measure, then change this check"
+);
 
 /// Own entries in small pages so growth never moves the whole formula table.
 #[derive(Default)]
@@ -322,7 +330,7 @@ struct ReferenceUsers {
 
 impl ReferenceUsers {
     fn add_memory_stats(&self, formulas: &mut crate::memory::MemoryOwnerStats) {
-        formulas.add_payload(std::mem::size_of::<Self>(), std::mem::size_of::<Self>());
+        formulas.add_payload(size_of::<Self>(), size_of::<Self>());
         formulas.add_hash_table::<FormulaId, Vec<String>>(
             self.missing_sheets.len(),
             self.missing_sheets.capacity(),
@@ -479,6 +487,8 @@ impl FormulaStore {
             index.pivot_readers.insert(id);
         } else if index.pivot_readers.remove(id) {
             index.pivot_readers.release_if_empty();
+        } else {
+            // Never a pivot reader: nothing to release.
         }
         if index.is_empty() {
             self.references = None;
@@ -661,12 +671,12 @@ impl FormulaStore {
 
     /// Whether any formula calls a volatile function, including the runtime
     /// references `OFFSET` and `INDIRECT`.
-    pub(crate) fn has_volatile(&self) -> bool {
+    pub(crate) const fn has_volatile(&self) -> bool {
         !self.volatile.is_empty()
     }
 
     /// Whether any formula calls SUBTOTAL or AGGREGATE.
-    pub(crate) fn has_subtotals(&self) -> bool {
+    pub(crate) const fn has_subtotals(&self) -> bool {
         !self.subtotals.is_empty()
     }
 
@@ -765,12 +775,12 @@ impl FormulaWork {
     }
 
     /// Count selected formulas for result reservation and seeded-error passes.
-    pub(crate) fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.ids.len()
     }
 
     /// Empty selection lets unrelated edits skip evaluation.
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.ids.is_empty()
     }
 
@@ -809,7 +819,7 @@ impl FormulaWork {
         }
     }
 
-    fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
+    const fn add_memory_stats(&self, stats: &mut crate::memory::MemoryOwnerStats) {
         self.bits.add_memory_stats(stats);
         stats.add_vec::<FormulaId>(self.ids.len(), self.ids.capacity());
     }
@@ -911,10 +921,24 @@ struct PassRegex {
 #[derive(Default)]
 struct RangeSums {
     slots: Vec<u32>,
-    sums: Vec<(u32, Result<f64, FormulaError>)>,
-    /// The range of the last shared sum read or stored. Readers of one range
-    /// usually evaluate in a row, so they skip the group lookup.
-    last: Option<(CellRange, Result<f64, FormulaError>)>,
+    sums: Vec<GroupSum>,
+    /// The last shared sum read or stored. Readers of one range usually
+    /// evaluate in a row, so they skip the group lookup.
+    last: Option<RangeSum>,
+}
+
+/// The shared sum of one range group.
+#[derive(Clone, Copy)]
+struct GroupSum {
+    group: u32,
+    sum: FormulaResult<f64>,
+}
+
+/// The shared sum of one range.
+#[derive(Clone, Copy)]
+struct RangeSum {
+    range: CellRange,
+    sum: FormulaResult<f64>,
 }
 
 impl RangeSums {
@@ -922,8 +946,8 @@ impl RangeSums {
         let slot = *self.slots.get(group)? as usize;
         self.sums
             .get(slot)
-            .filter(|&&(stored, _)| stored as usize == group)
-            .map(|&(_, sum)| sum)
+            .filter(|stored| stored.group as usize == group)
+            .map(|stored| stored.sum)
     }
 
     fn insert(&mut self, group: usize, groups: usize, sum: Result<f64, FormulaError>) {
@@ -935,7 +959,10 @@ impl RangeSums {
             return;
         };
         *slot = self.sums.len() as u32;
-        self.sums.push((group as u32, sum));
+        self.sums.push(GroupSum {
+            group: group as u32,
+            sum,
+        });
     }
 }
 
@@ -1006,6 +1033,9 @@ impl FormulaResults {
             self.pulled.push((id, value));
         } else if let Some(current) = self.pulled_mut(id) {
             *current = value;
+        } else {
+            // Unreached: `pulled_bits` and `pulled` hold the same ids, so a
+            // set bit always finds its entry.
         }
     }
 
@@ -1022,7 +1052,7 @@ impl FormulaResults {
 
     /// Whether any result waits to be written.
     #[inline]
-    pub(crate) fn has_pulled(&self) -> bool {
+    pub(crate) const fn has_pulled(&self) -> bool {
         !self.pulled.is_empty()
     }
 
@@ -1040,8 +1070,8 @@ impl FormulaResults {
     pub(crate) fn last_range_sum(&self, range: CellRange) -> Option<Result<f64, FormulaError>> {
         self.range_sums
             .last
-            .filter(|&(last, _)| last == range)
-            .map(|(_, sum)| sum)
+            .filter(|last| last.range == range)
+            .map(|last| last.sum)
     }
 
     /// The shared sum of range group `group` in this pass, which becomes the
@@ -1052,7 +1082,7 @@ impl FormulaResults {
         group: usize,
     ) -> Option<Result<f64, FormulaError>> {
         let sum = self.range_sums.get(group)?;
-        self.range_sums.last = Some((range, sum));
+        self.range_sums.last = Some(RangeSum { range, sum });
         Some(sum)
     }
 
@@ -1066,10 +1096,10 @@ impl FormulaResults {
         sum: Result<f64, FormulaError>,
     ) {
         self.range_sums.insert(group, groups, sum);
-        self.range_sums.last = Some((range, sum));
+        self.range_sums.last = Some(RangeSum { range, sum });
     }
 
-    pub(crate) fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
+    pub(crate) const fn lookup_states(&mut self) -> &mut crate::eval::LookupStates {
         &mut self.lookups
     }
 
@@ -1133,7 +1163,7 @@ impl FormulaResults {
     /// above those in use and drop them before it returns, so the frame comes
     /// back as it was lent.
     #[cfg(feature = "analysis")]
-    pub(crate) fn swap_scratch(&mut self, other: &mut Self) {
+    pub(crate) const fn swap_scratch(&mut self, other: &mut Self) {
         std::mem::swap(&mut self.scratch, &mut other.scratch);
     }
 
@@ -1239,9 +1269,6 @@ impl FormulaResults {
             self.range_sums.slots.len(),
             self.range_sums.slots.capacity(),
         );
-        formulas.add_vec::<(u32, Result<f64, FormulaError>)>(
-            self.range_sums.sums.len(),
-            self.range_sums.sums.capacity(),
-        );
+        formulas.add_vec::<GroupSum>(self.range_sums.sums.len(), self.range_sums.sums.capacity());
     }
 }

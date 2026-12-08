@@ -28,7 +28,7 @@ Core unit tests also run with `NODE_ENV=development` in the existing Unit Tests 
 
 Memory-release tests must separate engine ownership from the runtime. Native allocation counters measure the engine's thread, not concurrent test-runner allocations. JavaScript lifetime checks run in a fresh process and collect from a fresh timer callback. Where the retired object is something JIT-compiled code handles, such as engine memory, run that process with `BUN_JSC_useConcurrentJIT=0`: a compilation in flight keeps the values it profiled alive, and in the shared `bun test` process other suites keep starting them. Keep exact release assertions, and check a negative control with release disabled before changing the measurement or its deadline.
 
-Browser changes also require `bun run test:browser`; Rust changes require `cargo test` from `packages/wasm` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count differs from `scripts/rust-lint-baseline.json`. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
+Browser changes also require `bun run test:browser`; Rust changes require `cargo test` from `packages/wasm` and `bun run lint:rust`, which runs rustfmt, then Clippy on every crate for the native and WASM targets and fails when a lint count rises above `scripts/rust-lint-baseline.json`. A lower count only warns: pull requests leave the baseline alone and list the counts they lower in their description, and one pull request after each merge batch records them. Before you change Rust code, read [Rust code](docs/contributing/rust.md): the lint policy and the performance conventions every crate follows.
 
 A change to the engine (the Rust source in `packages/wasm`) or to its TypeScript callers must also pass two benchmark checks before it merges, not only at the release capture. For engine changes, run the paired formula gate against a checkout with a built base engine: `bun bench/src/formula-gate.ts --base <built-base-checkout>`, pinned to one idle core where the system allows it (for example `taskset -c <core>` on Linux). The gate loads only the engine packages from each checkout, so changes to TypeScript callers need the benchmark that covers their path. Use the quiet-machine release capture, `bun run src/formula-bench.ts` from `bench/`, only when updating release evidence. Run the engine memory probe described in [`bench/README.md`](bench/README.md#engine-memory-release-gate). Byte counters must not grow unless a reviewed `--accept-bytes` file names the exact candidate engine, row, maximum and measured reason (see [the formula gate](bench/README.md#formula-gate-for-changes-on-a-shared-machine)).
 
@@ -64,7 +64,7 @@ If the workflow starts before these steps, its first job stops before any packag
 
 Before a release, two local checks repeat the release path on your machine. `bun run release:verify` builds the canonical tarballs into `test-results/release-artifacts` (or, with `-- --artifacts <directory>`, verifies tarballs built before), and then runs the dependency audit, the packed and bundler consumers and the size report against them. `bun run release:audit` verifies the tarballs already in `test-results/release-artifacts`, runs only the dependency audit, and writes its evidence to `test-results/dependency-audit`.
 
-Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`; every runtime source file is scored unless it has a documented exclusion there. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
+Benchmark baselines and delivery-size budgets are reviewed evidence, not knobs for making a regression pass. Change a baseline only in a standalone, measured review that records the reason; never weaken correctness sentinels. The engine's delivery-size budgets in `scripts/size-budgets.json` are develop's CI-measured sizes plus a fixed 2,048-byte headroom that pull requests share: a pull request doesn't edit the file and states its Brotli change in its description, and after each merge batch that used headroom a separate pull request resets the budgets so the headroom comes back ([Performance conventions](docs/contributing/rust.md#performance-conventions)). Coverage is gated only by aggregate per-language floors in `scripts/coverage-thresholds.json`; every runtime source file is scored unless it has a documented exclusion there. The TypeScript line floor is 86%, down from 87% since the stable error message ids (#1572): each id and its text are written at the throw site, and the formatter wraps about 380 throws in error branches that no test reaches over several lines, so about 900 more lines count as uncovered without any existing code losing its tests.
 
 The landing page's first-load size comes from the committed `scripts/size-report.json`. It is release evidence: the package size history pull request that publication opens refreshes it from the CI run of the published commit, so pull requests do not commit it.
 
@@ -108,6 +108,53 @@ they cannot check:
   ordering, partial failure) or measures slower, and say why in a comment.
   A faster engine path that TypeScript does not call does not make the
   product faster.
+
+## Building UI
+
+Core's chrome builds its DOM with two helpers from `packages/core/src/dom.ts`:
+`h` for HTML and `s` for SVG. They create real nodes directly, with no virtual
+DOM. `bun run lint` fails on `document.createElement` or `createElementNS`
+anywhere else in `packages/core/src`. The exceptions are the paint modules the
+render worker shares (`canvas-paint.ts`, `cell-fill-paint.ts`), listed with
+their reason in `.oxlintrc.json`. The framework packages keep their framework's
+rendering.
+
+```ts
+const remove = h(
+  "button",
+  {
+    type: "button",
+    class: ["sheetwrite-button", is_danger && "sheetwrite-danger"],
+    "aria-label": "Delete rule",
+    on: { click: (event) => delete_rule(event.shiftKey) },
+  },
+  h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }),
+  label,
+);
+const glyph = s("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d: PATH }));
+```
+
+- **Props** are the element's own writable properties (`type`, `hidden`,
+  `tabIndex`, `htmlFor`…), plus `role`, `aria-*` and `data-*` attributes. A
+  readonly property, a method or an unknown key does not compile. A null or
+  undefined value is skipped. A string in place of the props is the class.
+- **`class`** is a string or a list; false, null and undefined entries are
+  skipped.
+- **`on`** attaches listeners by event type, each typed by its event
+  (`click` gets a `MouseEvent`). `onclick` and the other handler properties
+  are not props.
+- **`style`** is an object of camelCase CSS properties and `"--name"` custom
+  properties, never a string.
+- **Children** are nodes, strings and numbers; false, null and undefined are
+  skipped, so a conditional child needs no empty string.
+- **`s`** sets every key but `class`, `style` and `on` as an attribute, from
+  the attributes the chrome draws with. Add a name to `SvgAttribute` in
+  `dom.ts` when a drawing needs one.
+
+Set up a new element through its props instead of `setAttribute` or
+`className` calls after `h`. Calls that change a live element's state stay as
+they are. `bun run src/dom-bench.ts` in `bench/` compares `h` with the same
+element built by hand; `h` stays within 5 % of it.
 
 ## Naming
 

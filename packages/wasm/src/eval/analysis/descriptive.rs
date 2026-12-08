@@ -4,7 +4,7 @@ use super::super::functions::{
     integer_arg, number_arg, numeric_entries, require_arity, FuncAccumulator, FuncValue,
 };
 use super::super::lift::ValueArgs;
-use crate::types::{EvalResult, FormulaError, Value, RANGE_CELL_LIMIT};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
     AVEDEV,
@@ -75,8 +75,6 @@ pub(crate) const fn reads_cells_as_references(function: Function) -> bool {
     )
 }
 
-type NumberResult = Result<f64, FormulaError>;
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {
         if number.is_finite() {
@@ -87,7 +85,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     })
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::AVEDEV => average_deviation(&number_list(values)?),
         Function::DEVSQ => Ok(moments(&number_list(values)?)?.m2),
@@ -210,7 +208,7 @@ fn moments(numbers: &[f64]) -> Result<Moments, FormulaError> {
     }
 }
 
-fn average_deviation(numbers: &[f64]) -> NumberResult {
+fn average_deviation(numbers: &[f64]) -> FormulaResult<f64> {
     let mean = moments(numbers)?.mean;
     Ok(numbers
         .iter()
@@ -219,7 +217,7 @@ fn average_deviation(numbers: &[f64]) -> NumberResult {
         / numbers.len() as f64)
 }
 
-fn harmonic_mean(numbers: &[f64]) -> NumberResult {
+fn harmonic_mean(numbers: &[f64]) -> FormulaResult<f64> {
     if numbers.is_empty() {
         return Err(FormulaError::Num);
     }
@@ -243,9 +241,12 @@ fn standardized_sum(numbers: &[f64], mean: f64, deviation: f64, power: i32) -> f
 
 /// SKEW and SKEW.P: Microsoft's pages give `#DIV/0!` for fewer than three
 /// points or no spread, for both.
-fn skewness(numbers: &[f64], sample: bool) -> NumberResult {
-    let Moments { count, mean, m2 } = moments(numbers).map_err(|_| FormulaError::DivZero)?;
-    if count < 3.0 || m2 <= 0.0 {
+fn skewness(numbers: &[f64], sample: bool) -> FormulaResult<f64> {
+    if numbers.len() < 3 {
+        return Err(FormulaError::DivZero);
+    }
+    let Moments { count, mean, m2 } = moments(numbers)?;
+    if m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
     if sample {
@@ -257,9 +258,12 @@ fn skewness(numbers: &[f64], sample: bool) -> NumberResult {
     }
 }
 
-fn kurtosis(numbers: &[f64]) -> NumberResult {
-    let Moments { count, mean, m2 } = moments(numbers).map_err(|_| FormulaError::DivZero)?;
-    if count < 4.0 || m2 <= 0.0 {
+fn kurtosis(numbers: &[f64]) -> FormulaResult<f64> {
+    if numbers.len() < 4 {
+        return Err(FormulaError::DivZero);
+    }
+    let Moments { count, mean, m2 } = moments(numbers)?;
+    if m2 <= 0.0 {
         return Err(FormulaError::DivZero);
     }
     let deviation = (m2 / (count - 1.0)).sqrt();
@@ -268,7 +272,7 @@ fn kurtosis(numbers: &[f64]) -> NumberResult {
     Ok(lead * standardized_sum(numbers, mean, deviation, 4) - tail)
 }
 
-fn trimmed_mean(mut numbers: Vec<f64>, percent: f64) -> NumberResult {
+fn trimmed_mean(mut numbers: Vec<f64>, percent: f64) -> FormulaResult<f64> {
     if numbers.is_empty() || !(0.0..1.0).contains(&percent) {
         return Err(FormulaError::Num);
     }
@@ -279,7 +283,7 @@ fn trimmed_mean(mut numbers: Vec<f64>, percent: f64) -> NumberResult {
     Ok(kept.iter().sum::<f64>() / kept.len() as f64)
 }
 
-fn percentile_exclusive(mut numbers: Vec<f64>, fraction: f64) -> NumberResult {
+fn percentile_exclusive(mut numbers: Vec<f64>, fraction: f64) -> FormulaResult<f64> {
     let count = numbers.len() as f64;
     let rank = fraction * (count + 1.0);
     if numbers.is_empty() || !(rank >= 1.0 && rank <= count) {
@@ -302,9 +306,11 @@ fn percent_rank(
     target: f64,
     exclusive: bool,
     significance: i64,
-) -> NumberResult {
+) -> FormulaResult<f64> {
+    // No data is #N/A, as for a target outside the data (verified in Excel
+    // 16.0.20625).
     if numbers.is_empty() {
-        return Err(FormulaError::Num);
+        return Err(FormulaError::Na);
     }
     // Rank needs only the count below the target and its two neighbours.
     // A scan avoids sorting and does not allocate a position buffer.
@@ -322,6 +328,8 @@ fn percent_rank(
             has_target = true;
         } else if upper.is_none_or(|previous| number.total_cmp(&previous).is_lt()) {
             upper = Some(number);
+        } else {
+            // Above the target but farther than the upper neighbour.
         }
     }
     let position = if has_target {
@@ -340,11 +348,11 @@ fn percent_rank(
         position / (count - 1.0)
     };
     // Excel truncates, not rounds, to the requested significant digits.
-    let scale = 10f64.powi(i32::try_from(significance.min(15)).map_err(|_| FormulaError::Num)?);
+    let scale = 10f64.powi(i32::try_from(significance.min(15))?);
     Ok((rank * scale + 1e-9).floor() / scale)
 }
 
-fn rank_average(numbers: &[f64], target: f64, ascending: bool) -> NumberResult {
+fn rank_average(numbers: &[f64], target: f64, ascending: bool) -> FormulaResult<f64> {
     let mut ties = 0usize;
     let mut before = 0usize;
     for &number in numbers {
@@ -405,25 +413,25 @@ impl Fit {
         Ok(fit)
     }
 
-    fn slope(&self) -> NumberResult {
+    fn slope(&self) -> FormulaResult<f64> {
         if self.count < 1.0 || self.sxx <= 0.0 {
             return Err(FormulaError::DivZero);
         }
         Ok(self.sxy / self.sxx)
     }
 
-    fn intercept(&self) -> NumberResult {
+    fn intercept(&self) -> FormulaResult<f64> {
         Ok(self.mean_y - self.slope()? * self.mean_x)
     }
 
-    fn correlation(&self) -> NumberResult {
+    fn correlation(&self) -> FormulaResult<f64> {
         if self.count < 2.0 || self.sxx <= 0.0 || self.syy <= 0.0 {
             return Err(FormulaError::DivZero);
         }
         Ok((self.sxy / (self.sxx * self.syy).sqrt()).clamp(-1.0, 1.0))
     }
 
-    fn standard_error(&self) -> NumberResult {
+    fn standard_error(&self) -> FormulaResult<f64> {
         if self.count < 3.0 || self.sxx <= 0.0 {
             return Err(FormulaError::DivZero);
         }

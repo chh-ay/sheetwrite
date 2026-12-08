@@ -5,6 +5,7 @@
 
 import { shiftA1Refs } from "./a1.js";
 import { cellDisplayText } from "./cell-input.js";
+import type { CustomList } from "./custom-lists.js";
 import {
   detectFillSeries,
   type FillDateUnit,
@@ -55,6 +56,8 @@ export interface FillControllerDeps {
   commit: (patches: DocumentOp[], reason: CommitReason) => ApplyTransactionResult;
   /** Undo the last local step. */
   undo: () => void;
+  /** Every custom list AutoFill continues: Excel's built-in lists, then the user's. */
+  customLists: () => readonly CustomList[];
 }
 
 /** One cell read for a fill: its content, value and format. */
@@ -343,6 +346,7 @@ export class FillController {
       return cell;
     };
     const series = new Map<number, FillSeries>();
+    const list_options: FillOptions = { ...options, lists: this.deps.customLists() };
     const [first, last] = vertical ? [rect.c0, rect.c1] : [rect.r0, rect.r1];
     const [from, to] = vertical ? [rect.r0, rect.r1] : [rect.c0, rect.c1];
     for (let line = first; line <= last; line++) {
@@ -357,7 +361,7 @@ export class FillController {
           isTime: cell.kind === "time",
         });
       }
-      series.set(line, detectFillSeries(line_cells, options));
+      series.set(line, detectFillSeries(line_cells, list_options));
     }
     return { rect, vertical, at, series, dataRow: source.dataRow };
   }
@@ -398,8 +402,8 @@ export class FillController {
    * Write the fill into the new cells of `target`. `keep` keeps the targets'
    * own values ("formats", Fill Formatting Only) or formats ("values", Fill
    * Without Formatting). The new cells take the source's data validation
-   * rules in place of their own, except with Fill Without Formatting: Excel
-   * counts a cell's validation with its formats.
+   * rules in place of their own, except with Fill Formatting Only: Excel
+   * counts a cell's validation with its value (verified in Excel 16.0.20625).
    */
   private commit(
     source: FillSource,
@@ -458,7 +462,7 @@ export class FillController {
       end: { row: end_row, col: output.c1 },
     };
     const rules =
-      keep === "values" ? [] : this.validation_patches(source, output, vertical, data_rows);
+      keep === "formats" ? [] : this.validation_patches(source, output, vertical, data_rows);
     const was_changing = this.changing;
     this.changing = true;
     try {

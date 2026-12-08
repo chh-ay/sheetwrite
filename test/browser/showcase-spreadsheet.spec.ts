@@ -1114,7 +1114,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   }
 
   // Format Cells fits a short or narrow window: its body scrolls, and OK and
-  // Cancel stay in view.
+  // Cancel stay in view. On a phone it is a sheet on the bottom edge, the
+  // full width; elsewhere it is centred.
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1_280, height: 400 },
@@ -1124,13 +1125,20 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     await page.keyboard.press("Control+Digit1");
     const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
     await expect(dialog).toBeVisible();
-    await expect_centred(page, dialog);
     const box = await dialog.boundingBox();
     if (!box) throw new Error("Format Cells must have a box");
+    if (viewport.width < 600) {
+      // The sheet spans the window, reaching over a classic scroll bar's
+      // gutter as a centred dialog does.
+      expect(box.width).toBeCloseTo(viewport.width, 0);
+      expect(box.y + box.height).toBeCloseTo(viewport.height, 0);
+    } else {
+      await expect_centred(page, dialog);
+    }
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
     for (const name of ["OK", "Cancel"]) {
       const button = dialog.getByRole("button", { name, exact: true });
       await expect(button).toBeInViewport({ ratio: 1 });
@@ -1657,20 +1665,20 @@ async function walk_theme_control(page: Page, touch: boolean): Promise<void> {
     page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" }),
   );
   await press(page.getByRole("group", { name: "Corners" }).getByRole("button", { name: "Square" }));
-  await expect(code).toContainText("--sheetwrite-py: 0.3em;");
-  await expect(code).toContainText("--sheetwrite-radius-policy: 0;");
+  await expect(code).toContainText("--sheetwrite-unit: 3px;");
+  await expect(code).toContainText("--sheetwrite-radius-scale: 0;");
   const tokens = await page
     .locator(".sheetwrite-shell")
     .first()
     .evaluate((shell) => {
       const style = getComputedStyle(shell);
       return {
-        py: style.getPropertyValue("--sheetwrite-py").trim(),
-        radius: style.getPropertyValue("--sheetwrite-radius-policy").trim(),
+        unit: style.getPropertyValue("--sheetwrite-unit").trim(),
+        radius: style.getPropertyValue("--sheetwrite-radius-scale").trim(),
         accent: style.getPropertyValue("--sheetwrite-color-accent").trim(),
       };
     });
-  expect(tokens.py).toBe("0.3em");
+  expect(tokens.unit).toBe("3px");
   expect(tokens.radius).toBe("0");
   expect(tokens.accent).not.toBe("");
 }
@@ -1688,6 +1696,18 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
   const flyout = page.getByRole("dialog", { name: "Chart Elements" });
   await flyout.getByRole("checkbox", { name: "Data Labels" }).check();
   await expect(labels.first()).toBeVisible();
+  // Data Table adds the table with legend keys, as Excel's box does, and takes it away.
+  // chart-svg.test.ts checks how it draws: a chart too small for its table draws none.
+  const data_table = () =>
+    page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      return grid?.getCharts(grid.getActiveSheet())[0]?.dataTable ?? null;
+    });
+  const table = flyout.getByRole("checkbox", { name: "Data Table" });
+  await table.check();
+  await expect.poll(data_table).toEqual({ legendKeys: true });
+  await table.uncheck();
+  await expect.poll(data_table).toBeNull();
   await page.keyboard.press("Escape");
   await expect(flyout).toBeHidden();
 
@@ -1729,6 +1749,124 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
     /color-mix/,
   );
   await expect(labels.first()).toBeVisible();
+});
+
+test("Format Axis › Categories in reverse order runs the categories from the far end", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const leftmost = () =>
+    chart.locator(".sheetwrite-chart-category-axis text").first().textContent();
+  const labels = await chart.locator(".sheetwrite-chart-category-axis text").allTextContents();
+
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: /Horizontal \(Category\) Axis/ }).click();
+  await pane.getByRole("checkbox", { name: "Categories in reverse order" }).check();
+  // The first category no longer sits at the left.
+  await expect.poll(leftmost).not.toBe(labels[0]);
+});
+
+test("Format Data Series smooths a line and gives it built-in markers with their own fill", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page, "name box", { kind: "Line" });
+  const chart = page.locator("[data-chart-id]").first();
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page
+    .getByRole("option", { name: /^Series/ })
+    .first()
+    .click();
+  await expect(pane.getByRole("heading", { name: "Format Data Series" })).toBeVisible();
+
+  await pane.getByRole("checkbox", { name: "Smoothed line" }).check();
+  await expect(chart.locator(".sheetwrite-chart-line").first()).toHaveAttribute("d", /C/);
+
+  await pane.getByRole("combobox", { name: "Marker", exact: true }).click();
+  await page.getByRole("option", { name: "Built-in" }).click();
+  await pane.getByRole("combobox", { name: "Type", exact: true }).click();
+  await page.getByRole("option", { name: "Triangle" }).click();
+  await expect(chart.locator(".sheetwrite-chart-markers").first()).toBeAttached();
+  const fills = pane.getByRole("combobox", { name: "Fill", exact: true });
+  await fills.click();
+  await page.getByRole("option", { name: "No fill" }).click();
+  await expect(chart.locator(".sheetwrite-chart-markers").first()).toHaveAttribute("fill", "none");
+});
+
+test("Chart Elements › Axes deletes both axes, and Gap Width spaces the columns", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  const flyout = page.getByRole("dialog", { name: "Chart Elements" });
+  await flyout.getByRole("checkbox", { name: "Axes", exact: true }).uncheck();
+  await expect(chart.locator(".sheetwrite-chart-category-axis text")).toHaveCount(0);
+  await expect(chart.locator(".sheetwrite-chart-value-axis text")).toHaveCount(0);
+  await flyout.getByRole("checkbox", { name: "Axes", exact: true }).check();
+  await expect(chart.locator(".sheetwrite-chart-value-axis text").first()).toBeVisible();
+
+  await flyout.getByRole("button", { name: "More Options…" }).click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page
+    .getByRole("option", { name: /^Series/ })
+    .first()
+    .click();
+  const width = () =>
+    chart
+      .locator(".sheetwrite-chart-bar")
+      .first()
+      .evaluate((bar) => Number(bar.getAttribute("width")));
+  const before = await width();
+  const gap = pane.getByRole("textbox", { name: "Gap Width (%)" });
+  await gap.fill("0");
+  await gap.press("Enter");
+  await expect.poll(width).toBeGreaterThan(before);
+});
+
+test("Format Legend moves the legend to Top Right and deletes an entry", async ({ page }) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const items = chart.locator(".sheetwrite-chart-legend-item");
+  const count = await items.count();
+  expect(count).toBeGreaterThan(0);
+
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: "Legend", exact: true }).click();
+  await expect(pane.getByRole("heading", { name: "Format Legend" })).toBeVisible();
+
+  await pane.getByRole("combobox", { name: "Legend Position" }).click();
+  await page.getByRole("option", { name: "Top Right" }).click();
+  await expect(chart.locator(".sheetwrite-chart-legend")).toHaveAttribute(
+    "data-placement",
+    "topRight",
+  );
+
+  await pane.locator(".sheetwrite-panel-check input").last().uncheck();
+  await expect(items).toHaveCount(count - 1);
 });
 
 test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({

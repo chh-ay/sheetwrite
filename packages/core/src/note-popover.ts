@@ -148,7 +148,7 @@ export class NotePopover {
     // Position, visibility and hit-testing are behavior, so they stay inline;
     // everything cosmetic lives in styles.css.
     this.card = h("div", {
-      className: "sheetwrite-card sheetwrite-note",
+      class: "sheetwrite-card sheetwrite-note",
       "data-tone": "warning",
       role: "tooltip",
     });
@@ -156,7 +156,7 @@ export class NotePopover {
     this.card.style.pointerEvents = "none";
 
     this.editor = h("textarea", {
-      className: "sheetwrite-card sheetwrite-note-editor",
+      class: "sheetwrite-card sheetwrite-note-editor",
       "data-tone": "warning",
     });
     this.editor.style.position = "fixed";
@@ -384,7 +384,7 @@ export class NotePopover {
 
   private add_shown_card(): HTMLDivElement {
     const card = h("div", {
-      className: "sheetwrite-card sheetwrite-note",
+      class: "sheetwrite-card sheetwrite-note",
       "data-tone": "warning",
       "data-shown": "",
     });

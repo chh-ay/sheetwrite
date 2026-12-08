@@ -1,14 +1,22 @@
 import type {
   ChartAnchor,
+  ChartAxis,
   ChartDefinition,
   ChartKind,
+  ChartLine,
   ChartRange,
   ChartSeries,
   DocumentValidationResult,
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { labelToCol, sheetNameKey } from "@sheetwrite/core/codec";
+import {
+  CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_OVERLAP,
+  labelToCol,
+  sheetNameKey,
+} from "@sheetwrite/core/codec";
 
 import {
   CHART_COLORS_CONTENT,
@@ -18,6 +26,11 @@ import {
   readAxis,
   readChartColors,
   readChartLabels,
+  readDataTable,
+  legendBottomUp,
+  readLegend,
+  drawnLine,
+  drawnMarker,
   readSeriesFormat,
   readShape,
 } from "./chart-format-xml.js";
@@ -57,7 +70,6 @@ const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
 const A1_RANGE =
   /^(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?$/i;
-const LEGEND_POSITIONS = { t: "top", r: "right", b: "bottom", l: "left" } as const;
 /** Excel draws a legend on the right when `c:legendPos` is omitted. */
 const DEFAULT_LEGEND = "right";
 /** The bar groupings the chart model draws; stacked charts stay preserved. */
@@ -100,6 +112,42 @@ function chart_text(element: XmlElement | undefined): string | undefined {
   const text =
     runs.length > 0 ? runs.map((run) => run.text).join("") : descendants(element, "v")[0]?.text;
   return text === undefined ? undefined : decodeXstring(text);
+}
+
+/** The gap width Excel 16.0.20625 draws for a bar chart without `c:gapWidth`. */
+const ABSENT_GAP_WIDTH = 150;
+
+/** The text Excel shows in an axis title that has no text of its own. */
+const AXIS_TITLE_TEXT = "Axis Title";
+/** The text Excel shows in a chart title of a chart with several series that has no text of its own. */
+const CHART_TITLE_TEXT = "Chart Title";
+
+/**
+ * The text of a `c:title`, or `automatic` when it has none: Excel draws a
+ * title without text as its automatic title.
+ */
+function title_text(title: XmlElement | undefined, automatic: string): string | undefined {
+  if (!title) return undefined;
+  return chart_text(xmlChild(title, "tx")) ?? automatic;
+}
+
+/**
+ * The chart title Excel 16.0.20625 draws: the title's text, else its automatic
+ * title, which is the first series's name on a pie chart or a chart with one
+ * series, and "Chart Title" otherwise. Without a `c:title`, a chart with one
+ * series still shows its automatic title unless `c:autoTitleDeleted` is on.
+ */
+function chart_title(chart: XmlElement, plot: XmlElement, kind: ChartKind): string | undefined {
+  const series = xmlChildren(plot, "ser");
+  const named = kind === "pie" || series.length === 1;
+  const series_name = chart_text(series[0] && xmlChild(series[0], "tx"));
+  const automatic = named && series_name !== undefined ? series_name : CHART_TITLE_TEXT;
+  const title = xmlChild(chart, "title");
+  if (title) return title_text(title, automatic);
+  const deleted = xmlChild(chart, "autoTitleDeleted");
+  const shown =
+    deleted !== undefined && ["0", "false"].includes(xmlAttribute(deleted, "val") ?? "1");
+  return shown && series.length === 1 && series_name !== undefined ? series_name : undefined;
 }
 
 function parse_range(formula: string, snapshot: WorkbookSnapshot): ChartRange | undefined {
@@ -228,14 +276,20 @@ function read_axes(
   const [first, second] = xmlChildren(plot, "axId");
   const category_axis = axis_of(first);
   const value_axis = axis_of(second);
-  const category = {
-    title: chart_text(category_axis && xmlChild(category_axis, "title")),
+  const category: { title: string | undefined; format: ChartAxis | undefined } = {
+    title: title_text(category_axis && xmlChild(category_axis, "title"), AXIS_TITLE_TEXT),
     format: readAxis(category_axis, false),
   };
   const value = {
-    title: chart_text(value_axis && xmlChild(value_axis, "title")),
+    title: title_text(value_axis && xmlChild(value_axis, "title"), AXIS_TITLE_TEXT),
     format: readAxis(value_axis, true),
   };
+  // Axis position: the value axis's `crossBetween` tells whether the category
+  // points sit on the tick marks; kept where it differs from the kind's default.
+  const on_ticks = value_of(value_axis, "crossBetween") === "midCat";
+  if ((kind === "line" || kind === "area") && on_ticks !== (kind === "area")) {
+    category.format = { ...category.format, onTickMarks: on_ticks };
+  }
   const [x, y] = kind === "bar" ? [value, category] : [category, value];
   // A CT_Boolean without `val` is true.
   const flat = category_axis && xmlChild(category_axis, "noMultiLvlLbl");
@@ -279,6 +333,21 @@ function read_definition(
 
   const data_labels = readChartLabels(plot);
   const legacy_style = read_legacy_style(root);
+  // Gap Width and Series Overlap of a column or bar chart, where they differ from Excel's default.
+  // Without the elements, Excel draws a gap width of 150 and no overlap.
+  const gap_width = Number(value_of(plot, "gapWidth") ?? ABSENT_GAP_WIDTH);
+  const overlap = Number(value_of(plot, "overlap") ?? 0);
+  const bars = {
+    ...(Number.isInteger(gap_width) &&
+    gap_width >= 0 &&
+    gap_width <= 500 &&
+    gap_width !== CHART_AUTOMATIC_GAP_WIDTH
+      ? { gapWidth: gap_width }
+      : {}),
+    ...(Number.isInteger(overlap) && Math.abs(overlap) <= 100 && overlap !== CHART_AUTOMATIC_OVERLAP
+      ? { overlap }
+      : {}),
+  };
   const format = {
     kind,
     ...styles,
@@ -294,24 +363,29 @@ function read_definition(
   }
   const chart_area = readShape(xmlChild(root, "spPr"));
   const plot_shape = readShape(xmlChild(plot_area, "spPr"));
+  const data_table = readDataTable(xmlChild(plot_area, "dTable"));
 
-  const title = chart_text(xmlChild(chart, "title"));
+  const title = chart_title(chart, plot, kind);
   const legend_node = xmlChild(chart, "legend");
-  const position = value_of(legend_node, "legendPos");
-  const legend: ChartDefinition["legend"] = legend_node
-    ? (Object.entries(LEGEND_POSITIONS).find(([code]) => code === position)?.[1] ?? DEFAULT_LEGEND)
-    : "none";
+  // Slices are not counted here; only a bar chart's entries are numbered from the end.
+  const legend_count =
+    kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
   const axes = read_axes(plot_area, plot, kind);
+  const legend = legend_node
+    ? readLegend(legend_node, legendBottomUp({ kind, ...(axes ? { axes } : {}) }), legend_count)
+    : { legend: "none" as const };
   return {
     id,
     anchor,
     series,
-    legend,
+    ...legend,
     ...format,
+    ...(kind === "column" || kind === "bar" ? bars : {}),
     ...(title === undefined ? {} : { title }),
     ...(axes ? { axes } : {}),
     ...(chart_area ? { chartArea: chart_area } : {}),
     ...(plot_shape ? { plotArea: plot_shape } : {}),
+    ...(data_table ? { dataTable: data_table } : {}),
     ...(pivot?.pivot === undefined ? {} : { pivot: pivot.pivot }),
     ...(pivot?.pivotValues === undefined ? {} : { pivotValues: [...pivot.pivotValues] }),
   };
@@ -448,13 +522,55 @@ interface DrawingRead {
 /** Native anchors may differ from the authored pixels by DrawingML rounding (LibreOffice uses 1/100 mm). */
 const ANCHOR_ROUNDING_PIXELS = 0.5;
 
+/** Whether two flat records hold the same fields with the same values. */
+function same_fields(left: object | undefined, right: object): boolean {
+  if (left === undefined) return false;
+  const entries = Object.entries(left);
+  return (
+    entries.length === Object.keys(right).length &&
+    entries.every(([key, value]) => (right as Record<string, unknown>)[key] === value)
+  );
+}
+
 /**
  * Restore what DrawingML cannot hold from the chart Sheetwrite wrote: its
  * omitted legend default, and its subpixel anchor while the native anchor
  * still matches it. Native content wins everywhere else.
  */
 function reconcile_authored(chart: ChartDefinition, authored: ChartDefinition): void {
-  if (authored.legend === undefined && chart.legend === DEFAULT_LEGEND) delete chart.legend;
+  // Sheetwrite wrote a legend without a position on the right before 0.8.0, and at the bottom since.
+  if (
+    authored.legend === undefined &&
+    (chart.legend === CHART_AUTOMATIC_LEGEND || chart.legend === DEFAULT_LEGEND)
+  ) {
+    delete chart.legend;
+  }
+  // The writer writes the line and marker a series draws when it has none, and wrote no marker
+  // before 0.8.0, which reads as automatic; both read back as none.
+  for (const [index, series] of chart.series.entries()) {
+    const source = authored.series[index];
+    // The line's written defaults read back as Automatic where the authored line left them so.
+    if (source?.line === undefined && same_fields(series.line, drawnLine(chart.kind, undefined))) {
+      delete series.line;
+    } else if (series.line !== undefined) {
+      const line: ChartLine = { ...series.line };
+      const drawn = drawnLine(chart.kind, {});
+      for (const key of Object.keys(drawn) as (keyof ChartLine)[]) {
+        if (source?.line?.[key] === undefined && line[key] === drawn[key]) delete line[key];
+      }
+      // An empty authored line still means a line on a scatter series.
+      if (Object.keys(line).length === 0 && source?.line === undefined) delete series.line;
+      else series.line = line;
+    }
+    const { marker } = series;
+    if (
+      source?.marker === undefined &&
+      marker !== undefined &&
+      (Object.keys(marker).length === 0 || same_fields(marker, drawnMarker(chart.kind, undefined)))
+    ) {
+      delete series.marker;
+    }
+  }
 
   const { anchor } = chart;
   const close = (left: number, right: number) => Math.abs(left - right) <= ANCHOR_ROUNDING_PIXELS;

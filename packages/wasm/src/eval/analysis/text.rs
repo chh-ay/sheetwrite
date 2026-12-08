@@ -6,15 +6,17 @@ use regex_lite::{Captures, Regex};
 
 use super::super::regex_patterns::build_regex;
 
+use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
+use super::super::shape::ArrayShape;
 use super::super::value::{bool_from_value, number_from_value, text_from_value};
-use super::super::EvalPass;
 use super::super::Shapes;
+use super::super::{EvalAt, EvalPass};
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     ARRAYTOTEXT,
@@ -32,8 +34,10 @@ family_functions! {
 /// The arguments of `function` that take one value. The delimiter of
 /// TEXTBEFORE and TEXTAFTER is not lifted: Excel reads an array there as a
 /// list of delimiters to match any of, as in TEXTSPLIT
-/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array; REGEXEXTRACT and
-/// TEXTSPLIT return arrays of their own.
+/// ([`Context::any_delimiter`]). ARRAYTOTEXT takes an array. REGEXEXTRACT
+/// and TEXTSPLIT return arrays of their own, and an array of texts lifts
+/// them: each element keeps the top-left value of its own result (verified
+/// in Excel 16.0.20625).
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
         Function::DOLLAR
@@ -42,7 +46,8 @@ pub(super) const fn value_args(function: Function) -> ValueArgs {
         | Function::REGEXTEST
         | Function::VALUETOTEXT => ValueArgs::ALL,
         Function::TEXTAFTER | Function::TEXTBEFORE => ValueArgs::at(&[0, 2, 3, 4, 5]),
-        Function::ARRAYTOTEXT | Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::NONE,
+        Function::REGEXEXTRACT | Function::TEXTSPLIT => ValueArgs::at(&[0]),
+        Function::ARRAYTOTEXT => ValueArgs::NONE,
     }
 }
 const MAX_TEXT_CHARS: usize = 32_767;
@@ -253,11 +258,18 @@ fn first_delimiter_length(
     Ok(None)
 }
 
+/// Whether TEXTSPLIT keeps the empty text between two adjacent delimiters.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmptyParts {
+    Keep,
+    Skip,
+}
+
 fn split_parts<'a>(
     text: &'a str,
     delimiters: &[String],
     insensitive: bool,
-    ignore_empty: bool,
+    empty: EmptyParts,
     work: &mut usize,
 ) -> Result<Vec<&'a str>, FormulaError> {
     if delimiters.is_empty() {
@@ -271,7 +283,7 @@ fn split_parts<'a>(
             // Charge what the general scanner would: one comparison per character of each
             // part, and one per match. In ASCII text each byte is one character.
             comparisons += part.len() + usize::from(index != 0);
-            if !ignore_empty || !part.is_empty() {
+            if empty == EmptyParts::Keep || !part.is_empty() {
                 parts.push(part);
             }
         }
@@ -291,7 +303,7 @@ fn split_parts<'a>(
         if let Some(length) =
             first_delimiter_length(&text[offset..], delimiters, insensitive, work)?
         {
-            if !ignore_empty || start != offset {
+            if empty == EmptyParts::Keep || start != offset {
                 parts.push(&text[start..offset]);
             }
             offset += length;
@@ -304,7 +316,7 @@ fn split_parts<'a>(
                 .len_utf8();
         }
     }
-    if !ignore_empty || start != text.len() {
+    if empty == EmptyParts::Keep || start != text.len() {
         parts.push(&text[start..]);
     }
     Ok(parts)
@@ -322,12 +334,11 @@ fn before_after(
     let instance = context.integer(arguments, 2, 1)?;
     let insensitive = mode(context, arguments, 3)?;
     let match_end = mode(context, arguments, 4)?;
-    if instance == 0 || (!text.is_empty() && instance.unsigned_abs() > text.chars().count() as u64)
-    {
-        return Err(FormulaError::Value);
-    }
     if text.is_empty() {
-        return Ok(Value::text(""));
+        return empty_text_before_after(context, arguments, delimiters, instance);
+    }
+    if instance == 0 || instance.unsigned_abs() > text.chars().count() as u64 {
+        return Err(FormulaError::Value);
     }
     let is_before = function == Function::TEXTBEFORE;
     // An empty delimiter matches at once.
@@ -382,7 +393,32 @@ fn before_after(
         } else {
             text[end..].to_string()
         })
-    } else if optional_ast(arguments, 5).is_some() {
+    } else {
+        not_found(context, arguments)
+    }
+}
+
+/// TEXTBEFORE and TEXTAFTER of empty text: only an empty delimiter matches,
+/// giving empty text, and the end of the text never counts as one. A
+/// negative instance is #VALUE! (verified in Excel 16.0.20625).
+fn empty_text_before_after(
+    context: &mut Context<'_, '_>,
+    arguments: &[Ast],
+    delimiters: &[String],
+    instance: i64,
+) -> Result<Value, FormulaError> {
+    if instance <= 0 {
+        return Err(FormulaError::Value);
+    }
+    if delimiters.iter().any(String::is_empty) {
+        return Ok(Value::text(""));
+    }
+    not_found(context, arguments)
+}
+
+/// The `if_not_found` argument of TEXTBEFORE and TEXTAFTER, or #N/A.
+fn not_found(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<Value, FormulaError> {
+    if optional_ast(arguments, 5).is_some() {
         Ok(context.scalar(arguments, 5, Value::Blank))
     } else {
         Err(FormulaError::Na)
@@ -426,7 +462,9 @@ fn fixed(
 }
 
 /// Writes `value` at the end of `output`, so ARRAYTOTEXT builds one string, not one per
-/// cell. Only a number allocates, in `general_text`.
+/// cell. Only a number allocates, in `general_text`. A blank writes nothing in either
+/// format: `VALUETOTEXT(A1,1)` of an empty A1 is empty text (verified in Excel
+/// 16.0.20625).
 fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), FormulaError> {
     match value {
         Value::Text(text) if strict => {
@@ -441,7 +479,6 @@ fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), For
         }
         Value::Text(text) => output.push_str(text),
         Value::Error(error) => output.push_str(error.sentinel()),
-        Value::Blank if strict => output.push_str("\"\""),
         Value::Number(number) if number.is_finite() => {
             output.push_str(&general_text(*number));
         }
@@ -468,7 +505,7 @@ fn to_text(
         )?;
         return text_value(output);
     }
-    let matrix = context.matrix(&arguments[0])?;
+    let matrix = array_to_text_source(context, &arguments[0])?;
     let mut output = String::new();
     if strict {
         output.push('{');
@@ -495,6 +532,30 @@ fn to_text(
         output.push('}');
     }
     text_value(output)
+}
+
+/// The values ARRAYTOTEXT writes. A single value, or a single cell, gives
+/// its own error, and an empty one is #VALUE!: `ARRAYTOTEXT(1/0)` is #DIV/0!
+/// while `ARRAYTOTEXT({1,2}/0)` writes the errors as text (verified in Excel
+/// 16.0.20625).
+fn array_to_text_source(
+    context: &mut Context<'_, '_>,
+    source: &Ast,
+) -> Result<EvalMatrix, FormulaError> {
+    let names = context.store.name_scope(context.sheet);
+    let is_single_value = range_from_ast(source, names).map_or_else(
+        || !context.is_array(source),
+        |range| range.row_start == range.row_end && range.col_start == range.col_end,
+    );
+    let matrix = context.matrix(source)?;
+    if is_single_value {
+        match matrix.values.first() {
+            Some(Value::Error(error)) => return Err(*error),
+            Some(Value::Blank) => return Err(FormulaError::Value),
+            Some(Value::Number(_) | Value::Text(_) | Value::Bool(_)) | None => {}
+        }
+    }
+    Ok(matrix)
 }
 
 /// The compiled program for a REGEX call's pattern. A literal pattern uses
@@ -550,6 +611,7 @@ fn append_replacement(
             append_text(output, "$")?;
             continue;
         }
+        #[expect(clippy::map_err_ignore, reason = "a bad capture number is #VALUE!")]
         let index = replacement[..reference_length]
             .parse::<usize>()
             .map_err(|_| FormulaError::Value)?;
@@ -676,25 +738,34 @@ fn text_split(
 ) -> Result<EvalMatrix, FormulaError> {
     arity(arguments, 2, 6)?;
     let text = context.text(arguments, 0, "")?;
+    // Excel splits no empty text: `TEXTSPLIT("",",")` is #VALUE! (verified
+    // in Excel 16.0.20625).
+    if text.is_empty() {
+        return Err(FormulaError::Value);
+    }
     let columns = context.delimiters(arguments, 1)?;
     let rows = context.delimiters(arguments, 2)?;
     if columns.is_empty() && rows.is_empty() {
         return Err(FormulaError::Value);
     }
-    let ignore_empty = context.boolean(arguments, 3, false)?;
+    let empty = if context.boolean(arguments, 3, false)? {
+        EmptyParts::Skip
+    } else {
+        EmptyParts::Keep
+    };
     let insensitive = mode(context, arguments, 4)?;
     let padding = context.scalar(arguments, 5, Value::Error(FormulaError::Na));
     let mut work = 0;
-    let row_parts = split_parts(&text, &rows, insensitive, ignore_empty, &mut work)?;
+    let row_parts = split_parts(&text, &rows, insensitive, empty, &mut work)?;
     let mut parts = Vec::new();
     let mut column_count = 0;
     for row in row_parts {
-        let row_columns = split_parts(row, &columns, insensitive, ignore_empty, &mut work)?;
+        let row_columns = split_parts(row, &columns, insensitive, empty, &mut work)?;
         column_count = column_count.max(row_columns.len());
         parts.push(row_columns);
     }
     if parts.is_empty() || column_count == 0 {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     let cells = EvalMatrix::validate_shape(parts.len(), column_count, 1, 0)?;
     let mut values = Vec::with_capacity(cells);
@@ -728,10 +799,10 @@ pub(super) fn evaluate_ast(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
+    let EvalAt { sheet, depth } = at;
     scalar_result(
         &mut Context {
             store,
@@ -753,10 +824,10 @@ pub(super) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
+    let EvalAt { sheet, depth } = at;
     let mut context = Context {
         store,
         sheet,
@@ -786,7 +857,7 @@ pub(super) fn shape(
     arguments: &[Ast],
     sheet: usize,
     outer: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let affected = FormulaWork::default();
     let mut results = FormulaResults::default();
     results.swap_scratch(outer.results);
@@ -795,11 +866,15 @@ pub(super) fn shape(
         affected: &affected,
         results: &mut results,
     };
-    let evaluated = evaluate_matrix(store, function, arguments, sheet, &mut pass, 0);
+    let evaluated = evaluate_matrix(store, function, arguments, EvalAt::new(sheet, 0), &mut pass);
 
     results.swap_scratch(outer.results);
     let matrix = evaluated?;
-    Ok((matrix.rows, matrix.cols, matrix.values.len()))
+    Ok(ArrayShape {
+        rows: matrix.rows,
+        cols: matrix.cols,
+        cells: matrix.values.len(),
+    })
 }
 
 pub(super) fn bound(
@@ -809,7 +884,7 @@ pub(super) fn bound(
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    shape(store, function, arguments, sheet, pass).map(|shape| shape.2)
+    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 #[cfg(test)]

@@ -45,7 +45,7 @@ fn named_ranges_resolve_scope_rebase_delete_cycle_and_preserve_unknown_sources()
 
 #[test]
 fn whole_sheet_aggregates_read_every_row_and_only_copied_ranges_return_num() {
-    let rows = crate::calc::SHEET_ROWS as usize;
+    let rows = calc::SHEET_ROWS as usize;
     let mut store = CellStore::new();
     let sheet = store.add_sheet(7, rows);
     store.set_number(sheet, 0, 0, 1.0, 0);
@@ -193,6 +193,10 @@ fn let_binding_and_expansion_limits_are_deterministic() {
 
 #[test]
 fn array_operators_broadcast_each_axis_and_keep_element_errors() {
+    #[expect(
+        clippy::type_complexity,
+        reason = "a literal case table, formula by formula"
+    )]
     let cases: &[(&str, usize, &[&str])] = &[
         ("={1,2,3}+{10;20}", 3, &["11", "12", "13", "21", "22", "23"]),
         ("={1;2}+{10;20;30}", 1, &["11", "22", "#N/A"]),
@@ -230,9 +234,9 @@ fn array_operators_broadcast_each_axis_and_keep_element_errors() {
         for (index, expected) in expected.iter().enumerate() {
             let row = index / cols;
             let col = index % cols;
-            if let Ok(expected) = expected.parse::<f64>() {
+            if let Ok(expected_number) = expected.parse::<f64>() {
                 assert_eq!(string(&store, sheet, row, col), None, "{source}");
-                assert_close(number(&store, sheet, row, col), expected);
+                assert_close(number(&store, sheet, row, col), expected_number);
             } else {
                 assert_eq!(
                     string(&store, sheet, row, col).as_deref(),

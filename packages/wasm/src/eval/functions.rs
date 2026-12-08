@@ -6,6 +6,7 @@ use std::mem::MaybeUninit;
 
 use crate::calc::Func;
 use crate::cells::payload_num;
+use crate::convert::excel_integer;
 use crate::types::{
     EvalResult, FormulaError, Value, KIND_EMPTY, KIND_NUMBER, MAX_FUNCTION_ARGS, RANGE_CELL_LIMIT,
 };
@@ -90,7 +91,7 @@ impl FuncAccumulator {
 }
 
 impl FuncAccumulator {
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "a new accumulator leaves its 255 argument slots (about 4 KB) unwritten; only the slots below arg_count, which are written first, are read"
     )]
@@ -134,7 +135,7 @@ impl FuncAccumulator {
         }
         self.values
             .try_reserve(additional)
-            .map_err(|_| FormulaError::Num)
+            .map_err(FormulaError::from)
     }
 
     /// Inlined, as are `push` and `finish_arg_with_missing`: every argument
@@ -155,7 +156,7 @@ impl FuncAccumulator {
         if self.values.len() >= RANGE_CELL_LIMIT as usize {
             return Err(FormulaError::Num);
         }
-        self.values.try_reserve(1).map_err(|_| FormulaError::Num)?;
+        self.values.try_reserve(1)?;
         self.values.push(FuncValue { value, from_range });
         Ok(())
     }
@@ -180,9 +181,9 @@ impl FuncAccumulator {
             return Err(FormulaError::Value);
         }
         self.args[self.arg_count].write(FuncArg {
-            end: u32::try_from(self.values.len()).map_err(|_| FormulaError::Num)?,
-            rows: u32::try_from(rows).map_err(|_| FormulaError::Num)?,
-            cols: u32::try_from(cols).map_err(|_| FormulaError::Num)?,
+            end: u32::try_from(self.values.len())?,
+            rows: u32::try_from(rows)?,
+            cols: u32::try_from(cols)?,
             missing,
         });
         self.arg_count += 1;
@@ -494,7 +495,7 @@ fn financial_family(func: Func, values: &FuncAccumulator) -> EvalResult {
 /// Inlined into [`apply_func_inline`], as it was before the analysis
 /// families' `apply_func` gave it a second caller.
 #[inline(always)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
 )]
@@ -573,7 +574,7 @@ pub(super) struct ReductionFold {
 
 impl ReductionFold {
     /// The fold for `func`, or `None` when the function needs its values.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
     )]
@@ -814,10 +815,7 @@ pub(super) fn integer_arg_inline(
         Some(value) => number_from_value(value)?,
         None => return default.ok_or(FormulaError::Value),
     };
-    if !number.is_finite() || number < i64::MIN as f64 || number > i64::MAX as f64 {
-        return Err(FormulaError::Num);
-    }
-    Ok(number.trunc() as i64)
+    excel_integer(number)
 }
 
 pub(super) fn bool_arg(
@@ -862,13 +860,13 @@ pub(super) fn text_arg<'a>(
 pub(super) fn numeric_entries<'a>(
     entries: impl IntoIterator<Item = &'a FuncValue>,
 ) -> Result<Vec<f64>, FormulaError> {
-    let iter = entries.into_iter();
+    let items = entries.into_iter();
     let mut numbers = Vec::new();
-    let (_, upper_bound) = iter.size_hint();
+    let (_, upper_bound) = items.size_hint();
     if let Some(upper) = upper_bound {
-        numbers.try_reserve(upper).map_err(|_| FormulaError::Num)?;
+        numbers.try_reserve(upper)?;
     }
-    for entry in iter {
+    for entry in items {
         if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
             numbers.push(number);
         }
@@ -879,6 +877,13 @@ pub(super) fn numeric_entries<'a>(
 /// Whether `func` reads a one-cell argument as a reference, as Excel does
 /// for a function whose argument takes a range: text and logical values in
 /// the cell follow the function's rule for ranges, not for typed values.
+#[cfg_attr(
+    not(feature = "analysis"),
+    allow(
+        clippy::missing_const_for_fn,
+        reason = "with the analysis feature it reads the family table, which a const fn cannot"
+    )
+)]
 pub(super) fn treats_cell_as_reference(func: Func) -> bool {
     match func {
         Func::Sum

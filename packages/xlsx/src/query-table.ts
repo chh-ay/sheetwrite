@@ -5,6 +5,7 @@ import { elementXml } from "./chart-xml.js";
 import { MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
 import {
   decodeXstring,
+  encodeXstring,
   escapeXml,
   withXmlAttributes,
   type XmlElement,
@@ -25,31 +26,50 @@ const utf8 = new TextEncoder();
 /**
  * Binding of one output table to its connection, for the writer's table part:
  * a new queryTable part for a saved query's connection, or a queryTable part
- * kept from the imported file with the `queryTableField` id of each column.
+ * kept from the imported file with its `name` and the `queryTableField` id of
+ * each column.
  */
 export type QueryTableBinding =
   | { readonly connectionId: number }
-  | { readonly part: Uint8Array; readonly fieldIds: readonly number[] };
+  | { readonly part: Uint8Array; readonly name: string; readonly fieldIds: readonly number[] };
 
-/** The queryTable part of `table` and the `queryTableFieldId` of each of its columns. */
+/** A table's queryTable part: its XML, its `name` and the `queryTableFieldId` of each column. */
+export interface QueryTablePart {
+  readonly xml: Uint8Array;
+  /**
+   * The queryTable's name. Excel also names the table's range with it, in a
+   * hidden defined name scoped to the sheet.
+   */
+  readonly name: string;
+  readonly fieldIds: readonly number[];
+}
+
+/**
+ * The queryTable part of `table`. A new part has the attributes Excel writes
+ * for a Power Query table: autoformat 16 with none of its formats applied, so
+ * a refresh keeps the table's own formatting.
+ */
 export function queryTablePart(
   table: WorkbookTable,
   number: number,
   binding: QueryTableBinding,
-): { readonly xml: Uint8Array; readonly fieldIds: readonly number[] } {
-  if ("part" in binding) return { xml: binding.part, fieldIds: binding.fieldIds };
+): QueryTablePart {
+  if ("part" in binding)
+    return { xml: binding.part, name: binding.name, fieldIds: binding.fieldIds };
   // Each table column maps to the query's result column of the same position.
   const fields = table.columns
     .map(
       (column, index) =>
-        `<queryTableField id="${index + 1}" name="${escapeXml(column.name)}" tableColumnId="${index + 1}"/>`,
+        `<queryTableField id="${index + 1}" name="${escapeXml(encodeXstring(column.name))}" tableColumnId="${index + 1}"/>`,
     )
     .join("");
+  const name = `ExternalData_${number}`;
 
   return {
     xml: utf8.encode(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="${MAIN_NS}" name="${escapeXml(`ExternalData_${number}`)}" connectionId="${binding.connectionId}"><queryTableRefresh nextId="${table.columns.length + 1}"><queryTableFields count="${table.columns.length}">${fields}</queryTableFields></queryTableRefresh></queryTable>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><queryTable xmlns="${MAIN_NS}" name="${name}" connectionId="${binding.connectionId}" autoFormatId="16" applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" applyWidthHeightFormats="0"><queryTableRefresh nextId="${table.columns.length + 1}"><queryTableFields count="${table.columns.length}">${fields}</queryTableFields></queryTableRefresh></queryTable>`,
     ),
+    name,
     fieldIds: table.columns.map((_column, index) => index + 1),
   };
 }
@@ -99,6 +119,9 @@ export function keptQueryTable(
   table: WorkbookTable | undefined,
 ): QueryTableBinding | string {
   if (!table || table.id !== links?.table) return "its table was removed";
+  // CT_QueryTable requires the name; Excel names the table's range after it.
+  const name = xmlAttribute(root, "name");
+  if (!name) return "it has no name";
   const fields = filling_fields(root);
   if (fields.length !== links.columns?.length) return "its fields no longer match its table";
   const field_ids = table.columns.map(() => 0);
@@ -122,6 +145,7 @@ export function keptQueryTable(
         : utf8.encode(
             `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${elementXml(updated)}`,
           ),
+    name,
     fieldIds: field_ids,
   };
 }

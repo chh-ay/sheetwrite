@@ -4,7 +4,7 @@
 //! A family's code runs only while its module is resident. The engine asks
 //! before every call into a family: a family that is not resident records
 //! itself in the pending mask, which the loader reads after engine calls to
-//! fetch it, and the formula shows `#LOADING!` until the loader marks the
+//! fetch it, and the formula shows `#GETTING_DATA` until the loader marks the
 //! family resident and recalculates the formulas that call it.
 //!
 //! An instance that was not split (tests, the native build) has every family
@@ -15,6 +15,7 @@ use std::cell::Cell;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::calc::{Ast, Func};
+use crate::convert::u32_from_usize;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::FORMULA_RECURSION_LIMIT;
@@ -37,6 +38,10 @@ pub(crate) enum Module {
 }
 
 impl Module {
+    #[expect(
+        clippy::as_conversions,
+        reason = "a fieldless enum's discriminant needs `as`, and the variants run 0 to 9"
+    )]
     pub(crate) const fn bit(self) -> u32 {
         1 << self as u32
     }
@@ -94,7 +99,7 @@ impl CellStore {
         self.reset_recalculation();
         let mut seeds = Vec::new();
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
-            let names = NameScope::new(&self.bindings, index as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(index));
             let keys: Vec<_> = sheet
                 .formulas
                 .iter(&self.formula_slots)
@@ -145,7 +150,7 @@ fn calls_family(ast: &Ast, mask: u32, names: NameScope<'_>, depth: usize) -> boo
 /// `wasm-split` moves out of the primary: no measured workload or first-load
 /// profile calls them. The branching built-ins are listed for their array
 /// path only; a family's arrival recalculates every formula that names one,
-/// which also covers the formulas that hid `#LOADING!` behind `IFERROR`.
+/// which also covers the formulas that hid `#GETTING_DATA` behind `IFERROR`.
 const fn builtin_family(func: Func) -> Option<Module> {
     if matches!(
         func,

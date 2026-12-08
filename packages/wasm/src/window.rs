@@ -6,18 +6,25 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::eval::statistics::percentile;
+use crate::eval::ConditionalPlace;
 use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::{payload_num, payload_str_id, values_changed, values_revision};
+use crate::cells::{payload_num, payload_str_id, values_changed, values_revision, StyledCell};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
-use crate::query::matches_needle;
+use crate::query::TextNeedle;
 use crate::sheet::{formula_error_with_entry, SheetData};
 use crate::store::CellStore;
 use crate::types::{
     cell_key, FormulaError, StringStorage, Value, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA,
     KIND_NUMBER, KIND_STRING, NO_STRING,
+};
+
+mod conditional;
+
+use conditional::{
+    cond_matches_for_window, visit_rule_values, CondWindow, RangeStats, Shown, WindowRows,
 };
 
 /// Global style id of a cell with no style of its own.
@@ -42,11 +49,10 @@ enum CondPred {
         match_case: bool,
     },
     Formula(FormulaRule),
-    /// Excel's Top/Bottom rule: numbers among the `rank` highest (lowest
-    /// with `bottom`), or among `rank` percent of the range's numbers.
+    /// Excel's Top/Bottom rule: numbers among the `rank` highest, or lowest
+    /// with `bottom`.
     Top {
-        rank: f64,
-        percent: bool,
+        rank: TopRank,
         bottom: bool,
     },
     /// Excel's Above/Below Average rule, `std_devs` sample standard
@@ -200,10 +206,20 @@ impl FormulaRule {
             (Ok(_) | Err(_), Ok(_) | Err(_)) => None,
         };
         let result = if let Some(offset) = in_place {
-            store.eval_conditional_ast(&self.ast, sheet, target, offset, results)
+            let place = ConditionalPlace {
+                sheet,
+                target,
+                shift: offset,
+            };
+            store.eval_conditional_ast(&self.ast, place, results)
         } else {
             let translated = translated_formula(&self.ast, shift);
-            store.eval_conditional_ast(&translated, sheet, target, (0, 0), results)
+            let place = ConditionalPlace {
+                sheet,
+                target,
+                shift: (0, 0),
+            };
+            store.eval_conditional_ast(&translated, place, results)
         };
         match result {
             Value::Bool(holds) => holds,
@@ -387,7 +403,7 @@ fn add_pred_memory(metadata: &mut MemoryOwnerStats, pred: &CondPred) {
         }
         CondPred::Scale(points) => metadata.add_vec::<Threshold>(points.len(), points.capacity()),
         CondPred::Areas(rule) => {
-            let rule_bytes = std::mem::size_of::<AreaRule>();
+            let rule_bytes = size_of::<AreaRule>();
             metadata.add_payload(rule_bytes, rule_bytes);
             metadata.add_vec::<[u32; 4]>(rule.areas.len(), rule.areas.len());
             add_pred_memory(metadata, &rule.pred);
@@ -446,14 +462,14 @@ fn cond_pred(
     store: &CellStore,
     sheet: usize,
     (kind, flag): (u8, u8),
-    (num, text): (f64, String),
+    (number, text): (f64, String),
     thresholds: &mut ThresholdInput<'_>,
 ) -> Option<CondPred> {
     let match_case = flag & FLAG_MATCH_CASE != 0;
     Some(match kind {
-        0 => CondPred::GtNum(num),
-        1 => CondPred::LtNum(num),
-        2 => CondPred::EqNum(num),
+        0 => CondPred::GtNum(number),
+        1 => CondPred::LtNum(number),
+        2 => CondPred::EqNum(number),
         3 => CondPred::EqStr(text),
         4 => CondPred::EqEmpty,
         5 => CondPred::Contains {
@@ -470,14 +486,17 @@ fn cond_pred(
             CondPred::Formula(FormulaRule { ast, reach })
         }
         7 => CondPred::Top {
-            rank: num,
-            percent: flag & FLAG_PERCENT != 0,
+            rank: if flag & FLAG_PERCENT != 0 {
+                TopRank::Percent(number)
+            } else {
+                TopRank::Items(number)
+            },
             bottom: flag & FLAG_LOW != 0,
         },
         8 => CondPred::Average {
             below: flag & FLAG_LOW != 0,
             or_equal: flag & FLAG_OR_EQUAL != 0,
-            std_devs: num,
+            std_devs: number,
         },
         9 => CondPred::Duplicate {
             unique: flag & FLAG_UNIQUE != 0,
@@ -512,6 +531,10 @@ impl CellStore {
     /// `MAX_CONDITIONAL_FORMULA_BYTES`, or one with a syntax error, reads as
     /// `#REF!`, so its rule is never true.
     #[wasm_bindgen(js_name = setConditionalRules)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the rules as flat typed arrays, without building an object per rule"
+    )]
     pub fn set_conditional_rules(
         &mut self,
         sheet: usize,
@@ -540,12 +563,16 @@ impl CellStore {
             .zip(bounds.as_chunks::<4>().0)
             .enumerate()
         {
-            let num = nums.get(i).copied().unwrap_or_default();
+            let number = nums.get(i).copied().unwrap_or_default();
             let flag = flags.get(i).copied().unwrap_or_default();
             let rule_areas = next_areas(&mut area_input);
-            let Some(parsed) =
-                cond_pred(self, sheet, (kind, flag), (num, text), &mut threshold_input)
-            else {
+            let Some(parsed) = cond_pred(
+                self,
+                sheet,
+                (kind, flag),
+                (number, text),
+                &mut threshold_input,
+            ) else {
                 continue;
             };
 
@@ -618,6 +645,10 @@ impl CellStore {
         let Some(mut cells) = WindowCells::new(n_rows, n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
+        let source = WindowSource {
+            sheet: s,
+            slots: &self.formula_slots,
+        };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
             let col = col_u as usize;
@@ -630,8 +661,8 @@ impl CellStore {
                 clamped_row_start..clamped_row_end,
                 col,
                 |row, resolved| {
-                    let dst = (row - clamped_row_start) * n_cols + col_index;
-                    cells.fill(s, row, col, dst, resolved, &self.formula_slots);
+                    let slot = (row - clamped_row_start) * n_cols + col_index;
+                    cells.fill(source, WindowCell { row, col, slot }, resolved);
                 },
             );
         }
@@ -658,6 +689,10 @@ impl CellStore {
         let Some(mut cells) = WindowCells::new(rows.len(), n_cols) else {
             return WindowView::empty(self.strings.epoch);
         };
+        let source = WindowSource {
+            sheet: s,
+            slots: &self.formula_slots,
+        };
 
         for (col_index, &col_u) in cols.iter().enumerate() {
             let col = col_u as usize;
@@ -669,15 +704,12 @@ impl CellStore {
                 for (row_index, &row) in rows.iter().enumerate() {
                     let sheet_row = row as usize;
                     if sheet_row < s.cells.row_count() {
-                        let dst = row_index * n_cols + col_index;
-                        cells.fill(
-                            s,
-                            sheet_row,
+                        let at = WindowCell {
+                            row: sheet_row,
                             col,
-                            dst,
-                            Some(column.cell(sheet_row)),
-                            &self.formula_slots,
-                        );
+                            slot: row_index * n_cols + col_index,
+                        };
+                        cells.fill(source, at, Some(column.cell(sheet_row)));
                     }
                 }
                 continue;
@@ -685,8 +717,8 @@ impl CellStore {
 
             s.cells
                 .visit_paged_rows(rows, col, |row_index, row, resolved| {
-                    let dst = row_index * n_cols + col_index;
-                    cells.fill(s, row, col, dst, resolved, &self.formula_slots);
+                    let slot = row_index * n_cols + col_index;
+                    cells.fill(source, WindowCell { row, col, slot }, resolved);
                 });
         }
 
@@ -709,7 +741,7 @@ fn visit_column_cells(
     sheet: &SheetData,
     rows: std::ops::Range<usize>,
     col: usize,
-    mut visit: impl FnMut(usize, Option<(u8, u64, u32)>),
+    mut visit: impl FnMut(usize, Option<StyledCell>),
 ) {
     if let Some(column) = sheet.cells.dense_column(col) {
         for row in rows {
@@ -722,9 +754,27 @@ fn visit_column_cells(
     let end = sheet.cells.idx(rows.end, col);
     while start < end {
         let run = sheet.cells.run(start, end);
-        run.visit_paged(|src, resolved| visit(src - col * sheet.cells.row_count(), resolved));
+        run.visit_paged(|cell_index, resolved| {
+            visit(cell_index - col * sheet.cells.row_count(), resolved);
+        });
         start = run.end;
     }
+}
+
+/// The sheet a window reads, with the formula store its entries live in.
+#[derive(Clone, Copy)]
+struct WindowSource<'a> {
+    sheet: &'a SheetData,
+    slots: &'a FormulaStore,
+}
+
+/// A sheet cell a window shows, with its `slot` in the window's
+/// row-major cells.
+#[derive(Clone, Copy)]
+struct WindowCell {
+    row: usize,
+    col: usize,
+    slot: usize,
 }
 
 /// Cells of one render window, row-major over `n_rows x n_cols`, written in
@@ -756,7 +806,7 @@ const _: () = assert!(
 
 /// Room for the style dictionary after the cell sections: a window holds a
 /// handful of styles, so appending it does not move the buffer.
-const STYLE_DICT_RESERVE_BYTES: usize = 16 * std::mem::size_of::<u32>();
+const STYLE_DICT_RESERVE_BYTES: usize = 16 * size_of::<u32>();
 
 impl WindowCells {
     /// `None` when the window's byte length overflows `usize`.
@@ -790,101 +840,121 @@ impl WindowCells {
         })
     }
 
-    /// `None` marks an unloaded cell; its payload must not be read before this check.
+    /// A window of no cells: the header alone, whose length cannot overflow.
+    fn empty() -> Self {
+        const START: usize = (WINDOW_PACKED_HEADER_BYTES + 7) & !7;
+        let mut packed = Vec::with_capacity(START + STYLE_DICT_RESERVE_BYTES);
+        packed.resize(START, 0);
+        Self {
+            n_rows: 0,
+            n_cols: 0,
+            cell_count: 0,
+            packed,
+            numbers_start: START,
+            string_ids_start: START,
+            string_index_start: START,
+            style_index_start: START,
+            strings: Vec::new(),
+            style_dict: vec![NO_STYLE_ID],
+            error_slots: [-1i32; FormulaError::COUNT],
+        }
+    }
+
+    /// Write the cell `at` of `source` into its window slot. `None` marks an
+    /// unloaded cell; its payload must not be read before this check.
     #[inline(always)]
-    fn fill(
-        &mut self,
-        sheet: &SheetData,
-        row: usize,
-        col: usize,
-        dst: usize,
-        resolved: Option<(u8, u64, u32)>,
-        slots: &FormulaStore,
-    ) {
-        let Some((stored_kind, payload, style)) = resolved else {
-            self.set_error(dst, FormulaError::Loading);
+    fn fill(&mut self, source: WindowSource<'_>, at: WindowCell, resolved: Option<StyledCell>) {
+        let WindowSource { sheet, slots } = source;
+        let WindowCell { row, col, slot } = at;
+        let Some(StyledCell {
+            kind: stored_kind,
+            payload,
+            style,
+        }) = resolved
+        else {
+            self.set_error(slot, (FormulaError::Loading, KIND_STRING));
             return;
         };
 
         let style_index = local_style_index(style, &mut self.style_dict);
-        self.write(self.style_index_start, dst, style_index.to_le_bytes());
+        self.write(self.style_index_start, slot, style_index.to_le_bytes());
 
         match stored_kind {
             KIND_NUMBER | KIND_BOOL => {
-                self.set_kind(dst, stored_kind);
-                self.write(self.numbers_start, dst, payload_num(payload).to_le_bytes());
+                self.set_kind(slot, stored_kind);
+                self.write(self.numbers_start, slot, payload_num(payload).to_le_bytes());
             }
             KIND_STRING => {
                 // A string cell without pool text stays empty.
                 let pool_id = payload_str_id(payload);
                 if pool_id != NO_STRING {
-                    self.set_kind(dst, KIND_STRING);
-                    self.write(self.string_ids_start, dst, pool_id.to_le_bytes());
+                    self.set_kind(slot, KIND_STRING);
+                    self.write(self.string_ids_start, slot, pool_id.to_le_bytes());
                 }
             }
-            KIND_ERROR => self.set_error(dst, FormulaError::of_payload(payload)),
+            KIND_ERROR => self.set_error(slot, sheet.stored_error(row, col, payload)),
             KIND_FORMULA => {
                 let key = cell_key(row, col);
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));
                 let error = key.and_then(|cell| formula_error_with_entry(sheet, cell, entry));
                 if let Some(found) = error {
-                    self.set_error(dst, found);
+                    self.set_error(slot, (found, KIND_STRING));
                 } else {
-                    self.set_kind(dst, KIND_NUMBER);
-                    self.write(self.numbers_start, dst, payload_num(payload).to_le_bytes());
+                    self.set_kind(slot, KIND_NUMBER);
+                    self.write(self.numbers_start, slot, payload_num(payload).to_le_bytes());
                 }
             }
-            _ => self.set_kind(dst, stored_kind),
+            _ => self.set_kind(slot, stored_kind),
         }
     }
 
-    fn set_kind(&mut self, dst: usize, kind: u8) {
-        if let Some(slot) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + dst) {
-            *slot = kind;
+    fn set_kind(&mut self, slot: usize, kind: u8) {
+        if let Some(kind_byte) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + slot) {
+            *kind_byte = kind;
         }
     }
 
-    /// Show `error`'s sentinel text in cell `dst`.
-    fn set_error(&mut self, dst: usize, error: FormulaError) {
+    /// Show an error's sentinel in the cell at `slot`, of its kind (`SheetData::stored_error`).
+    fn set_error(&mut self, slot: usize, (error, kind): (FormulaError, u8)) {
         let local = local_error_index(error, &mut self.error_slots, &mut self.strings);
-        self.set_kind(dst, KIND_STRING);
-        self.write(self.string_index_start, dst, local.to_le_bytes());
+        self.set_kind(slot, kind);
+        self.write(self.string_index_start, slot, local.to_le_bytes());
     }
 
-    /// Write cell `dst`'s `N`-byte value into the section at `section_start`.
+    /// Write the `N`-byte value of the cell at `slot` into the section at `section_start`.
     #[inline(always)]
-    fn write<const N: usize>(&mut self, section_start: usize, dst: usize, bytes: [u8; N]) {
-        let at = section_start + dst * N;
-        if let Some(slot) = self.packed.get_mut(at..at + N) {
-            slot.copy_from_slice(&bytes);
+    fn write<const N: usize>(&mut self, section_start: usize, slot: usize, bytes: [u8; N]) {
+        let at = section_start + slot * N;
+        if let Some(value_bytes) = self.packed.get_mut(at..at + N) {
+            value_bytes.copy_from_slice(&bytes);
         }
     }
 
-    /// Cell `dst`'s `N`-byte value in the section at `section_start`.
-    fn read<const N: usize>(&self, section_start: usize, dst: usize) -> Option<[u8; N]> {
-        let at = section_start + dst * N;
+    /// The `N`-byte value of the cell at `slot` in the section at `section_start`.
+    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> Option<[u8; N]> {
+        let at = section_start + slot * N;
         self.packed.get(at..at + N)?.try_into().ok()
     }
 
-    fn kind(&self, dst: usize) -> u8 {
+    fn kind(&self, slot: usize) -> u8 {
         self.packed
-            .get(WINDOW_PACKED_HEADER_BYTES + dst)
+            .get(WINDOW_PACKED_HEADER_BYTES + slot)
             .copied()
             .unwrap_or(KIND_EMPTY)
     }
 
-    fn number(&self, dst: usize) -> f64 {
-        self.read(self.numbers_start, dst)
+    fn number(&self, slot: usize) -> f64 {
+        self.read(self.numbers_start, slot)
             .map_or(0.0, f64::from_le_bytes)
     }
 
-    fn pool_string_id(&self, dst: usize) -> u32 {
-        self.read(self.string_ids_start, dst)
+    fn pool_string_id(&self, slot: usize) -> u32 {
+        self.read(self.string_ids_start, slot)
             .map_or(NO_STRING, u32::from_le_bytes)
     }
 
-    fn local_string_id(&self, dst: usize) -> i32 {
-        self.read(self.string_index_start, dst)
+    fn local_string_id(&self, slot: usize) -> i32 {
+        self.read(self.string_index_start, slot)
             .map_or(-1, i32::from_le_bytes)
     }
 
@@ -942,15 +1012,14 @@ impl WindowCells {
 /// visible window holds a handful of distinct styles, so a scan beats a
 /// per-frame `HashMap` allocation and hashing on the 60Hz render path.
 fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
-    if let Some(pos) = style_dict.iter().position(|&s| s == style_id) {
-        return pos as u32;
+    if let Some(local_index) = style_dict.iter().position(|&s| s == style_id) {
+        return local_index as u32;
     }
     style_dict.push(style_id);
     (style_dict.len() - 1) as u32
 }
 
-/// Window-local index of a formula-error sentinel; `slots` has one entry per
-/// `FormulaError` variant and requires no allocation.
+/// Window-local index of an error's sentinel, with one slot per `FormulaError`.
 fn local_error_index(
     error: FormulaError,
     slots: &mut [i32; FormulaError::COUNT],
@@ -964,399 +1033,6 @@ fn local_error_index(
     *slot
 }
 
-/// A window's conditional-format result: the rules that reach it, each
-/// cell's matches among them, and the resolved thresholds of its scales.
-#[derive(Default)]
-struct CondWindow {
-    /// Indices of the rules whose range meets the window, in rule order.
-    active: Vec<u32>,
-    /// [`CondWindow::words`] words per cell, row-major: bit `i` of word `w`
-    /// set means rule `active[w * 32 + i]` holds at the cell.
-    masks: Vec<u32>,
-    /// The thresholds of each active colour scale, data bar and icon set,
-    /// in `active` order.
-    values: Vec<f64>,
-}
-
-impl CondWindow {
-    /// Mask words per cell.
-    const fn words(&self) -> usize {
-        self.active.len().div_ceil(MASK_BITS)
-    }
-
-    /// Length in words of the packed section: the count of active rules,
-    /// the active rules, then the masks. Empty when no rule reaches the
-    /// window, so rule-free windows pay nothing.
-    const fn section_len(&self) -> usize {
-        if self.active.is_empty() {
-            0
-        } else {
-            1 + self.active.len() + self.masks.len()
-        }
-    }
-}
-
-/// The rows a window shows: the data row of each window row, and the
-/// lowest and highest of them.
-struct WindowRows<F> {
-    at: F,
-    first: u32,
-    last: u32,
-}
-
-/// Per-cell conditional-format matches for one window over the rules whose
-/// range meets it, as [`CondWindow`] lays them out. Value predicates read
-/// the window's output arrays: the displayed values, formula results and
-/// error sentinels included. Formula rules evaluate at each covered cell;
-/// top, average, duplicate and scale rules read their range once for the
-/// window. A matched stop-if-true rule ends the cell.
-fn cond_matches_for_window<F: Fn(usize) -> u32>(
-    store: &CellStore,
-    sheet_index: usize,
-    rows: &WindowRows<F>,
-    cols: &[u32],
-    cells: &WindowCells,
-) -> CondWindow {
-    let n_rows = cells.n_rows;
-    let rules = store.conditional_rules.for_sheet(sheet_index);
-    if rules.is_empty() || n_rows == 0 || cols.is_empty() {
-        return CondWindow::default();
-    }
-
-    let first_col = cols.iter().copied().min().unwrap_or_default();
-    let last_col = cols.iter().copied().max().unwrap_or_default();
-    let mut evaluation = WindowRules {
-        store,
-        sheet: sheet_index,
-        cells,
-        rules: Vec::new(),
-        results: FormulaResults::default(),
-        row_holds: Vec::new(),
-    };
-    let mut active = Vec::new();
-    for (index, rule) in rules.iter().enumerate() {
-        if rule.r0 <= rows.last
-            && rule.r1 >= rows.first
-            && rule.c0 <= last_col
-            && rule.c1 >= first_col
-        {
-            active.push(index as u32);
-            evaluation.add(rule);
-        }
-    }
-    if active.is_empty() {
-        return CondWindow::default();
-    }
-
-    let words = active.len().div_ceil(MASK_BITS);
-    let n_cols = cols.len();
-    let mut masks = vec![0u32; n_rows * n_cols * words];
-    for (ri, row_masks) in masks.chunks_exact_mut(n_cols * words).enumerate() {
-        let data_row = (rows.at)(ri);
-        evaluation.row_holds.fill(None);
-        for (cj, (&col, cell_masks)) in cols
-            .iter()
-            .zip(row_masks.chunks_exact_mut(words))
-            .enumerate()
-        {
-            evaluation.mark_cell(ri * n_cols + cj, (data_row, col), cell_masks);
-        }
-    }
-    CondWindow {
-        active,
-        masks,
-        values: evaluation.into_values(),
-    }
-}
-
-/// The rules that reach one window, each with what it read from its range.
-struct WindowRules<'a> {
-    store: &'a CellStore,
-    sheet: usize,
-    cells: &'a WindowCells,
-    rules: Vec<WindowRule<'a>>,
-    results: FormulaResults,
-    /// The current row's result of each rule that holds alike across it.
-    row_holds: Vec<Option<bool>>,
-}
-
-impl<'a> WindowRules<'a> {
-    fn add(&mut self, rule: &'a CondRule) {
-        let stats = rule.range_stats(self.store, self.sheet, &mut self.results);
-        self.rules.push((rule, stats));
-        self.row_holds.push(None);
-    }
-
-    /// Sets in `masks` the bit of each rule that holds at window cell `dst`,
-    /// which shows data cell `target`. One loop over the rules, with the
-    /// fields borrowed once: it runs for every cell and rule of the window.
-    fn mark_cell(&mut self, dst: usize, target: (u32, u32), masks: &mut [u32]) {
-        let Self {
-            store,
-            sheet,
-            cells,
-            rules,
-            results,
-            row_holds,
-        } = self;
-        let (row, col) = target;
-        let kind = cells.kind(dst);
-        for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
-            if !rule.covers(target) {
-                continue;
-            }
-            let (pred, anchor) = rule.pred_and_anchor();
-            let hit = match pred {
-                CondPred::Formula(formula) => {
-                    let cell = CoveredCell {
-                        target,
-                        shift: (
-                            i64::from(row) - i64::from(anchor.0),
-                            i64::from(col) - i64::from(anchor.1),
-                        ),
-                    };
-                    if rule.same_across_row {
-                        *known.get_or_insert_with(|| formula.holds(store, *sheet, cell, results))
-                    } else {
-                        formula.holds(store, *sheet, cell, results)
-                    }
-                }
-                CondPred::Top { .. } | CondPred::Average { .. } => {
-                    kind == KIND_NUMBER
-                        && stats
-                            .as_deref()
-                            .is_some_and(|read| read.number_holds(cells.number(dst)))
-                }
-                CondPred::Duplicate { unique } => {
-                    let count = stats
-                        .as_deref()
-                        .map_or(0, |read| read.count_at(cells, dst, &store.strings));
-                    if *unique {
-                        count == 1
-                    } else {
-                        count > 1
-                    }
-                }
-                CondPred::Scale(_) => kind == KIND_NUMBER,
-                predicate @ (CondPred::GtNum(_)
-                | CondPred::LtNum(_)
-                | CondPred::EqNum(_)
-                | CondPred::EqStr(_)
-                | CondPred::EqEmpty
-                | CondPred::Contains { .. }
-                | CondPred::Areas(_)) => cond_pred_matches(
-                    predicate,
-                    kind,
-                    cells.number(dst),
-                    cell_text(
-                        cells.pool_string_id(dst),
-                        cells.local_string_id(dst),
-                        &store.strings,
-                        &cells.strings,
-                    ),
-                ),
-            };
-            if !hit {
-                continue;
-            }
-            if let Some(word) = masks.get_mut(local / MASK_BITS) {
-                *word |= 1 << (local % MASK_BITS);
-            }
-            if rule.stop_if_true {
-                break;
-            }
-        }
-    }
-
-    /// The resolved thresholds of the scale rules, in rule order.
-    fn into_values(self) -> Vec<f64> {
-        let mut values = Vec::new();
-        for (_, stats) in self.rules {
-            if let Some(RangeStats::Thresholds(thresholds)) = stats.as_deref() {
-                values.extend_from_slice(thresholds);
-            }
-        }
-        values
-    }
-}
-
-/// What a rule that reads its whole range read from it.
-enum RangeStats {
-    /// A Top/Bottom or Average rule: numbers past `bound` hold (below it
-    /// with `low`), and the bound itself with `or_equal`.
-    Bound {
-        bound: f64,
-        low: bool,
-        or_equal: bool,
-    },
-    /// A Duplicate rule: how often each value occurs.
-    Counts(ValueCounts),
-    /// A scale: each threshold's value, NaN when the range has no number.
-    Thresholds(Vec<f64>),
-}
-
-impl RangeStats {
-    /// What `rule` reads from its range; none for a rule that tests only
-    /// its own cell.
-    fn read(
-        store: &CellStore,
-        sheet: usize,
-        rule: &CondRule,
-        results: &mut FormulaResults,
-    ) -> Option<Self> {
-        Some(match rule.pred_and_anchor().0 {
-            CondPred::Top {
-                rank,
-                percent,
-                bottom,
-            } => Self::Bound {
-                bound: top_bound(
-                    &mut range_numbers(store, sheet, rule),
-                    *rank,
-                    *percent,
-                    *bottom,
-                ),
-                low: *bottom,
-                or_equal: true,
-            },
-            CondPred::Average {
-                below,
-                or_equal,
-                std_devs,
-            } => Self::Bound {
-                bound: average_bound(&range_numbers(store, sheet, rule), *below, *std_devs),
-                low: *below,
-                or_equal: *or_equal,
-            },
-            CondPred::Duplicate { .. } => Self::Counts(ValueCounts::read(store, sheet, rule)),
-            CondPred::Scale(points) => {
-                Self::Thresholds(scale_thresholds(store, (sheet, rule), points, results))
-            }
-            CondPred::GtNum(_)
-            | CondPred::LtNum(_)
-            | CondPred::EqNum(_)
-            | CondPred::EqStr(_)
-            | CondPred::EqEmpty
-            | CondPred::Contains { .. }
-            | CondPred::Formula(_)
-            | CondPred::Areas(_) => return None,
-        })
-    }
-
-    /// Whether `number` passes a Top/Bottom or Average bound.
-    fn number_holds(&self, number: f64) -> bool {
-        match self {
-            Self::Bound {
-                bound,
-                low,
-                or_equal,
-            } => {
-                let past = if *low {
-                    number < *bound
-                } else {
-                    number > *bound
-                };
-                past || (*or_equal && number == *bound)
-            }
-            Self::Counts(_) | Self::Thresholds(_) => false,
-        }
-    }
-
-    /// How often the value of window cell `dst` occurs in a Duplicate rule's range.
-    fn count_at(&self, cells: &WindowCells, dst: usize, strings: &StringStorage) -> u32 {
-        match self {
-            Self::Counts(counts) => counts.of(cells, dst, strings),
-            Self::Bound { .. } | Self::Thresholds(_) => 0,
-        }
-    }
-}
-
-/// How often each value occurs in a range: numbers by value, text without
-/// regard to case, as Excel's Duplicate Values compares them. The map types
-/// are ones the engine already has, so they add no code.
-#[derive(Default)]
-struct ValueCounts {
-    numbers: FxHashMap<u64, u32>,
-    texts: FxHashMap<String, usize>,
-    /// FALSE, then TRUE.
-    logicals: [u32; 2],
-}
-
-impl ValueCounts {
-    fn read(store: &CellStore, sheet: usize, rule: &CondRule) -> Self {
-        let mut counts = Self::default();
-        visit_rule_values(store, sheet, rule, &mut |value| match value {
-            Shown::Number(number) => *counts.numbers.entry(number_key(number)).or_default() += 1,
-            Shown::Text(text) => *counts.texts.entry(text.to_lowercase()).or_default() += 1,
-            Shown::Logical(logical) => {
-                if let Some(count) = counts.logicals.get_mut(usize::from(logical)) {
-                    *count += 1;
-                }
-            }
-        });
-        counts
-    }
-
-    /// How often the value of window cell `dst` occurs.
-    fn of(&self, cells: &WindowCells, dst: usize, strings: &StringStorage) -> u32 {
-        match cells.kind(dst) {
-            KIND_NUMBER => self.numbers.get(&number_key(cells.number(dst))).copied(),
-            KIND_BOOL => self
-                .logicals
-                .get(usize::from(cells.number(dst) != 0.0))
-                .copied(),
-            KIND_STRING => strings
-                .get(cells.pool_string_id(dst))
-                .and_then(|text| self.texts.get(&text.to_lowercase()))
-                .map(|&count| u32::try_from(count).unwrap_or(u32::MAX)),
-            _ => None,
-        }
-        .unwrap_or_default()
-    }
-}
-
-/// A number's key for counting: its bits, with -0 counted as 0.
-fn number_key(number: f64) -> u64 {
-    if number == 0.0 {
-        0
-    } else {
-        number.to_bits()
-    }
-}
-
-/// The value a range cell shows, as range statistics read it.
-enum Shown<'a> {
-    Number(f64),
-    Text(&'a str),
-    Logical(bool),
-}
-
-/// Calls `visit` with the value of each loaded cell of `rule`'s range,
-/// clipped to the sheet, that holds a number, text or a logical value;
-/// blanks and errors are left out, as Excel's rules leave them out. The
-/// visitor is dynamic, so the range walk is compiled once for every rule.
-fn visit_rule_values<'a>(
-    store: &'a CellStore,
-    sheet: usize,
-    rule: &CondRule,
-    visit: &mut dyn FnMut(Shown<'a>),
-) {
-    let Some(data) = store.sheets.get(sheet) else {
-        return;
-    };
-    let single = [[rule.r0, rule.c0, rule.r1, rule.c1]];
-    let areas: &[[u32; 4]] = if let CondPred::Areas(area_rule) = &rule.pred {
-        &area_rule.areas
-    } else {
-        &single
-    };
-    for &[r0, c0, r1, c1] in areas {
-        let rows = r0 as usize..(r1 as usize + 1).min(data.cells.row_count());
-        let col_end = (c1 as usize + 1).min(data.cells.n_cols());
-        visit_area_values(store, data, (rows, c0 as usize..col_end), visit);
-    }
-}
-
 /// [`visit_rule_values`] over the rows and columns of one area.
 fn visit_area_values<'a>(
     store: &'a CellStore,
@@ -1366,7 +1042,7 @@ fn visit_area_values<'a>(
 ) {
     for col in cols {
         visit_column_cells(data, rows.clone(), col, |row, resolved| {
-            let Some((kind, payload, _)) = resolved else {
+            let Some(StyledCell { kind, payload, .. }) = resolved else {
                 return;
             };
             let shown = match kind {
@@ -1411,18 +1087,24 @@ fn range_numbers(store: &CellStore, sheet: usize, rule: &CondRule) -> Vec<f64> {
     numbers
 }
 
-/// The `rank`th highest of `numbers` (lowest with `bottom`), or with
-/// `percent` the one `rank` percent of the way down, counting at least one;
-/// NaN when there are no numbers.
-fn top_bound(numbers: &mut [f64], rank: f64, percent: bool, bottom: bool) -> f64 {
+/// How many of a range's numbers a Top/Bottom rule keeps: a count of items,
+/// or a percent of the range's numbers.
+#[derive(Clone, Copy)]
+enum TopRank {
+    Items(f64),
+    Percent(f64),
+}
+
+/// The `rank`th highest of `numbers` (lowest with `bottom`), counting at
+/// least one; NaN when there are no numbers.
+fn top_bound(numbers: &mut [f64], rank: TopRank, bottom: bool) -> f64 {
     let count = numbers.len();
     if count == 0 {
         return f64::NAN;
     }
-    let wanted = if percent {
-        (count as f64 * rank / 100.0).floor()
-    } else {
-        rank.floor()
+    let wanted = match rank {
+        TopRank::Items(items) => items.floor(),
+        TopRank::Percent(percent) => (count as f64 * percent / 100.0).floor(),
     };
     let nth = (wanted.max(1.0) as usize).min(count) - 1;
     let index = if bottom { nth } else { count - 1 - nth };
@@ -1471,13 +1153,12 @@ fn scale_thresholds(
         .map(|point| {
             let value = point.formula.as_ref().map_or(point.value, |formula| {
                 results.clear();
-                match store.eval_conditional_ast(
-                    formula,
+                let place = ConditionalPlace {
                     sheet,
-                    rule.pred_and_anchor().1,
-                    (0, 0),
-                    results,
-                ) {
+                    target: rule.pred_and_anchor().1,
+                    shift: (0, 0),
+                };
+                match store.eval_conditional_ast(formula, place, results) {
                     Value::Number(number) => number,
                     Value::Bool(_) | Value::Text(_) | Value::Blank | Value::Error(_) => f64::NAN,
                 }
@@ -1497,18 +1178,25 @@ fn scale_thresholds(
         .collect()
 }
 
-fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) -> bool {
+fn cond_pred_matches(pred: &CondPred, kind: u8, number: f64, text: Option<&str>) -> bool {
     match pred {
-        CondPred::GtNum(v) => kind == KIND_NUMBER && num > *v,
-        CondPred::LtNum(v) => kind == KIND_NUMBER && num < *v,
-        CondPred::EqNum(v) => kind == KIND_NUMBER && num == *v,
+        CondPred::GtNum(bound) => kind == KIND_NUMBER && number > *bound,
+        CondPred::LtNum(bound) => kind == KIND_NUMBER && number < *bound,
+        CondPred::EqNum(bound) => kind == KIND_NUMBER && number == *bound,
         CondPred::EqEmpty => kind == KIND_EMPTY,
-        CondPred::EqStr(s) => kind == KIND_STRING && text == Some(s.as_str()),
+        CondPred::EqStr(expected) => {
+            matches!(kind, KIND_STRING | KIND_ERROR) && text == Some(expected.as_str())
+        }
         CondPred::Contains { needle, match_case } => {
-            if kind != KIND_STRING || needle.is_empty() {
+            if !matches!(kind, KIND_STRING | KIND_ERROR) || needle.is_empty() {
                 return false;
             }
-            text.is_some_and(|hay| matches_needle(hay, needle, !match_case, false))
+            let text_needle = TextNeedle {
+                text: needle,
+                case_insensitive: !match_case,
+                whole_cell: false,
+            };
+            text.is_some_and(|hay| text_needle.matches(hay))
         }
         CondPred::Formula(_)
         | CondPred::Top { .. }
@@ -1519,8 +1207,7 @@ fn cond_pred_matches(pred: &CondPred, kind: u8, num: f64, text: Option<&str>) ->
     }
 }
 
-/// Displayed text of a window cell: pooled user/formula text, or the
-/// window-local list (formula error sentinels).
+/// Displayed text of a window cell: pooled text, or a window-local error sentinel.
 fn cell_text<'a>(
     pool_id: u32,
     local_id: i32,
@@ -1539,7 +1226,7 @@ fn cell_text<'a>(
 const WINDOW_PACKED_MAGIC: u32 = 0x3157_4e53;
 /// Version 2 lists the rules that reach the window before the masks.
 const WINDOW_PACKED_VERSION: u32 = 2;
-const WINDOW_PACKED_HEADER_BYTES: usize = 10 * std::mem::size_of::<u32>();
+const WINDOW_PACKED_HEADER_BYTES: usize = 10 * size_of::<u32>();
 
 /// A bulk window of resolved cells, row-major over `n_rows x n_cols`.
 #[derive(Debug)]
@@ -1570,8 +1257,7 @@ impl WindowView {
     }
 
     pub(crate) fn empty(epoch: u32) -> Self {
-        let cells = WindowCells::new(0, 0).expect("an empty window has no cells");
-        Self::new(epoch, cells, CondWindow::default())
+        Self::new(epoch, WindowCells::empty(), CondWindow::default())
     }
 }
 
@@ -1585,6 +1271,10 @@ impl WindowView {
     /// valid only within that epoch (see `CellStore::string_pool_epoch`).
     #[wasm_bindgen(js_name = stringPoolEpoch)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn string_pool_epoch(&self) -> u32 {
         self.string_pool_epoch
     }
@@ -1594,6 +1284,10 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nRows)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn n_rows(&self) -> u32 {
         self.n_rows
     }
@@ -1603,6 +1297,10 @@ impl WindowView {
     /// @enginePublic Result dimensions let engine hosts interpret a window without core.
     #[wasm_bindgen(getter, js_name = nCols)]
     #[must_use]
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "wasm_bindgen exports cannot be const"
+    )]
     pub fn n_cols(&self) -> u32 {
         self.n_cols
     }

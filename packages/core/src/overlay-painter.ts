@@ -623,7 +623,7 @@ export class OverlayPainter {
 
   private get_presence_color_context(): CanvasRenderingContext2D | null {
     if (this.presence_color_context !== undefined) return this.presence_color_context;
-    this.presence_color_context = document.createElement("canvas").getContext("2d");
+    this.presence_color_context = h("canvas").getContext("2d");
     return this.presence_color_context;
   }
 
@@ -1474,13 +1474,16 @@ export class OverlayPainter {
   ): void {
     let label = this.presence_label_pool[this.presence_label_cursor];
     if (!label) {
-      label = document.createElement("div");
-      label.className = "sheetwrite-presence-label";
-      label.setAttribute("role", "img");
-      label.style.position = "absolute";
-      label.style.pointerEvents = "none";
-      label.style.boxSizing = "border-box";
-      label.style.zIndex = "3";
+      label = h("div", {
+        class: "sheetwrite-presence-label",
+        role: "img",
+        style: {
+          position: "absolute",
+          pointerEvents: "none",
+          boxSizing: "border-box",
+          zIndex: "3",
+        },
+      });
       this.presence_label_pool[this.presence_label_cursor] = label;
       this.overlay.appendChild(label);
     } else if (label.style.display === "none") {
@@ -1738,7 +1741,7 @@ export class OverlayPainter {
     }
     let element = this.tip_element;
     if (!element) {
-      element = h("div", { className: "sheetwrite-tooltip sheetwrite-fill-tip", role: "tooltip" });
+      element = h("div", { class: "sheetwrite-tooltip sheetwrite-fill-tip", role: "tooltip" });
       this.popups.appendChild(element);
       this.tip_element = element;
     }
@@ -1779,8 +1782,8 @@ export class OverlayPainter {
         "button",
         {
           type: "button",
-          className: "sheetwrite-icon-button sheetwrite-auto-fill-options",
-          "data-size": "sm",
+          class: "sheetwrite-icon-button sheetwrite-auto-fill-options",
+          "data-density": "compact",
           title: "Auto Fill Options",
           "aria-label": "Auto Fill Options",
           "aria-haspopup": "menu",
@@ -1902,15 +1905,17 @@ export class OverlayPainter {
 
   /**
    * The filter button of each header cell in view of the worksheet's
-   * AutoFilter and of each table's (see `paint_filter_button`).
+   * AutoFilter and of each table's (see `paint_filter_button`), but those
+   * Table Design › Filter Button hides.
    */
   private paint_filter_buttons(sheet: Sheet, frame: ButtonFrame): void {
-    for (const { autoFilter: auto_filter, filters } of filterScopes(sheet)) {
+    for (const { autoFilter: auto_filter, filters, hiddenButtons: hidden } of filterScopes(sheet)) {
       const range = auto_filter?.range;
       const row = range ? this.deps.toViewRow(range.start.row) : null;
       if (!range || row === null) continue;
       for (let col = range.start.col; col <= range.end.col; col++) {
-        this.paint_filter_button(row, col, filters.has(col), false, frame);
+        if (hidden?.has(col) !== true)
+          this.paint_filter_button(row, col, filters.has(col), false, frame);
       }
     }
   }
@@ -2094,7 +2099,7 @@ export class OverlayPainter {
     let card = this.input_message;
     if (!card) {
       card = h("div", {
-        className: "sheetwrite-card sheetwrite-input-message",
+        class: "sheetwrite-card sheetwrite-input-message",
         "aria-hidden": "true",
       });
       card.style.position = "absolute";
@@ -2127,11 +2132,14 @@ export class OverlayPainter {
   ): HTMLDivElement {
     let el = this.pool[this.cursor];
     if (!el) {
-      el = document.createElement("div");
-      el.style.position = "absolute";
-      el.style.pointerEvents = "none";
-      el.style.outlineOffset = "-1px";
-      el.style.boxSizing = "border-box";
+      el = h("div", {
+        style: {
+          position: "absolute",
+          pointerEvents: "none",
+          outlineOffset: "-1px",
+          boxSizing: "border-box",
+        },
+      });
       this.pool[this.cursor] = el;
       this.overlay.appendChild(el);
     } else if (el.style.display === "none") {

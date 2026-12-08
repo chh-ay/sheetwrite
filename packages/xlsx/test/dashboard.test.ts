@@ -192,3 +192,51 @@ it("writes an empty worksheet for a dashboard exported without computed values",
   const bytes = await backend.toXlsxWorkbook(snapshot());
   expect(partText(bytes, "xl/worksheets/sheet2.xml")).not.toContain("<c ");
 });
+
+// OOXML has no literal categories with levels, and Excel draws nothing for a reference to
+// `#REF!`, so the chart's points are written under the chart and its categories read them.
+it("writes the points of a chart with category levels under it when no pivot item holds them", async () => {
+  const series = {
+    name: "Sum of Amount",
+    values: [2, 1, 3],
+    categories: ["Online", "Retail", "Retail"],
+    categoryLevels: [{ labels: ["East", null, "West"], formats: [null, null, null] }],
+    numberFormats: ["0.00", "0.00", "0.00"],
+    categoryFormats: [null, null, null],
+    numberLocale: null,
+    truncated: false,
+    referenceError: false,
+  };
+  const chart_only: DashboardExport[] = [
+    {
+      sheet: "dash",
+      items: [
+        {
+          id: "chart-item",
+          cells: [],
+          numberFormats: [],
+          chart: { chart: CHART, series: [series] },
+        },
+      ],
+    },
+  ];
+  const bytes = await backend.toXlsxWorkbook(snapshot(), undefined, { dashboards: chart_only });
+  const texts = cellTexts(bytes, "xl/worksheets/sheet2.xml");
+  // The chart item's box starts at A5: the series name heads its values, the regions sit left of
+  // the segments.
+  expect(["C5", "A6", "B6", "B7", "A8", "B8"].map((ref) => texts.get(ref))).toEqual([
+    "Sum of Amount",
+    "East",
+    "Online",
+    "Retail",
+    "West",
+    "Retail",
+  ]);
+  const chart = partText(
+    bytes,
+    partNames(bytes).find((name) => name.startsWith("xl/charts/")) ?? "",
+  );
+  expect(chart).toContain("<c:cat><c:multiLvlStrRef><c:f>&apos;Dash&apos;!$A$6:$B$8</c:f>");
+  expect(chart).toContain("<c:val><c:numRef><c:f>&apos;Dash&apos;!$C$6:$C$8</c:f>");
+  expect(chart).not.toContain("#REF!");
+});

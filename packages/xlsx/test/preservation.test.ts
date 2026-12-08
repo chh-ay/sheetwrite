@@ -304,7 +304,9 @@ describe("XLSX unmodelled-part preservation", () => {
     );
     const table = partText(saved, "xl/tables/table1.xml");
     expect(table).toContain('tableType="queryTable"');
-    expect(table).toContain('<tableColumn id="3" queryTableFieldId="3" name="Field3"');
+    expect(table).toContain(
+      '<tableColumn id="3" uniqueName="3" name="Field3" queryTableFieldId="3"',
+    );
     expect(partText(saved, "xl/tables/_rels/table1.xml.rels")).toContain(
       'Target="../queryTables/queryTable1.xml"',
     );

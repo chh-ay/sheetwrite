@@ -241,7 +241,9 @@ const fn ascii_upper(byte: u8) -> u8 {
     }
 }
 
-fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
+/// How a registered upper-case function name sorts against `input`, a name
+/// in any letter case: by length, then byte by byte as upper case.
+pub(super) fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
     let length_order = registered.len().cmp(&input.len());
 
     if length_order != Ordering::Equal {
@@ -295,6 +297,13 @@ macro_rules! define_function_registry {
                 .map(|index| FUNCTION_ALIASES[index].1)
         }
 
+        #[cfg_attr(
+            not(feature = "analysis"),
+            allow(
+                clippy::missing_const_for_fn,
+                reason = "with the analysis feature it reads the family table, which a const fn cannot"
+            )
+        )]
         pub(super) fn func_name(func: Func) -> &'static str {
             match func {
                 $(Func::$variant => $canonical,)+
@@ -306,11 +315,31 @@ macro_rules! define_function_registry {
                 Func::Analysis(id) => crate::eval::analysis::name(id),
             }
         }
+
+        /// The index of `func`'s argument shape in `signatures::PROFILES`,
+        /// found from its name at compile time; 0 checks nothing.
+        #[cfg_attr(
+            not(feature = "analysis"),
+            expect(
+                clippy::missing_const_for_fn,
+                reason = "with the analysis feature it reads the family table, which a const fn cannot"
+            )
+        )]
+        pub(super) fn func_profile(func: Func) -> u8 {
+            match func {
+                $(Func::$variant => const { super::signatures::profile_of($canonical) },)+
+                Func::AnchorArray | Func::Union | Func::Intersect | Func::Single => 0,
+                #[cfg(feature = "analysis")]
+                Func::Analysis(id) => crate::eval::analysis::profile(id),
+            }
+        }
     };
 }
 
 #[cfg(feature = "analysis")]
 pub(crate) fn function_names() -> Vec<String> {
+    use crate::convert::{u32_from_usize, usize_from_u32};
+
     let names: Vec<&str> = FUNCTION_NAMES
         .iter()
         .chain(FUNCTION_ALIASES.iter())
@@ -318,13 +347,13 @@ pub(crate) fn function_names() -> Vec<String> {
         .chain(crate::eval::analysis::names())
         .collect();
     // The shared index sort: a sort of `String`s would compile its own copy.
-    let mut order: Vec<u32> = (0..names.len() as u32).collect();
+    let mut order: Vec<u32> = (0..u32_from_usize(names.len())).collect();
     crate::sorting::sort_indices_by(&mut order, &mut |left, right| {
-        names[left as usize].cmp(names[right as usize])
+        names[usize_from_u32(left)].cmp(names[usize_from_u32(right)])
     });
     let mut sorted: Vec<String> = order
         .iter()
-        .map(|&index| names[index as usize].to_owned())
+        .map(|&index| names[usize_from_u32(index)].to_owned())
         .collect();
     sorted.dedup();
 

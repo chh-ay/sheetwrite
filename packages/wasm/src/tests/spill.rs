@@ -2,9 +2,12 @@
 //! spill references and spills sized from cells.
 
 use super::*;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
-#[test]
-fn dynamic_arrays_spill_resize_obstruct_persist_and_invalidate_dependents() {
+/// A sheet with 3, 1, 3, 2 in A1:A4 and TRUE, FALSE, TRUE, TRUE in B1:B4;
+/// FILTER, SORT and UNIQUE over them in D1:F1, `=A1:A4` in G1 and in H1
+/// with 99 in H3 obstructing H1's spill, and `=D3` in C8; recomputed.
+fn spill_store() -> (CellStore, usize) {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(9, 12);
     for (row, value) in [3.0, 1.0, 3.0, 2.0].into_iter().enumerate() {
@@ -21,7 +24,12 @@ fn dynamic_arrays_spill_resize_obstruct_persist_and_invalidate_dependents() {
     store.set_formula(sheet, 0, 7, "=A1:A4", 15);
     store.set_formula(sheet, 7, 2, "=D3", 0);
     store.recompute(sheet);
+    (store, sheet)
+}
 
+#[test]
+fn dynamic_arrays_spill_their_results_below_the_anchor() {
+    let (store, sheet) = spill_store();
     assert_eq!(
         [0, 1, 2].map(|row| number(&store, sheet, row, 3)),
         [3.0, 3.0, 2.0]
@@ -41,8 +49,25 @@ fn dynamic_arrays_spill_resize_obstruct_persist_and_invalidate_dependents() {
     assert_eq!(store.formula_source(sheet, 1, 3), None);
     assert_eq!(store.spill_anchor_row(sheet, 2, 3), 0);
     assert_eq!(store.spill_anchor_col(sheet, 2, 3), 3);
+}
+
+#[test]
+fn an_obstructed_spill_is_an_error_until_the_obstruction_is_cleared() {
+    let (mut store, sheet) = spill_store();
     assert_eq!(string(&store, sheet, 0, 7).as_deref(), Some("#SPILL!"));
     assert_close(number(&store, sheet, 2, 7), 99.0);
+
+    store.clear_cell(sheet, 2, 7, 0);
+    store.recompute(sheet);
+    assert_eq!(
+        [0, 1, 2, 3].map(|row| number(&store, sheet, row, 7)),
+        [3.0, 1.0, 3.0, 2.0]
+    );
+}
+
+#[test]
+fn a_resized_spill_invalidates_a_dependent_of_its_dropped_cell() {
+    let (mut store, sheet) = spill_store();
     assert_close(number(&store, sheet, 7, 2), 2.0);
 
     store.set_bool(sheet, 3, 1, false, 0);
@@ -51,13 +76,14 @@ fn dynamic_arrays_spill_resize_obstruct_persist_and_invalidate_dependents() {
     assert_close(number(&store, sheet, 1, 3), 3.0);
     assert_eq!(store.get_cell(sheet, 2, 3).kind(), KIND_EMPTY);
     assert_close(number(&store, sheet, 7, 2), 0.0);
+}
 
-    store.clear_cell(sheet, 2, 7, 0);
+#[test]
+fn a_range_snapshot_persists_a_spill_as_its_anchor_formula() {
+    let (mut store, sheet) = spill_store();
+    // FILTER now spills two rows, leaving D3 empty.
+    store.set_bool(sheet, 3, 1, false, 0);
     store.recompute(sheet);
-    assert_eq!(
-        [0, 1, 2, 3].map(|row| number(&store, sheet, row, 7)),
-        [3.0, 1.0, 3.0, 2.0]
-    );
 
     let snapshot = store
         .capture_range(sheet, 0, 3, 3, 1)
@@ -78,7 +104,7 @@ fn dynamic_array_errors_and_resource_caps_fail_closed() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 4);
     for row in 0..4 {
-        store.set_number(sheet, row, 0, row as f64, 0);
+        store.set_number(sheet, row, 0, f64_from_usize(row), 0);
         store.set_bool(sheet, row, 1, false, 0);
     }
     store.set_formula(sheet, 0, 2, "=FILTER(A1:A4,B1:B4)", 0);
@@ -105,7 +131,7 @@ fn spill_ownership_budget_is_store_wide_atomic_and_released() {
     let second = store.add_sheet(2, 3);
     for sheet in [first, second] {
         for row in 0..3 {
-            store.set_number(sheet, row, 0, row as f64 + 1.0, 0);
+            store.set_number(sheet, row, 0, f64_from_usize(row) + 1.0, 0);
         }
         store.set_formula(sheet, 0, 1, "=A1:A3", 0);
     }
@@ -205,11 +231,11 @@ mod spill_query_fixtures {
         store.recompute(sheet);
 
         assert_eq!(
-            store.sort_rows_multi(sheet, &[0, 1], &[1, 1], &[]),
+            store.sort_rows_multi(sheet, &[0, 1], &[1, 1], &[], &[], Vec::new()),
             vec![1, 3, 2, 0]
         );
         assert_eq!(
-            store.sort_rows_multi(sheet, &[0, 1], &[0, 1], &[]),
+            store.sort_rows_multi(sheet, &[0, 1], &[0, 1], &[], &[], Vec::new()),
             vec![2, 0, 1, 3]
         );
     }
@@ -221,12 +247,18 @@ mod spill_query_fixtures {
         let sheet = store.add_sheet(2, ROWS);
         store.set_formula(sheet, 0, 0, "=SEQUENCE(4096,2,8192,-1)", 0);
         store.recompute(sheet);
-        let ascending: Vec<u32> = (0..ROWS as u32).rev().collect();
-        let descending: Vec<u32> = (0..ROWS as u32).collect();
+        let ascending: Vec<u32> = (0..u32_from_usize(ROWS)).rev().collect();
+        let descending: Vec<u32> = (0..u32_from_usize(ROWS)).collect();
 
         for col in [0, 1] {
-            assert_eq!(store.sort_rows_multi(sheet, &[col], &[1], &[]), ascending);
-            assert_eq!(store.sort_rows_multi(sheet, &[col], &[0], &[]), descending);
+            assert_eq!(
+                store.sort_rows_multi(sheet, &[col], &[1], &[], &[], Vec::new()),
+                ascending
+            );
+            assert_eq!(
+                store.sort_rows_multi(sheet, &[col], &[0], &[], &[], Vec::new()),
+                descending
+            );
         }
     }
 }
@@ -343,7 +375,7 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
         let sheet = store.add_sheet(10, 60);
         store.set_number(sheet, 0, 9, 3.0, 0);
         for row in 0..20 {
-            store.set_number(sheet, row, 8, (row + 1) as f64, 0);
+            store.set_number(sheet, row, 8, f64_from_usize(row + 1), 0);
         }
         // Six copies stacked in column A, far enough apart to spill freely.
         for copy in 0..6 {
@@ -360,7 +392,7 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
             );
             assert_eq!(
                 store.spill_anchor_row(sheet, anchor + 1, 0),
-                anchor as u32,
+                u32_from_usize(anchor),
                 "{source} copy {copy}"
             );
         }

@@ -38,6 +38,41 @@ fn rows_only_grew(previous: &Table, table: &Table) -> bool {
         && table.row_end >= previous.row_end
 }
 
+/// The columns of a table whose first column is `col_start`, one for each
+/// id and name; `None` when an id or name is empty, over-long or repeated,
+/// or a name holds a character a structured reference cannot write.
+fn table_columns(
+    column_ids: Vec<String>,
+    column_names: Vec<String>,
+    col_start: usize,
+) -> Option<Vec<TableColumn>> {
+    let mut ids = FxHashSet::with_capacity_and_hasher(column_ids.len(), FxBuildHasher);
+    let mut names = FxHashSet::with_capacity_and_hasher(column_names.len(), FxBuildHasher);
+    let mut columns = Vec::with_capacity(column_ids.len());
+    for (column_index, (column_id, column_name)) in
+        column_ids.into_iter().zip(column_names).enumerate()
+    {
+        let column_key = workbook_name_key(&column_name);
+        if column_id.is_empty()
+            || column_id.encode_utf16().count() > MAX_TABLE_ID_UNITS
+            || column_name.is_empty()
+            || column_name.encode_utf16().count() > MAX_TABLE_NAME_UNITS
+            || column_name.contains(['[', ']', ','])
+            || column_name.starts_with(['@', '#'])
+            || !ids.insert(workbook_name_key(&column_id))
+            || !names.insert(column_key)
+        {
+            return None;
+        }
+        columns.push(TableColumn {
+            id: column_id,
+            name: column_name,
+            col: col_start as u32 + column_index as u32,
+        });
+    }
+    Some(columns)
+}
+
 #[wasm_bindgen]
 impl CellStore {
     /// Add the table `id`, or replace it, over the cells
@@ -52,7 +87,8 @@ impl CellStore {
     #[wasm_bindgen(js_name = setTable)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "wasm-bindgen export: JS passes flat scalars and typed arrays"
+        clippy::fn_params_excessive_bools,
+        reason = "wasm-bindgen export: JS passes flat scalars, typed arrays and booleans"
     )]
     pub fn set_table(
         &mut self,
@@ -84,7 +120,7 @@ impl CellStore {
             || col_end >= self.sheets[sheet].cells.n_cols()
             || col_end - col_start + 1 != column_ids.len()
             || (header_row && totals_row && row_start == row_end)
-            || !matches!(parse(name), Ok(crate::calc::Ast::Name(_)))
+            || !matches!(parse(name), Ok(Ast::Name(_)))
         {
             return false;
         }
@@ -100,30 +136,9 @@ impl CellStore {
         {
             return false;
         }
-        let mut ids = FxHashSet::with_capacity_and_hasher(column_ids.len(), FxBuildHasher);
-        let mut names = FxHashSet::with_capacity_and_hasher(column_names.len(), FxBuildHasher);
-        let mut columns = Vec::with_capacity(column_ids.len());
-        for (column_index, (column_id, column_name)) in
-            column_ids.into_iter().zip(column_names).enumerate()
-        {
-            let column_key = workbook_name_key(&column_name);
-            if column_id.is_empty()
-                || column_id.encode_utf16().count() > MAX_TABLE_ID_UNITS
-                || column_name.is_empty()
-                || column_name.encode_utf16().count() > MAX_TABLE_NAME_UNITS
-                || column_name.contains(['[', ']', ','])
-                || column_name.starts_with(['@', '#'])
-                || !ids.insert(workbook_name_key(&column_id))
-                || !names.insert(column_key)
-            {
-                return false;
-            }
-            columns.push(TableColumn {
-                id: column_id,
-                name: column_name,
-                col: col_start as u32 + column_index as u32,
-            });
-        }
+        let Some(columns) = table_columns(column_ids, column_names, col_start) else {
+            return false;
+        };
         let definition = Table {
             id: id.to_owned(),
             name: name.to_owned(),

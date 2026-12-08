@@ -6,6 +6,7 @@
 // grid layer).
 // https://support.microsoft.com/en-us/excel/get-started/fill-data-automatically-in-worksheet-cells
 
+import { BUILT_IN_CUSTOM_LISTS, type CustomList } from "./custom-lists.js";
 import { dateToSerial, FICTIONAL_LEAP_DAY_SERIAL, serialToDate } from "./date-serial.js";
 import type { CellScalar } from "./types/cell.js";
 
@@ -59,6 +60,12 @@ export interface FillOptions {
    * Options › Fill Days, Fill Weekdays, Fill Months and Fill Years do.
    */
   readonly unit?: FillDateUnit;
+  /**
+   * The custom lists AutoFill continues, Excel's built-in day and month
+   * lists first, then the user's (`allCustomLists`). Defaults to the
+   * built-in lists.
+   */
+  readonly lists?: readonly CustomList[];
 }
 
 /** Relative+absolute slack so float deltas (0.1, 0.2, 0.3, …) read as constant. */
@@ -66,27 +73,6 @@ const DELTA_EPSILON = 1e-9;
 
 /** One hour as a fraction of a date serial's day. */
 const HOUR = 1 / 24;
-
-/** Excel's built-in custom lists, which AutoFill continues. */
-const NAME_LISTS: readonly (readonly string[])[] = [
-  ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-  ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-  [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ],
-];
 
 /** Text that ends in a whole number, such as `Item 1` or `Q01`. */
 const TRAILING_NUMBER = /^(.*?)(\d+)$/s;
@@ -96,6 +82,12 @@ const QUARTER = /^(q|qtr|quarter)(\s*)([1-4])$/i;
 const ORDINAL_QUARTER = /^([1-4])(st|nd|rd|th)(\s*)(qtr|quarter)$/i;
 /** Text that starts with an ordinal number, such as `1st` or `1st Period`. */
 const ORDINAL = /^(\d+)(st|nd|rd|th)(?![a-z])(.*)$/is;
+/**
+ * Text that starts with a whole number and a space, such as `1 Apple`: Excel
+ * counts that number up, before any number at the end, and keeps no zero
+ * padding (verified in Excel 16.0.20625).
+ */
+const LEADING_NUMBER = /^(\d+)(\s+\S.*)$/s;
 
 function wrap(offset: number, size: number): number {
   return ((offset % size) + size) % size;
@@ -319,6 +311,15 @@ function counted_text(text: string): CountedText | null {
       },
     };
   }
+  const leading = LEADING_NUMBER.exec(text);
+  if (leading !== null) {
+    const [, leading_digits = "", rest = ""] = leading;
+    return {
+      key: `l${rest}`,
+      number: Number(leading_digits),
+      write: (number) => `${Math.abs(number)}${rest}`,
+    };
+  }
   const trailing = TRAILING_NUMBER.exec(text);
   if (trailing === null) return null;
   const [, prefix = "", trailing_digits = ""] = trailing;
@@ -330,15 +331,22 @@ function counted_text(text: string): CountedText | null {
   };
 }
 
-/** Write `name` in the letter case of `sample`: `MON`, `mon` or `Mon`. */
+/**
+ * Write `name` in the letter case of `sample`, as Excel 16.0.20625's AutoFill
+ * does: lower case after a lower-case first letter (`mOn`, `tue`), capitals
+ * after two capitals (`MOn`, `TUE`), and the list's own case otherwise
+ * (`MoN`, `Tue`).
+ */
 function match_case(name: string, sample: string): string {
-  if (sample === sample.toUpperCase() && sample !== sample.toLowerCase()) return name.toUpperCase();
-  if (sample === sample.toLowerCase()) return name.toLowerCase();
+  const first = sample.charAt(0);
+  if (first !== first.toUpperCase()) return name.toLowerCase();
+  const second = sample.charAt(1);
+  if (second !== second.toLowerCase()) return name.toUpperCase();
   return name;
 }
 
-function list_series(texts: readonly string[]): FillSeries | null {
-  for (const list of NAME_LISTS) {
+function list_series(texts: readonly string[], lists: readonly CustomList[]): FillSeries | null {
+  for (const list of lists) {
     const positions = texts.map((text) =>
       list.findIndex((name) => name.toLowerCase() === text.toLowerCase()),
     );
@@ -382,9 +390,10 @@ function text_series(
   cells: readonly FillSourceCell[],
   texts: readonly string[],
   swap: boolean,
+  lists: readonly CustomList[],
 ): FillSeries {
   if (swap) return tiling_series(texts.length);
-  const listed = list_series(texts);
+  const listed = list_series(texts, lists);
   if (listed !== null) return listed;
   const counted = texts.map(counted_text);
   const first = counted[0];
@@ -403,8 +412,10 @@ function text_series(
  * - one number → copy; one date → one day per cell; one time → one hour per cell;
  * - dates on one day of the month → step by months; numbers with a constant
  *   step → continue the step; other numbers → linear trend;
- * - day and month names → continue the list; quarters → count to 4 and wrap;
- *   text that ends in a number or starts with an ordinal → count up;
+ * - entries of a custom list (day and month names, and `options.lists`) →
+ *   continue the list; quarters → count to 4 and wrap;
+ *   text that starts with an ordinal or a whole number and a space, or ends
+ *   in a number → count up;
  * - formulas → copy the source cells in turn; other text and mixed cells →
  *   repeat, each text with a number counting up once per repeat.
  * `options.swap` (Ctrl-drag) counts one number up and copies a series instead.
@@ -433,6 +444,8 @@ export function detectFillSeries(
     else if (typeof cell.value === "string" && cell.value !== "") texts.push(cell.value);
   }
   if (numbers.length === n) return numeric_series(source, numbers, swap);
-  if (texts.length === n) return text_series(source, texts, swap);
+  if (texts.length === n) {
+    return text_series(source, texts, swap, options.lists ?? BUILT_IN_CUSTOM_LISTS);
+  }
   return swap ? tiling_series(n) : repeating_series(source);
 }

@@ -21,6 +21,8 @@ interface FormulaArgument {
   readonly default: unknown;
   readonly accepts: readonly string[];
   readonly repeat: string;
+  /** Excel refuses a value here, not a reference; `"first"` for the first of each pair. */
+  readonly refusesValues: true | "first" | undefined;
 }
 
 interface SignatureProfile {
@@ -88,6 +90,12 @@ function parse_signature_profiles(value: unknown): Record<string, SignatureProfi
         if (typeof argument.required !== "boolean") {
           throw new Error(`signatureProfiles.${id}.arguments[${index}].required must be boolean`);
         }
+        const refuses_values = argument.refusesValues;
+        if (refuses_values !== undefined && refuses_values !== true && refuses_values !== "first") {
+          throw new Error(
+            `signatureProfiles.${id}.arguments[${index}].refusesValues must be true or "first"`,
+          );
+        }
         return {
           name: string(argument.name, `signatureProfiles.${id}.arguments[${index}].name`),
           required: argument.required,
@@ -97,6 +105,7 @@ function parse_signature_profiles(value: unknown): Record<string, SignatureProfi
             `signatureProfiles.${id}.arguments[${index}].accepts`,
           ),
           repeat: string(argument.repeat, `signatureProfiles.${id}.arguments[${index}].repeat`),
+          refusesValues: refuses_values,
         };
       });
       return [
@@ -287,6 +296,8 @@ export function renderFunctionMetadata(
         types: argument.accepts,
         optional: !argument.required,
         repeating: argument.repeat !== "once",
+        ...(argument.repeat === "paired" ? { paired: true } : {}),
+        ...(argument.refusesValues === undefined ? {} : { refusesValues: argument.refusesValues }),
       })),
       returnKind: signature.returns,
     });
@@ -516,7 +527,7 @@ export function renderFormulaFunctionPages(
     "",
     "## Engine families",
     "",
-    "- The engine loads its primary module first and each function family the first time a formula calls one of its functions. Until the family arrives, the formula shows `#LOADING!`; it then recalculates. To load families up front, see [Engine families](/docs/start/engine-families/).",
+    "- The engine loads its primary module first and each function family the first time a formula calls one of its functions. Until the family arrives, the formula shows `#GETTING_DATA`; it then recalculates. To load families up front, see [Engine families](/docs/start/engine-families/).",
     "- Formula assist suggests every function on this page, whether its family has loaded or not.",
     "- Numeric functions use binary64 arithmetic with function-specific domains and bounded numerical algorithms. Results do not promise unlimited tail accuracy or complete Excel, Google Sheets or OpenFormula parity.",
     "",

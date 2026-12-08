@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { allCustomLists } from "../src/custom-lists.js";
 import { dateToSerial } from "../src/date-serial.js";
 import { detectFillSeries, type FillOptions, type FillSourceCell } from "../src/fill-series.js";
 
@@ -11,6 +12,7 @@ const dates = (...serials: number[]): FillSourceCell[] =>
   serials.map((value) => ({ value, isFormula: false, isDate: true }));
 const span = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
+const levels: FillOptions = { lists: allCustomLists([["High", "Medium", "Low"]]) };
 
 describe("detectFillSeries", () => {
   it.each<[string, FillSourceCell[], FillOptions, number[], (number | string)[]]>([
@@ -34,6 +36,17 @@ describe("detectFillSeries", () => {
     ["text with a padded step", cells("Q01", "Q03"), {}, [2], ["Q05"]],
     ["day names", cells("Sat"), {}, [2], ["Mon"]],
     ["month names in capitals", cells("JANUARY"), {}, [1], ["FEBRUARY"]],
+    // Verified in Excel 16.0.20625: the first two letters set the case.
+    ["a lower-case first letter, in lower case", cells("mOn"), {}, span(1, 2), ["tue", "wed"]],
+    ["two capitals, in capitals", cells("MOn"), {}, span(1, 2), ["TUE", "WED"]],
+    ["a user's list, wrapping", cells("Medium"), levels, span(1, 3), ["Low", "High", "Medium"]],
+    [
+      "a user's list by its step",
+      cells("High", "Low"),
+      levels,
+      span(2, 4),
+      ["Medium", "High", "Low"],
+    ],
     ["other text, as a copy", cells("north"), {}, [1], ["tile 0"]],
     ["Qtr after 4", cells("Qtr3"), {}, span(1, 3), ["Qtr4", "Qtr1", "Qtr2"]],
     ["Q after 4", cells("Q3"), {}, span(1, 3), ["Q4", "Q1", "Q2"]],
@@ -48,6 +61,19 @@ describe("detectFillSeries", () => {
     ],
     ["ordinals past 10", cells("1st"), {}, span(10, 12), ["11th", "12th", "13th"]],
     ["ordinals in capitals", cells("21ST"), {}, [1], ["22ND"]],
+    // Verified in Excel 16.0.20625: a whole number and a space at the start
+    // count up before a number at the end; padding is not kept.
+    [
+      "a leading number",
+      cells("1 Apple"),
+      {},
+      span(1, 4),
+      ["2 Apple", "3 Apple", "4 Apple", "5 Apple"],
+    ],
+    ["a leading number before a trailing one", cells("1 Apple 2"), {}, [1], ["2 Apple 2"]],
+    ["a padded leading number", cells("01 Apple"), {}, [1], ["2 Apple"]],
+    ["a leading number with no space, as a copy", cells("1Apple"), {}, [1], ["tile 0"]],
+    ["a leading decimal, as a copy", cells("1.5 Apple"), {}, [1], ["tile 0"]],
     [
       "each text with a number once per repeat",
       cells("text1", "textA"),

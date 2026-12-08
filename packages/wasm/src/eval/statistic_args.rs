@@ -165,6 +165,9 @@ impl StatisticArgs {
         for index in 0..values.arg_count() {
             let entries = values.arg(index).unwrap_or_default();
             arguments.start_arg();
+            if let Some(argument) = &mut arguments.current {
+                argument.cells = entries.len();
+            }
             for entry in entries {
                 arguments.push_value(&entry.value, entry.from_range);
             }
@@ -206,7 +209,7 @@ impl StatisticArgs {
             Cells::Numbers(numbers) => numbers.try_reserve(cells),
             Cells::Paired(paired) => paired.try_reserve(cells),
         };
-        reserved.map_err(|_| FormulaError::Num)
+        reserved.map_err(FormulaError::from)
     }
 
     fn defer(&mut self, error: FormulaError) {
@@ -254,6 +257,14 @@ impl StatisticArgs {
     /// The first value of argument `index`.
     pub(super) fn arg_value(&self, index: usize) -> Option<&Value> {
         self.args.get(index).map(|argument| &argument.first)
+    }
+
+    /// Whether an argument is one empty cell, given alone rather than inside
+    /// a larger range.
+    pub(super) fn has_lone_empty_cell(&self) -> bool {
+        self.args.iter().any(|argument| {
+            argument.cells == 1 && !argument.missing && matches!(argument.first, Value::Blank)
+        })
     }
 
     fn start(&self, index: usize) -> usize {

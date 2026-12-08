@@ -2,7 +2,7 @@
 
 use crate::calc::Func;
 use crate::row_visibility::SkippedRows;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::functions::{integer_arg, number_arg, require_arity, FuncAccumulator};
 use super::number_format::{self, round_decimal, Rounding};
@@ -11,93 +11,36 @@ use super::value::aggregate_number;
 pub(super) mod numerals;
 pub(super) mod trigonometry;
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]
 pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> {
     let result = match func {
         Func::Abs => unary(values, |value| Ok(value.abs())),
-        Func::Sqrt => unary(values, |value| {
-            if value < 0.0 {
-                Err(FormulaError::Num)
-            } else {
-                Ok(value.sqrt())
-            }
-        }),
+        Func::Sqrt => unary(values, excel_sqrt),
         Func::Round => round(values, Rounding::Nearest),
         Func::RoundUp => round(values, Rounding::Away),
         Func::RoundDown => round(values, Rounding::Toward),
-        Func::Mod => binary(values, |number, divisor| {
-            if divisor == 0.0 {
-                Err(FormulaError::DivZero)
-            } else {
-                Ok(number - divisor * (number / divisor).floor())
-            }
-        }),
-        Func::Pow | Func::Power => binary(values, |base, exponent| {
-            if base == 0.0 && exponent < 0.0 {
-                Err(FormulaError::DivZero)
-            } else {
-                finite(base.powf(exponent))
-            }
-        }),
+        Func::Mod => binary(values, excel_mod),
+        Func::Pow | Func::Power => binary(values, excel_power),
         Func::Floor => significance(values, f64::floor, Err(FormulaError::DivZero)),
         Func::Ceiling => significance(values, f64::ceil, Ok(0.0)),
         Func::Int => unary(values, |value| Ok(value.floor())),
         Func::Trunc => trunc(values),
-        Func::Sign => unary(values, |value| {
-            Ok(if value > 0.0 {
-                1.0
-            } else if value < 0.0 {
-                -1.0
-            } else {
-                0.0
-            })
-        }),
+        Func::Sign => unary(values, excel_sign),
         Func::Pi => require_arity(values, 0, 0)
             .map_or_else(Value::Error, |_| Value::number(std::f64::consts::PI)),
         Func::Product => product(values),
         Func::SumProduct => sum_product(values),
         Func::Exp => unary(values, |value| finite(value.exp())),
-        Func::Ln => unary(values, |value| {
-            if value <= 0.0 {
-                Err(FormulaError::Num)
-            } else {
-                finite(value.ln())
-            }
-        }),
+        Func::Ln => unary(values, excel_ln),
         Func::Log => log(values),
-        Func::Log10 => unary(values, |value| {
-            if value <= 0.0 {
-                Err(FormulaError::Num)
-            } else {
-                finite(value.log10())
-            }
-        }),
-        Func::MRound => binary(values, |number, multiple| {
-            if number == 0.0 || multiple == 0.0 {
-                return Ok(0.0);
-            }
-            if number.is_sign_negative() != multiple.is_sign_negative() {
-                return Err(FormulaError::Num);
-            }
-            let quotient = number / multiple;
-            if quotient.is_finite() {
-                finite(quotient.round() * multiple)
-            } else {
-                Ok(number)
-            }
-        }),
+        Func::Log10 => unary(values, excel_log10),
+        Func::MRound => binary(values, excel_mround),
         Func::Even => parity_round(values, 2, false),
         Func::Odd => parity_round(values, 2, true),
-        Func::Quotient => binary(values, |numerator, denominator| {
-            if denominator == 0.0 {
-                Err(FormulaError::DivZero)
-            } else {
-                finite((numerator / denominator).trunc())
-            }
-        }),
+        Func::Quotient => binary(values, excel_quotient),
         Func::Gcd => gcd_lcm(values, false),
         Func::Lcm => gcd_lcm(values, true),
         Func::IsEven | Func::IsOdd => parity(values, func == Func::IsOdd),
@@ -106,6 +49,89 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         _ => return None,
     };
     Some(result)
+}
+
+/// SQRT: `#NUM!` for a negative number.
+fn excel_sqrt(value: f64) -> Result<f64, FormulaError> {
+    if value < 0.0 {
+        Err(FormulaError::Num)
+    } else {
+        Ok(value.sqrt())
+    }
+}
+
+/// MOD: the remainder with the divisor's sign, `#DIV/0!` for a zero divisor.
+fn excel_mod(number: f64, divisor: f64) -> Result<f64, FormulaError> {
+    if divisor == 0.0 {
+        Err(FormulaError::DivZero)
+    } else {
+        Ok(number - divisor * (number / divisor).floor())
+    }
+}
+
+/// POWER: `#DIV/0!` for zero to a negative power.
+fn excel_power(base: f64, exponent: f64) -> Result<f64, FormulaError> {
+    if base == 0.0 && exponent < 0.0 {
+        Err(FormulaError::DivZero)
+    } else {
+        finite(base.powf(exponent))
+    }
+}
+
+/// SIGN: 1, -1 or 0.
+fn excel_sign(value: f64) -> Result<f64, FormulaError> {
+    Ok(if value > 0.0 {
+        1.0
+    } else if value < 0.0 {
+        -1.0
+    } else {
+        0.0
+    })
+}
+
+/// LN: `#NUM!` for zero or a negative number.
+fn excel_ln(value: f64) -> Result<f64, FormulaError> {
+    if value <= 0.0 {
+        Err(FormulaError::Num)
+    } else {
+        finite(value.ln())
+    }
+}
+
+/// LOG10: `#NUM!` for zero or a negative number.
+fn excel_log10(value: f64) -> Result<f64, FormulaError> {
+    if value <= 0.0 {
+        Err(FormulaError::Num)
+    } else {
+        finite(value.log10())
+    }
+}
+
+/// MROUND: 0 when either argument is 0, `#NUM!` when their signs differ, and
+/// the number itself when the quotient overflows.
+fn excel_mround(number: f64, multiple: f64) -> Result<f64, FormulaError> {
+    if number == 0.0 || multiple == 0.0 {
+        return Ok(0.0);
+    }
+    if number.is_sign_negative() != multiple.is_sign_negative() {
+        return Err(FormulaError::Num);
+    }
+    let quotient = number / multiple;
+    if quotient.is_finite() {
+        finite(quotient.round() * multiple)
+    } else {
+        Ok(number)
+    }
+}
+
+/// QUOTIENT: the integer part of the division, `#DIV/0!` for a zero
+/// denominator.
+fn excel_quotient(numerator: f64, denominator: f64) -> Result<f64, FormulaError> {
+    if denominator == 0.0 {
+        Err(FormulaError::DivZero)
+    } else {
+        finite((numerator / denominator).trunc())
+    }
 }
 
 fn unary(
@@ -125,9 +151,7 @@ fn binary(
     values: &FuncAccumulator,
     operation: impl FnOnce(f64, f64) -> Result<f64, FormulaError>,
 ) -> Value {
-    binary_numbers(values)
-        .and_then(|(left, right)| operation(left, right))
-        .map_or_else(Value::Error, Value::number)
+    binary_numbers(values, operation).map_or_else(Value::Error, Value::number)
 }
 
 fn finite(value: f64) -> Result<f64, FormulaError> {
@@ -160,7 +184,7 @@ fn significance(
     operation: fn(f64) -> f64,
     zero_significance: Result<f64, FormulaError>,
 ) -> Value {
-    let result = binary_numbers(values).and_then(|(number, significance)| {
+    let result = binary_numbers(values, |number, significance| {
         if significance == 0.0 {
             return zero_significance;
         }
@@ -211,9 +235,13 @@ fn precise(values: &FuncAccumulator, operation: fn(f64) -> f64) -> Value {
     result.map_or_else(Value::Error, Value::number)
 }
 
-fn binary_numbers(values: &FuncAccumulator) -> Result<(f64, f64), FormulaError> {
+/// `operation` on the two number arguments of a function that takes exactly two.
+fn binary_numbers<T>(
+    values: &FuncAccumulator,
+    operation: impl FnOnce(f64, f64) -> FormulaResult<T>,
+) -> FormulaResult<T> {
     require_arity(values, 2, 2)?;
-    Ok((number_arg(values, 0, None)?, number_arg(values, 1, None)?))
+    operation(number_arg(values, 0, None)?, number_arg(values, 1, None)?)
 }
 
 fn trunc(values: &FuncAccumulator) -> Value {
@@ -275,13 +303,25 @@ fn sum_product(values: &FuncAccumulator) -> Value {
             return Value::Error(FormulaError::Value);
         }
     }
+    // An empty cell given alone is #VALUE!, while an empty cell inside a
+    // larger range counts as 0: `SUMPRODUCT(A1)` of an empty A1 is #VALUE!
+    // (verified in Excel 16.0.20625).
+    if shape == (1, 1) && (0..values.arg_count()).any(|argument| is_empty_value(values, argument)) {
+        return Value::Error(FormulaError::Value);
+    }
 
     let mut total = 0.0;
     for item in 0..length {
         let mut product = 1.0;
         for argument in 0..values.arg_count() {
-            let entry = &values.arg(argument).expect("validated argument")[item];
-            let number = match aggregate_number(&entry.value, entry.from_range) {
+            let Some(argument_values) = values.arg(argument) else {
+                return Value::Error(FormulaError::Value);
+            };
+            let entry = &argument_values[item];
+            // Every entry that is not a number counts as 0, a text or
+            // logical value given directly too: `SUMPRODUCT("2",3)` is 0
+            // (verified in Excel 16.0.20625).
+            let number = match aggregate_number(&entry.value, true) {
                 Ok(Some(number)) => number,
                 Ok(None) => 0.0,
                 Err(error) => return Value::Error(error),
@@ -297,6 +337,13 @@ fn sum_product(values: &FuncAccumulator) -> Value {
         }
     }
     Value::number(total)
+}
+
+/// Whether the argument at `index` holds one empty value.
+fn is_empty_value(values: &FuncAccumulator, index: usize) -> bool {
+    values
+        .arg(index)
+        .is_some_and(|entries| matches!(entries, [entry] if matches!(entry.value, Value::Blank)))
 }
 
 fn log(values: &FuncAccumulator) -> Value {
@@ -377,7 +424,7 @@ fn gcd_lcm(values: &FuncAccumulator, lcm: bool) -> Value {
                 .checked_div(divisor)
                 .and_then(|part| part.checked_mul(value))
             {
-                Some(value) => value,
+                Some(multiple) => multiple,
                 None => return Value::Error(FormulaError::Num),
             };
         } else {

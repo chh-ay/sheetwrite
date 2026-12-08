@@ -59,6 +59,36 @@ function fits_box(content: DashboardItemExport, w: number, h: number): boolean {
 }
 
 /**
+ * The points of `view` as cells, laid out as a tabular pivot writes them: a
+ * header row with each series name above its values, then one row per point
+ * with its outer category levels left of its category. OOXML has no literal
+ * categories with levels, so a chart with levels and no written pivot values
+ * reads these cells, written under the chart.
+ */
+function chart_points(view: ChartView): Pick<DashboardItemExport, "cells" | "numberFormats"> {
+  const first = view.series[0];
+  const levels = first?.categoryLevels ?? [];
+  const blank_labels = levels.map(() => null);
+  const cells: CellScalar[][] = [
+    [...blank_labels, null, ...view.series.map((series) => series.name)],
+  ];
+  const number_formats: (string | null)[][] = [cells[0]?.map(() => null) ?? []];
+  for (const [index, category] of (first?.categories ?? []).entries()) {
+    cells.push([
+      ...levels.map((level) => level.labels[index] ?? null),
+      category,
+      ...view.series.map((series) => series.values[index] ?? null),
+    ]);
+    number_formats.push([
+      ...levels.map((level) => level.formats[index] ?? null),
+      first?.categoryFormats[index] ?? null,
+      ...view.series.map((series) => series.numberFormats[index] ?? null),
+    ]);
+  }
+  return { cells, numberFormats: number_formats };
+}
+
+/**
  * The static worksheet of dashboard `sheet` from the content that core
  * computed. Without content, as for a plain snapshot, the worksheet is empty.
  * A cell that two items write keeps the first item's value.
@@ -71,10 +101,28 @@ export function staticDashboard(
   const cells = new Map<number, SnapshotCell>();
   // The values of each pivot item and its box, so a chart over that pivot can read them.
   const pivot_cells = new Map<string, PivotCells>();
-  const views: ChartView[] = [];
+  const views: { readonly view: ChartView; readonly origin: PivotCells["origin"] }[] = [];
   const chart_definitions: ChartDefinition[] = [];
   let row_count = 1;
   let col_count = GRID_COLUMNS;
+  /** Write `content` from `origin`; a cell another item wrote keeps that item's value. */
+  const write_values = (
+    content: Pick<DashboardItemExport, "cells" | "numberFormats">,
+    origin: PivotCells["origin"],
+  ) => {
+    for (const [row, values] of content.cells.entries()) {
+      for (const [col, value] of values.entries()) {
+        const format = content.numberFormats[row]?.[col] ?? null;
+        if (value === null && format === null) continue;
+        const target = { row: origin.row + row, col: origin.col + col };
+        row_count = Math.max(row_count, target.row + 1);
+        col_count = Math.max(col_count, target.col + 1);
+        const offset = target.row * 0x4000 + target.col;
+        if (cells.has(offset)) continue;
+        cells.set(offset, staticCell(target.row, target.col, value, format, row === 0));
+      }
+    }
+  };
   for (const item of sheet.dashboard?.items ?? []) {
     row_count = Math.max(row_count, item.box.y + item.box.h);
     const exported = content?.items.find((candidate) => candidate.id === item.id);
@@ -87,18 +135,7 @@ export function staticDashboard(
       });
     }
 
-    for (const [row, values] of exported.cells.entries()) {
-      for (const [col, value] of values.entries()) {
-        const format = exported.numberFormats[row]?.[col] ?? null;
-        if (value === null && format === null) continue;
-        const target = { row: item.box.y + row, col: item.box.x + col };
-        row_count = Math.max(row_count, target.row + 1);
-        col_count = Math.max(col_count, target.col + 1);
-        const offset = target.row * 0x4000 + target.col;
-        if (cells.has(offset)) continue;
-        cells.set(offset, staticCell(target.row, target.col, value, format, row === 0));
-      }
-    }
+    write_values(exported, { row: item.box.y, col: item.box.x });
 
     if (item.kind === "pivot" && !pivot_cells.has(item.pivot)) {
       pivot_cells.set(item.pivot, {
@@ -109,10 +146,16 @@ export function staticDashboard(
 
     if (exported.chart !== undefined) {
       // The view shares the store's read-only definition; the written chart gets its own arrays.
-      const { pivot: _pivot, pivotValues: pivot_values, ...chart } = exported.chart.chart;
+      const {
+        pivot: _pivot,
+        pivotValues: pivot_values,
+        deletedLegendEntries: deleted_entries,
+        ...chart
+      } = exported.chart.chart;
       chart_definitions.push({
         ...chart,
         ...(pivot_values === undefined ? {} : { pivotValues: [...pivot_values] }),
+        ...(deleted_entries === undefined ? {} : { deletedLegendEntries: [...deleted_entries] }),
         anchor: {
           row: item.box.y,
           col: item.box.x,
@@ -123,13 +166,18 @@ export function staticDashboard(
         },
         series: [],
       });
-      views.push(exported.chart);
+      views.push({ view: exported.chart, origin: { row: item.box.y, col: item.box.x } });
     }
   }
 
   const charts = new Map<string, PivotChartData>();
-  for (const view of views) {
-    const written = view.chart.pivot === undefined ? undefined : pivot_cells.get(view.chart.pivot);
+  for (const { view, origin } of views) {
+    let written = view.chart.pivot === undefined ? undefined : pivot_cells.get(view.chart.pivot);
+    if (written === undefined && (view.series[0]?.categoryLevels.length ?? 0) > 0) {
+      const points = chart_points(view);
+      write_values(points, origin);
+      written = { cells: points.cells, origin };
+    }
     charts.set(view.chart.id, written === undefined ? { view } : { view, cells: written });
   }
   return {

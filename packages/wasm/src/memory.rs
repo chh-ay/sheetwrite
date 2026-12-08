@@ -6,6 +6,8 @@
 //! outside the logical store contract and are reported by the host as allocator
 //! margin rather than invented from `size_of_val`.
 
+use crate::convert::f64_from_usize;
+
 pub(crate) const STORE_MEMORY_SCHEMA_VERSION: u32 = 3;
 pub(crate) const HASH_TABLE_ESTIMATE_VERSION: u32 = 1;
 pub(crate) const STORE_MEMORY_OWNER_COUNT: usize = 19;
@@ -44,28 +46,28 @@ impl MemoryOwnerStats {
         self.entries = self.entries.saturating_add(other.entries);
     }
 
-    pub(crate) const fn add_vec<T>(&mut self, len: usize, capacity: usize) {
+    pub(crate) const fn add_vec<T>(&mut self, count: usize, capacity: usize) {
         self.logical_bytes = self
             .logical_bytes
-            .saturating_add(len.saturating_mul(std::mem::size_of::<T>()));
+            .saturating_add(count.saturating_mul(size_of::<T>()));
         self.allocated_bytes = self
             .allocated_bytes
-            .saturating_add(capacity.saturating_mul(std::mem::size_of::<T>()));
-        self.entries = self.entries.saturating_add(len);
+            .saturating_add(capacity.saturating_mul(size_of::<T>()));
+        self.entries = self.entries.saturating_add(count);
     }
 
-    pub(crate) const fn add_hash_table<K, V>(&mut self, len: usize, capacity: usize) {
-        let bucket_bytes = std::mem::size_of::<K>()
-            .saturating_add(std::mem::size_of::<V>())
+    pub(crate) const fn add_hash_table<K, V>(&mut self, count: usize, capacity: usize) {
+        let bucket_bytes = size_of::<K>()
+            .saturating_add(size_of::<V>())
             .saturating_add(1);
 
         self.logical_bytes = self
             .logical_bytes
-            .saturating_add(len.saturating_mul(bucket_bytes));
+            .saturating_add(count.saturating_mul(bucket_bytes));
         self.allocated_bytes = self
             .allocated_bytes
             .saturating_add(capacity.saturating_mul(bucket_bytes));
-        self.entries = self.entries.saturating_add(len);
+        self.entries = self.entries.saturating_add(count);
     }
 
     pub(crate) const fn add_payload(&mut self, logical_bytes: usize, allocated_bytes: usize) {
@@ -109,18 +111,18 @@ impl StoreMemoryStats {
     pub(crate) fn encode(&self) -> Vec<f64> {
         let mut encoded = Vec::with_capacity(5 + STORE_MEMORY_OWNER_COUNT * 3);
 
-        encoded.push(STORE_MEMORY_SCHEMA_VERSION as f64);
-        encoded.push(STORE_MEMORY_OWNER_COUNT as f64);
-        encoded.push(HASH_TABLE_ESTIMATE_VERSION as f64);
+        encoded.push(f64::from(STORE_MEMORY_SCHEMA_VERSION));
+        encoded.push(f64_from_usize(STORE_MEMORY_OWNER_COUNT));
+        encoded.push(f64::from(HASH_TABLE_ESTIMATE_VERSION));
 
         for owner in &self.owners {
-            encoded.push(owner.logical_bytes as f64);
-            encoded.push(owner.allocated_bytes as f64);
-            encoded.push(owner.entries as f64);
+            encoded.push(f64_from_usize(owner.logical_bytes));
+            encoded.push(f64_from_usize(owner.allocated_bytes));
+            encoded.push(f64_from_usize(owner.entries));
         }
 
-        encoded.push(self.logical_bytes() as f64);
-        encoded.push(self.allocated_bytes() as f64);
+        encoded.push(f64_from_usize(self.logical_bytes()));
+        encoded.push(f64_from_usize(self.allocated_bytes()));
 
         encoded
     }
@@ -129,14 +131,15 @@ impl StoreMemoryStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::convert::excel_integer;
     use crate::CellStore;
 
     fn owner(encoded: &[f64], index: usize) -> (usize, usize, usize) {
         let at = 3 + index * 3;
         (
-            encoded[at] as usize,
-            encoded[at + 1] as usize,
-            encoded[at + 2] as usize,
+            usize::try_from(excel_integer(encoded[at]).unwrap()).unwrap(),
+            usize::try_from(excel_integer(encoded[at + 1]).unwrap()).unwrap(),
+            usize::try_from(excel_integer(encoded[at + 2]).unwrap()).unwrap(),
         )
     }
 
@@ -177,7 +180,7 @@ mod tests {
         let mut store = CellStore::new();
         let sheet = store.add_sheet(2, 1000);
         for row in 0..1000 {
-            store.set_number(sheet, row, 0, (row + 1) as f64, 0);
+            store.set_number(sheet, row, 0, f64_from_usize(row + 1), 0);
         }
         store.set_formula(sheet, 0, 1, "=A1:A1000", 0);
         store.recompute(sheet);

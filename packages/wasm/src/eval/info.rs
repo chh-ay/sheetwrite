@@ -5,8 +5,9 @@
 //! value.
 
 use super::matrix::{optional_ast, range_from_ast};
-use super::{address_text, current_formula_origin, EvalPass};
+use super::{address_text, current_formula_origin, EvalAt, EvalPass};
 use crate::calc::{sheet_name_key, Ast, Func};
+use crate::convert::{f64_from_usize, u32_from_usize, usize_from_u32};
 use crate::store::CellStore;
 use crate::types::{cell_key, AbsCellKey, EvalResult, FormulaError, Value};
 
@@ -18,7 +19,7 @@ const MAX_FORMULA_TEXT_CHARS: usize = 8_192;
 const ABSOLUTE_ADDRESS: i32 = 1;
 
 impl CellStore {
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
@@ -26,13 +27,13 @@ impl CellStore {
         &self,
         func: Func,
         arguments: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         let result = match func {
             Func::FormulaText | Func::IsFormula => match arguments {
-                [reference] => self.formula_at_reference(func, reference, sheet, pass, depth),
+                [reference] => self.formula_at_reference(func, reference, at, pass),
                 _ => Err(FormulaError::Value),
             },
             Func::Hyperlink => self.hyperlink_value(arguments, sheet, pass, depth),
@@ -63,7 +64,7 @@ impl CellStore {
     /// The top-left cell of a reference argument. A deleted reference is
     /// `#REF!`; any other value is `#VALUE!`, after its own error, as Excel
     /// reports a non-reference argument.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "three Ast variants exist only with the analysis feature, so a full list differs by build; the last arm hands every other expression to range_from_ast, which finds no range in a non-reference"
     )]
@@ -91,11 +92,12 @@ impl CellStore {
             },
         };
 
-        let target = range.sheet as usize;
+        let target = usize_from_u32(range.sheet);
         let in_bounds = self.sheet_alive.get(target).copied().unwrap_or_default()
-            && self.sheets[target]
-                .cells
-                .contains_cell(range.row_start as usize, range.col_start as usize);
+            && self.sheets[target].cells.contains_cell(
+                usize_from_u32(range.row_start),
+                usize_from_u32(range.col_start),
+            );
         if !in_bounds {
             return Err(FormulaError::Ref);
         }
@@ -115,17 +117,20 @@ impl CellStore {
         &self,
         func: Func,
         reference: &Ast,
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
         let cell = self.reference_cell(reference, sheet, pass, depth)?;
-        let data = &self.sheets[cell.sheet as usize];
-        if !data.cells.is_loaded(cell.row as usize, cell.col as usize) {
+        let data = &self.sheets[usize_from_u32(cell.sheet)];
+        if !data
+            .cells
+            .is_loaded(usize_from_u32(cell.row), usize_from_u32(cell.col))
+        {
             return Err(FormulaError::Loading);
         }
 
-        let source = cell_key(cell.row as usize, cell.col as usize)
+        let source = cell_key(usize_from_u32(cell.row), usize_from_u32(cell.col))
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .filter(|entry| entry.is_formula())
             .map(|entry| entry.source(&self.written_names()));
@@ -195,7 +200,7 @@ impl CellStore {
         } else {
             let (row, col) = current_formula_origin().ok_or(FormulaError::Value)?;
             AbsCellKey {
-                sheet: sheet as u32,
+                sheet: u32_from_usize(sheet),
                 row,
                 col,
             }
@@ -203,21 +208,20 @@ impl CellStore {
 
         let contents = |pass: &mut EvalPass<'_>| {
             self.eval_at(
-                cell.sheet as usize,
-                cell.row as usize,
-                cell.col as usize,
+                EvalAt::new(usize_from_u32(cell.sheet), depth + 1),
+                usize_from_u32(cell.row),
+                usize_from_u32(cell.col),
                 pass,
-                depth + 1,
             )
         };
 
         match info_type.to_ascii_lowercase().as_str() {
             "address" => {
-                let other_sheet = (cell.sheet as usize != sheet)
-                    .then(|| self.sheet_names[cell.sheet as usize].as_str());
+                let other_sheet = (usize_from_u32(cell.sheet) != sheet)
+                    .then(|| self.sheet_names[usize_from_u32(cell.sheet)].as_str());
                 address_text(
-                    cell.row as usize,
-                    cell.col as usize,
+                    usize_from_u32(cell.row),
+                    usize_from_u32(cell.col),
                     ABSOLUTE_ADDRESS,
                     true,
                     other_sheet,
@@ -261,9 +265,11 @@ impl CellStore {
         let target = match arguments {
             [] => sheet,
             [Ast::InvalidRef] => return Err(FormulaError::Ref),
-            [Ast::SheetSpan(span)] => *span.sheets.first().ok_or(FormulaError::Ref)? as usize,
+            [Ast::SheetSpan(span)] => {
+                usize_from_u32(*span.sheets.first().ok_or(FormulaError::Ref)?)
+            }
             [value] => match range_from_ast(value, self.name_scope(sheet)) {
-                Some(range) => range.sheet as usize,
+                Some(range) => usize_from_u32(range.sheet),
                 None => match self.eval_ast(value, sheet, pass, depth + 1) {
                     Value::Error(error) => return Err(error),
                     Value::Text(name) => self.sheet_named(&name).ok_or(FormulaError::Na)?,
@@ -277,8 +283,8 @@ impl CellStore {
 
         self.tab_order()
             .iter()
-            .position(|&handle| handle as usize == target)
-            .map(|index| Value::number((index + 1) as f64))
+            .position(|&handle| usize_from_u32(handle) == target)
+            .map(|index| Value::number(f64_from_usize(index + 1)))
             .ok_or(FormulaError::Ref)
     }
 
@@ -319,7 +325,7 @@ impl CellStore {
             _ => return Err(FormulaError::Value),
         };
 
-        Ok(Value::number(count as f64))
+        Ok(Value::number(f64_from_usize(count)))
     }
 
     /// `INFO(type_text)`, for the types that do not depend on the program
@@ -343,7 +349,7 @@ impl CellStore {
         };
 
         match kind.as_str() {
-            "numfile" => Ok(Value::number(self.tab_order().len() as f64)),
+            "numfile" => Ok(Value::number(f64_from_usize(self.tab_order().len()))),
             "recalc" => Ok(Value::text("Automatic")),
             "directory" | "origin" | "osversion" | "release" | "system" | "memavail"
             | "memused" | "totmem" => Err(FormulaError::Na),
@@ -382,11 +388,11 @@ fn value_information(func: Func, value: Value) -> Value {
 impl CellStore {
     /// The `IS*` tests, `TYPE`, `N`, `T`, and the cell information functions.
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
-    #[allow(
+    #[expect(
         clippy::cognitive_complexity,
         reason = "one flat match over the IS functions, TYPE, N and T; moving N and T's top-left read out would need a sixth argument"
     )]
@@ -394,10 +400,10 @@ impl CellStore {
         &self,
         func: Func,
         arguments: &[Ast],
-        sheet: usize,
+        at: EvalAt,
         pass: &mut EvalPass<'_>,
-        depth: usize,
     ) -> EvalResult {
+        let EvalAt { sheet, depth } = at;
         if matches!(
             func,
             Func::IsBlank
@@ -452,7 +458,7 @@ impl CellStore {
                 _ => unreachable!(),
             };
         }
-        self.eval_info_func(func, arguments, sheet, pass, depth + 1)
+        self.eval_info_func(func, arguments, at.deeper(), pass)
     }
 
     /// The value of the top-left cell of `arg` when it is a range reference.
@@ -465,11 +471,10 @@ impl CellStore {
     ) -> Option<Value> {
         let range = range_from_ast(argument, self.name_scope(sheet))?;
         Some(self.eval_at(
-            range.sheet as usize,
-            range.row_start as usize,
-            range.col_start as usize,
+            EvalAt::new(usize_from_u32(range.sheet), depth + 1),
+            usize_from_u32(range.row_start),
+            usize_from_u32(range.col_start),
             pass,
-            depth + 1,
         ))
     }
 }

@@ -1,4 +1,4 @@
-import { cellDisplayText, LOADING_VALUE } from "./canvas-paint.js";
+import { cellDisplayText, isLoadingCell } from "./canvas-paint.js";
 import { h } from "./dom.js";
 import type { CellRef } from "./selection.js";
 import type { Column } from "./types/cell.js";
@@ -95,9 +95,7 @@ function reconcile<T extends Keyed>(
 }
 
 function node(role: string): HTMLDivElement {
-  const el = document.createElement("div");
-  el.setAttribute("role", role);
-  return el;
+  return h("div", { role });
 }
 
 export interface AriaMirrorDeps {
@@ -183,7 +181,7 @@ export class AriaMirror {
     this.selection = deps.selection;
 
     const aria = h("div", {
-      className: "sheetwrite-aria",
+      class: "sheetwrite-aria",
       id: `sheetwrite-grid-${++aria_seq}`,
       role: "grid",
     });
@@ -336,7 +334,7 @@ export class AriaMirror {
   private cell_text(view: VisibleWindowView, view_cell: number, column_index: number): string {
     const value = view.values[view_cell] ?? null;
     if (value === null) return "";
-    if (value === LOADING_VALUE) return LOADING_TEXT;
+    if (isLoadingCell(view, view_cell)) return LOADING_TEXT;
 
     const column = this.columns[column_index];
     const format =

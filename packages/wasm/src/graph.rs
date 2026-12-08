@@ -59,6 +59,17 @@ impl DirtyRect {
         })
     }
 
+    /// The rectangle of the `rows` by `cols` block whose top-left cell is
+    /// `(row, col)`; `None` for an empty block, as for [`Self::new`].
+    pub(crate) fn of_block(row: usize, col: usize, rows: usize, cols: usize) -> Option<Self> {
+        Self::new(
+            row,
+            col,
+            (row + rows).checked_sub(1)?,
+            (col + cols).checked_sub(1)?,
+        )
+    }
+
     const fn cell(cell: CellKey) -> Self {
         Self {
             row_start: cell.0,
@@ -111,7 +122,7 @@ struct DirtyCells {
 
 impl DirtyCells {
     fn insert(&mut self, key: CellKey) {
-        let len = self.cells.len();
+        let length = self.cells.len();
         let Some(&last) = self.cells.last() else {
             self.cells.push(key);
             self.sorted_len = 1;
@@ -121,7 +132,7 @@ impl DirtyCells {
             return;
         }
 
-        if self.sorted_len == len && last < key {
+        if self.sorted_len == length && last < key {
             self.cells.push(key);
             self.sorted_len += 1;
             return;
@@ -134,7 +145,7 @@ impl DirtyCells {
 
         // Fold before growing. Room for as many cells again as survive the
         // fold keeps each fold amortized.
-        if len == self.cells.capacity() {
+        if length == self.cells.capacity() {
             self.cells.sort_unstable();
             self.cells.dedup();
             self.sorted_len = self.cells.len();
@@ -181,6 +192,8 @@ impl DirtyCells {
         } else if !(sorted && ascending) {
             self.cells.sort_unstable();
             self.cells.dedup();
+        } else {
+            // Appended in order past the old cells: already sorted and unique.
         }
         self.sorted_len = self.cells.len();
     }
@@ -351,6 +364,16 @@ pub(crate) struct SheetFormulas {
     volatile_count: usize,
     subtotal_count: usize,
     dirty: DirtyState,
+}
+
+/// What [`SheetFormulas::replace`] changed, so the caller needs no other
+/// address lookup.
+#[derive(Default)]
+struct Replacement {
+    /// The entry that was stored at the address.
+    previous: Option<FormulaEntry>,
+    /// The id of the entry now stored, or the retired id of a removed one.
+    changed: Option<FormulaId>,
 }
 
 impl SheetFormulas {
@@ -557,17 +580,15 @@ impl SheetFormulas {
         self.replace(key, None, 0, slots);
     }
 
-    /// Returns the replaced entry and the id of the changed formula: the id of
-    /// the entry now stored, or the retired id of a removed one. The caller
-    /// then needs no other address lookup.
+    /// Stores `entry` at `key`, or removes the formula there for `None`.
     fn replace(
         &mut self,
         key: CellKey,
         entry: Option<FormulaEntry>,
         sheet: usize,
         slots: &mut FormulaStore,
-    ) -> (Option<FormulaEntry>, Option<FormulaId>) {
-        match (self.id(key), entry) {
+    ) -> Replacement {
+        let (previous, changed) = match (self.id(key), entry) {
             (Some(id), Some(new_entry)) => {
                 self.volatile_count -= usize::from(slots.is_volatile(id));
                 self.subtotal_count -= usize::from(slots.is_subtotal(id));
@@ -579,7 +600,7 @@ impl SheetFormulas {
             (Some(id), None) => (self.remove_id(key, id, slots), Some(id)),
             (None, Some(new_entry)) => {
                 let Some(id) = slots.allocate(AbsCellKey::from_local(sheet, key), new_entry) else {
-                    return (None, None);
+                    return Replacement::default();
                 };
                 // `key` holds no formula (`self.id(key)` is `None` above), so
                 // the new id always indexes.
@@ -590,7 +611,8 @@ impl SheetFormulas {
                 (None, Some(id))
             }
             (None, None) => (None, None),
-        }
+        };
+        Replacement { previous, changed }
     }
 
     /// Drops `id` from the address index at `key` and retires its slot.
@@ -785,7 +807,7 @@ impl SheetFormulas {
     /// Whether the sheet has dirty seeds. A clean sheet skips the
     /// dirty-collection pass.
     #[inline]
-    pub(crate) fn has_dirty(&self) -> bool {
+    pub(crate) const fn has_dirty(&self) -> bool {
         match &self.dirty {
             DirtyState::Cells(cells) => !cells.is_empty(),
             DirtyState::Ranges(ranges) => !ranges.is_empty(),
@@ -894,13 +916,15 @@ impl SheetFormulas {
         }
 
         // Bounded conservative coalescing avoids replacing local edits with All.
-        let nearest = ranges
+        // The buffer is full, so a nearest rectangle exists.
+        if let Some(nearest) = ranges
             .iter()
             .enumerate()
             .min_by_key(|(_, range)| range.union(rect).area() - range.area())
             .map(|(index, _)| index)
-            .expect("a full rectangle buffer is nonempty");
-        ranges[nearest] = ranges[nearest].union(rect);
+        {
+            ranges[nearest] = ranges[nearest].union(rect);
+        }
     }
 
     /// Marks every formula of the sheet dirty. Structural rewrites use it,
@@ -1043,22 +1067,22 @@ impl FormulaGraph {
         self.index = None;
     }
 
-    /// Stores `entry` at `key` on `sheet`, or removes the formula there for
-    /// `None`, and queues the change on the index before the replaced entry is
-    /// dropped. A rewrite that keeps every read and the array shape queues
-    /// nothing; one that pushes the queue past 256 formulas, or a quarter of
-    /// the workbook's formulas when that is more, invalidates instead, since
-    /// a rebuild is then cheaper.
+    /// Stores `entry` at the cell `at` of the sheet's `formulas`, or removes
+    /// the formula there for `None`, and queues the change on the index before
+    /// the replaced entry is dropped. A rewrite that keeps every read and the
+    /// array shape queues nothing; one that pushes the queue past 256
+    /// formulas, or a quarter of the workbook's formulas when that is more,
+    /// invalidates instead, since a rebuild is then cheaper.
     pub(crate) fn replace_entry(
         &mut self,
         formulas: &mut SheetFormulas,
         slots: &mut FormulaStore,
-        sheet: usize,
-        key: CellKey,
+        at: AbsCellKey,
         entry: Option<FormulaEntry>,
     ) {
         let stores_formula = entry.is_some();
-        let (previous, changed) = formulas.replace(key, entry, sheet, slots);
+        let Replacement { previous, changed } =
+            formulas.replace(at.local(), entry, at.sheet as usize, slots);
         // A literal written where no formula was (the bulk-load case) leaves
         // the index with no change to record.
         if !stores_formula && previous.is_none() {

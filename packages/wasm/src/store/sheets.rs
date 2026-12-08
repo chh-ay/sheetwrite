@@ -19,6 +19,10 @@ impl CellStore {
 
     /// Allocate a logical sheet whose cell chunks materialize on page load or edit.
     #[wasm_bindgen(js_name = addPagedSheet)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet's shape and budgets as numbers, without building an object per call"
+    )]
     pub fn add_paged_sheet(
         &mut self,
         n_cols: usize,
@@ -27,8 +31,14 @@ impl CellStore {
         byte_budget: usize,
         max_dirty_cells: usize,
     ) -> usize {
-        match self.try_add_paged_sheet(n_cols, row_count, chunk_rows, byte_budget, max_dirty_cells)
-        {
+        let shape = PagedShape {
+            n_cols,
+            row_count,
+            chunk_rows,
+            byte_budget,
+            max_dirty_cells,
+        };
+        match self.try_add_paged_sheet(shape) {
             Ok(index) => {
                 self.recompute_with_volatile_sheets(Vec::new());
                 index
@@ -40,30 +50,22 @@ impl CellStore {
     /// Like [`Self::add_paged_sheet`], but returns an error, such as an
     /// unsupported chunk size, instead of throwing a JavaScript exception, and
     /// does not recalculate volatile formulas.
-    pub(crate) fn try_add_paged_sheet(
-        &mut self,
-        n_cols: usize,
-        row_count: usize,
-        chunk_rows: usize,
-        byte_budget: usize,
-        max_dirty_cells: usize,
-    ) -> Result<usize, String> {
+    pub(crate) fn try_add_paged_sheet(&mut self, shape: PagedShape) -> Result<usize, String> {
         let index = self.sheets.len();
-        self.sheets.push(SheetData::new_paged(
-            n_cols,
-            row_count,
-            if chunk_rows == 0 {
+        // Zero asks for the default page and dirty overlay sizes.
+        self.sheets.push(SheetData::new_paged(PagedShape {
+            chunk_rows: if shape.chunk_rows == 0 {
                 DEFAULT_PAGE_CHUNK_ROWS
             } else {
-                chunk_rows
+                shape.chunk_rows
             },
-            byte_budget,
-            if max_dirty_cells == 0 {
+            max_dirty_cells: if shape.max_dirty_cells == 0 {
                 DEFAULT_MAX_PAGED_DIRTY_CELLS
             } else {
-                max_dirty_cells
+                shape.max_dirty_cells
             },
-        )?);
+            ..shape
+        })?);
         self.sheet_names.push(String::new());
         self.sheet_alive.push(true);
         if let Some(order) = &mut self.sheet_order {
@@ -207,7 +209,7 @@ impl CellStore {
         for id in self.sheets[sheet].formulas.ids() {
             let _ = self.formula_slots.retire(id);
         }
-        self.sheets[sheet] = SheetData::new(0, 0);
+        self.sheets[sheet] = SheetData::empty();
         self.conditional_rules.remove_sheet(sheet);
         self.sheet_alive[sheet] = false;
         self.forget_pivot_sheet(sheet);
@@ -276,7 +278,7 @@ impl CellStore {
         data.formulas
             .iter(&self.formula_slots)
             .filter(|(_, entry)| entry.ast.as_ref().is_some_and(ast_contains_sheet_span))
-            .flat_map(|((row, col), _)| [row, col])
+            .flat_map(|(cell, _)| <[u32; 2]>::from(cell))
             .collect()
     }
 
@@ -421,8 +423,7 @@ impl CellStore {
             self.graph.replace_entry(
                 &mut data.formulas,
                 &mut self.formula_slots,
-                sheet,
-                location.local(),
+                location,
                 Some(entry),
             );
             data.formulas.mark_cell_dirty(location.local());
@@ -502,8 +503,7 @@ impl CellStore {
                 self.graph.replace_entry(
                     &mut data.formulas,
                     &mut self.formula_slots,
-                    sheet,
-                    key,
+                    AbsCellKey::from_local(sheet, key),
                     Some(entry),
                 );
                 data.formulas.mark_cell_dirty(key);

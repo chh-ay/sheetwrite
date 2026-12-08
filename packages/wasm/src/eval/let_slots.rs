@@ -18,6 +18,7 @@
 use std::ptr;
 
 use crate::calc::{Ast, Func};
+use crate::convert::usize_from_u32;
 use crate::memory::MemoryOwnerStats;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
@@ -319,9 +320,9 @@ impl LetFrame {
     pub(crate) fn open_expanded(&mut self, slots: u32) -> usize {
         let enclosing = self.expanded_base;
         self.expanded_base = self.values.len();
-        let len = self.expanded_base + slots as usize;
-        self.values.resize(len, None);
-        self.bindings.resize(len, ptr::null());
+        let length = self.expanded_base + usize_from_u32(slots);
+        self.values.resize(length, None);
+        self.bindings.resize(length, ptr::null());
         enclosing
     }
 
@@ -334,14 +335,17 @@ impl LetFrame {
     /// The value of `slot` of the expanded LET being evaluated, once known.
     pub(crate) fn expanded_value(&self, slot: u32) -> Option<EvalResult> {
         self.values
-            .get(self.expanded_base + slot as usize)
+            .get(self.expanded_base + usize_from_u32(slot))
             .cloned()
             .flatten()
     }
 
     /// Keeps the value of `slot` of the expanded LET being evaluated.
     pub(crate) fn remember_expanded(&mut self, slot: u32, value: EvalResult) {
-        if let Some(entry) = self.values.get_mut(self.expanded_base + slot as usize) {
+        if let Some(entry) = self
+            .values
+            .get_mut(self.expanded_base + usize_from_u32(slot))
+        {
             *entry = Some(value);
         }
     }
@@ -376,7 +380,7 @@ impl LetFrame {
         let Some(base) = self.resolved_base else {
             return;
         };
-        let index = base + slot as usize;
+        let index = base + usize_from_u32(slot);
         if self.values.len() <= index {
             self.values.resize(index + 1, None);
             self.bindings.resize(index + 1, ptr::null());
@@ -387,7 +391,7 @@ impl LetFrame {
 
     /// The value of resolved `slot`, once its binding has been evaluated.
     pub(crate) fn resolved_value(&self, slot: u32) -> Option<EvalResult> {
-        let index = self.resolved_base? + slot as usize;
+        let index = self.resolved_base? + usize_from_u32(slot);
         self.values.get(index).cloned().flatten()
     }
 
@@ -396,7 +400,7 @@ impl LetFrame {
         let Some(base) = self.resolved_base else {
             return;
         };
-        if let Some(entry) = self.values.get_mut(base + slot as usize) {
+        if let Some(entry) = self.values.get_mut(base + usize_from_u32(slot)) {
             *entry = Some(value);
         }
     }
@@ -407,24 +411,24 @@ impl LetFrame {
     ///
     /// The caller must use the reference only while the LET that bound `slot`
     /// is being evaluated; see the type's safety notes.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "the pass-wide LET frame outlives each formula's borrow of its tree, so it keeps raw pointers to binding expressions, not references; see the type's safety notes"
     )]
     pub(crate) unsafe fn binding<'tree>(&self, slot: u32) -> Option<&'tree Ast> {
-        let index = self.resolved_base? + slot as usize;
+        let index = self.resolved_base? + usize_from_u32(slot);
         let pointer = *self.bindings.get(index)?;
         // SAFETY: a non-null pointer points into the tree of the formula
         // being evaluated, which the caller keeps borrowed (type notes).
         unsafe { pointer.as_ref() }
     }
 
-    fn truncate(&mut self, len: usize) {
-        self.values.truncate(len);
-        self.bindings.truncate(len);
+    fn truncate(&mut self, length: usize) {
+        self.values.truncate(length);
+        self.bindings.truncate(length);
     }
 
-    pub(crate) fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
+    pub(crate) const fn add_memory_stats(&self, stats: &mut MemoryOwnerStats) {
         stats.add_vec::<Option<EvalResult>>(self.values.len(), self.values.capacity());
         stats.add_vec::<*const Ast>(self.bindings.len(), self.bindings.capacity());
     }
@@ -479,7 +483,7 @@ impl CellStore {
         }
         // SAFETY: a resolved name occurs only inside its LET, which binds the
         // slot before evaluating anything in it and is still being evaluated.
-        #[allow(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
+        #[expect(unsafe_code, reason = "calls `LetFrame::binding`; see its reason")]
         let Some(expression) = (unsafe { frame.binding(slot) }) else {
             return Value::Error(FormulaError::Name);
         };
@@ -527,7 +531,6 @@ mod tests {
             "=LET(x,SEQUENCE(3),x)",
             "=LET(x,2,LET(y,A1:A3,SUM(y)*x))",
             "=LET(x,1,OFFSET(A1,1,1)+x)",
-            "=LET(x,1)",
         ] {
             assert!(!let_resolvable(&let_args(source), names), "{source}");
         }

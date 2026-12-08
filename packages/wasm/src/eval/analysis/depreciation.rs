@@ -2,14 +2,26 @@
 //! accounting system (`AMORDEGRC`, `AMORLINC`).
 
 use super::super::functions::{require_arity, FuncAccumulator};
+use super::super::lift::ValueArgs;
 use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
-use crate::types::{EvalResult, FormulaError, Value};
+use super::whole_steps;
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     AMORDEGRC,
     AMORLINC,
     VDB,
+}
+
+/// The arguments of `function` that take one value: every argument.
+/// AMORDEGRC and AMORLINC came from the Analysis ToolPak, so a range there
+/// is refused; VDB runs once for each cell of one.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::AMORDEGRC | Function::AMORLINC => ValueArgs::ALL.refusing_ranges(),
+        Function::VDB => ValueArgs::ALL,
+    }
 }
 
 const DEFAULT_FACTOR: f64 = 2.0;
@@ -27,8 +39,6 @@ const LIFE_TOLERANCE: f64 = 1e-4;
 const LAST_TWO_YEARS: f64 = 2.0;
 const FEBRUARY: i64 = 2;
 const LAST_SHARED_FEBRUARY_DAY: i64 = 28;
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let result = if function == Function::VDB {
@@ -55,7 +65,7 @@ const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
 /// VDB(cost, salvage, life, `start_period`, `end_period`, [factor],
 /// [`no_switch`]). A fraction of a period takes the same fraction of that
 /// period's depreciation.
-fn variable_declining_balance(values: &FuncAccumulator) -> NumberResult {
+fn variable_declining_balance(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 5, 7)?;
 
     let asset = Asset {
@@ -68,10 +78,13 @@ fn variable_declining_balance(values: &FuncAccumulator) -> NumberResult {
     let end = number_arg(values, 4, None)?;
     let no_switch = bool_arg(values, 6, Some(false))?;
 
-    ensure(asset.cost >= 0.0 && asset.salvage >= 0.0 && asset.salvage <= asset.cost)?;
+    ensure(asset.cost >= 0.0 && asset.salvage >= 0.0)?;
     ensure(asset.life > 0.0 && asset.factor > 0.0)?;
     ensure(start >= 0.0 && start <= end && end <= asset.life && end <= MAX_PERIODS)?;
 
+    if asset.salvage > asset.cost {
+        return Ok(asset.appreciation_between(start, end, no_switch));
+    }
     if no_switch {
         Ok(asset.declining_between(start, end))
     } else {
@@ -87,6 +100,19 @@ struct Asset {
 }
 
 impl Asset {
+    /// An asset whose salvage is above its cost: with the switch to straight
+    /// line, the whole negative difference falls in the first period and a
+    /// fraction of it takes that fraction; without it nothing is
+    /// depreciated. `VDB(100,300,10,0,0.5)` is -100 (verified in Excel
+    /// 16.0.20625).
+    fn appreciation_between(&self, start: f64, end: f64, no_switch: bool) -> f64 {
+        let first_period_share = end.min(1.0) - start.min(1.0);
+        if no_switch || first_period_share <= 0.0 {
+            return 0.0;
+        }
+        (self.cost - self.salvage) * first_period_share
+    }
+
     /// The declining balance depreciation of one whole period, as DDB.
     fn declining_balance(&self, cost: f64, period: f64) -> f64 {
         let full_rate = self.factor / self.life;
@@ -113,19 +139,21 @@ impl Asset {
         let whole_start = start.floor();
         let whole_end = end.ceil();
         let mut total = 0.0;
-        let mut period = whole_start + 1.0;
+        let first_period = whole_start + 1.0;
 
-        while period <= whole_end {
+        for step in 0..whole_steps(first_period, whole_end) {
+            let period = first_period + step as f64;
             let mut term = self.declining_balance(self.cost, period);
 
             if period == whole_start + 1.0 {
                 term *= end.min(whole_start + 1.0) - start;
             } else if period == whole_end {
                 term *= end + 1.0 - whole_end;
+            } else {
+                // A whole period between the ends counts in full.
             }
 
             total += term;
-            period += 1.0;
         }
 
         total
@@ -166,9 +194,9 @@ impl Asset {
         let mut straight_line = 0.0;
         let mut is_straight_line = false;
         let mut total = 0.0;
-        let mut period = 1.0;
 
-        while period <= whole_periods {
+        for step in 0..whole_steps(1.0, whole_periods) {
+            let period = 1.0 + step as f64;
             let mut term = if is_straight_line {
                 straight_line
             } else {
@@ -190,7 +218,6 @@ impl Asset {
             }
 
             total += term;
-            period += 1.0;
         }
 
         total
@@ -199,7 +226,7 @@ impl Asset {
 
 /// AMORDEGRC and AMORLINC(cost, `date_purchased`, `first_period`, salvage,
 /// period, rate, [basis]). The actual/360 basis is `#NUM!`.
-fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> NumberResult {
+fn french_depreciation(values: &FuncAccumulator, is_degressive: bool) -> FormulaResult<f64> {
     require_arity(values, 6, 7)?;
 
     let cost = number_arg(values, 0, None)?;
@@ -269,7 +296,7 @@ impl FrenchAsset {
 
     /// The actual-day bases count 28 and 29 February of a leap year as 28
     /// February.
-    fn shared_february_day(&self, date: Date) -> Date {
+    const fn shared_february_day(&self, date: Date) -> Date {
         let is_actual = matches!(self.basis, Basis::ActualActual | Basis::Actual365);
 
         if is_actual
@@ -300,12 +327,10 @@ impl FrenchAsset {
 
         let mut depreciation = rate * self.cost;
         let mut left = self.cost - self.salvage - first;
-        let mut counted = 1.0;
 
-        while counted <= period {
+        for _ in 0..whole_steps(1.0, period) {
             depreciation = depreciation.min(left);
             left = (left - depreciation).max(0.0);
-            counted += 1.0;
         }
 
         depreciation
@@ -331,10 +356,10 @@ impl FrenchAsset {
 
         let mut remaining = self.cost - first;
         let mut depreciation = 0.0;
-        let mut counted = 1.0;
 
-        while counted <= period {
-            counted += 1.0;
+        // Each step depreciates one year, counted from the second.
+        for step in 0..whole_steps(1.0, period) {
+            let counted = 2.0 + step as f64;
 
             let is_last_two_years = (life - counted - LAST_TWO_YEARS).abs() < LIFE_TOLERANCE;
             let declining = if is_last_two_years {

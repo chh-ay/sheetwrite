@@ -2,7 +2,7 @@
 
 use super::*;
 #[cfg(any(target_arch = "wasm32", test))]
-use crate::calc::{is_external_sheet, RefFlags, SheetRef};
+use crate::calc::{is_external_sheet, NamedRangeRef, RefFlags, SheetRef};
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
@@ -48,10 +48,11 @@ pub(super) fn write_formula(
     names: &WrittenNames<'_>,
 ) {
     out.text(&entry.source(names));
-    out.bool(entry.is_reference());
+    // A reference formula always has its target cell.
+    let reference = entry.reference_target(sheet);
+    out.bool(reference.is_some());
 
-    if entry.is_reference() {
-        let target = entry.reference_target(sheet).expect("reference target");
+    if let Some(target) = reference {
         out.u32(target.sheet);
         out.u32(target.row);
         out.u32(target.col);
@@ -117,6 +118,7 @@ impl CellStore {
             if is_reference {
                 (reference_ast, ParseFeatures::default())
             } else {
+                #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
                 let (tree, features) = self
                     .resolve_formula_ast(&source, sheet, row, col)
                     .map_err(|_| "invalid transferred formula".to_owned())?;
@@ -170,53 +172,43 @@ impl CellStore {
         Ok(entry)
     }
 
-    pub(crate) fn read_memory_state(bytes: TransferInput<'_>) -> TransferResult<Self> {
-        let mut input = Reader::new(bytes, STORE_TAG)?;
-
-        let mut store = Self::new();
-        store.strings = input.strings()?;
-        store.strings.epoch = store.strings.epoch.wrapping_add(1);
-
-        for _ in 0..input.count()? {
-            store.sheet_names.push(input.text()?);
-            store.sheet_alive.push(input.bool()?);
-        }
-
-        // Resolve 3-D reference spans in their transferred tab order, which
-        // lists each live sheet once. Sheet handles remain independent of
-        // tab positions.
-        let sheets = store.sheet_names.len();
+    /// Reads the tab order, which lists each live sheet once; sheets of
+    /// linked workbooks hold values but are not tabs. 3-D reference spans
+    /// resolve in this order, while sheet handles stay independent of it.
+    fn read_tab_order(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let sheets = self.sheet_names.len();
         let mut placed = vec![false; sheets];
         let order = (0..input.count()?)
             .map(|_| {
-                let handle = sheet_handle(&mut input, sheets)?;
+                let handle = sheet_handle(input, sheets)?;
                 let index = handle as usize;
-                if !store.sheet_alive[index] || std::mem::replace(&mut placed[index], true) {
+                if !self.sheet_alive[index] || std::mem::replace(&mut placed[index], true) {
                     return Err("invalid transferred tab order".to_owned());
                 }
                 Ok(handle)
             })
             .collect::<TransferResult<Vec<_>>>()?;
-        // Sheets of linked workbooks hold values but are not tabs.
-        let tabs = store
+        let tabs = self
             .sheet_alive
             .iter()
-            .zip(&store.sheet_names)
+            .zip(&self.sheet_names)
             .filter(|&(&alive, name)| alive && !is_external_sheet(name))
             .count();
         if order.len() != tabs {
             return Err("invalid transferred tab order".into());
         }
-        if order != store.tab_order().as_ref() {
-            store.sheet_order = Some(Box::new(order));
+        if order != self.tab_order().as_ref() {
+            self.sheet_order = Some(Box::new(order));
         }
+        Ok(())
+    }
 
-        store.sheet_lookup = read_names(&mut input, sheets)?;
-        store.sheet_ids = read_names(&mut input, sheets)?;
-
+    /// Reads the defined names: the named ranges, then the named formulas.
+    fn read_defined_names(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let sheets = self.sheet_names.len();
         for _ in 0..input.count()? {
             let scope = if input.bool()? {
-                Some(sheet_handle(&mut input, sheets)?)
+                Some(sheet_handle(input, sheets)?)
             } else {
                 None
             };
@@ -225,7 +217,7 @@ impl CellStore {
             let range = NamedRangeRef {
                 name: input.text()?,
                 scope,
-                sheet: sheet_handle(&mut input, sheets)?,
+                sheet: sheet_handle(input, sheets)?,
                 row_start: input.u32()?,
                 col_start: input.u32()?,
                 row_end: input.u32()?,
@@ -233,28 +225,32 @@ impl CellStore {
             };
 
             let spelling = range.name.clone();
-            store
-                .bindings
+            self.bindings
                 .names
                 .insert(scope, key, &spelling, names::DefinedName::Range(range));
         }
 
         for _ in 0..input.count()? {
             let scope = if input.bool()? {
-                Some(sheet_handle(&mut input, sheets)?)
+                Some(sheet_handle(input, sheets)?)
             } else {
                 None
             };
             let name = input.text()?;
             let source = input.text()?;
-            store.insert_transferred_named_formula(scope, name, source)?;
+            self.insert_transferred_named_formula(scope, name, source)?;
         }
+        Ok(())
+    }
 
+    /// Reads the tables with their columns.
+    fn read_tables(&mut self, input: &mut Reader<'_>) -> TransferResult<()> {
+        let sheets = self.sheet_names.len();
         for _ in 0..input.count()? {
             let mut table = Table {
                 id: input.text()?,
                 name: input.text()?,
-                sheet: sheet_handle(&mut input, sheets)?,
+                sheet: sheet_handle(input, sheets)?,
                 row_start: input.u32()?,
                 col_start: input.u32()?,
                 row_end: input.u32()?,
@@ -272,8 +268,29 @@ impl CellStore {
                 });
             }
 
-            store.bindings.tables.insert(table);
+            self.bindings.tables.insert(table);
         }
+        Ok(())
+    }
+
+    pub(crate) fn read_memory_state(bytes: TransferInput<'_>) -> TransferResult<Self> {
+        let mut input = Reader::new(bytes, STORE_TAG)?;
+
+        let mut store = Self::new();
+        store.strings = input.strings()?;
+        store.strings.epoch = store.strings.epoch.wrapping_add(1);
+
+        for _ in 0..input.count()? {
+            store.sheet_names.push(input.text()?);
+            store.sheet_alive.push(input.bool()?);
+        }
+
+        let sheets = store.sheet_names.len();
+        store.read_tab_order(&mut input)?;
+        store.sheet_lookup = read_names(&mut input, sheets)?;
+        store.sheet_ids = read_names(&mut input, sheets)?;
+        store.read_defined_names(&mut input)?;
+        store.read_tables(&mut input)?;
 
         // The formulas below read the names' formulas, so bind them first.
         store.bind_name_definitions();
@@ -318,6 +335,72 @@ impl CellStore {
     }
 }
 
+impl CellStore {
+    /// Writes the defined names as `read_defined_names` reads them: the
+    /// named ranges, then the named formulas.
+    fn write_defined_names(&self, out: &mut Writer) {
+        let ranges: Vec<_> = self
+            .bindings
+            .names
+            .definitions()
+            .filter_map(|(scope, key, definition)| match definition {
+                names::DefinedName::Range(range) => Some((scope, key, range)),
+                names::DefinedName::Formula(_) => None,
+            })
+            .collect();
+        out.usize(ranges.len());
+
+        for (scope, key, range) in ranges {
+            out.bool(scope.is_some());
+            if let Some(scope_sheet) = scope {
+                out.u32(scope_sheet);
+            }
+
+            out.text(&workbook_name_key(key));
+            out.text(&range.name);
+            out.u32(range.sheet);
+            out.u32(range.row_start);
+            out.u32(range.col_start);
+            out.u32(range.row_end);
+            out.u32(range.col_end);
+        }
+
+        let formulas: Vec<names::FormulaSource<'_>> = self.named_formula_sources().collect();
+        out.usize(formulas.len());
+        for (scope, name, source) in formulas {
+            out.bool(scope.is_some());
+            if let Some(scope_sheet) = scope {
+                out.u32(scope_sheet);
+            }
+            out.text(name);
+            out.text(source);
+        }
+    }
+
+    /// Writes the tables with their columns, as `read_tables` reads them.
+    fn write_tables(&self, out: &mut Writer) {
+        out.usize(self.bindings.tables.len());
+
+        for (_, table) in self.bindings.tables.iter() {
+            out.text(&table.id);
+            out.text(&table.name);
+            out.u32(table.sheet);
+            out.u32(table.row_start);
+            out.u32(table.col_start);
+            out.u32(table.row_end);
+            out.u32(table.col_end);
+            out.bool(table.header_row);
+            out.bool(table.totals_row);
+            out.usize(table.columns.len());
+            for column in &table.columns {
+                out.text(&column.id);
+                out.text(&column.name);
+                out.u32(column.col);
+            }
+        }
+    }
+}
+
 #[wasm_bindgen]
 impl CellStore {
     /// Export only live state, not allocator slack or a dependency-index cache.
@@ -344,62 +427,8 @@ impl CellStore {
 
         write_names(&mut out, &self.sheet_lookup);
         write_names(&mut out, &self.sheet_ids);
-        let ranges: Vec<(Option<u32>, &str, &NamedRangeRef)> = self
-            .bindings
-            .names
-            .definitions()
-            .filter_map(|(scope, key, definition)| match definition {
-                names::DefinedName::Range(range) => Some((scope, key, range)),
-                names::DefinedName::Formula(_) => None,
-            })
-            .collect();
-        out.usize(ranges.len());
-
-        for (scope, key, range) in ranges {
-            out.bool(scope.is_some());
-            if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet);
-            }
-
-            out.text(&super::workbook_name_key(key));
-            out.text(&range.name);
-            out.u32(range.sheet);
-            out.u32(range.row_start);
-            out.u32(range.col_start);
-            out.u32(range.row_end);
-            out.u32(range.col_end);
-        }
-
-        let formulas: Vec<names::FormulaSource<'_>> = self.named_formula_sources().collect();
-        out.usize(formulas.len());
-        for (scope, name, source) in formulas {
-            out.bool(scope.is_some());
-            if let Some(scope_sheet) = scope {
-                out.u32(scope_sheet);
-            }
-            out.text(name);
-            out.text(source);
-        }
-
-        out.usize(self.bindings.tables.len());
-
-        for (_, table) in self.bindings.tables.iter() {
-            out.text(&table.id);
-            out.text(&table.name);
-            out.u32(table.sheet);
-            out.u32(table.row_start);
-            out.u32(table.col_start);
-            out.u32(table.row_end);
-            out.u32(table.col_end);
-            out.bool(table.header_row);
-            out.bool(table.totals_row);
-            out.usize(table.columns.len());
-            for column in &table.columns {
-                out.text(&column.id);
-                out.text(&column.name);
-                out.u32(column.col);
-            }
-        }
+        self.write_defined_names(&mut out);
+        self.write_tables(&mut out);
 
         self.graph.write_transfer(&mut out);
         out.u64(self.mutation_revision);

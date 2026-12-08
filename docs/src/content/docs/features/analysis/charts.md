@@ -112,7 +112,7 @@ step and returns the transaction result, so a rejected chart reports why.
 | `kind` | `column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`. |
 | `title` | Text above the chart. Without it, the chart has no title. |
 | `axes` | `{ xTitle, yTitle, multiLevelLabels, x, y }`: the axis titles, `false` to draw category levels in one row, and the format of the horizontal (`x`) and vertical (`y`) axis. See [Format a chart](#format-a-chart). |
-| `legend` | `none`, `top`, `right`, `bottom` or `left`. |
+| `legend` | `none`, `top`, `right`, `bottom`, `left` or `topRight` (Top Right). |
 | `anchor` | The top-left cell (`row`, `col`), the offset from that cell, and the size, all in CSS pixels. |
 | `series` | One entry for each series: `values`, optional `categories`, a `name` or a `nameRange`, and its format. |
 | `pivot` | The ID of a pivot on the same sheet. The chart then shows that pivot, as an Excel PivotChart does, and `series` is empty. See [Charts over pivots](#charts-over-pivots). |
@@ -140,10 +140,15 @@ automatic format. The names follow Excel's Format pane.
 | `style` | Chart Design › Chart Styles | The ID of the chart's Office chart style, such as 201, as Excel's Chart Style part names it. XLSX keeps it as it is. |
 | `legacyStyle` | — | The chart's `c:style`, 1 to 48, which XLSX keeps as it is. |
 | `dataLabels` | Chart Elements › Data Labels | `{ value, category, seriesName, percent, position, numberFormat }`; every series shows them. |
+| `dataTable` | Chart Elements › Data Table | `{ legendKeys, horizontalBorders, verticalBorders, outline }`: the values in a table under the plot area, a column per category and a row per series, which replaces the category labels. Column, bar, line and area charts only. Absent borders are drawn. XLSX writes and reads it as `c:dTable`. |
+| `gapWidth`, `overlap` | Format Data Series › Series Options › Gap Width, Series Overlap | Percentages of a bar's width for column and bar charts: 0 to 500, and -100 to 100. Absent is Excel's 219 and -27. |
+| `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
+| `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a bar chart. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
-| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines }`. |
-| `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash }` for the line. |
-| `series[n].marker` | Format Data Series › Marker | `{ symbol, size }`, for line and scatter charts. |
+| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. A bar chart's categories run from the bottom up, as in Excel. |
+| `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash, compound, cap, join }` for the line. Compound types are `single`, `double`, `thickThin`, `thinThick` and `triple`; caps `flat`, `square` and `round`; joins `round`, `bevel` and `miter`. A line series draws 2.25 pt with round caps and joins by default, as in Excel. |
+| `series[n].smooth` | Format Data Series › Line › Smoothed line | `true` draws a line or scatter series in curves. |
+| `series[n].marker` | Format Data Series › Marker | `{ symbol, size, fill, line }`, for line and scatter charts: `{}` is Automatic, `symbol: "none"` is None, and `fill` and `line` are the marker's Fill and Border. |
 | `series[n].dataLabels` | Format Data Labels of one series | As `dataLabels`; it replaces the chart's labels for that series. |
 
 - A color is `#rrggbb`, or a theme color `accent1` to `accent6`, which
@@ -282,11 +287,12 @@ As in Excel, a selected chart has three ways to change its format, each change
 one undo step:
 
 - The **Chart Elements** button (+) in its top-right corner: check boxes for
-  Axis Titles, Chart Title, Data Labels, Gridlines and Legend, and
+  Axis Titles, Chart Title, Data Labels, Data Table (on column, bar, line and
+  area charts), Gridlines and Legend, and
   **More Options…** for the Format pane.
 - The **Chart Design** tab, which shows while a chart is selected: **Add Chart
   Element** (each element's choices, such as Legend › Bottom or Data Labels ›
-  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 7 for pies), **Change
+  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 10 for bars, 1 to 8 for areas and 1 to 7 for pies), **Change
   Colors** (Colorful Palettes 1 to 4 and Monochromatic Palettes 1 to 13) and
   **Chart Styles** (Style 1 onward).
 - The **Format** pane, from **Format Chart Area…** or **More Options…**. Its
@@ -294,10 +300,12 @@ one undo step:
   or a series, and the pane shows that element's Fill, Border (Line for a
   line), Marker, Axis Options, Label Options and Number sections.
 
-Quick Layout and Chart Styles use Excel's numbered names. What each one sets
-is a table in `chart-design.ts`; the
+Quick Layout and Chart Styles use Excel's numbered names. What each one sets,
+for each kind, is a table in `chart-design.ts`, read from Excel; Layout 5 of a
+column, bar, line or area chart adds a data table with legend keys. Add Chart
+Element › Data Table offers None, With Legend Keys and No Legend Keys. The
 [`chart-quick-layouts-and-styles`](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/chart-quick-layouts-and-styles.md)
-Excel check confirms them against Excel.
+Excel check confirms them in Excel's gallery.
 
 Charts sit above the cells, as in Excel: a selection or highlight under a chart
 is hidden by it, while the cell editor and its tips show above. Click a chart to
@@ -393,9 +401,13 @@ pivot's values, and those values as the chart's cache:
   item on a dashboard or a pivot kept in Sheetwrite metadata, the chart reads
   those cells when the points fill them in order, as a tabular pivot without
   subtotals writes them.
-- Otherwise the chart holds literal data. Category levels then have the
-  formula `#REF!` and the labels in their cache, because OOXML has no literal
-  form with levels.
+- Otherwise the chart holds literal data. OOXML has no literal categories
+  with levels, so a chart on a dashboard whose categories have levels gets its
+  points written under it, laid out as a tabular pivot writes them, and reads
+  those cells. Elsewhere, category levels have the formula `#REF!` and the
+  labels in their cache.
+- Category axes write `c:noMultiLvlLbl` either way, as Excel does: without
+  it, Excel draws one row of labels.
 
 Category levels are `c:multiLvlStrRef` in both directions. Sheetwrite keeps
 the chart's `pivot` in its metadata, so the file opens in Sheetwrite as a

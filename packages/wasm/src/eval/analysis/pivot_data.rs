@@ -10,7 +10,7 @@ use crate::types::{FormulaError, Value};
 
 use super::super::matrix::range_from_ast;
 use super::super::value::text_from_value;
-use super::super::{EvalPass, EvalResult};
+use super::super::{EvalAt, EvalPass, EvalResult};
 
 family_functions! {
     GETPIVOTDATA,
@@ -18,7 +18,7 @@ family_functions! {
 
 /// Whether `ast` calls GETPIVOTDATA anywhere, through the defined names it
 /// reads too.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
 )]
@@ -39,11 +39,10 @@ pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
     arguments: &[Ast],
-    sheet: usize,
+    at: EvalAt,
     pass: &mut EvalPass<'_>,
-    depth: usize,
 ) -> EvalResult {
-    pivot_data(store, arguments, sheet, pass, depth).unwrap_or_else(Value::Error)
+    pivot_data(store, arguments, at.sheet, pass, at.depth).unwrap_or_else(Value::Error)
 }
 
 fn pivot_data(

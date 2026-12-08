@@ -8,7 +8,8 @@ use super::distributions::{
     beta_probability, binomial_inverse, ensure, hypergeometric_mass, log_gamma,
     negative_binomial_mass,
 };
-use crate::types::{EvalResult, FormulaError, Value};
+use super::whole_steps;
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     BINOM_DIST_RANGE = "BINOM.DIST.RANGE",
@@ -16,8 +17,6 @@ family_functions! {
     HYPGEOM_DIST = "HYPGEOM.DIST",
     NEGBINOM_DIST = "NEGBINOM.DIST",
 }
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     let result = match function {
@@ -36,7 +35,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
 
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`: the
 /// probability of `number_s` successes, or of `number_s` to `number_s2`.
-fn binomial_range(values: &FuncAccumulator) -> NumberResult {
+fn binomial_range(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 4)?;
 
     let trials = number_arg(values, 0, None)?.trunc();
@@ -73,7 +72,7 @@ fn binomial_mass(successes: f64, trials: f64, probability: f64) -> f64 {
 }
 
 /// P(X <= successes), through the regularized incomplete beta function.
-fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> NumberResult {
+fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> FormulaResult<f64> {
     if successes < 0.0 {
         return Ok(0.0);
     }
@@ -87,7 +86,7 @@ fn binomial_at_most(successes: f64, trials: f64, probability: f64) -> NumberResu
 
 /// `BINOM.INV(trials, probability_s, alpha)`: unlike `CRITBINOM`, the
 /// probability must be strictly between 0 and 1, as alpha must for both.
-fn binomial_inverse_arguments(values: &FuncAccumulator) -> NumberResult {
+fn binomial_inverse_arguments(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 3, 3)?;
 
     let trials = number_arg(values, 0, None)?.trunc();
@@ -103,7 +102,7 @@ fn binomial_inverse_arguments(values: &FuncAccumulator) -> NumberResult {
 /// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop,
 /// cumulative)`, and `HYPGEOMDIST` without `cumulative`. All counts are
 /// truncated.
-pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> NumberResult {
+pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> FormulaResult<f64> {
     let arity = if has_cumulative { 5 } else { 4 };
 
     require_arity(values, arity, arity)?;
@@ -135,11 +134,8 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
     }
 
     let mut total = 0.0;
-    let mut successes = lowest;
-
-    while successes <= sample_successes {
-        total += mass(successes);
-        successes += 1.0;
+    for step in 0..whole_steps(lowest, sample_successes) {
+        total += mass(lowest + step as f64);
     }
 
     Ok(total.min(1.0))
@@ -149,7 +145,10 @@ pub(super) fn hypergeometric(values: &FuncAccumulator, has_cumulative: bool) -> 
 /// `NEGBINOMDIST` without `cumulative`. The cumulative probability of at
 /// most `number_f` failures is the regularized incomplete beta function
 /// `I_p(number_s, number_f + 1)`.
-pub(super) fn negative_binomial(values: &FuncAccumulator, has_cumulative: bool) -> NumberResult {
+pub(super) fn negative_binomial(
+    values: &FuncAccumulator,
+    has_cumulative: bool,
+) -> FormulaResult<f64> {
     let arity = if has_cumulative { 4 } else { 3 };
 
     require_arity(values, arity, arity)?;

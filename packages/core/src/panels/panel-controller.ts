@@ -9,6 +9,7 @@
 
 import { isDashboard } from "../dashboard.js";
 import { firstFreeBox } from "../dashboard/dashboard-layout.js";
+import { h } from "../dom.js";
 import { pivotDialogsOf } from "../pivot-dialog-host.js";
 import type { PlacedPivot } from "../pivot-ui.js";
 import { selectionCell } from "../selection.js";
@@ -57,6 +58,7 @@ import { relationshipPanel } from "./relationship-panel.js";
 import { selectedPivot } from "./selected-pivot.js";
 import { slicerPanel } from "./slicer-panel.js";
 import {
+  filterConnectionsPanel,
   insertSlicerPanel,
   reportConnectionsPanel,
   slicerSettingsPanel,
@@ -256,6 +258,12 @@ export function openReportConnections(grid: Grid, slicer: SheetSlicer): void {
   open_slicer_panel(grid, reportConnectionsPanel(grid, slicer));
 }
 
+/** PivotTable Analyze › Filter › Filter Connections, for the PivotTable at the active cell. */
+export function openFilterConnections(grid: Grid): void {
+  const panel = filterConnectionsPanel(grid);
+  if (panel !== null) open_slicer_panel(grid, panel);
+}
+
 /** The Slicer tab's Slicer Settings. */
 export function openSlicerSettings(grid: Grid, slicer: SheetSlicer): void {
   open_slicer_panel(grid, slicerSettingsPanel(grid, slicer));
@@ -319,10 +327,7 @@ function open_lazy_panel(
     title,
     focus: false,
     render(body) {
-      const skeleton = document.createElement("div");
-      skeleton.className = "sheetwrite-panel-skeleton";
-      skeleton.setAttribute("aria-hidden", "true");
-      body.append(skeleton);
+      body.append(h("div", { class: "sheetwrite-panel-skeleton", "aria-hidden": "true" }));
       body.setAttribute("aria-busy", "true");
       // Closed by the user, or replaced by another panel, before the chunk arrived.
       return () => {

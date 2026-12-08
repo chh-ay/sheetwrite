@@ -53,6 +53,12 @@ const NOT_OWNED: (u8, u64) = (u8::MAX, 0);
 const NO_VALUE: (u8, u64) = (u8::MAX, 1);
 
 impl VacatedSpill {
+    /// The range the last [`SpillState::vacate`] removed, `None` when the anchor
+    /// had no spill installed.
+    pub(crate) const fn range(&self) -> Option<SpillRange> {
+        self.range
+    }
+
     fn reset(&mut self, range: Option<SpillRange>) {
         self.range = range;
         self.owned_cells = 0;
@@ -62,7 +68,7 @@ impl VacatedSpill {
         }
     }
 
-    fn offset(range: SpillRange, cell: CellKey) -> usize {
+    const fn offset(range: SpillRange, cell: CellKey) -> usize {
         (cell.0 - range.anchor.0) as usize * range.cols() + (cell.1 - range.anchor.1) as usize
     }
 
@@ -157,30 +163,30 @@ impl SpillRange {
         })
     }
 
-    pub(crate) fn contains(self, cell: CellKey) -> bool {
+    pub(crate) const fn contains(self, cell: CellKey) -> bool {
         cell.0 >= self.anchor.0
             && cell.0 <= self.row_end
             && cell.1 >= self.anchor.1
             && cell.1 <= self.col_end
     }
 
-    pub(crate) fn intersects(self, other: Self) -> bool {
+    pub(crate) const fn intersects(self, other: Self) -> bool {
         self.anchor.0 <= other.row_end
             && self.row_end >= other.anchor.0
             && self.anchor.1 <= other.col_end
             && self.col_end >= other.anchor.1
     }
 
-    pub(crate) fn is_anchor_only(self) -> bool {
+    pub(crate) const fn is_anchor_only(self) -> bool {
         self.row_end == self.anchor.0 && self.col_end == self.anchor.1
     }
 
-    fn cols(self) -> usize {
+    const fn cols(self) -> usize {
         (self.col_end - self.anchor.1) as usize + 1
     }
 
     /// Cells the range covers, its anchor included.
-    pub(crate) fn cells(self) -> usize {
+    pub(crate) const fn cells(self) -> usize {
         ((self.row_end - self.anchor.0) as usize + 1) * self.cols()
     }
 }
@@ -481,6 +487,15 @@ impl SpillState {
             .values()
             .copied()
             .filter(|range| self.owner(range.anchor) == Some(range.anchor))
+    }
+
+    /// The attempted ranges that no spill holds: a `#SPILL!` anchor's
+    /// obstructed range, or a pivot's blocked output.
+    pub(crate) fn blocked_ranges(&self) -> impl Iterator<Item = SpillRange> + '_ {
+        self.ranges
+            .values()
+            .copied()
+            .filter(|range| self.owner(range.anchor) != Some(range.anchor))
     }
 
     /// Visits each attempted anchor whose range contains any of `cells`, once.
@@ -941,6 +956,8 @@ impl SpillState {
             self.owners = None;
         } else if let Some(owners) = self.owners.as_deref_mut() {
             owners.drop_vacant_runs();
+        } else {
+            // No spill owns a cell run: nothing to release.
         }
         cells.compact_calculated();
     }
@@ -1223,7 +1240,7 @@ mod tests {
                 kept[row] = !kept[row];
                 store.set_bool(sheet, row, 1, kept[row], 0);
             } else {
-                values[row] = ((seed >> 9) % 5) as f64;
+                values[row] = f64::from((seed >> 9) % 5);
                 store.set_number(sheet, row, 0, values[row], 0);
             }
             store.recompute(sheet);

@@ -5,10 +5,10 @@ import type {
   WorkbookSnapshot,
   XlsxFormulaEngine,
 } from "@sheetwrite/core";
-import { mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
+import { cellA1, mapPredicateFormulas, withXlsxFormulaEngine } from "@sheetwrite/core/codec";
 
 import { readCharts } from "./chart-read.js";
-import { hasExcelDataModel, readExcelDataModel } from "./data-model.js";
+import { type ExcelModelMeasures, hasExcelDataModel, readExcelDataModel } from "./data-model.js";
 import { FALLBACK_DEFAULT_FONT } from "./format.js";
 import { convertFormulaSources, ruleFormulaSpelling, workbookFormulaSources } from "./formula.js";
 import { OpcPackage, relationshipTypeMatches } from "./opc.js";
@@ -22,7 +22,8 @@ import {
   type LoadedWorkbookPackage,
 } from "./reader-package.js";
 import { restoreSidecarFields } from "./reader-sidecar.js";
-import type { WorkbookSheetReference } from "./reader-types.js";
+import type { SavedFormulaValue, WorkbookSheetReference } from "./reader-types.js";
+import { literalFromCell } from "./reader-values.js";
 import {
   workbookActiveSheet,
   parseNativeDefinedNames,
@@ -125,16 +126,87 @@ function import_formula_sources(
   }
 }
 
+/** The saved values of a workbook's formula cells, and what reading one needs. */
+interface SavedFormulaCells {
+  readonly values: ReadonlyMap<SnapshotCell, SavedFormulaValue>;
+  readonly sharedStrings: readonly string[];
+  readonly date1904: boolean;
+}
+
+/**
+ * Each cell formula the engine reads but refuses becomes the cell's saved
+ * value, as Excel removes a formula it refuses and keeps the cell's value
+ * when it opens the workbook: one that does not parse, or a call Excel
+ * refuses at entry, such as `=COUNTIF(1,1)`. Each is a `formula-loss`
+ * warning. A formula the engine's lexer cannot read stays as written, with
+ * the warning the shared-formula expansion gives it.
+ */
+function drop_refused_formulas(
+  engine: XlsxFormulaEngine,
+  snapshot: WorkbookSnapshot,
+  saved: SavedFormulaCells,
+  context: XlsxCodecContext,
+): void {
+  const sources = new Set<string>();
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells)
+        if (cell.value.kind === "formula") sources.add(cell.value.src);
+    }
+  }
+  const listed = [...sources];
+  const refused = engine.refusedFormulas(listed);
+  if (refused.size === 0) return;
+  const reasons = new Map<string, string>();
+  for (const [index, reason] of refused) {
+    const source = listed[index];
+    if (source !== undefined && engine.lexes(source)) reasons.set(source, reason);
+  }
+  for (const sheet of snapshot.sheets) {
+    for (const block of sheet.cells) {
+      for (const cell of block.cells) {
+        if (cell.value.kind !== "formula") continue;
+        const reason = reasons.get(cell.value.src);
+        if (reason === undefined) continue;
+        const kept = saved.values.get(cell);
+        const address =
+          kept?.address ?? cellA1(block.startRow + cell.rowOffset, block.startCol + cell.colOffset);
+        emitWarning(context, {
+          code: "formula-loss",
+          message: `Formula ${cell.value.src} was dropped because Excel refuses it (${reason}); the cell keeps its saved value`,
+          sheet: sheet.name,
+          cell: address,
+        });
+        const value =
+          kept === undefined
+            ? null
+            : literalFromCell(
+                kept.cell,
+                saved.sharedStrings,
+                kept.style,
+                context,
+                sheet.name,
+                address,
+                saved.date1904,
+              );
+        cell.value = value ?? { kind: "literal", value: null };
+      }
+    }
+  }
+}
+
 /**
  * Expand shared formulas, convert every formula source to editor spelling,
- * then drop each defined name a store would refuse, in one engine session.
- * Each dropped name is a warning, so one name never fails the workbook. A
- * workbook without formulas or names leaves the engine unloaded.
+ * drop each cell formula the engine refuses, then drop each defined name a
+ * store would refuse, in one engine session. Each dropped formula or name is
+ * a warning, so one never fails the workbook. A workbook without formulas or
+ * names leaves the engine unloaded.
  */
 async function import_workbook_formulas(
   snapshot: WorkbookSnapshot,
   shared_formulas: readonly SharedFormulaGroup[],
   dynamic_arrays: ReadonlySet<SnapshotCell>,
+  saved: SavedFormulaCells,
   context: XlsxCodecContext,
 ): Promise<void> {
   const named_ranges = snapshot.workbook.namedRanges ?? [];
@@ -149,6 +221,7 @@ async function import_workbook_formulas(
   const refused = await withXlsxFormulaEngine((engine) => {
     expandSharedFormulas(engine, shared_formulas, context);
     import_formula_sources(engine, snapshot, dynamic_arrays);
+    drop_refused_formulas(engine, snapshot, saved, context);
     return engine.refusedNames(snapshot);
   });
   if (refused.size === 0) return;
@@ -178,23 +251,51 @@ async function workbook_data_model(
     workbookRoot: workbook_root,
     workbookRelationships: workbook_relationships,
   } = loaded;
-  // Sheetwrite's own metadata holds relationships by stable IDs; a file
-  // without it may hold Excel's data model relationships.
-  let data_model = metadata?.workbook.dataModel;
-  if (data_model === undefined && hasExcelDataModel(workbook_root)) {
-    const connections_part = workbook_relationships.find(
-      (relationship) =>
-        relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
-    )?.target;
-    // A relationship can name a part the package lacks; such a file has no connections to read.
-    const readable =
-      connections_part !== undefined && package_file.contentType(connections_part) !== undefined;
-    if (readable) await package_file.load([connections_part]);
-    const connections = readable ? package_file.readXml(connections_part) : undefined;
-    if (readable) package_file.release([connections_part]);
-    data_model = readExcelDataModel(workbook_root, connections, sheets, context);
+  // Sheetwrite's own metadata holds the model by stable IDs; Excel's data
+  // model holds the relationships and measures Excel added or kept, merged in by name.
+  const saved = metadata?.workbook.dataModel;
+  if (!hasExcelDataModel(workbook_root)) return saved;
+  const connections_part = workbook_relationships.find(
+    (relationship) =>
+      relationshipTypeMatches(relationship.type, "connections") && !relationship.external,
+  )?.target;
+  // A relationship can name a part the package lacks; such a file has no connections to read.
+  const readable =
+    connections_part !== undefined && package_file.contentType(connections_part) !== undefined;
+  if (readable) await package_file.load([connections_part]);
+  const connections = readable ? package_file.readXml(connections_part) : undefined;
+  if (readable) package_file.release([connections_part]);
+  const excel_measures = await model_measures(loaded, context);
+  return readExcelDataModel(workbook_root, connections, sheets, saved, context, excel_measures);
+}
+
+/**
+ * The measures of the workbook's `item.data`, read by a module loaded only
+ * when the file has one; undefined, and reported, when it cannot be read.
+ */
+async function model_measures(
+  loaded: LoadedWorkbookPackage,
+  context: XlsxCodecContext,
+): Promise<ExcelModelMeasures | undefined> {
+  const { packageFile: package_file, workbookRelationships: workbook_relationships } = loaded;
+  const part = workbook_relationships.find(
+    (relationship) =>
+      relationshipTypeMatches(relationship.type, "powerPivotData") && !relationship.external,
+  )?.target;
+  if (part === undefined || package_file.contentType(part) === undefined) return undefined;
+  const { measureFormula: measure_formula, readExcelMeasures: read_excel_measures } =
+    await import("./model/measure-import.js");
+  const bytes = await package_file.readBytes(part);
+  const measures = read_excel_measures(bytes, context.limits.maxEntryUncompressedBytes);
+  if (measures === undefined) {
+    emitWarning(context, {
+      code: "unsupported-feature",
+      message:
+        "The measures of the Excel data model were not imported because its model part could not be read",
+    });
+    return undefined;
   }
-  return data_model;
+  return { measures, formula: measure_formula };
 }
 
 async function load_workbook_objects(
@@ -236,6 +337,7 @@ async function load_workbook_objects(
       workbookPart: package_file.officeDocumentPart(),
       tables: read_pivots.tables,
       metadata,
+      extendSheet,
     },
     context,
   );
@@ -319,6 +421,11 @@ export async function readWorkbook(
     snapshot,
     source_sheets.flatMap((source) => source.sharedFormulas),
     new Set(source_sheets.flatMap((source) => source.dynamicArrays)),
+    {
+      values: new Map(source_sheets.flatMap((source) => [...source.savedValues])),
+      sharedStrings: loaded.sharedStrings,
+      date1904: loaded.date1904,
+    },
     context,
   );
   restoreSidecarFields(snapshot, resolved_metadata);

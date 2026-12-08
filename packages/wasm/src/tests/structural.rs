@@ -2,6 +2,7 @@
 //! formulas hold.
 
 use super::*;
+use crate::convert::u32_from_usize;
 
 #[test]
 fn remove_sheet_tombstones_handle_and_invalidates_transitive_formula_dependencies() {
@@ -104,7 +105,7 @@ fn plain_reference_targets_follow_structural_edits_and_drop_on_target_delete() {
             &[],
             Vec::new(),
             &[5],
-            &[sheet as u32, 0, 0],
+            &[u32_from_usize(sheet), 0, 0],
         ),
         0
     );
@@ -115,7 +116,7 @@ fn plain_reference_targets_follow_structural_edits_and_drop_on_target_delete() {
     store.commit_sources();
     assert_eq!(
         store.reference_target(sheet, 3, 1),
-        Some(vec![sheet as u32, 1, 0])
+        Some(vec![u32_from_usize(sheet), 1, 0])
     );
     assert_close(number(&store, sheet, 3, 1), 9.0);
 

@@ -3,15 +3,18 @@
 // list of its own, as in Excel. Every surface shares the same dismissal,
 // placement and focus-return rules.
 
+import { dialogHeader } from "../dialog-header.js";
 import { h } from "../dom.js";
 import { listStep } from "../list-step.js";
 import {
   drillsDown,
+  fillsScreen,
   fitPopup,
   type PopupPlacement,
   popupPosition,
   showInSurface,
 } from "../menu-surface.js";
+import type { IconOverrides } from "../types/grid.js";
 
 /** Popups open under their trigger, with a gap so the two never read as one surface. */
 const POPUP_PLACEMENT: PopupPlacement = { side: "below", gap: 4 };
@@ -46,6 +49,13 @@ export interface PopupOptions {
    * side when it does not fit.
    */
   readonly beside?: boolean;
+  /**
+   * On a phone (`fillsScreen`), a popup that holds form fields fills the
+   * screen as a dialog under a header with this title and a close button,
+   * as the filter dropdown does there, instead of floating beside its
+   * trigger with the fields squeezed into the room left.
+   */
+  readonly sheet?: string;
 }
 
 interface OpenPopup {
@@ -82,7 +92,10 @@ export class RibbonPopup {
   private readonly stack: OpenPopup[] = [];
   private readonly listeners = new AbortController();
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly icons?: IconOverrides,
+  ) {
     const signal = this.listeners.signal;
     document.addEventListener("pointerdown", this.on_outside_pointer, { capture: true, signal });
     // Resize and scroll close a popup only when the geometry it was placed
@@ -114,19 +127,29 @@ export class RibbonPopup {
     while (parents > 0 && !this.stack[parents - 1]?.surface.contains(trigger)) parents -= 1;
     this.close_above(parents, false);
     const parent = parents > 0 ? this.stack[parents - 1]?.surface : undefined;
-    const covers = options.drillIn === true && drillsDown() ? parent : undefined;
+    const sheet =
+      options.sheet !== undefined &&
+      fillsScreen() &&
+      surface.querySelector(".sheetwrite-ribbon-field") !== null;
+    const covers = !sheet && options.drillIn === true && drillsDown() ? parent : undefined;
 
     popup_serial += 1;
     surface.id = `sheetwrite-ribbon-popup-${popup_serial}`;
     // Every popup is a menu surface with the ribbon's dense rows and controls.
     surface.classList.add("sheetwrite-ribbon-popup", "sheetwrite-menu", "sheetwrite-scope");
-    surface.dataset.size = "sm";
-    surface.setAttribute("role", options.role);
+    surface.dataset.density = "compact";
+    surface.setAttribute("role", sheet ? "dialog" : options.role);
     surface.setAttribute("aria-label", options.label);
     surface.addEventListener("keydown", this.on_keydown);
     trigger.setAttribute("aria-expanded", "true");
     trigger.setAttribute("aria-controls", surface.id);
     if (covers !== undefined) surface.prepend(this.back_row(trigger, covers));
+    if (sheet && options.sheet !== undefined) {
+      const { header, close } = dialogHeader(options.sheet, `${surface.id}-title`, this.icons);
+      close.addEventListener("click", () => this.closeFrom(trigger, true));
+      surface.prepend(header);
+      surface.dataset.layout = "screen";
+    }
 
     // A fixed surface does not move the trigger, so this is also its placed position.
     const anchor = trigger.getBoundingClientRect();
@@ -146,7 +169,8 @@ export class RibbonPopup {
       onClose: options.onClose,
       covers,
     });
-    if (covers !== undefined) this.place_over(covers, surface);
+    if (sheet) this.place_sheet(surface);
+    else if (covers !== undefined) this.place_over(covers, surface);
     else if (options.beside === true && parent !== undefined) {
       this.place_beside(parent, anchor, surface);
     } else this.place(anchor, surface);
@@ -173,7 +197,7 @@ export class RibbonPopup {
       "button",
       {
         type: "button",
-        className: "sheetwrite-row sheetwrite-ribbon-back",
+        class: "sheetwrite-row sheetwrite-ribbon-back",
         "aria-label": `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`,
       },
       h("span", "sheetwrite-label", "‹ Back"),
@@ -193,6 +217,20 @@ export class RibbonPopup {
     surface.style.top = covers.style.top;
     surface.style.minWidth = `${box.width}px`;
     covers.style.visibility = "hidden";
+  }
+
+  /**
+   * Over the whole viewport, as a phone's sheet. A transformed ancestor
+   * makes "fixed" relative to it, so measure where (0, 0) lands, as `place`
+   * does.
+   */
+  private place_sheet(surface: HTMLElement): void {
+    const { clientWidth: width, clientHeight: height } = document.documentElement;
+    const origin = surface.getBoundingClientRect();
+    surface.style.left = `${-origin.left}px`;
+    surface.style.top = `${-origin.top}px`;
+    surface.style.width = `${width}px`;
+    surface.style.height = `${height}px`;
   }
 
   /**

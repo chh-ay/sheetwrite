@@ -4,6 +4,7 @@ import type { ChartKind, ChartView } from "@sheetwrite/core";
 
 import { renderChartSvg } from "../src/svg.js";
 import { thinToPixels } from "../src/thin.js";
+import { tickScale } from "../src/ticks.js";
 import { chartView, seriesView } from "./fixtures.js";
 
 const SIZE = { width: 400, height: 300 };
@@ -124,7 +125,8 @@ describe("renderChartSvg", () => {
       const inner_middle = (number_attribute(inner[0], "y") + number_attribute(inner[1], "y")) / 2;
       const dividers = [...svg.querySelectorAll(".sheetwrite-chart-category-dividers line")];
 
-      expect(contents(outer)).toEqual(["East", "West"]);
+      // A bar chart runs its categories bottom up, so West is drawn first, at the top.
+      expect(contents(outer)).toEqual(["West", "East"]);
       expect(outer.every(is_upward)).toBe(true);
       expect(number_attribute(outer[0], "x")).toBeLessThan(number_attribute(inner[0], "x"));
       expect(number_attribute(outer[0], "y")).toBeCloseTo(inner_middle);
@@ -324,11 +326,12 @@ describe("renderChartSvg", () => {
 
   it("places scatter points at their numeric x categories", () => {
     const growth = seriesView("Growth", [1, 2, 3], { categories: [0, 10, 100] });
-    const points = render(chartView("scatter", [growth])).querySelectorAll(
-      ".sheetwrite-chart-point",
+    const markers = render(chartView("scatter", [growth])).querySelector(
+      ".sheetwrite-chart-markers",
     );
-    const [first = 0, second = 0, third = 0] = [...points].map((point) =>
-      number_attribute(point, "cx"),
+    // Each automatic circle marker starts at its left edge, so the starts are spaced as the centers are.
+    const [first = 0, second = 0, third = 0] = path_points(markers?.getAttribute("d")).map(
+      ([x]) => x,
     );
 
     expect((third - second) / (second - first)).toBeCloseTo(9);
@@ -474,9 +477,309 @@ describe("renderChartSvg", () => {
         render(chartView("column", [SALES])).querySelector(".sheetwrite-chart-plot-area"),
       ).toBe(null);
     });
+
+    // As Excel 16.0.20625 draws Chart Elements › Data Table.
+    it("draws a data table under the plot: categories, then a row per series with its key", () => {
+      const OTHER = seriesView("Other", [1, null, 4], { categories: ["Jan", "Feb", "Mar"] });
+      const svg = render(
+        chartView("column", [SALES, OTHER], { dataTable: { legendKeys: true, outline: false } }),
+      );
+      const table = svg.querySelector(".sheetwrite-chart-data-table");
+
+      expect(svg.querySelector(".sheetwrite-chart-category-axis")).toBe(null);
+      expect(texts(svg, ".sheetwrite-chart-data-table text")).toEqual([
+        "Jan",
+        "Feb",
+        "Mar",
+        "Sales",
+        "3",
+        "5",
+        "2",
+        "Other",
+        "1",
+        "4",
+      ]);
+      expect(table?.querySelectorAll("rect")).toHaveLength(2);
+      // No outline, as Excel draws it: one line between the two series rows
+      // and two between the three categories, none under the category row.
+      expect(table?.querySelector("path")?.getAttribute("d")?.match(/M/g)).toHaveLength(3);
+
+      const bars = render(chartView("bar", [SALES, OTHER], { dataTable: {} }));
+      expect(texts(bars, ".sheetwrite-chart-data-table text").slice(3, 5)).toEqual(["Other", "1"]);
+      expect(bars.querySelectorAll(".sheetwrite-chart-data-table rect")).toHaveLength(0);
+      expect(
+        render(chartView("pie", [SALES], { dataTable: {} })).querySelector(
+          ".sheetwrite-chart-data-table",
+        ),
+      ).toBe(null);
+    });
   });
 });
 
 it("keeps a gap marker so a line thinned to pixels still breaks", () => {
   expect(thinToPixels([0, 0, 0, 0, 0, 0], [1, 2, null, null, 3, 4])).toEqual([0, 2, 5]);
 });
+
+// Excel 16.0.20625's legend, from `Chart.Export` pictures of charts it built.
+describe("legend", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [3, 5, 7, 6], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const keys = (svg: Element) => [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+  const plot_right = (svg: Element) =>
+    Math.max(
+      ...[...svg.querySelectorAll(".sheetwrite-chart-bar")].map(
+        (bar) => number_attribute(bar, "x") + number_attribute(bar, "width"),
+      ),
+    );
+
+  it("keys a line series with a line, a scatter series with its marker and a column with a square", () => {
+    expect(keys(render(chartView("line", [NORTH, SOUTH]))).map((key) => key.tagName)).toEqual([
+      "path",
+      "path",
+    ]);
+    const line = keys(render(chartView("line", [NORTH])))[0];
+    const [[x0 = 0] = [], [x1 = 0] = []] = path_points(line?.getAttribute("d"));
+    expect(x1 - x0).toBe(28);
+    const scatter = keys(render(chartView("scatter", [NORTH])));
+    expect(scatter).toHaveLength(1);
+    expect(scatter[0]?.getAttribute("d")).toContain("a");
+    const square = keys(render(chartView("column", [NORTH])))[0];
+    expect([square?.tagName, square?.getAttribute("width")]).toEqual(["rect", "7"]);
+  });
+
+  it("lists a bar chart's series bottom up and leaves out deleted entries", () => {
+    expect(
+      texts(render(chartView("bar", [NORTH, SOUTH])), ".sheetwrite-chart-legend-item text"),
+    ).toEqual(["South", "North"]);
+    const deleted = render(chartView("column", [NORTH, SOUTH], { deletedLegendEntries: [0] }));
+    expect(texts(deleted, ".sheetwrite-chart-legend-item text")).toEqual(["South"]);
+  });
+
+  it("puts a Top Right legend at the top and lets an overlaid legend keep the plot's size", () => {
+    const corner = render(chartView("column", [NORTH, SOUTH], { legend: "topRight" }));
+    const right = render(chartView("column", [NORTH, SOUTH], { legend: "right" }));
+    const first_y = (svg: Element) =>
+      number_attribute(svg.querySelector(".sheetwrite-chart-legend-item text"), "y");
+    expect(first_y(corner)).toBeLessThan(first_y(right));
+    // The plot keeps the chart's width under a Top Right legend.
+    expect(plot_right(corner)).toBeGreaterThan(plot_right(right));
+    const overlaid = render(
+      chartView("column", [NORTH, SOUTH], { legend: "right", legendOverlay: true }),
+    );
+    expect(plot_right(overlaid)).toBeGreaterThan(plot_right(right));
+    expect(overlaid.lastElementChild?.getAttribute("class")).toBe("sheetwrite-chart-legend");
+  });
+
+  it("wraps a bottom legend that does not fit into equal columns", () => {
+    const names = [
+      "North America",
+      "South America",
+      "Western Europe",
+      "Eastern Europe",
+      "Asia Pacific",
+      "Middle East and Africa",
+    ];
+    const series = names.map((name) => seriesView(name, [1, 2]));
+    const svg = render(chartView("column", series, { legend: "bottom" }));
+    const items = [...svg.querySelectorAll(".sheetwrite-chart-legend-item text")];
+    const xs = [...new Set(items.map((item) => number_attribute(item, "x")))];
+    const ys = [...new Set(items.map((item) => number_attribute(item, "y")))];
+    expect(ys.length).toBeGreaterThan(1);
+    // Entries in one column share their x, so there are fewer distinct xs than entries.
+    expect(xs.length).toBeLessThan(items.length);
+    expect(xs.length * ys.length).toBeGreaterThanOrEqual(items.length);
+  });
+});
+
+// Excel 16.0.20625's bar charts, from `Chart.Export` pictures of charts it built.
+describe("category order", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [3, 5, 7, 6], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const label_y = (svg: Element, text: string) =>
+    number_attribute(
+      [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+        (node) => node.textContent === text,
+      ),
+      "y",
+    );
+  const bar_ys = (svg: Element, series: number) =>
+    [...svg.querySelectorAll(".sheetwrite-chart-series")][series]?.querySelectorAll(
+      ".sheetwrite-chart-bar",
+    ) ?? [];
+
+  it("puts a bar chart's first category next to the origin and its first series lowest", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH]));
+    expect(label_y(svg, "Q1")).toBeGreaterThan(label_y(svg, "Q4"));
+    const north_q1 = number_attribute(bar_ys(svg, 0)[0], "y");
+    const south_q1 = number_attribute(bar_ys(svg, 1)[0], "y");
+    expect(north_q1).toBeGreaterThan(south_q1);
+  });
+
+  it("runs reversed categories from the top of a bar chart, with the value axis over the plot", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH], { axes: { y: { reverse: true } } }));
+    expect(label_y(svg, "Q1")).toBeLessThan(label_y(svg, "Q4"));
+    const value_label = svg.querySelector(".sheetwrite-chart-value-axis text");
+    expect(number_attribute(value_label, "y")).toBeLessThan(label_y(svg, "Q1"));
+  });
+
+  it("lists a reversed bar chart's legend top down, as its bars run", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH], { axes: { y: { reverse: true } } }));
+    expect(texts(svg, ".sheetwrite-chart-legend-item text")).toEqual(["North", "South"]);
+  });
+
+  it("runs reversed categories of a column chart from the right, with the value axis there", () => {
+    const svg = render(chartView("column", [NORTH, SOUTH], { axes: { x: { reverse: true } } }));
+    const label_x = (text: string) =>
+      number_attribute(
+        [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+          (node) => node.textContent === text,
+        ),
+        "x",
+      );
+    expect(label_x("Q1")).toBeGreaterThan(label_x("Q4"));
+    const value_label = svg.querySelector(".sheetwrite-chart-value-axis text");
+    expect(value_label?.getAttribute("text-anchor")).toBe("start");
+  });
+});
+
+// Excel 16.0.20625's lines and markers, from its `Chart.Export` pictures and its saved files.
+describe("lines and markers", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const lines = (svg: Element) => [...svg.querySelectorAll(".sheetwrite-chart-line")];
+  const chart_series = () => ({
+    values: { sheet: "s", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } },
+  });
+
+  it("draws Excel's 2.25 pt line with round caps and joins", () => {
+    const [line] = lines(render(chartView("line", [NORTH])));
+    expect(line?.getAttribute("stroke-width")).toBe("3");
+    expect([line?.getAttribute("stroke-linecap"), line?.getAttribute("stroke-linejoin")]).toEqual([
+      "round",
+      "round",
+    ]);
+  });
+
+  it("draws a Smoothed line in curves and a Double line as two strokes", () => {
+    const smooth = render(
+      chartView("line", [NORTH], { series: [{ ...chart_series(), smooth: true }] }),
+    );
+    expect(lines(smooth)[0]?.getAttribute("d")).toContain("C");
+    const double = render(
+      chartView("line", [NORTH], {
+        series: [{ ...chart_series(), line: { width: 6, compound: "double", cap: "flat" } }],
+      }),
+    );
+    const strokes = lines(double);
+    expect(strokes).toHaveLength(2);
+    expect(strokes.map((stroke) => stroke.getAttribute("stroke-width"))).toEqual([
+      "2.6666666666666665",
+      "2.6666666666666665",
+    ]);
+    expect(strokes[0]?.getAttribute("stroke-linecap")).toBe("butt");
+  });
+
+  it("fills and outlines markers with their Fill and Border, and draws Dash as a bar", () => {
+    const svg = render(
+      chartView("line", [NORTH], {
+        series: [
+          {
+            ...chart_series(),
+            marker: {
+              symbol: "dash",
+              size: 12,
+              fill: "#ffff00",
+              line: { color: "#ff0000", width: 1.5 },
+            },
+          },
+        ],
+      }),
+    );
+    const markers = svg.querySelector(".sheetwrite-chart-markers");
+    expect(markers?.getAttribute("fill")).toBe("#ffff00");
+    expect([markers?.getAttribute("stroke"), markers?.getAttribute("stroke-width")]).toEqual([
+      "#ff0000",
+      "2",
+    ]);
+    expect(markers?.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+h16v4h-16Z/);
+  });
+});
+
+// Excel 16.0.20625's axes, from its `Chart.Export` pictures and saved files.
+describe("axes", () => {
+  const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: QUARTERS });
+  const value_labels = (svg: Element) => texts(svg, ".sheetwrite-chart-value-axis text");
+  const category_texts = (svg: Element) => [
+    ...svg.querySelectorAll(".sheetwrite-chart-category-axis text"),
+  ];
+
+  it("leaves 5% of the data's span past an automatic axis end, as Excel does", () => {
+    expect(tickScale(0, 8, 10, true).max).toBe(9);
+    expect(tickScale(1, 4, 10, true)).toMatchObject({ min: 0, max: 4.5 });
+    expect(tickScale(-3, 6, 10, true).min).toBe(-4);
+  });
+
+  it("draws no labels on a deleted axis and keeps its gridlines", () => {
+    const svg = render(
+      chartView("column", [NORTH], { axes: { y: { hidden: true }, x: { hidden: true } } }),
+    );
+    expect(value_labels(svg)).toEqual([]);
+    expect(category_texts(svg)).toHaveLength(0);
+    expect(svg.querySelectorAll(".sheetwrite-chart-value-axis line").length).toBeGreaterThan(0);
+  });
+
+  it("puts an area chart's points on the tick marks, from edge to edge", () => {
+    const svg = render(chartView("area", [NORTH]));
+    const [first, , , last] = category_texts(svg);
+    const plot = svg.querySelector(".sheetwrite-chart-baseline");
+    expect(number_attribute(first, "x")).toBeLessThanOrEqual(
+      number_attribute(plot, "x1") + text_half(first),
+    );
+    expect(number_attribute(last, "x")).toBeGreaterThanOrEqual(
+      number_attribute(plot, "x2") - text_half(last),
+    );
+  });
+
+  it("puts the category labels next to the zero line when values go negative", () => {
+    const mixed = seriesView("North", [4, -2, 5, 3], { categories: QUARTERS });
+    const svg = render(chartView("column", [mixed]));
+    const baseline = number_attribute(svg.querySelector(".sheetwrite-chart-baseline"), "y1");
+    const [label] = category_texts(svg);
+    expect(number_attribute(label, "y")).toBeLessThan(baseline + 2 * 14);
+    const bottom = Math.max(
+      ...[...svg.querySelectorAll(".sheetwrite-chart-bar")].map(
+        (bar) => number_attribute(bar, "y") + number_attribute(bar, "height"),
+      ),
+    );
+    expect(number_attribute(label, "y")).toBeLessThan(bottom);
+  });
+
+  it("draws Gap Width 0 bars that touch", () => {
+    const svg = render(chartView("column", [NORTH], { gapWidth: 0, overlap: 0 }));
+    const [first, second] = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    expect(number_attribute(first, "x") + number_attribute(first, "width")).toBeCloseTo(
+      number_attribute(second, "x"),
+    );
+  });
+
+  it("places dates on a date axis by their date, a slot per day", () => {
+    // 2 January 2026 and every second day after it.
+    const dates = seriesView("Sales", [1, 2, 3], {
+      categories: [46024, 46026, 46028],
+      categoryFormats: ["m/d/yyyy", "m/d/yyyy", "m/d/yyyy"],
+    });
+    const svg = render(chartView("column", [dates]));
+    const bars = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    const step = number_attribute(bars[1], "x") - number_attribute(bars[0], "x");
+    const width = number_attribute(bars[0], "width");
+    // Each bar fills part of a one-day slot, and the next date is two slots on.
+    expect(step).toBeGreaterThan(2 * width);
+    const text = render(chartView("column", [dates], { axes: { x: { type: "text" } } }));
+    const even = [...text.querySelectorAll(".sheetwrite-chart-bar")];
+    expect(number_attribute(even[1], "x") - number_attribute(even[0], "x")).toBeLessThan(step);
+  });
+});
+
+function text_half(node: Element | undefined): number {
+  return ((node?.textContent ?? "").length * 11 * 0.6) / 2;
+}

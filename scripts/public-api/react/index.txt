@@ -252,6 +252,7 @@ interface SheetwriteGridProps
     onLoadingChange?: GridAdapterEventHandlers["onLoadingChange"];
     onExportError?: GridAdapterEventHandlers["onExportError"];
     onKeyBindingsChange?: GridAdapterEventHandlers["onKeyBindingsChange"];
+    onCustomListsChange?: GridAdapterEventHandlers["onCustomListsChange"];
     onReady?: GridAdapterEventHandlers["onReady"];
     className?: string;
     style?: CSSProperties;

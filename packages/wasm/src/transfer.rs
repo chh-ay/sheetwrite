@@ -20,7 +20,7 @@ pub(crate) struct Writer(pub(crate) Vec<u8>);
 /// # Safety
 /// Implementors must have nonzero size, no padding, and accept every bit pattern.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "transfer arrays are decoded straight into the vector that is returned, without a second copy"
 )]
@@ -29,15 +29,15 @@ unsafe trait TransferWord: Copy + Default {}
 // SAFETY: These unsigned integer types have nonzero size, no padding, and
 // every bit pattern is a valid value.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(unsafe_code, reason = "implements `TransferWord`; see its reason")]
+#[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u8 {}
 // SAFETY: as for u8.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(unsafe_code, reason = "implements `TransferWord`; see its reason")]
+#[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u32 {}
 // SAFETY: as for u8.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(unsafe_code, reason = "implements `TransferWord`; see its reason")]
+#[expect(unsafe_code, reason = "implements `TransferWord`; see its reason")]
 unsafe impl TransferWord for u64 {}
 
 impl Writer {
@@ -91,7 +91,7 @@ impl Writer {
         self.bytes(value.as_bytes());
     }
 
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "writes the words' bytes without packing a second vector"
     )]
@@ -101,11 +101,11 @@ impl Writer {
         // initialized. u8 needs only byte alignment. The slice stays within
         // value's allocation and is read only during this borrow.
         self.bytes(unsafe {
-            std::slice::from_raw_parts(value.as_ptr().cast(), std::mem::size_of_val(value))
+            std::slice::from_raw_parts(value.as_ptr().cast(), size_of_val(value))
         });
     }
 
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "writes the integers' bytes without packing a second vector"
     )]
@@ -114,7 +114,7 @@ impl Writer {
         // initialized. u8 needs only byte alignment. The slice stays within
         // value's allocation and is read only during this borrow.
         self.bytes(unsafe {
-            std::slice::from_raw_parts(value.as_ptr().cast(), std::mem::size_of_val(value))
+            std::slice::from_raw_parts(value.as_ptr().cast(), size_of_val(value))
         });
     }
 
@@ -122,7 +122,8 @@ impl Writer {
         self.usize(strings.len());
 
         for id in 0..strings.len() {
-            self.text(strings.get(id as u32).expect("pool ID"));
+            // Every id below the pool's length has text, so the default never shows.
+            self.text(strings.get(id as u32).unwrap_or_default());
         }
 
         self.u32(strings.epoch);
@@ -137,7 +138,7 @@ impl Writer {
 /// Like `vec![0; count]`, it asks the allocator for zeroed memory, which
 /// fresh WASM pages already are.
 #[cfg(any(target_arch = "wasm32", test))]
-#[allow(
+#[expect(
     unsafe_code,
     reason = "asks the allocator for zeroed memory, which fresh WASM pages already are, instead of writing zeros"
 )]
@@ -174,9 +175,8 @@ pub(crate) struct Reader<'a> {
     offset: usize,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 impl<'a> Reader<'a> {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn new(bytes: &'a [u8], tag: u32) -> TransferResult<Self> {
         let mut input = Self { bytes };
 
@@ -186,13 +186,17 @@ impl<'a> Reader<'a> {
 
         Ok(input)
     }
+}
 
+#[cfg(any(target_arch = "wasm32", test))]
+impl Reader<'_> {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn new(source: js_sys::Uint8Array, tag: u32) -> TransferResult<Self> {
+        let length = source.length() as usize;
         let mut input = Self {
             _native_borrow: std::marker::PhantomData,
-            length: source.length() as usize,
             source,
+            length,
             buffer: Vec::new(),
             offset: 0,
         };
@@ -204,7 +208,7 @@ impl<'a> Reader<'a> {
         Ok(input)
     }
 
-    fn remaining(&self) -> usize {
+    const fn remaining(&self) -> usize {
         #[cfg(target_arch = "wasm32")]
         {
             self.length - self.offset
@@ -291,7 +295,7 @@ impl<'a> Reader<'a> {
 
     fn array<T: TransferWord>(&mut self) -> TransferResult<Vec<T>> {
         let length = self.usize()?;
-        let width = std::mem::size_of::<T>();
+        let width = size_of::<T>();
         if length % width != 0 {
             return Err("invalid transfer length".into());
         }
@@ -301,16 +305,16 @@ impl<'a> Reader<'a> {
         // error, not an allocation abort.
         let mut values =
             zeroed_vec::<T>(length / width).ok_or("transfer array exceeds available memory")?;
+        let pointer = values.as_mut_ptr().cast::<u8>();
+        #[expect(
+            unsafe_code,
+            reason = "decodes into the vector that is returned; see `TransferWord`"
+        )]
         // SAFETY: TransferWord has nonzero size and no padding, and permits
         // every bit pattern the decoder can write. The vector owns exactly
         // length initialized bytes. u8 requires no stricter alignment, and
         // the exclusive byte borrow ends before values is read or returned.
-        #[allow(
-            unsafe_code,
-            reason = "decodes into the vector that is returned; see `TransferWord`"
-        )]
-        let bytes =
-            unsafe { std::slice::from_raw_parts_mut(values.as_mut_ptr().cast::<u8>(), length) };
+        let bytes = unsafe { std::slice::from_raw_parts_mut(pointer, length) };
         self.fill_array(bytes)?;
         Ok(values)
     }
@@ -341,6 +345,7 @@ impl<'a> Reader<'a> {
         self.array()
     }
 
+    #[expect(clippy::map_err_ignore, reason = "the host needs only the failure")]
     pub(crate) fn text(&mut self) -> TransferResult<String> {
         String::from_utf8(self.bytes()?).map_err(|_| "invalid transfer UTF-8".into())
     }

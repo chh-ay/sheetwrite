@@ -1,6 +1,7 @@
 import type { WorkbookSnapshot } from "@sheetwrite/core";
 import { DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS, validateSheetName } from "@sheetwrite/core/codec";
 
+import { hasExcelDataModel } from "./data-model.js";
 import { dynamicArrayCellMetadata } from "./dynamic-array.js";
 import { readExternalLinks, type ImportedExternalLinks } from "./external-links.js";
 import { MAIN_NAMESPACES, META_STEM } from "./format.js";
@@ -11,6 +12,14 @@ import { metadataFromSheet } from "./reader-sidecar.js";
 import type { ParsedSheet, WorkbookSheetReference, ReaderResourceUsage } from "./reader-types.js";
 import { readerFailure, parseSharedStrings } from "./reader-values.js";
 import { assertResource, checkAbort, emitWarning, type XlsxCodecContext } from "./resources.js";
+import {
+  RICH_DATA_RELATIONSHIPS,
+  RICH_VALUE_REL,
+  RICH_VALUE_STRUCTURE_REL,
+  type RichErrorCode,
+  richErrorCodes,
+  richValueMetadata,
+} from "./rich-errors.js";
 import { ParsedStyles } from "./styles.js";
 import {
   assertXmlRoot,
@@ -64,6 +73,9 @@ export async function loadWorkbookPackage(
     (relationship) =>
       relationshipTypeMatches(relationship.type, "sheetMetadata") && !relationship.external,
   )?.target;
+  const rich_errors = await read_rich_errors(package_file, workbook_relationships);
+  // Rich values that are all errors Sheetwrite reads leave nothing behind.
+  const rich_errors_read = rich_errors.length > 0 && !rich_errors.includes(undefined);
 
   // Before the sheets, whose formulas name the links by index.
   const external_links = await readExternalLinks(
@@ -81,6 +93,11 @@ export async function loadWorkbookPackage(
       ["worksheet", "styles", "sharedStrings", "theme", "sheetMetadata"].some((kind) =>
         relationshipTypeMatches(relationship.type, kind),
       ) ||
+      (rich_errors_read && RICH_DATA_RELATIONSHIPS.includes(relationship.type)) ||
+      // The data model reader reads the model's relationships and reports what it cannot use;
+      // export writes the model part again from them.
+      (relationshipTypeMatches(relationship.type, "powerPivotData") &&
+        hasExcelDataModel(workbook_root)) ||
       (isRetainedRelationship("workbook", relationship.type) &&
         (!external_link || read_link_parts.has(relationship.target)))
     ) {
@@ -119,6 +136,10 @@ export async function loadWorkbookPackage(
     package_file.release([metadata_part]);
     assertXmlRoot(metadata_root, "metadata", MAIN_NAMESPACES, metadata_part);
     context.dynamicArrayMetadata = dynamicArrayCellMetadata(metadata_root);
+    // Excel's newer errors are error cells whose `vm` names this part's value metadata.
+    context.richErrorCodes = richValueMetadata(metadata_root).map((index) =>
+      index === undefined ? undefined : rich_errors[index],
+    );
   }
   return {
     packageFile: package_file,
@@ -130,6 +151,30 @@ export async function loadWorkbookPackage(
     styles,
     sharedStrings: shared_strings,
   };
+}
+
+/**
+ * The error each rich value of the workbook holds, by index, from the rich
+ * data parts its relationships name; empty without rich values.
+ */
+async function read_rich_errors(
+  package_file: OpcPackage,
+  relationships: readonly OpcRelationship[],
+): Promise<readonly (RichErrorCode | undefined)[]> {
+  const part = (type: string) =>
+    relationships.find((relationship) => relationship.type === type && !relationship.external)
+      ?.target;
+  const values_part = part(RICH_VALUE_REL);
+  if (values_part === undefined) return [];
+  const structures_part = part(RICH_VALUE_STRUCTURE_REL);
+  const parts = structures_part === undefined ? [values_part] : [values_part, structures_part];
+  await package_file.load(parts);
+  const errors = richErrorCodes(
+    package_file.readXml(values_part),
+    structures_part === undefined ? undefined : package_file.readXml(structures_part),
+  );
+  package_file.release(parts);
+  return errors;
 }
 
 function discover_worksheets(

@@ -1,17 +1,27 @@
 import {
   type ChartAxis,
   type ChartKind,
-  type ChartMarkerSymbol,
+  type ChartMarker,
+  type ChartSeries,
   type ChartSeriesView,
   type ChartView,
   formatNumber,
   type ReadonlyChartDefinition,
 } from "@sheetwrite/core";
-import { chartCssColor } from "@sheetwrite/core/codec";
+import {
+  CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_BORDER_POINTS,
+  CHART_AUTOMATIC_MARKER_POINTS,
+  CHART_AUTOMATIC_OVERLAP,
+  chartCssColor,
+} from "@sheetwrite/core/codec";
 
 import {
   areaAttributes,
   categoryAxisFormat,
+  COMPOUND_STROKES,
   isStrokedSymbol,
   labelText,
   markerPath,
@@ -23,6 +33,7 @@ import {
   strokeAttributes,
   valueAxisFormat,
 } from "./chart-format.js";
+import { type DateSlots, dateSlots } from "./date-axis.js";
 import { type SvgAttributes, SvgBuilder } from "./svg-dom.js";
 import { thinToPixels } from "./thin.js";
 import { boundedTickScale, type TickScale, tickScale } from "./ticks.js";
@@ -46,7 +57,8 @@ const BACKGROUND_COLOR = "var(--sheetwrite-bg)";
 const GRID_LINE_COLOR = "var(--sheetwrite-grid-line)";
 
 const FONT_SIZE = 11;
-const TITLE_FONT_SIZE = 14;
+/** Excel's chart title: 14 pt, regular weight. */
+const TITLE_FONT_SIZE = 18.67;
 const LINE_HEIGHT = Math.round(FONT_SIZE * 1.4);
 const TITLE_LINE_HEIGHT = Math.round(TITLE_FONT_SIZE * 1.4);
 /** Average glyph width as a share of the font size. The SVG is often detached, so text cannot be measured. */
@@ -56,9 +68,9 @@ const ELLIPSIS = "…";
 const OUTER_PADDING = 8;
 const AXIS_LABEL_GAP = 4;
 /** Smallest pixel distance between value ticks on a vertical axis. */
-const VERTICAL_TICK_SPACING = 32;
+const VERTICAL_TICK_SPACING = 18;
 /** Smallest pixel distance between value ticks on a horizontal axis. */
-const HORIZONTAL_TICK_SPACING = 64;
+const HORIZONTAL_TICK_SPACING = 32;
 /** Below this plot size in pixels, axes and marks cannot be read, so they are not drawn. */
 const MIN_PLOT_SIZE = 8;
 /** Category labels of a bar chart take at most this share of the width; rotated labels, of the height. */
@@ -66,11 +78,12 @@ const CATEGORY_LABEL_MAX_SHARE = 0.3;
 /** Lines an outer category label wraps onto before it ends with an ellipsis. */
 const MAX_GROUP_LABEL_LINES = 3;
 
-/** Share of each category band that the column or bar group fills; the rest is the gap between groups. */
-const BAR_GROUP_SHARE = 0.7;
-const AREA_FILL_OPACITY = 0.45;
-const LINE_WIDTH = 2;
+const LINE_WIDTH = CHART_AUTOMATIC_LINE_POINTS * POINTS_TO_PIXELS;
 const POINT_RADIUS = 3;
+/** A smoothed line's control points sit a sixth of the neighbouring chord from their point. */
+const SMOOTH_SHARE = 6;
+/** Points per curve segment when a smoothed line is offset for a Compound type. */
+const CURVE_STEPS = 16;
 /** Inner radius of a doughnut as a share of its outer radius. */
 const DOUGHNUT_HOLE_SHARE = 0.5;
 /** Pie labels sit at this share of the radius. */
@@ -82,12 +95,16 @@ const MIN_LABELED_SLICE_ANGLE = 0.3;
 const LABEL_HALO_WIDTH = 3;
 const PERCENT_FORMAT = "0%";
 
-const LEGEND_SWATCH_SIZE = 10;
-const LEGEND_SWATCH_GAP = 4;
-const LEGEND_ITEM_GAP = 12;
+// Excel's legend, measured from its pictures: 9 pt text, 7 px square keys,
+// 28 px line keys, entries 10 px apart and rows 22 px apart.
+const LEGEND_FONT_SIZE = 12;
+const LEGEND_ROW_HEIGHT = 22;
+const LEGEND_SWATCH_SIZE = 7;
+const LEGEND_LINE_KEY_WIDTH = 28;
+const LEGEND_SWATCH_GAP = 3;
+const LEGEND_ITEM_GAP = 10;
 const LEGEND_MAX_SHARE = 0.35;
 const MAX_LEGEND_ROWS = 3;
-const DEFAULT_LEGEND = "bottom";
 
 const TRUNCATED_NOTE = "Not all points are shown: a source has more cells than a chart can draw.";
 const REFERENCE_ERROR_NOTE = "#REF!: a source range was deleted.";
@@ -112,6 +129,8 @@ interface Box {
 interface LegendEntry {
   label: string;
   color: string;
+  /** The series index, or the slice index on a pie. */
+  index: number;
 }
 
 interface DrawContext {
@@ -129,8 +148,6 @@ interface Axis {
 
 /** Data labels sit this many pixels from their point or bar end. */
 const LABEL_OFFSET = 4;
-/** Excel's automatic marker size, in points. */
-const DEFAULT_MARKER_POINTS = 5;
 
 /** Lines and scatter series draw a line, so their color is the line's. */
 function draws_line(kind: ChartKind): boolean {
@@ -325,20 +342,29 @@ function is_round(kind: ChartKind): boolean {
   return kind === "pie" || kind === "doughnut";
 }
 
+/**
+ * The legend's entries in Excel's order: series order, bottom up on a bar
+ * chart as its bars stack, without deleted entries. A pie names its slices.
+ */
 function legend_entries(view: ChartView): LegendEntry[] {
   const { chart } = view;
+  const deleted = new Set(chart.deletedLegendEntries);
   if (!is_round(chart.kind)) {
-    return view.series.map((entry, index) => ({
-      label: entry.name,
-      color: swatch_color(chart, index),
-    }));
+    const entries = view.series
+      .map((entry, index) => ({ label: entry.name, color: swatch_color(chart, index), index }))
+      .filter((entry) => !deleted.has(entry.index));
+    // With Categories in reverse order the bars run top down, and so does the legend.
+    const bottom_up = chart.kind === "bar" && chart.axes?.y?.reverse !== true;
+    return bottom_up ? entries.toReversed() : entries;
   }
 
   // A pie shows one series, so its legend names the slices.
   const first = view.series[0];
   if (!first) return [];
   const labels = category_labels([first], first.values.length);
-  return labels.map((label, index) => ({ label, color: seriesColor(chart, index) }));
+  return labels
+    .map((label, index) => ({ label, color: seriesColor(chart, index), index }))
+    .filter((entry) => !deleted.has(entry.index));
 }
 
 function draw_title(context: DrawContext, box: Box): Box {
@@ -354,7 +380,6 @@ function draw_title(context: DrawContext, box: Box): Box {
       y: box.top + TITLE_FONT_SIZE,
       "text-anchor": "middle",
       "font-size": TITLE_FONT_SIZE,
-      "font-weight": 600,
     },
     context.root,
   );
@@ -384,6 +409,87 @@ function draw_notes(context: DrawContext, box: Box): Box {
   return { ...box, bottom };
 }
 
+/** Whether `entry`'s legend key has a line: every line series, and a scatter series with one. */
+function legend_key_has_line(chart: ReadonlyChartDefinition, entry: LegendEntry): boolean {
+  if (chart.kind === "line") return true;
+  const line = chart.series[entry.index]?.line;
+  return chart.kind === "scatter" && line !== undefined && line.color !== "none";
+}
+
+function legend_marker_size(marker: { readonly size?: number } | undefined): number {
+  return Math.min(
+    (marker?.size ?? CHART_AUTOMATIC_MARKER_POINTS) * POINTS_TO_PIXELS,
+    LEGEND_ROW_HEIGHT,
+  );
+}
+
+/** The width of `entry`'s legend key: a line, else a square or a marker. */
+function legend_key_width(chart: ReadonlyChartDefinition, entry: LegendEntry): number {
+  if (!draws_line(chart.kind)) return LEGEND_SWATCH_SIZE;
+  if (legend_key_has_line(chart, entry)) return LEGEND_LINE_KEY_WIDTH;
+  return legend_marker_size(chart.series[entry.index]?.marker);
+}
+
+/**
+ * Excel's legend key: a filled square for columns, bars, areas and slices; a
+ * line with the series's marker for a line series; the marker, with its line
+ * when it has one, for a scatter series.
+ */
+function draw_legend_key(
+  context: DrawContext,
+  parent: Element,
+  entry: LegendEntry,
+  x: number,
+  center_y: number,
+): void {
+  const { chart } = context.view;
+  if (!draws_line(chart.kind)) {
+    context.svg.element(
+      "rect",
+      {
+        class: "sheetwrite-chart-legend-key",
+        x,
+        y: center_y - LEGEND_SWATCH_SIZE / 2,
+        width: LEGEND_SWATCH_SIZE,
+        height: LEGEND_SWATCH_SIZE,
+        fill: entry.color,
+      },
+      parent,
+    );
+    return;
+  }
+  const series = chart.series[entry.index];
+  const width = legend_key_width(chart, entry);
+  if (legend_key_has_line(chart, entry)) {
+    // The key's line is drawn as the series's line is: its width, dash and Compound type.
+    const key_line = [
+      [x, center_y],
+      [x + width, center_y],
+    ] as const;
+    const straight = series === undefined ? undefined : { ...series, smooth: false };
+    draw_series_line(
+      context,
+      parent,
+      key_line,
+      straight,
+      entry.color,
+      "sheetwrite-chart-legend-key",
+    );
+  }
+  // A line series without markers shows none; a scatter series draws its automatic marker.
+  const marker = series?.marker ?? (chart.kind === "scatter" ? {} : undefined);
+  if (marker !== undefined && marker.symbol !== "none") {
+    draw_markers(
+      context,
+      parent,
+      { ...marker, size: legend_marker_size(marker) / POINTS_TO_PIXELS },
+      entry.color,
+      [[x + width / 2, center_y]],
+      "sheetwrite-chart-legend-key",
+    );
+  }
+}
+
 function draw_legend_item(
   context: DrawContext,
   parent: Element,
@@ -393,115 +499,123 @@ function draw_legend_item(
   max_width: number,
 ): void {
   const item = context.svg.element("g", { class: "sheetwrite-chart-legend-item" }, parent);
-  context.svg.element(
-    "rect",
-    {
-      x,
-      y: center_y - LEGEND_SWATCH_SIZE / 2,
-      width: LEGEND_SWATCH_SIZE,
-      height: LEGEND_SWATCH_SIZE,
-      fill: entry.color,
-    },
-    item,
-  );
+  draw_legend_key(context, item, entry, x, center_y);
+  const key_width = legend_key_width(context.view.chart, entry) + LEGEND_SWATCH_GAP;
   context.svg.text(
-    fit_text(entry.label, max_width - LEGEND_SWATCH_SIZE - LEGEND_SWATCH_GAP),
+    fit_text(entry.label, max_width - key_width, LEGEND_FONT_SIZE),
     {
-      x: x + LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP,
+      x: x + key_width,
       y: center_y,
       "dominant-baseline": "central",
-      "font-size": FONT_SIZE,
+      "font-size": LEGEND_FONT_SIZE,
     },
     item,
   );
 }
 
-function legend_item_width(entry: LegendEntry): number {
-  return LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP + text_width(entry.label);
+function legend_item_width(chart: ReadonlyChartDefinition, entry: LegendEntry): number {
+  const key = legend_key_width(chart, entry) + LEGEND_SWATCH_GAP;
+  return key + text_width(entry.label, LEGEND_FONT_SIZE);
 }
 
+/** A legend on the left or the right, centred down the side; Top Right sits at the top. */
 function draw_side_legend(
   context: DrawContext,
   entries: readonly LegendEntry[],
-  side: "left" | "right",
+  side: "left" | "right" | "topRight",
   box: Box,
 ): Box {
-  const width = Math.min(
-    Math.max(...entries.map(legend_item_width)),
-    (box.right - box.left) * LEGEND_MAX_SHARE,
-  );
-  const fitting = entries.slice(0, Math.max(1, Math.floor((box.bottom - box.top) / LINE_HEIGHT)));
+  const { chart } = context.view;
+  const widest = Math.max(...entries.map((entry) => legend_item_width(chart, entry)));
+  const width = Math.min(widest, (box.right - box.left) * LEGEND_MAX_SHARE);
+  const rows = Math.max(1, Math.floor((box.bottom - box.top) / LEGEND_ROW_HEIGHT));
+  const fitting = entries.slice(0, rows);
   const legend = context.svg.element(
     "g",
     { class: "sheetwrite-chart-legend", "data-placement": side },
     context.root,
   );
-  const x = side === "right" ? box.right - width : box.left;
-  const top = (box.top + box.bottom - fitting.length * LINE_HEIGHT) / 2;
+  const x = side === "left" ? box.left : box.right - width;
+  const height = fitting.length * LEGEND_ROW_HEIGHT;
+  const top = side === "topRight" ? box.top : (box.top + box.bottom - height) / 2;
 
   fitting.forEach((entry, index) => {
-    draw_legend_item(context, legend, entry, x, top + (index + 0.5) * LINE_HEIGHT, width);
+    const center_y = top + (index + 0.5) * LEGEND_ROW_HEIGHT;
+    draw_legend_item(context, legend, entry, x, center_y, width);
   });
 
-  return side === "right"
-    ? { ...box, right: x - LEGEND_ITEM_GAP }
-    : { ...box, left: x + width + LEGEND_ITEM_GAP };
+  // Top Right sits above the plot, which keeps the chart's width, as Excel draws it.
+  if (side === "topRight") return { ...box, top: top + height + AXIS_LABEL_GAP };
+  return side === "left"
+    ? { ...box, left: x + width + LEGEND_ITEM_GAP }
+    : { ...box, right: x - LEGEND_ITEM_GAP };
 }
 
+/**
+ * A legend at the top or the bottom. As in Excel, entries that do not fit on
+ * one row wrap into a centred grid of equal columns, each as wide as the
+ * widest entry; entries past the last row are left out.
+ */
 function draw_row_legend(
   context: DrawContext,
   entries: readonly LegendEntry[],
   side: "top" | "bottom",
   box: Box,
 ): Box {
+  const { chart } = context.view;
   const available = box.right - box.left;
-  const rows: Array<{ entries: LegendEntry[]; width: number }> = [];
-
-  // Wrap entries into centered rows; entries past the last row are left out, as Excel does.
-  for (const entry of entries) {
-    const width = Math.min(legend_item_width(entry), available);
-    const row = rows[rows.length - 1];
-    if (row && row.width + LEGEND_ITEM_GAP + width <= available) {
-      row.entries.push(entry);
-      row.width += LEGEND_ITEM_GAP + width;
-    } else if (rows.length < MAX_LEGEND_ROWS) {
-      rows.push({ entries: [entry], width });
-    } else {
-      break;
-    }
-  }
-
+  const widths = entries.map((entry) => Math.min(legend_item_width(chart, entry), available));
+  const gaps = LEGEND_ITEM_GAP * (widths.length - 1);
+  const one_row = widths.reduce((sum, width) => sum + width, 0) + gaps;
   const legend = context.svg.element(
     "g",
     { class: "sheetwrite-chart-legend", "data-placement": side },
     context.root,
   );
-  const height = rows.length * LINE_HEIGHT;
-  const top = side === "top" ? box.top : box.bottom - height;
 
-  rows.forEach((row, row_index) => {
-    let x = box.left + (available - row.width) / 2;
-    const center_y = top + (row_index + 0.5) * LINE_HEIGHT;
-    for (const entry of row.entries) {
-      const width = Math.min(legend_item_width(entry), available);
-      draw_legend_item(context, legend, entry, x, center_y, width);
+  let rows = 1;
+  if (one_row <= available) {
+    const top = side === "top" ? box.top : box.bottom - LEGEND_ROW_HEIGHT;
+    let x = box.left + (available - one_row) / 2;
+    entries.forEach((entry, index) => {
+      const width = widths[index] ?? 0;
+      draw_legend_item(context, legend, entry, x, top + LEGEND_ROW_HEIGHT / 2, width);
       x += width + LEGEND_ITEM_GAP;
-    }
-  });
+    });
+  } else {
+    const column = Math.max(...widths) + LEGEND_ITEM_GAP;
+    const columns = Math.max(1, Math.floor((available + LEGEND_ITEM_GAP) / column));
+    rows = Math.min(MAX_LEGEND_ROWS, Math.ceil(entries.length / columns));
+    const used = Math.min(columns, entries.length) * column - LEGEND_ITEM_GAP;
+    const left = box.left + (available - used) / 2;
+    const top = side === "top" ? box.top : box.bottom - rows * LEGEND_ROW_HEIGHT;
+    entries.slice(0, rows * columns).forEach((entry, index) => {
+      const x = left + (index % columns) * column;
+      const center_y = top + (Math.floor(index / columns) + 0.5) * LEGEND_ROW_HEIGHT;
+      draw_legend_item(context, legend, entry, x, center_y, column - LEGEND_ITEM_GAP);
+    });
+  }
 
+  const height = rows * LEGEND_ROW_HEIGHT;
   return side === "top"
     ? { ...box, top: box.top + height + AXIS_LABEL_GAP }
     : { ...box, bottom: box.bottom - height - AXIS_LABEL_GAP };
 }
 
+/**
+ * Draws the legend and returns the box left for the plot. An overlaid legend
+ * (Show the legend without overlapping the chart, cleared) takes no room.
+ */
 function draw_legend(context: DrawContext, box: Box): Box {
-  const placement = context.view.chart.legend ?? DEFAULT_LEGEND;
+  const placement = context.view.chart.legend ?? CHART_AUTOMATIC_LEGEND;
   const entries = legend_entries(context.view);
   if (placement === "none" || entries.length === 0) return box;
 
-  return placement === "left" || placement === "right"
-    ? draw_side_legend(context, entries, placement, box)
-    : draw_row_legend(context, entries, placement, box);
+  const rest =
+    placement === "top" || placement === "bottom"
+      ? draw_row_legend(context, entries, placement, box)
+      : draw_side_legend(context, entries, placement, box);
+  return context.view.chart.legendOverlay ? box : rest;
 }
 
 /** Draws the axis titles and returns the box that is left for tick labels and the plot. */
@@ -589,6 +703,7 @@ function draw_value_axis(
   labels: readonly string[],
   label_extent: number,
   format?: { readonly majorGridlines?: boolean; readonly minorGridlines?: boolean },
+  far = false,
 ): void {
   if (format?.minorGridlines) draw_minor_gridlines(context, axis, plot, vertical);
   const group = context.svg.element(
@@ -611,19 +726,50 @@ function draw_value_axis(
     if (index % stride !== 0) return;
 
     const label = labels[index] ?? "";
-    context.svg.text(
-      label,
-      vertical
-        ? {
-            x: plot.left - AXIS_LABEL_GAP,
-            y: pixel,
-            "text-anchor": "end",
-            "dominant-baseline": "central",
-          }
-        : { x: pixel, y: plot.bottom + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
-      group,
-    );
+    // A deleted axis has no labels.
+    if (label === "") return;
+    context.svg.text(label, value_label_position(plot, pixel, vertical, far), group);
   });
+}
+
+/**
+ * Where a value axis label at `pixel` sits: left of a vertical axis and under
+ * a horizontal one, or right of it and over it when the axis crosses at the
+ * far end (`far`), as with Categories in reverse order.
+ */
+function value_label_position(
+  plot: Box,
+  pixel: number,
+  vertical: boolean,
+  far: boolean,
+): Record<string, string | number> {
+  if (vertical) {
+    return {
+      x: far ? plot.right + AXIS_LABEL_GAP : plot.left - AXIS_LABEL_GAP,
+      y: pixel,
+      "text-anchor": far ? "start" : "end",
+      "dominant-baseline": "central",
+    };
+  }
+  const y = far ? plot.top - AXIS_LABEL_GAP : plot.bottom + AXIS_LABEL_GAP + FONT_SIZE;
+  return { x: pixel, y, "text-anchor": "middle" };
+}
+
+/** `tiers` with the categories in reverse order, for an axis that runs from its far end. */
+function reversed_tiers(tiers: CategoryTiers, count: number): CategoryTiers {
+  return {
+    inner: tiers.inner.toReversed(),
+    outer: tiers.outer.map((groups) =>
+      groups
+        .map((group) => ({
+          start: count - group.end,
+          end: count - group.start,
+          label: group.label,
+        }))
+        .toReversed(),
+    ),
+    depths: tiers.depths.toReversed(),
+  };
 }
 
 /**
@@ -637,8 +783,13 @@ function draw_category_labels(
   plot: Box,
   vertical: boolean,
   label_width: number,
+  placement: CategoryLabelPlacement = {},
 ): void {
   if (labels.length === 0) return;
+  // Excel puts the labels next to the category axis line, which sits at zero.
+  const axis_line = placement.axisLine ?? (vertical ? plot.left : plot.bottom);
+  const tick_step =
+    (vertical ? plot.bottom - plot.top : plot.right - plot.left) / Math.max(1, labels.length - 1);
 
   const group = context.svg.element(
     "g",
@@ -665,12 +816,12 @@ function draw_category_labels(
   let drawn_right = Number.NEGATIVE_INFINITY;
   for (let index = 0; index < labels.length; index += stride) {
     const label = labels[index] ?? "";
-    const center = (index + 0.5) * band;
+    const center = placement.onTicks ? index * tick_step : (index + 0.5) * band;
     if (vertical) {
       context.svg.text(
         fit_text(label, label_width),
         {
-          x: plot.left - AXIS_LABEL_GAP,
+          x: axis_line - AXIS_LABEL_GAP,
           y: plot.top + center,
           "text-anchor": "end",
           "dominant-baseline": "central",
@@ -689,10 +840,171 @@ function draw_category_labels(
       drawn_right = x + half;
       context.svg.text(
         text,
-        { x, y: plot.bottom + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
+        { x, y: axis_line + AXIS_LABEL_GAP + FONT_SIZE, "text-anchor": "middle" },
         group,
       );
     }
+  }
+}
+
+/** Where category labels go: on the tick marks instead of between them, and along which axis line. */
+interface CategoryLabelPlacement {
+  /** Axis position › On tick marks: each label sits on its tick, the first and last at the plot's ends. */
+  readonly onTicks?: boolean;
+  /** The pixel of the category axis line across the value axis; the plot's edge without it. */
+  readonly axisLine?: number;
+}
+
+/** Pixels between a data table cell's text and its borders. */
+const TABLE_CELL_PADDING = 3;
+/** One data table row: a line of text and its padding. */
+const TABLE_ROW_HEIGHT = LINE_HEIGHT + 2 * TABLE_CELL_PADDING;
+/** The share of the chart's width the series names of a data table may take. */
+const TABLE_NAMES_MAX_SHARE = 0.3;
+/** The kinds Excel draws a data table for. */
+const TABLE_KINDS: ReadonlySet<ChartKind> = new Set(["column", "bar", "line", "area"]);
+
+/** A data table measured for its chart: Chart Elements › Data Table. */
+interface DataTable {
+  /** The width of the column of series names left of the plot area. */
+  names_width: number;
+  /** The height of the category row and the series rows. */
+  height: number;
+  /** The series of each row, top down: a bar chart lists them bottom up, as its bars stack. */
+  order: number[];
+  legend_keys: boolean;
+}
+
+/** The chart's data table, measured for a chart `width` wide; null when it shows none. */
+function data_table(view: ChartView, width: number): DataTable | null {
+  const table = view.chart.dataTable;
+  if (table === undefined || !TABLE_KINDS.has(view.chart.kind) || view.series.length === 0) {
+    return null;
+  }
+
+  const legend_keys = table.legendKeys === true;
+  const key_width = legend_keys ? LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP : 0;
+  const widest = Math.max(...view.series.map((entry) => text_width(entry.name)));
+  const order = view.series.map((_, index) => index);
+  if (view.chart.kind === "bar" && view.chart.axes?.y?.reverse !== true) order.reverse();
+  return {
+    names_width: Math.min(
+      // Rounded up, so the widest name fits whatever the float error.
+      Math.ceil(widest + key_width + 2 * TABLE_CELL_PADDING),
+      width * TABLE_NAMES_MAX_SHARE,
+    ),
+    height: (view.series.length + 1) * TABLE_ROW_HEIGHT,
+    order,
+    legend_keys,
+  };
+}
+
+/**
+ * Draw `table` from `top` down, as Excel 16.0.20625 draws a data table: the
+ * category row over the plot area's width, one column per category, then a
+ * row per series that starts with its name, and its key, left of the plot
+ * area. The corner left of the category row stays empty and unbordered.
+ */
+function draw_data_table(
+  context: DrawContext,
+  table: DataTable,
+  plot: Box,
+  top: number,
+  labels: readonly string[],
+  flip = false,
+): void {
+  const { chart, series } = context.view;
+  const group = context.svg.element(
+    "g",
+    { class: "sheetwrite-chart-data-table", "font-size": FONT_SIZE },
+    context.root,
+  );
+  const band = (plot.right - plot.left) / Math.max(1, labels.length);
+  const left = plot.left - table.names_width;
+  const bottom = top + table.height;
+  // A cell too narrow for even an ellipsis stays empty.
+  const cell = (text: string, column: number, row: number): void => {
+    const fitted = fit_text(text, band - 2 * TABLE_CELL_PADDING);
+    if (fitted === "") return;
+    context.svg.text(
+      fitted,
+      {
+        x: plot.left + ((flip ? labels.length - 1 - column : column) + 0.5) * band,
+        y: top + (row + 0.5) * TABLE_ROW_HEIGHT,
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+      },
+      group,
+    );
+  };
+
+  labels.forEach((label, column) => cell(label, column, 0));
+  table.order.forEach((series_index, position) => {
+    const entry = series[series_index];
+    if (entry === undefined) return;
+    const row = position + 1;
+    const center = top + (row + 0.5) * TABLE_ROW_HEIGHT;
+    let x = left + TABLE_CELL_PADDING;
+    if (table.legend_keys) {
+      context.svg.element(
+        "rect",
+        {
+          x,
+          y: center - LEGEND_SWATCH_SIZE / 2,
+          width: LEGEND_SWATCH_SIZE,
+          height: LEGEND_SWATCH_SIZE,
+          fill: swatch_color(chart, series_index),
+        },
+        group,
+      );
+      x += LEGEND_SWATCH_SIZE + LEGEND_SWATCH_GAP;
+    }
+    context.svg.text(
+      fit_text(entry.name, plot.left - TABLE_CELL_PADDING - x),
+      { x, y: center, "dominant-baseline": "central" },
+      group,
+    );
+    labels.forEach((_, column) => {
+      const value = entry.values[column];
+      if (value === null || value === undefined) return;
+      const format = entry.numberFormats[column] ?? null;
+      cell(format_value(value, format, entry.numberLocale), column, row);
+    });
+  });
+
+  // Excel 16.0.20625's parts: the outline goes around the values, around
+  // the series names, and under the category row; Horizontal and Vertical
+  // are the lines inside, between the series rows and the categories.
+  const format = chart.dataTable;
+  const header_bottom = top + TABLE_ROW_HEIGHT;
+  const path: string[] = [];
+  if (format?.outline !== false) {
+    path.push(
+      `M${plot.left} ${top}H${plot.right}V${bottom}H${left}V${header_bottom}H${plot.right}`,
+      `M${plot.left} ${top}V${bottom}`,
+    );
+  }
+  if (format?.horizontalBorders !== false) {
+    for (let row = 2; row <= table.order.length; row += 1) {
+      path.push(`M${left} ${top + row * TABLE_ROW_HEIGHT}H${plot.right}`);
+    }
+  }
+  if (format?.verticalBorders !== false) {
+    for (let column = 1; column < labels.length; column += 1) {
+      path.push(`M${plot.left + column * band} ${top}V${bottom}`);
+    }
+  }
+  if (path.length > 0) {
+    context.svg.element(
+      "path",
+      {
+        d: path.join(""),
+        fill: "none",
+        stroke: GRID_LINE_COLOR,
+        class: "sheetwrite-chart-data-table-borders",
+      },
+      group,
+    );
   }
 }
 
@@ -1033,16 +1345,25 @@ function draw_bars(
   plot: Box,
   horizontal: boolean,
   categories: readonly string[],
+  flip: boolean,
+  slots?: Pick<DateSlots, "positions" | "count">,
 ): void {
   const { series, chart } = context.view;
-  const count = point_count(series);
-  if (count === 0 || series.length === 0) return;
+  const points = point_count(series);
+  if (points === 0 || series.length === 0) return;
+  // A date axis has a slot per day (month, year); its bars sit in their dates' slots.
+  const count = slots?.count ?? points;
 
   const length = horizontal ? plot.bottom - plot.top : plot.right - plot.left;
   const is_dense = count > length;
   const band = length / count;
-  const bar_size = (band * BAR_GROUP_SHARE) / series.length;
-  const group_offset = (band * (1 - BAR_GROUP_SHARE)) / 2;
+  // Excel's layout: a band holds the bars, overlapping by the overlap share of
+  // one bar's width, and the gap width share of one bar's width between groups.
+  const overlap = (chart.overlap ?? CHART_AUTOMATIC_OVERLAP) / 100;
+  const gap = (chart.gapWidth ?? CHART_AUTOMATIC_GAP_WIDTH) / 100;
+  const bar_size = band / (series.length - (series.length - 1) * overlap + gap);
+  const bar_step = bar_size * (1 - overlap);
+  const group_offset = (bar_size * gap) / 2;
   const baseline = baseline_pixel(axis);
 
   series.forEach((entry, series_index) => {
@@ -1067,7 +1388,11 @@ function draw_bars(
       if (value === null) return;
 
       const value_pixel = axis_pixel(axis, value);
-      const along = index * band + group_offset + series_index * bar_size;
+      // `flip` runs the categories, and the bars in each, from the far end of the axis.
+      const slot_index = slots?.positions[index] ?? index;
+      const position = flip ? count - 1 - slot_index : slot_index;
+      const slot = flip ? series.length - 1 - series_index : series_index;
+      const along = position * band + group_offset + slot * bar_step;
       const low = Math.min(value_pixel, baseline);
       const extent = Math.abs(value_pixel - baseline);
       const rect = horizontal
@@ -1132,32 +1457,159 @@ function path_data(run: ReadonlyArray<readonly [number, number]>): string {
   return run.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x} ${y}`).join("");
 }
 
-/** The markers of one series at `points`, as one path. */
+/**
+ * The markers of one series at `points`, as one path: filled with the
+ * marker's Fill and outlined with its Border, both the series color at 0.75
+ * pt when Automatic, as Excel draws them. An X, star or plus is all border.
+ */
 function draw_markers(
   context: DrawContext,
   group: Element,
-  marker: { readonly symbol?: ChartMarkerSymbol; readonly size?: number },
+  marker: Readonly<ChartMarker>,
   color: string,
   points: ReadonlyArray<readonly [number, number]>,
+  class_name = "sheetwrite-chart-markers",
 ): void {
   const symbol = marker.symbol ?? "circle";
   if (symbol === "none" || points.length === 0) return;
-  const size = (marker.size ?? DEFAULT_MARKER_POINTS) * POINTS_TO_PIXELS;
+  const size = (marker.size ?? CHART_AUTOMATIC_MARKER_POINTS) * POINTS_TO_PIXELS;
   let d = "";
   for (const [x, y] of points) d += markerPath(symbol, x, y, size);
+  const border = strokeAttributes(
+    marker.line,
+    color,
+    CHART_AUTOMATIC_MARKER_BORDER_POINTS * POINTS_TO_PIXELS,
+  );
+  const fill = marker.fill === undefined ? color : chartCssColor(marker.fill);
   context.svg.element(
     "path",
     {
-      class: "sheetwrite-chart-markers",
+      class: class_name,
       d,
-      ...(isStrokedSymbol(symbol)
-        ? { fill: "none", stroke: color, "stroke-width": LINE_WIDTH }
-        : { fill: color }),
+      fill: isStrokedSymbol(symbol) ? "none" : fill,
+      ...border,
     },
     group,
   );
 }
 
+/** One cubic segment of a smoothed line: its start, two control points and end. */
+type CurveSegment = readonly [number, number, number, number, number, number, number, number];
+
+/**
+ * The cubic segments of a smoothed line through `run`. Each control point
+ * sits a sixth of the neighbouring points' chord from its point (a
+ * Catmull-Rom spline), which matches Excel 16.0.20625's pictures.
+ */
+function curve_segments(run: ReadonlyArray<readonly [number, number]>): CurveSegment[] {
+  const segments: CurveSegment[] = [];
+  for (let index = 0; index < run.length - 1; index += 1) {
+    const [x0, y0] = run[Math.max(0, index - 1)] ?? [0, 0];
+    const [x1, y1] = run[index] ?? [0, 0];
+    const [x2, y2] = run[index + 1] ?? [0, 0];
+    const [x3, y3] = run[Math.min(run.length - 1, index + 2)] ?? [0, 0];
+    segments.push([
+      x1,
+      y1,
+      x1 + (x2 - x0) / SMOOTH_SHARE,
+      y1 + (y2 - y0) / SMOOTH_SHARE,
+      x2 - (x3 - x1) / SMOOTH_SHARE,
+      y2 - (y3 - y1) / SMOOTH_SHARE,
+      x2,
+      y2,
+    ]);
+  }
+  return segments;
+}
+
+/** The SVG path of a line through `run`, in curves when `smooth`. */
+function line_path(run: ReadonlyArray<readonly [number, number]>, smooth: boolean): string {
+  const first = run[0];
+  if (!smooth || run.length < 3 || !first) return path_data(run);
+  let d = `M${first[0]} ${first[1]}`;
+  for (const [, , c1x, c1y, c2x, c2y, x2, y2] of curve_segments(run)) {
+    d += `C${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}`;
+  }
+  return d;
+}
+
+/** `run` shifted `distance` pixels to its left, each point along the average normal of its segments. */
+function offset_run(
+  run: ReadonlyArray<readonly [number, number]>,
+  distance: number,
+): Array<[number, number]> {
+  return run.map(([x, y], index) => {
+    const [px, py] = run[Math.max(0, index - 1)] ?? [x, y];
+    const [nx, ny] = run[Math.min(run.length - 1, index + 1)] ?? [x, y];
+    const dx = nx - px;
+    const dy = ny - py;
+    const length = Math.hypot(dx, dy) || 1;
+    return [x + (dy / length) * distance, y - (dx / length) * distance];
+  });
+}
+
+/**
+ * Draws the line of a line or scatter series through `run`: its stroke, cap
+ * and join (round, as Excel's lines are, when Automatic), smoothed when the
+ * series is, and split into the strokes of its Compound type.
+ */
+function draw_series_line(
+  context: DrawContext,
+  group: Element,
+  run: ReadonlyArray<readonly [number, number]>,
+  series: Readonly<ChartSeries> | undefined,
+  color: string,
+  class_name = "sheetwrite-chart-line",
+): void {
+  const line = series?.line;
+  const stroke = strokeAttributes(line, color, LINE_WIDTH);
+  if (stroke.stroke === "none" || run.length < 2) return;
+  const smooth = series?.smooth === true;
+  const width = Number(stroke["stroke-width"] ?? LINE_WIDTH);
+  const attributes = {
+    class: class_name,
+    fill: "none",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    ...stroke,
+  };
+  const compound = line?.compound ?? "single";
+  if (compound === "single") {
+    context.svg.element("path", { ...attributes, d: line_path(run, smooth) }, group);
+    return;
+  }
+  // Each stroke follows the line at its offset; a smoothed line is offset along its curve.
+  const points = smooth ? flatten_curve(run) : run;
+  for (const part of COMPOUND_STROKES[compound] ?? []) {
+    context.svg.element(
+      "path",
+      {
+        ...attributes,
+        d: path_data(offset_run(points, part.offset * width)),
+        "stroke-width": part.width * width,
+      },
+      group,
+    );
+  }
+}
+
+/** The smoothed line through `run` as a polyline of `CURVE_STEPS` points per segment. */
+function flatten_curve(run: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  const points: Array<[number, number]> = [];
+  for (const [x1, y1, c1x, c1y, c2x, c2y, x2, y2] of curve_segments(run)) {
+    for (let step = 0; step < CURVE_STEPS; step += 1) {
+      const t = step / CURVE_STEPS;
+      const u = 1 - t;
+      points.push([
+        u * u * u * x1 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x2,
+        u * u * u * y1 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y2,
+      ]);
+    }
+  }
+  const last = run[run.length - 1];
+  if (last) points.push([last[0], last[1]]);
+  return points;
+}
 /**
  * The label placements of the drawn points of one series. A series with more
  * points than pixels across the plot has no labels: they could not be read.
@@ -1215,26 +1667,14 @@ function draw_lines(
           {
             class: "sheetwrite-chart-area",
             d: `${path_data(run)}L${last[0]} ${baseline}L${first[0]} ${baseline}Z`,
-            ...(format?.fill === undefined
-              ? { fill: color, "fill-opacity": AREA_FILL_OPACITY }
-              : { fill: chartCssColor(format.fill) }),
+            // Excel fills areas opaquely, so a later area hides an earlier one.
+            fill: format?.fill === undefined ? color : chartCssColor(format.fill),
             ...stroke,
           },
           group,
         );
       } else if (run.length > 1) {
-        if (stroke.stroke === "none") continue;
-        context.svg.element(
-          "path",
-          {
-            class: "sheetwrite-chart-line",
-            d: path_data(run),
-            fill: "none",
-            ...stroke,
-            "stroke-linejoin": "round",
-          },
-          group,
-        );
+        draw_series_line(context, group, run, format, color);
       } else if (format?.marker === undefined) {
         // A point between two gaps has no segment, so it gets a marker to stay visible.
         context.svg.element(
@@ -1280,28 +1720,10 @@ function draw_points(
     const runs = point_runs(points, indices, axis);
 
     // A scatter series draws no line unless it has one.
-    const stroke = format?.line && strokeAttributes(format.line, color, LINE_WIDTH);
-    if (stroke && stroke.stroke !== "none") {
-      for (const run of runs) {
-        if (run.length < 2) continue;
-        context.svg.element(
-          "path",
-          { class: "sheetwrite-chart-line", d: path_data(run), fill: "none", ...stroke },
-          group,
-        );
-      }
+    if (format?.line !== undefined) {
+      for (const run of runs) draw_series_line(context, group, run, format, color);
     }
-    if (format?.marker !== undefined) {
-      draw_markers(context, group, format.marker, color, runs.flat());
-    } else {
-      for (const [x, y] of runs.flat()) {
-        context.svg.element(
-          "circle",
-          { class: "sheetwrite-chart-point", cx: x, cy: y, r: POINT_RADIUS },
-          group,
-        );
-      }
-    }
+    draw_markers(context, group, format?.marker ?? {}, color, runs.flat());
     const placements = point_labels(context, series_index, points, indices, axis, width);
     draw_data_labels(context, series_index, placements, categories);
   });
@@ -1392,14 +1814,38 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     level_source.categoryLevels.length > 0 &&
     chart.axes?.multiLevelLabels !== false;
   const tiers = has_tiers ? category_tiers(level_source, count) : null;
+  // A date axis places each category by its date, as Excel's Automatic axis does for dates.
+  const dates =
+    kind === "scatter" || tiers
+      ? null
+      : dateSlots(series, count, category_format, (serial, code) =>
+          format_value(serial, code, level_source?.numberLocale ?? null),
+        );
+  const slot_count = dates?.count ?? count;
+  const axis_labels = dates?.labels ?? labels;
+  // A data table's names sit left of the plot area and its rows under it.
+  const table = data_table(context.view, region.right - region.left);
+  const names_right = region.left + (table?.names_width ?? 0);
 
   if (horizontal) {
-    const category_width = Math.min(
-      Math.max(0, ...(tiers?.inner ?? labels).map((label) => text_width(label))),
-      (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
-    );
+    // Excel puts the first category next to the origin, at the bottom, and
+    // stacks each category's bars from the bottom up. Categories in reverse
+    // order runs them from the top, and the value axis crosses there.
+    const reverse = category_format?.reverse === true;
+    const flip = !reverse;
+    const drawn_labels = flip ? axis_labels.toReversed() : axis_labels;
+    const drawn_tiers = tiers && flip ? reversed_tiers(tiers, count) : tiers;
+    const value_hidden = value_format.hidden === true;
+    const category_hidden = category_format?.hidden === true;
+    const value_room = value_hidden ? 0 : LINE_HEIGHT + AXIS_LABEL_GAP;
+    const category_width = category_hidden
+      ? 0
+      : Math.min(
+          Math.max(0, ...(tiers?.inner ?? labels).map((label) => text_width(label))),
+          (region.right - region.left) * CATEGORY_LABEL_MAX_SHARE,
+        );
     const outer_width = (tiers?.outer.length ?? 0) * (LINE_HEIGHT + AXIS_LABEL_GAP);
-    const left = region.left + outer_width + category_width + AXIS_LABEL_GAP;
+    const left = Math.max(region.left + outer_width + category_width + AXIS_LABEL_GAP, names_right);
     // The last label is centered on the plot's right edge, so half of it is past the plot.
     const value = horizontal_value_ticks(
       value_min,
@@ -1411,31 +1857,40 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     const plot = {
       left,
       right: region.right - value.widest / 2,
-      top: region.top,
-      bottom: region.bottom - LINE_HEIGHT - AXIS_LABEL_GAP,
+      top: region.top + (reverse ? value_room : 0),
+      // The data table keeps its place under the plot when the value labels move to the top.
+      bottom: region.bottom - (reverse && !table ? 0 : value_room) - (table?.height ?? 0),
     };
     if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
     const axis = { scale: value.scale, start: plot.left, end: plot.right };
     draw_plot_area(context, plot);
-    if (category_format?.majorGridlines) draw_category_gridlines(context, plot, count, true);
+    if (category_format?.majorGridlines) draw_category_gridlines(context, plot, slot_count, true);
     draw_value_axis(
       context,
       axis,
       plot,
       false,
-      value.labels,
+      value_hidden ? [] : value.labels,
       value.widest + AXIS_LABEL_GAP,
       value_format,
+      reverse,
     );
-    draw_bars(context, axis, plot, true, labels);
-    draw_baseline(context, plot, baseline_pixel(axis), true);
-    if (tiers) {
-      const layout = tier_layout(tiers, (plot.bottom - plot.top) / count, true, category_width);
-      draw_category_tiers(context, tiers, layout, plot, true);
-    } else {
-      draw_category_labels(context, labels, plot, true, category_width);
+    draw_bars(context, axis, plot, true, labels, flip, dates ?? undefined);
+    const zero = baseline_pixel(axis);
+    if (!category_hidden) draw_baseline(context, plot, zero, true);
+    // A deleted category axis draws no labels.
+    if (!category_hidden && drawn_tiers) {
+      const band = (plot.bottom - plot.top) / count;
+      const layout = tier_layout(drawn_tiers, band, true, category_width);
+      draw_category_tiers(context, drawn_tiers, layout, plot, true);
+    } else if (!category_hidden) {
+      draw_category_labels(context, drawn_labels, plot, true, category_width, {
+        axisLine: Math.min(Math.max(zero, plot.left), plot.right),
+      });
     }
+    if (table)
+      draw_data_table(context, table, plot, plot.bottom + LINE_HEIGHT + AXIS_LABEL_GAP, labels);
     return;
   }
 
@@ -1444,44 +1899,81 @@ function draw_cartesian(context: DrawContext, box: Box): void {
     boundedTickScale(tickScale(value_min, value_max, value_count, true), value_format, value_count),
     value_label,
   );
-  const left = region.left + value.widest + AXIS_LABEL_GAP;
+  // Categories in reverse order runs them from the right, and the value axis crosses there.
+  const reverse = kind !== "scatter" && category_format?.reverse === true;
+  // A deleted axis (Chart Elements › Axes cleared) draws no labels and takes no room.
+  const value_hidden = value_format.hidden === true;
+  const category_hidden = category_format?.hidden === true;
+  // Axis position › On tick marks; Excel's area charts have it by default.
+  const on_ticks =
+    (kind === "line" || kind === "area") && (category_format?.onTickMarks ?? kind === "area");
+  const value_room = value_hidden ? 0 : value.widest + AXIS_LABEL_GAP;
+  const drawn_labels = reverse ? axis_labels.toReversed() : axis_labels;
+  const drawn_tiers = tiers && reverse ? reversed_tiers(tiers, count) : tiers;
+  const left = Math.max(region.left + (reverse ? 0 : value_room), names_right);
   // A scatter chart's x axis is a value axis too: its last label is centered on the plot's right edge.
   const scatter =
     kind === "scatter" ? scatter_x_ticks(series, region.right, left, category_format ?? {}) : null;
-  const right = region.right - (scatter ? scatter.ticks.widest / 2 : 0);
+  const right = region.right - (scatter ? scatter.ticks.widest / 2 : reverse ? value_room : 0);
   const max_rotated = (region.bottom - region.top) * CATEGORY_LABEL_MAX_SHARE;
-  const layout = tiers ? tier_layout(tiers, (right - left) / count, false, max_rotated) : null;
+  // A data table's category row takes the place of the category labels.
+  const layout =
+    drawn_tiers && !table
+      ? tier_layout(drawn_tiers, (right - left) / count, false, max_rotated)
+      : null;
+  const below = table
+    ? table.height
+    : category_hidden
+      ? 0
+      : layout
+        ? tier_extent(layout)
+        : LINE_HEIGHT + AXIS_LABEL_GAP;
   const plot = {
     left,
     right,
     top: region.top + FONT_SIZE / 2,
-    bottom: region.bottom - (layout ? tier_extent(layout) : LINE_HEIGHT + AXIS_LABEL_GAP),
+    bottom: region.bottom - below,
   };
   if (plot.right - plot.left < MIN_PLOT_SIZE || plot.bottom - plot.top < MIN_PLOT_SIZE) return;
 
   const axis = { scale: value.scale, start: plot.bottom, end: plot.top };
   draw_plot_area(context, plot);
   if (!scatter && category_format?.majorGridlines) {
-    draw_category_gridlines(context, plot, count, false);
+    draw_category_gridlines(context, plot, slot_count, false);
   }
-  draw_value_axis(context, axis, plot, true, value.labels, LINE_HEIGHT, value_format);
+  const value_labels = value_hidden ? [] : value.labels;
+  draw_value_axis(context, axis, plot, true, value_labels, LINE_HEIGHT, value_format, reverse);
 
   if (kind === "column") {
-    draw_bars(context, axis, plot, false, labels);
+    draw_bars(context, axis, plot, false, labels, reverse, dates ?? undefined);
   } else if (scatter) {
     draw_scatter(context, axis, plot, scatter, category_format);
   } else {
-    const band = (plot.right - plot.left) / Math.max(1, count);
+    const band = (plot.right - plot.left) / Math.max(1, slot_count);
+    const tick_step = (plot.right - plot.left) / Math.max(1, slot_count - 1);
+    const x_of = (position: number) =>
+      plot.left + (on_ticks ? position * tick_step : (position + 0.5) * band);
+    const slot_of = (index: number) => dates?.positions[index] ?? index;
     const plotted = series.map((entry) => ({
-      xs: entry.values.map((_, index) => plot.left + (index + 0.5) * band),
+      xs: entry.values.map((_, index) =>
+        x_of(reverse ? slot_count - 1 - slot_of(index) : slot_of(index)),
+      ),
       values: entry.values,
     }));
     draw_lines(context, axis, plot, plotted, kind === "area", labels);
   }
 
-  draw_baseline(context, plot, baseline_pixel(axis), false);
-  if (tiers && layout) draw_category_tiers(context, tiers, layout, plot, false);
-  else draw_category_labels(context, labels, plot, false, 0);
+  const zero = baseline_pixel(axis);
+  if (!category_hidden) draw_baseline(context, plot, zero, false);
+  if (table) draw_data_table(context, table, plot, plot.bottom, labels, reverse);
+  else if (category_hidden) return;
+  else if (drawn_tiers && layout) draw_category_tiers(context, drawn_tiers, layout, plot, false);
+  else {
+    draw_category_labels(context, drawn_labels, plot, false, 0, {
+      onTicks: on_ticks,
+      axisLine: Math.min(Math.max(zero, plot.top), plot.bottom),
+    });
+  }
 }
 
 /** The x values of a scatter chart and the ticks of its horizontal value axis. */
@@ -1590,7 +2082,8 @@ function draw_baseline(context: DrawContext, plot: Box, pixel: number, vertical:
     : { x1: plot.left, x2: plot.right, y1: pixel, y2: pixel };
   context.svg.element(
     "line",
-    { class: "sheetwrite-chart-baseline", ...ends, stroke: TEXT_COLOR },
+    // Excel's category axis line is the light grey of its gridlines.
+    { class: "sheetwrite-chart-baseline", ...ends, stroke: GRID_LINE_COLOR },
     context.root,
   );
 }
@@ -1803,6 +2296,9 @@ export function renderChartSvg(
 
   if (is_round(view.chart.kind)) draw_pie(context, box);
   else draw_cartesian(context, box);
+  // An overlaid legend sits in front of the plot, as Excel draws it.
+  const legend = view.chart.legendOverlay ? root.querySelector(".sheetwrite-chart-legend") : null;
+  if (legend) root.appendChild(legend);
 
   return root;
 }

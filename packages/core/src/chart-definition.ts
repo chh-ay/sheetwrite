@@ -57,6 +57,10 @@ const MAX_MARKER_POINTS = 72;
 const MAX_STYLE_ID = 0xffff_ffff;
 /** ECMA-376's `c:style` runs from 1 to 48. */
 const MAX_LEGACY_STYLE = 48;
+/** Excel's Gap Width runs from 0 to 500%. */
+const MAX_GAP_WIDTH = 500;
+/** Excel's Series Overlap runs from -100 to 100%. */
+const MAX_OVERLAP = 100;
 const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/i;
 /** Every `ChartColors` palette, in the order of Chart Design › Change Colors. */
 export const CHART_PALETTES: readonly ChartColors[] = [
@@ -74,6 +78,17 @@ const flag: FieldCheck = (value) => (typeof value === "boolean" ? value : null);
 const color: FieldCheck = (value) =>
   value === "none" || (typeof value === "string" && CHART_COLOR.test(value)) ? value : null;
 const format_code: FieldCheck = (value) => (valid_chart_text(value) && value !== "" ? value : null);
+/** Deleted legend entries: ascending indices of series or slices, a fresh copy. */
+const legend_entries: FieldCheck = (value) => {
+  if (!Array.isArray(value) || value.length > MAX_CHART_POINTS) return null;
+  const entries: number[] = [];
+  for (const entry of value) {
+    if (!Number.isInteger(entry) || entry < (entries.at(-1) ?? -1) + 1 || entry >= MAX_CHART_POINTS)
+      return null;
+    entries.push(entry);
+  }
+  return entries;
+};
 
 /** Copy the fields of `source` that `checks` names; false when one is invalid. */
 function copy_fields(
@@ -100,24 +115,25 @@ function record(checks: FieldChecks, valid = (_copy: Record<string, number>) => 
   };
 }
 
-const SHAPE_CHECKS: FieldChecks = {
-  fill: color,
-  line: record({
-    color,
-    width: (value) =>
-      typeof value === "number" && value >= 0 && value <= MAX_LINE_POINTS ? value : null,
-    dash: one_of([
-      "solid",
-      "roundDot",
-      "squareDot",
-      "dash",
-      "dashDot",
-      "longDash",
-      "longDashDot",
-      "longDashDotDot",
-    ]),
-  }),
-};
+const line = record({
+  color,
+  width: (value) =>
+    typeof value === "number" && value >= 0 && value <= MAX_LINE_POINTS ? value : null,
+  dash: one_of([
+    "solid",
+    "roundDot",
+    "squareDot",
+    "dash",
+    "dashDot",
+    "longDash",
+    "longDashDot",
+    "longDashDotDot",
+  ]),
+  cap: one_of(["flat", "square", "round"]),
+  join: one_of(["round", "bevel", "miter"]),
+  compound: one_of(["single", "double", "thickThin", "thinThick", "triple"]),
+});
+const SHAPE_CHECKS: FieldChecks = { fill: color, line };
 const shape = record(SHAPE_CHECKS);
 const data_labels = record({
   value: flag,
@@ -146,6 +162,10 @@ const axis = record(
     numberFormat: format_code,
     majorGridlines: flag,
     minorGridlines: flag,
+    reverse: flag,
+    hidden: flag,
+    onTickMarks: flag,
+    type: one_of(["text", "date"]),
   },
   ({ min, max }) => min === undefined || max === undefined || min < max,
 );
@@ -171,11 +191,20 @@ const SERIES_FORMAT_CHECKS: FieldChecks = {
       value <= MAX_MARKER_POINTS
         ? value
         : null,
+    fill: color,
+    line,
   }),
+  smooth: flag,
   dataLabels: data_labels,
 };
 const CHART_FORMAT_CHECKS: FieldChecks = {
   dataLabels: data_labels,
+  dataTable: record({
+    legendKeys: flag,
+    horizontalBorders: flag,
+    verticalBorders: flag,
+    outline: flag,
+  }),
   colors: one_of(CHART_PALETTES),
   // An `xsd:unsignedInt`, as the Chart Style part's `id`.
   style: (value) =>
@@ -187,10 +216,25 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       ? value
       : null,
   chartArea: shape,
+  legendOverlay: flag,
+  gapWidth: (value) =>
+    Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_GAP_WIDTH
+      ? value
+      : null,
+  overlap: (value) =>
+    Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
+  deletedLegendEntries: legend_entries,
   plotArea: shape,
 };
 
-const LEGEND_POSITIONS: ReadonlySet<unknown> = new Set(["none", "top", "right", "bottom", "left"]);
+const LEGEND_POSITIONS: ReadonlySet<unknown> = new Set([
+  "none",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "topRight",
+]);
 const CHART_KEYS = new Set([
   "id",
   "kind",

@@ -1,6 +1,14 @@
-import type { DataModel, SheetSnapshot, TableRelationship, WorkbookTable } from "@sheetwrite/core";
+import type {
+  DataModel,
+  Measure,
+  SheetSnapshot,
+  TableColumnRef,
+  TableRelationship,
+  WorkbookTable,
+} from "@sheetwrite/core";
 import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
+import type { ExcelMeasure, measureFormula } from "./model/measure-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
 
@@ -12,9 +20,11 @@ import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } f
  *   columns.
  * - A model table loaded from a worksheet table has a connection in
  *   `connections.xml` whose `x15:rangePr sourceName` is the worksheet table.
- * - The model itself is an [MS-XLDM] binary that Sheetwrite does not read.
+ * - The model itself is an [MS-XLDM] binary, `xl/model/item.data`; import
+ *   reads the measures of its MDX script (`model/measure-import.ts`).
  * Only relationships between two worksheet tables become Sheetwrite
- * relationships; others are reported.
+ * relationships, and only measures over worksheet tables in DAX that the
+ * measure language evaluates become Sheetwrite measures; others are reported.
  */
 
 const DATA_MODEL_EXTENSION = "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}";
@@ -35,9 +45,36 @@ export function hasExcelDataModel(workbookRoot: XmlElement): boolean {
   return data_model_element(workbookRoot) !== undefined;
 }
 
-/** Worksheet table name of each connection that loads a range into the model, by connection name. */
-function connection_sources(connections: XmlElement | undefined): Map<string, string> {
+/**
+ * The worksheet table that each defined name refers to as a whole, as
+ * Excel's hidden `_xlcn.` names do (`Orders[]`), by lower-case name.
+ */
+function defined_table_names(workbook_root: XmlElement): Map<string, string> {
+  const tables = new Map<string, string>();
+  for (const definition of xmlChildren(
+    xmlChild(workbook_root, "definedNames") ?? workbook_root,
+    "definedName",
+  )) {
+    const name = xmlAttribute(definition, "name");
+    const table = /^([^[\]!']+)\[(?:#All)?\]$/i.exec(decodeXstring(definition.text).trim())?.[1];
+    if (name !== undefined && table !== undefined) {
+      tables.set(decodeXstring(name).toLowerCase(), table);
+    }
+  }
+  return tables;
+}
+
+/**
+ * Worksheet table name of each connection that loads a range into the model,
+ * by connection name. The range is a table name, or a defined name that
+ * refers to the table.
+ */
+function connection_sources(
+  connections: XmlElement | undefined,
+  workbook_root: XmlElement,
+): Map<string, string> {
   const sources = new Map<string, string>();
+  const named_tables = defined_table_names(workbook_root);
   for (const connection of connections === undefined
     ? []
     : xmlChildren(connections, "connection")) {
@@ -47,7 +84,9 @@ function connection_sources(connections: XmlElement | undefined): Map<string, st
     for (const extension of xmlChildren(extensions, "ext")) {
       const range = xmlChild(xmlChild(extension, "connection") ?? extension, "rangePr");
       const source = range === undefined ? undefined : xmlAttribute(range, "sourceName");
-      if (source !== undefined) sources.set(decodeXstring(name), decodeXstring(source));
+      if (source === undefined) continue;
+      const decoded = decodeXstring(source);
+      sources.set(decodeXstring(name), named_tables.get(decoded.toLowerCase()) ?? decoded);
     }
   }
   return sources;
@@ -69,22 +108,50 @@ function joined(parents: Map<string, string>, left: string, right: string): bool
   return false;
 }
 
+/** A relationship of Excel's data model between two worksheet tables. */
+interface ExcelRelationship {
+  /** Many side, by stable table and column IDs. */
+  from: TableColumnRef;
+  /** One side, by stable table and column IDs. */
+  to: TableColumnRef;
+  /** `Table[Column] → Table[Column]` with Excel's names, for warnings. */
+  described: string;
+}
+
+/** Key of a relationship by its four stable IDs. */
+function relationship_key({ from, to }: Pick<TableRelationship, "from" | "to">): string {
+  return JSON.stringify([from.table, from.column, to.table, to.column]);
+}
+
+/** The measures of Excel's model, and how a measure becomes a Sheetwrite formula. */
+export interface ExcelModelMeasures {
+  readonly measures: readonly ExcelMeasure[];
+  readonly formula: typeof measureFormula;
+}
+
 /**
- * The relationships of Excel's data model whose two tables are worksheet
- * tables of `sheets`, by stable table and column IDs. Undefined when the
- * workbook has no model relationships.
+ * The workbook's data model after Excel edited it: `saved`, Sheetwrite's own
+ * model from its metadata, with the relationships of Excel's data model
+ * between worksheet tables of `sheets` merged in by stable table and column
+ * IDs. A saved relationship stays unless both its tables are in Excel's model
+ * and Excel no longer lists it, which is how Excel keeps a relationship that
+ * was deleted there. Excel's measures, from `excelMeasures`, join by name: a
+ * saved measure of the same name keeps its ID and takes Excel's formula.
+ * Undefined when neither has relationships or measures.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
   connections: XmlElement | undefined,
   sheets: readonly SheetSnapshot[],
+  saved: DataModel | undefined,
   context: XlsxCodecContext,
+  excelMeasures?: ExcelModelMeasures,
 ): DataModel | undefined {
   const model = data_model_element(workbookRoot);
   const listed = model === undefined ? undefined : xmlChild(model, "modelRelationships");
-  if (model === undefined || listed === undefined) return undefined;
+  if (model === undefined) return saved;
 
-  const sources = connection_sources(connections);
+  const sources = connection_sources(connections, workbookRoot);
   const worksheet_tables = new Map<string, WorkbookTable>();
   for (const sheet of sheets) {
     for (const table of sheet.tables ?? []) {
@@ -104,9 +171,110 @@ export function readExcelDataModel(
     if (table !== undefined) model_tables.set(decodeXstring(name), table);
   }
 
-  const relationships: TableRelationship[] = [];
+  const excel = excel_relationships(listed, model_tables, context);
+  const listed_keys = new Set(excel.map(relationship_key));
+  const in_model = new Set([...model_tables.values()].map((table) => table.id));
+  const relationships = (saved?.relationships ?? []).filter(
+    (relationship) =>
+      listed_keys.has(relationship_key(relationship)) ||
+      !in_model.has(relationship.from.table) ||
+      !in_model.has(relationship.to.table),
+  );
   const parents = new Map<string, string>();
-  for (const element of xmlChildren(listed, "modelRelationship")) {
+  for (const relationship of relationships) {
+    joined(parents, relationship.from.table, relationship.to.table);
+  }
+  const kept_keys = new Set(relationships.map(relationship_key));
+  for (const { from, to, described } of excel) {
+    if (kept_keys.has(relationship_key({ from, to }))) continue;
+    if (joined(parents, from.table, to.table)) {
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Excel data model relationship ${described} was not imported because it would join two tables a second time`,
+      });
+      continue;
+    }
+    relationships.push({ id: unused_id(relationships, "excel-relationship"), from, to });
+  }
+  const measures = merged_measures(saved?.measures ?? [], model_tables, excelMeasures, context);
+  const merged: DataModel = {
+    ...saved,
+    relationships,
+    ...(measures.length > 0 ? { measures } : {}),
+  };
+  return relationships.length > 0 || measures.length > 0 ? merged : undefined;
+}
+
+/** `<prefix>-N` with the lowest N that no entry has as its ID. */
+function unused_id(entries: readonly { readonly id: string }[], prefix: string): string {
+  const taken = new Set(entries.map((entry) => entry.id));
+  let number = 1;
+  while (taken.has(`${prefix}-${number}`)) number += 1;
+  return `${prefix}-${number}`;
+}
+
+/**
+ * `saved` with Excel's measures merged in by name, ignoring case. A measure
+ * whose home table is not a worksheet table, or whose DAX the measure
+ * language cannot evaluate, is reported, and a saved one of its name stays
+ * as it was.
+ */
+function merged_measures(
+  saved: readonly Measure[],
+  model_tables: ReadonlyMap<string, WorkbookTable>,
+  excel: ExcelModelMeasures | undefined,
+  context: XlsxCodecContext,
+): Measure[] {
+  const measures = saved.map((measure) => ({ ...measure }));
+  if (excel === undefined) return measures;
+  const tables = new Map(
+    [...model_tables].map(([model_name, table]) => [model_name.toLowerCase(), table]),
+  );
+  const table_names = new Map([...tables].map(([key, table]) => [key, table.name]));
+  for (const measure of excel.measures) {
+    const home = tables.get(measure.table.toLowerCase());
+    const read = excel.formula(measure, table_names);
+    if (home === undefined || "reason" in read) {
+      const reason =
+        home === undefined
+          ? `its table ${measure.table} is not a worksheet table`
+          : "reason" in read
+            ? read.reason
+            : "";
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Excel data model measure ${measure.name} was not imported because ${reason}`,
+      });
+      continue;
+    }
+    const key = measure.name.toLowerCase();
+    const existing = measures.find((candidate) => candidate.name.toLowerCase() === key);
+    if (existing !== undefined) {
+      existing.formula = read.formula;
+      existing.table = home.id;
+      continue;
+    }
+    measures.push({
+      id: unused_id(measures, "excel-measure"),
+      name: measure.name,
+      table: home.id,
+      formula: read.formula,
+    });
+  }
+  return measures;
+}
+
+/**
+ * Excel's model relationships between worksheet tables. Relationships that
+ * name a table outside the worksheet, or join a table to itself, are reported.
+ */
+function excel_relationships(
+  listed: XmlElement | undefined,
+  model_tables: ReadonlyMap<string, WorkbookTable>,
+  context: XlsxCodecContext,
+): ExcelRelationship[] {
+  const relationships: ExcelRelationship[] = [];
+  for (const element of listed === undefined ? [] : xmlChildren(listed, "modelRelationship")) {
     const names = ["fromTable", "fromColumn", "toTable", "toColumn"].map((key) => {
       const value = xmlAttribute(element, key);
       return value === undefined ? undefined : decodeXstring(value);
@@ -124,7 +292,7 @@ export function readExcelDataModel(
       });
       continue;
     }
-    if (from.id === to.id || joined(parents, from.id, to.id)) {
+    if (from.id === to.id) {
       emitWarning(context, {
         code: "unsupported-feature",
         message: `Excel data model relationship ${described} was not imported because it would join two tables a second time`,
@@ -132,10 +300,10 @@ export function readExcelDataModel(
       continue;
     }
     relationships.push({
-      id: `excel-relationship-${relationships.length + 1}`,
       from: { table: from.id, column: from_id },
       to: { table: to.id, column: to_id },
+      described,
     });
   }
-  return relationships.length > 0 ? { relationships } : undefined;
+  return relationships;
 }

@@ -161,7 +161,7 @@ function describe_records(grid: Grid, scope: FilterScope): string {
  */
 export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece {
   const output = h("output", {
-    className: "sheetwrite-shell-status",
+    class: "sheetwrite-shell-status",
     role: "status",
     "aria-live": "polite",
   });
@@ -169,7 +169,7 @@ export function createSelectionStatus(host: HTMLElement, grid: Grid): ShellPiece
   const mode = h("span", "sheetwrite-shell-mode");
   // The parts as drawn, which drop out when the line is too narrow. Screen
   // readers read the whole line from `text` instead.
-  const parts = h("span", { className: "sheetwrite-shell-status-parts", "aria-hidden": "true" });
+  const parts = h("span", { class: "sheetwrite-shell-status-parts", "aria-hidden": "true" });
   const part = (): HTMLSpanElement => {
     const element = h("span", "sheetwrite-shell-status-part");
     parts.append(element);

@@ -17,7 +17,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
 
 use super::model_source::ModelSource;
-use super::pivot_output::{attempt_cut, shift_anchor, ShiftAxis};
+use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
 use super::relationships::ColumnRef;
 use super::CellStore;
 use crate::calc::shift_range;
@@ -37,6 +37,9 @@ use crate::sheet::SheetData;
 use crate::spill::SpillRange;
 use crate::tables::{Table, TableColumn};
 use crate::types::{AbsCellKey, CellKey, FormulaError, StringStorage, Value, KIND_EMPTY};
+
+mod payload;
+
 /// Value field whose field slot names a measure ID in the string payload.
 const MEASURE_VALUE_CODE: u32 = 7;
 
@@ -222,7 +225,10 @@ impl Payload<'_> {
             return None;
         }
         let filters = self.filters()?;
-        let (row_descending, column_descending) = self.sort(&rows, &columns)?;
+        let SortDirections {
+            rows: row_descending,
+            columns: column_descending,
+        } = self.sort(&rows, &columns)?;
         let flags = self.index()?;
         let on_axis = |field: &usize| rows.contains(field) || columns.contains(field);
         let mut label_filters = self.label_filters()?;
@@ -259,437 +265,6 @@ impl Payload<'_> {
             anchor,
             definition,
         })
-    }
-
-    /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
-    #[allow(
-        clippy::option_option,
-        reason = "the outer `None` is a malformed payload, the inner one an absent text, as `Payload` reads every slot"
-    )]
-    fn optional_text(&mut self) -> Option<Option<String>> {
-        let slot = self.number()?;
-        if slot == NO_NAME {
-            return Some(None);
-        }
-        Some(Some(self.strings.get(as_index(slot)? as usize)?.clone()))
-    }
-
-    /// The report layout and captions: `[flags, valuesPosition, valuesForm,
-    /// emptyText, errorText, rowCaption, columnCaption,
-    /// ...rowLevels, ...columnLevels, nFieldNames, ...(field, name),
-    /// nItemNames, ...(field, kind, payload, name), nCollapsed, ...(field,
-    /// all, nItems, ...(kind, payload)), nOrders, ...(field, nItems,
-    /// ...(kind, payload))]`, one level per row and column
-    /// field (see [`LevelOptions::from_bits`]).
-    /// A payload that ends before them, as core sends a last pivot with
-    /// Excel's defaults, takes compact form with subtotals at the top.
-    fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
-        if self.at == self.numbers.len() {
-            return Some(OutputOptions::uniform(rows, columns, false, true));
-        }
-        let flags = self.index()?;
-        let values_position = self.index()? as usize;
-        let values_form = LevelOptions::from_bits(self.index()?)?.form;
-        let (empty_text, error_text) = (self.optional_text()?, self.optional_text()?);
-        let (row_caption, column_caption) = (self.optional_text()?, self.optional_text()?);
-        let mut levels = |count: usize| -> Option<Vec<LevelOptions>> {
-            let mut list = Vec::with_capacity(count);
-            for _ in 0..count {
-                list.push(LevelOptions::from_bits(self.index()?)?);
-            }
-            Some(list)
-        };
-        let (row_levels, column_levels) = (levels(rows)?, levels(columns)?);
-        let mut field_names = Vec::new();
-        for _ in 0..self.count(FIELD_NAME_NUMBERS)? {
-            field_names.push((self.index()? as usize, self.text()?));
-        }
-        let item_names = self.item_names()?;
-        let collapsed = self.collapsed()?;
-        let item_orders = self.item_orders()?;
-
-        Some(OutputOptions {
-            row_levels,
-            column_levels,
-            values_on_rows: flags & OUTPUT_VALUES_ON_ROWS != 0,
-            values_position,
-            values_form,
-            field_headers: flags & OUTPUT_FIELD_HEADERS != 0,
-            report_filter_rows: flags & OUTPUT_REPORT_FILTER_ROWS != 0,
-            empty_text,
-            error_text,
-            row_caption,
-            column_caption,
-            field_names,
-            item_names,
-            collapsed,
-            item_orders,
-        })
-    }
-
-    /// The output options' custom item names: `nItemNames, ...(field, kind,
-    /// payload, name)`.
-    fn item_names(&mut self) -> Option<Vec<ItemName>> {
-        let mut names = Vec::new();
-        for _ in 0..self.count(ITEM_NAME_NUMBERS)? {
-            let field = self.index()? as usize;
-            let item = self.filter_value()?;
-            let name = self.text()?;
-            names.push(ItemName { field, item, name });
-        }
-        Some(names)
-    }
-
-    /// The output options' collapsed items: `nCollapsed, ...(field, all,
-    /// nItems, ...(kind, payload))`.
-    fn collapsed(&mut self) -> Option<Vec<Collapsed>> {
-        let mut collapsed = Vec::new();
-        for _ in 0..self.count(COLLAPSED_NUMBERS)? {
-            let (field, all) = (self.index()? as usize, self.index()? != 0);
-            let mut items = Vec::new();
-            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
-                items.push(self.filter_value()?);
-            }
-            collapsed.push(Collapsed { field, all, items });
-        }
-        Some(collapsed)
-    }
-
-    /// The output options' manual item orders: `nOrders, ...(field,
-    /// nItems, ...(kind, payload))`.
-    fn item_orders(&mut self) -> Option<Vec<ItemOrder>> {
-        let mut orders = Vec::new();
-        for _ in 0..self.count(ITEM_ORDER_NUMBERS)? {
-            let field = self.index()? as usize;
-            let mut items = Vec::new();
-            for _ in 0..self.count(FILTER_VALUE_NUMBERS)? {
-                items.push(self.filter_value()?);
-            }
-            orders.push(ItemOrder { field, items });
-        }
-        Some(orders)
-    }
-
-    fn source(&mut self) -> Option<SourceRef> {
-        match self.index()? {
-            SOURCE_RANGE => {
-                let sheet = self.index()? as usize;
-                let (r0, c0, r1, c1) = (self.index()?, self.index()?, self.index()?, self.index()?);
-                if r0 > r1 || c0 > c1 {
-                    return None;
-                }
-                Some(SourceRef::Range {
-                    sheet,
-                    rows: (r0, r1),
-                    cols: (c0, c1),
-                })
-            }
-            SOURCE_TABLE => {
-                let table = self.text()?;
-                self.skip(TABLE_SOURCE_PADDING)?;
-                Some(SourceRef::Table(table))
-            }
-            SOURCE_MODEL => {
-                let table = self.text()?;
-                // Two string slots per field; core bounds fields like other lists.
-                let count = self.count(2)?;
-                if count > MAX_MODEL_FIELDS {
-                    return None;
-                }
-
-                let mut fields = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let table = self.text()?;
-                    let column = self.text()?;
-                    fields.push(ColumnRef { table, column });
-                }
-                Some(SourceRef::Model { table, fields })
-            }
-            SOURCE_INVALID => {
-                // Core sends no sheet or table here: the slot holds its
-                // absent-string marker.
-                self.number()?;
-                self.skip(INVALID_SOURCE_PADDING)?;
-                Some(SourceRef::Invalid)
-            }
-            _ => None,
-        }
-    }
-
-    fn value_fields(&mut self) -> Option<Vec<PivotValue>> {
-        let count = self.count(VALUE_NUMBERS)?;
-        let mut values = Vec::with_capacity(count);
-        for _ in 0..count {
-            let field_slot = self.index()? as usize;
-            let aggregation_code = self.index()?;
-            let measure = if aggregation_code == MEASURE_VALUE_CODE {
-                Some(self.strings.get(field_slot)?.clone())
-            } else {
-                None
-            };
-            let field = if measure.is_some() { 0 } else { field_slot };
-            let aggregation = if measure.is_some() {
-                Aggregation::Count
-            } else if field >= CALC_FIELD_BASE {
-                // Excel sums a calculated field, whatever it is set to.
-                Aggregation::Sum
-            } else {
-                Aggregation::from_code(aggregation_code)?
-            };
-            let name_slot = self.number()?;
-            let name = if name_slot == NO_NAME {
-                None
-            } else {
-                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
-            };
-
-            values.push(PivotValue {
-                field,
-                aggregation,
-                name,
-                measure,
-                show_as: None,
-            });
-        }
-        Some(values)
-    }
-
-    fn filters(&mut self) -> Option<Vec<PivotFilter>> {
-        let count = self.count(FILTER_NUMBERS)?;
-        let mut filters = Vec::with_capacity(count);
-        for _ in 0..count {
-            let field = self.index()? as usize;
-            let keep = self.filter_values()?;
-            filters.push(PivotFilter::new(field, keep));
-        }
-        Some(filters)
-    }
-
-    /// A count, then that many kept values (see [`Self::filter_value`]).
-    fn filter_values(&mut self) -> Option<Vec<Value>> {
-        let count = self.count(FILTER_VALUE_NUMBERS)?;
-        let mut values = Vec::with_capacity(count);
-        for _ in 0..count {
-            values.push(self.filter_value()?);
-        }
-        Some(values)
-    }
-
-    /// One kept value: a kind, then its payload (unused for a blank).
-    fn filter_value(&mut self) -> Option<Value> {
-        match self.index()? {
-            FILTER_NULL => {
-                self.number()?;
-                Some(Value::Blank)
-            }
-            FILTER_NUMBER => Some(Value::number(self.number()?)),
-            FILTER_TEXT => Some(Value::text(self.text()?)),
-            FILTER_BOOL => Some(Value::Bool(self.index()? != 0)),
-            _ => None,
-        }
-    }
-
-    /// Label filters: a field, an operator, and two operands as kept values
-    /// (see [`LabelFilter::new`]).
-    fn label_filters(&mut self) -> Option<Vec<LabelFilter>> {
-        let count = self.count(LABEL_FILTER_NUMBERS)?;
-        (0..count)
-            .map(|_| {
-                let field = self.index()? as usize;
-                let op = self.index()?;
-                let operands = [self.filter_value()?, self.filter_value()?];
-                LabelFilter::new(field, op, operands)
-            })
-            .collect()
-    }
-
-    /// Date filters, after the sorts by value: a field and the serials of
-    /// its first and last day.
-    fn date_filters(&mut self) -> Option<Vec<DateFilter>> {
-        let count = self.trailing_count(DATE_FILTER_NUMBERS)?;
-        (0..count)
-            .map(|_| {
-                let field = self.index()? as usize;
-                let (start, end) = (self.number()?, self.number()?);
-                (start <= end).then_some(DateFilter { field, start, end })
-            })
-            .collect()
-    }
-
-    /// Value filters: a field, a value field slot, an operator and two
-    /// numbers (see [`ValueRule::from_code`]).
-    fn value_filters(&mut self) -> Option<Vec<ValueFilter>> {
-        let count = self.count(VALUE_FILTER_NUMBERS)?;
-        (0..count)
-            .map(|_| {
-                let field = self.index()? as usize;
-                let slot = self.index()? as usize;
-                let op = self.index()?;
-                let rule = ValueRule::from_code(op, self.number()?, self.number()?)?;
-                Some(ValueFilter { field, slot, rule })
-            })
-            .collect()
-    }
-
-    /// Grouped fields: a base field, a kind, a name (or `NO_NAME`), then the
-    /// rule (see [`Self::group_rule`]).
-    fn groups(&mut self) -> Option<Vec<FieldGroup>> {
-        let count = self.trailing_count(GROUP_NUMBERS)?;
-        let mut groups = Vec::with_capacity(count);
-        for _ in 0..count {
-            let base = self.index()? as usize;
-            let kind = self.index()?;
-            let name_slot = self.number()?;
-            let name = if name_slot == NO_NAME {
-                None
-            } else {
-                Some(self.strings.get(as_index(name_slot)? as usize)?.clone())
-            };
-            let rule = self.group_rule(kind)?;
-            groups.push(FieldGroup::new(base, name, rule));
-        }
-        Some(groups)
-    }
-
-    /// A grouping rule. Dates: a part, a number of days and the bounds;
-    /// numbers: the range width and the bounds; items: the item groups, each
-    /// a name and its kept values.
-    fn group_rule(&mut self, kind: u32) -> Option<GroupRule> {
-        Some(match kind {
-            GROUP_DATES => {
-                let part = DatePart::from_code(self.index()?)?;
-                let days = self.index()?.max(1);
-                GroupRule::Dates {
-                    part,
-                    days,
-                    bounds: self.bounds()?,
-                }
-            }
-            GROUP_NUMBERS_KIND => {
-                let by = self.number()?;
-                if by <= 0.0 {
-                    return None;
-                }
-                GroupRule::Numbers {
-                    by,
-                    bounds: self.bounds()?,
-                }
-            }
-            GROUP_ITEMS => {
-                let count = self.count(2)?;
-                let mut groups = Vec::with_capacity(count);
-                for _ in 0..count {
-                    let name = self.text()?;
-                    let items = self.filter_values()?;
-                    groups.push(ItemGroup {
-                        name: name.into(),
-                        items,
-                    });
-                }
-                GroupRule::Items(groups)
-            }
-            _ => return None,
-        })
-    }
-
-    /// "Starting at" and "Ending at": each a flag (0 for auto) and a number.
-    fn bounds(&mut self) -> Option<GroupBounds> {
-        let mut bound = || {
-            let given = self.index()? != 0;
-            let number = self.number()?;
-            Some(given.then_some(number))
-        };
-        Some(GroupBounds {
-            start: bound()?,
-            end: bound()?,
-        })
-    }
-
-    /// Calculated fields: a name and a formula, both strings.
-    fn calculated_fields(&mut self) -> Option<Vec<CalculatedField>> {
-        let count = self.trailing_count(CALCULATED_NUMBERS)?;
-        let mut fields = Vec::with_capacity(count);
-        for _ in 0..count {
-            fields.push(CalculatedField {
-                name: self.text()?,
-                formula: self.text()?,
-            });
-        }
-        Some(fields)
-    }
-
-    /// Show Values As of each value field, in output order: a calculation
-    /// code, a base field (or `NO_NAME`), and a base item kind and value;
-    /// none at all when every value field shows its aggregates. A base
-    /// field on neither axis leaves the calculation without one, which shows
-    /// `#N/A` as in Excel.
-    fn show_values_as(
-        &mut self,
-        values: &mut [PivotValue],
-        rows: &[usize],
-        columns: &[usize],
-    ) -> Option<()> {
-        let count = self.trailing_count(SHOW_AS_NUMBERS)?;
-        if count == 0 {
-            return Some(());
-        }
-        if count != values.len() {
-            return None;
-        }
-        for value in values {
-            let code = self.index()?;
-            let base_slot = self.number()?;
-            let item_kind = self.index()?;
-            let item_value = self.filter_value()?;
-            let base = if base_slot == NO_NAME {
-                None
-            } else {
-                base_level(as_index(base_slot)? as usize, rows, columns)
-            };
-            let item = match item_kind {
-                BASE_ITEM_NONE | BASE_ITEM_PREVIOUS => BaseItem::Previous,
-                BASE_ITEM_VALUE => BaseItem::Item(item_value),
-                BASE_ITEM_NEXT => BaseItem::Next,
-                _ => return None,
-            };
-            let show = ShowAs::from_code(code, base, item)?;
-            value.show_as = (show != ShowAs::Normal).then(|| Box::new(show));
-        }
-        Some(())
-    }
-
-    /// Sorts by value: an axis, the sorted field, a value field slot, a
-    /// direction, and the other axis's items, outer first. A sort of a
-    /// field off its axis, or of a missing value field, is ignored.
-    fn value_sorts(
-        &mut self,
-        rows: &[usize],
-        columns: &[usize],
-        values: usize,
-    ) -> Option<Vec<ValueSort>> {
-        let count = self.trailing_count(VALUE_SORT_NUMBERS)?;
-        let mut sorts = Vec::with_capacity(count);
-        for _ in 0..count {
-            let (axis, field, slot) = (self.index()?, self.index()? as usize, self.index()?);
-            let descending = self.index()? != 0;
-            let path = self.filter_values()?;
-            let (on_rows, fields) = match axis {
-                SORT_ROWS => (true, rows),
-                SORT_COLUMNS => (false, columns),
-                _ => return None,
-            };
-            let position = fields.iter().position(|&axis_field| axis_field == field);
-            if let Some(level) = position.filter(|_| (slot as usize) < values) {
-                sorts.push(ValueSort {
-                    on_rows,
-                    level,
-                    slot: slot as usize,
-                    path,
-                    descending,
-                });
-            }
-        }
-        Some(sorts)
     }
 }
 
@@ -745,22 +320,36 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
 impl Payload<'_> {
     /// The descending flag of each row and column level. A sort on a field
     /// outside its axis is ignored; levels without one sort ascending.
-    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<(Vec<bool>, Vec<bool>)> {
-        let mut row_descending = vec![false; rows.len()];
-        let mut column_descending = vec![false; columns.len()];
+    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<SortDirections> {
+        let mut directions = SortDirections {
+            rows: vec![false; rows.len()],
+            columns: vec![false; columns.len()],
+        };
         for _ in 0..self.count(SORT_NUMBERS)? {
             let (axis, field, descending) = (self.index()?, self.index()? as usize, self.index()?);
-            let (fields, directions) = match axis {
-                SORT_ROWS => (rows, &mut row_descending),
-                SORT_COLUMNS => (columns, &mut column_descending),
+            let (fields, levels) = match axis {
+                SORT_ROWS => (rows, &mut directions.rows),
+                SORT_COLUMNS => (columns, &mut directions.columns),
                 _ => return None,
             };
             if let Some(level) = fields.iter().position(|&axis_field| axis_field == field) {
-                directions[level] = descending != 0;
+                levels[level] = descending != 0;
             }
         }
-        Some((row_descending, column_descending))
+        Some(directions)
     }
+}
+
+/// Whether each row and column level of a pivot sorts descending.
+struct SortDirections {
+    rows: Vec<bool>,
+    columns: Vec<bool>,
+}
+
+/// The cells a pivot reads and, for a table, its column names.
+struct PivotSourceArea<'a> {
+    rect: SourceRect,
+    names: Option<&'a [TableColumn]>,
 }
 
 fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPivot>> {
@@ -831,7 +420,7 @@ impl SourceRect {
         })
     }
 
-    fn holds_col(self, col: u32) -> bool {
+    const fn holds_col(self, col: u32) -> bool {
         col >= self.col_start && col - self.col_start < self.cols
     }
 
@@ -940,7 +529,7 @@ struct Pending {
 }
 
 impl Pending {
-    fn is_empty(&self) -> bool {
+    const fn is_empty(&self) -> bool {
         !self.rebuild && !self.headers && !self.readmit && !self.refilter && self.rows.is_empty()
     }
 
@@ -1050,7 +639,7 @@ impl Pivot {
                         .map(|field| field.table.capacity() + field.column.capacity())
                         .sum::<usize>()
             }
-            _ => 0,
+            SourceRef::Range { .. } | SourceRef::Invalid => 0,
         };
         saved.id.capacity()
             + table
@@ -1235,9 +824,8 @@ impl CellStore {
         for definition in definitions {
             let kept = previous
                 .iter_mut()
-                .find(|pivot| {
-                    pivot
-                        .as_ref()
+                .find(|slot| {
+                    slot.as_ref()
                         .is_some_and(|pivot| pivot.saved.id == definition.id)
                 })
                 .and_then(Option::take);
@@ -1253,8 +841,9 @@ impl CellStore {
                         .mark_cell_dirty(pivot.saved.anchor);
                     next.push(pivot);
                 }
-                kept => {
-                    if let Some(old) = kept.filter(|old| old.saved.anchor != definition.anchor) {
+                replaced => {
+                    if let Some(old) = replaced.filter(|old| old.saved.anchor != definition.anchor)
+                    {
                         self.remove_pivot_output(sheet, old.saved.anchor);
                     }
                     let data = &mut self.sheets[sheet];
@@ -1713,10 +1302,10 @@ impl CellStore {
         &'a self,
         source: &'a SourceRef,
     ) -> Result<StoreSource<'a>, FormulaError> {
-        let (rect, names) = self.resolve_pivot_source(source)?;
+        let PivotSourceArea { rect, names } = self.resolve_pivot_source(source)?;
         let model = match source {
             SourceRef::Model { table, fields } => Some(ModelSource::build(self, table, fields)?),
-            _ => None,
+            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
         };
         Ok(StoreSource {
             sheet: &self.sheets[rect.sheet],
@@ -1731,7 +1320,7 @@ impl CellStore {
     fn resolve_pivot_source(
         &self,
         source: &SourceRef,
-    ) -> Result<(SourceRect, Option<&[TableColumn]>), FormulaError> {
+    ) -> Result<PivotSourceArea<'_>, FormulaError> {
         match source {
             SourceRef::Range { sheet, rows, cols } => {
                 let data = self
@@ -1744,8 +1333,8 @@ impl CellStore {
                 {
                     return Err(FormulaError::Ref);
                 }
-                Ok((
-                    SourceRect {
+                Ok(PivotSourceArea {
+                    rect: SourceRect {
                         sheet: *sheet,
                         header: Some(rows.0),
                         first: rows.0 + 1,
@@ -1753,12 +1342,15 @@ impl CellStore {
                         col_start: cols.0,
                         cols: cols.1 - cols.0 + 1,
                     },
-                    None,
-                ))
+                    names: None,
+                })
             }
             SourceRef::Table(id) | SourceRef::Model { table: id, .. } => {
                 let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
-                Ok((SourceRect::table(table), Some(&table.columns)))
+                Ok(PivotSourceArea {
+                    rect: SourceRect::table(table),
+                    names: Some(&table.columns),
+                })
             }
             SourceRef::Invalid => Err(FormulaError::Ref),
         }
@@ -1776,6 +1368,11 @@ impl CellStore {
             return;
         };
         let finished = |sheet: usize| sheets.clone().into_iter().any(|done| done == sheet);
+        let changes = PassChanges {
+            sheets: &self.sheets,
+            slots: &self.formula_slots,
+            affected,
+        };
 
         for (&owner, pivots) in &mut registry.sheets {
             for pivot in pivots {
@@ -1793,14 +1390,7 @@ impl CellStore {
                     } else {
                         &mut dependency_changes
                     };
-                    capture_source(
-                        &self.sheets[rect.sheet],
-                        rect,
-                        finished(rect.sheet),
-                        affected,
-                        pending,
-                        &self.formula_slots,
-                    );
+                    capture_source(changes, rect, finished(rect.sheet), pending);
                 }
                 if !dependency_changes.is_empty() {
                     pivot.pending.rebuild = true;
@@ -1998,7 +1588,8 @@ impl CellStore {
         });
         if let Some(layout) = intact {
             if let Some(offsets) = cache.take_changes(layout) {
-                return self.write_pivot_cells(owner, anchor, cache, layout, &offsets);
+                let at = AbsCellKey::from_local(owner, anchor);
+                return self.write_pivot_cells(at, cache, layout, &offsets);
             }
         } else {
             cache.clear_changes();
@@ -2035,13 +1626,29 @@ impl CellStore {
             return self.show_pivot_error(owner, pivot, FormulaError::Spill, Some(range));
         }
 
+        self.install_pivot_output(owner, pivot, layout, range)
+    }
+
+    /// Places the output of `layout` at `range`, the pivot's admitted
+    /// footprint, then writes its measure values, which the cache's output
+    /// leaves blank. Returns whether a cell changed.
+    fn install_pivot_output(
+        &mut self,
+        owner: usize,
+        pivot: &mut Pivot,
+        layout: PivotLayout,
+        range: SpillRange,
+    ) -> bool {
+        let Some(cache) = pivot.cache.as_ref() else {
+            return self.show_pivot_error(owner, pivot, FormulaError::Ref, None);
+        };
         let measure_cells = match &pivot.saved.source {
             SourceRef::Model { table, fields } => {
                 self.pivot_measure_cells(cache, &layout, table, fields)
             }
-            _ => Vec::new(),
+            SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
         };
-        let (changed, placed) =
+        let OutputPlacement { changed, placed } =
             self.place_pivot_output(owner, range, |offset| cache.cell(&layout, offset));
         pivot.attempt = Some(range);
         match placed {
@@ -2052,6 +1659,7 @@ impl CellStore {
                 let placed_changed = self.mark_pivot_cells_dirty(owner, changed);
                 // Measure cells are blank in the cache's output; their values
                 // go in after the output is installed.
+                let anchor = pivot.saved.anchor;
                 self.write_pivot_values(owner, anchor, cols, measure_cells) || placed_changed
             }
             Err(error) => {
@@ -2137,11 +1745,10 @@ impl CellStore {
         Ok(())
     }
 
-    /// Writes the changed `offsets` of installed output in place.
+    /// Writes the changed `offsets` of the output installed at `at` in place.
     fn write_pivot_cells(
         &mut self,
-        owner: usize,
-        anchor: CellKey,
+        at: AbsCellKey,
         cache: &PivotCache,
         layout: &PivotLayout,
         offsets: &[usize],
@@ -2158,7 +1765,7 @@ impl CellStore {
         let values = offsets
             .iter()
             .map(|&offset| (offset, cache.cell(layout, offset)));
-        self.write_pivot_values(owner, anchor, layout.cols, values)
+        self.write_pivot_values(at.sheet as usize, at.local(), layout.cols, values)
     }
 
     /// Writes `(offset, value)` cells into installed output that is `cols`
@@ -2201,8 +1808,9 @@ impl CellStore {
     ) -> bool {
         pivot.layout = None;
         pivot.error = Some(error);
-        let (changed, attempt) = self.show_output_error(owner, pivot.saved.anchor, error, attempt);
-        pivot.attempt = attempt;
+        let (changed, shown_attempt) =
+            self.show_output_error(owner, pivot.saved.anchor, error, attempt);
+        pivot.attempt = shown_attempt;
         changed
     }
 
@@ -2360,17 +1968,31 @@ impl CellStore {
     }
 }
 
+/// What a pass changed, as pivots read it before the pass clears it: the
+/// sheets, whose dirty seeds name their written cells, and the formula
+/// results stored in the pass, whose ids `slots` resolves.
+#[derive(Clone, Copy)]
+struct PassChanges<'a> {
+    sheets: &'a [SheetData],
+    slots: &'a FormulaStore,
+    affected: Option<&'a FormulaWork>,
+}
+
 /// Records in `pending` the changes to the source `rect`: the dirty seeds of
 /// its sheet when `capture_dirty` (the pass finished that sheet), and the
-/// formula results in `affected`.
+/// formula results the pass stored.
 fn capture_source(
-    data: &SheetData,
+    changes: PassChanges<'_>,
     rect: SourceRect,
     capture_dirty: bool,
-    affected: Option<&FormulaWork>,
     pending: &mut Pending,
-    slots: &FormulaStore,
 ) {
+    let PassChanges {
+        sheets,
+        slots,
+        affected,
+    } = changes;
+    let data = &sheets[rect.sheet];
     if pending.rebuild {
         return;
     }

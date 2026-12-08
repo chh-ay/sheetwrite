@@ -39,6 +39,15 @@ export type ChartDash =
   | "longDashDot"
   | "longDashDotDot";
 
+/** Format pane › Line › Cap type. */
+export type ChartLineCap = "flat" | "square" | "round";
+
+/** Format pane › Line › Join type. */
+export type ChartLineJoin = "round" | "bevel" | "miter";
+
+/** Format pane › Line › Compound type: Simple, Double, Thick Thin, Thin Thick or Triple. */
+export type ChartLineCompound = "single" | "double" | "thickThin" | "thinThick" | "triple";
+
 /** Format pane › Border (or Line). Absent fields are Automatic. */
 export interface ChartLine {
   /** Solid line color; `"none"` is No line. */
@@ -47,6 +56,12 @@ export interface ChartLine {
   width?: number;
   /** Dash type. */
   dash?: ChartDash;
+  /** Cap type. */
+  cap?: ChartLineCap;
+  /** Join type. */
+  join?: ChartLineJoin;
+  /** Compound type. */
+  compound?: ChartLineCompound;
 }
 
 /** Format pane › Fill and Border of an area: the chart area, the plot area or a series. */
@@ -75,6 +90,10 @@ export interface ChartMarker {
   symbol?: ChartMarkerSymbol;
   /** Size in points, a whole number from 2 to 72. */
   size?: number;
+  /** Marker › Fill: a solid color, or `"none"` for No fill; absent is Automatic. */
+  fill?: ChartColor | "none";
+  /** Marker › Border; absent is Automatic, the series color at 0.75 pt. */
+  line?: ChartLine;
 }
 
 /**
@@ -110,6 +129,23 @@ export interface ChartDataLabels {
   numberFormat?: string;
 }
 
+/**
+ * Chart Elements › Data Table: the plotted values in a table under the plot
+ * area, a column per category and a row per series, as Excel draws it. The
+ * table's first row names the categories in place of the category axis
+ * labels. Absent borders are drawn, as Excel's default table has them all.
+ */
+export interface ChartDataTable {
+  /** Show each series' legend key before its name: With Legend Keys. Absent shows none. */
+  legendKeys?: boolean;
+  /** Format Data Table › Horizontal: lines between the rows. */
+  horizontalBorders?: boolean;
+  /** Format Data Table › Vertical: lines between the columns. */
+  verticalBorders?: boolean;
+  /** Format Data Table › Outline: the line around the table. */
+  outline?: boolean;
+}
+
 /** Format Axis › Axis Options, and the axis's gridlines. Absent fields are Automatic. */
 export interface ChartAxis {
   /** Bounds › Minimum, on a value axis. */
@@ -124,6 +160,30 @@ export interface ChartAxis {
   majorGridlines?: boolean;
   /** Minor gridlines; absent draws none. */
   minorGridlines?: boolean;
+  /**
+   * Axis Options › Categories in reverse order, on a category axis: the first
+   * category sits at the far end, and the value axis crosses at that end
+   * too, so it moves to the top of a bar chart or the right of a column chart.
+   */
+  reverse?: boolean;
+  /**
+   * Chart Elements › Axes cleared for this axis (XLSX `c:delete`): no labels
+   * and no axis line; gridlines stay as they are set.
+   */
+  hidden?: boolean;
+  /**
+   * Axis Options › Axis position › On tick marks, on the category axis of a
+   * line or area chart: the first and last points sit on the plot's edges.
+   * Absent is Excel's default: on tick marks for area charts, between them
+   * for line charts.
+   */
+  onTickMarks?: boolean;
+  /**
+   * Axis Options › Axis Type of a category axis: `text` spaces the categories
+   * evenly, `date` places them by date. Absent is Automatic, a date axis when
+   * every category is a date, as in Excel.
+   */
+  type?: "text" | "date";
 }
 
 /**
@@ -167,6 +227,11 @@ export interface ChartSeries extends ChartShape {
   categories?: ChartRange;
   /** Markers of a line or scatter series. */
   marker?: ChartMarker;
+  /**
+   * Format Data Series › Line › Smoothed line, on a line or scatter series:
+   * the line runs in curves through its points.
+   */
+  smooth?: boolean;
   /** This series's data labels; they replace the chart's `dataLabels`. */
   dataLabels?: ChartDataLabels;
 }
@@ -214,8 +279,31 @@ export interface ChartDefinition {
   chartArea?: ChartShape;
   /** Format Plot Area: the fill and border behind the plotted data. */
   plotArea?: ChartShape;
-  /** Legend position; `undefined` lets the renderer use its default position. */
-  legend?: "none" | "top" | "right" | "bottom" | "left";
+  /** Legend position; `undefined` lets the renderer use its default position. `topRight` is Top Right. */
+  legend?: "none" | "top" | "right" | "bottom" | "left" | "topRight";
+  /**
+   * Format Legend › Show the legend without overlapping the chart, cleared:
+   * the legend sits over the plot area, which keeps its full size.
+   */
+  legendOverlay?: boolean;
+  /**
+   * Legend entries deleted, as Excel deletes a selected entry: series
+   * indices, or slice indices on a pie or doughnut, ascending.
+   */
+  deletedLegendEntries?: number[];
+  /**
+   * Format Data Series › Series Options › Gap Width of a column or bar chart:
+   * the gap between category groups, 0 to 500% of a bar's width. Absent is
+   * Excel's 219%.
+   */
+  gapWidth?: number;
+  /**
+   * Format Data Series › Series Options › Series Overlap of a column or bar
+   * chart, -100 to 100% of a bar's width. Absent is Excel's -27%.
+   */
+  overlap?: number;
+  /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
+  dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */
   anchor: ChartAnchor;
   /** The data series, in drawing order; empty when `pivot` is set. */

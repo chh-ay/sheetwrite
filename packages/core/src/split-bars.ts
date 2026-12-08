@@ -2,8 +2,8 @@
 // sheet shows a split or the command runs. The panes themselves are the
 // grid's frozen-pane machinery (`PaneAxis`); this chunk splits and unsplits
 // the window, draws the bars between the panes, moves and removes them,
-// makes the pane a press lands in the active one, and scrolls a split's top
-// and left panes with the wheel.
+// makes the pane a press lands in the active one, and scrolls an active top
+// or left pane with the wheel.
 
 import { h } from "./dom.js";
 import {
@@ -54,7 +54,7 @@ export class SplitBars {
     this.row_bar = this.create_bar("rows");
     this.column_bar = this.create_bar("columns");
     const signal = this.abort.signal;
-    // Not passive: a wheel over a split's top or left pane scrolls that pane, not the scroller.
+    // Not passive: the wheel in an active top or left pane scrolls that pane, not the scroller.
     host.scroller.addEventListener("wheel", this.on_wheel, { passive: false, signal });
     // Before the press selects: the pane it lands in becomes the active one, as in Excel.
     host.scroller.addEventListener("pointerdown", this.activate_pane, { capture: true, signal });
@@ -165,7 +165,7 @@ export class SplitBars {
   private create_bar(axis: "rows" | "columns"): HTMLDivElement {
     // View › Split is the keyboard's way to split; the bars are for the pointer.
     const bar = h("div", {
-      className: "sheetwrite-split-bar",
+      class: "sheetwrite-split-bar",
       "data-axis": axis,
       "aria-hidden": "true",
       hidden: true,
@@ -259,21 +259,21 @@ export class SplitBars {
     geometry.paneVersion += 1;
   };
 
+  /**
+   * The wheel scrolls the active pane, wherever the pointer is, as Excel
+   * 16.0.20625 does: the scroller when the trailing panes are active, else
+   * the grid scrolls the active top or left pane itself.
+   */
   private readonly on_wheel = (event: WheelEvent): void => {
-    const { geometry, scroller, viewport } = this.host;
+    const { geometry, scroller } = this.host;
     const rows = geometry.rowPanes();
     const columns = geometry.columnPanes();
-    if (!rows.split && !columns.split) return;
-
-    const theme = this.host.theme();
-    const box = viewport.getBoundingClientRect();
-    const y = event.clientY - box.top - theme.headerHeight;
-    const x = geometry.viewportX(event.clientX, box) - theme.rowHeaderWidth;
-    const over_top = rows.split && y >= 0 && y < rows.lead;
-    const over_left = columns.split && x >= 0 && x < columns.lead;
+    const view = geometry.splitView;
+    const over_top = rows.split && view.leadRowActive;
+    const over_left = columns.split && view.leadColumnActive;
     if (!over_top && !over_left) return;
 
-    // Over a top or left pane the grid scrolls each axis itself: that pane's
+    // In a top or left pane the grid scrolls each axis itself: that pane's
     // own scroll on the axis it leads, and the scroller on the other one.
     event.preventDefault();
     const scale =
@@ -286,7 +286,6 @@ export class SplitBars {
     const sideways = event.shiftKey && event.deltaX === 0;
     const dy = (sideways ? 0 : event.deltaY) * scale;
     const dx = (sideways ? event.deltaY : event.deltaX) * scale;
-    const view = geometry.splitView;
     if (over_top) {
       const bottom = geometry.rowOffset(geometry.rowCount) - rows.lead;
       view.top = Math.max(0, Math.min(bottom, view.top + dy));

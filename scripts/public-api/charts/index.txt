@@ -42,7 +42,13 @@ interface ChartDefinition
       | "top"
       | "right"
       | "bottom"
-      | "left";
+      | "left"
+      | "topRight";
+    legendOverlay?: boolean;
+    deletedLegendEntries?: number[];
+    gapWidth?: number;
+    overlap?: number;
+    dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
     pivot?: string;
@@ -84,6 +90,7 @@ interface ChartSeries
     values: ChartRange;
     categories?: ChartRange;
     marker?: ChartMarker;
+    smooth?: boolean;
     dataLabels?: ChartDataLabels;
     fill?: ChartColor
       | "none";

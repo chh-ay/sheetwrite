@@ -6,7 +6,11 @@
 import { h } from "../dom.js";
 import { type GridTableCommands, tableCommandsOf } from "../grid-dialogs.js";
 import { selectionCell } from "../selection.js";
-import { EMPTY_TABLE_AUTO_FILTER } from "../store/autofilter.js";
+import {
+  EMPTY_TABLE_AUTO_FILTER,
+  tableHiddenButtons,
+  withTableFilterButtons,
+} from "../store/autofilter.js";
 import { rangeContains } from "../store/ranges.js";
 import type { Grid } from "../types/grid.js";
 import type { WorkbookTable, WorkbookTablePatch, WorkbookTableStyle } from "../types/table.js";
@@ -50,7 +54,7 @@ const THUMBNAIL_COLS = 4;
  * the grid's theme, coloured once the grid's table styles have loaded.
  */
 function table_thumbnail(grid: Grid, name: string): HTMLElement {
-  const picture = h("span", { className: "sheetwrite-table-thumbnail", "aria-hidden": "true" });
+  const picture = h("span", { class: "sheetwrite-table-thumbnail", "aria-hidden": "true" });
   const cells: HTMLElement[] = [];
   for (let index = 0; index < THUMBNAIL_ROWS * THUMBNAIL_COLS; index++) {
     const cell = h("span");
@@ -187,18 +191,29 @@ const row_option = (id: string, label: string, part: "header" | "total"): Ribbon
 });
 
 /**
- * Table Design › Filter Button: the table's AutoFilter, whose buttons show
- * on its header row. Off removes its filters and shows every row, as Data ›
- * Filter does in a table.
+ * Table Design › Filter Button: whether the table's header row shows its
+ * filter buttons. Off hides them and keeps the filters, so the rows they
+ * hide stay hidden; on shows them again with the filters (verified in Excel
+ * 16.0.20625). A table without an AutoFilter gets an empty one.
  */
 const filter_button: RibbonCheckSpec = {
   kind: "check",
   id: "tableFilterButton",
   label: "Filter Button",
   availability: "edit",
-  read: (grid) => focus_table(grid)?.autoFilter !== undefined,
+  read: (grid) => {
+    const table = focus_table(grid);
+    return table?.autoFilter !== undefined && tableHiddenButtons(table).size === 0;
+  },
   apply: (grid, checked) =>
-    update_focus_table(grid, () => ({ autoFilter: checked ? EMPTY_TABLE_AUTO_FILTER : null })),
+    update_focus_table(grid, (table) => {
+      if (table.autoFilter) {
+        return {
+          autoFilter: withTableFilterButtons(table.autoFilter, table.columns.length, checked),
+        };
+      }
+      return { autoFilter: checked ? EMPTY_TABLE_AUTO_FILTER : null };
+    }),
 };
 
 /**

@@ -12,7 +12,7 @@ convenience. The decision behind them is on #325.
 ```bash
 bun run lint:rust                    # rustfmt, then Clippy against the baseline
 bun scripts/rust-lint.ts --report    # warning counts per lint and crate, as a table
-bun scripts/rust-lint.ts --update    # record lower counts after a fix
+bun scripts/rust-lint.ts --update    # record lower counts and shape ceilings after a fix
 bun scripts/check-engine-exports.ts  # after build:packages: callers of generated bindings
 ```
 
@@ -24,14 +24,25 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   on the shipped WASM library, with and without the `analysis` feature.
 - **Counts can only go down.** Lints that still have violations are set to
   `warn` while they are fixed. `scripts/rust-lint-baseline.json` holds their
-  count per crate; the check fails when a count changes. A new warning fails
-  CI like an error. A fix that removes warnings records the lower count with
-  `--update` in the same change.
+  count per crate. The check fails when a count rises above it, so a new
+  warning fails CI like an error. A pull request never raises a count: a
+  change that adds a warning fixes it, or carries an item-level `expect` with
+  a measured reason. A count below the baseline only warns. Pull requests
+  don't edit the baseline, so two of them never conflict in it. Each one lists
+  the counts it lowers, before and after, in its description. Right after each
+  batch of merges, one pull request runs `bun scripts/rust-lint.ts --update`
+  to record the lower counts, so slack from fixed warnings never outlives one
+  batch. The shape ceilings in `scripts/rust-shape-exceptions.json` work the
+  same way: they only go down, and the same batch update lowers them.
 - **Deny once clean.** When a lint reaches zero in all three crates, set it to
-  `deny` in the three tables. `correctness` and `perf` are denied already.
-- **Builds have no warnings.** The baseline counts only Clippy lints, so no
-  rustc warning is allowed; CI builds the packages and runs the Rust tests with
-  `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull request.
+  `deny` in the three tables. The lint groups and every lint without warnings
+  are denied already.
+- **Builds have no warnings.** CI builds the packages and runs the Rust tests
+  with `RUSTFLAGS="-D warnings"`, so any compiler warning fails the pull
+  request. A rustc lint that still has violations is therefore "allow" in the
+  `[lints]` tables, and `scripts/rust-lint.ts` turns it back into a warning
+  for its Clippy runs (`COUNTED_RUSTC_LINTS`), so the baseline counts it like
+  a Clippy lint until it reaches zero and is denied.
 - **Spelling and dependencies.** The same check runs `typos` over the crate
   sources (`typos.toml` lists the Excel function names it would flag) and
   `cargo deny` for the licenses, bans and sources of every dependency
@@ -44,6 +55,21 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   a fix for a yanked series, run
   `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>`
   and say why in the pull request.
+- **File and module shape.** The same check reads every `.rs` file in the
+  three crates. A source file aims for 800 lines without its `#[cfg(test)]`
+  code (the check lists the files over it) and may not pass 1,500. Tests live
+  in a sibling `tests.rs` or `<module>_tests.rs`, and a test file may not pass
+  1,000 lines. A module with two or more `x_*.rs` parts beside `x.rs` moves
+  into an `x/` folder, and each `pub use` re-exports one item, so `mod` and
+  `pub use` lists read one sorted item per line. The files that broke these
+  rules when they were adopted are listed in
+  `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`
+  lowers a ceiling or drops an entry, never adds or raises one, and a pull
+  request never raises one by hand. A file may sit below its ceiling for a
+  while, so that a move made ahead of an open change leaves room for it; the
+  check lists such entries, and `--update` lowers them. Before adding code to
+  a file over its cap, move an area out of it into its own module, in its own
+  pull request.
 
 The existing Type Checks & Generated Docs job checks engine exports. Every
 exported Rust function and method names its JavaScript binding with an
@@ -159,12 +185,39 @@ What the lint set asks for, and how to satisfy it here.
   proven, iterators instead of index loops. Tests may unwrap.
 - **`unsafe` is denied.** A site that stays needs a measured reason: the safe
   version was slower on the formula gate or in instruction counts, on Linux
-  and on the Mac. It carries a narrow `#[allow(unsafe_code, reason = "...")]`
+  and on the Mac. It carries a narrow `#[expect(unsafe_code, reason = "...")]`
   on the smallest item possible and a `// SAFETY:` comment that proves the
   invariant, like `zeroed_vec` in `transfer.rs`.
-- **Every `allow` has a reason.** `#[allow(lint, reason = "...")]`, on the
-  item, never on a whole module. When the reason is speed or code size, say
+- **Exceptions are `expect`, with a reason.** `#[expect(lint, reason =
+  "...")]`, on the item, never on a whole module. An `expect` fails the build
+  once its lint stops firing, so an exception goes away with its cause;
+  `allow` attributes are denied. When the reason is speed or code size, say
   what was measured.
+- **Numbers convert through `convert.rs`.** An `as` cast can truncate, wrap,
+  drop a sign or round, and says none of it. `as` and the lossy cast lints
+  are denied outside `packages/wasm/src/convert.rs`, whose functions name
+  their rule: `usize_from_u32` widens losslessly (a compile-time assertion
+  proves `usize` holds every `u32`), `u32_from_usize` stops debug builds on a
+  value that does not fit and saturates in release, `f64_from_usize` widens a
+  count, and `excel_integer` applies Excel's rule for whole-number arguments:
+  drop the fraction toward zero, and `#NUM!` outside `i64`. Lossless widening
+  between integer types uses `From`; a fallible narrowing that the caller can
+  handle uses `TryFrom`. The history kernel and the query steps keep their
+  own `convert.rs` with only the functions they call, copied unchanged: they
+  have no `FormulaError`, they build as separate modules, and an unused
+  function is a compiler warning, so sharing one file would mean dead code
+  in two of the three crates.
+- **Integer division names its rounding.** `/` and `%` on integers are
+  denied. Use `div_floor` and `rem_floor` from `convert.rs`, or `div_ceil`
+  from the standard library; add a helper there when a new rounding is
+  needed. Floating-point division is unaffected.
+- **`else if` ends in `else`.** The last `else` handles or asserts the case
+  that every branch above it left.
+- **Names are words.** No one-letter names except `i`, `j` and `k` as
+  counters in sort and matrix code, and no abbreviations from the list in
+  `clippy.toml` (`idx`, `buf`, `val`, `len`, ...). Blocks nest at most four
+  deep inside a function, and a function takes at most one `bool`: a second
+  flag becomes an enum that names the choice.
 - **No `std` `HashMap`, `HashSet` or `LinkedList`.** Use `FxHashMap` and
   `FxHashSet` from `rustc-hash` where a hash map is justified. Keys that are
   dense indices (rows, pool ids, formula slots) go in a `Vec` or a bitset
@@ -188,17 +241,25 @@ What the lint set asks for, and how to satisfy it here.
   struct (`EvalPass` is one). For a hot function, splitting can change what
   LLVM and wasm-opt inline and grow the binary; if a split costs speed or
   size, keep the function whole with
-  `#[allow(clippy::too_many_lines, reason = "...")]` and the measurement.
+  `#[expect(clippy::too_many_lines, reason = "...")]` and the measurement.
 - **Small values by value, large ones by reference.** Clippy warns when a
   `Copy` type over 32 bytes is passed by value, a type over 128 bytes is
   moved, or a stack frame or array grows past its limit.
 
 ## Performance conventions
 
-Every change to code on an evaluation, load or edit path follows these. The
-size budget is +4 KB Brotli per engine per pull request, and no WASM function
-may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
-100,000).
+Every change to code on an evaluation, load or edit path follows these. No WASM
+function may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
+100,000). Each engine module and the first load have a Brotli budget in
+`scripts/size-budgets.json`: the size CI measured on develop when the budgets
+were last set, plus a fixed headroom of 2,048 bytes. Pull requests share the
+headroom. A pull request leaves the budgets alone and states its Brotli change
+per module in its description. After each merge batch that used headroom, one
+pull request sets every budget to develop's measured size plus the headroom
+again, in a change of its own, and records the reason in the file's `reason`
+field, so the headroom comes back before the next batch. A change that does not
+fit even in a fresh headroom says why in its description and raises the
+headroom in that reset.
 
 - **Inline check, cold body.** Keep the common case a short test and move the
   rest to a separate function marked `#[cold]` and `#[inline(never)]`.
@@ -231,13 +292,19 @@ may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
   first.
 - **Kind and wrapper, rare large variants boxed.** When one variant is much
   larger than the others, box it so it doesn't widen every value.
-- **Pin the size of hot types.** Put a compile-time assertion next to the
-  definition of every hot type (`Value`, `Ast`, `FormulaEntry`, the per-cell
-  slots of paged storage), like the one on `FormulaSlot`:
+- **Pin the size of hot types.** Put an `assert_size!` next to the definition
+  of every hot type (`Value`, `Ast`, `FormulaError`, `FormulaId`, the LET slot
+  type, the per-cell records of paged storage). The macro, in `lib.rs`, fails
+  the build when the size changes; its two-target form covers types that hold
+  a pointer:
 
   ```rust
-  const _: () = assert!(std::mem::size_of::<FormulaSlot>() == std::mem::size_of::<Option<FormulaEntry>>());
+  assert_size!(Ast, 24);
+  assert_size!(Value, wasm32: 16, native: 24);
   ```
+
+  A relation between two types or constants is a plain
+  `const _: () = assert!(..., "message")`, like the one on `FormulaSlot`.
 
   A pull request that changes one of these sizes says why and shows the gate.
 - **`u32` index types with a niche.** Give each kind of id (formulas, sheets,
@@ -250,6 +317,60 @@ may exceed 75,000 bytes (JavaScriptCore stops optimizing functions near
   objects are for callbacks that run rarely, where code size matters more.
 - **Build searchers once.** Compile a pattern (`regex-lite`, wildcard
   matchers) once per range or per formula, not once per cell.
+
+## Review rules
+
+No tool sees these; review holds every change to them. They add to the lint
+policy and the performance conventions above, which still apply.
+
+- **Modes are one enum.** Behaviour with modes or phases is one `enum` whose
+  variants carry only the data valid in them, and one `step` function that
+  moves between them. Booleans and `Option`s whose combinations encode the
+  mode let impossible combinations exist and hide which ones matter.
+- **Branch in the parent, compute in the leaves.** When a function splits,
+  the `if` and `match` decisions stay in the parent, which owns the state;
+  the helpers do straight-line work and return what should change. The
+  reader then sees every decision in one place.
+- **Hot loops in free functions.** A hot loop lives in a function that takes
+  slices and primitives rather than `&self`. The compiler then needn't prove
+  that fields stay unchanged across iterations, and the reader sees every
+  input in the signature.
+- **The simplest return type that fits.** Prefer `()` to `bool`, `bool` to an
+  integer, an integer to `Option`, and `Option` to `Result`. Each step adds
+  a case that every caller must handle.
+- **Arguments that cannot be swapped.** A function takes at most one argument
+  of each type that could be mixed up: a row and a column, both `u32`, travel
+  as a named struct. An optional input is a named field, not a positional
+  `Option`. Callbacks go last.
+- **Options are spelled out.** Build a configuration struct with every field
+  named at the call site. `..Default::default()` hides the fields whose
+  default could change behaviour without anyone noticing.
+- **Names.**
+  - Words, not abbreviations.
+  - The most significant word first, qualifiers and units last
+    (`row_count_max`, `width_px`), so related names sort and align together.
+  - An index (from 0), a count (from 1) and a size (a count times a unit)
+    are different words, converted only by those rules.
+  - A helper is named after its caller: `parse` calls `parse_digits`.
+  - Related names have equal length where the language allows (`source` and
+    `target`), so paired lines align.
+  - A name means one thing across the crate.
+- **A limit on everything.** Every loop over external data has a bound,
+  every recursion a depth counter (as in "Bound recursion" above), and every
+  cache a bound in entries and in bytes.
+- **Assertions document the code and run.**
+  - `debug_assert!` with a message for arguments, return values and
+    invariants: both what must hold and what must not.
+  - One condition per assertion, so a failure names the one that broke.
+  - An implication is `if a { debug_assert!(b, "...") }`.
+  - A relation between constants is `const _: () = assert!(...)`, checked at
+    compile time.
+  - Release code never panics: these checks are debug-only or compile-time,
+    and errors stay `Result` or `FormulaError`.
+- **Comments say why.** Code says what. Every `expect` gives its reason, and
+  every test opens with a doc comment that states its goal and its method.
+- **Every dependency names its user.** Each entry in a `Cargo.toml`
+  dependency table has a comment naming the module that uses it.
 
 ## Measuring
 

@@ -183,6 +183,8 @@ As the grid narrows, the ribbon shrinks the way Excel does:
 2. Whole groups fold into one dropdown button, the group's icon and name (such as **Show/Hide**), that opens the group's commands in one column, with their labels. A button never shrinks to an icon without its label.
 3. If the folded groups still do not fit, the last ones move into one **More** button at the end of the row, which lists each of them under its name. No label is ever cut off at an edge.
 
+A folded group or **More** that holds boxes, such as the Slicer tab's **Buttons** and **Size** or Table Design's **Table Name**, lines them up as a form: each label in one column, each box in the next, all one width, under its group's name. On a phone it fills the screen under the tab's name, with a close button, instead of opening beside the button. A number box, such as a slicer's **Height** and **Width** in inches, shows its unit after the box and has Excel's spin buttons. They and the **Up** and **Down** keys move the value by Excel's step: a hundredth of an inch for a length, one for **Columns**.
+
 Groups fold in Excel order. On Home, Editing folds first, then Cells, Number, Alignment, Clipboard, Font and Undo.
 
 When the tabs do not fit beside the **Compact** and minimize buttons, the last ones move into a **More tabs** menu (the arrow after the tabs), so no tab is cut off. Picking a tab there selects it and brings it into the row. Arrow keys, Home and End still move to any tab. The selected tab shows its whole name where it can: when it alone does not fit, as **Page Layout** on a phone, the compact ribbon's **Shortcuts** button gives way, and **File › Options › Keyboard Shortcuts** opens the same panel. A tab that still does not fit shows its short name, such as **Table** for **Table Design**, as Excel does on a phone.
@@ -264,7 +266,7 @@ ribbon.destroy();
 | `mode`, `compactWidth` | The initial layout, as in `GridConfig.ribbon`. |
 | `flags` | The [command flags](#command-flags) that choose commands. By default every command shows except Export and Keyboard Shortcuts. |
 
-The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-py`, `--sheetwrite-px` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
+The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-unit` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply. They take the compact density, `data-density="compact"`: 24 px controls at half the spacing. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
 
 `createSpreadsheetShell` loads its toolbar or ribbon lazily too. It reserves the row height until the controls arrive. Importing the shell does not load the command model.
 

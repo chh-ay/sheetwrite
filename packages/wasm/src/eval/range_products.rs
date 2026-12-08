@@ -15,7 +15,7 @@
 use super::matrix::written_range;
 use super::preview_limits::RangeRead;
 use super::range_reader::RangeReader;
-use super::range_view::{LiteralColumns, RangeView};
+use super::range_view::{LiteralColumn, LiteralColumns, RangeView};
 use super::value::aggregate_number;
 use super::EvalPass;
 
@@ -53,13 +53,17 @@ impl CellStore {
             let range = written_range(argument, self.name_scope(sheet))?;
             let reader = RangeView::clipped(self, range, depth).ok()?;
             reader.charge_preview(RangeRead::Typed).ok()?;
-            if *shape.get_or_insert(reader.shape()) != reader.shape() {
+            if *shape.get_or_insert_with(|| reader.shape()) != reader.shape() {
                 return None;
             }
             ranges.push(reader.literal_columns()?);
         }
 
         let (rows, cols) = shape?;
+        // One cell may be empty, which is #VALUE!; the general path says so.
+        if (rows, cols) == (1, 1) {
+            return None;
+        }
 
         #[cfg(test)]
         KERNEL_RESULTS.with(|calls| calls.set(calls.get() + 1));
@@ -79,7 +83,7 @@ impl CellStore {
             for col in 0..cols {
                 let mut product = 1.0;
                 for range in &ranges {
-                    let (kinds, payloads) = range.columns[col];
+                    let LiteralColumn { kinds, payloads } = range.columns[col];
                     let factor = match kinds[row] {
                         KIND_NUMBER => {
                             let number = payload_num(payloads[row]);
@@ -143,6 +147,9 @@ impl CellStore {
             readers.push(reader);
         }
         let (rows, cols) = readers.first()?.shape();
+        if (rows, cols) == (1, 1) {
+            return None;
+        }
 
         // The accumulator reads each argument whole before it multiplies, so
         // an argument's first error comes before any later argument's.
@@ -196,9 +203,7 @@ fn number_columns_total(ranges: &[LiteralColumns<'_>], rows: usize) -> Option<f6
     let mut columns = Vec::new();
     columns.try_reserve_exact(ranges.len()).ok()?;
     for range in ranges {
-        let &(column_kinds, column_payloads) = range.columns.first()?;
-        let kinds = column_kinds.get(..rows)?;
-        let payloads = column_payloads.get(..rows)?;
+        let LiteralColumn { kinds, payloads } = range.columns.first()?.first_rows(rows)?;
         if kinds.iter().fold(0, |any, &kind| any | kind) & !KIND_NUMBER != 0 {
             return None;
         }
@@ -239,7 +244,7 @@ fn number_columns_total(ranges: &[LiteralColumns<'_>], rows: usize) -> Option<f6
 mod tests {
     use super::KERNEL_RESULTS;
 
-    use crate::eval::range_reader::LITERAL_COLUMNS_OFF;
+    use crate::eval::range_reader::{CellResult, LITERAL_COLUMNS_OFF};
     use crate::store::CellStore;
 
     const ROWS: usize = 40;
@@ -303,8 +308,8 @@ mod tests {
         ]
     }
 
-    /// Each formula's result, as kind, number bits and text.
-    fn results(literal_columns: bool) -> Vec<(u8, u64, Option<String>)> {
+    /// Each formula's result.
+    fn results(literal_columns: bool) -> Vec<CellResult> {
         LITERAL_COLUMNS_OFF.with(|off| off.set(!literal_columns));
         let (mut store, sheet) = mixed_store();
         let sources = formulas();
@@ -315,10 +320,7 @@ mod tests {
         LITERAL_COLUMNS_OFF.with(|off| off.set(false));
 
         (0..sources.len())
-            .map(|row| {
-                let cell = store.get_cell(sheet, row, 8);
-                (cell.kind(), cell.num().to_bits(), cell.string())
-            })
+            .map(|row| CellResult::from(store.get_cell(sheet, row, 8)))
             .collect()
     }
 

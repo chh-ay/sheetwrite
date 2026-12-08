@@ -8,12 +8,17 @@ mod buffers;
 mod calendar;
 mod column;
 mod column_input;
+mod convert;
 mod csv;
 mod execute;
 mod group;
 mod join;
 mod json;
 mod keys;
+#[expect(
+    clippy::min_ident_chars,
+    reason = "Power Query's formula language is called M; the module carries its name"
+)]
 mod m;
 mod mixed;
 mod name_key;

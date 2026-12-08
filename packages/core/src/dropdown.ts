@@ -51,7 +51,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   const label = h("span", "sheetwrite-label");
   const list = h("div", {
     id: list_id,
-    className: "sheetwrite-dropdown sheetwrite-menu sheetwrite-scope",
+    class: "sheetwrite-dropdown sheetwrite-menu sheetwrite-scope",
     role: "listbox",
   });
 
@@ -77,7 +77,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
       "div",
       {
         id: `${list_id}-${rows.length}`,
-        className: "sheetwrite-row",
+        class: "sheetwrite-row",
         role: "option",
         "data-value": option_value,
         "aria-disabled": disabled === true ? "true" : null,
@@ -95,7 +95,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
         if (!("group" in entry)) return option_row(entry);
         const heading = h(
           "div",
-          { id: `${list_id}-group-${rows.length}`, className: "sheetwrite-heading" },
+          { id: `${list_id}-group-${rows.length}`, class: "sheetwrite-heading" },
           entry.group,
         );
         return h(
@@ -177,7 +177,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   const open = (start: number): void => {
     if (is_open() || trigger.disabled) return;
     const host = trigger.closest(LIST_HOST) ?? document.body;
-    list.dataset.size = trigger.dataset.size ?? "";
+    list.dataset.density = trigger.dataset.density ?? "";
     host.appendChild(list);
     trigger.setAttribute("aria-expanded", "true");
     place();
@@ -270,14 +270,14 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
       "button",
       {
         type: "button",
-        className: "sheetwrite-select",
+        class: "sheetwrite-select",
         role: "combobox",
         "aria-haspopup": "listbox",
         "aria-expanded": "false",
         "aria-controls": list_id,
       },
       label,
-      h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+      h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
     ),
     { setOptions: set_options },
   );

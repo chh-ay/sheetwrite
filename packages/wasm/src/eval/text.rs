@@ -11,7 +11,7 @@ use super::wildcard::Wildcard;
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SEARCH_STEPS: usize = 4_000_000;
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]
@@ -99,9 +99,7 @@ fn checked_push(output: &mut String, text: &str) -> Result<(), FormulaError> {
         .filter(|length| *length <= MAX_TEXT_OUTPUT_BYTES)
         .ok_or(FormulaError::Num)?;
     preview_limits::text(text.len())?;
-    output
-        .try_reserve(length - output.len())
-        .map_err(|_| FormulaError::Num)?;
+    output.try_reserve(length - output.len())?;
     output.push_str(text);
     Ok(())
 }
@@ -113,18 +111,14 @@ fn checked_push_character(output: &mut String, character: char) -> Result<(), Fo
         .checked_add(additional)
         .filter(|length| *length <= MAX_TEXT_OUTPUT_BYTES)
         .ok_or(FormulaError::Num)?;
-    output
-        .try_reserve(additional)
-        .map_err(|_| FormulaError::Num)?;
+    output.try_reserve(additional)?;
     output.push(character);
     Ok(())
 }
 
 fn change_case(text: &str, uppercase: bool) -> Result<Value, FormulaError> {
     let mut output = String::new();
-    output
-        .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-        .map_err(|_| FormulaError::Num)?;
+    output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
     for character in text.chars() {
         if uppercase {
             for transformed in character.to_uppercase() {
@@ -141,9 +135,7 @@ fn change_case(text: &str, uppercase: bool) -> Result<Value, FormulaError> {
 
 fn clean_text(text: &str) -> Result<Value, FormulaError> {
     let mut output = String::new();
-    output
-        .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-        .map_err(|_| FormulaError::Num)?;
+    output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
     for character in text.chars() {
         if !matches!(character as u32, 0..=31) {
             checked_push_character(&mut output, character)?;
@@ -161,7 +153,7 @@ fn count_arg(
     if count < 0 {
         Err(FormulaError::Value)
     } else {
-        usize::try_from(count).map_err(|_| FormulaError::Num)
+        usize::try_from(count).map_err(FormulaError::from)
     }
 }
 
@@ -250,6 +242,11 @@ fn concat(values: &FuncAccumulator) -> Value {
     Value::text(output)
 }
 
+/// The longest text TEXT returns, in UTF-16 units; a longer result is
+/// `#VALUE!` in Excel, whatever the value or code that made it (verified in
+/// Microsoft 365 Excel 16.0).
+const TEXT_RESULT_LIMIT: usize = 255;
+
 fn format_text(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 2, 2) {
         return Value::Error(error);
@@ -270,6 +267,9 @@ fn format_text(values: &FuncAccumulator) -> Value {
         value
     };
     match format_basic_text(shown, &format) {
+        Ok(text) if text.encode_utf16().count() > TEXT_RESULT_LIMIT => {
+            Value::Error(FormulaError::Value)
+        }
         Ok(text) => Value::text(text),
         Err(error) => Value::Error(error),
     }
@@ -496,9 +496,7 @@ fn collect_code_points(text: &str) -> Result<Vec<char>, FormulaError> {
     preview_limits::text(text.len())?;
     let count = text.chars().count();
     let mut characters = Vec::new();
-    characters
-        .try_reserve_exact(count)
-        .map_err(|_| FormulaError::Num)?;
+    characters.try_reserve_exact(count)?;
     characters.extend(text.chars());
     Ok(characters)
 }
@@ -602,7 +600,7 @@ fn code(values: &FuncAccumulator) -> Value {
             .chars()
             .next()
             .map_or(Value::Error(FormulaError::Value), |ch| {
-                Value::number(ch as u32 as f64)
+                Value::number(f64::from(u32::from(ch)))
             }),
         Err(error) => Value::Error(error),
     }
@@ -612,9 +610,7 @@ fn proper(values: &FuncAccumulator) -> Value {
     unary_text(values, |text| {
         let mut begins_word = true;
         let mut output = String::new();
-        output
-            .try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))
-            .map_err(|_| FormulaError::Num)?;
+        output.try_reserve(text.len().min(MAX_TEXT_OUTPUT_BYTES))?;
         for character in text.chars() {
             if begins_word {
                 for transformed in character.to_uppercase() {
@@ -647,7 +643,7 @@ fn number_value(values: &FuncAccumulator) -> Value {
         Ok(value) => value,
         Err(error) => return Value::Error(error),
     };
-    let Some((decimal, group)) = number_separators(&decimal_text, &group_text) else {
+    let Some(Separators { decimal, group }) = number_separators(&decimal_text, &group_text) else {
         return Value::Error(FormulaError::Value);
     };
     // The NUMBERVALUE page: empty text is 0, and spaces are ignored.
@@ -658,16 +654,24 @@ fn number_value(values: &FuncAccumulator) -> Value {
         .map_or_else(Value::Error, Value::number)
 }
 
+/// The separators NUMBERVALUE reads a number with.
+struct Separators {
+    decimal: char,
+    group: Option<char>,
+}
+
 /// NUMBERVALUE's separators: one decimal character and at most one group
 /// character, different from each other.
-fn number_separators(decimal: &str, group: &str) -> Option<(char, Option<char>)> {
+fn number_separators(decimal: &str, group: &str) -> Option<Separators> {
     let mut decimal_chars = decimal.chars();
     let decimal_separator = decimal_chars.next()?;
     let mut group_chars = group.chars();
     let group_separator = group_chars.next();
     let is_single = decimal_chars.next().is_none() && group_chars.next().is_none();
-    (is_single && Some(decimal_separator) != group_separator)
-        .then_some((decimal_separator, group_separator))
+    (is_single && Some(decimal_separator) != group_separator).then_some(Separators {
+        decimal: decimal_separator,
+        group: group_separator,
+    })
 }
 
 /// Whether spaces inside a number are skipped. NUMBERVALUE documents that it
@@ -698,9 +702,7 @@ pub(super) fn parse_number(
     }
 
     let mut normalized = String::new();
-    normalized
-        .try_reserve(source.len())
-        .map_err(|_| FormulaError::Num)?;
+    normalized.try_reserve(source.len())?;
     let mut decimal_seen = false;
     for character in source.chars() {
         if group == Some(character) {
@@ -719,6 +721,8 @@ pub(super) fn parse_number(
             normalized.push(character);
         } else if inner_spaces == InnerSpaces::Reject {
             return Err(FormulaError::Value);
+        } else {
+            // A space inside the number, which this caller allows.
         }
     }
     let value = normalized

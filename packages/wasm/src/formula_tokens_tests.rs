@@ -31,10 +31,10 @@ const KINDS: [TokenKind; 18] = [
     TokenKind::Bad,
 ];
 
-fn tokens(src: &str) -> Vec<Token> {
-    let packed = formula_tokens(src);
+fn tokens(source: &str) -> Vec<Token> {
+    let packed = formula_tokens(source);
     let (fields, rest) = packed.as_chunks::<4>();
-    assert!(rest.is_empty(), "{src}: a partial token");
+    assert!(rest.is_empty(), "{source}: a partial token");
 
     fields
         .iter()
@@ -42,20 +42,25 @@ fn tokens(src: &str) -> Vec<Token> {
         .collect()
 }
 
-fn kinds(src: &str) -> Vec<TokenKind> {
-    tokens(src).into_iter().map(|(kind, ..)| kind).collect()
+fn kinds(source: &str) -> Vec<TokenKind> {
+    tokens(source).into_iter().map(|(kind, ..)| kind).collect()
 }
 
-/// The error as `(from, to, incomplete, message)`.
-fn error(src: &str) -> Option<(u32, u32, bool, String)> {
-    check_formula_syntax(src).map(|error| {
+/// Asserts that `source` has a syntax error over UTF-16 `from..to` with `message`.
+fn assert_error(source: &str, from: u32, to: u32, incomplete: bool, message: &str) {
+    let found = check_formula_syntax(source).map(|error| {
         (
             error.from(),
             error.to(),
             error.incomplete(),
             error.message(),
         )
-    })
+    });
+    assert_eq!(
+        found,
+        Some((from, to, incomplete, message.to_owned())),
+        "{source}"
+    );
 }
 
 /// Offsets count UTF-16 units (the emoji takes two, and four UTF-8 bytes);
@@ -93,8 +98,8 @@ fn tokens_carry_utf16_offsets_and_the_space_before_them() {
             ],
         ),
     ];
-    for &(src, expected) in cases {
-        assert_eq!(tokens(src), expected, "{src}");
+    for &(source, expected) in cases {
+        assert_eq!(tokens(source), expected, "{source}");
     }
 }
 
@@ -130,8 +135,8 @@ fn tells_every_kind_apart() {
             ],
         ),
     ];
-    for &(src, expected) in cases {
-        assert_eq!(kinds(src), expected, "{src}");
+    for &(source, expected) in cases {
+        assert_eq!(kinds(source), expected, "{source}");
     }
 }
 
@@ -157,20 +162,27 @@ fn reports_the_span_and_message_of_a_syntax_error() {
         ("={1,2", (5, 5, true, "Add } to close the array constant.")),
         ("=A1:", (4, 4, true, "Enter a cell, column or row after :.")),
     ];
-    for (src, (from, to, incomplete, message)) in cases {
-        assert_eq!(
-            error(src),
-            Some((from, to, incomplete, message.to_owned())),
-            "{src}"
-        );
+    for (source, (from, to, incomplete, message)) in cases {
+        assert_error(source, from, to, incomplete, message);
     }
 
     // Excel refuses a call with more than 255 arguments when it is entered.
     let too_many = format!("=SUM({})", vec!["1"; 256].join(","));
     let last = too_many.len() as u32 - 2;
-    let message = "A function takes at most 255 arguments.".to_owned();
-    assert_eq!(error(&too_many), Some((last, last + 1, false, message)));
-    assert!(error(&format!("=SUM({})", vec!["1"; 255].join(","))).is_none());
+    assert_error(
+        &too_many,
+        last,
+        last + 1,
+        false,
+        "A function takes at most 255 arguments.",
+    );
+    assert!(check_formula_syntax(&format!("=SUM({})", vec!["1"; 255].join(","))).is_none());
+
+    // A cell can hold #SPILL! and #CALC!, but Excel refuses them in a
+    // formula; #GETTING_DATA is a formula constant (Excel 16.0.20625).
+    assert!(check_formula_syntax("=#SPILL!").is_some());
+    assert!(check_formula_syntax("=IF(A1,#calc!)").is_some());
+    assert!(check_formula_syntax("=#getting_data").is_none());
 }
 
 #[test]
@@ -199,10 +211,11 @@ fn rejects_exactly_what_the_parser_rejects() {
         "=1E999",
     ];
 
-    for src in sources {
-        assert_eq!(error(src).is_none(), parse(src).is_ok(), "{src}");
-        if let (Some(found), Err(message)) = (error(src), parse(src)) {
-            assert_eq!(found.3, message, "{src}");
+    for source in sources {
+        let syntax_error = check_formula_syntax(source);
+        assert_eq!(syntax_error.is_none(), parse(source).is_ok(), "{source}");
+        if let (Some(found), Err(message)) = (syntax_error, parse(source)) {
+            assert_eq!(found.message(), message, "{source}");
         }
     }
 }

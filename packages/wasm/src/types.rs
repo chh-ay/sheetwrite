@@ -4,10 +4,12 @@
 use crate::calc::{
     bind_sheet_refs, has_unresolved_local_sheets, invalidate_sheet_refs, move_refs,
     refresh_sheet_spans, refresh_table_refs, relink_sheet_refs, rename_sheet_refs,
-    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RefFlags,
-    SheetRef, SheetResolver, SpanPlacer, TableRefresh, UnresolvedStructuredRef, WrittenNames,
+    resolve_structured_refs, shift_cols, shift_rows, Ast, Func, NameId, ParseFeatures, RangeFlags,
+    RefFlags, SheetRef, SheetResolver, SheetSpanRef, SpanPlacer, TableRefresh,
+    UnresolvedStructuredRef, WrittenNames,
 };
 use crate::cell_move::{move_cell_refs, CellMove};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::eval::{
     expand_let_reachable_ast, intersection_range, read_shifted, reference_shift, shifted_cell,
     shifted_range,
@@ -79,7 +81,7 @@ impl AbsCellKey {
         }
     }
 
-    pub(crate) fn from_local(sheet: usize, (row, col): CellKey) -> Self {
+    pub(crate) const fn from_local(sheet: usize, (row, col): CellKey) -> Self {
         Self::new(sheet, row, col)
     }
 
@@ -87,7 +89,11 @@ impl AbsCellKey {
         (self.row, self.col)
     }
 }
+
 pub(crate) type EvalResult = Value;
+
+/// A result that fails with a formula error.
+pub(crate) type FormulaResult<T> = Result<T, FormulaError>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum FormulaError {
@@ -104,6 +110,24 @@ pub(crate) enum FormulaError {
     Null,
 }
 
+// Every error value is one byte, so `Value::Error` adds nothing to `Value`.
+assert_size!(FormulaError, 1);
+
+/// A count or size past what its integer type holds: Excel shows `#NUM!`, as
+/// for any result too large to compute.
+impl From<std::num::TryFromIntError> for FormulaError {
+    fn from(_: std::num::TryFromIntError) -> Self {
+        Self::Num
+    }
+}
+
+/// A result whose memory cannot be reserved is too large to hold: `#NUM!`.
+impl From<std::collections::TryReserveError> for FormulaError {
+    fn from(_: std::collections::TryReserveError) -> Self {
+        Self::Num
+    }
+}
+
 impl FormulaError {
     pub(crate) const COUNT: usize = 11;
 
@@ -118,7 +142,7 @@ impl FormulaError {
             Self::Na => "#N/A",
             Self::Spill => "#SPILL!",
             Self::Calc => "#CALC!",
-            Self::Loading => "#LOADING!",
+            Self::Loading => "#GETTING_DATA",
             Self::Null => "#NULL!",
         }
     }
@@ -180,16 +204,10 @@ pub(crate) enum Value {
 
 // Every cell value, argument and array element is a `Value`: a larger
 // `Value` grows every evaluation buffer. Change these only with a measurement.
-#[cfg(target_arch = "wasm32")]
-const _: () = assert!(
-    std::mem::size_of::<Value>() == 16,
-    "Value changed size: measure, then update this number"
-);
-#[cfg(not(target_arch = "wasm32"))]
-const _: () = assert!(
-    std::mem::size_of::<Value>() == 24,
-    "Value changed size: measure, then update this number"
-);
+assert_size!(Value, wasm32: 16, native: 24);
+// A LET slot holds an `Option<EvalResult>`; `None` fits in `Value`'s spare
+// tags, so a slot costs no more than its value.
+assert_size!(Option<EvalResult>, wasm32: 16, native: 24);
 
 impl Value {
     pub(crate) const fn number(value: f64) -> Self {
@@ -233,11 +251,14 @@ impl CellRange {
 
     pub(crate) const fn contains(self, cell: AbsCellKey) -> bool {
         cell.sheet == self.sheet
-            && cell.row >= self.row_start
-            && cell.row <= self.row_end
-            && cell.col >= self.col_start
-            && cell.col <= self.col_end
+            && within(cell.row, self.row_start, self.row_end)
+            && within(cell.col, self.col_start, self.col_end)
     }
+}
+
+/// Whether `value` lies in `start..=end`.
+const fn within(value: u32, start: u32, end: u32) -> bool {
+    start <= value && value <= end
 }
 
 /// Cell and range references captured from one formula AST.
@@ -267,44 +288,31 @@ impl ReadSet {
     /// read in place. The shift travels as an argument, not a thread-local
     /// read per reference.
     fn collect(&mut self, ast: &Ast, names: NameScope<'_>, shift: (u32, u32)) {
-        let formula_sheet = names.sheet;
-        let collect = |reads: &mut Self, child: &Ast| reads.collect(child, names, shift);
+        let placed_cell = |sheet: u32, row: u32, col: u32, flags: RefFlags| {
+            let (placed_row, placed_col) = shifted_cell(shift, row, col, flags);
+            AbsCellKey {
+                sheet,
+                row: placed_row,
+                col: placed_col,
+            }
+        };
+        let placed_range = |sheet: u32, start: (u32, u32), end: (u32, u32), flags: RangeFlags| {
+            shifted_range(shift, sheet, start, end, flags)
+        };
         match ast {
-            Ast::LetSlot { expression, .. } => collect(self, expression),
+            Ast::LetSlot { expression, .. } => self.collect(expression, names, shift),
             Ast::DefinedName(id, _) => self.collect_name(*id, names, shift),
             Ast::Cell(row, col, flags) => {
-                let (placed_row, placed_col) = shifted_cell(shift, *row, *col, *flags);
-                self.push_cell(AbsCellKey {
-                    sheet: formula_sheet,
-                    row: placed_row,
-                    col: placed_col,
-                });
+                self.push_cell(placed_cell(names.sheet, *row, *col, *flags));
             }
             Ast::AbsCell(sheet, row, col, flags) => {
-                let (placed_row, placed_col) = shifted_cell(shift, *row, *col, *flags);
-                self.push_cell(AbsCellKey {
-                    sheet: sheet.handle,
-                    row: placed_row,
-                    col: placed_col,
-                });
+                self.push_cell(placed_cell(sheet.handle, *row, *col, *flags));
             }
-            Ast::Range(row_start, col_start, row_end, col_end, flags) => {
-                self.push_range(shifted_range(
-                    shift,
-                    formula_sheet,
-                    (*row_start, *col_start),
-                    (*row_end, *col_end),
-                    *flags,
-                ));
+            Ast::Range(r0, c0, r1, c1, flags) => {
+                self.push_range(placed_range(names.sheet, (*r0, *c0), (*r1, *c1), *flags));
             }
-            Ast::AbsRange(sheet, row_start, col_start, row_end, col_end, flags) => {
-                self.push_range(shifted_range(
-                    shift,
-                    sheet.handle,
-                    (*row_start, *col_start),
-                    (*row_end, *col_end),
-                    *flags,
-                ));
+            Ast::AbsRange(sheet, r0, c0, r1, c1, flags) => {
+                self.push_range(placed_range(sheet.handle, (*r0, *c0), (*r1, *c1), *flags));
             }
             Ast::Structured(reference) => self.push_range(CellRange::new(
                 reference.sheet,
@@ -313,65 +321,25 @@ impl ReadSet {
                 reference.row_end,
                 reference.col,
             )),
-            Ast::SheetSpan(span) => {
-                for &sheet in &span.sheets {
-                    self.push_range(shifted_range(
-                        shift,
-                        sheet,
-                        (span.row_start, span.col_start),
-                        (span.row_end, span.col_end),
-                        span.flags,
-                    ));
-                }
-            }
+            Ast::SheetSpan(span) => self.push_span(span, shift),
             // AREAS reads the shape of its reference, never its cells, so a
             // dependency on them would only invent cycles and wasted work.
             // A runtime reference inside it is volatile and refreshes anyway.
             Ast::Func(Func::Areas, ..) => {}
-            // SUMIF and AVERAGEIF read as many sum cells as the criteria
-            // range has, whatever size the sum range is written with.
             Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
-                for argument in arguments {
-                    collect(self, argument);
-                }
-                if let (Some(criteria), Some(sum)) = (
-                    crate::eval::static_range(&arguments[0], names),
-                    crate::eval::static_range(&arguments[2], names),
-                ) {
-                    self.push_range(crate::eval::sum_range_extent(
-                        sum,
-                        criteria.row_end - criteria.row_start + 1,
-                        criteria.col_end - criteria.col_start + 1,
-                    ));
-                }
+                self.collect_conditional_sum(arguments, names, shift);
             }
-            // Static operands read only the shared cells; an empty
-            // intersection is a constant #NULL! and reads nothing.
-            Ast::Func(Func::Intersect, operands, _) => match intersection_range(operands, names) {
-                Ok(range) => self.push_range(range),
-                Err(FormulaError::Null) => {}
-                Err(_) => {
-                    for operand in operands {
-                        collect(self, operand);
-                    }
-                }
-            },
-            Ast::Func(_, arguments, _) => {
-                for argument in arguments {
-                    collect(self, argument);
-                }
+            Ast::Func(Func::Intersect, operands, _) => {
+                self.collect_intersection(operands, names, shift);
             }
-            Ast::UnknownFunc(call) => {
-                for argument in &call.args {
-                    collect(self, argument);
-                }
-            }
+            Ast::Func(_, arguments, _) => self.collect_all(arguments, names, shift),
+            Ast::UnknownFunc(call) => self.collect_all(&call.args, names, shift),
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
-                collect(self, left);
-                collect(self, right);
+                self.collect(left, names, shift);
+                self.collect(right, names, shift);
             }
             Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => {
-                collect(self, inner)
+                self.collect(inner, names, shift);
             }
             Ast::SheetCell(..)
             | Ast::SheetRange(..)
@@ -388,7 +356,61 @@ impl ReadSet {
             #[cfg(feature = "analysis")]
             Ast::Parameter { .. } | Ast::RegexPattern(_) => {}
             #[cfg(feature = "analysis")]
-            Ast::Lambda(definition) => collect(self, &definition.body),
+            Ast::Lambda(definition) => self.collect(&definition.body, names, shift),
+        }
+    }
+
+    /// Add the reads of each of `children`; see [`Self::collect`].
+    fn collect_all(&mut self, children: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        for child in children {
+            self.collect(child, names, shift);
+        }
+    }
+
+    /// Add the range of a 3-D reference on each sheet of its span, its
+    /// relative references moved by `shift`.
+    fn push_span(&mut self, span: &SheetSpanRef, shift: (u32, u32)) {
+        for &sheet in &span.sheets {
+            self.push_range(shifted_range(
+                shift,
+                sheet,
+                (span.row_start, span.col_start),
+                (span.row_end, span.col_end),
+                span.flags,
+            ));
+        }
+    }
+
+    /// Add the reads of the three `args` of SUMIF or AVERAGEIF. Besides its
+    /// arguments, it reads as many sum cells as the criteria range has,
+    /// whatever size the sum range is written with.
+    fn collect_conditional_sum(
+        &mut self,
+        arguments: &[Ast],
+        names: NameScope<'_>,
+        shift: (u32, u32),
+    ) {
+        self.collect_all(arguments, names, shift);
+        if let (Some(criteria), Some(sum)) = (
+            crate::eval::static_range(&arguments[0], names),
+            crate::eval::static_range(&arguments[2], names),
+        ) {
+            self.push_range(crate::eval::sum_range_extent(
+                sum,
+                criteria.row_end - criteria.row_start + 1,
+                criteria.col_end - criteria.col_start + 1,
+            ));
+        }
+    }
+
+    /// Add the reads of an intersection. Static operands read only the
+    /// shared cells; an empty intersection is a constant #NULL! and reads
+    /// nothing. Any other operands add their own reads.
+    fn collect_intersection(&mut self, operands: &[Ast], names: NameScope<'_>, shift: (u32, u32)) {
+        match intersection_range(operands, names) {
+            Ok(range) => self.push_range(range),
+            Err(FormulaError::Null) => {}
+            Err(_) => self.collect_all(operands, names, shift),
         }
     }
 
@@ -435,7 +457,7 @@ pub(crate) enum FormulaValueKind {
 
 /// Values, cell references and operators only, with no function, range,
 /// name, array or LET anywhere in the tree.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not plain"
 )]
@@ -467,10 +489,6 @@ fn ast_is_volatile(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a call of a volatile function.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is a call"
-)]
 const fn calls_volatile(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -518,7 +536,7 @@ fn any_with_names(
 /// Whether the formula's own tree has a LET. A defined name's LET is in the
 /// name's formula, which evaluates it there. Inline, as
 /// [`ast_is_volatile`] is: each rewrite of a formula asks.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
 )]
@@ -537,10 +555,6 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a spill or runtime reference.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is such a call"
-)]
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -574,38 +588,33 @@ fn formula_is_volatile(ast: &Ast, names: NameScope<'_>, uses_names: bool) -> boo
     }
 }
 
-/// The reads and volatility of `ast`; `contains_let` is
-/// [`ast_contains_let`] of it, which the caller may need too, and
-/// `uses_names` whether the formula may use a defined name.
-fn formula_metadata(
-    ast: &Ast,
-    names: NameScope<'_>,
-    contains_let: bool,
-    uses_names: bool,
-) -> (ReadSet, bool) {
-    if !contains_let {
-        return (
-            ReadSet::from_ast(ast, names),
-            formula_is_volatile(ast, names, uses_names),
-        );
-    }
-    let expanded = expand_let_reachable_ast(ast).ok();
-    let metadata = expanded.as_ref().unwrap_or(ast);
+/// The reads and volatility of `ast`, a formula's tree as
+/// [`let_reachable`] gives it; `uses_names` whether the formula may use a
+/// defined name.
+fn formula_metadata(ast: &Ast, names: NameScope<'_>, uses_names: bool) -> (ReadSet, bool) {
     (
-        ReadSet::from_ast(metadata, names),
-        formula_is_volatile(metadata, names, uses_names),
+        ReadSet::from_ast(ast, names),
+        formula_is_volatile(ast, names, uses_names),
     )
+}
+
+/// `ast` with the LET bindings that references reach written in place, as
+/// the read and volatility walks see it: `ast` itself without a LET
+/// (`contains_let` is [`ast_contains_let`] of it) or when expansion fails.
+fn let_reachable(ast: &Ast, contains_let: bool) -> Cow<'_, Ast> {
+    let expanded = if contains_let {
+        expand_let_reachable_ast(ast).ok()
+    } else {
+        None
+    };
+    expanded.map_or(Cow::Borrowed(ast), Cow::Owned)
 }
 
 /// The reads of `ast` after an edit rewrote its references. A rewrite of
 /// references changes no function call and no name, so the formula's
 /// volatility stays as it was and is not worked out again.
 fn rewritten_reads(ast: &Ast, names: NameScope<'_>) -> ReadSet {
-    if !ast_contains_let(ast) {
-        return ReadSet::from_ast(ast, names);
-    }
-    let expanded = expand_let_reachable_ast(ast).ok();
-    ReadSet::from_ast(expanded.as_ref().unwrap_or(ast), names)
+    ReadSet::from_ast(&let_reachable(ast, ast_contains_let(ast)), names)
 }
 
 /// Stored derived-cell metadata: parsed formulas and plain references share the
@@ -627,12 +636,12 @@ pub(crate) struct FormulaEntry {
 // One per stored formula, in every workbook's formula table.
 #[cfg(target_arch = "wasm32")]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 64,
+    size_of::<FormulaEntry>() == 64,
     "FormulaEntry changed size: measure, then update this number"
 );
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 104,
+    size_of::<FormulaEntry>() == 104,
     "FormulaEntry changed size: measure, then update this number"
 );
 
@@ -732,7 +741,7 @@ impl FormulaEntry {
         self.flags & Self::VOLATILE != 0
     }
 
-    pub(crate) fn set_volatile(&mut self, volatile: bool) {
+    pub(crate) const fn set_volatile(&mut self, volatile: bool) {
         self.set_flag(Self::VOLATILE, volatile);
     }
 
@@ -751,7 +760,7 @@ impl FormulaEntry {
         self.flags & Self::SPILL_REFS != 0
     }
 
-    pub(crate) fn set_has_spill_refs(&mut self, has_spill_refs: bool) {
+    pub(crate) const fn set_has_spill_refs(&mut self, has_spill_refs: bool) {
         self.set_flag(Self::SPILL_REFS, has_spill_refs);
     }
 
@@ -759,7 +768,7 @@ impl FormulaEntry {
         self.flags & Self::PRODUCES_ARRAY != 0
     }
 
-    pub(crate) fn set_produces_array(&mut self, produces_array: bool) {
+    pub(crate) const fn set_produces_array(&mut self, produces_array: bool) {
         self.set_flag(Self::PRODUCES_ARRAY, produces_array);
     }
 
@@ -797,11 +806,12 @@ impl FormulaEntry {
         // name or array: every flag below stays clear, and its reads are the
         // only metadata that needs a walk.
         if ast_is_plain(&ast) {
+            let reads = ReadSet::from_ast(&ast, names);
             let mut entry = Self {
-                flags: 0,
-                reads: ReadSet::from_ast(&ast, names),
                 ast: Some(ast),
                 source,
+                reads,
+                flags: 0,
             };
             entry.set_flag(Self::NAME_REFS, features.names);
             entry.set_source_error(missing_local.then_some(FormulaError::Ref));
@@ -813,13 +823,14 @@ impl FormulaEntry {
             shapes::mark(&mut ast, names);
         }
         let contains_let = ast_contains_let(&ast);
-        let (reads, volatile) = formula_metadata(&ast, names, contains_let, features.names);
+        let (reads, volatile) =
+            formula_metadata(&let_reachable(&ast, contains_let), names, features.names);
 
         let mut entry = Self {
-            flags: 0,
             ast: None,
             source,
             reads,
+            flags: 0,
         };
 
         entry.set_volatile(volatile);
@@ -909,17 +920,17 @@ impl FormulaEntry {
             RefFlags::default(),
         );
         Self {
+            ast: Some(ast),
+            source: String::new(),
             reads: ReadSet {
                 cells: vec![target],
                 ranges: Vec::new(),
             },
-            ast: Some(ast),
-            source: String::new(),
             flags: Self::REFERENCE,
         }
     }
 
-    pub(crate) fn is_formula(&self) -> bool {
+    pub(crate) const fn is_formula(&self) -> bool {
         !self.is_reference()
     }
 
@@ -927,7 +938,7 @@ impl FormulaEntry {
         self.flags & Self::REFERENCE != 0
     }
 
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other formula has no target cell"
     )]
@@ -1045,9 +1056,9 @@ impl FormulaEntry {
     pub(crate) fn rebound(&mut self, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.take()?;
         let features = ParseFeatures {
-            detached_sheets: true,
-            table_refs: self.uses_tables(),
             names: self.uses_names(),
+            table_refs: self.uses_tables(),
+            detached_sheets: true,
             #[cfg(feature = "analysis")]
             pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()
@@ -1167,21 +1178,21 @@ impl FormulaEntry {
             self.reads
                 .cells
                 .len()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
             self.reads
                 .cells
                 .capacity()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
         );
         out.add_payload(
             self.reads
                 .ranges
                 .len()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
             self.reads
                 .ranges
                 .capacity()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
         );
         if let Some(ast) = &self.ast {
             ast.heap_memory_stats(out);
@@ -1234,6 +1245,14 @@ use std::hash::{Hash, Hasher};
 
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
+/// Pool ids by the hash of their text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
+)]
+type InternLookup =
+    std::collections::HashMap<u64, InternSlot, std::hash::BuildHasherDefault<IdentityHasher>>;
+
 /// Dictionary-encoded string pool backed by one contiguous UTF-8 arena.
 ///
 /// `Vec<String>` costs a 12-byte header plus a separate heap allocation per
@@ -1244,12 +1263,7 @@ const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 pub(crate) struct StringStorage {
     bytes: Vec<u8>,
     spans: Vec<PoolSpan>,
-    #[allow(
-        clippy::disallowed_types,
-        reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
-    )]
-    lookup:
-        std::collections::HashMap<u64, InternSlot, std::hash::BuildHasherDefault<IdentityHasher>>,
+    lookup: InternLookup,
     pub(crate) epoch: u32,
     pub(crate) next_collection_bytes: usize,
 }
@@ -1260,38 +1274,46 @@ struct PoolSpan {
     len: u32,
 }
 
+/// The result of [`StringStorage::collection`].
+pub(crate) struct StringCollection {
+    /// The pool of the live strings.
+    pub(crate) strings: StringStorage,
+    /// Each old id's new id, `NO_STRING` for a dropped string.
+    pub(crate) remap: Vec<u32>,
+}
+
 impl StringStorage {
     pub(crate) fn new() -> Self {
         Self {
             bytes: Vec::new(),
             spans: Vec::new(),
-            lookup: Default::default(),
+            lookup: InternLookup::default(),
             epoch: 0,
             next_collection_bytes: STRING_COLLECTION_FLOOR_BYTES,
         }
     }
 
     /// Text for a pool id; `None` when out of range. O(1), allocation-free.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "pool text is valid UTF-8 by construction; a checked `str` slice measured 35 instead of 23 native instructions per read"
     )]
     pub(crate) fn get(&self, id: u32) -> Option<&str> {
-        let span = self.spans.get(id as usize)?;
-        let start = span.offset as usize;
-        let bytes = &self.bytes[start..start + span.len as usize];
+        let span = self.spans.get(usize_from_u32(id))?;
+        let start = usize_from_u32(span.offset);
+        let bytes = &self.bytes[start..start + usize_from_u32(span.len)];
         // SAFETY: `push` only appends whole valid UTF-8 strings, and every
         // span covers exactly one pushed string.
         Some(unsafe { std::str::from_utf8_unchecked(bytes) })
     }
 
     fn push(&mut self, text: &str) -> u32 {
-        let id = self.spans.len() as u32;
-        let offset = self.bytes.len() as u32;
+        let id = u32_from_usize(self.spans.len());
+        let offset = u32_from_usize(self.bytes.len());
         self.bytes.extend_from_slice(text.as_bytes());
         self.spans.push(PoolSpan {
             offset,
-            len: text.len() as u32,
+            len: u32_from_usize(text.len()),
         });
         id
     }
@@ -1346,15 +1368,15 @@ impl StringStorage {
     }
 
     pub(crate) const fn retained_bytes(&self) -> usize {
-        self.bytes.len() + self.spans.len() * std::mem::size_of::<PoolSpan>()
+        self.bytes.len() + self.spans.len() * size_of::<PoolSpan>()
     }
 
-    /// A new pool that holds only the strings `marks` marks, and the map from
-    /// each old id to its new id (`NO_STRING` for a dropped string). `None`
-    /// when a reservation fails, or, unless `force`, when a collection would
-    /// free too little. The caller remaps its roots only after this returns,
-    /// so a failed reservation leaves the old pool and epoch intact.
-    pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<(Self, Vec<u32>)> {
+    /// A new pool that holds only the strings `marks` marks, with the map
+    /// from old ids. `None` when a reservation fails, or, unless `force`,
+    /// when a collection would free too little. The caller remaps its roots
+    /// only after this returns, so a failed reservation leaves the old pool
+    /// and epoch intact.
+    pub(crate) fn collection(&self, marks: &[bool], force: bool) -> Option<StringCollection> {
         let live_count = marks.iter().filter(|&&marked| marked).count();
         let live_utf8 = self
             .spans
@@ -1363,7 +1385,7 @@ impl StringStorage {
             .filter(|(_, marked)| **marked)
             .map(|(span, _)| span.len as usize)
             .sum::<usize>();
-        let live_bytes = live_utf8 + live_count * std::mem::size_of::<PoolSpan>();
+        let live_bytes = live_utf8 + live_count * size_of::<PoolSpan>();
 
         if !force
             && (self.retained_bytes() <= live_bytes.saturating_mul(2)
@@ -1392,10 +1414,13 @@ impl StringStorage {
             .saturating_mul(2)
             .saturating_add(STRING_COLLECTION_FLOOR_BYTES);
 
-        Some((replacement, remap))
+        Some(StringCollection {
+            strings: replacement,
+            remap,
+        })
     }
 
-    pub(crate) fn postpone_collection(&mut self) {
+    pub(crate) const fn postpone_collection(&mut self) {
         self.next_collection_bytes = self
             .retained_bytes()
             .saturating_mul(2)

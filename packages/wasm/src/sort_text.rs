@@ -1,26 +1,38 @@
-//! Excel's ascending order of text in a sort, from the sort order table of
-//! "Sort data in a range or table in Excel" (Microsoft Support): digits,
-//! space, punctuation in a fixed order, then letters without case.
-//! Apostrophes and hyphens are skipped. When two texts differ only in them,
-//! the text with a hyphen sorts last. Excel's order of other characters
-//! depends on the locale; they sort after the documented characters by
-//! their lowercase code point.
+//! Excel's ascending order of text in a sort: space, punctuation in a fixed
+//! order, digits, then letters without case. Microsoft's sort order table
+//! puts digits first, but Excel 16.0.20625 sorts them after the punctuation
+//! (verified). Apostrophes and hyphens are skipped. When two texts differ
+//! only in them, the text with a hyphen sorts last. Excel's order of other
+//! characters depends on the locale; they sort after the documented
+//! characters by their lowercase code point.
 
-/// Space, then punctuation, in the documented order. All of them rank after
-/// the digits.
+use crate::convert::usize_from_u32;
+
+/// Space, then punctuation, in Excel's order. All of them rank before the
+/// digits.
 const PUNCTUATION_ORDER: &[u8] = b" !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>";
 
 const ASCII_COUNT: usize = 128;
 const LETTER_COUNT: u8 = 26;
 
 /// Control characters keep their code (0 to 31) and sort first.
-const FIRST_DIGIT_RANK: u8 = 32;
-const FIRST_PUNCTUATION_RANK: u8 = FIRST_DIGIT_RANK + 10;
-const FIRST_LETTER_RANK: u8 = FIRST_PUNCTUATION_RANK + PUNCTUATION_ORDER.len() as u8;
+const FIRST_PUNCTUATION_RANK: u8 = 32;
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "const: TryFrom is not const, and the list holds 32 characters"
+)]
+const FIRST_DIGIT_RANK: u8 = FIRST_PUNCTUATION_RANK + PUNCTUATION_ORDER.len() as u8;
+const FIRST_LETTER_RANK: u8 = FIRST_DIGIT_RANK + 10;
 const DELETE_RANK: u8 = FIRST_LETTER_RANK + LETTER_COUNT;
 
 const ASCII_RANKS: [u8; ASCII_COUNT] = ascii_ranks();
 
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "const fn: From and TryFrom are not const, and every code is ASCII, below 128"
+)]
 const fn ascii_ranks() -> [u8; ASCII_COUNT] {
     let mut ranks = [0u8; ASCII_COUNT];
 
@@ -82,7 +94,7 @@ pub(crate) fn push_collation_key(text: &str, arena: &mut Vec<u8>) -> bool {
         }
 
         if character.is_ascii() {
-            arena.push(ASCII_RANKS[character as usize]);
+            arena.push(ASCII_RANKS[usize_from_u32(u32::from(character))]);
             continue;
         }
 

@@ -25,7 +25,15 @@ import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
 import { SheetwriteStore } from "../src/store.js";
-import type { CellStyle, RenderLayout, Theme, Viewport, VisibleWindowView } from "../src/types.js";
+import { KIND_ERROR, KIND_STRING } from "../src/store/wire-tags.js";
+import type {
+  CellScalar,
+  CellStyle,
+  RenderLayout,
+  Theme,
+  Viewport,
+  VisibleWindowView,
+} from "../src/types.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
 // read back the rectangles, text and stroked lines `paintFrame` emitted.
@@ -289,9 +297,9 @@ it.each([
     painted: ["1234.6", "1E+11", "######"],
   },
   {
-    name: "paints a loading cell as a static bar instead of its #LOADING! text",
+    name: "paints a loading cell as a static bar instead of its #GETTING_DATA text",
     column: { width: 100, type: "text" as const },
-    values: ["#LOADING!", "Ready"],
+    values: ["#GETTING_DATA", "Ready"],
     styles: [{}, {}],
     painted: ["Ready"],
   },
@@ -299,6 +307,33 @@ it.each([
   const ctx = paint_column(styles, values, column);
   const texts = ctx.fillTexts.filter((call) => call.y > HEADER_HEIGHT).map((call) => call.text);
   expect(texts).toEqual([...painted]);
+});
+
+// Excel 16.0.20625 shows `#########` for #GETTING_DATA at the default width
+// and `####` for #DIV/0! in a narrow column, as for a number, while text
+// that reads `#DIV/0!` spills on. A value still loading paints its bar.
+it("fills an error value too wide for its cell with #, as a number, and text spills", () => {
+  // 60 px wide: 48 px for text, 6 characters at the stub's 7 px each.
+  const view: VisibleWindowView = {
+    sheet: "s1",
+    stringPoolEpoch: 0,
+    rows: { start: 0, end: 5 },
+    cols: [0],
+    values: ["#DIV/0!", "#N/A", "#DIV/0!", "#GETTING_DATA", "#GETTING_DATA"],
+    styleIds: new Uint32Array(5),
+    styles: [{}],
+    // The fourth is a typed constant; the fifth a formula still loading.
+    valueKinds: Uint8Array.from([KIND_STRING, KIND_STRING, KIND_STRING, KIND_ERROR, KIND_STRING]),
+    stringLocalIds: Int32Array.from([0, 1, -1, 2, 2]),
+    localStrings: ["#DIV/0!", "#N/A", "#GETTING_DATA"],
+  };
+  const layout: RenderLayout = {
+    ...make_layout([{ key: "a", header: "A", width: 60, type: "general" }]),
+    totalRows: 5,
+  };
+  const ctx = render(view, layout, { ...UNIFORM_VIEWPORT, height: 1_000 });
+  const texts = ctx.fillTexts.filter((call) => call.y > HEADER_HEIGHT).map((call) => call.text);
+  expect(texts).toEqual(["######", "#N/A", "#DIV/0!", "######"]);
 });
 
 it("examines only visible merge intersections with thousands offscreen", () => {
@@ -330,32 +365,24 @@ it("lets a per-cell style override the column cellStyle", () => {
 });
 
 it.each([
-  { name: "a date at the right, as every number", value: 46023, rightToLeft: false, at: "right" },
-  { name: "Hebrew text at the right", value: "שלום", rightToLeft: false, at: "right" },
-  {
-    name: "text whose first letter is Arabic at the right",
-    value: "12 مرحبا",
-    rightToLeft: false,
-    at: "right",
-  },
-  {
-    name: "a number at the left of a right-to-left sheet",
-    value: 42,
-    rightToLeft: true,
-    at: "left",
-  },
-  {
-    name: "Hebrew text at the right of a right-to-left sheet",
-    value: "סך הכול",
-    rightToLeft: true,
-    at: "right",
-  },
-] as const)(
-  "General alignment puts $name, as Excel does",
-  ({ value, rightToLeft: right_to_left, at }) => {
-    expect(cellAlign({}, value, "general", right_to_left)).toBe(at);
-  },
-);
+  { name: "a date at the right, as every number", value: 46023, at: "right" },
+  { name: "Hebrew text at the right", value: "שלום", at: "right" },
+  { name: "text whose first letter is Arabic at the right", value: "12 مرحبا", at: "right" },
+] as const)("General alignment puts $name, as Excel does", ({ value, at }) => {
+  expect(cellAlign({}, value, "general")).toBe(at);
+});
+
+it("keeps a General number at the right of its cell on a right-to-left sheet, and text at the left", () => {
+  // Verified in Excel 16.0.20625. The frame is laid out left to right and the
+  // screen mirrors it, so the screen's right is the frame's left.
+  const view = make_view(new Uint32Array(6), [{}]);
+  (view.values as CellScalar[]).splice(0, 3, 42, "", "Total");
+  const layout = { ...make_layout(text_columns([100, 100])), rightToLeft: true };
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  const number = ctx.fillTexts.find((call) => call.text === "42");
+  const text = ctx.fillTexts.find((call) => call.text === "Total");
+  expect(number?.x).toBeLessThan(text?.x ?? Number.NEGATIVE_INFINITY);
+});
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
   const view = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
@@ -374,6 +401,18 @@ it("lets text spill through empty cells but stops before occupied neighbours", (
         rect.y + rect.h > HEADER_HEIGHT,
     );
   expect([crosses_first_row(20), crosses_first_row(44)]).toEqual([false, true]);
+});
+
+it("leaves out cell gridlines below 40% zoom, as Excel does", () => {
+  // Verified in Excel 16.0.20625: none at 10%, 25% and 30%; back at 40%.
+  const grid_line = make_theme().gridLine;
+  const cell_gridlines = (zoom: number): number => {
+    const layout = { ...make_layout(text_columns([40, 40])), zoom };
+    const ctx = render(make_view(new Uint32Array(6), [{}]), layout, UNIFORM_VIEWPORT);
+    return ctx.fillRects.filter((rect) => rect.fillStyle === grid_line && rect.y >= HEADER_HEIGHT)
+      .length;
+  };
+  expect([cell_gridlines(0.3), cell_gridlines(0.4) > 0]).toEqual([0, true]);
 });
 
 it("lays out header text before the filter button for every alignment, as Excel does", () => {
@@ -878,15 +917,16 @@ it("paints a number in its section's color, over the font color", () => {
 });
 
 // https://support.microsoft.com/en-us/office/underline-cell-contents-entire-cells-or-rows-on-a-worksheet-417059bf-a786-4654-b7da-a9c7a337d5cb
-it("draws Excel's double underline and its accounting underlines across the cell", () => {
+it("draws Excel's double underline and its accounting underlines across the cell, or under a number only", () => {
   const ctx = paint_column(
     [
       { underline: true },
       { underline: "double" },
       { underline: "singleAccounting" },
       { underline: "doubleAccounting" },
+      { underline: "doubleAccounting" },
     ],
-    ["ab", "ab", "ab", "ab"],
+    ["ab", "ab", "ab", "ab", 12],
   );
   // Underlines are 1 px rects inside the 100 px cell; gridlines run the whole canvas.
   const lines = (row: number) => {
@@ -907,6 +947,12 @@ it("draws Excel's double underline and its accounting underlines across the cell
   expect(accounting).toEqual({ x: 6, w: 88, dy: expect.any(Number) });
   expect(accounting.dy).toBeGreaterThan(single.dy);
   expect(lines(3)).toEqual([accounting, { ...accounting, dy: accounting.dy + 2 }]);
+  // Verified in Excel 16.0.20625: under a number, the accounting lines span
+  // only its digits, at the right of the cell.
+  expect(lines(4)).toEqual([
+    { ...accounting, x: 80, w: 14 },
+    { ...accounting, x: 80, w: 14, dy: accounting.dy + 2 },
+  ]);
 });
 
 it("draws a cell's diagonal borders from corner to corner", () => {
@@ -1080,14 +1126,14 @@ it("repeats Fill text and spreads Justify and Distributed lines to both edges, a
   ]);
 });
 
-it("centers text across the empty cells to its right that share Center Across Selection", () => {
-  // Row 1: the title in A, B empty with the same alignment, C empty without it.
+it("centers text across the blank cells to its right that share Center Across Selection", () => {
+  // Row 1: the title in A, B blank with the same alignment, C blank without it.
   const view = make_view(
     Uint32Array.from([1, 1, 0, 0, 0, 0, 0, 0, 0]),
     [{}, { align: "centerAcrossSelection" }],
     [0, 1, 2],
   );
-  (view.values as string[]).splice(0, 3, "Title", "", "");
+  (view.values as (string | null)[]).splice(0, 3, "Title", null, null);
   const ctx = render(view, make_layout(text_columns([100, 100, 100])), UNIFORM_VIEWPORT);
   const title = ctx.fillTexts.find((call) => call.text === "Title");
   expect(title?.x).toBe(100);
@@ -1103,6 +1149,20 @@ it("centers text across the empty cells to its right that share Center Across Se
       rect.y + rect.h > HEADER_HEIGHT,
   );
   expect(crosses_title).toBe(false);
+});
+
+it("centers text across selection only up to a cell that holds empty text", () => {
+  // Verified in Excel 16.0.20625: B1 holds "" with the same alignment, so the
+  // title centers in A1 alone.
+  const view = make_view(
+    Uint32Array.from([1, 1, 0, 0, 0, 0, 0, 0, 0]),
+    [{}, { align: "centerAcrossSelection" }],
+    [0, 1, 2],
+  );
+  (view.values as string[]).splice(0, 3, "Title", "", "");
+  const ctx = render(view, make_layout(text_columns([100, 100, 100])), UNIFORM_VIEWPORT);
+  const title = ctx.fillTexts.find((call) => call.text === "Title");
+  expect(title?.clips).toContainEqual({ x: 0, y: HEADER_HEIGHT, w: 100, h: ROW_HEIGHT });
 });
 
 it("turns text by its angle, stacks Vertical Text and shrinks text to fit, as Excel does", () => {

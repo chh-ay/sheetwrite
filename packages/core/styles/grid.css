@@ -25,7 +25,7 @@
   position: absolute;
   inset: 0;
   z-index: var(--sheetwrite-z-cover);
-  transition: opacity var(--sheetwrite-duration-base) var(--sheetwrite-ease);
+  transition: opacity var(--sheetwrite-duration-base) var(--sheetwrite-ease-standard);
 }
 
 .sheetwrite-fallback {
@@ -48,9 +48,9 @@
    from gridSkeletonStyle(); each band hides the lines under it. */
 .sheetwrite-skeleton {
   background:
-    linear-gradient(var(--sheetwrite-color-raised) 0 0) top / 100% var(--sheetwrite-skeleton-top)
-      no-repeat,
-    linear-gradient(var(--sheetwrite-color-raised) 0 0) bottom / 100%
+    linear-gradient(var(--sheetwrite-color-surface-subtle) 0 0) top / 100%
+      var(--sheetwrite-skeleton-top) no-repeat,
+    linear-gradient(var(--sheetwrite-color-surface-subtle) 0 0) bottom / 100%
       var(--sheetwrite-skeleton-bottom) no-repeat,
     linear-gradient(var(--sheetwrite-header-bg) 0 0) 0 var(--sheetwrite-skeleton-top) / 100%
       var(--sheetwrite-skeleton-header) no-repeat,
@@ -103,10 +103,10 @@
 
 .sheetwrite-action-status {
   position: absolute;
-  right: var(--sheetwrite-space-4);
-  bottom: var(--sheetwrite-space-4);
+  right: var(--sheetwrite-space-lg);
+  bottom: var(--sheetwrite-space-lg);
   z-index: var(--sheetwrite-z-status);
-  max-width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-4)));
+  max-width: min(var(--sheetwrite-width-md), calc(100% - 2 * var(--sheetwrite-space-lg)));
   font: var(--sheetwrite-font);
 }
 
@@ -169,7 +169,7 @@
   z-index: var(--sheetwrite-z-popup);
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   font: var(--sheetwrite-font);
 }
 
@@ -200,10 +200,10 @@
   z-index: var(--sheetwrite-z-popup);
   box-sizing: border-box;
   border: var(--sheetwrite-hairline) solid var(--sheetwrite-selection-border);
-  border-radius: var(--sheetwrite-radius);
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
   color: var(--sheetwrite-fg);
   background: var(--sheetwrite-bg);
-  box-shadow: var(--sheetwrite-shadow-md);
+  box-shadow: var(--sheetwrite-elevation-2);
   font: var(--sheetwrite-font);
   outline: none;
 }
@@ -258,8 +258,8 @@
   position: absolute;
   z-index: var(--sheetwrite-z-editor);
   box-sizing: border-box;
-  border: 0 solid var(--sheetwrite-color-line);
-  background: color-mix(in srgb, var(--sheetwrite-color-ink) 14%, var(--sheetwrite-color-surface));
+  border: 0 solid var(--sheetwrite-color-border-subtle);
+  background: color-mix(in srgb, var(--sheetwrite-color-text) 14%, var(--sheetwrite-color-surface));
 }
 
 .sheetwrite-split-bar[hidden] {
@@ -343,13 +343,12 @@
 /* The widget font, at the tooltip's smaller step. */
 .sheetwrite-fill-tip {
   font: var(--sheetwrite-widget-font);
-  font-size: var(--sheetwrite-text-sm);
+  font-size: var(--sheetwrite-text-label);
 }
 
-/* A small button over the cells: an eighth em of py, lifted off them. */
+/* A small button over the cells, lifted off them. */
 .sheetwrite-auto-fill-options {
-  --sheetwrite-py: 0.125em;
-  box-shadow: var(--sheetwrite-shadow-sm);
+  box-shadow: var(--sheetwrite-elevation-1);
   pointer-events: auto;
 }
 
@@ -370,7 +369,7 @@
   max-width: var(--sheetwrite-width-sm);
   margin: 0;
   font: var(--sheetwrite-widget-font);
-  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-elevation-2));
 }
 
 /* A host may give notes their own edge colour. */
@@ -420,14 +419,14 @@
 .sheetwrite-input-message {
   z-index: var(--sheetwrite-z-cells);
   display: grid;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   width: max-content;
   max-width: var(--sheetwrite-width-sm);
   background: var(--sheetwrite-input-message-bg, var(--sheetwrite-color-surface));
   font: var(--sheetwrite-widget-font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-elevation-2));
 }
 
 @media (forced-colors: active) {
@@ -439,13 +438,13 @@
 /* The dropdown arrow beside a selected list cell (src/overlay-painter.ts),
    as Excel shows it; the glyph comes from icons.css. */
 .sheetwrite-list-button {
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: calc(var(--sheetwrite-radius) / 2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
   background: var(--sheetwrite-color-surface);
 }
 
 .sheetwrite-list-glyph {
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
 }
 
 /* Modal dialogs (src/dialog.ts): Format Cells, Data Validation, Paste
@@ -457,12 +456,13 @@
    through its default `margin: auto`, which a host page's reset
    (`* { margin: 0 }`) removes, so the dialog sets its own place and size.
 
-   Every part sits one inset, space-4, from the dialog's edge. The modal's
-   radius is the control radius plus that inset, so the close button and the
-   buttons in the corners are concentric with it. */
+   No rules separate the parts: the title's weight and the body's inset do.
+   The body and footer sit 20 px from the dialog's sides (16 px on a phone),
+   the header's close button a little closer, in its corner. */
 .sheetwrite-dialog {
   --sheetwrite-dialog-width: var(--sheetwrite-width-md);
-  --sheetwrite-dialog-margin: calc(2 * var(--sheetwrite-space-8));
+  --sheetwrite-dialog-margin: calc(2 * var(--sheetwrite-space-3xl));
+  --sheetwrite-dialog-inset: var(--sheetwrite-space-2xl);
   position: fixed;
   inset: 0;
   /* The window's scroll bar or reserved gutter, which a fixed box's
@@ -476,7 +476,7 @@
   max-width: min(var(--sheetwrite-dialog-width), calc(100% - var(--sheetwrite-dialog-margin)));
   max-height: calc(100% - var(--sheetwrite-dialog-margin));
   font: var(--sheetwrite-widget-font, inherit);
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
   overflow: hidden;
 }
 
@@ -500,15 +500,23 @@
 }
 
 /* On a phone (a window under 600 CSS px; media queries cannot read tokens)
-   a large dialog is the whole screen. */
+   a large dialog is a sheet from the bottom edge: the full width, as tall
+   as its content up to the screen, so a short dialog leaves the grid in
+   view above it. Past the screen's height the body scrolls between the
+   header and the buttons, which stay in place. */
 @media (max-width: 37.5em) {
+  .sheetwrite-dialog {
+    --sheetwrite-dialog-inset: var(--sheetwrite-space-xl);
+  }
+
   .sheetwrite-dialog[data-size="large"] {
-    width: 100%;
+    width: calc(100% + var(--sheetwrite-dialog-gutter, 0px));
     max-width: none;
-    height: 100%;
-    max-height: none;
-    border: none;
-    border-radius: 0;
+    max-height: 100%;
+    margin-block-end: 0;
+    border-block-end: none;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
 }
 
@@ -525,31 +533,34 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--sheetwrite-gap);
-  padding: var(--sheetwrite-space-4);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  gap: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-xl) var(--sheetwrite-space-xl) var(--sheetwrite-space-sm)
+    var(--sheetwrite-dialog-inset);
 }
 
 .sheetwrite-dialog-title {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: var(--sheetwrite-text-lg);
-  font-weight: 600;
+  font-size: var(--sheetwrite-text-title);
+  font-weight: var(--sheetwrite-weight-strong);
   overflow-wrap: anywhere;
 }
 
+/* The close button is compact and quiet, in the header's corner. */
 .sheetwrite-dialog-close {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
   flex: none;
+  color: var(--sheetwrite-color-text-secondary);
 }
 
 .sheetwrite-dialog-body {
   display: grid;
   flex: 1 1 auto;
   align-content: start;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-xl);
   min-height: 0;
-  padding: var(--sheetwrite-space-4);
+  padding: var(--sheetwrite-space-md) var(--sheetwrite-dialog-inset) var(--sheetwrite-space-xl);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -558,16 +569,17 @@
 .sheetwrite-dialog-message,
 .sheetwrite-dialog-note {
   margin: 0;
+  line-height: var(--sheetwrite-leading-body);
 }
 
 .sheetwrite-dialog-note {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-secondary);
 }
 
 .sheetwrite-dialog-error {
   margin: 0;
-  color: var(--sheetwrite-color-danger-ink);
-  font-size: var(--sheetwrite-text-sm);
+  color: var(--sheetwrite-color-text-danger);
+  font-size: var(--sheetwrite-text-label);
 }
 
 /* The button row. Buttons marked `data-start` (Import, Export) sit at its
@@ -577,18 +589,18 @@
   flex: none;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--sheetwrite-space-2);
-  padding: var(--sheetwrite-space-4);
-  border-top: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  gap: var(--sheetwrite-space-md);
+  padding: var(--sheetwrite-space-lg) var(--sheetwrite-dialog-inset) var(--sheetwrite-dialog-inset);
 }
 
 .sheetwrite-dialog-buttons > [data-start] + :not([data-start]) {
   margin-inline-start: auto;
 }
 
-/* A short label such as OK is still a whole target wide. */
+/* The answers share one width, as Excel's OK and Cancel do, at least a
+   whole target. */
 .sheetwrite-dialog-buttons > .sheetwrite-button {
-  min-width: var(--sheetwrite-control-height);
+  min-width: max(var(--sheetwrite-size-control), calc(var(--sheetwrite-unit-length) * 20));
 }
 
 /* Rows keep their own height and sit at the top: a tab panel given the
@@ -598,20 +610,22 @@
 .sheetwrite-dialog-field {
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   min-width: 0;
 }
 
+/* Fields in a section are apart by the field gap; a label sits close to the
+   control it names. */
 .sheetwrite-dialog-section {
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-lg);
 }
 
 /* A titled group of settings (Format Cells' Text alignment, Effects, Line):
-   a fieldset without a frame, its legend spaced as the rows under it. */
+   a fieldset without a frame, its legend a heading over the rows under it. */
 .sheetwrite-dialog-group {
   display: grid;
   align-content: start;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-xs);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -619,20 +633,22 @@
 }
 
 .sheetwrite-dialog-group > legend {
-  margin-bottom: var(--sheetwrite-space-2);
+  margin-bottom: var(--sheetwrite-space-xs);
   padding: 0;
+  font-weight: var(--sheetwrite-weight-strong);
 }
 
 .sheetwrite-dialog-heading {
   margin: 0;
-  font-size: var(--sheetwrite-text-md);
-  font-weight: 600;
+  color: var(--sheetwrite-color-text);
+  font-size: var(--sheetwrite-text-body);
+  font-weight: var(--sheetwrite-weight-strong);
 }
 
 .sheetwrite-dialog-label {
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-sm);
-  font-weight: 500;
+  color: var(--sheetwrite-color-text-secondary);
+  font-size: var(--sheetwrite-text-label);
+  font-weight: var(--sheetwrite-weight-medium);
 }
 
 /* Fields side by side; they wrap on a narrow dialog. */
@@ -640,7 +656,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-dialog-row > * {
@@ -657,24 +673,32 @@
 }
 
 /* A dialog's own actions over its list (the Rules Manager's New Rule… to
-   Move Down, the Sort dialog's level buttons). On a phone they fill a grid
-   of equal cells, three across from five buttons and two across below
-   that, so they never wrap into ragged rows; anything else in the row, such
-   as a check, takes a line of its own. Cells are apart by at least twice
-   the slack a touch button's target reaches past its box, so no two
-   targets overlap. */
+   Move Down, the Sort dialog's level buttons) are compact, so the answer
+   (OK) stays the one strong button. On a phone they fill a grid of equal
+   cells, three across from five buttons and two across below that, so they
+   never wrap into ragged rows; anything else in the row, such as a check,
+   takes a line of its own. Cells are apart by at least twice the slack a
+   touch button's target reaches past its box, so no two targets overlap. */
+.sheetwrite-dialog-actions {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
+  gap: var(--sheetwrite-space-sm);
+}
+
 @media (max-width: 37.5em) {
   .sheetwrite-modal .sheetwrite-dialog-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: max(var(--sheetwrite-space-2), 2 * var(--sheetwrite-touch-slack, 0px));
+    gap: max(var(--sheetwrite-space-sm), 2 * var(--sheetwrite-touch-slack, 0px));
   }
 
   .sheetwrite-modal .sheetwrite-dialog-actions:has(> .sheetwrite-button:nth-of-type(5)) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .sheetwrite-dialog-actions > .sheetwrite-button {
+  /* Equal cells hold the labels on one line where they can: a cell's
+     padding is the small space, not a touch button's own (primitives.css). */
+  .sheetwrite-modal .sheetwrite-dialog-actions > .sheetwrite-button {
+    padding-inline: var(--sheetwrite-space-sm);
     white-space: normal;
     text-align: center;
   }
@@ -683,28 +707,50 @@
     grid-column: 1 / -1;
   }
 
-  /* A text field in a list row (a rule's Applies to) reads as the row's
-     text, without a box or a fill of its own, until it takes focus; it keeps
-     its whole target, and an invalid one its danger edge. Pickers (a select,
-     a combobox, a sort level's lists) keep their outline, so they still read
-     as something that opens. */
+  /* A text field in a list row reads as the row's text, without a box or a
+     fill of its own, until it takes focus; it keeps its whole target, and an
+     invalid one its danger edge. Pickers (a select, a combobox, a sort
+     level's lists) keep their outline, so they still read as something that
+     opens, and so does a selected rule's expanded Applies to field. */
   .sheetwrite-modal
     :is([role="row"], tr)
-    .sheetwrite-input:not([role="combobox"], [list], :focus, [aria-invalid="true"]) {
+    .sheetwrite-input:not(
+      [role="combobox"],
+      [list],
+      :focus,
+      [aria-invalid="true"],
+      .sheetwrite-rules-field > *
+    ) {
     border-color: transparent;
     background-color: transparent;
   }
 }
 
 /* Excel's small conditional-format dialogs (conditional-format-dialog.ts):
-   the value, "with" and the format on one line, the format list widest so
-   Excel's longest format name shows whole. */
-.sheetwrite-rule-dialog-row {
-  align-items: center;
+   "[value] with [format]" on one line, the format list widest so Excel's
+   longest format name shows whole. The words between the controls ("and",
+   "with") are the sentence's own, at body size on the fields' baseline.
+   "with" and the format wrap as one, so a narrow dialog reads "[value]",
+   then "with [format]". */
+.sheetwrite-rule-dialog-row,
+.sheetwrite-rule-dialog-with {
+  align-items: baseline;
 }
 
-.sheetwrite-rule-dialog-row > .sheetwrite-rule-dialog-words {
+.sheetwrite-rule-dialog-words {
   flex: none;
+  font-size: var(--sheetwrite-text-body);
+}
+
+.sheetwrite-rule-dialog-with {
+  display: flex;
+  gap: var(--sheetwrite-gap);
+  min-width: 0;
+}
+
+.sheetwrite-rule-dialog-with > .sheetwrite-select {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .sheetwrite-rule-dialog-row > :last-child {
@@ -724,10 +770,10 @@
    field. */
 .sheetwrite-dialog-preview {
   min-height: 1lh;
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-raised);
-  font-size: var(--sheetwrite-text-md);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  background: var(--sheetwrite-color-surface-subtle);
+  font-size: var(--sheetwrite-text-body);
 }
 
 /* An inline list of options (Format Cells' Category and Type): a
@@ -735,9 +781,71 @@
    without a popover's shadow. */
 .sheetwrite-dialog-listbox {
   max-height: calc(
-    var(--sheetwrite-rows, 6) * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset)
+    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
   );
+  border-color: var(--sheetwrite-color-border);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   box-shadow: none;
+}
+
+/* A list's rows sit inside its frame's inset: the mark radius, the frame's
+   less that inset, so the corners stay concentric. */
+.sheetwrite-dialog-listbox > .sheetwrite-row {
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+}
+
+/* A dialog's tabs: labels on one line over a divider, the shown tab in
+   strong text over a 2 px accent rule. On a narrow dialog the strip scrolls
+   sideways (src/dialog-fields.ts brings the shown tab into view) and never
+   breaks a label. */
+.sheetwrite-dialog-tabs {
+  display: flex;
+  gap: var(--sheetwrite-space-xs);
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-dialog-tab {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  /* A short label (Fill) is still a whole target on a touch screen. */
+  min-width: var(--sheetwrite-target, 0px);
+  min-height: var(--sheetwrite-size-control);
+  margin: 0;
+  padding: 0 var(--sheetwrite-space-md);
+  border: 0;
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs))
+    var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs)) 0 0;
+  background: none;
+  color: var(--sheetwrite-color-text-secondary);
+  font: inherit;
+  font-weight: var(--sheetwrite-weight-medium);
+  line-height: var(--sheetwrite-leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sheetwrite-dialog-tab:hover {
+  background-color: var(--sheetwrite-color-fill-hover);
+  color: var(--sheetwrite-color-text);
+}
+
+.sheetwrite-dialog-tab[aria-selected="true"] {
+  box-shadow: inset 0 calc(-2 * var(--sheetwrite-hairline)) var(--sheetwrite-color-accent);
+  color: var(--sheetwrite-color-text);
+  font-weight: var(--sheetwrite-weight-strong);
+}
+
+.sheetwrite-dialog-tab:focus-visible {
+  outline: var(--sheetwrite-focus-width) solid var(--sheetwrite-focus-color);
+  outline-offset: calc(-1 * var(--sheetwrite-focus-width));
 }
 
 /* A conditional format's picture (conditional-format-pictures.ts): bars,
@@ -764,8 +872,8 @@
   display: inline-block;
   width: auto;
   height: auto;
-  padding: 0 var(--sheetwrite-space-1);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  padding: 0 var(--sheetwrite-space-xs);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   white-space: nowrap;
 }
 
@@ -778,8 +886,8 @@
    them, and so a whole target on a touch screen. */
 .sheetwrite-rule-color {
   box-sizing: border-box;
-  width: calc(2 * var(--sheetwrite-control-height));
-  min-height: var(--sheetwrite-control-height);
+  width: calc(2 * var(--sheetwrite-size-control));
+  min-height: var(--sheetwrite-size-control);
   padding: 0;
 }
 
@@ -789,7 +897,7 @@
 .sheetwrite-rule-editor,
 .sheetwrite-rules-manager {
   display: grid;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-xl);
 }
 
 /* The rule editor's Edit the Rule Description: rows that wrap. */
@@ -798,59 +906,234 @@
   align-items: end;
 }
 
-/* The Rules Manager's list: one row per rule, Excel's four columns, which
-   every row shares. */
+/* The Rules Manager's list: one row grid for the header and the rules. The
+   frame has no padding of its own; every row, the header included, takes
+   the list cell padding, so the text edges line up down the list, and the
+   dividers run from frame edge to frame edge, so the header sits as far
+   from the first rule as each rule from the next. On a desktop the rows
+   share Excel's four columns; Format and Stop If True are centred under
+   their headers. The selected rule takes the selection tint. */
 .sheetwrite-rules-table {
   display: grid;
   grid-template-columns: minmax(calc(var(--sheetwrite-width-sm) / 3), 2fr) auto minmax(0, 2fr) auto;
   align-content: start;
-  max-height: calc(8 * var(--sheetwrite-control-height));
+  max-height: calc(8 * var(--sheetwrite-size-row));
   overflow: auto;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  background-color: var(--sheetwrite-color-surface);
 }
 
 .sheetwrite-rules-row {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-2xs) var(--sheetwrite-space-md);
   align-items: center;
-  padding: var(--sheetwrite-space-1);
+  min-height: var(--sheetwrite-size-row);
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
 }
 
-.sheetwrite-rules-row .sheetwrite-input {
+.sheetwrite-rules-row + .sheetwrite-rules-row {
+  border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+}
+
+.sheetwrite-rules-row[aria-selected="true"] {
+  background-color: var(--sheetwrite-color-fill-selected);
+}
+
+/* The header: label-size words in the tertiary ink, in sentence case. */
+.sheetwrite-rules-head {
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
+  font-weight: var(--sheetwrite-weight-medium);
+}
+
+/* A long rule name ends in an ellipsis; its title holds it whole. */
+.sheetwrite-rules-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-rules-applies {
+  display: flex;
+  align-items: center;
+  gap: var(--sheetwrite-gap);
+  min-width: 0;
+}
+
+/* The reference field is compact in its row, the target on touch. On a
+   desktop it is always shown; the text copy is the phone's. */
+.sheetwrite-rules-field {
+  display: contents;
+}
+
+.sheetwrite-rules-field > .sheetwrite-input {
+  --sheetwrite-tier-control: var(--sheetwrite-size-compact);
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
 }
 
-.sheetwrite-rules-row[aria-selected="true"] {
-  background: var(--sheetwrite-color-selected);
+.sheetwrite-rules-range {
+  display: none;
 }
 
-.sheetwrite-rules-row [role="columnheader"] {
-  color: var(--sheetwrite-color-muted);
+.sheetwrite-rules-hidden {
+  position: absolute;
+  width: var(--sheetwrite-hairline);
+  height: var(--sheetwrite-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-/* On a phone, each rule takes two lines: its name, format and Stop If True,
-   then Applies to across the row, so the whole reference shows. The header
-   keeps to one line: "Applies to" names the second line's field to a screen
-   reader only, as the field's own label does. */
+/* The format sample and Stop If True's check sit centred under their
+   headers. */
+.sheetwrite-rules-format,
+.sheetwrite-rules-stop,
+.sheetwrite-rules-head > :nth-child(2),
+.sheetwrite-rules-head > :nth-child(4) {
+  justify-self: center;
+}
+
+/* On a phone each rule is a compact two-line row, at least a whole target
+   tall: its format sample leads, the name and then the reference in small
+   secondary text share one text edge, and Stop If True's check ends the
+   row. The sample and the check sit centred on the two lines, and stay
+   there when the row grows. The selected row expands: its reference gives
+   way to the Applies to field, a whole target, at the motion tokens' pace.
+   The header is one caption-size line: the rules' order, and the check's
+   column; the other two name their columns to a screen reader only. */
 @media (max-width: 37.5em) {
   .sheetwrite-rules-table {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    --sheetwrite-rules-lines: calc(
+      var(--sheetwrite-leading-tight) * (var(--sheetwrite-text-body) + var(--sheetwrite-text-label))
+    );
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
-  .sheetwrite-rules-row > :nth-child(3) {
-    grid-row: 2;
-    grid-column: 1 / -1;
+  .sheetwrite-rules-row {
+    row-gap: 0;
+    align-items: start;
+    min-height: 0;
+    padding-block: var(--sheetwrite-space-lg);
+    line-height: var(--sheetwrite-leading-tight);
   }
 
-  .sheetwrite-rules-row > :nth-child(4) {
-    grid-row: 1;
-    grid-column: 3;
+  .sheetwrite-rules-format {
+    grid-area: 1 / 1 / 3;
+    display: grid;
+    place-items: center;
+    width: calc(var(--sheetwrite-unit-length) * 5);
+    height: calc(var(--sheetwrite-unit-length) * 5);
+    margin-block-start: calc(
+      (var(--sheetwrite-rules-lines) - var(--sheetwrite-unit-length) * 5) / 2
+    );
+    overflow: hidden;
   }
 
-  .sheetwrite-rules-row > [role="columnheader"]:nth-child(3) {
+  .sheetwrite-rules-format > .sheetwrite-rule-picture {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* A style's sample is "Aa" in its colours, weight and slant; the long
+     sample text, its accessible content, is pushed out of the box. */
+  .sheetwrite-rules-format > .sheetwrite-rule-picture[data-kind="style"] {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    padding: 0;
+    border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
+    font-size: var(--sheetwrite-text-caption);
+    line-height: calc(var(--sheetwrite-unit-length) * 5 - 2 * var(--sheetwrite-hairline));
+    text-indent: 200%;
+    overflow: hidden;
+  }
+
+  .sheetwrite-rules-format > .sheetwrite-rule-picture[data-kind="style"]::before {
+    content: "Aa";
+    position: absolute;
+    inset: 0;
+    text-align: center;
+    text-indent: 0;
+  }
+
+  .sheetwrite-rules-name,
+  .sheetwrite-rules-head > :nth-child(1) {
+    grid-area: 1 / 2;
+  }
+
+  .sheetwrite-rules-applies {
+    display: grid;
+    grid-area: 2 / 2;
+    grid-template-rows: auto 0fr;
+    /* Stretched, so a collapsed track clips its item to nothing. */
+    align-items: stretch;
+    gap: 0;
+    transition: grid-template-rows var(--sheetwrite-duration-base) var(--sheetwrite-ease-standard);
+  }
+
+  .sheetwrite-rules-stop,
+  .sheetwrite-rules-head > :nth-child(4) {
+    grid-area: 1 / 3 / 3;
+  }
+
+  .sheetwrite-rules-stop {
+    margin-block-start: calc((var(--sheetwrite-rules-lines) - var(--sheetwrite-size-check)) / 2);
+  }
+
+  .sheetwrite-rules-range {
+    display: block;
+    min-height: 0;
+    overflow: hidden;
+    color: var(--sheetwrite-color-text-secondary);
+    font-size: var(--sheetwrite-text-label);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Clipped while it grows, all but its focus ring. */
+  .sheetwrite-rules-field {
+    display: block;
+    min-height: 0;
+    overflow: clip;
+    overflow-clip-margin: calc(var(--sheetwrite-focus-width) + var(--sheetwrite-focus-offset));
+  }
+
+  .sheetwrite-rules-field > .sheetwrite-input {
+    display: none;
+    margin-block-start: var(--sheetwrite-space-xs);
+    transition: display var(--sheetwrite-duration-base) allow-discrete;
+  }
+
+  .sheetwrite-rules-row[aria-selected="true"] > .sheetwrite-rules-applies {
+    grid-template-rows: 0fr 1fr;
+  }
+
+  .sheetwrite-rules-row[aria-selected="true"] .sheetwrite-rules-field > .sheetwrite-input {
+    display: block;
+  }
+
+  .sheetwrite-rules-head {
+    padding-block: var(--sheetwrite-space-xs);
+    font-size: var(--sheetwrite-text-caption);
+  }
+
+  .sheetwrite-rules-head > :nth-child(1) {
+    grid-column: 1 / 3;
+  }
+
+  .sheetwrite-rules-head > :nth-child(4) {
+    margin-block-start: 0;
+  }
+
+  .sheetwrite-rules-head > :nth-child(2),
+  .sheetwrite-rules-head > :nth-child(3) {
     position: absolute;
     width: var(--sheetwrite-hairline);
     height: var(--sheetwrite-hairline);
@@ -866,7 +1149,7 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: start;
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-dialog-columns[data-columns="even"] {
@@ -886,19 +1169,19 @@
   gap: var(--sheetwrite-hairline);
   max-height: calc(8 * 1lh);
   margin: 0;
-  padding: 0 0 0 var(--sheetwrite-space-6);
+  padding: 0 0 0 var(--sheetwrite-space-2xl);
   overflow: auto;
 }
 
 .sheetwrite-dialog-list ::marker {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 /* Paste Special (src/paste-special.ts): Paste and Operation in two columns
    each, as Excel's dialog; Paste Link sits apart from OK and Cancel. */
 .sheetwrite-paste-special {
   display: grid;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 /* Titled frames of choice rows on one two-column grid, filled top to bottom,
@@ -908,20 +1191,20 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-flow: column;
-  gap: 0 var(--sheetwrite-space-4);
+  gap: 0 var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-paste-special-group {
   grid-template-rows: repeat(6, auto);
   margin: 0;
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3) var(--sheetwrite-space-2);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md) var(--sheetwrite-space-sm);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
 
 .sheetwrite-paste-special-group > legend {
-  padding: 0 var(--sheetwrite-space-1);
-  font-weight: 600;
+  padding: 0 var(--sheetwrite-space-xs);
+  font-weight: var(--sheetwrite-weight-strong);
 }
 
 .sheetwrite-paste-special-group + .sheetwrite-paste-special-group {
@@ -929,7 +1212,7 @@
 }
 
 .sheetwrite-paste-special-checks {
-  padding-inline: calc(var(--sheetwrite-space-3) + var(--sheetwrite-hairline));
+  padding-inline: calc(var(--sheetwrite-space-md) + var(--sheetwrite-hairline));
 }
 
 /* The Sort dialog (src/sort-dialog.ts), as Excel's: the level buttons and
@@ -944,14 +1227,14 @@
    out of the selected level. Here every box takes its content's height. */
 .sheetwrite-sort-dialog {
   display: grid;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-sort-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
 }
 
 /* The header check ends the row, as in Excel. */
@@ -959,21 +1242,36 @@
   margin-inline-start: auto;
 }
 
+/* The levels share the list anatomy of the Rules Manager: a frame without
+   padding of its own, the list cell padding at its edges, full-bleed
+   dividers under the header and between levels, and the selection tint on
+   the selected level. The clip rounds the tint with the frame. */
 .sheetwrite-sort-levels {
   width: 100%;
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
   border-collapse: separate;
   border-spacing: 0;
+  clip-path: inset(0 round var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md)));
   table-layout: fixed;
 }
 
 .sheetwrite-sort-levels th,
 .sheetwrite-sort-levels td {
-  padding: var(--sheetwrite-space-1);
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-space-xs);
   vertical-align: middle;
 }
 
+.sheetwrite-sort-levels tr > :first-child {
+  padding-inline-start: var(--sheetwrite-list-cell-inline);
+}
+
+.sheetwrite-sort-levels tr > :last-child {
+  padding-inline-end: var(--sheetwrite-list-cell-inline);
+}
+
 .sheetwrite-sort-levels th {
-  font-weight: 500;
+  font-weight: var(--sheetwrite-weight-medium);
   text-align: start;
   white-space: nowrap;
 }
@@ -983,34 +1281,27 @@
   width: calc(var(--sheetwrite-width-sm) / 3);
 }
 
-.sheetwrite-sort-levels thead th {
-  padding-block: 0;
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-sm);
+.sheetwrite-sort-levels thead > tr > * {
+  border-block-end: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
+}
+
+.sheetwrite-sort-level + .sheetwrite-sort-level > * {
+  border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
 }
 
 .sheetwrite-sort-level[aria-current="true"] > * {
-  background-color: var(--sheetwrite-color-selected);
-}
-
-.sheetwrite-sort-level > :first-child {
-  border-start-start-radius: var(--sheetwrite-radius-surface);
-  border-end-start-radius: var(--sheetwrite-radius-surface);
-}
-
-.sheetwrite-sort-level > :last-child {
-  border-start-end-radius: var(--sheetwrite-radius-surface);
-  border-end-end-radius: var(--sheetwrite-radius-surface);
+  background-color: var(--sheetwrite-color-fill-selected);
 }
 
 .sheetwrite-sort-levels .sheetwrite-select {
   width: 100%;
 }
 
-/* On a phone each level is a card that holds its fields: its label over
-   Column, then Sort On beside a wider Order, so "Smallest to Largest" fits.
-   The selected card is outlined in the accent. The column names stay the
-   controls' accessible names. */
+/* On a phone each level is a row of the list that holds its fields: its
+   label over Column, then Sort On beside a wider Order, so "Smallest to
+   Largest" fits. The column names stay the controls' accessible names. */
 @media (max-width: 37.5em) {
   .sheetwrite-sort-levels thead {
     display: none;
@@ -1018,25 +1309,26 @@
 
   .sheetwrite-sort-levels tbody {
     display: grid;
-    gap: var(--sheetwrite-space-2);
   }
 
   .sheetwrite-sort-level {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--sheetwrite-space-2);
-    padding: var(--sheetwrite-space-2);
-    border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-    border-radius: var(--sheetwrite-radius-surface);
+    gap: var(--sheetwrite-space-sm);
+    padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
+  }
+
+  .sheetwrite-sort-level + .sheetwrite-sort-level {
+    border-block-start: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   }
 
   .sheetwrite-sort-level[aria-current="true"] {
-    border-color: var(--sheetwrite-color-accent);
+    background-color: var(--sheetwrite-color-fill-selected);
   }
 
-  .sheetwrite-sort-levels .sheetwrite-sort-level > * {
+  .sheetwrite-sort-levels .sheetwrite-sort-level > :is(th, td) {
     padding: 0;
-    border-radius: 0;
+    border: none;
     background: none;
   }
 
@@ -1046,18 +1338,72 @@
   }
 }
 
+/* Custom Lists (src/custom-lists-dialog.ts), laid out as Excel's: the lists,
+   the selected list's entries as tall as them, then Add over Delete, with
+   the note under the lists. On a phone the parts stack, Add beside Delete. */
+.sheetwrite-custom-lists {
+  --sheetwrite-rows: 8;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  align-items: start;
+  gap: var(--sheetwrite-space-md);
+}
+
+.sheetwrite-custom-lists .sheetwrite-dialog-listbox,
+.sheetwrite-custom-lists .sheetwrite-textarea {
+  box-sizing: border-box;
+  height: calc(
+    var(--sheetwrite-rows) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
+  );
+}
+
+.sheetwrite-custom-lists .sheetwrite-textarea {
+  width: 100%;
+  resize: none;
+}
+
+/* A list shows on one line, cut short as Excel's are, so every row keeps its height. */
+.sheetwrite-custom-lists [role="option"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-custom-lists-actions {
+  display: grid;
+  gap: var(--sheetwrite-space-sm);
+  padding-block-start: calc(1lh + var(--sheetwrite-space-xs));
+}
+
+.sheetwrite-custom-lists > .sheetwrite-dialog-note {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-custom-lists {
+    --sheetwrite-rows: 5;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheetwrite-custom-lists-actions {
+    grid-auto-flow: column;
+    justify-content: start;
+    padding-block-start: 0;
+  }
+}
+
 /* The data-validation error alert (src/validation-alert.ts): the style's
    glyph beside the message, as Excel's Stop, Warning and Information icons.
    Hosts can recolour each style with --sheetwrite-validation-*. */
 .sheetwrite-validation-alert {
   display: flex;
   align-items: flex-start;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-validation-alert > div {
   display: grid;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-validation-alert-icon {
@@ -1066,25 +1412,25 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: calc(var(--sheetwrite-control-height) - var(--sheetwrite-space-1));
-  height: calc(var(--sheetwrite-control-height) - var(--sheetwrite-space-1));
+  width: calc(var(--sheetwrite-size-control) - var(--sheetwrite-space-xs));
+  height: calc(var(--sheetwrite-size-control) - var(--sheetwrite-space-xs));
   border-radius: 50%;
   background: var(--sheetwrite-validation-stop, var(--sheetwrite-color-danger));
-  color: var(--sheetwrite-color-on-accent);
-  font-size: var(--sheetwrite-text-xl);
-  font-weight: 700;
+  color: var(--sheetwrite-color-text-on-accent);
+  font-size: var(--sheetwrite-text-title);
+  font-weight: var(--sheetwrite-weight-strong);
   line-height: 1;
 }
 
 .sheetwrite-validation-alert-icon[data-style="warning"] {
-  padding-top: var(--sheetwrite-space-2);
+  padding-top: var(--sheetwrite-space-sm);
   border-radius: 0;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
   background: var(
     --sheetwrite-validation-warning,
     color-mix(in srgb, var(--sheetwrite-color-warning) 70%, var(--sheetwrite-color-surface))
   );
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
 }
 
 .sheetwrite-validation-alert-icon[data-style="information"] {
@@ -1097,7 +1443,7 @@
 .sheetwrite-format-cells,
 .sheetwrite-data-validation {
   display: grid;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 /* The tabs' rows sit a group apart, in Format Cells and Data Validation
@@ -1107,7 +1453,7 @@
    scrolls, so a short tab keeps its own height. */
 .sheetwrite-format-cells [role="tabpanel"],
 .sheetwrite-data-validation [role="tabpanel"] {
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-format-cells [role="tabpanel"] {
@@ -1122,7 +1468,7 @@
 
 .sheetwrite-format-cells-narrow {
   max-width: var(--sheetwrite-width-sm);
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 /* Alignment's Orientation, as Excel's: the Vertical Text button with its
@@ -1131,7 +1477,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-format-cells-orientation > .sheetwrite-dialog-field {
@@ -1141,10 +1487,10 @@
 /* Its letters stack, so its width is a line's height: at least a control's,
    as square icon buttons are, which reaches the 44 px touch size. */
 .sheetwrite-format-cells-stacked {
-  min-width: var(--sheetwrite-control-height);
+  min-width: var(--sheetwrite-size-control);
   height: auto;
-  min-height: calc(3 * var(--sheetwrite-control-height));
-  padding-block: var(--sheetwrite-space-2);
+  min-height: calc(3 * var(--sheetwrite-size-control));
+  padding-block: var(--sheetwrite-space-sm);
   writing-mode: vertical-lr;
   text-orientation: upright;
 }
@@ -1152,8 +1498,8 @@
 /* As tall as the Vertical Text button, its width from the view box. */
 .sheetwrite-format-cells-dial {
   width: auto;
-  height: calc(3 * var(--sheetwrite-control-height));
-  color: var(--sheetwrite-color-ink);
+  height: calc(3 * var(--sheetwrite-size-control));
+  color: var(--sheetwrite-color-text);
   cursor: pointer;
   touch-action: none;
   fill: currentColor;
@@ -1171,12 +1517,12 @@
 }
 
 .sheetwrite-format-cells-dial-arc {
-  stroke: var(--sheetwrite-color-muted);
+  stroke: var(--sheetwrite-color-text-tertiary);
 }
 
 .sheetwrite-format-cells-dial-pointer {
   color: var(--sheetwrite-color-accent);
-  font-size: var(--sheetwrite-text-sm);
+  font-size: var(--sheetwrite-text-label);
 }
 
 /* Font: Excel's Font, Font style and Size lists side by side; on a phone,
@@ -1184,7 +1530,7 @@
 .sheetwrite-format-cells-font {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 @media (max-width: 37.5em) {
@@ -1200,16 +1546,16 @@
 /* The three lists line up, as Excel's: each as tall as its seven rows. */
 .sheetwrite-format-cells-font .sheetwrite-dialog-listbox {
   height: calc(
-    var(--sheetwrite-rows, 6) * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset)
+    var(--sheetwrite-rows, 6) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
   );
 }
 
 .sheetwrite-format-cells-font-preview {
   display: grid;
   place-items: center;
-  height: calc(2 * var(--sheetwrite-control-height));
+  height: calc(2 * var(--sheetwrite-size-control));
   overflow: hidden;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
   white-space: nowrap;
 }
 
@@ -1222,7 +1568,7 @@
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto 1fr;
   align-items: start;
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-format-cells-borders > :first-child {
@@ -1242,27 +1588,27 @@
 
 .sheetwrite-format-cells-line {
   flex: none;
-  width: calc(2 * var(--sheetwrite-control-height));
+  width: calc(2 * var(--sheetwrite-size-control));
 }
 
 .sheetwrite-format-cells-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-format-cells-preset {
   display: grid;
   justify-items: center;
-  gap: var(--sheetwrite-space-1);
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-sm);
+  gap: var(--sheetwrite-space-xs);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
 }
 
 .sheetwrite-format-cells-border {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
   max-width: var(--sheetwrite-width-md);
 }
 
@@ -1270,7 +1616,7 @@
 .sheetwrite-format-cells-border-foot {
   display: flex;
   justify-content: space-between;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-format-cells-border-side {
@@ -1283,10 +1629,10 @@
 
 .sheetwrite-format-cells-border-preview {
   display: grid;
-  min-height: calc(4 * var(--sheetwrite-control-height));
-  padding: var(--sheetwrite-space-4);
-  border-radius: var(--sheetwrite-radius);
-  background: var(--sheetwrite-color-raised);
+  min-height: calc(4 * var(--sheetwrite-size-control));
+  padding: var(--sheetwrite-space-lg);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
+  background: var(--sheetwrite-color-surface-subtle);
 }
 
 .sheetwrite-format-cells-border-cells {
@@ -1296,7 +1642,7 @@
 .sheetwrite-format-cells-border-cells > span {
   display: grid;
   place-items: center;
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 /* Fill: the palette, and beside it Pattern Color, Pattern Style and the
@@ -1310,7 +1656,7 @@
 .sheetwrite-format-cells-fill {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-format-cells-fill > .sheetwrite-dialog-field {
@@ -1320,7 +1666,7 @@
 .sheetwrite-format-cells-fill-pattern {
   display: flex;
   flex-direction: column;
-  gap: var(--sheetwrite-space-4);
+  gap: var(--sheetwrite-space-lg);
 }
 
 .sheetwrite-format-cells-fill-pattern > .sheetwrite-dialog-field:last-child {
@@ -1336,9 +1682,9 @@
 }
 
 .sheetwrite-format-cells-fill-sample {
-  min-height: calc(2 * var(--sheetwrite-control-height));
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius);
+  min-height: calc(2 * var(--sheetwrite-size-control));
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
 
 /* Colour palettes (src/color-palette.ts): Excel's ten columns of swatches,
@@ -1346,13 +1692,13 @@
 .sheetwrite-color-palette {
   display: grid;
   justify-items: start;
-  gap: var(--sheetwrite-space-2);
+  gap: var(--sheetwrite-space-sm);
 }
 
 .sheetwrite-color-palette-grid {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, var(--sheetwrite-control-height)));
-  gap: var(--sheetwrite-space-1);
+  grid-template-columns: repeat(10, minmax(0, var(--sheetwrite-size-control)));
+  gap: var(--sheetwrite-space-xs);
   width: 100%;
 }
 
@@ -1399,13 +1745,13 @@
 
 .sheetwrite-color-palette > .sheetwrite-button[aria-checked="true"] {
   border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-pressed);
+  background-color: var(--sheetwrite-color-fill-on);
   box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
 }
 
 /* More Colors…'s colour box is a target of its own: the pointer's. */
 .sheetwrite-color-palette input[type="color"] {
-  min-height: var(--sheetwrite-target, var(--sheetwrite-chip-min));
+  min-height: var(--sheetwrite-target, var(--sheetwrite-size-compact));
 }
 
 .sheetwrite-color-button {
@@ -1429,12 +1775,12 @@
 
 .sheetwrite-color-popover {
   position: absolute;
-  inset-block-start: calc(100% + var(--sheetwrite-space-1));
+  inset-block-start: calc(100% + var(--sheetwrite-space-xs));
   inset-inline-start: 0;
   z-index: var(--sheetwrite-z-popup);
   width: max-content;
   margin: 0;
-  padding: var(--sheetwrite-space-3);
+  padding: var(--sheetwrite-space-md);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

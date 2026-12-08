@@ -88,9 +88,9 @@ export function isDisabled(availability: RibbonAvailability, states: RibbonComma
 export function ribbonButton(areaClass = "sheetwrite-ribbon-button"): HTMLButtonElement {
   const button = h("button", {
     type: "button",
-    className: `sheetwrite-button ${areaClass}`,
+    class: `sheetwrite-button ${areaClass}`,
     "data-variant": "ghost",
-    "data-size": "sm",
+    "data-density": "compact",
   });
   button.addEventListener("mousedown", keep_focus);
   return button;
@@ -103,7 +103,7 @@ export function iconSlot(name: IconName, overrides: IconOverrides | undefined): 
 
 /** The chevron of a button that opens a menu or list. */
 export function chevron(): HTMLSpanElement {
-  return h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" });
+  return h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" });
 }
 
 /** A button's text: the label edge child. */
@@ -265,7 +265,7 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
       item.prepend(
         h(
           "span",
-          { className: "sheetwrite-ribbon-thumbnail", "aria-hidden": "true" },
+          { class: "sheetwrite-ribbon-thumbnail", "aria-hidden": "true" },
           entry.thumbnail(),
         ),
       );
@@ -393,13 +393,13 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
   combo_serial += 1;
   const list_id = `sheetwrite-ribbon-list-${combo_serial}`;
   const box = h("div", {
-    className: "sheetwrite-field sheetwrite-ribbon-combo",
-    "data-size": "sm",
+    class: "sheetwrite-field sheetwrite-ribbon-combo",
+    "data-density": "compact",
   });
 
   const input = h("input", {
     type: "text",
-    className: "sheetwrite-field-input",
+    class: "sheetwrite-field-input",
     // The box fits its longest common value in the field's own font.
     size: spec.chars,
     title: spec.label,
@@ -416,7 +416,7 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
     "button",
     {
       type: "button",
-      className: "sheetwrite-icon-slot",
+      class: "sheetwrite-icon-slot",
       tabIndex: -1,
       "aria-label": `${spec.label} list`,
     },
@@ -609,13 +609,13 @@ function render_color(spec: RibbonColorSpec, context: RibbonContext): RibbonCont
 
 /** A ribbon form's error line, hidden until a submit fails. */
 function form_error(): HTMLParagraphElement {
-  return h("p", { className: "sheetwrite-ribbon-form-error", role: "alert", hidden: true });
+  return h("p", { class: "sheetwrite-ribbon-form-error", role: "alert", hidden: true });
 }
 
 function ok_button(): HTMLButtonElement {
   return h(
     "button",
-    { type: "submit", className: "sheetwrite-button", "data-variant": "primary" },
+    { type: "submit", class: "sheetwrite-button", "data-variant": "primary" },
     "OK",
   );
 }
@@ -629,7 +629,7 @@ function render_form(spec: RibbonFormSpec, context: RibbonContext): RibbonContro
     if (cell === null) return;
 
     const field = h(spec.multiline ? "textarea" : "input", {
-      className: spec.multiline ? "sheetwrite-textarea" : "sheetwrite-input",
+      class: spec.multiline ? "sheetwrite-textarea" : "sheetwrite-input",
     });
     field.value = spec.read(context.grid, cell);
     const error = form_error();
@@ -747,7 +747,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     const choice = (text: string, checked: boolean): HTMLInputElement => {
       const radio = h("input", {
         type: "radio",
-        className: "sheetwrite-radio",
+        class: "sheetwrite-radio",
         name: group,
         checked,
       });
@@ -758,7 +758,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     const existing = choice("Existing worksheet", false);
 
     const field = h("input", {
-      className: "sheetwrite-input",
+      class: "sheetwrite-input",
       disabled: true,
       autocomplete: "off",
       spellcheck: false,
@@ -834,18 +834,18 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
  */
 function render_zoom(context: RibbonContext): RibbonControlView {
   const zoom = h("div", {
-    className: "sheetwrite-segmented sheetwrite-ribbon-zoom",
+    class: "sheetwrite-segmented sheetwrite-ribbon-zoom",
     role: "group",
     "aria-label": "Zoom",
   });
 
   const segment = (): HTMLButtonElement => {
-    const button = h("button", { type: "button", className: "sheetwrite-segment" });
+    const button = h("button", { type: "button", class: "sheetwrite-segment" });
     button.addEventListener("mousedown", keep_focus);
     return button;
   };
 
-  const readout = h("output", { className: "sheetwrite-label", "aria-live": "polite" });
+  const readout = h("output", { class: "sheetwrite-label", "aria-live": "polite" });
   const reset = segment();
   reset.classList.add("sheetwrite-ribbon-zoom-readout");
   reset.title = "Zoom to 100%";
@@ -909,7 +909,7 @@ function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): Ribbon
             "button",
             {
               type: "button",
-              className: "sheetwrite-ribbon-gallery-item",
+              class: "sheetwrite-ribbon-gallery-item",
               role: "menuitemradio",
               "aria-checked": String(entry.value === selected),
               "aria-label": entry.label,
@@ -959,7 +959,7 @@ function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): Ribbon
 
 /** A checkbox with its label; it shows what `read` says on every refresh. */
 function render_check(spec: RibbonCheckSpec, context: RibbonContext): RibbonControlView {
-  const input = h("input", { type: "checkbox", className: "sheetwrite-check" });
+  const input = h("input", { type: "checkbox", class: "sheetwrite-check" });
   const label = h(
     "label",
     "sheetwrite-choice sheetwrite-ribbon-check",
@@ -981,18 +981,35 @@ function render_check(spec: RibbonCheckSpec, context: RibbonContext): RibbonCont
   };
 }
 
-/** A labelled text box that applies on Enter or blur; a refusal shows Excel's message. */
+let field_serial = 0;
+
+/**
+ * A labelled text box that applies on Enter or blur; a refusal shows Excel's
+ * message. A number field (`spin`) has Excel's spin buttons, which Up and
+ * Down also press, and its unit after the box.
+ */
 function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonControlView {
+  field_serial += 1;
+  const id = `sheetwrite-ribbon-field-${field_serial}`;
   const input = h("input", {
+    id,
     type: "text",
-    className: "sheetwrite-input",
-    "data-size": "sm",
+    class: "sheetwrite-input",
+    "data-density": "compact",
     size: spec.chars,
     spellcheck: false,
   });
-  const box = h("label", "sheetwrite-ribbon-field", buttonLabel(`${spec.label}:`), input);
+  const box = h("span", "sheetwrite-ribbon-field-box", input);
+  const field = h(
+    "div",
+    "sheetwrite-ribbon-field",
+    h("label", { class: "sheetwrite-label", htmlFor: id }, `${spec.label}:`),
+    box,
+  );
   const revert = (): void => {
     input.value = spec.read(context.grid);
+    if (spec.spin !== undefined)
+      input.setAttribute("aria-valuetext", `${input.value}${spec.spin.unit ?? ""}`);
   };
   const commit = (): void => {
     if (input.value === spec.read(context.grid)) return;
@@ -1002,6 +1019,47 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
       revert();
     }
   };
+  const step = (direction: 1 | -1): void => {
+    if (spec.spin === undefined || input.disabled) return;
+    input.value = stepped_field(input.value, spec.spin.step, direction);
+    commit();
+    revert();
+  };
+  if (spec.spin !== undefined) {
+    input.setAttribute("role", "spinbutton");
+    input.inputMode = "decimal";
+    // The unit's place, empty without one, so every number box ends at one edge.
+    box.append(
+      h(
+        "span",
+        { class: "sheetwrite-ribbon-field-unit", "aria-hidden": "true" },
+        spec.spin.unit ?? "",
+      ),
+    );
+    const spin_button = (direction: 1 | -1): HTMLButtonElement => {
+      const button = h(
+        "button",
+        {
+          type: "button",
+          class: "sheetwrite-icon-button sheetwrite-ribbon-spin",
+          "data-variant": "ghost",
+          "data-density": "compact",
+          tabIndex: -1,
+          "aria-label": `${direction === 1 ? "Increase" : "Decrease"} ${spec.label}`,
+        },
+        h("span", {
+          class: "sheetwrite-chevron",
+          "data-direction": direction === 1 ? "up" : null,
+          "aria-hidden": "true",
+        }),
+      );
+      // The box keeps the focus, as Excel's spin buttons leave it.
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      button.addEventListener("click", () => step(direction));
+      return button;
+    };
+    box.append(spin_button(-1), spin_button(1));
+  }
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -1010,16 +1068,33 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
     } else if (event.key === "Escape") {
       event.preventDefault();
       revert();
+    } else if (spec.spin !== undefined && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      step(event.key === "ArrowUp" ? 1 : -1);
     }
   });
   input.addEventListener("blur", commit);
   return {
-    element: box,
+    element: field,
     refresh({ state }) {
-      input.disabled = isDisabled(spec.availability, state);
+      const disabled = isDisabled(spec.availability, state);
+      input.disabled = disabled;
+      for (const button of box.querySelectorAll("button")) button.disabled = disabled;
       if (document.activeElement !== input) revert();
     },
   };
+}
+
+/**
+ * `text` moved by one `step` up or down, to the step's places: a whole number
+ * of steps, as Excel's spin buttons count. Text that is not a number stays.
+ */
+function stepped_field(text: string, step: number, direction: 1 | -1): string {
+  const value = Number(text.trim());
+  if (text.trim() === "" || !Number.isFinite(value)) return text;
+  const places = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const steps = Math.round(value / step) + direction;
+  return (steps * step).toFixed(places);
 }
 
 export function renderControl(spec: RibbonControlSpec, context: RibbonContext): RibbonControlView {
