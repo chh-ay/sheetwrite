@@ -26,16 +26,40 @@ pub(crate) const fn usize_from_u32(value: u32) -> usize {
 }
 
 /// Narrows a length or index to `u32`. A sheet, a string pool and a formula
-/// store all stay under `u32::MAX` entries, so a larger value is a bug: debug
-/// builds stop on it, and release builds saturate rather than wrap to a small
-/// index. Free on wasm32, where both types are 32 bits.
+/// store all stay under `u32::MAX` entries, so a larger value is a bug.
+/// On wasm32 both types are 32 bits and this is a plain move; on wider
+/// targets debug builds stop on a value past `u32::MAX` and release builds
+/// saturate rather than wrap to a small index.
+#[cfg(target_pointer_width = "32")]
 #[inline(always)]
-pub(crate) fn u32_from_usize(value: usize) -> u32 {
+pub(crate) const fn u32_from_usize(value: usize) -> u32 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "usize is 32 bits on this target, so every value fits"
+    )]
+    let narrow = value as u32;
+    narrow
+}
+
+/// Narrows a length or index to `u32`; see the 32-bit version for the rule.
+#[cfg(not(target_pointer_width = "32"))]
+#[inline(always)]
+pub(crate) const fn u32_from_usize(value: usize) -> u32 {
     debug_assert!(
-        u32::try_from(value).is_ok(),
-        "u32_from_usize: {value} does not fit in u32"
+        value <= usize_from_u32(u32::MAX),
+        "u32_from_usize: the value does not fit in u32"
     );
-    u32::try_from(value).unwrap_or(u32::MAX)
+    if value > usize_from_u32(u32::MAX) {
+        return u32::MAX;
+    }
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "the value was just checked to fit in u32; TryFrom is not const"
+    )]
+    let narrow = value as u32;
+    narrow
 }
 
 /// Narrows a small count or index, such as a pivot level or a table slot, to
@@ -141,4 +165,130 @@ pub(crate) const fn rem_floor_nonnegative(dividend: i64, divisor: i64) -> i64 {
         "rem_floor_nonnegative: the divisor must be positive"
     );
     dividend % divisor
+}
+
+// `u64_from_usize` and `u128_from_usize` are lossless only while `usize` is
+// at most 64 bits wide, and `isize_from_i32` only while `isize` holds every
+// `i32`. Both hold on wasm32 and on 64-bit native targets.
+const _: () = assert!(
+    usize::BITS <= u64::BITS,
+    "u64 must hold every usize for u64_from_usize to be lossless"
+);
+const _: () = assert!(
+    isize::BITS >= i32::BITS,
+    "isize must hold every i32 for isize_from_i32 to be lossless"
+);
+
+/// Widens a length or index to `u64`, as for a hash or a byte count. Lossless.
+#[inline(always)]
+pub(crate) const fn u64_from_usize(value: usize) -> u64 {
+    #[expect(
+        clippy::as_conversions,
+        reason = "the assertion above proves u64 holds every usize; From is not implemented"
+    )]
+    let wide = value as u64;
+    wide
+}
+
+/// Widens a length or index to `u128`, as for an overflow-free product. Lossless.
+#[inline(always)]
+pub(crate) const fn u128_from_usize(value: usize) -> u128 {
+    #[expect(
+        clippy::as_conversions,
+        reason = "the assertion above proves usize is at most 64 bits; From is not implemented"
+    )]
+    let wide = value as u128;
+    wide
+}
+
+/// Widens an `i32` offset to `isize`, as for pointer-sized arithmetic. Lossless.
+#[inline(always)]
+pub(crate) const fn isize_from_i32(value: i32) -> isize {
+    #[expect(
+        clippy::as_conversions,
+        reason = "the assertion above proves isize holds every i32; From is not implemented"
+    )]
+    let wide = value as isize;
+    wide
+}
+
+/// Converts a length or index to `i64`, as for date and offset arithmetic.
+/// On wasm32 every `usize` fits and this is a plain widening; on wider
+/// targets a value above `i64::MAX` is a bug: debug builds stop on it,
+/// release builds saturate.
+#[cfg(target_pointer_width = "32")]
+#[inline(always)]
+pub(crate) const fn i64_from_usize(value: usize) -> i64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_wrap,
+        reason = "usize is 32 bits on this target, so i64 holds every value; From is not implemented"
+    )]
+    let wide = value as i64;
+    wide
+}
+
+/// Converts a length or index to `i64`; see the 32-bit version for the rule.
+#[cfg(not(target_pointer_width = "32"))]
+#[inline(always)]
+pub(crate) fn i64_from_usize(value: usize) -> i64 {
+    debug_assert!(
+        i64::try_from(value).is_ok(),
+        "i64_from_usize: {value} does not fit in i64"
+    );
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+/// Converts an `i64` to the nearest `f64`. Exact up to 2^53 in magnitude;
+/// beyond that it rounds to the nearest representable value, ties to even.
+#[inline(always)]
+pub(crate) const fn f64_nearest_from_i64(value: i64) -> f64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "rounding to the nearest f64 is this function's stated rule"
+    )]
+    let number = value as f64;
+    number
+}
+
+/// Converts a `u64` to the nearest `f64`. Exact up to 2^53; beyond that it
+/// rounds to the nearest representable value, ties to even.
+#[inline(always)]
+pub(crate) const fn f64_nearest_from_u64(value: u64) -> f64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "rounding to the nearest f64 is this function's stated rule"
+    )]
+    let number = value as f64;
+    number
+}
+
+/// Defines a float-to-integer conversion with one stated rule: drop the
+/// fraction toward zero, clamp values beyond the target's range to its
+/// minimum or maximum, and give 0 for NaN. Use [`excel_integer`] where a
+/// formula argument out of range must answer `#NUM!` instead.
+macro_rules! saturating_from_f64 {
+    ($($name:ident -> $target:ty: $($lint:ident),+;)+) => {$(
+        #[doc = concat!("Converts a float to `", stringify!($target), "`: drops the fraction toward zero, clamps out-of-range values to the nearest bound, and gives 0 for NaN.")]
+        #[inline(always)]
+        pub(crate) const fn $name(number: f64) -> $target {
+            #[expect(
+                $(clippy::$lint,)+
+                reason = "`as` from a float truncates toward zero, saturates and maps NaN to 0, which is this function's stated rule"
+            )]
+            let integer = number as $target;
+            integer
+        }
+    )+};
+}
+
+saturating_from_f64! {
+    i32_saturating_from_f64 -> i32: cast_possible_truncation;
+    i64_saturating_from_f64 -> i64: cast_possible_truncation;
+    u8_saturating_from_f64 -> u8: cast_possible_truncation, cast_sign_loss;
+    u32_saturating_from_f64 -> u32: cast_possible_truncation, cast_sign_loss;
+    u64_saturating_from_f64 -> u64: cast_possible_truncation, cast_sign_loss;
+    usize_saturating_from_f64 -> usize: cast_possible_truncation, cast_sign_loss;
 }
