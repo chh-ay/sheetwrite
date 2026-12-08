@@ -5,7 +5,7 @@
  */
 
 import type { WorkbookFont } from "@sheetwrite/core";
-import { dateToSerial } from "@sheetwrite/core/codec";
+import { dateToSerial, serialToDate } from "@sheetwrite/core/codec";
 
 /** SpreadsheetML, as written; `MAIN_NAMESPACES` also accepts Strict OOXML. */
 export const MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -153,4 +153,9 @@ export function isoDateSerial(text: string): number | undefined {
   const unzoned_date_time = DATE_TIME_PREFIX.test(text) && !TIME_ZONE_SUFFIX.test(text);
   const date = new Date(unzoned_date_time ? `${text}Z` : text);
   return Number.isFinite(date.getTime()) ? dateToSerial(date) : undefined;
+}
+
+/** The `xsd:dateTime` of a 1900-system serial, as `rangePr` bounds and pivot `d` items hold it. */
+export function serialIsoDate(serial: number): string {
+  return serialToDate(serial).toISOString().slice(0, 19);
 }

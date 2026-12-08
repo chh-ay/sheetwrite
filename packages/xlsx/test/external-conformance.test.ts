@@ -14,6 +14,7 @@ import caseMapping from "./fixtures/external-case-mapping.json" with { type: "js
 import {
   BASE_STYLES_BODY,
   PACKAGE_REL,
+  packageProblems,
   rawXlsx,
   type RawXlsxOptions,
   rawZip,
@@ -868,21 +869,48 @@ describe("column types of an imported sheet", () => {
     ]);
   });
 
-  // A `text` column is Excel's Text format, `@`, so typed numbers stay text.
+  // Excel's Text format `@` makes everything typed into a cell text, formulas
+  // too, so a column gets it only when its number format is `@`. A `text`
+  // column without one is General in Excel, and Sheetwrite's metadata keeps
+  // its type.
   // https://support.microsoft.com/en-us/office/available-number-formats-in-excel-0afe8f52-97db-41f1-b972-4b46e9f1e8d2
-  it("writes a text column in the Text format and reads it back as text", async () => {
-    const orders = sheet("orders", "Orders", [["007", 5]], {
+  it("writes a text column in General unless its number format is Text", async () => {
+    const orders = sheet("orders", "Orders", [["007", "008", 5]], {
       columns: [
         { key: "id", header: "A", width: 80, type: "text" },
-        { key: "qty", header: "B", width: 80, type: "general" },
+        { key: "code", header: "B", width: 80, type: "text", numberFormat: "@" },
+        { key: "qty", header: "C", width: 80, type: "general" },
       ],
     });
-    const imported = await backend.fromXlsxWorkbook(await backend.toXlsxWorkbook(book([orders])));
+    const written = await backend.toXlsxWorkbook(book([orders]));
+    const cell_xfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/u.exec(
+      partText(written, "xl/styles.xml"),
+    )?.[1];
+    const formats = [...(cell_xfs ?? "").matchAll(/<xf numFmtId="(\d+)"/gu)].map(
+      (match) => match[1],
+    );
+    const column_format = (col: number) => {
+      const style = new RegExp(`<col min="${col}"[^>]*style="(\\d+)"`, "u").exec(
+        partText(written, "xl/worksheets/sheet1.xml"),
+      )?.[1];
+      return style === undefined ? "0" : formats[Number(style)];
+    };
+    expect([column_format(1), column_format(2), column_format(3)]).toEqual(["0", "49", "0"]);
+    expect(packageProblems(written)).toEqual([]);
+
+    const imported = await backend.fromXlsxWorkbook(written);
     expect(sheetAt(imported).columns.map((column) => [column.type, column.numberFormat])).toEqual([
+      ["text", undefined],
       ["text", "@"],
       ["general", undefined],
     ]);
-    expect(valuesOf(imported)).toEqual([literal("007"), literal(5)]);
+    expect(valuesOf(imported)).toEqual([literal("007"), literal("008"), literal(5)]);
+    // Excel's view, without the metadata: the stored text stays text.
+    expect(valuesOf(await backend.fromXlsxWorkbook(withoutSidecar(written)))).toEqual([
+      literal("007"),
+      literal("008"),
+      literal(5),
+    ]);
   });
 });
 
