@@ -73,6 +73,20 @@ export interface ModelMeasure {
   readonly expression: string;
 }
 
+/** How an implicit measure aggregates its column, as Excel's annotation names it. */
+export type ModelAggregation = "Sum" | "Count" | "Average" | "Min" | "Max";
+
+/**
+ * A measure Excel creates when a pivot over the model summarizes a column,
+ * such as Sum of Amount: hidden from the field list, marked implicit.
+ */
+export interface ModelImplicitMeasure {
+  readonly name: string;
+  readonly table: number;
+  readonly column: number;
+  readonly aggregation: ModelAggregation;
+}
+
 /** Everything the part holds. */
 export interface Model {
   /** A lower-case GUID that names the model's database. */
@@ -80,7 +94,17 @@ export interface Model {
   readonly tables: readonly ModelTable[];
   readonly relationships: readonly ModelRelationship[];
   readonly measures: readonly ModelMeasure[];
+  readonly implicitMeasures?: readonly ModelImplicitMeasure[];
 }
+
+/** The DAX function of each implicit aggregation. */
+const AGGREGATION_FUNCTIONS: Readonly<Record<ModelAggregation, string>> = {
+  Sum: "SUM",
+  Count: "COUNTA",
+  Average: "AVERAGE",
+  Min: "MIN",
+  Max: "MAX",
+};
 
 /** How each model type is stored ([MS-XLDM] 2.5.2.8.1 DBType and XMType; the DDL data type). */
 interface TypeStorage {
@@ -559,6 +583,33 @@ function mdx_script_xml(context: ModelContext, object_id: string): string {
       FORMAT: '<Format Format="General" xmlns=""/>',
     }),
   );
+  if (properties.length > 0 || (model.implicitMeasures?.length ?? 0) > 0) {
+    properties.push(template.NO_MEASURES_PROPERTY);
+  }
+  // Excel writes implicit measures after the user's, each with its own command.
+  for (const measure of model.implicitMeasures ?? []) {
+    const table = model.tables[measure.table];
+    const column = table?.columns[measure.column]?.name ?? "";
+    const table_reference = dax_table(table?.name ?? "");
+    commands.push(
+      fillTemplate(template.IMPLICIT_MEASURE_COMMAND, {
+        TABLE_REFERENCE: escape_xml(table_reference),
+        MEASURE_REFERENCE: escape_xml(measure.name.replaceAll("]", "]]")),
+        DAX: escape_xml(
+          `${AGGREGATION_FUNCTIONS[measure.aggregation]}(${table_reference}[${column.replaceAll("]", "]]")}])`,
+        ),
+        COLUMN: escape_xml(column),
+        AGGREGATION: measure.aggregation,
+        MEASURE: escape_xml(measure.name),
+        TABLE: escape_xml(table?.name ?? ""),
+      }),
+    );
+    properties.push(
+      fillTemplate(template.IMPLICIT_MEASURE_PROPERTY, {
+        MEASURE_REFERENCE: escape_xml(measure.name.replaceAll("]", "]]")),
+      }),
+    );
+  }
   return fillTemplate(template.MDX_SCRIPT, {
     DATABASE_ID: model.databaseId,
     TIME: MODEL_TIME,
@@ -566,7 +617,7 @@ function mdx_script_xml(context: ModelContext, object_id: string): string {
     MEASURE_COMMANDS: commands.join(""),
     CALCULATION_PROPERTIES:
       properties.length > 0
-        ? `<CalculationProperties>${properties.join("")}${template.NO_MEASURES_PROPERTY}</CalculationProperties>`
+        ? `<CalculationProperties>${properties.join("")}</CalculationProperties>`
         : "<CalculationProperties/>",
   });
 }

@@ -122,9 +122,8 @@ it("round-trips relationships, measures and model pivots through Sheetwrite meta
     expect(reopened.workbook.dataModel).toEqual(data_model);
     expect(sheetAt(reopened).pivots).toEqual(pivots.length > 0 ? pivots : undefined);
   }
-  expect(warnings.map((warning) => warning.message)).toEqual([
-    expect.stringContaining("By region was not written as a native pivot"),
-  ]);
+  // The model pivot is written as a pivot over Excel's data model, and reopens as itself.
+  expect(warnings).toEqual([]);
 });
 
 it("writes the data model as Excel's own, or keeps it in metadata when DAX cannot express it", async () => {
@@ -168,6 +167,80 @@ it("writes the data model as Excel's own, or keeps it in metadata when DAX canno
     // Either way the model reopens from Sheetwrite's metadata.
     expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
   }
+});
+
+it("writes a model pivot as Excel's own, laid out from the model and showing its output until then", async () => {
+  // Excel's pivot over the same model: page Customer 1, rows Region, its implicit Sum of Amount and a measure.
+  const pivot: PivotDefinition = {
+    ...by_region,
+    source: {
+      model: {
+        table: "orders",
+        fields: [
+          ...("model" in by_region.source ? by_region.source.model.fields : []),
+          { table: "orders", column: "customer" },
+        ],
+      },
+    },
+    anchor: { row: 4, col: 0 },
+    values: [{ field: 1, aggregation: "SUM" }, { measure: "total" }],
+    filters: [{ field: 2, values: [1] }],
+  };
+  const input = authored(
+    {
+      relationships: [orders_to_customers],
+      measures: [{ id: "total", name: "Total", table: "orders", formula: "=SUM(Orders[Amount])" }],
+    },
+    [pivot],
+  );
+  const cells = [
+    ["Customer", 1, null],
+    [null, null, null],
+    ["Region", "Sum of Amount", "Total"],
+    ["East", 10, 10],
+    ["Total", 10, 10],
+  ];
+  const { warnings, onWarning: on_warning } = collectWarnings();
+  const saved = await sheetwriteWorkbookBackend.toXlsxWorkbook(
+    input,
+    { onWarning: on_warning },
+    {
+      pivotOutputs: [
+        {
+          sheet: "data",
+          items: [
+            {
+              id: "by-region",
+              cells,
+              numberFormats: cells.map((row) => row.map(() => null)),
+              // The report filter row, the blank row and the header row; then one label column.
+              headerRows: 3,
+              labelCols: 1,
+            },
+          ],
+        },
+      ],
+    },
+  );
+
+  expect(warnings).toEqual([]);
+  expect(packageProblems(saved)).toEqual([]);
+  const cache = partText(saved, "xl/pivotCache/pivotCacheDefinition1.xml");
+  expect(cache).toMatch(/<cacheSource type="external" connectionId="\d+"\/>/u);
+  expect(cache).toContain('uniqueName="[Measures].[Sum of Amount]"');
+  const table = partText(saved, "xl/pivotTables/pivotTable1.xml");
+  expect(table).toContain('<location ref="A7:C9"');
+  expect(table).toContain('name="[Orders].[Customer].&amp;[1]"');
+  // Until Excel lays the pivot out, and where the data model is not loaded, its output shows as cells.
+  const texts = cellTexts(saved, "xl/worksheets/sheet1.xml");
+  expect([texts.get("A5"), texts.get("A7")]).toEqual(["Customer", "Region"]);
+  expect(partText(saved, "xl/worksheets/sheet1.xml")).toMatch(/<c r="C9"[^>]*><v>10<\/v>/u);
+
+  const reopened = await sheetwriteWorkbookBackend.fromXlsxWorkbook(saved);
+  expect(sheetAt(reopened).pivots).toEqual([
+    { ...pivot, savedOutput: { rows: 5, cols: 3, cells: cells.flat() } },
+  ]);
+  expect(cellsOf(reopened).filter((cell) => cell.row >= 4)).toEqual([]);
 });
 
 it("writes a model pivot's current output as cells, and reopens it as the pivot", async () => {
@@ -237,7 +310,7 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
   expect(xml).toMatch(/<c r="B6" s="1"><v>7<\/v><\/c>/u);
   expect(xml).toMatch(/<c r="C6"><v>7<\/v><\/c>/u);
   expect(warnings.map((warning) => warning.message)).toEqual([
-    "Pivot table By region was not written as a native pivot because a model pivot needs an Excel data-model binary; its current values were written as cells and it remains in Sheetwrite metadata",
+    expect.stringContaining("Pivot table By region was not written as a native pivot"),
   ]);
   // Excel repairs a worksheet that writes one cell twice, so an output cell over a formatted
   // cell is one record: the field's number format wins, the cell's other formatting stays.
