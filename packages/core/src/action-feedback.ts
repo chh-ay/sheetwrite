@@ -50,7 +50,7 @@ class ActionFeedback {
   constructor(host: HTMLElement, lifetime: Scope) {
     this.host = host;
     this.el = h("div", {
-      className: "sheetwrite-toast sheetwrite-action-status",
+      class: "sheetwrite-toast sheetwrite-action-status",
       role: "alert",
       hidden: true,
     });
@@ -112,7 +112,7 @@ class ActionFeedback {
     if (action) {
       const button = h(
         "button",
-        { type: "button", className: "sheetwrite-action-status-button" },
+        { type: "button", class: "sheetwrite-action-status-button" },
         action.label,
       );
       button.addEventListener("click", () => {

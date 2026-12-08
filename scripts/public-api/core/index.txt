@@ -407,6 +407,10 @@ interface ChartAxis
     majorGridlines?: boolean;
     minorGridlines?: boolean;
     reverse?: boolean;
+    hidden?: boolean;
+    onTickMarks?: boolean;
+    type?: "text"
+      | "date";
   }
 
 interface ChartCategoryLevel
@@ -501,6 +505,8 @@ interface ChartDefinition
       | "topRight";
     legendOverlay?: boolean;
     deletedLegendEntries?: number[];
+    gapWidth?: number;
+    overlap?: number;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];

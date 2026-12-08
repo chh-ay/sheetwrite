@@ -27,7 +27,7 @@ export function dialogTextBox(
   multiline = false,
 ): HTMLInputElement | HTMLTextAreaElement {
   return h(multiline ? "textarea" : "input", {
-    className: `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`,
+    class: `sheetwrite-dialog-control ${multiline ? "sheetwrite-textarea" : "sheetwrite-input"}`,
     maxLength,
     value,
   });
@@ -38,7 +38,7 @@ export function dialogCheckbox(
   label: string | Node,
   checked: boolean,
 ): { wrapper: HTMLLabelElement; input: HTMLInputElement } {
-  const input = h("input", { type: "checkbox", className: "sheetwrite-check", checked });
+  const input = h("input", { type: "checkbox", class: "sheetwrite-check", checked });
   return { wrapper: h("label", "sheetwrite-dialog-choice sheetwrite-choice", input, label), input };
 }
 
@@ -58,7 +58,7 @@ export function dialogRadios(
   const inputs = options.map(([option_value, label]) => {
     const input = h("input", {
       type: "radio",
-      className: "sheetwrite-radio",
+      class: "sheetwrite-radio",
       name,
       value: option_value,
       checked: option_value === value,
@@ -98,13 +98,13 @@ export function dialogListbox(
   value: string,
   onChange: (value: string) => void,
 ): DialogListbox {
-  const title = h("span", { id: `${id}-label`, className: "sheetwrite-dialog-label" }, label);
+  const title = h("span", { id: `${id}-label`, class: "sheetwrite-dialog-label" }, label);
   const rows = options.map(([option_value, text], index) =>
     h(
       "div",
       {
         id: `${id}-option-${index}`,
-        className: "sheetwrite-row",
+        class: "sheetwrite-row",
         role: "option",
         "data-value": option_value,
       },
@@ -114,7 +114,7 @@ export function dialogListbox(
   const list = h(
     "div",
     {
-      className: "sheetwrite-dialog-listbox sheetwrite-menu",
+      class: "sheetwrite-dialog-listbox sheetwrite-menu",
       role: "listbox",
       "aria-labelledby": title.id,
       tabIndex: 0,
@@ -195,7 +195,7 @@ export interface DialogTabs {
  */
 export function dialogTabs(id: string, label: string): DialogTabs {
   const list = h("div", {
-    className: "sheetwrite-dialog-tabs",
+    class: "sheetwrite-dialog-tabs",
     role: "tablist",
     "aria-label": label,
   });
@@ -225,7 +225,7 @@ export function dialogTabs(id: string, label: string): DialogTabs {
       {
         type: "button",
         id: `${id}-tab-${index}`,
-        className: "sheetwrite-dialog-tab",
+        class: "sheetwrite-dialog-tab",
         role: "tab",
         "aria-controls": `${id}-panel-${index}`,
       },
@@ -233,7 +233,7 @@ export function dialogTabs(id: string, label: string): DialogTabs {
     );
     const panel = h("div", {
       id: `${id}-panel-${index}`,
-      className: "sheetwrite-dialog-section",
+      class: "sheetwrite-dialog-section",
       role: "tabpanel",
       "aria-labelledby": tab.id,
     });

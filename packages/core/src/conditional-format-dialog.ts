@@ -129,7 +129,7 @@ export async function ruleDialog(
   const row = h("div", "sheetwrite-dialog-row sheetwrite-rule-dialog-row");
   const boxes = spec.values.map((field) => {
     const box = h("input", {
-      className: "sheetwrite-dialog-control sheetwrite-input",
+      class: "sheetwrite-dialog-control sheetwrite-input",
       maxLength: MAX_VALUE_LENGTH,
       value: field.value,
     });
@@ -201,7 +201,7 @@ export async function ruleDialog(
     });
   });
   row.addEventListener("input", refresh);
-  const error = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const error = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
   body.append(row, error);
 
   /** Excel's message for the first box it refuses, or null. */

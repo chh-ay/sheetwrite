@@ -111,7 +111,7 @@ export function editLinksPanel(grid: Grid): GridPanel {
 
         if (editing?.book === link.book && editing.mode === "break") {
           const confirm = h("div", {
-            className: "sheetwrite-panel-confirm",
+            class: "sheetwrite-panel-confirm",
             role: "alertdialog",
             "aria-label": `Break the link to ${link.book}`,
           });

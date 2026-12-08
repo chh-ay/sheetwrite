@@ -273,6 +273,27 @@ function element_sections(
       series: target.series.map((entry, position) => (position === index ? edit(entry) : entry)),
     }));
   const line_kind = chart.kind === "line" || chart.kind === "scatter";
+  // Series Options › Series Overlap and Gap Width, which all series of a column or bar chart share.
+  const series_options: HTMLElement[] = [];
+  if (chart.kind === "column" || chart.kind === "bar") {
+    const bars = panelSection("Series Options");
+    const percent = (
+      label: string,
+      key: "overlap" | "gapWidth",
+      low: number,
+      high: number,
+    ): HTMLElement =>
+      number_field(label, `series-${key}`, chart[key], (value) =>
+        value !== undefined && (value < low || value > high || !Number.isInteger(value))
+          ? `Enter a whole number from ${low} to ${high}.`
+          : commit((target) => with_key(target, key, value)),
+      );
+    bars.append(
+      percent("Series Overlap (%)", "overlap", -100, 100),
+      percent("Gap Width (%)", "gapWidth", 0, 500),
+    );
+    series_options.push(bars);
+  }
   const sections = shape_sections(
     series,
     (shape) =>
@@ -299,7 +320,7 @@ function element_sections(
       edit_series((entry) => with_key(entry, "dataLabels", labels)),
     ),
   );
-  return [options, ...sections];
+  return [options, ...series_options, ...sections];
 }
 
 /** Format Legend › Legend Options: Excel's positions, in its order. */
@@ -395,7 +416,7 @@ function color_field(
   const choice = panelField(label, dropdown(COLOR_OPTIONS, theme ? value : CUSTOM), focus_key);
   const custom = h("input", {
     type: "color",
-    className: "sheetwrite-panel-control",
+    class: "sheetwrite-panel-control",
     "aria-label": `${label}: custom color`,
     "data-focus-key": `${focus_key}-custom`,
     value: !theme && value !== undefined && value !== NONE ? value : "#4472c4",
@@ -712,6 +733,19 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
     );
     reverse.box.addEventListener("change", () => set("reverse", reverse.box.checked || undefined));
     options.append(reverse.element);
+    if (chart.kind === "line" || chart.kind === "area") {
+      // Axis position › On tick marks; Excel's area charts have it by default.
+      const automatic = chart.kind === "area";
+      const ticks = panelCheckbox(
+        "Axis position: On tick marks",
+        axis?.onTickMarks ?? automatic,
+        "axis-on-ticks",
+      );
+      ticks.box.addEventListener("change", () =>
+        set("onTickMarks", ticks.box.checked === automatic ? undefined : ticks.box.checked),
+      );
+      options.append(ticks.element);
+    }
     sections.push(options);
   }
   const gridlines = panelSection("Gridlines");

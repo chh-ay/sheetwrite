@@ -3,6 +3,7 @@
 // is selected; all with the pivots add-on. Each change saves the selected
 // object as one undo step.
 
+import { h } from "../dom.js";
 import { dialogHostOf, selectedSlicerOf } from "../grid-dialogs.js";
 import { loadPanels } from "../panels/panel-loader.js";
 import { selectedPivot } from "../panels/selected-pivot.js";
@@ -192,11 +193,14 @@ function style_gallery(id: string, label: string, prefix: string): RibbonGallery
     sections,
     thumbnail: (_grid, value) => {
       // The slicer's own drawing, small: a header over two buttons.
-      const picture = document.createElement("span");
-      picture.className = "sheetwrite-slicer-thumbnail";
+      const picture = h(
+        "span",
+        { class: "sheetwrite-slicer-thumbnail", "aria-hidden": "true" },
+        h("span"),
+        h("span"),
+        h("span"),
+      );
       applySlicerStyle(picture, value);
-      picture.setAttribute("aria-hidden", "true");
-      for (let part = 0; part < 3; part++) picture.appendChild(document.createElement("span"));
       return picture;
     },
     selected: (grid) => {

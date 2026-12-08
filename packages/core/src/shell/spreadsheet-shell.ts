@@ -182,15 +182,15 @@ export function createSpreadsheetShell(
 
   const toolbar_row = h("div", "sheetwrite-shell-row sheetwrite-shell-toolbar-row");
   const formula_row = h("div", "sheetwrite-shell-row sheetwrite-shell-formula-row");
-  const fx = h("span", { className: "sheetwrite-shell-fx", "aria-hidden": "true" }, "fx");
+  const fx = h("span", { class: "sheetwrite-shell-fx", "aria-hidden": "true" }, "fx");
   const grid_host = h("div", {
-    className: "sheetwrite-shell-grid",
+    class: "sheetwrite-shell-grid",
     "aria-label": "Spreadsheet grid",
   });
   // A dense token scope, as the grid's own tab bar is: the sheet tabs and the
   // status derive from the inputs tabs.css sets on it.
   const bottom_row = h("div", {
-    className: "sheetwrite-scope sheetwrite-shell-row sheetwrite-shell-bottom-row",
+    class: "sheetwrite-scope sheetwrite-shell-row sheetwrite-shell-bottom-row",
     "data-density": "compact",
   });
   const root = h("div", "sheetwrite-shell", toolbar_row, formula_row, grid_host, bottom_row);

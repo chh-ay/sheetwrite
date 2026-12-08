@@ -18,21 +18,17 @@ export function dialogHeader(
     "button",
     {
       type: "button",
-      className: "sheetwrite-dialog-close sheetwrite-icon-button",
+      class: "sheetwrite-dialog-close sheetwrite-icon-button",
       "data-variant": "ghost",
       title: "Close",
       "aria-label": `Close ${title}`,
     },
-    h(
-      "span",
-      { className: "sheetwrite-icon-slot", "aria-hidden": "true" },
-      iconNode("close", icons),
-    ),
+    h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode("close", icons)),
   );
   const header = h(
     "div",
     "sheetwrite-dialog-header",
-    h("h2", { id: titleId, className: "sheetwrite-dialog-title" }, title),
+    h("h2", { id: titleId, class: "sheetwrite-dialog-title" }, title),
     close,
   );
   return { header, close };
