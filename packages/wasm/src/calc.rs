@@ -61,6 +61,7 @@ mod lexer;
 mod parser;
 mod relative;
 mod rename;
+mod signatures;
 mod structural;
 mod template;
 #[cfg(test)]

@@ -467,6 +467,11 @@ export function analyzeFormula(
   const references = findReferences(tokens);
   const error = syntaxError(text);
   const call = call_at(tokens, cursor, by_name);
+  const calls = checkCalls(tokens, by_name);
+  // The engine refuses a call Excel refuses at entry with the message the
+  // call's own diagnostic has, which marks the call instead of its `)`.
+  const repeated =
+    error !== null && calls.some((diagnostic) => diagnostic.message === error.message);
 
   return {
     tokens: public_tokens(tokens, references),
@@ -476,7 +481,7 @@ export function analyzeFormula(
       table_completion(tokens, text, cursor, names) ??
       choice_completion(tokens, text, cursor, call) ??
       name_completion(tokens, cursor, functions, names),
-    diagnostics: [...(error === null ? [] : [error]), ...checkCalls(tokens, by_name)].sort(
+    diagnostics: [...(error === null || repeated ? [] : [error]), ...calls].sort(
       (left, right) => left.from - right.from,
     ),
   };

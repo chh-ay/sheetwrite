@@ -241,7 +241,9 @@ const fn ascii_upper(byte: u8) -> u8 {
     }
 }
 
-fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
+/// How a registered upper-case function name sorts against `input`, a name
+/// in any letter case: by length, then byte by byte as upper case.
+pub(super) fn registered_name_cmp(registered: &str, input: &str) -> Ordering {
     let length_order = registered.len().cmp(&input.len());
 
     if length_order != Ordering::Equal {
