@@ -2,6 +2,7 @@
 //! (`BASE`, `DECIMAL`).
 
 use crate::calc::Func;
+use crate::convert::excel_integer;
 use crate::types::{EvalResult, FormulaError, Value};
 
 use super::super::functions::{number_arg, require_arity, text_arg, FuncAccumulator};
@@ -60,7 +61,14 @@ fn roman(values: &FuncAccumulator) -> Result<String, FormulaError> {
         return Err(FormulaError::Value);
     }
 
-    Ok(roman_text(number as u16, form as usize))
+    // The checks above keep both whole numbers inside the target types.
+    let whole_number = u16::try_from(excel_integer(number)?)
+        .ok()
+        .ok_or(FormulaError::Value)?;
+    let form_index = usize::try_from(excel_integer(form)?)
+        .ok()
+        .ok_or(FormulaError::Value)?;
+    Ok(roman_text(whole_number, form_index))
 }
 
 /// Writes each power of ten from the thousands down. A digit of 4 or 9 is a
@@ -162,7 +170,9 @@ fn radix_arg(values: &FuncAccumulator, index: usize) -> Result<u32, FormulaError
         return Err(FormulaError::Num);
     }
 
-    Ok(radix as u32)
+    u32::try_from(excel_integer(radix)?)
+        .ok()
+        .ok_or(FormulaError::Num)
 }
 
 /// BASE(number, radix, [`min_length`]): the digits of an integer from 0 to
@@ -178,17 +188,19 @@ fn base(values: &FuncAccumulator) -> Result<String, FormulaError> {
         return Err(FormulaError::Num);
     }
 
-    let mut rest = number as u64;
+    let mut rest = u64::try_from(excel_integer(number)?)
+        .ok()
+        .ok_or(FormulaError::Num)?;
     let mut digits = Vec::new();
 
     loop {
-        let digit = (rest % u64::from(radix)) as u32;
+        // The remainder is below the radix, at most 36.
+        let digit = u32::try_from(rest % u64::from(radix))
+            .ok()
+            .and_then(|digit| char::from_digit(digit, radix))
+            .unwrap_or('0');
 
-        digits.push(
-            char::from_digit(digit, radix)
-                .unwrap_or('0')
-                .to_ascii_uppercase(),
-        );
+        digits.push(digit.to_ascii_uppercase());
         rest /= u64::from(radix);
 
         if rest == 0 {
@@ -196,7 +208,10 @@ fn base(values: &FuncAccumulator) -> Result<String, FormulaError> {
         }
     }
 
-    let padding = (min_length as usize).saturating_sub(digits.len());
+    let digit_count = usize::try_from(excel_integer(min_length)?)
+        .ok()
+        .ok_or(FormulaError::Num)?;
+    let padding = digit_count.saturating_sub(digits.len());
     let mut text = "0".repeat(padding);
 
     text.extend(digits.iter().rev());
