@@ -11,8 +11,10 @@ import {
   type WorkbookSnapshot,
   type WorkbookTable,
 } from "@sheetwrite/core";
+import { unzipSync } from "fflate";
 
 import { sheetwriteWorkbookBackend, xlsxAddon } from "../src/index.js";
+import { readBackupFile } from "../src/model/backup-read.js";
 import { writeModelBackup } from "../src/model/container.js";
 import { packageProblems } from "./raw-opc.js";
 import {
@@ -667,4 +669,28 @@ it("imports the measures of Excel's model part, as far as the measure language e
     table: "orders",
     formula: "=SUM(Orders[Amount])",
   });
+});
+
+it("names the relationship to a column called ID `ID_`, as Excel does", async () => {
+  // Excel 16.0.20625 adds `_` to the attribute relationship of a column whose name Analysis
+  // Services reserves for a member property (ID, Key, Name, Unique_Name, Member_Name, …);
+  // under the bare name Excel refuses to refresh the model: "'ID' is one of the reserved words".
+  const saved = await toXlsxWorkbook(authored({ relationships: [orders_to_customers] }));
+  const item_data = unzipSync(saved)["xl/model/item.data"];
+  if (!item_data) throw new Error("the export wrote no data model");
+  const customers = readBackupFile(
+    item_data,
+    (path) => /\\Customers\.\d+\.dim\.xml$/u.test(path),
+    1 << 24,
+  );
+  if (!customers) throw new Error("the data model has no Customers dimension");
+  const relationships = [
+    ...new TextDecoder()
+      .decode(customers)
+      .matchAll(
+        /<AttributeRelationship><AttributeID>([^<]*)<\/AttributeID><Name>([^<]*)<\/Name>/gu,
+      ),
+  ].map(([, attribute, name]) => [attribute, name]);
+  expect(relationships).toContainEqual(["ID", "ID_"]);
+  expect(relationships).toContainEqual(["Region", "Region"]);
 });
