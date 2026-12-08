@@ -460,7 +460,7 @@ export const CAPABILITY_INVENTORY: readonly Capability[] = [
     testPath: FORMULAS_SPEC,
     sharedModules: [FORMULAS_SCENARIO],
     boundary:
-      "A formula shows #LOADING! until its family arrives. Function vectors such as HSTACK(SUM,AVERAGE) are not supported.",
+      "A formula shows #GETTING_DATA until its family arrives. Function vectors such as HSTACK(SUM,AVERAGE) are not supported.",
   },
   {
     id: "formulas.dynamic-arrays",

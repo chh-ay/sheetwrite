@@ -33,7 +33,7 @@ export function SpillDiagram() {
   );
 }
 
-/** Calculation engine › Paged data and #LOADING!. */
+/** Calculation engine › Paged data and #GETTING_DATA. */
 export function LoadingDiagram() {
   return (
     <PairsFigure
@@ -45,7 +45,7 @@ export function LoadingDiagram() {
             code: ["=SUM(B900:B910)"],
             lines: ["Rows 900–910 not loaded"],
           },
-          to: { title: "B1 shows #LOADING!", lines: ["Until the rows arrive"], tone: "muted" },
+          to: { title: "B1 shows #GETTING_DATA", lines: ["Until the rows arrive"], tone: "muted" },
         },
         {
           from: {
@@ -60,7 +60,7 @@ export function LoadingDiagram() {
       text={{
         title: "A formula that reads cells not loaded yet",
         description:
-          "With a windowed datasource, only some rows are in memory. A formula that reads cells that are not loaded yet shows #LOADING!, and calculates again when they arrive.",
+          "With a windowed datasource, only some rows are in memory. A formula that reads cells that are not loaded yet shows #GETTING_DATA, and calculates again when they arrive.",
       }}
     />
   );

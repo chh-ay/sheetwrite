@@ -516,7 +516,7 @@ export function renderFormulaFunctionPages(
     "",
     "## Engine families",
     "",
-    "- The engine loads its primary module first and each function family the first time a formula calls one of its functions. Until the family arrives, the formula shows `#LOADING!`; it then recalculates. To load families up front, see [Engine families](/docs/start/engine-families/).",
+    "- The engine loads its primary module first and each function family the first time a formula calls one of its functions. Until the family arrives, the formula shows `#GETTING_DATA`; it then recalculates. To load families up front, see [Engine families](/docs/start/engine-families/).",
     "- Formula assist suggests every function on this page, whether its family has loaded or not.",
     "- Numeric functions use binary64 arithmetic with function-specific domains and bounded numerical algorithms. Results do not promise unlimited tail accuracy or complete Excel, Google Sheets or OpenFormula parity.",
     "",

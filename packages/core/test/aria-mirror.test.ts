@@ -322,7 +322,7 @@ it("reads each cell as the canvas shows it, in the cell's number format", () => 
 });
 
 for (const [mode, stored] of [
-  ["paged", "#LOADING!"],
+  ["paged", "#GETTING_DATA"],
   ["dense", null],
 ] as const) {
   it(`reports the shown ${mode} rows loading until they arrive, and reads their cells as Loading`, async () => {

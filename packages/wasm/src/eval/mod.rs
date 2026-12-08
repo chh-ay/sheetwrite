@@ -1791,7 +1791,7 @@ impl CellStore {
         result
     }
 
-    /// An analysis function's call when its family evaluates it: `#LOADING!`
+    /// An analysis function's call when its family evaluates it: `#GETTING_DATA`
     /// while the family is not resident, an array call through the family's
     /// array hooks, a call its family evaluates from the arguments' trees,
     /// and the sums of squares streamed from their ranges. `None` leaves the

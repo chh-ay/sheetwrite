@@ -1058,7 +1058,7 @@ describe("paged datasource storage", () => {
     store.applyTransaction({
       patches: [set_formula(addr(0, 2), "=A1")],
     });
-    expect(store.getCell(addr(0, 2)).resolved).toBe("#LOADING!");
+    expect(store.getCell(addr(0, 2)).resolved).toBe("#GETTING_DATA");
     expect(store.queryCapability("s1").status).toBe("incomplete");
     expect(() => store.exportSnapshot()).toThrow(IncompleteDataError);
     store.dispose();
@@ -1189,8 +1189,8 @@ describe("paged datasource storage", () => {
     store.applyTransaction({
       patches: [set_formula(addr(0, 2), "=B5001+1"), set_ref(addr(1, 2), addr(5000, 1))],
     });
-    expect(store.getCell(addr(0, 2)).resolved).toBe("#LOADING!");
-    expect(store.getCell(addr(1, 2)).resolved).toBe("#LOADING!");
+    expect(store.getCell(addr(0, 2)).resolved).toBe("#GETTING_DATA");
+    expect(store.getCell(addr(1, 2)).resolved).toBe("#GETTING_DATA");
     expect(store.getCellLoadState(addr(0, 2))).toBe("local-edit");
     expect(store.getCellLoadState(addr(1, 2))).toBe("local-edit");
 
