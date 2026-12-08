@@ -2,6 +2,7 @@
 
 use crate::calc::Func;
 use crate::convert::div_floor;
+use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
 use crate::types::FormulaError;
 use crate::types::{EvalResult, Value};
 
@@ -51,9 +52,10 @@ pub(super) fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
     let shifted_month = month + if month > 2 { -3 } else { 9 };
-    let day_of_year = (153 * shifted_month + 2).div_euclid(5) + day - 1;
-    let day_of_era =
-        year_of_era * 365 + year_of_era.div_euclid(4) - year_of_era.div_euclid(100) + day_of_year;
+    let day_of_year = div_floor_nonnegative(153 * shifted_month + 2, 5) + day - 1;
+    let day_of_era = year_of_era * 365 + div_floor_nonnegative(year_of_era, 4)
+        - div_floor_nonnegative(year_of_era, 100)
+        + day_of_year;
     era * 146_097 + day_of_era - 719_468
 }
 
@@ -61,14 +63,18 @@ fn civil_from_days(days: i64) -> YearMonthDay {
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era.div_euclid(1_460) + day_of_era.div_euclid(36_524)
-        - day_of_era.div_euclid(146_096))
-    .div_euclid(365);
+    let year_of_era = div_floor_nonnegative(
+        day_of_era - div_floor_nonnegative(day_of_era, 1_460)
+            + div_floor_nonnegative(day_of_era, 36_524)
+            - div_floor_nonnegative(day_of_era, 146_096),
+        365,
+    );
     let mut year = year_of_era + era * 400;
-    let day_of_year =
-        day_of_era - (365 * year_of_era + year_of_era.div_euclid(4) - year_of_era.div_euclid(100));
-    let shifted_month = (5 * day_of_year + 2).div_euclid(153);
-    let day = day_of_year - (153 * shifted_month + 2).div_euclid(5) + 1;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + div_floor_nonnegative(year_of_era, 4)
+            - div_floor_nonnegative(year_of_era, 100));
+    let shifted_month = div_floor_nonnegative(5 * day_of_year + 2, 153);
+    let day = day_of_year - div_floor_nonnegative(153 * shifted_month + 2, 5) + 1;
     let month = shifted_month + if shifted_month < 10 { 3 } else { -9 };
     year += i64::from(month <= 2);
     YearMonthDay { year, month, day }
@@ -229,7 +235,7 @@ pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
             if !(1..=12).contains(&hour) {
                 return None;
             }
-            hour = hour.rem_euclid(12);
+            hour = rem_floor_nonnegative(hour, 12);
             if pm {
                 hour += 12;
             }
@@ -650,7 +656,7 @@ pub(super) fn iso_week_number(serial: i64) -> Result<i64, FormulaError> {
     let iso_year = civil_from_days(thursday).year;
     let january_fourth = days_from_civil(iso_year, 1, 4);
     let week_one_monday = january_fourth - (january_fourth + 3).rem_euclid(7);
-    Ok((thursday - week_one_monday).div_euclid(7) + 1)
+    Ok(div_floor_nonnegative(thursday - week_one_monday, 7) + 1)
 }
 
 fn week_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
@@ -748,14 +754,14 @@ fn workday(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     };
     while lower < upper {
         if days > 0 {
-            let middle = lower + (upper - lower).div_euclid(2);
+            let middle = lower + div_floor_nonnegative(upper - lower, 2);
             if working_days_between(current + 1, middle)? >= requested {
                 upper = middle;
             } else {
                 lower = middle + 1;
             }
         } else {
-            let middle = lower + (upper - lower + 1).div_euclid(2);
+            let middle = lower + div_floor_nonnegative(upper - lower + 1, 2);
             if working_days_between(middle, current - 1)? >= requested {
                 lower = middle;
             } else {
@@ -771,13 +777,13 @@ fn cyclic_weekdays(start: i64, end: i64) -> Result<i64, FormulaError> {
         return Ok(0);
     }
     let length = end - start + 1;
-    let mut count = length.div_euclid(7) * 5;
+    let mut count = div_floor_nonnegative(length, 7) * 5;
     let mut weekday = sunday_zero_weekday(start)?;
-    for _ in 0..length.rem_euclid(7) {
+    for _ in 0..rem_floor_nonnegative(length, 7) {
         if !matches!(weekday, 0 | 6) {
             count += 1;
         }
-        weekday = (weekday + 1).rem_euclid(7);
+        weekday = rem_floor_nonnegative(weekday + 1, 7);
     }
     Ok(count)
 }
@@ -951,9 +957,9 @@ fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, Form
     let serial = temporal_serial(values.arg_value(0).ok_or(FormulaError::Value)?)?;
     let total_seconds = (serial.rem_euclid(1.0) * SECONDS_PER_DAY as f64 + 1e-9).floor() as i64;
     Ok(match component {
-        Func::Hour => total_seconds.div_euclid(3_600),
-        Func::Minute => total_seconds.rem_euclid(3_600).div_euclid(60),
-        Func::Second => total_seconds.rem_euclid(60),
+        Func::Hour => div_floor_nonnegative(total_seconds, 3_600),
+        Func::Minute => div_floor_nonnegative(rem_floor_nonnegative(total_seconds, 3_600), 60),
+        Func::Second => rem_floor_nonnegative(total_seconds, 60),
         _ => unreachable!(),
     } as f64)
 }

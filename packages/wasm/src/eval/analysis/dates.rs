@@ -1,5 +1,7 @@
 //! Extra calendar functions for the full engine.
 
+use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
+
 use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
@@ -161,8 +163,8 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
 fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) -> i64 {
     let length = end - start + 1;
     let per_week = weekend.iter().filter(|&&is_weekend| !is_weekend).count() as i64;
-    let mut count = length.div_euclid(DAYS_PER_WEEK) * per_week;
-    for offset in 0..length.rem_euclid(DAYS_PER_WEEK) {
+    let mut count = div_floor_nonnegative(length, DAYS_PER_WEEK) * per_week;
+    for offset in 0..rem_floor_nonnegative(length, DAYS_PER_WEEK) {
         count += i64::from(!weekend[weekday(start + offset)]);
     }
     // The holidays are sorted, deduplicated working days, so two binary searches count
@@ -203,7 +205,7 @@ fn workday_offset(
         return Err(FormulaError::Num);
     }
     while low < high {
-        let middle = low + (high - low).div_euclid(2);
+        let middle = low + div_floor_nonnegative(high - low, 2);
         if (count(middle) as u64) < remaining {
             low = middle + 1;
         } else {
@@ -233,8 +235,8 @@ fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
     match unit {
         _ if unit.eq_ignore_ascii_case("D") => Ok(end - start),
         _ if unit.eq_ignore_ascii_case("M") => Ok(months),
-        _ if unit.eq_ignore_ascii_case("Y") => Ok(months.div_euclid(MONTHS_PER_YEAR)),
-        _ if unit.eq_ignore_ascii_case("YM") => Ok(months.rem_euclid(MONTHS_PER_YEAR)),
+        _ if unit.eq_ignore_ascii_case("Y") => Ok(div_floor_nonnegative(months, MONTHS_PER_YEAR)),
+        _ if unit.eq_ignore_ascii_case("YM") => Ok(rem_floor_nonnegative(months, MONTHS_PER_YEAR)),
         _ if unit.eq_ignore_ascii_case("MD") => {
             if end_day >= start_day {
                 return Ok(end_day - start_day);
