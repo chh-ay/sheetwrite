@@ -259,17 +259,32 @@ const ORCHARD: &[&[&str]] = &[
     &["Apple", "8", "9", "6", "45"],
 ];
 
-/// [`ORCHARD`] with `edits` applied: `(row, col, input)` from 0.
+/// One input written over [`ORCHARD`], at a row and column from 0.
 #[cfg(feature = "analysis")]
-fn orchard_with(edits: &[(usize, usize, &'static str)]) -> Vec<Vec<&'static str>> {
+struct CellEdit {
+    row: usize,
+    col: usize,
+    input: &'static str,
+}
+
+#[cfg(feature = "analysis")]
+impl CellEdit {
+    const fn new(row: usize, col: usize, input: &'static str) -> Self {
+        Self { row, col, input }
+    }
+}
+
+/// [`ORCHARD`] with `edits` applied.
+#[cfg(feature = "analysis")]
+fn orchard_with(edits: &[CellEdit]) -> Vec<Vec<&'static str>> {
     const ROWS: usize = 16;
     const COLS: usize = 6;
     let mut grid = vec![vec![""; COLS]; ROWS];
     for (row, cells) in ORCHARD.iter().enumerate() {
         grid[row][..cells.len()].copy_from_slice(cells);
     }
-    for &(row, col, input) in edits {
-        grid[row][col] = input;
+    for edit in edits {
+        grid[edit.row][edit.col] = edit.input;
     }
     grid
 }
@@ -285,7 +300,11 @@ fn rows<'a>(grid: &'a [Vec<&'a str>]) -> Vec<&'a [&'a str]> {
 #[allow(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn database_functions() {
-    let examples = orchard_with(&[(2, 1, ">12"), (12, 0, "Tree"), (13, 0, "'=Absent")]);
+    let examples = orchard_with(&[
+        CellEdit::new(2, 1, ">12"),
+        CellEdit::new(12, 0, "Tree"),
+        CellEdit::new(13, 0, "'=Absent"),
+    ]);
     assert_results_on(
         &rows(&orchard_with(&[])),
         &[
@@ -306,10 +325,10 @@ fn database_functions() {
     // Filter height, not age, so the counts can tell text ages apart.
     assert_results_on(
         &rows(&orchard_with(&[
-            (1, 2, ""),
-            (7, 2, "N/A"),
-            (9, 1, "12"),
-            (9, 2, "11"),
+            CellEdit::new(1, 2, ""),
+            CellEdit::new(7, 2, "N/A"),
+            CellEdit::new(9, 1, "12"),
+            CellEdit::new(9, 2, "11"),
         ])),
         &[
             ("=DCOUNT(A4:E10,\"Age\",A1:F2)", "1"),
@@ -339,12 +358,12 @@ fn database_functions() {
         ],
     );
     let fields = orchard_with(&[
-        (12, 0, "Tree"),
-        (13, 0, "'=Cherry"),
-        (6, 3, "=1/0"),
-        (14, 0, "Tree"),
-        (15, 0, "'=Absent"),
-        (3, 5, "Optional"),
+        CellEdit::new(12, 0, "Tree"),
+        CellEdit::new(13, 0, "'=Cherry"),
+        CellEdit::new(6, 3, "=1/0"),
+        CellEdit::new(14, 0, "Tree"),
+        CellEdit::new(15, 0, "'=Absent"),
+        CellEdit::new(3, 5, "Optional"),
     ]);
     assert_results_on(
         &rows(&fields),

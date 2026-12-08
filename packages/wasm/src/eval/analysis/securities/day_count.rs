@@ -5,7 +5,7 @@
 //! coupon dates step back from maturity one period at a time, so a day that
 //! a short month clamps stays clamped.
 
-use super::super::super::date::{date_parts, date_serial, days_from_civil};
+use super::super::super::date::{date_parts, date_serial, days_from_civil, YearMonthDay};
 use crate::types::FormulaError;
 
 const MONTHS_PER_YEAR: i64 = 12;
@@ -139,7 +139,7 @@ impl Date {
             return Ok(Self::DAY_ZERO);
         }
 
-        let (year, month, day) = date_parts(whole).ok_or(FormulaError::Value)?;
+        let YearMonthDay { year, month, day } = date_parts(whole).ok_or(FormulaError::Value)?;
 
         Ok(Self { year, month, day })
     }

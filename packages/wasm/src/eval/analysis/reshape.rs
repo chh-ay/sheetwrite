@@ -15,11 +15,12 @@ use super::super::matrix::{
     optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_CELLS, SPILL_MAX_COLS,
     SPILL_MAX_RECOMPUTE_CELLS, SPILL_MAX_ROWS, UNKNOWN_SIZE_PRECHARGE,
 };
+use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::{EvalAt, EvalPass};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
-use crate::types::{FormulaError, Value, MAX_FUNCTION_ARGS};
+use crate::types::{FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 family_functions! {
     EXPAND,
@@ -155,20 +156,23 @@ fn source_extent(
     ast: &Ast,
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<Option<(usize, usize)>, FormulaError> {
+) -> FormulaResult<Option<Extent>> {
     if !is_array_argument(ast, pass.shapes(store.name_scope(sheet))) {
-        return Ok(Some((1, 1)));
+        return Ok(Some(Extent::CELL));
     }
     if let Ast::Func(Func::Analysis(id), args, _) = ast {
         if let Some(function) = reshape_function(*id) {
             return Ok(match estimate(store, function, args, sheet, pass)? {
-                Estimate::Exact { rows, cols } => Some((rows, cols)),
+                Estimate::Exact { rows, cols } => Some(Extent { rows, cols }),
                 Estimate::Approximate { .. } | Estimate::Unknown => None,
             });
         }
     }
     match store.matrix_shape(ast, sheet, pass) {
-        Ok((rows, cols, _)) => Ok(Some((rows, cols))),
+        Ok(shape) => Ok(Some(Extent {
+            rows: shape.rows,
+            cols: shape.cols,
+        })),
         Err(error) if range_from_ast(ast, store.name_scope(sheet)).is_some() => Err(error),
         Err(_) => match store.dynamic_array_bound(ast, sheet, pass) {
             Some(Err(error)) => Err(error),
@@ -204,13 +208,13 @@ fn wrap_extent(cells: usize, wrap_count: f64) -> (usize, usize) {
 
 fn stack_extent(
     function: Function,
-    extents: impl Iterator<Item = Result<Option<(usize, usize)>, FormulaError>>,
-) -> Result<Option<(usize, usize)>, FormulaError> {
+    extents: impl Iterator<Item = FormulaResult<Option<Extent>>>,
+) -> FormulaResult<Option<Extent>> {
     let is_horizontal = function == Function::HSTACK;
     let mut joined = 0usize;
     let mut widest = 0usize;
     for extent in extents {
-        let Some((rows, cols)) = extent? else {
+        let Some(Extent { rows, cols }) = extent? else {
             return Ok(None);
         };
         let (along, across) = if is_horizontal {
@@ -222,9 +226,15 @@ fn stack_extent(
         widest = widest.max(across);
     }
     Ok(Some(if is_horizontal {
-        (widest, joined)
+        Extent {
+            rows: widest,
+            cols: joined,
+        }
     } else {
-        (joined, widest)
+        Extent {
+            rows: joined,
+            cols: widest,
+        }
     }))
 }
 
@@ -243,12 +253,16 @@ fn estimate(
                 args.iter()
                     .map(|ast| source_extent(store, ast, sheet, pass)),
             )? {
-                Some((rows, cols)) => Estimate::Exact { rows, cols },
+                Some(Extent { rows, cols }) => Estimate::Exact { rows, cols },
                 None => Estimate::Unknown,
             },
         );
     }
-    let Some((source_rows, source_cols)) = source_extent(store, &args[0], sheet, pass)? else {
+    let Some(Extent {
+        rows: source_rows,
+        cols: source_cols,
+    }) = source_extent(store, &args[0], sheet, pass)?
+    else {
         return Ok(Estimate::Unknown);
     };
     let cells = source_rows
@@ -334,7 +348,7 @@ pub(super) fn shape(
     args: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
+) -> FormulaResult<ArrayShape> {
     let (rows, cols) = match estimate(store, function, args, sheet, pass)? {
         Estimate::Exact { rows, cols } => (rows, cols),
         Estimate::Approximate {
@@ -350,8 +364,7 @@ pub(super) fn shape(
         }
         Estimate::Unknown => (SPILL_MAX_CELLS, 1),
     };
-    let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
-    Ok((rows, cols, cells))
+    ArrayShape::of(rows, cols)
 }
 
 pub(super) fn bound(
@@ -729,12 +742,14 @@ fn expand(
 }
 
 fn stack(function: Function, inputs: &Inputs) -> Result<EvalMatrix, FormulaError> {
-    let (rows, cols) = stack_extent(
+    let Extent { rows, cols } = stack_extent(
         function,
-        inputs
-            .matrices
-            .iter()
-            .map(|matrix| Ok(Some((matrix.rows, matrix.cols)))),
+        inputs.matrices.iter().map(|matrix| {
+            Ok(Some(Extent {
+                rows: matrix.rows,
+                cols: matrix.cols,
+            }))
+        }),
     )?
     .ok_or(FormulaError::Value)?;
     let mut values = inputs.reserve(rows, cols)?;

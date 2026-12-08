@@ -9,10 +9,10 @@
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 
-use crate::cells::{payload_num, CellStorage};
+use crate::cells::{payload_num, CellStorage, RawCells};
 use crate::types::{
-    string_from_pool_ref, FormulaError, StringStorage, Value, KIND_BOOL, KIND_ERROR, KIND_NUMBER,
-    KIND_STRING,
+    string_from_pool_ref, FormulaError, FormulaResult, StringStorage, Value, KIND_BOOL, KIND_ERROR,
+    KIND_NUMBER, KIND_STRING,
 };
 
 use super::criteria::WildcardPattern;
@@ -158,8 +158,6 @@ fn compare(left_entry: Entry<'_>, right_entry: Entry<'_>) -> Result<Ordering, Fo
     }
 }
 
-type SearchResult = Result<Option<usize>, FormulaError>;
-
 /// What every search reads: a list's length and its entries by position.
 /// Each list type gets its own copy of the searches, so the dense loops
 /// stay as tight as they are without paged sheets.
@@ -170,7 +168,11 @@ pub(super) trait SearchList {
 
     /// [`exact_match`]'s plain scan for a finite number key, when the list
     /// has a faster one than an entry per position.
-    fn number_scan(&self, _key: f64, _search_reverse: bool) -> Option<SearchResult> {
+    fn number_scan(
+        &self,
+        _key: f64,
+        _search_reverse: bool,
+    ) -> Option<FormulaResult<Option<usize>>> {
         None
     }
 }
@@ -216,7 +218,7 @@ impl SearchList for ListView<'_> {
         }
     }
 
-    fn number_scan(&self, key: f64, search_reverse: bool) -> Option<SearchResult> {
+    fn number_scan(&self, key: f64, search_reverse: bool) -> Option<FormulaResult<Option<usize>>> {
         match self {
             Self::Storage { .. } => Some(storage_number_scan(self, key, search_reverse)),
             Self::Values(_) => None,
@@ -237,7 +239,7 @@ pub(crate) struct LookupStates {
 /// search state of its list.
 #[derive(Default)]
 pub(crate) struct LookupRangeState {
-    pub(super) source: Option<Result<Option<StorageRange>, FormulaError>>,
+    pub(super) source: Option<FormulaResult<Option<StorageRange>>>,
     pub(super) search: SearchState,
 }
 
@@ -305,7 +307,7 @@ pub(crate) struct StorageRange {
 }
 
 use super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
-use super::{bool_from_value, lookup_modes, EvalAt, EvalPass};
+use super::{bool_from_value, lookup_modes, EvalAt, EvalPass, LookupModes};
 use crate::calc::{Ast, Func};
 use crate::store::CellStore;
 use crate::types::{CellRange, EvalResult, FORMULA_RECURSION_LIMIT, LITERAL_KIND_BITS};
@@ -350,7 +352,7 @@ impl LookupArg {
                 let index = range.first + col * range.row_count + row;
                 let (kind, payload) = match cells.dense_sources() {
                     Some(sources) => {
-                        let (kinds, payloads) = sources.raw();
+                        let RawCells { kinds, payloads } = sources.raw();
                         (kinds[index], payloads[index])
                     }
                     None => cells.source_at(index),
@@ -449,7 +451,10 @@ impl CellStore {
                 if lookup_rows != 1 && lookup_cols != 1 {
                     return Err(FormulaError::Value);
                 }
-                let (match_mode, search_mode) = lookup_modes(
+                let LookupModes {
+                    match_mode,
+                    search_mode,
+                } = lookup_modes(
                     optional_ast(args, 2).map(|arg| scalar(arg, pass)),
                     optional_ast(args, 3).map(|arg| scalar(arg, pass)),
                 )?;
@@ -518,7 +523,10 @@ impl CellStore {
                 if lookup.len() != result.len() || (lookup_rows != 1 && lookup_cols != 1) {
                     return Err(FormulaError::Value);
                 }
-                let (match_mode, search_mode) = lookup_modes(
+                let LookupModes {
+                    match_mode,
+                    search_mode,
+                } = lookup_modes(
                     optional_ast(args, 4).map(|arg| scalar(arg, pass)),
                     optional_ast(args, 5).map(|arg| scalar(arg, pass)),
                 )?;
@@ -575,7 +583,7 @@ impl CellStore {
                     };
                     return find_match(&list, key, match_mode, search_mode, state);
                 };
-                let (kinds, payloads) = sources.raw();
+                let RawCells { kinds, payloads } = sources.raw();
                 let list = ListView::Storage {
                     kinds,
                     payloads,
@@ -677,7 +685,7 @@ impl CellStore {
             return self.paged_storage_range(sheet, (row_start, col_start), (rows, cols), total);
         };
 
-        let (kinds, payloads) = sources.raw();
+        let RawCells { kinds, payloads } = sources.raw();
         let mut payload_bytes = total
             .checked_mul(std::mem::size_of::<Value>())
             .ok_or(FormulaError::Num)?;

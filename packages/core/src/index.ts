@@ -258,6 +258,7 @@ export type {
   ChartColors,
   ChartDash,
   ChartDataLabels,
+  ChartDataTable,
   ChartDefinition,
   ChartKind,
   ChartLabelPosition,

@@ -1,11 +1,11 @@
 //! Extra calendar functions for the full engine.
 
-use super::super::date::{date_parts, date_serial, iso_week_number};
+use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
 use super::args::integer_arg;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     DATEDIF,
@@ -32,13 +32,12 @@ const DAYS_PER_WEEK: i64 = 7;
 const MONTHS_PER_YEAR: i64 = 12;
 
 const DAYS_COMMON_YEAR: i64 = 365;
-type DateResult = Result<i64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |result| Value::number(result as f64))
 }
 
-fn serial_value(value: &Value) -> DateResult {
+fn serial_value(value: &Value) -> FormulaResult<i64> {
     let number = match value {
         Value::Text(text) => match year_first_date(text) {
             Some(serial) => serial,
@@ -63,14 +62,14 @@ fn year_first_date(text: &str) -> Option<f64> {
         return None;
     }
     let serial = date_serial(year, month, day).ok()?;
-    (date_parts(serial) == Some((year, month, day))).then_some(serial)
+    (date_parts(serial) == Some(YearMonthDay { year, month, day })).then_some(serial)
 }
 
-fn serial_arg(values: &FuncAccumulator, index: usize) -> DateResult {
+fn serial_arg(values: &FuncAccumulator, index: usize) -> FormulaResult<i64> {
     serial_value(values.arg_value(index).ok_or(FormulaError::Value)?)
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> DateResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<i64> {
     match function {
         Function::DATEDIF => {
             require_arity(values, 3, 3)?;
@@ -172,7 +171,12 @@ fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) ->
     count - (last - first) as i64
 }
 
-fn workday_offset(start: i64, offset: i64, weekend: &[bool; 7], holidays: &[i64]) -> DateResult {
+fn workday_offset(
+    start: i64,
+    offset: i64,
+    weekend: &[bool; 7],
+    holidays: &[i64],
+) -> FormulaResult<i64> {
     if weekend.iter().all(|&is_weekend| is_weekend) {
         return Err(FormulaError::Value);
     }
@@ -208,12 +212,20 @@ fn workday_offset(start: i64, offset: i64, weekend: &[bool; 7], holidays: &[i64]
     Ok(start + direction * low)
 }
 
-fn datedif(start: i64, end: i64, unit: &str) -> DateResult {
+fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
     if start > end {
         return Err(FormulaError::Num);
     }
-    let (start_year, start_month, start_day) = date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let (end_year, end_month, end_day) = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay {
+        year: start_year,
+        month: start_month,
+        day: start_day,
+    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay {
+        year: end_year,
+        month: end_month,
+        day: end_day,
+    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
     let months = (end_year - start_year) * MONTHS_PER_YEAR + end_month
         - start_month
         - i64::from(end_day < start_day);
@@ -227,7 +239,9 @@ fn datedif(start: i64, end: i64, unit: &str) -> DateResult {
                 return Ok(end_day - start_day);
             }
             let previous_last = date_serial(end_year, end_month, 1)? as i64 - 1;
-            let previous_days = date_parts(previous_last as f64).ok_or(FormulaError::Num)?.2;
+            let previous_days = date_parts(previous_last as f64)
+                .ok_or(FormulaError::Num)?
+                .day;
             Ok(previous_days + end_day - start_day)
         }
         _ if unit.eq_ignore_ascii_case("YD") => {

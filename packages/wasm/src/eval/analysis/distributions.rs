@@ -2,7 +2,7 @@
 
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::args::{bool_arg, number_arg};
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     BETA_DIST = "BETA.DIST",
@@ -54,8 +54,6 @@ const HALF: f64 = 0.5;
 /// The relative rounding error of a continued-fraction cumulative
 /// probability.
 const CUMULATIVE_TOLERANCE: f64 = 64.0 * f64::EPSILON;
-
-type NumberResult = Result<f64, FormulaError>;
 
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {
@@ -112,7 +110,7 @@ const fn arity(function: Function) -> (usize, usize) {
 
 /// `function` of the first argument `input` and the rest of `values`, by the
 /// distribution family it belongs to.
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     let (minimum, maximum) = arity(function);
     require_arity(values, minimum, maximum)?;
     let input = number_arg(values, 0, None)?;
@@ -162,7 +160,7 @@ fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
 
 /// NORM.DIST, NORM.INV, LOGNORM.DIST, LOGNORM.INV and STANDARDIZE, of a mean
 /// and a standard deviation.
-fn normal(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn normal(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let mean = number_arg(values, 1, None)?;
     let deviation = number_arg(values, 2, None)?;
     ensure(deviation > 0.0)?;
@@ -185,7 +183,7 @@ fn normal(function: Function, input: f64, values: &FuncAccumulator) -> NumberRes
 }
 
 /// Student's t distribution: T.DIST, T.DIST.2T, T.DIST.RT, T.INV and T.INV.2T.
-fn student(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn student(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let degrees = degrees_arg(values, 1)?;
     if function == Function::T_INV {
         student_inverse(input, degrees)
@@ -212,7 +210,7 @@ fn student(function: Function, input: f64, values: &FuncAccumulator) -> NumberRe
 
 /// The chi-squared distribution: CHISQ.DIST, CHISQ.DIST.RT, CHISQ.INV and
 /// CHISQ.INV.RT.
-fn chi_square(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn chi_square(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let shape = degrees_arg(values, 1)? * HALF;
     let is_right = matches!(function, Function::CHISQ_DIST_RT | Function::CHISQ_INV_RT);
     if matches!(function, Function::CHISQ_INV | Function::CHISQ_INV_RT) {
@@ -228,7 +226,7 @@ fn chi_square(function: Function, input: f64, values: &FuncAccumulator) -> Numbe
 }
 
 /// The F distribution: F.DIST, F.DIST.RT, F.INV and F.INV.RT.
-fn fisher_snedecor(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn fisher_snedecor(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let numerator = degrees_arg(values, 1)?;
     let denominator = degrees_arg(values, 2)?;
     let is_right = matches!(function, Function::F_DIST_RT | Function::F_INV_RT);
@@ -256,7 +254,7 @@ fn fisher_snedecor(function: Function, input: f64, values: &FuncAccumulator) -> 
 }
 
 /// GAMMA.DIST and GAMMA.INV, of a shape and a scale.
-fn gamma_family(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn gamma_family(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let shape = number_arg(values, 1, None)?;
     let scale = number_arg(values, 2, None)?;
     ensure(shape > 0.0 && scale > 0.0)?;
@@ -273,7 +271,7 @@ fn gamma_family(function: Function, input: f64, values: &FuncAccumulator) -> Num
 }
 
 /// BETA.DIST and BETA.INV, of alpha, beta and optional bounds.
-fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let alpha = number_arg(values, 1, None)?;
     let beta = number_arg(values, 2, None)?;
     let is_inverse = function == Function::BETA_INV;
@@ -298,7 +296,7 @@ fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> Numb
 }
 
 /// BINOM.DIST of `input` successes.
-fn binomial(input: f64, values: &FuncAccumulator) -> NumberResult {
+fn binomial(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let successes = input.trunc();
     let trials = number_arg(values, 1, None)?.trunc();
     let probability = number_arg(values, 2, None)?;
@@ -331,7 +329,7 @@ fn binomial(input: f64, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// POISSON.DIST of `input` occurrences.
-fn poisson(input: f64, values: &FuncAccumulator) -> NumberResult {
+fn poisson(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let occurrences = input.trunc();
     let mean = number_arg(values, 1, None)?;
     ensure(input >= 0.0 && mean >= 0.0)?;
@@ -345,7 +343,7 @@ fn poisson(input: f64, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// EXPON.DIST at `input`.
-fn exponential(input: f64, values: &FuncAccumulator) -> NumberResult {
+fn exponential(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let rate = number_arg(values, 1, None)?;
     ensure(input >= 0.0 && rate > 0.0)?;
     if bool_arg(values, 2, None)? {
@@ -356,7 +354,7 @@ fn exponential(input: f64, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// WEIBULL.DIST at `input`.
-fn weibull(input: f64, values: &FuncAccumulator) -> NumberResult {
+fn weibull(input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let shape = number_arg(values, 1, None)?;
     let scale = number_arg(values, 2, None)?;
     ensure(input >= 0.0 && shape > 0.0 && scale > 0.0)?;
@@ -372,7 +370,7 @@ fn weibull(input: f64, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// CONFIDENCE.NORM and CONFIDENCE.T at significance `input`.
-fn confidence(function: Function, input: f64, values: &FuncAccumulator) -> NumberResult {
+fn confidence(function: Function, input: f64, values: &FuncAccumulator) -> FormulaResult<f64> {
     let deviation = number_arg(values, 1, None)?;
     let size = number_arg(values, 2, None)?.trunc();
     ensure(input > 0.0 && input < 1.0 && deviation > 0.0 && size >= 1.0)?;
@@ -395,7 +393,7 @@ pub(super) const fn ensure(is_valid: bool) -> Result<(), FormulaError> {
     }
 }
 
-pub(super) fn degrees_arg(values: &FuncAccumulator, index: usize) -> NumberResult {
+pub(super) fn degrees_arg(values: &FuncAccumulator, index: usize) -> FormulaResult<f64> {
     let degrees = number_arg(values, index, None)?.trunc();
     ensure((1.0..=MAX_DEGREES).contains(&degrees))?;
     Ok(degrees)
@@ -429,7 +427,7 @@ pub(super) fn log_gamma(input: f64) -> f64 {
     LOG_SQRT_TWO_PI + (shifted + HALF) * base.ln() - base + sum.ln()
 }
 
-fn gamma(input: f64) -> NumberResult {
+fn gamma(input: f64) -> FormulaResult<f64> {
     ensure(input != 0.0 && !(input < 0.0 && input == input.trunc()))?;
     let magnitude = log_gamma(input).exp();
     Ok(if input < 0.0 {
@@ -443,7 +441,7 @@ fn log_beta(alpha: f64, beta: f64) -> f64 {
     log_gamma(alpha) + log_gamma(beta) - log_gamma(alpha + beta)
 }
 
-fn gamma_density(input: f64, shape: f64, scale: f64) -> NumberResult {
+fn gamma_density(input: f64, shape: f64, scale: f64) -> FormulaResult<f64> {
     if input == 0.0 {
         ensure(shape >= 1.0)?;
         return Ok(if shape == 1.0 { 1.0 / scale } else { 0.0 });
@@ -465,7 +463,7 @@ fn fraction_floor(value: f64) -> f64 {
 // Uses the series for P when input < shape + 1, and the modified Lentz continued fraction for Q
 // otherwise; the other tail is 1 minus the computed one. A very small tail lies in the
 // region that computes it directly, so it keeps its precision.
-pub(super) fn gamma_probability(shape: f64, input: f64, is_right: bool) -> NumberResult {
+pub(super) fn gamma_probability(shape: f64, input: f64, is_right: bool) -> FormulaResult<f64> {
     if input == 0.0 {
         return Ok(if is_right { 1.0 } else { 0.0 });
     }
@@ -480,7 +478,7 @@ fn gamma_probability_with_log(
     input: f64,
     is_right: bool,
     log_shape: f64,
-) -> NumberResult {
+) -> FormulaResult<f64> {
     if input == 0.0 {
         return Ok(if is_right { 1.0 } else { 0.0 });
     }
@@ -520,7 +518,7 @@ fn gamma_probability_with_log(
     Err(FormulaError::Num)
 }
 
-fn beta_fraction(input: f64, alpha: f64, beta: f64) -> NumberResult {
+fn beta_fraction(input: f64, alpha: f64, beta: f64) -> FormulaResult<f64> {
     let total = alpha + beta;
     let mut forward = 1.0;
     let mut reciprocal = 1.0 / fraction_floor(1.0 - total * input / (alpha + 1.0));
@@ -544,7 +542,7 @@ fn beta_fraction(input: f64, alpha: f64, beta: f64) -> NumberResult {
     Err(FormulaError::Num)
 }
 
-pub(super) fn beta_probability(input: f64, alpha: f64, beta: f64) -> NumberResult {
+pub(super) fn beta_probability(input: f64, alpha: f64, beta: f64) -> FormulaResult<f64> {
     if input <= 0.0 {
         return Ok(0.0);
     }
@@ -559,7 +557,7 @@ fn beta_probability_with_log(
     alpha: f64,
     beta: f64,
     log_normalizer: f64,
-) -> NumberResult {
+) -> FormulaResult<f64> {
     if input <= 0.0 {
         return Ok(0.0);
     }
@@ -575,7 +573,7 @@ fn beta_probability_with_log(
     Ok(probability.clamp(0.0, 1.0))
 }
 
-fn beta_density(input: f64, alpha: f64, beta: f64) -> NumberResult {
+fn beta_density(input: f64, alpha: f64, beta: f64) -> FormulaResult<f64> {
     if input == 0.0 {
         ensure(alpha >= 1.0)?;
         return Ok(if alpha == 1.0 { beta } else { 0.0 });
@@ -594,12 +592,12 @@ fn normal_density(input: f64) -> f64 {
     (-input * input * HALF - LOG_SQRT_TWO_PI).exp()
 }
 
-pub(super) fn normal_cdf(input: f64) -> NumberResult {
+pub(super) fn normal_cdf(input: f64) -> FormulaResult<f64> {
     let tail = HALF * gamma_probability(HALF, input * input * HALF, true)?;
     Ok(if input < 0.0 { tail } else { 1.0 - tail })
 }
 
-fn normal_inverse(probability: f64) -> NumberResult {
+fn normal_inverse(probability: f64) -> FormulaResult<f64> {
     ensure(probability > 0.0 && probability < 1.0)?;
     let is_negative = probability < HALF;
     let tail = if is_negative {
@@ -616,11 +614,11 @@ fn normal_inverse(probability: f64) -> NumberResult {
     Ok(if is_negative { -quantile } else { quantile })
 }
 
-pub(super) fn student_tail(input: f64, degrees: f64) -> NumberResult {
+pub(super) fn student_tail(input: f64, degrees: f64) -> FormulaResult<f64> {
     Ok(HALF * beta_probability(degrees / (degrees + input * input), degrees * HALF, HALF)?)
 }
 
-fn student_inverse(probability: f64, degrees: f64) -> NumberResult {
+fn student_inverse(probability: f64, degrees: f64) -> FormulaResult<f64> {
     ensure(probability > 0.0 && probability < 1.0)?;
     let is_negative = probability < HALF;
     let tail = if is_negative {
@@ -651,7 +649,7 @@ pub(super) fn f_probability(
     numerator: f64,
     denominator: f64,
     is_right: bool,
-) -> NumberResult {
+) -> FormulaResult<f64> {
     if input == 0.0 {
         return Ok(if is_right { 1.0 } else { 0.0 });
     }
@@ -672,7 +670,7 @@ fn f_probability_with_log(
     denominator: f64,
     is_right: bool,
     log_normalizer: f64,
-) -> NumberResult {
+) -> FormulaResult<f64> {
     if is_right {
         beta_probability_with_log(
             1.0 / (1.0 + numerator / denominator * input),
@@ -695,7 +693,12 @@ fn f_probability_with_log(
     }
 }
 
-fn f_inverse(probability: f64, numerator: f64, denominator: f64, is_right: bool) -> NumberResult {
+fn f_inverse(
+    probability: f64,
+    numerator: f64,
+    denominator: f64,
+    is_right: bool,
+) -> FormulaResult<f64> {
     ensure((0.0..=1.0).contains(&probability))?;
     let log_normalizer = if is_right {
         log_beta(denominator * HALF, numerator * HALF)
@@ -709,7 +712,7 @@ fn f_inverse(probability: f64, numerator: f64, denominator: f64, is_right: bool)
     )
 }
 
-fn gamma_inverse(probability: f64, shape: f64, scale: f64, is_right: bool) -> NumberResult {
+fn gamma_inverse(probability: f64, shape: f64, scale: f64, is_right: bool) -> FormulaResult<f64> {
     ensure((0.0..=1.0).contains(&probability))?;
     let use_right = if is_right {
         probability <= HALF
@@ -732,7 +735,7 @@ fn gamma_inverse(probability: f64, shape: f64, scale: f64, is_right: bool) -> Nu
         )?)
 }
 
-fn beta_inverse(probability: f64, alpha: f64, beta: f64) -> NumberResult {
+fn beta_inverse(probability: f64, alpha: f64, beta: f64) -> FormulaResult<f64> {
     if probability == 0.0 || probability == 1.0 {
         return Ok(probability);
     }
@@ -751,9 +754,9 @@ fn beta_inverse(probability: f64, alpha: f64, beta: f64) -> NumberResult {
 
 fn positive_inverse(
     probability: f64,
-    cumulative: impl Fn(f64) -> NumberResult,
+    cumulative: impl Fn(f64) -> FormulaResult<f64>,
     is_right: bool,
-) -> NumberResult {
+) -> FormulaResult<f64> {
     let at_zero = cumulative(0.0)?;
     if probability == at_zero {
         return Ok(0.0);
@@ -785,9 +788,9 @@ fn bisect(
     probability: f64,
     mut lower: f64,
     mut upper: f64,
-    cumulative: impl Fn(f64) -> NumberResult,
+    cumulative: impl Fn(f64) -> FormulaResult<f64>,
     is_right: bool,
-) -> NumberResult {
+) -> FormulaResult<f64> {
     for _ in 0..MAX_INVERSE_ITERATIONS {
         let midpoint = lower + (upper - lower) * HALF;
         if midpoint == lower
@@ -816,7 +819,7 @@ fn log_choose(total: f64, chosen: f64) -> f64 {
 }
 
 /// The binomial cumulative probability of at most `successes` successes.
-fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> NumberResult {
+fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> FormulaResult<f64> {
     if successes >= trials {
         return Ok(1.0);
     }
@@ -838,7 +841,11 @@ fn binomial_cumulative(successes: f64, trials: f64, probability: f64) -> NumberR
     clippy::while_float,
     reason = "a bisection: every step moves `upper` down or `lower` to the next double, so it ends"
 )]
-pub(super) fn binomial_inverse(trials: f64, probability: f64, criterion: f64) -> NumberResult {
+pub(super) fn binomial_inverse(
+    trials: f64,
+    probability: f64,
+    criterion: f64,
+) -> FormulaResult<f64> {
     let threshold = criterion - criterion * CUMULATIVE_TOLERANCE;
     let mut lower = 0.0;
     let mut upper = trials;

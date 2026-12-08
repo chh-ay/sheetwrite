@@ -15,7 +15,7 @@ Type `Quarter`, `North`, `South` in A1:C1 and Q1, 12, 18; Q2, 27, 22; Q3, 35, 30
 
 For each chart and each layout, select the chart, pick **Chart Design › Quick Layout › Layout N**, and write down whether it has a chart title, where its legend is, which axis titles it has, its data labels and their position, and whether each axis has major gridlines. Write down anything else the layout adds, such as a data table or a gap width.
 
-Expected: each layout matches its row in `QUICK_LAYOUTS` for that kind. Excel gave bar charts 10 layouts, area charts 8 and pies 7. Layout 5 of the column, bar, line and area charts also adds a data table, which Sheetwrite's charts don't draw.
+Expected: each layout matches its row in `QUICK_LAYOUTS` for that kind. Excel gave bar charts 10 layouts, area charts 8 and pies 7. Layout 5 of the column, bar, line and area charts also adds a data table with legend keys, and every other layout removes it (`HasDataTable`, read back after `ApplyLayout`).
 
 ## Chart Styles
 

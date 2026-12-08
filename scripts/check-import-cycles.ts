@@ -276,6 +276,7 @@ export const PUBLIC_TYPE_DOMAINS: Readonly<Record<string, PublicTypeDomain>> = {
       "ChartColors",
       "ChartDash",
       "ChartDataLabels",
+      "ChartDataTable",
       "ChartDefinition",
       "ChartKind",
       "ChartLabelPosition",

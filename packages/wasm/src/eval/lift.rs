@@ -23,13 +23,13 @@ use std::rc::Rc;
 
 use crate::calc::{ArrayLiteral, Ast, Func};
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value};
+use crate::types::{CellRange, FormulaError, FormulaResult, Value};
 
 use super::array::{ast_produces_array, Shapes};
-use super::branches::ArrayShape;
 use super::index::index_selects_whole_axis;
 use super::matrix::{range_from_ast, EvalMatrix, SPILL_MAX_BYTES};
 use super::operators::Operand;
+use super::shape::ArrayShape;
 use super::{EvalAt, EvalPass, FORMULA_RECURSION_LIMIT};
 
 /// The bit of [`ValueArgs`] that stands for its argument and every later one.
@@ -388,7 +388,7 @@ impl CellStore {
         args: &[Ast],
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
-    ) -> Result<ArrayShape, FormulaError> {
+    ) -> FormulaResult<ArrayShape> {
         let value_args = value_args(func);
         if self.refuses_a_range(value_args, args, EvalAt::new(formula_sheet, 0), pass) {
             return Err(FormulaError::Value);
@@ -396,12 +396,12 @@ impl CellStore {
         let (mut rows, mut cols) = (1, 1);
         for (index, arg) in args.iter().enumerate() {
             if value_args.takes(index) {
-                let (arg_rows, arg_cols, _) = self.argument_shape(arg, formula_sheet, pass)?;
-                rows = rows.max(arg_rows);
-                cols = cols.max(arg_cols);
+                let shape = self.argument_shape(arg, formula_sheet, pass)?;
+                rows = rows.max(shape.rows);
+                cols = cols.max(shape.cols);
             }
         }
-        Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 1, 0)?))
+        ArrayShape::of(rows, cols)
     }
 
     /// One argument that takes one value, evaluated once for every element:

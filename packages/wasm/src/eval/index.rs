@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use crate::calc::Ast;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::areas::IndexArea;
 use super::array::static_integer;
@@ -42,19 +42,35 @@ pub(super) fn index_selects_whole_axis(args: &[Ast]) -> bool {
     static_integer(args.get(ROW_ARG)) == Some(0) || static_integer(col_arg(args)) == Some(0)
 }
 
-/// The rows and columns of an area of `shape` that a 1-based `row` and `col` select;
-/// zero selects every row or column. `None` when a position is outside it.
-fn selection(
-    shape: (usize, usize),
+/// The rows and columns of an area that INDEX selects.
+struct Selection {
+    rows: Range<usize>,
+    cols: Range<usize>,
+}
+
+/// The area INDEX reads and the 1-based row and column it selects, where
+/// zero is a whole axis.
+struct IndexTarget<'a> {
+    matrix: ArrayView<'a>,
     row: usize,
     col: usize,
-) -> Option<(Range<usize>, Range<usize>)> {
-    let axis = |index: usize, len: usize| match index {
-        0 => Some(0..len),
-        position if position <= len => Some(position - 1..position),
-        _ => None,
-    };
-    Some((axis(row, shape.0)?, axis(col, shape.1)?))
+}
+
+impl IndexTarget<'_> {
+    /// The cells `row` and `col` select; zero selects every row or column.
+    /// `None` when a position is outside the area.
+    fn selection(&self) -> Option<Selection> {
+        let (rows, cols) = self.matrix.shape();
+        let axis = |index: usize, len: usize| match index {
+            0 => Some(0..len),
+            position if position <= len => Some(position - 1..position),
+            _ => None,
+        };
+        Some(Selection {
+            rows: axis(self.row, rows)?,
+            cols: axis(self.col, cols)?,
+        })
+    }
 }
 
 /// A non-negative position argument; zero means the whole axis.
@@ -64,18 +80,17 @@ fn position(value: &Value) -> Result<usize, FormulaError> {
 }
 
 impl CellStore {
-    /// The area INDEX reads and the 1-based row and column it selects, where
-    /// zero is a whole axis. A written area is read in place when one cell is
-    /// selected; a literal zero position copies the whole area, as the array
-    /// result needs it. A one-row or one-column area needs only one
-    /// position, and the other axis is its only row or column.
+    /// What INDEX reads and selects. A written area is read in place when
+    /// one cell is selected; a literal zero position copies the whole area,
+    /// as the array result needs it. A one-row or one-column area needs only
+    /// one position, and the other axis is its only row or column.
     fn index_target<'a>(
         &'a self,
         args: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
-    ) -> Result<(ArrayView<'a>, usize, usize), FormulaError> {
+    ) -> FormulaResult<IndexTarget<'a>> {
         if !(MIN_ARGS..=MAX_ARGS).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
@@ -110,7 +125,7 @@ impl CellStore {
                 position(&self.eval_ast(col, sheet, pass, depth + 1))?,
             ),
         };
-        Ok((matrix, row, col))
+        Ok(IndexTarget { matrix, row, col })
     }
 
     /// INDEX in a value position: the one selected cell.
@@ -121,18 +136,18 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
-        let (matrix, row, col) = match self.index_target(args, sheet, pass, depth) {
+        let target = match self.index_target(args, sheet, pass, depth) {
             Ok(target) => target,
             Err(error) => return Value::Error(error),
         };
-        let Some((rows, cols)) = selection(matrix.shape(), row, col) else {
+        let Some(Selection { rows, cols }) = target.selection() else {
             return Value::Error(FormulaError::Ref);
         };
         if rows.len() != 1 || cols.len() != 1 {
             return Value::Error(FormulaError::Value);
         }
 
-        let value = matrix.cell(rows.start, cols.start, pass);
+        let value = target.matrix.cell(rows.start, cols.start, pass);
         if let Value::Text(text) = &value {
             if let Err(error) = EvalMatrix::validate_shape(1, 1, 1, text.len()) {
                 return Value::Error(error);
@@ -149,8 +164,8 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        let (matrix, row, col) = self.index_target(args, sheet, pass, depth)?;
-        let (rows, cols) = selection(matrix.shape(), row, col).ok_or(FormulaError::Ref)?;
+        let target = self.index_target(args, sheet, pass, depth)?;
+        let Selection { rows, cols } = target.selection().ok_or(FormulaError::Ref)?;
         let (row_count, col_count) = (rows.len(), cols.len());
         let cells = EvalMatrix::validate_shape(row_count, col_count, 1, 0)?;
 
@@ -158,7 +173,7 @@ impl CellStore {
         values.try_reserve_exact(cells)?;
         for row in rows {
             for col in cols.clone() {
-                values.push(matrix.cell(row, col, pass));
+                values.push(target.matrix.cell(row, col, pass));
             }
         }
         Ok(EvalMatrix::new(row_count, col_count, values))

@@ -63,6 +63,21 @@ describe("Chart Design", () => {
       { title: "Chart Title", legend: "top", dataLabels: { percent: true, position: "bestFit" } },
     ],
     [
+      "Layout 5 of a column chart adds a data table with legend keys",
+      applyQuickLayout(chart("column"), 5),
+      {
+        title: "Chart Title",
+        legend: "none",
+        axes: { yTitle: "Axis Title" },
+        dataTable: { legendKeys: true },
+      },
+    ],
+    [
+      "Layout 3 of a line chart takes its data table away",
+      applyQuickLayout(chart("line", { dataTable: { legendKeys: true } }), 3),
+      { title: "Chart Title", legend: "bottom" },
+    ],
+    [
       "Style 2 of a column chart",
       applyChartStyle(chart("column"), 2),
       {
@@ -93,6 +108,7 @@ describe("Chart Design", () => {
       "axisTitles",
       "chartTitle",
       "dataLabels",
+      "dataTable",
       "gridlines",
       "legend",
     ] as const) {
