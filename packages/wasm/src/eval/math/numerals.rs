@@ -62,13 +62,13 @@ fn roman(values: &FuncAccumulator) -> Result<String, FormulaError> {
     }
 
     // The checks above keep both whole numbers inside the target types.
-    let number = u16::try_from(excel_integer(number)?)
+    let whole_number = u16::try_from(excel_integer(number)?)
         .ok()
         .ok_or(FormulaError::Value)?;
-    let form = usize::try_from(excel_integer(form)?)
+    let form_index = usize::try_from(excel_integer(form)?)
         .ok()
         .ok_or(FormulaError::Value)?;
-    Ok(roman_text(number, form))
+    Ok(roman_text(whole_number, form_index))
 }
 
 /// Writes each power of ten from the thousands down. A digit of 4 or 9 is a
@@ -208,10 +208,10 @@ fn base(values: &FuncAccumulator) -> Result<String, FormulaError> {
         }
     }
 
-    let min_length = usize::try_from(excel_integer(min_length)?)
+    let digit_count = usize::try_from(excel_integer(min_length)?)
         .ok()
         .ok_or(FormulaError::Num)?;
-    let padding = min_length.saturating_sub(digits.len());
+    let padding = digit_count.saturating_sub(digits.len());
     let mut text = "0".repeat(padding);
 
     text.extend(digits.iter().rev());
