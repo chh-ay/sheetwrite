@@ -463,6 +463,10 @@ mod javascript {
         /// removed name was not registered. One method keeps the engine glue
         /// that every bundle loads small.
         #[wasm_bindgen(js_name = setHostFunction)]
+        #[expect(
+            clippy::fn_params_excessive_bools,
+            reason = "wasm-bindgen export: the host passes `volatile` and `recalculate` as JavaScript booleans"
+        )]
         pub fn set_host_function(
             &mut self,
             name: &str,

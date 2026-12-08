@@ -1107,6 +1107,10 @@ fn changed_formula_batch(
     js_name = convertXlsxFormulas,
     return_description = "The text of each changed formula, in input order; throws when an end splits a surrogate pair or falls outside `joined`."
 )]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "wasm-bindgen export: the host passes `exporting` and `legacy` as JavaScript booleans"
+)]
 pub fn convert_xlsx_formulas(
     #[wasm_bindgen(
         param_description = "Every formula's text, one after another, without separators."

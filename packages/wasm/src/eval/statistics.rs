@@ -22,12 +22,32 @@ pub(super) enum NumberStatistic {
     Rank,
     Percentile,
     Quartile,
-    Variance {
-        sample: bool,
-        standard_deviation: bool,
-    },
+    Variance(Spread),
     GeoMean,
     Paired(PairedKind),
+}
+
+/// The spread that VAR.S, VAR.P, STDEV.S and STDEV.P report, and their `A`
+/// forms: a variance or its square root, over a sample (divided by n − 1) or
+/// a whole population (divided by n).
+#[derive(Clone, Copy)]
+pub(super) enum Spread {
+    SampleVariance,
+    PopulationVariance,
+    SampleDeviation,
+    PopulationDeviation,
+}
+
+impl Spread {
+    /// Whether the divisor is n − 1.
+    const fn is_sample(self) -> bool {
+        matches!(self, Self::SampleVariance | Self::SampleDeviation)
+    }
+
+    /// Whether the result is the square root of the variance.
+    const fn is_deviation(self) -> bool {
+        matches!(self, Self::SampleDeviation | Self::PopulationDeviation)
+    }
 }
 
 impl NumberStatistic {
@@ -46,7 +66,7 @@ impl NumberStatistic {
             | Self::Mode
             | Self::Percentile
             | Self::Quartile
-            | Self::Variance { .. }
+            | Self::Variance(_)
             | Self::GeoMean
             | Self::Paired(_) => None,
         }
@@ -56,17 +76,10 @@ impl NumberStatistic {
 enum Statistic {
     Numbers(NumberStatistic),
     CountBlank,
-    ConditionalExtreme {
-        maximum: bool,
-    },
+    ConditionalExtreme { maximum: bool },
     CountedAverage,
-    CountedExtreme {
-        maximum: bool,
-    },
-    CountedVariance {
-        sample: bool,
-        standard_deviation: bool,
-    },
+    CountedExtreme { maximum: bool },
+    CountedVariance(Spread),
 }
 
 #[allow(
@@ -82,22 +95,10 @@ const fn statistic(func: Func) -> Option<Statistic> {
         Func::RankEq => Statistic::Numbers(NumberStatistic::Rank),
         Func::PercentileInc => Statistic::Numbers(NumberStatistic::Percentile),
         Func::QuartileInc => Statistic::Numbers(NumberStatistic::Quartile),
-        Func::StdevS => Statistic::Numbers(NumberStatistic::Variance {
-            sample: true,
-            standard_deviation: true,
-        }),
-        Func::StdevP => Statistic::Numbers(NumberStatistic::Variance {
-            sample: false,
-            standard_deviation: true,
-        }),
-        Func::VarS => Statistic::Numbers(NumberStatistic::Variance {
-            sample: true,
-            standard_deviation: false,
-        }),
-        Func::VarP => Statistic::Numbers(NumberStatistic::Variance {
-            sample: false,
-            standard_deviation: false,
-        }),
+        Func::StdevS => Statistic::Numbers(NumberStatistic::Variance(Spread::SampleDeviation)),
+        Func::StdevP => Statistic::Numbers(NumberStatistic::Variance(Spread::PopulationDeviation)),
+        Func::VarS => Statistic::Numbers(NumberStatistic::Variance(Spread::SampleVariance)),
+        Func::VarP => Statistic::Numbers(NumberStatistic::Variance(Spread::PopulationVariance)),
         Func::GeoMean => Statistic::Numbers(NumberStatistic::GeoMean),
         Func::Correl => Statistic::Numbers(NumberStatistic::Paired(PairedKind::Correlation)),
         Func::CovarianceS => {
@@ -112,22 +113,10 @@ const fn statistic(func: Func) -> Option<Statistic> {
         Func::AverageA => Statistic::CountedAverage,
         Func::MaxA => Statistic::CountedExtreme { maximum: true },
         Func::MinA => Statistic::CountedExtreme { maximum: false },
-        Func::StdevA => Statistic::CountedVariance {
-            sample: true,
-            standard_deviation: true,
-        },
-        Func::StdevPA => Statistic::CountedVariance {
-            sample: false,
-            standard_deviation: true,
-        },
-        Func::VarA => Statistic::CountedVariance {
-            sample: true,
-            standard_deviation: false,
-        },
-        Func::VarPA => Statistic::CountedVariance {
-            sample: false,
-            standard_deviation: false,
-        },
+        Func::StdevA => Statistic::CountedVariance(Spread::SampleDeviation),
+        Func::StdevPA => Statistic::CountedVariance(Spread::PopulationDeviation),
+        Func::VarA => Statistic::CountedVariance(Spread::SampleVariance),
+        Func::VarPA => Statistic::CountedVariance(Spread::PopulationVariance),
         _ => return None,
     })
 }
@@ -140,7 +129,7 @@ pub(super) const fn number_statistic(func: Func) -> Option<NumberStatistic> {
             | Statistic::ConditionalExtreme { .. }
             | Statistic::CountedAverage
             | Statistic::CountedExtreme { .. }
-            | Statistic::CountedVariance { .. },
+            | Statistic::CountedVariance(_),
         )
         | None => None,
     }
@@ -156,10 +145,7 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Statistic::ConditionalExtreme { maximum } => conditional_extreme(values, maximum),
         Statistic::CountedAverage => aggregate_result(counted_average(values)),
         Statistic::CountedExtreme { maximum } => aggregate_result(counted_extreme(values, maximum)),
-        Statistic::CountedVariance {
-            sample,
-            standard_deviation,
-        } => aggregate_result(counted_variance(values, sample, standard_deviation)),
+        Statistic::CountedVariance(spread) => aggregate_result(counted_variance(values, spread)),
     })
 }
 
@@ -172,10 +158,7 @@ pub(super) fn apply_numbers(statistic: NumberStatistic, values: &mut StatisticAr
         NumberStatistic::Rank => rank_eq(values),
         NumberStatistic::Percentile => percentile_inc(values),
         NumberStatistic::Quartile => quartile_inc(values),
-        NumberStatistic::Variance {
-            sample,
-            standard_deviation,
-        } => variance_result(values, sample, standard_deviation),
+        NumberStatistic::Variance(spread) => variance_result(values, spread),
         NumberStatistic::GeoMean => geomean(values),
         NumberStatistic::Paired(kind) => paired_result(values, kind),
     })
@@ -410,25 +393,17 @@ impl Moments {
     }
 }
 
-fn variance_result(
-    values: &mut StatisticArgs,
-    sample: bool,
-    standard_deviation: bool,
-) -> Result<f64, FormulaError> {
+fn variance_result(values: &mut StatisticArgs, spread: Spread) -> Result<f64, FormulaError> {
     require_at_least_one_arg(values)?;
-    variance(
-        values.all_numbers(MAX_SELECTION_VALUES)?,
-        sample,
-        standard_deviation,
-    )
+    variance(values.all_numbers(MAX_SELECTION_VALUES)?, spread)
 }
 
-fn variance(numbers: &[f64], sample: bool, standard_deviation: bool) -> Result<f64, FormulaError> {
+fn variance(numbers: &[f64], spread: Spread) -> Result<f64, FormulaError> {
     let mut moments = Moments::default();
     for &value in numbers {
         moments.push(value)?;
     }
-    let divisor = if sample {
+    let divisor = if spread.is_sample() {
         if moments.count < 2 {
             return Err(FormulaError::DivZero);
         }
@@ -440,7 +415,7 @@ fn variance(numbers: &[f64], sample: bool, standard_deviation: bool) -> Result<f
         moments.count
     };
     let variance = (moments.m2 / divisor as f64).max(0.0);
-    Ok(if standard_deviation {
+    Ok(if spread.is_deviation() {
         variance.sqrt()
     } else {
         variance
@@ -502,12 +477,8 @@ fn counted_extreme(values: &FuncAccumulator, is_maximum: bool) -> Result<f64, Fo
     Ok(extreme.unwrap_or_default())
 }
 
-fn counted_variance(
-    values: &FuncAccumulator,
-    sample: bool,
-    standard_deviation: bool,
-) -> Result<f64, FormulaError> {
-    variance(&counted_numbers(values)?, sample, standard_deviation)
+fn counted_variance(values: &FuncAccumulator, spread: Spread) -> Result<f64, FormulaError> {
+    variance(&counted_numbers(values)?, spread)
 }
 
 fn geomean(values: &mut StatisticArgs) -> Result<f64, FormulaError> {

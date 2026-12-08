@@ -185,18 +185,14 @@ pub(crate) struct OutputOptions {
 }
 
 impl OutputOptions {
-    /// Excel's compact form (`tabular` false) or tabular form for `rows` and
-    /// `columns` fields, with or without subtotals at the top: the defaults
-    /// of a new `PivotTable` with `false` and `true`.
-    pub(crate) fn uniform(rows: usize, columns: usize, tabular: bool, subtotals: bool) -> Self {
+    /// Excel's compact or tabular `form` for `rows` and `columns` fields,
+    /// with or without subtotals, at the top in compact form: the defaults
+    /// of a new `PivotTable` with `Form::Compact` and `true`.
+    pub(crate) fn uniform(rows: usize, columns: usize, form: Form, subtotals: bool) -> Self {
         let level = LevelOptions {
-            form: if tabular {
-                Form::Tabular
-            } else {
-                Form::Compact
-            },
+            form,
             subtotal: subtotals,
-            subtotal_top: !tabular,
+            subtotal_top: form == Form::Compact,
             repeat_labels: false,
             blank_after: false,
         };
@@ -1165,12 +1161,7 @@ impl PivotCache {
         }
         if level == line.level {
             return if line.kind == LineKind::Total {
-                self.total_label(
-                    false,
-                    line,
-                    &layout.col_levels,
-                    layout.values_shown_on_columns,
-                )
+                self.total_label(false, line, layout)
             } else {
                 self.level_label(false, line, layout.col_levels[usize::from(level)])
             };
@@ -1265,7 +1256,7 @@ impl PivotCache {
         }
         if col == own {
             return if line.kind == LineKind::Total {
-                self.total_label(true, line, &layout.row_levels, true)
+                self.total_label(true, line, layout)
             } else {
                 self.level_label(true, line, layout.row_levels[level])
             };
@@ -1330,14 +1321,14 @@ impl PivotCache {
     }
 
     /// "<item> Total", or "<item> <value caption>" for one value of an item
-    /// above Σ Values when its captions show, as Excel labels subtotals.
-    fn total_label(
-        &self,
-        on_rows: bool,
-        line: Line,
-        levels: &[Level],
-        values_shown: bool,
-    ) -> Value {
+    /// above Σ Values when its captions show, as Excel labels subtotals on
+    /// the row (`on_rows`) or column axis of `layout`.
+    fn total_label(&self, on_rows: bool, line: Line, layout: &PivotLayout) -> Value {
+        let (levels, values_shown) = if on_rows {
+            (&layout.row_levels, true)
+        } else {
+            (&layout.col_levels, layout.values_shown_on_columns)
+        };
         let label = self.level_label(on_rows, line, levels[usize::from(line.level)]);
         let item = caption_text(&label);
         let above_values = levels

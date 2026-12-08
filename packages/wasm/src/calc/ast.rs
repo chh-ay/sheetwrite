@@ -30,6 +30,12 @@ pub(crate) struct RefFlags(pub(super) u8);
 impl RefFlags {
     pub(crate) const ABSOLUTE: Self = Self::new(true, true);
 
+    /// The flags of a reference with the row and column `$` markers the
+    /// parser read, unquoted.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "the constructor of the two marker bits: each argument is one `$` the text has or lacks"
+    )]
     pub(crate) const fn new(row_abs: bool, col_abs: bool) -> Self {
         Self((row_abs as u8) | ((col_abs as u8) << 1))
     }
