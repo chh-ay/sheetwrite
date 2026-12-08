@@ -505,8 +505,11 @@
    view above it. Past the screen's height the body scrolls between the
    header and the buttons, which stay in place. */
 @media (max-width: 37.5em) {
-  .sheetwrite-dialog[data-size="large"] {
+  .sheetwrite-dialog {
     --sheetwrite-dialog-inset: var(--sheetwrite-space-xl);
+  }
+
+  .sheetwrite-dialog[data-size="large"] {
     width: 100%;
     max-width: none;
     max-height: 100%;
@@ -693,8 +696,8 @@
   }
 
   /* Equal cells hold the labels on one line where they can: a cell's
-     padding is the small space, not a button's own. */
-  .sheetwrite-dialog-actions > .sheetwrite-button {
+     padding is the small space, not a touch button's own (primitives.css). */
+  .sheetwrite-modal .sheetwrite-dialog-actions > .sheetwrite-button {
     padding-inline: var(--sheetwrite-space-sm);
     white-space: normal;
     text-align: center;
@@ -804,6 +807,9 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  justify-content: center;
+  /* A short label (Fill) is still a whole target on a touch screen. */
+  min-width: var(--sheetwrite-target, 0px);
   min-height: var(--sheetwrite-size-control);
   margin: 0;
   padding: 0 var(--sheetwrite-space-md);

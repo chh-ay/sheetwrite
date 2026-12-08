@@ -1114,7 +1114,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   }
 
   // Format Cells fits a short or narrow window: its body scrolls, and OK and
-  // Cancel stay in view.
+  // Cancel stay in view. On a phone it is a sheet on the bottom edge, the
+  // full width; elsewhere it is centred.
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1_280, height: 400 },
@@ -1124,13 +1125,18 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     await page.keyboard.press("Control+Digit1");
     const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
     await expect(dialog).toBeVisible();
-    await expect_centred(page, dialog);
     const box = await dialog.boundingBox();
     if (!box) throw new Error("Format Cells must have a box");
+    if (viewport.width < 600) {
+      expect(box.width).toBeCloseTo(viewport.width, 0);
+      expect(box.y + box.height).toBeCloseTo(viewport.height, 0);
+    } else {
+      await expect_centred(page, dialog);
+    }
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
     for (const name of ["OK", "Cancel"]) {
       const button = dialog.getByRole("button", { name, exact: true });
       await expect(button).toBeInViewport({ ratio: 1 });
