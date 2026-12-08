@@ -57,9 +57,9 @@ pub(crate) struct Spanned<'a> {
 
 /// Where the formula starts in editor text: after leading whitespace and one
 /// `=`, as `calc::parse` reads it.
-fn formula_start(src: &str) -> usize {
-    let trimmed = src.trim_start();
-    let start = src.len() - trimmed.len();
+fn formula_start(source: &str) -> usize {
+    let trimmed = source.trim_start();
+    let start = source.len() - trimmed.len();
 
     if trimmed.starts_with('=') {
         start + 1
@@ -68,25 +68,25 @@ fn formula_start(src: &str) -> usize {
     }
 }
 
-/// The tokens of `src` with their spans. Unlike the parser's cursor, which
+/// The tokens of `source` with their spans. Unlike the parser's cursor, which
 /// stops at the first lex error, it never stops: text that the lexer cannot
 /// read becomes one bad token and lexing goes on after it, because the text
 /// is often incomplete while the user types. Intersection operators are
 /// tokens here, as for the parser.
-pub(crate) fn lex_tolerant(src: &str) -> Vec<Spanned<'_>> {
+pub(crate) fn lex_tolerant(source: &str) -> Vec<Spanned<'_>> {
     let mut tokens: Vec<Spanned<'_>> = Vec::new();
-    let mut index = formula_start(src);
+    let mut index = formula_start(source);
 
-    while index < src.len() {
+    while index < source.len() {
         let start = index;
         let previous = tokens.last().and_then(|token| token.tok.as_ref().ok());
-        let tok = match lex_token(src, &mut index, previous) {
+        let tok = match lex_token(source, &mut index, previous) {
             Ok(None) => continue,
             Ok(Some(tok)) => Ok(tok),
             Err(message) => {
                 // An unknown character is not consumed: skip that one character.
                 if index == start {
-                    index += src[start..].chars().next().map_or(1, char::len_utf8);
+                    index += source[start..].chars().next().map_or(1, char::len_utf8);
                 }
                 Err(message)
             }
@@ -144,15 +144,15 @@ fn token_kind(tok: &Result<Tok<'_>, String>, next: Option<&Spanned<'_>>) -> Toke
 /// Converts increasing byte offsets of one string to UTF-16 offsets in one
 /// pass over the string.
 struct Utf16Offsets<'a> {
-    src: &'a str,
+    source: &'a str,
     byte: usize,
     unit: usize,
 }
 
 impl<'a> Utf16Offsets<'a> {
-    const fn new(src: &'a str) -> Self {
+    const fn new(source: &'a str) -> Self {
         Self {
-            src,
+            source,
             byte: 0,
             unit: 0,
         }
@@ -160,14 +160,14 @@ impl<'a> Utf16Offsets<'a> {
 
     /// The UTF-16 offset of `byte`, which must not be before the last one asked.
     fn at(&mut self, byte: usize) -> u32 {
-        self.unit += self.src[self.byte..byte].encode_utf16().count();
+        self.unit += self.source[self.byte..byte].encode_utf16().count();
         self.byte = byte;
         u32::try_from(self.unit).unwrap_or(u32::MAX)
     }
 }
 
 /// The tokens of formula text: four `u32` per token, `kind`, `from` and `to`
-/// (UTF-16 offsets into `src`) and `space` (1 when whitespace comes before the
+/// (UTF-16 offsets into `source`) and `space` (1 when whitespace comes before the
 /// token). A leading `=` is not a token. The lexer never stops at an error:
 /// text it cannot read is a bad token, and an open quote or bracket runs to
 /// the end of the text.
@@ -182,12 +182,13 @@ impl<'a> Utf16Offsets<'a> {
 )]
 #[must_use]
 pub fn formula_tokens(
-    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")] src: &str,
+    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
+    source: &str,
 ) -> Vec<u32> {
-    let tokens = lex_tolerant(src);
-    let mut offsets = Utf16Offsets::new(src);
+    let tokens = lex_tolerant(source);
+    let mut offsets = Utf16Offsets::new(source);
     let mut packed = Vec::with_capacity(tokens.len() * TOKEN_FIELDS);
-    let mut previous_end = formula_start(src);
+    let mut previous_end = formula_start(source);
 
     for (index, token) in tokens.iter().enumerate() {
         // An intersection is whitespace; the next token's `space` field shows it.
@@ -274,8 +275,8 @@ struct ByteSyntaxError {
 }
 
 /// The first error: a lexer error, or else a parser error.
-fn first_error(src: &str) -> Option<ByteSyntaxError> {
-    let tokens = lex_tolerant(src);
+fn first_error(source: &str) -> Option<ByteSyntaxError> {
+    let tokens = lex_tolerant(source);
     let mut toks = Vec::with_capacity(tokens.len() + 1);
     let mut spans = Vec::with_capacity(tokens.len());
 
@@ -283,11 +284,11 @@ fn first_error(src: &str) -> Option<ByteSyntaxError> {
         match token.tok {
             Ok(tok) => toks.push(tok),
             Err(message) => {
-                let opens_run = matches!(src.as_bytes()[token.start], b'"' | b'\'' | b'[');
+                let opens_run = matches!(source.as_bytes()[token.start], b'"' | b'\'' | b'[');
                 return Some(ByteSyntaxError {
                     start: token.start,
                     end: token.end,
-                    incomplete: opens_run && token.end == src.len(),
+                    incomplete: opens_run && token.end == source.len(),
                     message,
                 });
             }
@@ -306,8 +307,8 @@ fn first_error(src: &str) -> Option<ByteSyntaxError> {
         },
         // The parser stopped at the end marker: the text ends too early.
         None => ByteSyntaxError {
-            start: src.len(),
-            end: src.len(),
+            start: source.len(),
+            end: source.len(),
             incomplete: true,
             message,
         },
@@ -322,15 +323,16 @@ fn first_error(src: &str) -> Option<ByteSyntaxError> {
 )]
 #[must_use]
 pub fn check_formula_syntax(
-    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")] src: &str,
+    #[wasm_bindgen(param_description = "Formula text, with or without the leading `=`.")]
+    source: &str,
 ) -> Option<FormulaSyntaxError> {
     let ByteSyntaxError {
         start,
         end,
         incomplete,
         message,
-    } = first_error(src)?;
-    let mut offsets = Utf16Offsets::new(src);
+    } = first_error(source)?;
+    let mut offsets = Utf16Offsets::new(source);
 
     Some(FormulaSyntaxError {
         from: offsets.at(start),

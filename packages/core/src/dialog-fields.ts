@@ -189,13 +189,13 @@ export interface DialogTabs {
 /**
  * Tabs over panels, by the ARIA tabs pattern: Left and Right arrows move
  * between the tabs (wrapping), Home and End go to the first and last, and Tab
- * enters the shown panel. `id` prefixes the elements' IDs.
+ * enters the shown panel. `id` prefixes the elements' IDs. The tabs keep
+ * their labels on one line; on a narrow dialog the strip scrolls sideways
+ * and brings the shown tab into view.
  */
 export function dialogTabs(id: string, label: string): DialogTabs {
-  // A dialog's tabs span its content: equal columns, edges on the fields' edges.
   const list = h("div", {
-    className: "sheetwrite-dialog-tabs sheetwrite-segmented",
-    "data-width": "full",
+    className: "sheetwrite-dialog-tabs",
     role: "tablist",
     "aria-label": label,
   });
@@ -210,7 +210,12 @@ export function dialogTabs(id: string, label: string): DialogTabs {
       const panel = panels[at];
       if (panel) panel.hidden = !selected;
     }
-    if (focus) tabs[index]?.focus();
+    const shown = tabs[index];
+    if (shown === undefined) return;
+    if (list.scrollWidth > list.clientWidth) {
+      shown.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    if (focus) shown.focus();
   };
 
   const add = (text: string): HTMLElement => {
@@ -220,7 +225,7 @@ export function dialogTabs(id: string, label: string): DialogTabs {
       {
         type: "button",
         id: `${id}-tab-${index}`,
-        className: "sheetwrite-dialog-tab sheetwrite-segment",
+        className: "sheetwrite-dialog-tab",
         role: "tab",
         "aria-controls": `${id}-panel-${index}`,
       },

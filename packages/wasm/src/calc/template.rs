@@ -587,14 +587,14 @@ fn same_then_cell(
         return None;
     }
     let rest = body.as_bytes().get(start..)?;
-    let len = rest
+    let length = rest
         .iter()
         .position(|&byte| {
             byte.is_ascii()
                 && !(byte.is_ascii_alphanumeric() || matches!(byte, b'$' | b'_' | b'.' | b'\\'))
         })
         .unwrap_or(rest.len());
-    *body_at = start + len;
+    *body_at = start + length;
     parse_a1(body.get(start..*body_at)?)
 }
 

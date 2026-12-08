@@ -860,13 +860,13 @@ pub(super) fn text_arg<'a>(
 pub(super) fn numeric_entries<'a>(
     entries: impl IntoIterator<Item = &'a FuncValue>,
 ) -> Result<Vec<f64>, FormulaError> {
-    let iter = entries.into_iter();
+    let items = entries.into_iter();
     let mut numbers = Vec::new();
-    let (_, upper_bound) = iter.size_hint();
+    let (_, upper_bound) = items.size_hint();
     if let Some(upper) = upper_bound {
         numbers.try_reserve(upper)?;
     }
-    for entry in iter {
+    for entry in items {
         if let Some(number) = aggregate_number(&entry.value, entry.from_range)? {
             numbers.push(number);
         }

@@ -259,6 +259,9 @@ impl CellStore {
                         }
                     }
                 }
+            } else {
+                // An acyclic component keeps its values unless the pass
+                // evaluates readers here.
             }
         }
     }
