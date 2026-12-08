@@ -45,3 +45,6 @@ export const CHART_AUTOMATIC_AXIS_TITLE_POINTS = 10;
 
 /** Doughnut Hole Size of a doughnut chart without one, as a percentage of its radius. */
 export const CHART_AUTOMATIC_HOLE_SIZE = 75;
+
+/** Width in points of the border between pie and doughnut slices, in the background color. */
+export const CHART_AUTOMATIC_SLICE_BORDER_POINTS = 1.5;

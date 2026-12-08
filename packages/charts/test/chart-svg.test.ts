@@ -38,6 +38,14 @@ describe("renderChartSvg", () => {
     expect(render(chartView(kind, [SALES])).querySelectorAll(selector)).toHaveLength(count);
   });
 
+  // Excel 16.0.20625 borders each slice with 1.5 pt of the background color.
+  it("borders pie slices with Excel's 1.5 pt gap", () => {
+    const pie = render(chartView("pie", [SALES]));
+    const slices = [...pie.querySelectorAll(".sheetwrite-chart-slice")];
+    expect(slices.length).toBeGreaterThan(0);
+    for (const slice of slices) expect(slice.getAttribute("stroke-width")).toBe("2");
+  });
+
   // Excel 16.0.20625 draws no automatic labels on a pie, a ring per doughnut series from the
   // inside out, and a 75% hole without `c:holeSize`.
   it("draws a pie without automatic labels and a doughnut ring per series at Excel's hole", () => {
@@ -46,10 +54,10 @@ describe("renderChartSvg", () => {
       pie.querySelectorAll(".sheetwrite-chart-legend text").length,
     );
 
-    const radii = (holeSize?: number) => {
+    const radii = (hole_size?: number) => {
       const doughnut = render(
         chartView("doughnut", [seriesView("Inner", [5]), seriesView("Outer", [4])], {
-          ...(holeSize === undefined ? {} : { holeSize }),
+          ...(hole_size === undefined ? {} : { holeSize: hole_size }),
         }),
       );
       const paths = [...doughnut.querySelectorAll(".sheetwrite-chart-slice")];
