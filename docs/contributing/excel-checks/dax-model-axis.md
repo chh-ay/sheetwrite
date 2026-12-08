@@ -14,4 +14,4 @@ Excel for Windows only; on a Mac, skip it. The sheet has the tables `Sales1446a`
 3. In PivotTable Fields, right-click `Sales1446a` › **Add Measure** for each measure in I10:J11: its name, and its formula after the `=`.
 4. Tick `Customers1446a` › `Region`, which goes to Rows, and the two measures, which go to Values.
 
-Expected: both pivots list North, South, West and (blank), then the grand total, and every Same cell is `TRUE`. Excel 16.0.20625 showed, for DAX Units and DAX Clients: North 9 and 2, South 1 and 1, West blank and 1, (blank) 5 and blank, Grand Total 15 and 4.
+Expected: both pivots list North, South, West and (blank), then the grand total, and every Same cell is `TRUE`. Excel 16.0.20625 showed, for Axis Units and Axis Clients: North 9 and 2, South 1 and 1, West blank and 1, (blank) 5 and blank, Grand Total 15 and 4.

@@ -1160,8 +1160,8 @@ const AXIS_PIVOT_ROWS = 5;
 
 /** The model-axis check's measures; Excel's values are in its steps file. */
 const AXIS_MEASURES = [
-  { id: "axis-units", name: "DAX Units", formula: "=SUM(Sales1446a[Qty])" },
-  { id: "axis-clients", name: "DAX Clients", formula: "=COUNTROWS(Customers1446a)" },
+  { id: "axis-units", name: "Axis Units", formula: "=SUM(Sales1446a[Qty])" },
+  { id: "axis-clients", name: "Axis Clients", formula: "=COUNTROWS(Customers1446a)" },
 ].map((measure) => ({ ...measure, table: "sales1446a" }));
 
 const AXIS_RELATIONSHIPS: TableRelationship[] = [
