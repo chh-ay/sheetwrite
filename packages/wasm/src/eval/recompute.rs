@@ -8,6 +8,7 @@
 //! to one function as before.
 
 use super::*;
+use crate::convert::usize_from_u32;
 
 /// The state of one dynamic-array settle: which anchors ran and when, which
 /// readers came back, and the work spent on spills. Dropped with the pass.
@@ -251,7 +252,7 @@ impl CellStore {
             .filter_map(|key| {
                 let entry = self
                     .sheets
-                    .get(key.sheet as usize)?
+                    .get(usize_from_u32(key.sheet))?
                     .formulas
                     .get(key.local(), &self.formula_slots)?;
 
@@ -264,7 +265,7 @@ impl CellStore {
                     affected,
                     results: memo,
                 };
-                self.dynamic_array_bound(ast, key.sheet as usize, &mut pass)
+                self.dynamic_array_bound(ast, usize_from_u32(key.sheet), &mut pass)
                     .is_some()
                     .then(|| PendingAnchor {
                         key,
@@ -311,7 +312,7 @@ impl CellStore {
         settle.evaluated_at.insert(key, sequence);
 
         let local = key.local();
-        let output_sheet = key.sheet as usize;
+        let output_sheet = usize_from_u32(key.sheet);
         let data = &mut self.sheets[output_sheet];
         data.spill
             .vacate(local, &mut data.cells, &mut settle.vacated_spill);
@@ -389,7 +390,7 @@ impl CellStore {
             key,
             has_spill_refs,
         } = anchor;
-        let output_sheet = key.sheet as usize;
+        let output_sheet = usize_from_u32(key.sheet);
         let array_bound = self.dynamic_array_bound(ast, output_sheet, pass);
         if settle.cyclic.contains(&key) {
             return Err(FormulaError::Cycle);
@@ -463,7 +464,7 @@ impl CellStore {
         settle: &mut SpillSettle,
     ) {
         let local = key.local();
-        let output_sheet = key.sheet as usize;
+        let output_sheet = usize_from_u32(key.sheet);
         let vacated_range = settle.vacated_spill.range();
         // Formulas that use `A1#` read only the anchor cell. The anchor counts
         // as changed when its spill range or spilled cells changed. A new
