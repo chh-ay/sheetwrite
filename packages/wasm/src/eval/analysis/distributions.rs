@@ -280,7 +280,9 @@ fn beta_family(function: Function, input: f64, values: &FuncAccumulator) -> Form
     let upper = number_arg(values, bound_index + 1, Some(1.0))?;
     ensure(alpha > 0.0 && beta > 0.0 && upper > lower)?;
     if is_inverse {
-        ensure(input > 0.0 && input <= 1.0)?;
+        // A probability of 1 is #NUM!, though the page allows it
+        // (verified in Excel 16.0.20625).
+        ensure(input > 0.0 && input < 1.0)?;
         Ok(lower + (upper - lower) * beta_inverse(input, alpha, beta)?)
     } else {
         ensure(input >= lower && input <= upper)?;

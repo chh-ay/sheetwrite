@@ -399,7 +399,7 @@ impl CellStore {
             }
             #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => {
-                let body = &mut std::rc::Rc::make_mut(definition).body;
+                let body = &mut Rc::make_mut(definition).body;
                 self.rewrite_deferred(std::slice::from_mut(body), sheet, pass, depth);
             }
             // The copy is only evaluated, never written back, so the name's
@@ -714,145 +714,163 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
     ) -> EvalResult {
         let EvalAt { sheet, depth } = at;
-        if matches!(func, Func::Offset | Func::Indirect) {
-            return self.eval_runtime_reference(func, args, at, pass);
-        }
-
         match func {
-            Func::Intersect => return self.eval_intersection(args, sheet, pass, depth),
-            Func::Single => return self.eval_implicit_intersection(args, sheet, pass, depth),
-            // A union has several areas, and a value position takes one.
-            Func::Union => return Value::Error(FormulaError::Value),
-            Func::Areas => return self.eval_areas(args, sheet, pass, depth),
-            _ => {}
+            Func::Offset | Func::Indirect => self.eval_runtime_reference(func, args, at, pass),
+            Func::Intersect => self.eval_intersection(args, sheet, pass, depth),
+            Func::Single => self.eval_implicit_intersection(args, sheet, pass, depth),
+            Func::Areas => self.eval_areas(args, sheet, pass, depth),
+            Func::Choose => self
+                .eval_choose(args, at, pass)
+                .unwrap_or_else(Value::Error),
+            Func::Row | Func::Column => self
+                .eval_coordinate(func == Func::Row, args, at, pass)
+                .unwrap_or_else(Value::Error),
+            Func::Rows | Func::Columns => self
+                .eval_extent(func == Func::Rows, args, at, pass)
+                .unwrap_or_else(Value::Error),
+            Func::Address => self
+                .eval_address(args, at, pass)
+                .unwrap_or_else(Value::Error),
+            // UNION lands here too: a union has several areas, and a value
+            // position takes one.
+            _ => Value::Error(FormulaError::Value),
         }
+    }
 
-        if func == Func::Choose {
-            if args.len() < 2 {
-                return Value::Error(FormulaError::Value);
-            }
-            let index_value = self.eval_ast(&args[0], sheet, pass, depth + 1);
-            let index = match positive_index(&index_value) {
-                Ok(position) if position + 1 < args.len() => position + 1,
-                Ok(_) => return Value::Error(FormulaError::Value),
-                Err(error) => return Value::Error(error),
-            };
-            let selected = &args[index];
-            if range_from_ast(selected, self.name_scope(sheet)).is_some() {
-                return match self.eval_matrix_arg(selected, sheet, pass, depth + 1) {
-                    Ok(matrix) => matrix.into_first(),
-                    Err(error) => Value::Error(error),
-                };
-            }
-            if let Some(result) = self.eval_dynamic_array(selected, sheet, pass, depth + 1) {
-                return result.map_or_else(Value::Error, EvalMatrix::into_first);
-            }
-            return self.eval_ast(selected, sheet, pass, depth + 1);
+    /// CHOOSE(index, value, ...): the chosen argument, the first cell of a
+    /// chosen range or array.
+    fn eval_choose(
+        &self,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if args.len() < 2 {
+            return Err(FormulaError::Value);
         }
+        let index_value = self.eval_ast(&args[0], sheet, pass, depth + 1);
+        let position = positive_index(&index_value)?;
+        let selected = args.get(position + 1).ok_or(FormulaError::Value)?;
+        if range_from_ast(selected, self.name_scope(sheet)).is_some() {
+            return Ok(self
+                .eval_matrix_arg(selected, sheet, pass, depth + 1)?
+                .into_first());
+        }
+        if let Some(result) = self.eval_dynamic_array(selected, sheet, pass, depth + 1) {
+            return result.map(EvalMatrix::into_first);
+        }
+        Ok(self.eval_ast(selected, sheet, pass, depth + 1))
+    }
 
-        if matches!(func, Func::Row | Func::Column) {
-            if args.len() > 1 {
-                return Value::Error(FormulaError::Value);
-            }
-            let coordinate = if let Some(reference) = args.first() {
-                let range = match (range_from_ast(reference, self.name_scope(sheet)), reference) {
-                    (Some(range), _) => range,
-                    (None, Ast::Func(func @ (Func::Offset | Func::Indirect), args, _)) => {
-                        match self.runtime_range(*func, args, at.deeper(), pass) {
-                            Ok(range) => range,
-                            Err(error) => return Value::Error(error),
-                        }
-                    }
-                    (None, Ast::InvalidRef) => return Value::Error(FormulaError::Ref),
-                    (None, _) => return Value::Error(FormulaError::Value),
-                };
-                if func == Func::Row {
-                    range.row_start
-                } else {
-                    range.col_start
+    /// ROW or COLUMN([reference]): the 1-based row or column of the
+    /// reference's first cell, or of the formula's own cell.
+    fn eval_coordinate(
+        &self,
+        is_row: bool,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        if args.len() > 1 {
+            return Err(FormulaError::Value);
+        }
+        let coordinate = if let Some(reference) = args.first() {
+            let range = match (
+                range_from_ast(reference, self.name_scope(at.sheet)),
+                reference,
+            ) {
+                (Some(range), _) => range,
+                (None, Ast::Func(func @ (Func::Offset | Func::Indirect), args, _)) => {
+                    self.runtime_range(*func, args, at.deeper(), pass)?
                 }
+                (None, Ast::InvalidRef) => return Err(FormulaError::Ref),
+                (None, _) => return Err(FormulaError::Value),
+            };
+            if is_row {
+                range.row_start
             } else {
-                let Some((row, col)) = current_formula_origin() else {
-                    return Value::Error(FormulaError::Value);
-                };
-                if func == Func::Row {
-                    row
-                } else {
-                    col
-                }
-            };
-            return Value::number(coordinate as f64 + 1.0);
-        }
-
-        if matches!(func, Func::Rows | Func::Columns) {
-            if args.len() != 1 {
-                return Value::Error(FormulaError::Value);
+                range.col_start
             }
-            // A written reference has its shape without its cells, which
-            // keeps `ROWS(A:A)` at 1048576 instead of the used rows.
-            if let Some(range) = range_from_ast(&args[0], self.name_scope(sheet)) {
-                if self.sheets.get(range.sheet as usize).is_none() {
-                    return Value::Error(FormulaError::Ref);
-                }
-                let (start, end) = if func == Func::Rows {
-                    (range.row_start, range.row_end)
-                } else {
-                    (range.col_start, range.col_end)
-                };
-                return Value::number(f64::from(end - start) + 1.0);
-            }
-            let matrix = match self.eval_matrix_arg(&args[0], sheet, pass, depth + 1) {
-                Ok(matrix) => matrix,
-                Err(error) => return Value::Error(error),
-            };
-            return Value::number(if func == Func::Rows {
-                matrix.rows as f64
+        } else {
+            let (row, col) = current_formula_origin().ok_or(FormulaError::Value)?;
+            if is_row {
+                row
             } else {
-                matrix.cols as f64
-            });
-        }
-
-        if func == Func::Address {
-            if !(2..=5).contains(&args.len()) {
-                return Value::Error(FormulaError::Value);
+                col
             }
-            let scalar =
-                |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
-            let row = match positive_index(&scalar(&args[0], pass)) {
-                Ok(row) => row,
-                Err(error) => return Value::Error(error),
-            };
-            let col = match positive_index(&scalar(&args[1], pass)) {
-                Ok(col) => col,
-                Err(error) => return Value::Error(error),
-            };
-            let abs = match optional_ast(args, 2) {
-                Some(ast) => match option_code(&scalar(ast, pass)) {
-                    Ok(value @ 1..=4) => value,
-                    Ok(_) => return Value::Error(FormulaError::Value),
-                    Err(error) => return Value::Error(error),
-                },
-                None => 1,
-            };
-            let a1 = match optional_ast(args, 3) {
-                Some(ast) => match bool_from_value(&scalar(ast, pass)) {
-                    Ok(value) => value,
-                    Err(error) => return Value::Error(error),
-                },
-                None => true,
-            };
-            let sheet_name = match optional_ast(args, 4) {
-                Some(ast) => match text_from_value(&scalar(ast, pass)) {
-                    Ok(value) => Some(value.into_owned()),
-                    Err(error) => return Value::Error(error),
-                },
-                None => None,
-            };
-            return match address_text(row, col, abs, a1, sheet_name.as_deref()) {
-                Ok(text) => Value::text(text),
-                Err(error) => Value::Error(error),
-            };
+        };
+        Ok(Value::number(coordinate as f64 + 1.0))
+    }
+
+    /// ROWS or COLUMNS(array). A written reference has its shape without its
+    /// cells, which keeps `ROWS(A:A)` at 1048576 instead of the used rows.
+    fn eval_extent(
+        &self,
+        is_rows: bool,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if args.len() != 1 {
+            return Err(FormulaError::Value);
         }
-        Value::Error(FormulaError::Value)
+        if let Some(range) = range_from_ast(&args[0], self.name_scope(sheet)) {
+            if self.sheets.get(range.sheet as usize).is_none() {
+                return Err(FormulaError::Ref);
+            }
+            let (start, end) = if is_rows {
+                (range.row_start, range.row_end)
+            } else {
+                (range.col_start, range.col_end)
+            };
+            return Ok(Value::number(f64::from(end - start) + 1.0));
+        }
+        let matrix = self.eval_matrix_arg(&args[0], sheet, pass, depth + 1)?;
+        Ok(Value::number(if is_rows {
+            matrix.rows as f64
+        } else {
+            matrix.cols as f64
+        }))
+    }
+
+    /// `ADDRESS(row, column, [abs_num], [a1], [sheet_text])`.
+    fn eval_address(
+        &self,
+        args: &[Ast],
+        at: EvalAt,
+        pass: &mut EvalPass<'_>,
+    ) -> Result<Value, FormulaError> {
+        let EvalAt { sheet, depth } = at;
+        if !(2..=5).contains(&args.len()) {
+            return Err(FormulaError::Value);
+        }
+        let scalar =
+            |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
+        let row = positive_index(&scalar(&args[0], pass))?;
+        let col = positive_index(&scalar(&args[1], pass))?;
+        let abs = match optional_ast(args, 2) {
+            Some(ast) => match option_code(&scalar(ast, pass))? {
+                value @ 1..=4 => value,
+                _ => return Err(FormulaError::Value),
+            },
+            None => 1,
+        };
+        let a1 = match optional_ast(args, 3) {
+            Some(ast) => bool_from_value(&scalar(ast, pass))?,
+            None => true,
+        };
+        let sheet_name = match optional_ast(args, 4) {
+            Some(ast) => Some(text_from_value(&scalar(ast, pass))?.into_owned()),
+            None => None,
+        };
+        Ok(Value::text(address_text(
+            row,
+            col,
+            abs,
+            a1,
+            sheet_name.as_deref(),
+        )?))
     }
 }

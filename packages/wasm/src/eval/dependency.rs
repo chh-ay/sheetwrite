@@ -2112,7 +2112,7 @@ mod tests {
             let live_edges = TARGETS + MOVING_READERS;
             let maximum_slots = live_edges * 2 + TARGETS * RETAINED_SLACK_PER_TARGET;
             assert!(
-                edges.allocated_bytes <= maximum_slots * std::mem::size_of::<AbsCellKey>(),
+                edges.allocated_bytes <= maximum_slots * size_of::<AbsCellKey>(),
                 "historical reader locations retained {} bytes for {live_edges} live edges",
                 edges.allocated_bytes
             );

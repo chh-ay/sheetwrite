@@ -170,6 +170,24 @@ struct Axis {
     width: usize,
 }
 
+/// How one axis of GROUPBY or PIVOTBY is ordered: its sort-order codes (a
+/// 1-based field or value column, negative for descending), whether totals
+/// come before the groups they total, and whether groups sort within their
+/// parents.
+struct AxisOrder<'a> {
+    sort: &'a [i32],
+    totals_top: bool,
+    hierarchy: bool,
+}
+
+/// One aggregated cell: the source rows of its group, the rows of the group
+/// a percentage is taken of, and the value column.
+struct AggregateCell<'a> {
+    rows: &'a [usize],
+    total_rows: &'a [usize],
+    column: usize,
+}
+
 impl Axis {
     fn build(
         context: &mut Context<'_, '_>,
@@ -268,19 +286,17 @@ impl Axis {
     fn sort(
         &mut self,
         context: &mut Context<'_, '_>,
-        sort: &[i32],
-        totals_top: bool,
-        hierarchy: bool,
+        order: AxisOrder<'_>,
         aggregates: &[Vec<Value>],
     ) -> Result<(), FormulaError> {
         let count = self.order.len();
         let comparisons = count
             .checked_mul(count.max(1).ilog2() as usize)
-            .and_then(|work| work.checked_mul(self.width.max(sort.len())))
-            .and_then(|work| work.checked_mul(if hierarchy { self.width } else { 1 }))
+            .and_then(|work| work.checked_mul(self.width.max(order.sort.len())))
+            .and_then(|work| work.checked_mul(if order.hierarchy { self.width } else { 1 }))
             .ok_or(FormulaError::Num)?;
         context.charge(comparisons)?;
-        for &code in sort {
+        for &code in order.sort {
             if code.unsigned_abs() as usize > self.width {
                 let column = code.unsigned_abs() as usize - self.width - 1;
                 for aggregate in aggregates {
@@ -289,83 +305,124 @@ impl Axis {
             }
         }
         let positions = super::sorted_positions(self.order.len(), &mut |left, right| {
-            let left_index = self.order[left];
-            let right_index = self.order[right];
-            let left_fields = &self.groups[left_index].fields;
-            let right_fields = &self.groups[right_index].fields;
-            if left_fields.is_empty() || right_fields.is_empty() {
-                return if totals_top {
-                    left_fields.len().cmp(&right_fields.len())
-                } else {
-                    right_fields.len().cmp(&left_fields.len())
-                };
-            }
-            if hierarchy {
-                let common = left_fields.len().min(right_fields.len());
-                for field in 0..common {
-                    let direction = sort
-                        .iter()
-                        .find(|code| code.unsigned_abs() as usize == field + 1)
-                        .copied()
-                        .unwrap_or(1);
-                    let order = compare_group_values(&left_fields[field], &right_fields[field]);
-                    if order != Ordering::Equal {
-                        // Compare each sibling's full aggregate, not the value
-                        // of whichever descendant the sort happens to visit.
-                        if sort.len() == 1 && sort[0].unsigned_abs() as usize > self.width {
-                            let column = sort[0].unsigned_abs() as usize - self.width - 1;
-                            let left_ancestor = self.ancestor(left_index, field + 1);
-                            let right_ancestor = self.ancestor(right_index, field + 1);
-                            // The sort values were checked for errors, so the comparison cannot fail.
-                            let value_order = compare_values(
-                                &aggregates[left_ancestor][column],
-                                &aggregates[right_ancestor][column],
-                            )
-                            .unwrap_or(Ordering::Equal);
-                            if value_order != Ordering::Equal {
-                                return if sort[0] < 0 {
-                                    value_order.reverse()
-                                } else {
-                                    value_order
-                                };
-                            }
-                        }
-                        return if direction < 0 {
-                            order.reverse()
-                        } else {
-                            order
-                        };
-                    }
-                }
-                return if totals_top {
-                    left_fields.len().cmp(&right_fields.len())
-                } else {
-                    right_fields.len().cmp(&left_fields.len())
-                };
-            }
-            for &code in sort {
-                let column = code.unsigned_abs() as usize - 1;
-                let (left_value, right_value) = if column < self.width {
-                    (&left_fields[column], &right_fields[column])
-                } else {
-                    (
-                        &aggregates[left_index][column - self.width],
-                        &aggregates[right_index][column - self.width],
-                    )
-                };
-                // The sort values were checked for errors, so the comparison cannot fail.
-                let order = compare_values(left_value, right_value).unwrap_or(Ordering::Equal);
-                if order != Ordering::Equal {
-                    return if code < 0 { order.reverse() } else { order };
-                }
-            }
-            Ordering::Equal
+            self.compare_groups(&order, aggregates, self.order[left], self.order[right])
         });
         self.order = positions
             .into_iter()
             .map(|position| self.order[position])
             .collect();
         Ok(())
+    }
+
+    /// The order of two groups: totals before or after the groups they
+    /// total, and otherwise by `order`'s sort codes, within parents when the
+    /// axis is a hierarchy. Sort values were checked comparable in `sort`.
+    fn compare_groups(
+        &self,
+        order: &AxisOrder<'_>,
+        aggregates: &[Vec<Value>],
+        left_index: usize,
+        right_index: usize,
+    ) -> Ordering {
+        let left_fields = &self.groups[left_index].fields;
+        let right_fields = &self.groups[right_index].fields;
+        if !left_fields.is_empty() && !right_fields.is_empty() {
+            if !order.hierarchy {
+                return self.compare_flat(order.sort, aggregates, left_index, right_index);
+            }
+            if let Some(found) =
+                self.compare_nested(order.sort, aggregates, left_index, right_index)
+            {
+                return found;
+            }
+        }
+        if order.totals_top {
+            left_fields.len().cmp(&right_fields.len())
+        } else {
+            right_fields.len().cmp(&left_fields.len())
+        }
+    }
+
+    /// Two groups of a hierarchy, by the first field where they differ: by
+    /// that field's sort direction, or by their ancestors' aggregates when
+    /// the only sort code is a value column. `None` when one group is an
+    /// ancestor of the other.
+    fn compare_nested(
+        &self,
+        sort: &[i32],
+        aggregates: &[Vec<Value>],
+        left_index: usize,
+        right_index: usize,
+    ) -> Option<Ordering> {
+        let left_fields = &self.groups[left_index].fields;
+        let right_fields = &self.groups[right_index].fields;
+        let common = left_fields.len().min(right_fields.len());
+        for field in 0..common {
+            let direction = sort
+                .iter()
+                .find(|code| code.unsigned_abs() as usize == field + 1)
+                .copied()
+                .unwrap_or(1);
+            let order = compare_group_values(&left_fields[field], &right_fields[field]);
+            if order != Ordering::Equal {
+                // Compare each sibling's full aggregate, not the value
+                // of whichever descendant the sort happens to visit.
+                if sort.len() == 1 && sort[0].unsigned_abs() as usize > self.width {
+                    let column = sort[0].unsigned_abs() as usize - self.width - 1;
+                    let left_ancestor = self.ancestor(left_index, field + 1);
+                    let right_ancestor = self.ancestor(right_index, field + 1);
+                    // The sort values were checked for errors, so the comparison cannot fail.
+                    let value_order = compare_values(
+                        &aggregates[left_ancestor][column],
+                        &aggregates[right_ancestor][column],
+                    )
+                    .unwrap_or(Ordering::Equal);
+                    if value_order != Ordering::Equal {
+                        return Some(if sort[0] < 0 {
+                            value_order.reverse()
+                        } else {
+                            value_order
+                        });
+                    }
+                }
+                return Some(if direction < 0 {
+                    order.reverse()
+                } else {
+                    order
+                });
+            }
+        }
+        None
+    }
+
+    /// Two groups of a flat axis, by each sort code in turn: a field or a
+    /// value column, descending when the code is negative.
+    fn compare_flat(
+        &self,
+        sort: &[i32],
+        aggregates: &[Vec<Value>],
+        left_index: usize,
+        right_index: usize,
+    ) -> Ordering {
+        let left_fields = &self.groups[left_index].fields;
+        let right_fields = &self.groups[right_index].fields;
+        for &code in sort {
+            let column = code.unsigned_abs() as usize - 1;
+            let (left_value, right_value) = if column < self.width {
+                (&left_fields[column], &right_fields[column])
+            } else {
+                (
+                    &aggregates[left_index][column - self.width],
+                    &aggregates[right_index][column - self.width],
+                )
+            };
+            // The sort values were checked for errors, so the comparison cannot fail.
+            let order = compare_values(left_value, right_value).unwrap_or(Ordering::Equal);
+            if order != Ordering::Equal {
+                return if code < 0 { order.reverse() } else { order };
+            }
+        }
+        Ordering::Equal
     }
 }
 
@@ -434,10 +491,13 @@ impl Aggregator {
         &self,
         context: &mut Context<'_, '_>,
         values: &EvalMatrix,
-        rows: &[usize],
-        total_rows: &[usize],
-        column: usize,
+        cell: AggregateCell<'_>,
     ) -> Result<Value, FormulaError> {
+        let AggregateCell {
+            rows,
+            total_rows,
+            column,
+        } = cell;
         if self.label == "SUM" {
             return context.sum_rows(values, rows, column);
         }
@@ -810,18 +870,22 @@ pub(crate) fn evaluate_matrix(
             aggregated.push(aggregator.aggregate(
                 &mut context,
                 &values,
-                &group.rows,
-                &included,
-                column,
+                AggregateCell {
+                    rows: &group.rows,
+                    total_rows: &included,
+                    column,
+                },
             )?);
         }
         row_aggregates.push(aggregated);
     }
     rows.sort(
         &mut context,
-        &row_sort,
-        row_total < 0,
-        relationship == 0,
+        AxisOrder {
+            sort: &row_sort,
+            totals_top: row_total < 0,
+            hierarchy: relationship == 0,
+        },
         &row_aggregates,
     )?;
     let mut intersections: FxHashMap<Intersection, Vec<usize>> = FxHashMap::default();
@@ -833,18 +897,22 @@ pub(crate) fn evaluate_matrix(
                 aggregated.push(aggregator.aggregate(
                     &mut context,
                     &values,
-                    &group.rows,
-                    &included,
-                    column,
+                    AggregateCell {
+                        rows: &group.rows,
+                        total_rows: &included,
+                        column,
+                    },
                 )?);
             }
             col_aggregates.push(aggregated);
         }
         columns.sort(
             &mut context,
-            &col_sort,
-            col_total < 0,
-            true,
+            AxisOrder {
+                sort: &col_sort,
+                totals_top: col_total < 0,
+                hierarchy: true,
+            },
             &col_aggregates,
         )?;
         for &row in &included {
@@ -962,8 +1030,13 @@ pub(crate) fn evaluate_matrix(
                     .get(&denominator)
                     .map_or(&[][..], Vec::as_slice);
                 for column in 0..values.cols {
+                    let cell = AggregateCell {
+                        rows: subset,
+                        total_rows,
+                        column,
+                    };
                     output[offset + rows.width + col_position * values.cols + column] =
-                        aggregator.aggregate(&mut context, &values, subset, total_rows, column)?;
+                        aggregator.aggregate(&mut context, &values, cell)?;
                 }
             }
         } else {

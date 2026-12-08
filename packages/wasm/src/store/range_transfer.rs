@@ -3,7 +3,6 @@ use crate::cells::StyledCell;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
-use crate::types::CellKey;
 
 const RANGE_TAG: u32 = 0x32484d53;
 
@@ -27,7 +26,7 @@ impl RangeSnapshot {
             out.u32(*row);
             out.u32(*col);
             // Captured entries hold written text, so no names are needed.
-            super::transfer::write_formula(&mut out, entry, sheet, &WrittenNames::NONE);
+            transfer::write_formula(&mut out, entry, sheet, &WrittenNames::NONE);
         }
 
         out.0
@@ -313,19 +312,19 @@ impl RangeSnapshot {
     #[must_use]
     pub fn byte_length(&self) -> usize {
         self.kind.len()
-            + self.payload.len() * std::mem::size_of::<u64>()
-            + self.style.len() * std::mem::size_of::<u32>()
+            + self.payload.len() * size_of::<u64>()
+            + self.style.len() * size_of::<u32>()
             + self.strings.retained_bytes()
             + self.strings.index_memory_stats().logical_bytes
             + self
                 .formulas
                 .iter()
                 .map(|SnapshotFormula { entry, .. }| {
-                    std::mem::size_of::<(u32, u32)>()
+                    size_of::<(u32, u32)>()
                         + if entry.is_formula() {
                             entry.captured_source().len()
                         } else {
-                            std::mem::size_of::<AbsCellKey>()
+                            size_of::<AbsCellKey>()
                         }
                 })
                 .sum::<usize>()
@@ -348,6 +347,10 @@ impl CellStore {
     /// Capture only persisted formula/reference sources in a rectangle. The
     /// returned opaque object is compact in source cardinality, not cell count.
     #[wasm_bindgen(js_name = captureSources)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn capture_sources(
         &self,
         sheet: usize,
@@ -592,6 +595,10 @@ impl CellStore {
 
     /// Capture a dense rectangle into an opaque store-local history resource.
     #[wasm_bindgen(js_name = captureRange)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a WebAssembly export: JavaScript passes the sheet and rectangle as numbers, without building an object per call"
+    )]
     pub fn capture_range(
         &self,
         sheet: usize,
@@ -683,40 +690,17 @@ impl CellStore {
             return false;
         }
 
-        let mut sources =
-            FxHashMap::with_capacity_and_hasher(snapshot.formulas.len(), FxBuildHasher);
-        for SnapshotFormula { row, col, entry } in &snapshot.formulas {
-            let Some(key) = cell_key(r0 + *row as usize, c0 + *col as usize) else {
-                return false;
-            };
-            let source = if entry.is_formula() {
-                self.parse_formula_entry(entry.captured_source(), sheet as u32, key.0, key.1)
-            } else {
-                let Some(target) = entry.reference_target(sheet as u32) else {
-                    return false;
-                };
-                let target_sheet = target.sheet as usize;
-                if self.sheet_alive.get(target_sheet) != Some(&true)
-                    || !self.sheets[target_sheet]
-                        .cells
-                        .contains_cell(target.row as usize, target.col as usize)
-                {
-                    return false;
-                }
-                FormulaEntry::reference(target)
-            };
-            sources.insert(key, source);
-        }
+        let Some(sources) = self.restored_sources(snapshot, sheet, r0, c0) else {
+            return false;
+        };
 
         let revision = self.local_dirty_revision();
-        if let Some(dirty_revision) = revision {
-            if !self.sheets[sheet].cells.prepare_dirty_rect(
-                r0,
-                c0,
-                snapshot.rows,
-                snapshot.cols,
-                dirty_revision,
-            ) {
+        let snapshot_rect = DirtyRect::of_block(r0, c0, snapshot.rows, snapshot.cols);
+        if let (Some(dirty_revision), Some(rect)) = (revision, snapshot_rect) {
+            if !self.sheets[sheet]
+                .cells
+                .prepare_dirty_rect(rect, dirty_revision)
+            {
                 return false;
             }
         }
@@ -729,27 +713,50 @@ impl CellStore {
             })
             .collect();
 
-        self.replace_range_sources(
+        let at = RangeWriteAt {
             sheet,
-            (r0, c0),
-            (snapshot.rows, snapshot.cols),
+            start: (r0, c0),
             revision,
-            sources,
-            |row, col| {
-                let offset = col * snapshot.rows + row;
-                let payload = snapshot.payload[offset];
-                let id = payload_str_id(payload);
-                StyledCell {
-                    kind: snapshot.kind[offset],
-                    payload: if id == NO_STRING {
-                        payload
-                    } else {
-                        encode_str_id(string_ids[id as usize])
-                    },
-                    style: snapshot.style[offset],
-                }
-            },
-        )
+        };
+        self.replace_range_sources(at, (snapshot.rows, snapshot.cols), sources, |row, col| {
+            let offset = col * snapshot.rows + row;
+            let payload = snapshot.payload[offset];
+            let id = payload_str_id(payload);
+            StyledCell {
+                kind: snapshot.kind[offset],
+                payload: if id == NO_STRING {
+                    payload
+                } else {
+                    encode_str_id(string_ids[id as usize])
+                },
+                style: snapshot.style[offset],
+            }
+        })
+    }
+
+    /// The entries the formula and reference cells of `snapshot` get when it
+    /// is restored on `sheet` from the cell `(r0, c0)`: formulas parsed again
+    /// there, and references kept. `None` when a cell falls outside the grid
+    /// or a reference names a deleted sheet or a cell past its edge.
+    fn restored_sources(
+        &self,
+        snapshot: &RangeSnapshot,
+        sheet: usize,
+        r0: usize,
+        c0: usize,
+    ) -> Option<FxHashMap<CellKey, FormulaEntry>> {
+        let mut sources =
+            FxHashMap::with_capacity_and_hasher(snapshot.formulas.len(), FxBuildHasher);
+        for SnapshotFormula { row, col, entry } in &snapshot.formulas {
+            let key = cell_key(r0 + *row as usize, c0 + *col as usize)?;
+            let source = if entry.is_formula() {
+                self.parse_formula_entry(entry.captured_source(), sheet as u32, key.0, key.1)
+            } else {
+                self.reference_entry(entry.reference_target(sheet as u32)?)?
+            };
+            sources.insert(key, source);
+        }
+        Some(sources)
     }
 
     /// Packed writes and history restores share source replacement so a local
@@ -763,38 +770,35 @@ impl CellStore {
     /// once, so the per-cell writes skip both the spill scan and the dirty mark.
     pub(crate) fn replace_range_sources(
         &mut self,
-        sheet: usize,
-        start: (usize, usize),
+        at: RangeWriteAt,
         dimensions: (usize, usize),
-        revision: Option<u64>,
         sources: FxHashMap<CellKey, FormulaEntry>,
         cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
-        if let Some(rect) = DirtyRect::new(
-            start.0,
-            start.1,
-            start.0 + dimensions.0 - 1,
-            start.1 + dimensions.1 - 1,
-        ) {
-            prepare_rect_write(&mut self.sheets[sheet], rect);
+        if let Some(rect) = DirtyRect::of_block(at.start.0, at.start.1, dimensions.0, dimensions.1)
+        {
+            prepare_rect_write(&mut self.sheets[at.sheet], rect);
         }
 
         if sources.is_empty() {
-            self.write_range_sources::<false>(sheet, start, dimensions, revision, sources, cell)
+            self.write_range_sources::<false>(at, dimensions, sources, cell)
         } else {
-            self.write_range_sources::<true>(sheet, start, dimensions, revision, sources, cell)
+            self.write_range_sources::<true>(at, dimensions, sources, cell)
         }
     }
 
     fn write_range_sources<const HAS_SOURCES: bool>(
         &mut self,
-        sheet: usize,
-        start: (usize, usize),
+        at: RangeWriteAt,
         dimensions: (usize, usize),
-        revision: Option<u64>,
         mut sources: FxHashMap<CellKey, FormulaEntry>,
         cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
+        let RangeWriteAt {
+            sheet,
+            start,
+            revision,
+        } = at;
         // A literal-only block needs no per-cell source decision when the
         // storage takes it whole: write storage column by column, then retire
         // any formulas the block covered. A cell past `u32` coordinates has no
@@ -812,8 +816,7 @@ impl CellStore {
                                 self.graph.replace_entry(
                                     &mut sheet_data.formulas,
                                     &mut self.formula_slots,
-                                    sheet,
-                                    key,
+                                    AbsCellKey::from_local(sheet, key),
                                     None,
                                 );
                             }

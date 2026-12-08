@@ -122,6 +122,39 @@ fn security_functions() {
         ("=VDB(2400,300,10,2,1)", "#NUM!"),
         ("=AMORDEGRC(2400,39679,39813,300,1,0.22)", "#NUM!"),
         ("=AMORLINC(2400,39679,39813,300,1,0.15,2)", "#NUM!"),
+        // Verified in Excel 16.0.20625: serial 0 is a settlement date, a
+        // coupon date before 1900 stops at serial 0 in COUPPCD and COUPDAYBS
+        // while COUPDAYS counts the real period, and the functions that
+        // need the whole schedule are #NUM!. The actual year length counts
+        // 1900 as 365 days.
+        ("=COUPPCD(1,DATE(2011,11,15),2,1)", "0"),
+        ("=COUPDAYBS(1,DATE(2011,11,15),2,1)", "1"),
+        ("=COUPDAYBS(59,DATE(2011,11,15),2,0)", "58"),
+        ("=COUPDAYS(0,DATE(2011,11,15),2,1)", "181"),
+        ("=COUPDAYS(0,DATE(2011,11,15),2,3)", "182.5"),
+        ("=COUPDAYSNC(0,DATE(2011,11,15),2,0)", "135"),
+        ("=COUPNCD(0,DATE(2011,11,15),2,1)", "136"),
+        ("=COUPNUM(61,DATE(2011,11,15),2,1)", "#NUM!"),
+        ("=PRICE(1,DATE(2011,1,15),0.05,0.06,100,2,1)", "#NUM!"),
+        (
+            "=ACCRINT(2,DATE(2011,1,15),DATE(2011,5,1),0.1,1000,2,0)",
+            "#NUM!",
+        ),
+        ("=DISC(0,DATE(2011,1,15),97,100,1)", "~0.000270162043071"),
+        ("=DISC(61,DATE(2011,1,15),97,100,1)", "~0.000270568983946"),
+        (
+            "=ACCRINTM(0,DATE(2011,1,15),0.1,1000,1)",
+            "~11104.4466717188",
+        ),
+        // Verified in Excel 16.0.20625: the issue must come before settlement.
+        (
+            "=PRICEMAT(DATE(2008,2,15),DATE(2008,4,13),DATE(2008,2,15),0.061,0.061,0)",
+            "#NUM!",
+        ),
+        (
+            "=YIELDMAT(DATE(2008,3,15),DATE(2008,11,3),DATE(2008,4,8),0.0625,100.0123,0)",
+            "#NUM!",
+        ),
     ]);
 }
 
@@ -236,6 +269,16 @@ fn finance_functions() {
             ("=XIRR(A1:A2,B1:B2,-1)", "#NUM!"),
             ("=XIRR(A1:A2,B1:B2,10^100)", "#NUM!"),
             ("=FVSCHEDULE(1,J1:J2)", "#DIV/0!"),
+            // Verified in Excel 16.0.20625: XNPV's rate must be positive,
+            // and a salvage above the cost depreciates the whole difference
+            // in the first period.
+            ("=XNPV(0,{-100,110},{39448,39508})", "#NUM!"),
+            ("=XNPV(-0.1,{-100,110},{39448,39508})", "#NUM!"),
+            ("=VDB(0,300,10,0,1)", "-300"),
+            ("=VDB(100,300,10,0,0.5)", "-100"),
+            ("=VDB(100,300,10,2,3)", "0"),
+            ("=VDB(250,300,10,0,10)", "-50"),
+            ("=VDB(100,300,10,0,1,2,TRUE)", "0"),
         ],
     );
 }
