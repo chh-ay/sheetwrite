@@ -310,6 +310,20 @@ impl CellStorage {
         })
     }
 
+    /// A dense sheet with no rows or columns; it allocates nothing.
+    pub(crate) fn empty() -> Self {
+        values_changed();
+        Self {
+            n_cols: 0,
+            row_count: 0,
+            kind: Vec::new(),
+            payload: Vec::new(),
+            style: Vec::new(),
+            paged: None,
+            dense_calculated_cells: 0,
+        }
+    }
+
     /// A sheet whose cells live in local pages: no datasource, every cell
     /// loaded. The store checks its workbook's local-cell limit first.
     pub(crate) fn try_new_local(n_cols: usize, row_count: usize) -> Result<Self, String> {

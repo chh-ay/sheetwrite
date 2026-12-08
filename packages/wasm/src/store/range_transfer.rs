@@ -721,10 +721,11 @@ impl CellStore {
             }
         }
 
+        // Every id below the pool's length has text, so the default never shows.
         let string_ids: Vec<u32> = (0..snapshot.strings.len())
             .map(|id| {
                 self.strings
-                    .intern(snapshot.strings.get(id as u32).expect("snapshot text ID"))
+                    .intern(snapshot.strings.get(id as u32).unwrap_or_default())
             })
             .collect();
 

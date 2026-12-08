@@ -271,7 +271,10 @@ fn lex_token_after<'a>(
         *index += 1;
         tok
     } else if !c.is_ascii() {
-        let ch = src[*index..].chars().next().expect("valid UTF-8 source");
+        // A non-ASCII byte at `index` starts a character, so there is one.
+        let Some(ch) = src[*index..].chars().next() else {
+            return Err("This is not expected here.".into());
+        };
         if !ch.is_whitespace() {
             return Err(format!("{ch} is not allowed in a formula."));
         }
@@ -299,7 +302,9 @@ fn ident_token<'a>(src: &'a str, index: &mut usize) -> Tok<'a> {
             continue;
         }
 
-        let ch = src[*index..].chars().next().expect("valid UTF-8 source");
+        let Some(ch) = src[*index..].chars().next() else {
+            break;
+        };
         if !ch.is_alphanumeric() {
             break;
         }

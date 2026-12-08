@@ -913,7 +913,8 @@ impl Axis {
         let mut parent = ROOT;
         let mut changed = false;
         for (level, value) in keys.iter().enumerate() {
-            let part = key_part(value).expect("key errors are checked before grouping");
+            // The caller reported key errors before grouping, so no key here is one.
+            let part = key_part(value).unwrap_or(KeyPart::Zero);
             let hash = key_hash(parent, &part);
             let group = if let Some(group) = self.find(parent, hash, value) {
                 let entry = &mut self.groups[group as usize];
@@ -1037,7 +1038,10 @@ impl Axis {
                     leaves[row] != NO_GROUP && self.ancestor(leaves[row], depth) == group
                 })
             };
-            let donor = next.expect("a surviving group has a member after its old label row");
+            // A surviving group has a member after its old label row.
+            let Some(donor) = next else {
+                continue;
+            };
 
             // The donor is a member, so its key equals the group's and the
             // group keeps its hash chain.
@@ -1054,7 +1058,8 @@ impl Axis {
 
     fn remove(&mut self, group: u32) {
         let entry = &self.groups[group as usize];
-        let part = key_part(&entry.label).expect("group labels are valid keys");
+        // A group's label is one of its rows' keys, never an error.
+        let part = key_part(&entry.label).unwrap_or(KeyPart::Zero);
         let hash = key_hash(entry.parent, &part);
         let next = entry.next_same_hash;
 

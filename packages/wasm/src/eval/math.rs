@@ -282,7 +282,10 @@ fn sum_product(values: &FuncAccumulator) -> Value {
     for item in 0..length {
         let mut product = 1.0;
         for argument in 0..values.arg_count() {
-            let entry = &values.arg(argument).expect("validated argument")[item];
+            let Some(argument_values) = values.arg(argument) else {
+                return Value::Error(FormulaError::Value);
+            };
+            let entry = &argument_values[item];
             let number = match aggregate_number(&entry.value, entry.from_range) {
                 Ok(Some(number)) => number,
                 Ok(None) => 0.0,
