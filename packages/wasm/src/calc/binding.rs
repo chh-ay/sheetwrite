@@ -248,22 +248,22 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
                 }
             }
         }
-        Ast::Func(Func::Let, args, _) if args.len() >= 3 && args.len() % 2 == 1 => {
+        Ast::Func(Func::Let, arguments, _) if arguments.len() >= 3 && arguments.len() % 2 == 1 => {
             let outer = locals.len();
-            let last = args.len() - 1;
+            let last = arguments.len() - 1;
             for index in (1..last).step_by(2) {
-                bind_names_in(&mut args[index], resolve, locals);
-                if let Ast::Name(name) = &args[index - 1] {
+                bind_names_in(&mut arguments[index], resolve, locals);
+                if let Ast::Name(name) = &arguments[index - 1] {
                     locals.push(name.clone());
                 }
             }
-            bind_names_in(&mut args[last], resolve, locals);
+            bind_names_in(&mut arguments[last], resolve, locals);
             locals.truncate(outer);
         }
         #[cfg(feature = "analysis")]
-        Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), args, _) => {
+        Ast::Func(Func::Analysis(crate::eval::analysis::LAMBDA_ID), arguments, _) => {
             let outer = locals.len();
-            if let Some((body, parameters)) = args.split_last_mut() {
+            if let Some((body, parameters)) = arguments.split_last_mut() {
                 locals.extend(parameters.iter().filter_map(|parameter| match parameter {
                     Ast::Name(name) => Some(name.clone()),
                     _ => None,
@@ -273,8 +273,8 @@ fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<B
             locals.truncate(outer);
         }
         Ast::UnknownFunc(call) => {
-            for arg in &mut call.args {
-                bind_names_in(arg, resolve, locals);
+            for argument in &mut call.args {
+                bind_names_in(argument, resolve, locals);
             }
             // `MYFN(A1)` calls the LAMBDA that the defined name MYFN holds.
             // LAMBDA needs the full engine; the default engine leaves the call

@@ -1,5 +1,6 @@
 import type {
   DataModel,
+  Measure,
   SheetSnapshot,
   TableColumnRef,
   TableRelationship,
@@ -7,6 +8,7 @@ import type {
 } from "@sheetwrite/core";
 import { workbookTableNameKey } from "@sheetwrite/core/codec";
 
+import type { ExcelMeasure, measureFormula } from "./model/measure-import.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
 import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } from "./xml.js";
 
@@ -18,9 +20,11 @@ import { decodeXstring, type XmlElement, xmlAttribute, xmlChild, xmlChildren } f
  *   columns.
  * - A model table loaded from a worksheet table has a connection in
  *   `connections.xml` whose `x15:rangePr sourceName` is the worksheet table.
- * - The model itself is an [MS-XLDM] binary that Sheetwrite does not read.
+ * - The model itself is an [MS-XLDM] binary, `xl/model/item.data`; import
+ *   reads the measures of its MDX script (`model/measure-import.ts`).
  * Only relationships between two worksheet tables become Sheetwrite
- * relationships; others are reported.
+ * relationships, and only measures over worksheet tables in DAX that the
+ * measure language evaluates become Sheetwrite measures; others are reported.
  */
 
 const DATA_MODEL_EXTENSION = "{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}";
@@ -119,13 +123,21 @@ function relationship_key({ from, to }: Pick<TableRelationship, "from" | "to">):
   return JSON.stringify([from.table, from.column, to.table, to.column]);
 }
 
+/** The measures of Excel's model, and how a measure becomes a Sheetwrite formula. */
+export interface ExcelModelMeasures {
+  readonly measures: readonly ExcelMeasure[];
+  readonly formula: typeof measureFormula;
+}
+
 /**
  * The workbook's data model after Excel edited it: `saved`, Sheetwrite's own
  * model from its metadata, with the relationships of Excel's data model
  * between worksheet tables of `sheets` merged in by stable table and column
  * IDs. A saved relationship stays unless both its tables are in Excel's model
  * and Excel no longer lists it, which is how Excel keeps a relationship that
- * was deleted there. Undefined when neither has relationships or measures.
+ * was deleted there. Excel's measures, from `excelMeasures`, join by name: a
+ * saved measure of the same name keeps its ID and takes Excel's formula.
+ * Undefined when neither has relationships or measures.
  */
 export function readExcelDataModel(
   workbookRoot: XmlElement,
@@ -133,6 +145,7 @@ export function readExcelDataModel(
   sheets: readonly SheetSnapshot[],
   saved: DataModel | undefined,
   context: XlsxCodecContext,
+  excelMeasures?: ExcelModelMeasures,
 ): DataModel | undefined {
   const model = data_model_element(workbookRoot);
   const listed = model === undefined ? undefined : xmlChild(model, "modelRelationships");
@@ -181,18 +194,74 @@ export function readExcelDataModel(
       });
       continue;
     }
-    relationships.push({ id: unused_relationship_id(relationships), from, to });
+    relationships.push({ id: unused_id(relationships, "excel-relationship"), from, to });
   }
-  const merged: DataModel = { ...saved, relationships };
-  return relationships.length > 0 || (merged.measures?.length ?? 0) > 0 ? merged : undefined;
+  const measures = merged_measures(saved?.measures ?? [], model_tables, excelMeasures, context);
+  const merged: DataModel = {
+    ...saved,
+    relationships,
+    ...(measures.length > 0 ? { measures } : {}),
+  };
+  return relationships.length > 0 || measures.length > 0 ? merged : undefined;
 }
 
-/** `excel-relationship-N` with the lowest N that no relationship has. */
-function unused_relationship_id(relationships: readonly TableRelationship[]): string {
-  const taken = new Set(relationships.map((relationship) => relationship.id));
+/** `<prefix>-N` with the lowest N that no entry has as its ID. */
+function unused_id(entries: readonly { readonly id: string }[], prefix: string): string {
+  const taken = new Set(entries.map((entry) => entry.id));
   let number = 1;
-  while (taken.has(`excel-relationship-${number}`)) number += 1;
-  return `excel-relationship-${number}`;
+  while (taken.has(`${prefix}-${number}`)) number += 1;
+  return `${prefix}-${number}`;
+}
+
+/**
+ * `saved` with Excel's measures merged in by name, ignoring case. A measure
+ * whose home table is not a worksheet table, or whose DAX the measure
+ * language cannot evaluate, is reported, and a saved one of its name stays
+ * as it was.
+ */
+function merged_measures(
+  saved: readonly Measure[],
+  model_tables: ReadonlyMap<string, WorkbookTable>,
+  excel: ExcelModelMeasures | undefined,
+  context: XlsxCodecContext,
+): Measure[] {
+  const measures = saved.map((measure) => ({ ...measure }));
+  if (excel === undefined) return measures;
+  const tables = new Map(
+    [...model_tables].map(([model_name, table]) => [model_name.toLowerCase(), table]),
+  );
+  const table_names = new Map([...tables].map(([key, table]) => [key, table.name]));
+  for (const measure of excel.measures) {
+    const home = tables.get(measure.table.toLowerCase());
+    const read = excel.formula(measure, table_names);
+    if (home === undefined || "reason" in read) {
+      const reason =
+        home === undefined
+          ? `its table ${measure.table} is not a worksheet table`
+          : "reason" in read
+            ? read.reason
+            : "";
+      emitWarning(context, {
+        code: "unsupported-feature",
+        message: `Excel data model measure ${measure.name} was not imported because ${reason}`,
+      });
+      continue;
+    }
+    const key = measure.name.toLowerCase();
+    const existing = measures.find((candidate) => candidate.name.toLowerCase() === key);
+    if (existing !== undefined) {
+      existing.formula = read.formula;
+      existing.table = home.id;
+      continue;
+    }
+    measures.push({
+      id: unused_id(measures, "excel-measure"),
+      name: measure.name,
+      table: home.id,
+      formula: read.formula,
+    });
+  }
+  return measures;
 }
 
 /**
