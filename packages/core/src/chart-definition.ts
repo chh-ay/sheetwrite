@@ -57,6 +57,10 @@ const MAX_MARKER_POINTS = 72;
 const MAX_STYLE_ID = 0xffff_ffff;
 /** ECMA-376's `c:style` runs from 1 to 48. */
 const MAX_LEGACY_STYLE = 48;
+/** Excel's Gap Width runs from 0 to 500%. */
+const MAX_GAP_WIDTH = 500;
+/** Excel's Series Overlap runs from -100 to 100%. */
+const MAX_OVERLAP = 100;
 const CHART_COLOR = /^(?:#[\da-f]{6}|accent[1-6])$/i;
 /** Every `ChartColors` palette, in the order of Chart Design › Change Colors. */
 export const CHART_PALETTES: readonly ChartColors[] = [
@@ -159,6 +163,9 @@ const axis = record(
     majorGridlines: flag,
     minorGridlines: flag,
     reverse: flag,
+    hidden: flag,
+    onTickMarks: flag,
+    type: one_of(["text", "date"]),
   },
   ({ min, max }) => min === undefined || max === undefined || min < max,
 );
@@ -210,6 +217,12 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       : null,
   chartArea: shape,
   legendOverlay: flag,
+  gapWidth: (value) =>
+    Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_GAP_WIDTH
+      ? value
+      : null,
+  overlap: (value) =>
+    Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
   deletedLegendEntries: legend_entries,
   plotArea: shape,
 };

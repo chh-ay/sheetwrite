@@ -1,5 +1,6 @@
 import type {
   ChartAnchor,
+  ChartAxis,
   ChartDefinition,
   ChartKind,
   ChartLine,
@@ -9,7 +10,13 @@ import type {
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { CHART_AUTOMATIC_LEGEND, labelToCol, sheetNameKey } from "@sheetwrite/core/codec";
+import {
+  CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_OVERLAP,
+  labelToCol,
+  sheetNameKey,
+} from "@sheetwrite/core/codec";
 
 import {
   CHART_COLORS_CONTENT,
@@ -106,6 +113,9 @@ function chart_text(element: XmlElement | undefined): string | undefined {
     runs.length > 0 ? runs.map((run) => run.text).join("") : descendants(element, "v")[0]?.text;
   return text === undefined ? undefined : decodeXstring(text);
 }
+
+/** The gap width Excel 16.0.20625 draws for a bar chart without `c:gapWidth`. */
+const ABSENT_GAP_WIDTH = 150;
 
 /** The text Excel shows in an axis title that has no text of its own. */
 const AXIS_TITLE_TEXT = "Axis Title";
@@ -266,7 +276,7 @@ function read_axes(
   const [first, second] = xmlChildren(plot, "axId");
   const category_axis = axis_of(first);
   const value_axis = axis_of(second);
-  const category = {
+  const category: { title: string | undefined; format: ChartAxis | undefined } = {
     title: title_text(category_axis && xmlChild(category_axis, "title"), AXIS_TITLE_TEXT),
     format: readAxis(category_axis, false),
   };
@@ -274,6 +284,12 @@ function read_axes(
     title: title_text(value_axis && xmlChild(value_axis, "title"), AXIS_TITLE_TEXT),
     format: readAxis(value_axis, true),
   };
+  // Axis position: the value axis's `crossBetween` tells whether the category
+  // points sit on the tick marks; kept where it differs from the kind's default.
+  const on_ticks = value_of(value_axis, "crossBetween") === "midCat";
+  if ((kind === "line" || kind === "area") && on_ticks !== (kind === "area")) {
+    category.format = { ...category.format, onTickMarks: on_ticks };
+  }
   const [x, y] = kind === "bar" ? [value, category] : [category, value];
   // A CT_Boolean without `val` is true.
   const flat = category_axis && xmlChild(category_axis, "noMultiLvlLbl");
@@ -317,6 +333,21 @@ function read_definition(
 
   const data_labels = readChartLabels(plot);
   const legacy_style = read_legacy_style(root);
+  // Gap Width and Series Overlap of a column or bar chart, where they differ from Excel's default.
+  // Without the elements, Excel draws a gap width of 150 and no overlap.
+  const gap_width = Number(value_of(plot, "gapWidth") ?? ABSENT_GAP_WIDTH);
+  const overlap = Number(value_of(plot, "overlap") ?? 0);
+  const bars = {
+    ...(Number.isInteger(gap_width) &&
+    gap_width >= 0 &&
+    gap_width <= 500 &&
+    gap_width !== CHART_AUTOMATIC_GAP_WIDTH
+      ? { gapWidth: gap_width }
+      : {}),
+    ...(Number.isInteger(overlap) && Math.abs(overlap) <= 100 && overlap !== CHART_AUTOMATIC_OVERLAP
+      ? { overlap }
+      : {}),
+  };
   const format = {
     kind,
     ...styles,
@@ -349,6 +380,7 @@ function read_definition(
     series,
     ...legend,
     ...format,
+    ...(kind === "column" || kind === "bar" ? bars : {}),
     ...(title === undefined ? {} : { title }),
     ...(axes ? { axes } : {}),
     ...(chart_area ? { chartArea: chart_area } : {}),
