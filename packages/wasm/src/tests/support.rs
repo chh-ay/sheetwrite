@@ -223,7 +223,7 @@ pub(super) struct DecodedWindow {
     pub(super) strings: Vec<String>,
 }
 
-#[allow(
+#[expect(
     clippy::expect_used,
     reason = "a test helper: a failure fails the test"
 )]

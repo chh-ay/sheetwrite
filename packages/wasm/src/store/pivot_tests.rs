@@ -1207,7 +1207,7 @@ impl LevelCase {
     }
 
     /// The `PIVOTBY` formula with the same levels, sort, totals and filter.
-    #[allow(
+    #[expect(
         clippy::expect_used,
         reason = "a test helper: a failure fails the test"
     )]

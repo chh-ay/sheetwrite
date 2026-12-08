@@ -489,7 +489,7 @@ const _: () = {
 
 // Finds the registry id of `input` at compile time, so the named ids below stay right when
 // families or names move. An unregistered name panics, which fails the build.
-#[allow(
+#[expect(
     clippy::panic,
     reason = "only constants call it, so an unregistered name fails the build; the engine never runs it"
 )]

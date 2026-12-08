@@ -47,7 +47,7 @@ impl Numbers {
 /// Numbers where rounding and the shortest form are easy to get wrong:
 /// halfway values, decimal fractions, powers of two and ten and their
 /// neighbours, the largest and the subnormal numbers.
-#[allow(
+#[expect(
     clippy::expect_used,
     reason = "a test helper: a failure fails the test"
 )]
