@@ -6,6 +6,7 @@ use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 use super::super::array::ast_produces_array;
+use super::super::lift::ValueArgs;
 use super::super::matrix::{
     EvalMatrix, SPILL_MAX_CELLS, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
@@ -24,6 +25,17 @@ family_functions! {
 /// MDETERM returns one number. The other functions return arrays.
 pub(crate) fn produces_array(function: Function, _: &[Ast], _: Shapes<'_>) -> bool {
     function != Function::MDETERM
+}
+
+/// The arguments of `function` that take one value: MUNIT's size, so a
+/// range there runs MUNIT once for each cell and each element keeps the
+/// top-left 1 of its own matrix (verified in Excel 16.0.20625). The other
+/// functions take arrays.
+pub(super) const fn value_args(function: Function) -> ValueArgs {
+    match function {
+        Function::MUNIT => ValueArgs::at(&[0]),
+        Function::MDETERM | Function::MINVERSE | Function::MMULT => ValueArgs::NONE,
+    }
 }
 
 struct Context<'a, 'p> {

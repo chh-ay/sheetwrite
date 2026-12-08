@@ -510,7 +510,7 @@ gate.
 `cold-family` times each engine family arriving on demand, one fresh process
 per case (`src/formula-cold-family.ts`), with no family loaded at start. A
 formula case commits a formula that needs the family, reads the cell
-(`#LOADING!`), then waits for `families.loadPending()` and the
+(`#GETTING_DATA`), then waits for `families.loadPending()` and the
 `recalculateFamilies` it triggers, and reads the value again: the time runs
 from the commit to the right value. Pivot tables, XLSX conversion and memory
 state are calls outside a formula: the engine refuses them until their family

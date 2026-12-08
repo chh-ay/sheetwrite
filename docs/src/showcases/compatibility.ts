@@ -464,7 +464,7 @@ export const COMPATIBILITY_INVENTORY: readonly CompatibilityRecord[] = [
     semantics:
       "FILTER, SORT, UNIQUE, TRANSPOSE, SEQUENCE, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, direct range arrays, array constants, spill references (A1#), spill ownership, resizing, obstruction, read order between spills, history, and dependency invalidation are evaluated. The implicit-intersection operator (@) reads one value: a range's cell in the formula's row or column, or an array's top-left value. SORTBY, VSTACK, HSTACK, TOCOL, WRAPROWS, EXPAND, GROUPBY, PIVOTBY, and the LAMBDA array helpers are evaluated too.",
     divergence:
-      "A function whose engine family has not loaded shows #LOADING! until the family arrives, then calculates. A legacy formula that reads a defined name of several cells gets no @ on import, so it spills where Excel returns one value. The space intersection operator between references is supported.",
+      "A function whose engine family has not loaded shows #GETTING_DATA until the family arrives, then calculates. A legacy formula that reads a defined name of several cells gets no @ on import, so it spills where Excel returns one value. The space intersection operator between references is supported.",
     source:
       "https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531",
     evidence: [

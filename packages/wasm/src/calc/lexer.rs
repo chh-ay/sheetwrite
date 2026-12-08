@@ -30,17 +30,18 @@ pub(crate) enum Tok<'a> {
 }
 
 /// Error constants a formula can contain. `#REF!` parses as an invalid
-/// reference; the others parse as error constants.
-const ERROR_LITERALS: [(&str, FormulaError); 9] = [
+/// reference; the others parse as error constants. Excel refuses `#SPILL!`
+/// and `#CALC!` in a formula, though a cell can hold them (verified in Excel
+/// 16.0.20625).
+const ERROR_LITERALS: [(&str, FormulaError); 8] = [
     ("#DIV/0!", FormulaError::DivZero),
     ("#NULL!", FormulaError::Null),
-    ("#SPILL!", FormulaError::Spill),
-    ("#CALC!", FormulaError::Calc),
     ("#VALUE!", FormulaError::Value),
     ("#REF!", FormulaError::Ref),
     ("#NAME?", FormulaError::Name),
     ("#NUM!", FormulaError::Num),
     ("#N/A", FormulaError::Na),
+    ("#GETTING_DATA", FormulaError::Loading),
 ];
 
 fn quoted_token(

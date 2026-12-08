@@ -1109,6 +1109,17 @@ describe("Paste Special", () => {
     expect([h.value(0, 2), h.formula(1, 2)]).toEqual([1, "=5"]);
   });
 
+  it("divides a number by a copied 0 into the error value, not a formula", async () => {
+    const h = clipboard_harness();
+    h.set(0, 0, 0);
+    h.set(0, 2, 1);
+    await h.copy(0, 0, 0, 0);
+
+    expect(await h.pasteSpecial({ operation: "divide" }, 0, 2)).toBe("done");
+    // Verified in Excel 16.0.20625: C1 holds the value #DIV/0!.
+    expect([h.value(0, 2), h.formula(0, 2)]).toEqual(["#DIV/0!", null]);
+  });
+
   it("transposes, skips blanks and shifts each formula by its own move", async () => {
     const h = clipboard_harness();
     h.set(0, 0, 1);

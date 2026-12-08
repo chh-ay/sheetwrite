@@ -179,7 +179,7 @@ mod securities;
 mod text;
 mod units;
 
-use crate::calc::Ast;
+use crate::calc::{profile_of, Ast};
 use crate::families::Module;
 use crate::store::CellStore;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
@@ -244,9 +244,31 @@ pub(super) struct Family {
 const NO_REFERENCE_CELLS: fn(u16) -> bool = |_| false;
 /// A family whose functions take one value in every argument.
 const EVERY_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL;
+/// A family of Analysis ToolPak functions that take one value in every
+/// argument and refuse a range there (`eval/lift.rs`).
+const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing_ranges();
 /// A family whose functions take ranges, arrays or LAMBDAs, and are never
 /// lifted.
 const NO_VALUE_ARGS: fn(u16) -> ValueArgs = |_| ValueArgs::NONE;
+
+/// The arguments of a LAMBDA-family function that take one value:
+/// MAKEARRAY's row and column counts and REDUCE's initial value. A range
+/// there runs the call once for each cell, and each element keeps the
+/// top-left value of its own result (verified in Excel 16.0.20625). The
+/// other arguments are arrays and LAMBDAs.
+const fn lambda_value_args(function: lambda::Function) -> ValueArgs {
+    use lambda::Function;
+    match function {
+        Function::MAKEARRAY => ValueArgs::at(&[0, 1]),
+        Function::REDUCE => ValueArgs::at(&[0]),
+        Function::BYCOL
+        | Function::BYROW
+        | Function::ISOMITTED
+        | Function::LAMBDA
+        | Function::MAP
+        | Function::SCAN => ValueArgs::NONE,
+    }
+}
 
 const FAMILIES: &[Family] = &[
     Family {
@@ -262,7 +284,7 @@ const FAMILIES: &[Family] = &[
         names: aggregate::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |_| ValueArgs::at(&[0]),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(aggregate_ast: aggregate::evaluate_ast)),
         array: None,
@@ -336,7 +358,7 @@ const FAMILIES: &[Family] = &[
         names: engineering::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: |id| engineering::value_args(engineering::Function::of(id)),
         evaluate: Some(scalar_hook!(engineering_scalar: engineering::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -354,7 +376,7 @@ const FAMILIES: &[Family] = &[
         names: bessel::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(bessel_scalar: bessel::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -363,7 +385,7 @@ const FAMILIES: &[Family] = &[
         names: units::NAMES,
         module: Module::Engineering,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(units_scalar: units::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -390,7 +412,7 @@ const FAMILIES: &[Family] = &[
         names: depreciation::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: |id| depreciation::value_args(depreciation::Function::of(id)),
         evaluate: Some(scalar_hook!(depreciation_scalar: depreciation::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -399,7 +421,7 @@ const FAMILIES: &[Family] = &[
         names: securities::NAMES,
         module: Module::Finance,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: EVERY_ARGUMENT,
+        value_args: EVERY_TOOLPAK_ARGUMENT,
         evaluate: Some(scalar_hook!(securities_scalar: securities::evaluate)),
         evaluate_ast: None,
         array: None,
@@ -417,7 +439,7 @@ const FAMILIES: &[Family] = &[
         names: matrices::NAMES,
         module: Module::Math,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| matrices::value_args(matrices::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(matrices_ast: matrices::evaluate_ast)),
         array: Some(array_hooks!(matrices_array: matrices::evaluate_matrix)),
@@ -462,7 +484,7 @@ const FAMILIES: &[Family] = &[
         names: lambda::NAMES,
         module: Module::Lambda,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: NO_VALUE_ARGS,
+        value_args: |id| lambda_value_args(lambda::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),
@@ -486,6 +508,53 @@ const _: () = {
         family += 1;
     }
 };
+
+/// The number of analysis functions, every family's names together.
+const NAME_COUNT: usize = {
+    let mut count = 0;
+    let mut family = 0;
+    while family < FAMILIES.len() {
+        count += FAMILIES[family].names.len();
+        family += 1;
+    }
+    count
+};
+
+/// Where each family's names start in `NAME_PROFILES`.
+const FIRST_NAMES: [usize; FAMILIES.len()] = {
+    let mut first = [0; FAMILIES.len()];
+    let mut family = 1;
+    while family < FAMILIES.len() {
+        first[family] = first[family - 1] + FAMILIES[family - 1].names.len();
+        family += 1;
+    }
+    first
+};
+
+/// Each analysis function's argument shape (`calc::profile_of`), family by
+/// family; found from the names at compile time, so no name ships with it.
+static NAME_PROFILES: [u8; NAME_COUNT] = {
+    let mut profiles = [0; NAME_COUNT];
+    let mut family = 0;
+    while family < FAMILIES.len() {
+        let mut index = 0;
+        while index < FAMILIES[family].names.len() {
+            profiles[FIRST_NAMES[family] + index] = profile_of(FAMILIES[family].names[index]);
+            index += 1;
+        }
+        family += 1;
+    }
+    profiles
+};
+
+/// The index of analysis function `id`'s argument shape; 0 checks nothing.
+pub(crate) fn profile(id: u16) -> u8 {
+    FIRST_NAMES
+        .get(usize::from(id >> FAMILY_SHIFT))
+        .and_then(|first| NAME_PROFILES.get(first + usize::from(id & NAME_MASK)))
+        .copied()
+        .unwrap_or(0)
+}
 
 // Finds the registry id of `input` at compile time, so the named ids below stay right when
 // families or names move. An unregistered name panics, which fails the build.

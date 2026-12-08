@@ -2,8 +2,8 @@ import type { CellErrorCode } from "./types/cell.js";
 
 /**
  * Excel's error constants that a user can type into a cell, where they are
- * error values, not text. Excel's newer errors, such as `#SPILL!` and
- * `#CALC!`, are not among them: typed, they stay text.
+ * error values, not text: the classic seven, `#SPILL!`, `#CALC!`, and
+ * `#GETTING_DATA`, the value a formula has while its data loads.
  */
 export const CELL_ERROR_CODES: readonly CellErrorCode[] = [
   "#NULL!",
@@ -13,6 +13,9 @@ export const CELL_ERROR_CODES: readonly CellErrorCode[] = [
   "#NAME?",
   "#NUM!",
   "#N/A",
+  "#SPILL!",
+  "#CALC!",
+  "#GETTING_DATA",
 ];
 
 const HASH_CODE_UNIT = 0x23;

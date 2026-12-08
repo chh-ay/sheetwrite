@@ -12,7 +12,7 @@ use crate::store::names::NameScope;
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
-use crate::types::{CellKey, FormulaEntry, FormulaError};
+use crate::types::{CellKey, FormulaEntry, FormulaError, KIND_ERROR, KIND_STRING};
 
 pub(crate) struct SheetData {
     pub(crate) cells: CellStorage,
@@ -25,6 +25,16 @@ impl SheetData {
     /// A sheet with no rows or columns, as a removed sheet's slot keeps.
     pub(crate) fn empty() -> Self {
         Self::with_cells(CellStorage::empty())
+    }
+
+    /// The error stored as `payload` at (`row`, `col`) and its window kind:
+    /// `KIND_ERROR` for a typed constant, which paints its text even when it
+    /// is `#GETTING_DATA`, else `KIND_STRING`, as a formula's result, which
+    /// paints a loading bar for `#GETTING_DATA`.
+    pub(crate) fn stored_error(&self, row: usize, col: usize, payload: u64) -> (FormulaError, u8) {
+        let typed = self.cells.source_kind_at(self.cells.idx(row, col)) == KIND_ERROR;
+        let kind = if typed { KIND_ERROR } else { KIND_STRING };
+        (FormulaError::of_payload(payload), kind)
     }
 
     pub(crate) fn try_new(n_cols: usize, row_count: usize) -> Result<Self, String> {

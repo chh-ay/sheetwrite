@@ -177,6 +177,12 @@ fn reports_the_span_and_message_of_a_syntax_error() {
         "A function takes at most 255 arguments.",
     );
     assert!(check_formula_syntax(&format!("=SUM({})", vec!["1"; 255].join(","))).is_none());
+
+    // A cell can hold #SPILL! and #CALC!, but Excel refuses them in a
+    // formula; #GETTING_DATA is a formula constant (Excel 16.0.20625).
+    assert!(check_formula_syntax("=#SPILL!").is_some());
+    assert!(check_formula_syntax("=IF(A1,#calc!)").is_some());
+    assert!(check_formula_syntax("=#getting_data").is_none());
 }
 
 #[test]

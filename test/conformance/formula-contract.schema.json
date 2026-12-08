@@ -119,7 +119,11 @@
           "uniqueItems": true,
           "items": { "enum": ["scalar", "range", "array", "name", "reference"] }
         },
-        "repeat": { "enum": ["once", "zero-or-more", "one-or-more", "paired"] }
+        "repeat": { "enum": ["once", "zero-or-more", "one-or-more", "paired"] },
+        "refusesValues": {
+          "description": "Excel refuses a formula that gives this argument a value, such as a number or an array constant, instead of a reference; \"first\" for the first argument of each pair",
+          "enum": [true, "first"]
+        }
       }
     },
     "signature": {

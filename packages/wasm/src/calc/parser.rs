@@ -564,6 +564,13 @@ impl<'a> Parser<'a, '_> {
             return Err(TOO_MANY_ARGUMENTS.into());
         }
         self.close_paren()?;
+        // A built-in function's call that Excel refuses at entry, as typed
+        // entry refuses it: a wrong argument count or a value where a
+        // reference must be.
+        let call_args = self.args.get(first..).unwrap_or(&[]);
+        if let Some(refusal) = func.and_then(|found| signatures::entry_refusal(found, call_args)) {
+            return Err(refusal);
+        }
         let args: Box<[Ast]> = self.args.drain(first..).collect();
         Ok(if let Some(known) = func {
             Ast::call(known, args)

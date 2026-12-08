@@ -297,15 +297,15 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
                 let names = self.name_scope(formula_sheet);
-                if let Some(hooks) = super::analysis::array_hooks(*id, args, pass.shapes(names)) {
-                    return Some(runtime_reference_bound(
-                        ast,
-                        (hooks.bound)(self, *id, args, formula_sheet, pass),
-                        names,
-                    ));
+                if super::lift::lifts(*func, args, pass.shapes(names)) {
+                    return Some(self.lifted_bound(ast, formula_sheet, pass));
                 }
-                super::lift::lifts(*func, args, pass.shapes(names))
-                    .then(|| self.lifted_bound(ast, formula_sheet, pass))
+                let hooks = super::analysis::array_hooks(*id, args, pass.shapes(names))?;
+                Some(runtime_reference_bound(
+                    ast,
+                    (hooks.bound)(self, *id, args, formula_sheet, pass),
+                    names,
+                ))
             }
             Ast::Range(..)
             | Ast::AbsRange(..)
@@ -519,12 +519,16 @@ impl CellStore {
                 Err(FormulaError::Loading)
             }
             #[cfg(feature = "analysis")]
-            Ast::Func(Func::Analysis(id), args, _) => {
-                match super::analysis::array_hooks(*id, args, pass.shapes(self.name_scope(sheet))) {
-                    Some(hooks) => {
-                        (hooks.evaluate)(self, *id, args, EvalAt::new(sheet, depth + 1), pass)
-                    }
-                    None => self.eval_lifted_family(ast, sheet, pass, depth + 1)?,
+            // An array in a value argument lifts even a function that returns
+            // an array of its own (TEXTSPLIT, MUNIT, MAKEARRAY): each element
+            // keeps the top-left value of its own result, as SEQUENCE does.
+            Ast::Func(func @ Func::Analysis(id), args, _) => {
+                let shapes = pass.shapes(self.name_scope(sheet));
+                if super::lift::lifts(*func, args, shapes) {
+                    self.eval_lifted_family(ast, sheet, pass, depth + 1)?
+                } else {
+                    let hooks = super::analysis::array_hooks(*id, args, shapes)?;
+                    (hooks.evaluate)(self, *id, args, EvalAt::new(sheet, depth + 1), pass)
                 }
             }
             Ast::Range(..) | Ast::AbsRange(..) | Ast::Structured(..) => {
@@ -772,10 +776,10 @@ impl CellStore {
             #[cfg(feature = "analysis")]
             Ast::Func(func @ Func::Analysis(id), args, _) => {
                 let shapes = pass.shapes(self.name_scope(formula_sheet));
+                if super::lift::lifts(*func, args, shapes) {
+                    return self.lifted_shape(*func, args, formula_sheet, pass);
+                }
                 let Some(hooks) = super::analysis::array_hooks(*id, args, shapes) else {
-                    if super::lift::lifts(*func, args, shapes) {
-                        return self.lifted_shape(*func, args, formula_sheet, pass);
-                    }
                     return Err(FormulaError::Value);
                 };
                 let shape = (hooks.shape)(self, *id, args, formula_sheet, pass)?;
