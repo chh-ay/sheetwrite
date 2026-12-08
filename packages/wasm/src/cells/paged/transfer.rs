@@ -1,16 +1,17 @@
 //! A paged sheet's memory transfer: the page records, clean pages, dirty
 //! overlay, calculated blocks and pins, written and read in one fixed order.
 
+#[cfg(any(target_arch = "wasm32", test))]
 use std::cell::Cell;
 
 #[cfg(any(target_arch = "wasm32", test))]
 use super::super::transfer::{all_source_kinds, source_kind, INVALID_SOURCE_KIND};
 #[cfg(any(target_arch = "wasm32", test))]
 use super::{
-    CalculatedBlock, DirtyBlock, DirtySlot, PageRecord, PageState, RevisionSlots, SingleBlock,
-    BITS_PER_WORD, FREE_ENTRY,
+    CalculatedBlock, Directory, DirtyBlock, DirtySlot, PageRecord, PageState, RevisionSlots,
+    SingleBlock, BITS_PER_WORD, FREE_ENTRY,
 };
-use super::{CleanPage, Directory, PagedStorage};
+use super::{CleanPage, PagedStorage};
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
