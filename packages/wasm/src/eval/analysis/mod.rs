@@ -252,6 +252,25 @@ const EVERY_TOOLPAK_ARGUMENT: fn(u16) -> ValueArgs = |_| ValueArgs::ALL.refusing
 /// lifted.
 const NO_VALUE_ARGS: fn(u16) -> ValueArgs = |_| ValueArgs::NONE;
 
+/// The arguments of a LAMBDA-family function that take one value:
+/// MAKEARRAY's row and column counts and REDUCE's initial value. A range
+/// there runs the call once for each cell, and each element keeps the
+/// top-left value of its own result (verified in Excel 16.0.20625). The
+/// other arguments are arrays and LAMBDAs.
+const fn lambda_value_args(function: lambda::Function) -> ValueArgs {
+    use lambda::Function;
+    match function {
+        Function::MAKEARRAY => ValueArgs::at(&[0, 1]),
+        Function::REDUCE => ValueArgs::at(&[0]),
+        Function::BYCOL
+        | Function::BYROW
+        | Function::ISOMITTED
+        | Function::LAMBDA
+        | Function::MAP
+        | Function::SCAN => ValueArgs::NONE,
+    }
+}
+
 const FAMILIES: &[Family] = &[
     Family {
         names: groupby::NAMES,
@@ -466,7 +485,7 @@ const FAMILIES: &[Family] = &[
         names: lambda::NAMES,
         module: Module::Lambda,
         reference_cells: NO_REFERENCE_CELLS,
-        value_args: |id| lambda::value_args(lambda::Function::of(id)),
+        value_args: |id| lambda_value_args(lambda::Function::of(id)),
         evaluate: None,
         evaluate_ast: Some(ast_hook!(lambda_ast: lambda::evaluate, lambda::Invocation)),
         array: Some(array_hooks!(lambda_array: lambda::evaluate_matrix, lambda::Invocation)),

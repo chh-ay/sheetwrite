@@ -19,6 +19,8 @@ mod info;
 mod iteration;
 mod let_slots;
 mod lift;
+#[cfg(test)]
+mod lift_tests;
 mod lookup;
 #[cfg(test)]
 mod lookup_rule_tests;
