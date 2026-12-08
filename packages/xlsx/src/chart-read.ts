@@ -19,6 +19,7 @@ import {
   readChartColors,
   readChartLabels,
   readDataTable,
+  legendBottomUp,
   readLegend,
   drawnLine,
   drawnMarker,
@@ -337,10 +338,10 @@ function read_definition(
   // Slices are not counted here; only a bar chart's entries are numbered from the end.
   const legend_count =
     kind === "pie" || kind === "doughnut" ? Number.MAX_SAFE_INTEGER : series.length;
-  const legend = legend_node
-    ? readLegend(legend_node, kind, legend_count)
-    : { legend: "none" as const };
   const axes = read_axes(plot_area, plot, kind);
+  const legend = legend_node
+    ? readLegend(legend_node, legendBottomUp({ kind, ...(axes ? { axes } : {}) }), legend_count)
+    : { legend: "none" as const };
   return {
     id,
     anchor,
