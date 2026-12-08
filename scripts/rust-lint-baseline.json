@@ -30,8 +30,6 @@
   },
   "history": {
     "clippy::allow_attributes": 2,
-    "clippy::as_conversions": 40,
-    "clippy::cast_possible_truncation": 10,
     "clippy::disallowed_names": 4,
     "clippy::else_if_without_else": 1,
     "clippy::excessive_nesting": 14,
@@ -39,8 +37,6 @@
   },
   "queries": {
     "clippy::allow_attributes": 20,
-    "clippy::as_conversions": 1,
-    "clippy::cast_precision_loss": 1,
     "clippy::disallowed_names": 1,
     "clippy::excessive_nesting": 20,
     "clippy::inconsistent_struct_constructor": 5,
