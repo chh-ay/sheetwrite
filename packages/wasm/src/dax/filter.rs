@@ -37,6 +37,8 @@ pub(crate) struct RowSet {
     blank_row: bool,
 }
 
+assert_size!(RowSet, wasm32: 12, native: 24);
+
 impl RowSet {
     /// Every data row of a table of `count` rows.
     pub(crate) const fn all(count: u32) -> Self {
@@ -70,6 +72,30 @@ impl RowSet {
         data.chain(self.blank_row.then_some(BLANK_ROW))
     }
 
+    /// The rows without the blank row, for scans that loop over them
+    /// directly.
+    pub(crate) fn scan_rows(&self) -> ScanRows<'_> {
+        match &self.listing {
+            Listing::All(count) => ScanRows::Below(*count),
+            Listing::Listed(rows) => ScanRows::Listed(rows),
+        }
+    }
+
+    /// Whether the table's blank row is among the rows.
+    pub(crate) const fn has_blank_row(&self) -> bool {
+        self.blank_row
+    }
+
+    /// Row `index` in [`RowSet::iter`] order; past the data rows, the blank
+    /// row.
+    pub(crate) fn nth(&self, index: usize) -> u32 {
+        let row = match &self.listing {
+            Listing::All(count) => u32::try_from(index).ok().filter(|row| row < count),
+            Listing::Listed(rows) => rows.get(index).copied(),
+        };
+        row.unwrap_or(BLANK_ROW)
+    }
+
     pub(crate) fn len(&self) -> usize {
         let data = match &self.listing {
             Listing::All(count) => crate::convert::usize_from_u32(*count),
@@ -90,6 +116,14 @@ impl RowSet {
             (Some(found), Listing::Listed(rows)) => rows.binary_search(&found).is_ok(),
         }
     }
+}
+
+/// The rows of a [`RowSet`] without its blank row: every row below a
+/// count, or a list, ascending.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ScanRows<'a> {
+    Below(u32),
+    Listed(&'a [u32]),
 }
 
 /// The data rows of a [`RowSet`], ascending.
@@ -119,6 +153,8 @@ pub(crate) enum ValueKey {
     Text(Box<str>),
     Bool(bool),
 }
+
+assert_size!(ValueKey, wasm32: 16, native: 24);
 
 impl ValueKey {
     /// The key of `value`; an error has none.
@@ -154,6 +190,8 @@ pub(crate) enum Filter {
     /// The listed rows of `table`.
     Rows { table: TableIndex, rows: RowSet },
 }
+
+assert_size!(Filter, wasm32: 32, native: 40);
 
 impl Filter {
     /// The table whose columns the filter is on.

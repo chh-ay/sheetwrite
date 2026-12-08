@@ -1476,7 +1476,7 @@ fn grow_partials(partials: &mut [f64], start_count: usize, number: f64, carry: &
 /// Moves the whole carry units out of `number` and returns their signed
 /// count. Each subtraction is exact: the unit is a multiple of the ulp of
 /// `number`, and the difference is smaller than `number`.
-#[allow(
+#[expect(
     clippy::while_float,
     reason = "each step takes one whole unit off `number` exactly, so its size falls below the unit"
 )]
@@ -1558,23 +1558,15 @@ struct Partial {
     numbers: u32,
     nonblank: u32,
     /// Error rows by source row: the first one is the aggregate's error.
-    #[allow(
-        clippy::box_collection,
-        reason = "Error-free partials retain one pointer, not an inline tree header"
-    )]
     #[expect(
         clippy::type_complexity,
-        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+        reason = "an optional boxed map: error-free partials keep one pointer, not an inline tree header; a named wrapper would add nothing"
     )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
-    #[allow(
-        clippy::box_collection,
-        reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
-    )]
     #[expect(
         clippy::type_complexity,
-        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+        reason = "an optional boxed map: SUM, COUNT and AVERAGE partials keep one pointer, not an unused tree header; a named wrapper would add nothing"
     )]
     multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
@@ -1985,13 +1977,9 @@ fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
 /// not to the source size (see the module docs). The output cells are read
 /// from it on demand.
 pub(crate) struct PivotCache {
-    definition: PivotDefinition,
     headers: Vec<Value>,
     row_axis: Axis,
     col_axis: Axis,
-    /// Value fields in output order, measures included. `definition.values`
-    /// holds only the aggregated ones, so the row loops never skip a slot.
-    outputs: Vec<PivotValue>,
     /// Leaf group of each source row on each axis, or `NO_GROUP`.
     row_leaf: Vec<u32>,
     col_leaf: Vec<u32>,
@@ -2047,6 +2035,10 @@ pub(crate) struct PivotCache {
     /// The value filters' unfiltered twin and the groups they hide; `None`
     /// without value filters.
     ranking: Option<Box<Ranking>>,
+    /// Value fields in output order, measures included. `definition.values`
+    /// holds only the aggregated ones, so the row loops never skip a slot.
+    outputs: Vec<PivotValue>,
+    definition: PivotDefinition,
     #[cfg(test)]
     pub(crate) aggregate_updates: usize,
     #[cfg(test)]
@@ -2296,18 +2288,22 @@ fn dense_ancestors(axis: &Axis, depth: u32) -> DenseAncestors {
     (ids, leaves, count as usize)
 }
 
-/// Orders `rows` stably by `key_of[row]`. Every key is below `keys`.
-fn counting_sort(rows: &[u32], keys: usize, key_of: &[u32]) -> Vec<u32> {
+/// Orders `rows` stably by `key_of[row]`. Every key is below `keys`; with
+/// one key or none the rows are already in order.
+fn counting_sort(rows: Vec<u32>, keys: usize, key_of: &[u32]) -> Vec<u32> {
+    if keys <= 1 {
+        return rows;
+    }
     let key = |row: u32| key_of[row as usize];
     let mut starts = vec![0u32; keys + 1];
-    for &row in rows {
+    for &row in &rows {
         starts[key(row) as usize + 1] += 1;
     }
     for index in 1..starts.len() {
         starts[index] += starts[index - 1];
     }
     let mut sorted = vec![0; rows.len()];
-    for &row in rows {
+    for &row in &rows {
         let slot = &mut starts[key(row) as usize];
         sorted[*slot as usize] = row;
         *slot += 1;
@@ -2424,8 +2420,8 @@ impl PivotCache {
         }
         // Column ids first, then a stable pass by row id: each pair's rows
         // are one run, in row order.
-        let by_col = counting_sort(&grouped, col_count, &col_of);
-        let order = counting_sort(&by_col, row_count, &row_of);
+        let by_col = counting_sort(grouped, col_count, &col_of);
+        let order = counting_sort(by_col, row_count, &row_of);
 
         let mut row_runs = vec![0u32; row_count + 1];
         let mut run_cols = Vec::new();
@@ -2514,9 +2510,13 @@ impl PivotCache {
                 let cols = ShownAncestors::new(&self.col_axis, col_depth, |group| {
                     layout.shows_group(false, group)
                 });
-                // Both id lists hold groups the output shows, so the cell
-                // index stays under the output cell bound and fits in `u32`.
+                // A depth pair the output shows no cell of has nothing to visit.
+                // Otherwise both id lists hold groups the output shows, so the
+                // cell index stays under the output cell bound and fits in `u32`.
                 let width = cols.groups.len();
+                if rows.groups.is_empty() || width == 0 {
+                    continue;
+                }
                 let mut scratch = CellScratch::new(
                     rows.groups.len() * width,
                     self.row_leaf.len(),
@@ -2706,10 +2706,10 @@ impl PivotCache {
             source_width,
             aggregated: plan.aggregated,
             formulas: plan.formulas,
+            pages: report_filters(&definition),
             page_misses: Vec::new(),
             page_bits: Vec::new(),
             ranking: None,
-            pages: report_filters(&definition),
             outputs,
             definition,
             #[cfg(test)]

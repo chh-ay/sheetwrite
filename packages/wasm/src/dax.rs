@@ -19,6 +19,7 @@
 pub(crate) mod bind;
 pub(crate) mod eval;
 pub(crate) mod filter;
+mod fold;
 mod lexer;
 pub(crate) mod model;
 mod parser;
@@ -46,6 +47,8 @@ pub(crate) enum DaxError {
     Kind,
     /// Measures that refer to each other in a cycle.
     Cycle,
+    /// Measures nested deeper than the binder's limit.
+    Nesting,
 }
 
 impl DaxError {
@@ -55,7 +58,7 @@ impl DaxError {
         match self {
             Self::Syntax | Self::UnknownFunction => FormulaError::Name,
             Self::Reference => FormulaError::Ref,
-            Self::Kind | Self::Cycle => FormulaError::Value,
+            Self::Kind | Self::Cycle | Self::Nesting => FormulaError::Value,
         }
     }
 }

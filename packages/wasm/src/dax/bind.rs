@@ -258,6 +258,8 @@ pub(crate) enum Expr {
     },
 }
 
+assert_size!(Expr, 16);
+
 /// A measure's place in the program.
 #[derive(Debug)]
 enum MeasureState {
@@ -285,7 +287,14 @@ pub(crate) struct Program {
     pub(crate) variables: u32,
     sources: Vec<MeasureSource>,
     measures: Vec<MeasureState>,
+    /// The measures being bound now, each inside the one before it.
+    nesting: u32,
 }
+
+/// Measures nested deeper than this, each referring to the next, are an
+/// error, so binding stays within the stack: each level can hold a syntax
+/// tree as deep as the parser allows.
+const MAX_MEASURE_NESTING: u32 = 32;
 
 impl Program {
     /// An empty program over the measures of a model.
@@ -299,6 +308,7 @@ impl Program {
             variables: 0,
             sources,
             measures,
+            nesting: 0,
         }
     }
 
@@ -339,10 +349,14 @@ impl Program {
         match self.measures.get(position) {
             Some(MeasureState::Bound(root)) => return *root,
             Some(MeasureState::Binding) => return Err(DaxError::Cycle),
+            Some(MeasureState::Unbound) if self.nesting >= MAX_MEASURE_NESTING => {
+                return Err(DaxError::Nesting)
+            }
             Some(MeasureState::Unbound) => {}
             None => return Err(DaxError::Reference),
         }
         self.measures[position] = MeasureState::Binding;
+        self.nesting += 1;
         let formula = Rc::clone(&self.sources[position].formula);
         let bound = parse(&formula).and_then(|syntax| {
             let mut binder = Binder {
@@ -354,6 +368,7 @@ impl Program {
             };
             binder.bind(syntax.root)
         });
+        self.nesting -= 1;
         self.measures[position] = MeasureState::Bound(bound);
         bound
     }

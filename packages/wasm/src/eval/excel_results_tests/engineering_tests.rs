@@ -5,7 +5,7 @@ use super::*;
 /// The examples of the base, bit, step and error function pages, the
 /// ten-digit two's-complement range, and arguments read from cells.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn engineering_functions() {
     assert_results(&[
@@ -96,7 +96,7 @@ fn engineering_functions() {
 
 /// The IM function examples, parsed text forms and errors.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn complex_functions() {
     assert_results(&[

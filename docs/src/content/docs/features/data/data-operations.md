@@ -74,6 +74,18 @@ cells as one undoable step. The engine sorts by cell values, case-insensitively
 and top to bottom, so Sort On offers Cell Values only and Options… holds no
 Case sensitive or Orientation choice; it holds "Sort view only" instead.
 
+Order › Custom List… opens Excel's Custom Lists dialog: NEW LIST, the built-in
+day and month lists (`Sun`, `Sunday`, `Jan`, `January`) and the user's own
+lists from `config.customLists`. Type entries one per line under NEW LIST and
+choose Add or OK to add a list; Delete removes one of the user's. The chosen
+list joins the level's orders with its reverse. Text equal to an entry,
+ignoring case, sorts in the list's order before every other value, which then
+sorts as usual; the reverse order puts the entries last. In code, a sort key's
+`customList` does the same, and it exports to XLSX as the sort condition's
+`customList`. A change to the user's lists arrives in a `custom-lists-change`
+event, for the host to store and pass back in `config.customLists`, as Excel
+keeps them for every workbook.
+
 ```ts compile title="Sort a range by its third column"
 import type { SheetwriteStore } from "@sheetwrite/core";
 

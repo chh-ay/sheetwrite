@@ -11,7 +11,7 @@ use super::wildcard::Wildcard;
 const MAX_TEXT_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SEARCH_STEPS: usize = 4_000_000;
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]
@@ -600,7 +600,7 @@ fn code(values: &FuncAccumulator) -> Value {
             .chars()
             .next()
             .map_or(Value::Error(FormulaError::Value), |ch| {
-                Value::number(ch as u32 as f64)
+                Value::number(f64::from(u32::from(ch)))
             }),
         Err(error) => Value::Error(error),
     }

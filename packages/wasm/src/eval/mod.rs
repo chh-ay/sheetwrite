@@ -536,7 +536,7 @@ impl<'a> LetExpansion<'a> {
             .copied()
     }
 
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "two Ast variants exist only with the analysis feature, so a full list differs by build; every node other than a name rejects the LET"
     )]
@@ -1392,7 +1392,7 @@ impl CellStore {
     /// `eval_ast` holds no LAMBDA code; see [`Self::eval_func_family`].
     #[cfg(feature = "analysis")]
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "`eval_ast` sends only LAMBDA parameters, LAMBDAs and REGEX patterns here"
     )]
@@ -1528,7 +1528,7 @@ impl CellStore {
     /// optimizing tier. wasm-opt inlines one-caller functions after LLVM, so
     /// `packages/wasm/Cargo.toml` passes it `--no-inline=*_family`, and the
     /// suffix keeps these out of line too.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every function without its own arm takes the generic path; listing the 200 other Func variants adds nothing"
     )]
@@ -1737,11 +1737,11 @@ impl CellStore {
     /// [`Self::eval_func_family`] keeps a small frame for the calls it
     /// finishes itself, such as `IF` and `SUM` over one range.
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "forwards the arguments of `eval_func_family` unchanged"
     )]
-    #[allow(
+    #[expect(
         clippy::cognitive_complexity,
         clippy::too_many_lines,
         reason = "the argument loop `eval_func_family` held, moved out of line whole; helpers per argument kind would add a call per argument"

@@ -53,6 +53,10 @@ const MEASURES: [(&str, &str); 5] = [
 /// The measure that counts plus zero, which is 0 over no rows.
 const COUNT_PLUS_ZERO: usize = 3;
 
+#[expect(
+    variant_size_differences,
+    reason = "test data built once per fixture row; the size does not matter"
+)]
 #[derive(Clone)]
 enum Amount {
     Number(f64),

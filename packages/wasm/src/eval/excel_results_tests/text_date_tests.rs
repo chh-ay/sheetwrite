@@ -4,7 +4,7 @@ use super::*;
 
 /// Text functions count code points, not bytes; their boundaries, locale
 /// rules and output limit.
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn text_functions() {
     let over_limit = "a".repeat(16 * 1024 * 1024 + 1);
@@ -237,7 +237,7 @@ fn calendar_functions() {
 /// TEXTSPLIT and REGEX examples, delimiter options, documented errors, and
 /// the regex-lite features the engine refuses.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn analysis_text_functions() {
     assert_results_on(

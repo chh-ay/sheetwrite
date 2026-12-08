@@ -938,7 +938,7 @@ fn time_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     Ok(total.rem_euclid(SECONDS_PER_DAY) as f64 / SECONDS_PER_DAY as f64)
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
 )]
@@ -954,7 +954,7 @@ fn time_component(values: &FuncAccumulator, component: Func) -> Result<f64, Form
     } as f64)
 }
 
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
 )]

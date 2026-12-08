@@ -127,7 +127,7 @@ pub struct CellStore {
     /// Live sheet handles in workbook tab order, which 3-D references span.
     /// `None` means ascending handle order: tabs that were only ever appended
     /// cost one pointer and no heap. The list exists once the host reorders.
-    #[allow(
+    #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: a bare `Vec` header would grow every store, and most workbooks never reorder tabs"
     )]
@@ -190,7 +190,7 @@ pub struct CellStore {
     /// Table relationships and measures of the full engine. `None` until the host
     /// sends one, so a workbook without relationships pays one pointer.
     #[cfg(feature = "analysis")]
-    #[allow(
+    #[expect(
         clippy::box_collection,
         reason = "boxed so the field stays one pointer: most workbooks have no model"
     )]
@@ -233,9 +233,9 @@ impl CellStore {
             loading_page: 0,
             remote_load: false,
             _formula_templates: crate::calc::FormulaTemplatesHold,
+            bindings: names::Bindings::default(),
             mutation_revision: 0,
             active_mutation_revision: None,
-            bindings: names::Bindings::default(),
             volatile_serial: 0.0,
             random: RandomSource::from_host(),
             spill_owner_cell_limit: MAX_SPILL_OWNER_CELLS,
@@ -393,7 +393,7 @@ impl CellStore {
 
     /// Raw string IDs are valid only within this epoch, including window IDs.
     #[wasm_bindgen(js_name = stringPoolEpoch)]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -403,20 +403,19 @@ impl CellStore {
 
     /// Bytes of WebAssembly memory committed so far; 0 in a native build.
     #[wasm_bindgen(js_name = wasmCommittedBytes)]
-    #[allow(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "wasm_bindgen exports cannot be const"
+        )
     )]
     pub fn wasm_committed_bytes(&self) -> usize {
         #[cfg(target_arch = "wasm32")]
-        {
-            core::arch::wasm32::memory_size::<0>().saturating_mul(65_536)
-        }
-
+        let committed = core::arch::wasm32::memory_size::<0>().saturating_mul(65_536);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            0
-        }
+        let committed = 0;
+        committed
     }
 
     /// 0 unloaded, 1 loaded-empty, 2 loaded-value, 3 dirty local edit.
@@ -582,7 +581,7 @@ impl CellStore {
     /// Starts loading a page from the host. Until `commitSources`, writes are
     /// stored values, not local edits, so they don't become dirty.
     #[wasm_bindgen(js_name = beginPageLoad)]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1841,7 +1840,7 @@ impl CellOut {
     /// whose kind is `KIND_ERROR`, also with its sentinel in `string`.
     #[wasm_bindgen(getter, js_name = kind)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1853,7 +1852,7 @@ impl CellOut {
     /// kind is `KIND_FORMULA`.
     #[wasm_bindgen(getter, js_name = num)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]
@@ -1871,7 +1870,7 @@ impl CellOut {
     /// The cell's style id; 0 for a cell outside the sheet or still loading.
     #[wasm_bindgen(getter, js_name = style)]
     #[must_use]
-    #[allow(
+    #[expect(
         clippy::missing_const_for_fn,
         reason = "wasm_bindgen exports cannot be const"
     )]

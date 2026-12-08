@@ -164,6 +164,13 @@ impl Drop for FormulaTemplatesHold {
     }
 }
 
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        variant_size_differences,
+        reason = "one lookup result per ingested formula, returned and matched at once; boxing the tree would allocate on every hit"
+    )
+)]
 enum Lookup {
     /// The formula's tree, built from a kept formula, and what its parse
     /// would find.

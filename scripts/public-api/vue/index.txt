@@ -262,6 +262,7 @@ interface SheetwriteGridEmits
     "loading-change": GridEvents["loading-change"];
     "export-error": GridEvents["export-error"];
     "key-bindings-change": GridEvents["key-bindings-change"];
+    "custom-lists-change": GridEvents["custom-lists-change"];
     ready: GridReadyEvent;
     "initialization-error": SheetwriteError;
   }

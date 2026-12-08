@@ -9,10 +9,11 @@ use rustc_hash::FxHashMap;
 
 use super::bind::{comparison, Arguments, Expr, ExprId, Function, Program};
 use super::filter::{visible_rows, CellFilter, CellIdentity, Context, Filter, RowSet, ValueKey};
+use super::fold::{fold_rows, Fold, FoldKind};
 use super::lexer::Operator;
 use super::model::{Activation, ColumnId, Model, TableIndex};
 use super::parser::{BinaryOperator, UnaryOperator};
-use super::scalar::{arithmetic, compare, concatenate, extreme_pair, order, same_key, truth};
+use super::scalar::{arithmetic, compare, concatenate, extreme_pair, same_key, truth};
 use crate::convert::{f64_from_usize, usize_from_u32};
 use crate::eval::analysis::lambda::{bind_slots, unbind_slots, Slot};
 use crate::eval::ConditionalPlace;
@@ -60,8 +61,15 @@ pub(crate) enum RowFrame {
     Tuple { table: Rc<TableValue>, index: usize },
 }
 
+assert_size!(RowFrame, wasm32: 12, native: 16);
+
 /// Nesting deeper than this is `#VALUE!`, so evaluation stays within the stack.
 const MAX_DEPTH: u32 = 512;
+
+/// Values shared between the cells of one update before the cache starts
+/// over. A pivot shows at most a few thousand cells; each entry holds one
+/// value and a key of one item per pivot level, at most 64.
+const MAX_SHARED_VALUES: usize = 1 << 14;
 
 /// A value computed in a context that two cells can share; see
 /// [`CellFilter::identity`].
@@ -91,6 +99,15 @@ struct VisibleKey {
     activation: Activation,
 }
 
+/// An aggregate found in the current cell, for a context with no added
+/// filter: two measures that sum one column in one context read it once.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct AggregateKey {
+    kind: FoldKind,
+    column: ColumnId,
+    rows: VisibleKey,
+}
+
 /// The rows of a table grouped by equal values in every column, for
 /// context transition from a row of that table.
 #[derive(Debug)]
@@ -112,6 +129,7 @@ pub(crate) struct Evaluator<'e, 'm, C: CellFilter> {
     depth: u32,
     shared: FxHashMap<SharedKey, Value>,
     visible: FxHashMap<VisibleKey, RowSet>,
+    aggregates: FxHashMap<AggregateKey, Value>,
     pub(crate) duplicates: FxHashMap<TableIndex, Rc<DuplicateRows>>,
 }
 
@@ -126,13 +144,16 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             depth: 0,
             shared: FxHashMap::default(),
             visible: FxHashMap::default(),
+            aggregates: FxHashMap::default(),
             duplicates: FxHashMap::default(),
         }
     }
 
-    /// Forgets what the current cell's rows were; call when the cell changes.
+    /// Forgets what the current cell's rows and aggregates were; call when
+    /// the cell changes.
     pub(crate) fn next_cell(&mut self) {
         self.visible.clear();
+        self.aggregates.clear();
     }
 
     /// Measure `measure` in the cell's own context.
@@ -205,8 +226,8 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             Expr::Binary(operator, left, right) => self.binary(operator, left, right, context),
             Expr::Call(function, arguments) => self.call(function, arguments, context),
             Expr::Worksheet { call, arguments } => {
-                let ids: Vec<ExprId> = self.program.arguments(arguments).to_vec();
-                self.worksheet(call, &ids, context)
+                let program = self.program;
+                self.worksheet(call, program.arguments(arguments), context)
             }
             Expr::Let { slot, value, body } => {
                 self.with_variable(slot, value, context, |evaluator| {
@@ -362,7 +383,8 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
     }
 
     fn call(&mut self, function: Function, arguments: Arguments, context: &Context) -> Value {
-        let ids: Vec<ExprId> = self.program.arguments(arguments).to_vec();
+        let program = self.program;
+        let ids = program.arguments(arguments);
         match function {
             Function::Sum
             | Function::Average
@@ -382,7 +404,7 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             | Function::MaxX
             | Function::CountX => self.iterate(function, ids[0], ids[1], context),
             Function::Calculate => self.calculate(ids[0], &ids[1..], context),
-            Function::Table(kind) => match self.table_call(kind, &ids, context) {
+            Function::Table(kind) => match self.table_call(kind, ids, context) {
                 Ok(table) => single_value(&table),
                 Err(error) => Value::Error(error),
             },
@@ -399,11 +421,11 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 };
                 extreme_pair(wanted, first, second)
             }
-            Function::Divide => self.divide(&ids, context),
-            Function::If => self.condition(Condition::If, &ids, context),
-            Function::IfError => self.condition(Condition::IfError, &ids, context),
-            Function::IsBlank => self.condition(Condition::IsBlank, &ids, context),
-            Function::IsError => self.condition(Condition::IsError, &ids, context),
+            Function::Divide => self.divide(ids, context),
+            Function::If => self.condition(Condition::If, ids, context),
+            Function::IfError => self.condition(Condition::IfError, ids, context),
+            Function::IsBlank => self.condition(Condition::IsBlank, ids, context),
+            Function::IsError => self.condition(Condition::IsError, ids, context),
             Function::Blank => Value::Blank,
             Function::True => Value::Bool(true),
             Function::False => Value::Bool(false),
@@ -514,20 +536,29 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
         let Expr::Column(column) = self.program.expression(id) else {
             return Value::Error(FormulaError::Value);
         };
-        let rows = match self.visible(column.table, context) {
-            Ok(rows) => rows,
-            Err(error) => return Value::Error(error),
-        };
         let Some(kind) = FoldKind::of(function) else {
             return Value::Error(FormulaError::Value);
         };
-        let mut fold = Fold::new(kind);
-        for row in rows.iter() {
-            if let Err(error) = fold.add(self.model.value(column, row)) {
-                return Value::Error(error);
-            }
+        let key = context.filters.is_empty().then_some(AggregateKey {
+            kind,
+            column,
+            rows: VisibleKey {
+                table: column.table,
+                kept: context.kept,
+                activation: context.activation,
+            },
+        });
+        if let Some(value) = key.as_ref().and_then(|found| self.aggregates.get(found)) {
+            return value.clone();
         }
-        fold.finish()
+        let value = match self.visible(column.table, context) {
+            Ok(rows) => fold_rows(&self.model.column_cells(column), &rows, kind),
+            Err(error) => Value::Error(error),
+        };
+        if let Some(found) = key {
+            self.aggregates.insert(found, value.clone());
+        }
+        value
     }
 
     /// `SUMX` and the other iterators: `expression` in the row context of
@@ -547,8 +578,8 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             return Value::Error(FormulaError::Value);
         };
         let mut fold = Fold::new(kind);
-        for frame in frames_of(&table) {
-            self.frames.push(frame);
+        for index in 0..table.len() {
+            self.frames.push(frame_at(&table, index));
             let value = self.scalar(expression, context);
             self.frames.pop();
             if let Err(error) = fold.add(value) {
@@ -599,6 +630,9 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
             return value.clone();
         }
         let value = compute(self);
+        if self.shared.len() >= MAX_SHARED_VALUES {
+            self.shared.clear();
+        }
         self.shared.insert(key, value.clone());
         value
     }
@@ -663,144 +697,19 @@ enum Condition {
     IsError,
 }
 
-/// What an aggregate or iterator computes over its values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FoldKind {
-    Sum,
-    Average,
-    /// Values that are not BLANK, as `COUNT`, `COUNTA` and `COUNTX` count
-    /// them in Excel's data model.
-    NonBlank,
-    Blank,
-    Distinct,
-    Min,
-    Max,
-}
-
-impl FoldKind {
-    /// The fold of an aggregate or iterator; `None` for other functions.
-    const fn of(function: Function) -> Option<Self> {
-        Some(match function {
-            Function::Sum | Function::SumX => Self::Sum,
-            Function::Average | Function::AverageX => Self::Average,
-            Function::Count | Function::CountA | Function::CountX => Self::NonBlank,
-            Function::CountBlank => Self::Blank,
-            Function::DistinctCount => Self::Distinct,
-            Function::Min | Function::MinX => Self::Min,
-            Function::Max | Function::MaxX => Self::Max,
-            Function::CountRows
-            | Function::Calculate
-            | Function::Table(_)
-            | Function::Related
-            | Function::Divide
-            | Function::If
-            | Function::IfError
-            | Function::IsBlank
-            | Function::IsError
-            | Function::Blank
-            | Function::True
-            | Function::False
-            | Function::And
-            | Function::Or
-            | Function::Not
-            | Function::MinPair
-            | Function::MaxPair
-            | Function::UseRelationship => return None,
-        })
-    }
-}
-
-/// The running state of an aggregate or iterator.
-struct Fold {
-    kind: FoldKind,
-    total: f64,
-    count: usize,
-    extreme: Option<Value>,
-    distinct: rustc_hash::FxHashSet<ValueKey>,
-}
-
-impl Fold {
-    fn new(kind: FoldKind) -> Self {
-        Self {
-            kind,
-            total: 0.0,
-            count: 0,
-            extreme: None,
-            distinct: rustc_hash::FxHashSet::default(),
-        }
-    }
-
-    /// Adds one value. Sums and averages read numbers only, as in DAX;
-    /// an error stops the fold.
-    fn add(&mut self, value: Value) -> Result<(), FormulaError> {
-        if let Value::Error(error) = value {
-            return Err(error);
-        }
-        match self.kind {
-            FoldKind::Sum | FoldKind::Average => {
-                if let Value::Number(number) = value {
-                    self.total += number;
-                    self.count += 1;
-                }
-            }
-            FoldKind::NonBlank => self.count += usize::from(value != Value::Blank),
-            FoldKind::Blank => self.count += usize::from(value == Value::Blank),
-            FoldKind::Distinct => {
-                if let Some(key) = ValueKey::of(&value) {
-                    self.distinct.insert(key);
-                }
-            }
-            FoldKind::Min => self.extreme(std::cmp::Ordering::Less, value)?,
-            FoldKind::Max => self.extreme(std::cmp::Ordering::Greater, value)?,
-        }
-        Ok(())
-    }
-
-    /// Keeps the smallest or largest value. A model column holds one type;
-    /// in a worksheet column of mixed types numbers win over text, and
-    /// booleans are skipped, as the worksheet functions skip them in ranges.
-    fn extreme(&mut self, wanted: std::cmp::Ordering, value: Value) -> Result<(), FormulaError> {
-        let replace = match (&self.extreme, &value) {
-            (_, Value::Blank | Value::Bool(_)) | (Some(Value::Number(_)), Value::Text(_)) => false,
-            (None, _) | (Some(Value::Text(_)), Value::Number(_)) => true,
-            (Some(current), _) => order(&value, current)? == wanted,
-        };
-        if replace {
-            self.extreme = Some(value);
-        }
-        Ok(())
-    }
-
-    fn finish(self) -> Value {
-        match self.kind {
-            FoldKind::Sum | FoldKind::Average if self.count == 0 => Value::Blank,
-            FoldKind::Sum => Value::Number(self.total),
-            FoldKind::Average => Value::Number(self.total / f64_from_usize(self.count)),
-            FoldKind::NonBlank | FoldKind::Blank => count_value(self.count),
-            FoldKind::Distinct => count_value(self.distinct.len()),
-            FoldKind::Min | FoldKind::Max => self.extreme.unwrap_or(Value::Blank),
-        }
-    }
-}
-
-/// One row context per row of `table`, in order.
-pub(crate) fn frames_of(table: &Rc<TableValue>) -> Vec<RowFrame> {
+/// The row context of row `index` of `table`, which must have that row.
+pub(crate) fn frame_at(table: &Rc<TableValue>, index: usize) -> RowFrame {
     match &**table {
         TableValue::Rows {
             table: source,
             rows,
-        } => rows
-            .iter()
-            .map(|row| RowFrame::Row {
-                table: *source,
-                row,
-            })
-            .collect(),
-        TableValue::Tuples { .. } => (0..table.len())
-            .map(|index| RowFrame::Tuple {
-                table: Rc::clone(table),
-                index,
-            })
-            .collect(),
+        } => RowFrame::Row {
+            table: *source,
+            row: rows.nth(index),
+        },
+        TableValue::Tuples { .. } => RowFrame::Tuple {
+            table: Rc::clone(table),
+            index,
+        },
     }
 }

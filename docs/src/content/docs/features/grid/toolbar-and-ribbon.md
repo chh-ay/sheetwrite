@@ -266,7 +266,7 @@ ribbon.destroy();
 | `mode`, `compactWidth` | The initial layout, as in `GridConfig.ribbon`. |
 | `flags` | The [command flags](#command-flags) that choose commands. By default every command shows except Export and Keyboard Shortcuts. |
 
-The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-py`, `--sheetwrite-px` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
+The ribbon and the toolbar are sized and colored from the inputs in `@sheetwrite/core/styles/tokens.css`, such as `--sheetwrite-unit` and `--sheetwrite-accent`, and from the `--sheetwrite-widget-*`, `--sheetwrite-toolbar-*` and `--sheetwrite-menu-*` properties, so light, dark and host themes apply. They take the compact density, `data-density="compact"`: 24 px controls at half the spacing. `Theme.accent` colors the active tab. See [Theming and CSS tokens](/docs/features/formatting/styles/#theming-and-css-tokens).
 
 `createSpreadsheetShell` loads its toolbar or ribbon lazily too. It reserves the row height until the controls arrive. Importing the shell does not load the command model.
 
