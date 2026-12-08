@@ -1,7 +1,7 @@
 {
   "lines": {
     "packages/wasm/src/cells.rs": 1599,
-    "packages/wasm/src/cells/paged.rs": 1978,
+    "packages/wasm/src/cells/paged.rs": 2237,
     "packages/wasm/src/eval/analysis/lambda.rs": 1659,
     "packages/wasm/src/eval/array.rs": 1858,
     "packages/wasm/src/eval/dependency.rs": 1961,
