@@ -67,7 +67,7 @@ fn text_literal_memory_counts_reference_counts() {
     let mut stats = MemoryOwnerStats::default();
     literal.heap_memory_stats(&mut stats);
     assert_eq!(stats.logical_bytes, 3);
-    assert_eq!(stats.allocated_bytes, 3 + 2 * std::mem::size_of::<usize>());
+    assert_eq!(stats.allocated_bytes, 3 + 2 * size_of::<usize>());
     // A cloned tree shares the literal and writes it back unchanged.
     assert_eq!(serialize(&literal.clone()), "=\"abc\"");
 }
@@ -98,7 +98,7 @@ fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
                 column_name: "Amount".to_owned(),
                 section: TableSection::Body,
             })),
-            std::mem::size_of::<UnresolvedStructuredRef>() + 6,
+            size_of::<UnresolvedStructuredRef>() + 6,
         ),
         (
             "qualified structured ref",
@@ -107,7 +107,7 @@ fn heap_memory_stats_accounts_text_name_and_structured_ref_shapes() {
                 column_name: "Amount".to_owned(),
                 section: TableSection::Body,
             })),
-            std::mem::size_of::<UnresolvedStructuredRef>() + 12,
+            size_of::<UnresolvedStructuredRef>() + 12,
         ),
         (
             "bound structured ref, inline",
@@ -141,7 +141,7 @@ fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
                 col: 0,
                 flags: RefFlags::default(),
             })),
-            std::mem::size_of::<DetachedCellRef>() + 4,
+            size_of::<DetachedCellRef>() + 4,
         ),
         (
             "sheet range",
@@ -156,7 +156,7 @@ fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
                 col_end: 1,
                 flags: RangeFlags::default(),
             })),
-            std::mem::size_of::<DetachedRangeRef>() + 4,
+            size_of::<DetachedRangeRef>() + 4,
         ),
         (
             "absolute cell",
@@ -177,7 +177,7 @@ fn heap_memory_stats_accounts_cell_and_range_reference_shapes() {
 
 #[test]
 fn heap_memory_stats_accounts_call_and_operator_shapes() {
-    let boxed = std::mem::size_of::<Ast>();
+    let boxed = size_of::<Ast>();
     for (label, ast, logical_bytes) in [
         (
             "function arguments",
@@ -190,7 +190,7 @@ fn heap_memory_stats_accounts_call_and_operator_shapes() {
                 name: "Foo".to_owned(),
                 args: (vec![Ast::Num(1.0), Ast::Num(2.0)]).into(),
             })),
-            std::mem::size_of::<UnknownCall>() + 3 + boxed * 2,
+            size_of::<UnknownCall>() + 3 + boxed * 2,
         ),
         (
             "binary",

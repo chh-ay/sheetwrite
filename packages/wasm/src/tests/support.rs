@@ -28,7 +28,7 @@ pub(crate) fn write_number_column(
             &[],
             &[],
         ),
-        crate::store::BLOCK_OK,
+        store::BLOCK_OK,
         "numeric fixture column must load",
     );
 }
@@ -71,10 +71,8 @@ pub(crate) fn shown(store: &CellStore, sheet: usize, row: usize, col: usize) -> 
     let cell = store.get_cell(sheet, row, col);
     match cell.string() {
         Some(text) => text,
-        None if cell.kind() == crate::types::KIND_EMPTY => String::new(),
-        None if cell.kind() == crate::types::KIND_BOOL => {
-            if cell.num() == 0.0 { "FALSE" } else { "TRUE" }.into()
-        }
+        None if cell.kind() == KIND_EMPTY => String::new(),
+        None if cell.kind() == KIND_BOOL => if cell.num() == 0.0 { "FALSE" } else { "TRUE" }.into(),
         None => cell.num().to_string(),
     }
 }
@@ -195,9 +193,9 @@ pub(crate) fn set_header_table(
 
 /// Formula evaluations that `recalculate` runs.
 pub(crate) fn evaluations(recalculate: impl FnOnce()) -> usize {
-    crate::eval::FORMULA_EVALUATIONS.with(|count| count.set(0));
+    eval::FORMULA_EVALUATIONS.with(|count| count.set(0));
     recalculate();
-    crate::eval::FORMULA_EVALUATIONS.with(std::cell::Cell::get)
+    eval::FORMULA_EVALUATIONS.with(std::cell::Cell::get)
 }
 
 /// The tree of the formula at (`row`, `col`), as an address that changes
@@ -207,7 +205,7 @@ pub(crate) fn tree_address(
     sheet: usize,
     row: u32,
     col: u32,
-) -> Option<*const crate::calc::Ast> {
+) -> Option<*const calc::Ast> {
     let entry = store.sheets[sheet]
         .formulas
         .get((row, col), &store.formula_slots)?;

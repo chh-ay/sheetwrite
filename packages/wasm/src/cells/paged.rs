@@ -277,9 +277,9 @@ impl CleanPage {
 
     const fn byte_len(&self) -> usize {
         self.kind.len()
-            + self.payload.len() * std::mem::size_of::<u64>()
-            + self.style.len() * std::mem::size_of::<u32>()
-            + self.loaded.len() * std::mem::size_of::<u64>()
+            + self.payload.len() * size_of::<u64>()
+            + self.style.len() * size_of::<u32>()
+            + self.loaded.len() * size_of::<u64>()
     }
 }
 
@@ -507,7 +507,7 @@ pub(crate) struct DirtySlot {
 
 // One per unacknowledged edit of a paged sheet.
 const _: () = assert!(
-    std::mem::size_of::<DirtySlot>() == 32,
+    size_of::<DirtySlot>() == 32,
     "DirtySlot changed size: measure, then update this number"
 );
 
@@ -771,9 +771,8 @@ impl PagedStorage {
 
     pub(super) const fn chunk_bytes(&self) -> usize {
         let words = self.chunk_rows.div_ceil(BITS_PER_WORD);
-        self.chunk_rows
-            * (std::mem::size_of::<u8>() + std::mem::size_of::<u64>() + std::mem::size_of::<u32>())
-            + words * std::mem::size_of::<u64>()
+        self.chunk_rows * (size_of::<u8>() + size_of::<u64>() + size_of::<u32>())
+            + words * size_of::<u64>()
     }
 
     fn next_access(&self) -> u64 {
@@ -1887,22 +1886,20 @@ impl PagedStorage {
             .iter()
             .filter(|block| !block.slots.is_empty())
             .map(|block| {
-                std::mem::size_of::<DirtyBlock>()
-                    + block.offsets.len() * std::mem::size_of::<u16>()
-                    + block.slots.len() * std::mem::size_of::<u32>()
+                size_of::<DirtyBlock>()
+                    + block.offsets.len() * size_of::<u16>()
+                    + block.slots.len() * size_of::<u32>()
             })
             .sum::<usize>();
         let revisions = self
             .revisions
             .iter()
-            .map(|list| {
-                std::mem::size_of::<RevisionSlots>() + list.slots.len() * std::mem::size_of::<u32>()
-            })
+            .map(|list| size_of::<RevisionSlots>() + list.slots.len() * size_of::<u32>())
             .sum::<usize>();
-        let singles = (self.single_blocks.len() - self.free_single_blocks.len())
-            * std::mem::size_of::<SingleBlock>();
+        let singles =
+            (self.single_blocks.len() - self.free_single_blocks.len()) * size_of::<SingleBlock>();
 
-        blocks + singles + revisions + self.dirty_cells() * std::mem::size_of::<DirtySlot>()
+        blocks + singles + revisions + self.dirty_cells() * size_of::<DirtySlot>()
     }
 
     pub(super) fn loaded_cells(&self) -> usize {
@@ -2194,8 +2191,7 @@ mod tests {
             assert!(storage.write(row, edit % 2, number, Some(1)));
         }
 
-        let block_each =
-            EDITS * (std::mem::size_of::<DirtyBlock>() + std::mem::size_of::<DirtySlot>());
+        let block_each = EDITS * (size_of::<DirtyBlock>() + size_of::<DirtySlot>());
         assert!(storage.dirty_byte_len() < block_each);
     }
 
