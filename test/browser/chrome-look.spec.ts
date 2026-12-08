@@ -9,6 +9,9 @@ declare global {
   }
 }
 
+// Screenshot assertions for the chrome on the spreadsheet showcase: each
+// surface at 1440 in both themes and at 390, the phone layout.
+
 /** The widget font of the spreadsheet showcase (docs/src/styles/tokens.css). */
 const SHOWCASE_FONT = '13px "Instrument Sans Variable"';
 const BOOT_TIMEOUT_MS = 40_000;
