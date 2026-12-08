@@ -48,6 +48,18 @@ const filled_cells = (snapshot: Parameters<typeof cellsOf>[0]) =>
     .filter(({ value }) => value.kind !== "literal" || value.value !== null)
     .map(({ row, col, value }) => ({ row, col, value }));
 
+/** The first rich value a file holds, as `key=value` pairs of its structure; undefined without one. */
+function first_rich_value(bytes: Uint8Array): string | undefined {
+  if (!partNames(bytes).includes("xl/richData/rdrichvalue.xml")) return undefined;
+  const value = /<rv s="(\d+)">(.*?)<\/rv>/u.exec(partText(bytes, "xl/richData/rdrichvalue.xml"));
+  const structure = [
+    ...partText(bytes, "xl/richData/rdrichvaluestructure.xml").matchAll(/<s [^>]*>(.*?)<\/s>/gu),
+  ][Number(value?.[1])]?.[1];
+  const keys = [...(structure ?? "").matchAll(/<k n="([^"]+)"/gu)].map((match) => match[1]);
+  const values = [...(value?.[2] ?? "").matchAll(/<v>([^<]*)<\/v>/gu)].map((match) => match[1]);
+  return keys.map((key, index) => `${key}=${values[index]}`).join(" ");
+}
+
 beforeAll(async () => {
   await initSheetwrite({ addons: [xlsxAddon()] });
 });
@@ -117,27 +129,75 @@ describe("dynamic arrays in XLSX", () => {
     expect(column).toEqual([1, 2, 3]);
   });
 
-  // `below` fills A2; a value there blocks a spill.
+  // `below` fills A2; a value there blocks a spill. `rich` is the one rich
+  // value Excel 16.0 writes for A1's error: the keys of its `_error`
+  // structure, in name order, and their values.
   it.each([
-    ["a number", "=SUM(1,2)", null, '<c r="A1"><f>SUM(1,2)</f><v>3</v></c>'],
-    ["a boolean", "=1=1", null, '<c r="A1" t="b"><f>1=1</f><v>1</v></c>'],
-    ["text", '="a<b"', null, '<c r="A1" t="str"><f>&quot;a&lt;b&quot;</f><v>a&lt;b</v></c>'],
-    ["an error", "=1/0", null, '<c r="A1" t="e"><f>1/0</f><v>#DIV/0!</v></c>'],
-    ["a circular reference, as Excel's 0", "=A1+1", null, '<c r="A1"><f>A1+1</f><v>0</v></c>'],
+    ["a number", "=SUM(1,2)", null, '<c r="A1"><f>SUM(1,2)</f><v>3</v></c>', undefined],
+    ["a boolean", "=1=1", null, '<c r="A1" t="b"><f>1=1</f><v>1</v></c>', undefined],
     [
-      "a blocked spill's error",
+      "text",
+      '="a<b"',
+      null,
+      '<c r="A1" t="str"><f>&quot;a&lt;b&quot;</f><v>a&lt;b</v></c>',
+      undefined,
+    ],
+    ["an error", "=1/0", null, '<c r="A1" t="e"><f>1/0</f><v>#DIV/0!</v></c>', undefined],
+    [
+      "a circular reference, as Excel's 0",
+      "=A1+1",
+      null,
+      '<c r="A1"><f>A1+1</f><v>0</v></c>',
+      undefined,
+    ],
+    [
+      "a blocked spill's error, with the size it would cover",
       "=SEQUENCE(2)",
       9,
-      '<c r="A1" t="e" cm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(2)</f><v>#SPILL!</v></c>',
+      '<c r="A1" t="e" cm="1" vm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(2)</f><v>#VALUE!</v></c>',
+      "colOffset=0 errorType=8 rwOffset=1 subType=1",
     ],
-  ])("caches a formula's value as Excel writes it: %s", async (_case, source, below, expected) => {
-    const snapshot = book([sheet("s1", "Values", [[formula(source)], [below]], { rowCount: 2 })]);
-    const store = SheetwriteStore.fromSnapshot(snapshot);
-    const bytes = await toXlsxWorkbook(store);
-    store.dispose();
+    [
+      "a spill past the sheet's edge, with no size",
+      "=SEQUENCE(3)",
+      null,
+      '<c r="A1" t="e" cm="1" vm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>',
+      "colOffset=0 errorType=8 rwOffset=0 subType=3",
+    ],
+    [
+      "an empty array's #CALC!",
+      "=FILTER({1;2},{1;2}>5)",
+      null,
+      '<c r="A1" t="e" cm="1" vm="1"><f t="array" ref="A1">_xlfn._xlws.FILTER({1;2},{1;2}&gt;5)</f><v>#VALUE!</v></c>',
+      "errorType=13 subType=3",
+    ],
+    [
+      "an uncalled LAMBDA's #CALC!",
+      "=LAMBDA(x,x)",
+      null,
+      '<c r="A1" t="e" vm="1"><f>_xlfn.LAMBDA(_xlpm.x,_xlpm.x)</f><v>#VALUE!</v></c>',
+      "errorType=13 subType=24",
+    ],
+    [
+      "a #CALC! passed on from another cell",
+      "=A2",
+      formula("=LAMBDA(x,x)"),
+      '<c r="A1" t="e" vm="1"><f>A2</f><v>#VALUE!</v></c>',
+      "errorType=13 propagated=1",
+    ],
+  ])(
+    "caches a formula's value as Excel writes it: %s",
+    async (_case, source, below, expected, rich) => {
+      const snapshot = book([sheet("s1", "Values", [[formula(source)], [below]], { rowCount: 2 })]);
+      const store = SheetwriteStore.fromSnapshot(snapshot);
+      const bytes = await toXlsxWorkbook(store);
+      store.dispose();
 
-    expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(expected);
-  });
+      expect(partText(bytes, "xl/worksheets/sheet1.xml")).toContain(expected);
+      expect(first_rich_value(bytes)).toBe(rich);
+      expect(packageProblems(bytes)).toEqual([]);
+    },
+  );
 
   it("reads Excel's array formulas as spills, legacy formulas with Excel's @, and data tables as their saved values", async () => {
     const bytes = rawXlsx({

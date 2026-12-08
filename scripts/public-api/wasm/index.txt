@@ -45,6 +45,8 @@ class CellStore
     beginMutation: () => bigint;
     beginPageLoad: () => void;
     beginRemoteLoad: () => void;
+    blockedSpillRanges: (sheet: number) => Uint32Array;
+    calcErrorSubType: (cell: Uint32Array | number[], source: string) => number;
     captureRange: (sheet: number, r0: number, c0: number, rows: number, cols: number) => RangeSnapshot | undefined;
     captureReferences: (sheet: number, max_entries: number) => SourceSnapshot | undefined;
     captureSources: (sheet: number, r0: number, c0: number, rows: number, cols: number) => SourceSnapshot | undefined;
@@ -259,6 +261,9 @@ interface InitOutput
     readonly cellstore_beginMutation: (a: number) => bigint;
     readonly cellstore_beginPageLoad: (a: number) => void;
     readonly cellstore_beginRemoteLoad: (a: number) => void;
+    readonly cellstore_blockedSpillRanges: (a: number, b: number) => [number,
+      number];
+    readonly cellstore_calcErrorSubType: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_captureRange: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_captureReferences: (a: number, b: number, c: number) => number;
     readonly cellstore_captureSources: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
