@@ -23,21 +23,6 @@ pub(super) fn parse_col(letters: &str) -> Option<u32> {
     Some(col - 1)
 }
 
-/// The parts of an A1 cell reference: its row and column, from 0, and its
-/// `$` markers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CellRef {
-    pub(crate) row: u32,
-    pub(crate) column: u32,
-    pub(crate) flags: RefFlags,
-}
-
-impl CellRef {
-    pub(crate) const fn new(row: u32, column: u32, flags: RefFlags) -> Self {
-        Self { row, column, flags }
-    }
-}
-
 /// Parse an A1 token like `B12` or `$B$12`, preserving absolute markers.
 /// Every name token of a formula passes through here, so it reads bytes and
 /// builds the column and row in the same pass that checks them.
@@ -144,7 +129,7 @@ impl AreaEnd {
 }
 
 /// The range between two ends of one kind; `A:1` and `A1:B` have none.
-pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<(u32, u32, u32, u32, RangeFlags)> {
+pub(crate) fn area(start: AreaEnd, end: AreaEnd) -> Option<AreaRef> {
     let whole_axis = |col_abs, row_abs| RefFlags::new(row_abs, col_abs);
     Some(match (start, end) {
         (AreaEnd::Cell(first), AreaEnd::Cell(last)) => normalize_range(first, last),
@@ -189,7 +174,7 @@ pub(super) const fn spans_all_cols(col_start: u32, col_end: u32) -> bool {
 /// The range between two written corners, as top-left and bottom-right
 /// with their `$` markers swapped to match. A whole column's rows and a
 /// whole row's columns are absolute.
-pub(super) fn normalize_range(start: CellRef, end: CellRef) -> (u32, u32, u32, u32, RangeFlags) {
+pub(super) fn normalize_range(start: CellRef, end: CellRef) -> AreaRef {
     let CellRef {
         row,
         column: col,
@@ -243,5 +228,11 @@ pub(super) fn normalize_range(start: CellRef, end: CellRef) -> (u32, u32, u32, u
         range_flags.end.set_col_abs(true);
     }
 
-    (row_start, col_start, row_end, col_end, range_flags)
+    AreaRef {
+        first_row: row_start,
+        first_column: col_start,
+        last_row: row_end,
+        last_column: col_end,
+        flags: range_flags,
+    }
 }

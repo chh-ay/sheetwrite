@@ -25,7 +25,7 @@ fn dense_grids_refuse_overflowing_and_oversized_cell_counts() {
     assert!(SheetData::try_new(usize::MAX, 2).is_err());
 
     // Clearing forgets a large set of dirty cells.
-    let mut sheet = SheetData::new(2, 2);
+    let mut sheet = SheetData::try_new(2, 2).unwrap();
     sheet
         .formulas
         .mark_cells_dirty((0..5_000).map(|row| (row, 0)));
@@ -162,7 +162,7 @@ fn nan_box_canonicalizes_hostile_string_tag_patterns() {
         0xFFFC_0000_FFFF_FFFE,
         0xFFFC_FFFF_1234_5678,
     ];
-    let mut sheet = SheetData::new(1, hostile.len());
+    let mut sheet = SheetData::try_new(1, hostile.len()).unwrap();
     for (row, bits) in hostile.into_iter().enumerate() {
         let value = f64::from_bits(bits);
         assert!(value.is_nan());

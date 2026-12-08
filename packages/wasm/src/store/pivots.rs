@@ -17,7 +17,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use wasm_bindgen::prelude::*;
 
 use super::model_source::ModelSource;
-use super::pivot_output::{attempt_cut, shift_anchor, ShiftAxis};
+use super::pivot_output::{attempt_cut, shift_anchor, OutputPlacement, ShiftAxis};
 use super::relationships::ColumnRef;
 use super::CellStore;
 use crate::calc::shift_range;
@@ -225,7 +225,10 @@ impl Payload<'_> {
             return None;
         }
         let filters = self.filters()?;
-        let (row_descending, column_descending) = self.sort(&rows, &columns)?;
+        let SortDirections {
+            rows: row_descending,
+            columns: column_descending,
+        } = self.sort(&rows, &columns)?;
         let flags = self.index()?;
         let on_axis = |field: &usize| rows.contains(field) || columns.contains(field);
         let mut label_filters = self.label_filters()?;
@@ -317,22 +320,36 @@ fn derived_fields_exist(definition: &PivotDefinition) -> bool {
 impl Payload<'_> {
     /// The descending flag of each row and column level. A sort on a field
     /// outside its axis is ignored; levels without one sort ascending.
-    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<(Vec<bool>, Vec<bool>)> {
-        let mut row_descending = vec![false; rows.len()];
-        let mut column_descending = vec![false; columns.len()];
+    fn sort(&mut self, rows: &[usize], columns: &[usize]) -> Option<SortDirections> {
+        let mut directions = SortDirections {
+            rows: vec![false; rows.len()],
+            columns: vec![false; columns.len()],
+        };
         for _ in 0..self.count(SORT_NUMBERS)? {
             let (axis, field, descending) = (self.index()?, self.index()? as usize, self.index()?);
-            let (fields, directions) = match axis {
-                SORT_ROWS => (rows, &mut row_descending),
-                SORT_COLUMNS => (columns, &mut column_descending),
+            let (fields, levels) = match axis {
+                SORT_ROWS => (rows, &mut directions.rows),
+                SORT_COLUMNS => (columns, &mut directions.columns),
                 _ => return None,
             };
             if let Some(level) = fields.iter().position(|&axis_field| axis_field == field) {
-                directions[level] = descending != 0;
+                levels[level] = descending != 0;
             }
         }
-        Some((row_descending, column_descending))
+        Some(directions)
     }
+}
+
+/// Whether each row and column level of a pivot sorts descending.
+struct SortDirections {
+    rows: Vec<bool>,
+    columns: Vec<bool>,
+}
+
+/// The cells a pivot reads and, for a table, its column names.
+struct PivotSourceArea<'a> {
+    rect: SourceRect,
+    names: Option<&'a [TableColumn]>,
 }
 
 fn decode_definitions(numbers: &[f64], strings: &[String]) -> Option<Vec<SheetPivot>> {
@@ -1285,7 +1302,7 @@ impl CellStore {
         &'a self,
         source: &'a SourceRef,
     ) -> Result<StoreSource<'a>, FormulaError> {
-        let (rect, names) = self.resolve_pivot_source(source)?;
+        let PivotSourceArea { rect, names } = self.resolve_pivot_source(source)?;
         let model = match source {
             SourceRef::Model { table, fields } => Some(ModelSource::build(self, table, fields)?),
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => None,
@@ -1303,7 +1320,7 @@ impl CellStore {
     fn resolve_pivot_source(
         &self,
         source: &SourceRef,
-    ) -> Result<(SourceRect, Option<&[TableColumn]>), FormulaError> {
+    ) -> Result<PivotSourceArea<'_>, FormulaError> {
         match source {
             SourceRef::Range { sheet, rows, cols } => {
                 let data = self
@@ -1316,8 +1333,8 @@ impl CellStore {
                 {
                     return Err(FormulaError::Ref);
                 }
-                Ok((
-                    SourceRect {
+                Ok(PivotSourceArea {
+                    rect: SourceRect {
                         sheet: *sheet,
                         header: Some(rows.0),
                         first: rows.0 + 1,
@@ -1325,12 +1342,15 @@ impl CellStore {
                         col_start: cols.0,
                         cols: cols.1 - cols.0 + 1,
                     },
-                    None,
-                ))
+                    names: None,
+                })
             }
             SourceRef::Table(id) | SourceRef::Model { table: id, .. } => {
                 let table = self.table_by_id(id).ok_or(FormulaError::Ref)?;
-                Ok((SourceRect::table(table), Some(&table.columns)))
+                Ok(PivotSourceArea {
+                    rect: SourceRect::table(table),
+                    names: Some(&table.columns),
+                })
             }
             SourceRef::Invalid => Err(FormulaError::Ref),
         }
@@ -1628,7 +1648,7 @@ impl CellStore {
             }
             SourceRef::Range { .. } | SourceRef::Table(_) | SourceRef::Invalid => Vec::new(),
         };
-        let (changed, placed) =
+        let OutputPlacement { changed, placed } =
             self.place_pivot_output(owner, range, |offset| cache.cell(&layout, offset));
         pivot.attempt = Some(range);
         match placed {

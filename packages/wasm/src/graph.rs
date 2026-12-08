@@ -364,6 +364,16 @@ pub(crate) struct SheetFormulas {
     dirty: DirtyState,
 }
 
+/// What [`SheetFormulas::replace`] changed, so the caller needs no other
+/// address lookup.
+#[derive(Default)]
+struct Replacement {
+    /// The entry that was stored at the address.
+    previous: Option<FormulaEntry>,
+    /// The id of the entry now stored, or the retired id of a removed one.
+    changed: Option<FormulaId>,
+}
+
 impl SheetFormulas {
     /// Formula-free sheets can skip graph and evaluator work.
     #[inline]
@@ -568,17 +578,15 @@ impl SheetFormulas {
         self.replace(key, None, 0, slots);
     }
 
-    /// Returns the replaced entry and the id of the changed formula: the id of
-    /// the entry now stored, or the retired id of a removed one. The caller
-    /// then needs no other address lookup.
+    /// Stores `entry` at `key`, or removes the formula there for `None`.
     fn replace(
         &mut self,
         key: CellKey,
         entry: Option<FormulaEntry>,
         sheet: usize,
         slots: &mut FormulaStore,
-    ) -> (Option<FormulaEntry>, Option<FormulaId>) {
-        match (self.id(key), entry) {
+    ) -> Replacement {
+        let (previous, changed) = match (self.id(key), entry) {
             (Some(id), Some(new_entry)) => {
                 self.volatile_count -= usize::from(slots.is_volatile(id));
                 self.subtotal_count -= usize::from(slots.is_subtotal(id));
@@ -590,7 +598,7 @@ impl SheetFormulas {
             (Some(id), None) => (self.remove_id(key, id, slots), Some(id)),
             (None, Some(new_entry)) => {
                 let Some(id) = slots.allocate(AbsCellKey::from_local(sheet, key), new_entry) else {
-                    return (None, None);
+                    return Replacement::default();
                 };
                 // `key` holds no formula (`self.id(key)` is `None` above), so
                 // the new id always indexes.
@@ -601,7 +609,8 @@ impl SheetFormulas {
                 (None, Some(id))
             }
             (None, None) => (None, None),
-        }
+        };
+        Replacement { previous, changed }
     }
 
     /// Drops `id` from the address index at `key` and retires its slot.
@@ -905,13 +914,15 @@ impl SheetFormulas {
         }
 
         // Bounded conservative coalescing avoids replacing local edits with All.
-        let nearest = ranges
+        // The buffer is full, so a nearest rectangle exists.
+        if let Some(nearest) = ranges
             .iter()
             .enumerate()
             .min_by_key(|(_, range)| range.union(rect).area() - range.area())
             .map(|(index, _)| index)
-            .expect("a full rectangle buffer is nonempty");
-        ranges[nearest] = ranges[nearest].union(rect);
+        {
+            ranges[nearest] = ranges[nearest].union(rect);
+        }
     }
 
     /// Marks every formula of the sheet dirty. Structural rewrites use it,
@@ -1068,7 +1079,8 @@ impl FormulaGraph {
         entry: Option<FormulaEntry>,
     ) {
         let stores_formula = entry.is_some();
-        let (previous, changed) = formulas.replace(at.local(), entry, at.sheet as usize, slots);
+        let Replacement { previous, changed } =
+            formulas.replace(at.local(), entry, at.sheet as usize, slots);
         // A literal written where no formula was (the bulk-load case) leaves
         // the index with no change to record.
         if !stores_formula && previous.is_none() {

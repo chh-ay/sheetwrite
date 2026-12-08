@@ -526,16 +526,13 @@ impl Template {
             let value = match *site {
                 RefSite::Fixed => SiteValue::Fixed,
                 RefSite::Cell((start, end)) => {
-                    let Some(CellRef {
-                        row,
-                        column: col,
-                        flags,
-                    }) = same_then_cell(text, (text_at, start), body, &mut body_at)
+                    let Some(CellRef { row, column, flags }) =
+                        same_then_cell(text, (text_at, start), body, &mut body_at)
                     else {
                         return false;
                     };
                     text_at = end;
-                    SiteValue::Cell(row, col, flags)
+                    SiteValue::Cell(row, column, flags)
                 }
                 RefSite::Range((first_start, first_end), (last_start, last_end)) => {
                     let Some(start_cell) =
@@ -549,7 +546,13 @@ impl Template {
                         return false;
                     };
                     text_at = last_end;
-                    let (r0, c0, r1, c1, range_flags) = normalize_range(start_cell, end_cell);
+                    let AreaRef {
+                        first_row: r0,
+                        first_column: c0,
+                        last_row: r1,
+                        last_column: c1,
+                        flags: range_flags,
+                    } = normalize_range(start_cell, end_cell);
                     SiteValue::Range(r0, c0, r1, c1, range_flags)
                 }
             };

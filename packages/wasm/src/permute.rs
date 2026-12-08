@@ -12,23 +12,19 @@ use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{move_refs, moved_index};
+use crate::cells::StyledCell;
 use crate::formula_rewrite::sort_formula;
 use crate::graph::DirtyRect;
 use crate::row_order::order_targets;
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, AbsCellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
-
-/// The storage of moved cells: kind, payload and style.
-pub(crate) type MovedSlots = Vec<(u8, u64, u32)>;
-
-/// The sources of moved formula and reference cells, keyed by target cell.
-pub(crate) type MovedSources = FxHashMap<(u32, u32), FormulaEntry>;
+use crate::types::{cell_key, AbsCellKey, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
 /// The cells of one moved column, read before any cell is written: their
-/// storage and the sources of their formula and reference cells.
+/// storage, and the sources of their formula and reference cells keyed by
+/// target cell.
 pub(crate) struct MovedColumn {
-    pub(crate) slots: MovedSlots,
-    pub(crate) sources: MovedSources,
+    pub(crate) slots: Vec<StyledCell>,
+    pub(crate) sources: FxHashMap<CellKey, FormulaEntry>,
 }
 
 /// Status of a permutation that moves part of a spill range, which Excel
@@ -305,7 +301,7 @@ impl CellStore {
     ) -> bool {
         let mut column = MovedColumn {
             slots: Vec::with_capacity(block.rows),
-            sources: MovedSources::default(),
+            sources: FxHashMap::default(),
         };
         for col in block.start_col..block.start_col + block.cols {
             column.slots.clear();
@@ -352,7 +348,7 @@ impl CellStore {
         for (target, &source) in order.iter().enumerate() {
             let mut column = MovedColumn {
                 slots: Vec::with_capacity(rows),
-                sources: MovedSources::default(),
+                sources: FxHashMap::default(),
             };
             for row in 0..rows {
                 self.read_moved_cell(
@@ -381,8 +377,8 @@ impl CellStore {
     pub(crate) fn write_moved_column(
         &mut self,
         at: RangeWriteAt,
-        sources: MovedSources,
-        slots: &[(u8, u64, u32)],
+        sources: FxHashMap<CellKey, FormulaEntry>,
+        slots: &[StyledCell],
     ) -> bool {
         self.replace_range_sources(at, (slots.len(), 1), sources, |row, _| slots[row])
     }
@@ -404,16 +400,20 @@ impl CellStore {
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
         if kind != KIND_FORMULA {
-            slots.push((kind, data.cells.source_payload_at(index), style));
+            slots.push(StyledCell {
+                kind,
+                payload: data.cells.source_payload_at(index),
+                style,
+            });
             return;
         }
 
         let moved = self.moved_source(sheet, source_row, source_col, row_delta);
         let (Some(found), Some(key)) = (moved, cell_key(target_row, target_col)) else {
-            slots.push((KIND_EMPTY, 0, style));
+            slots.push(StyledCell::empty(style));
             return;
         };
-        slots.push((KIND_FORMULA, 0, style));
+        slots.push(StyledCell::formula(style));
         sources.insert(key, self.source_entry(sheet, key, found));
     }
 

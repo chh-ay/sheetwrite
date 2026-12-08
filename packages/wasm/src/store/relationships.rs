@@ -70,6 +70,14 @@ pub(crate) struct KeyColumn {
     pub(crate) col: u32,
 }
 
+/// The many-side rows of a relationship mapped to their one-side rows.
+pub(crate) struct RelationshipRows {
+    /// The one-side row of each many-side row, or a [`KeyIndex::build`] marker.
+    pub(crate) rows: Vec<u32>,
+    /// The many-side key column.
+    pub(crate) from: KeyColumn,
+}
+
 impl KeyColumn {
     fn of(table: &Table, column_id: &str) -> Result<Self, RelationshipError> {
         let column = table
@@ -214,7 +222,7 @@ impl CellStore {
     /// `[code, firstRow, secondRow, unmatched]` for the keys of `relationship`.
     fn status_record(&self, relationship: &Relationship) -> [u32; 4] {
         match self.relationship_rows(relationship) {
-            Ok((map, _)) => {
+            Ok(RelationshipRows { rows: map, .. }) => {
                 // Error keys match no row, so they count as unmatched.
                 let unmatched = map
                     .iter()
@@ -279,23 +287,25 @@ impl CellStore {
     }
 
     /// Checks both key columns of `relationship` and maps each many-side
-    /// row to its one-side row (see [`KeyIndex::build`]). Returns the map
-    /// with the many-side key column. The sorted index is freed here; the
-    /// map lives only as long as its caller keeps it.
+    /// row to its one-side row (see [`KeyIndex::build`]). The sorted index is
+    /// freed here; the map lives only as long as its caller keeps it.
     pub(crate) fn relationship_rows(
         &self,
         relationship: &Relationship,
-    ) -> Result<(Vec<u32>, KeyColumn), RelationshipError> {
+    ) -> Result<RelationshipRows, RelationshipError> {
         let one = self.key_column(&relationship.to)?;
         let many = self.key_column(&relationship.from)?;
-        let (_, map) = KeyIndex::build(
+        let keyed = KeyIndex::build(
             one.rows,
             |row| self.key_cell(one, row),
             many.rows,
             |row| self.key_cell(many, row),
         )
         .map_err(RelationshipError::Keys)?;
-        Ok((map, many))
+        Ok(RelationshipRows {
+            rows: keyed.many_rows,
+            from: many,
+        })
     }
 }
 

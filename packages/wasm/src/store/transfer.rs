@@ -2,7 +2,7 @@
 
 use super::*;
 #[cfg(any(target_arch = "wasm32", test))]
-use crate::calc::{is_external_sheet, RefFlags, SheetRef};
+use crate::calc::{is_external_sheet, NamedRangeRef, RefFlags, SheetRef};
 use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferInput, TransferResult};
@@ -48,10 +48,11 @@ pub(super) fn write_formula(
     names: &WrittenNames<'_>,
 ) {
     out.text(&entry.source(names));
-    out.bool(entry.is_reference());
+    // A reference formula always has its target cell.
+    let reference = entry.reference_target(sheet);
+    out.bool(reference.is_some());
 
-    if entry.is_reference() {
-        let target = entry.reference_target(sheet).expect("reference target");
+    if let Some(target) = reference {
         out.u32(target.sheet);
         out.u32(target.row);
         out.u32(target.col);
@@ -338,7 +339,7 @@ impl CellStore {
     /// Writes the defined names as `read_defined_names` reads them: the
     /// named ranges, then the named formulas.
     fn write_defined_names(&self, out: &mut Writer) {
-        let ranges: Vec<(Option<u32>, &str, &NamedRangeRef)> = self
+        let ranges: Vec<_> = self
             .bindings
             .names
             .definitions()

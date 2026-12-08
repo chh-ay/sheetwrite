@@ -1,7 +1,7 @@
 //! Financial function family dispatch.
 
 use crate::calc::Func;
-use crate::types::{EvalResult, FormulaError, Value, MAX_FUNCTION_ARGS};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value, MAX_FUNCTION_ARGS};
 
 use super::functions::{number_arg, require_arity, FuncAccumulator, FuncValue};
 use super::value::aggregate_number;
@@ -193,9 +193,22 @@ fn payment_timing(values: &FuncAccumulator, index: usize) -> Result<bool, Formul
     Ok(number_arg(values, index, Some(0.0))? != 0.0)
 }
 
-fn periodic_terms(rate: f64, periods: f64) -> Result<(f64, f64), FormulaError> {
+/// What `periods` of compounding at `rate` do to a present value and to a
+/// payment per period, shared by PV, FV and PMT.
+struct PeriodicTerms {
+    /// `(1 + rate)^periods`.
+    growth: f64,
+    /// The future value of one payment per period: `(growth - 1) / rate`,
+    /// or `periods` at a zero rate.
+    annuity: f64,
+}
+
+fn periodic_terms(rate: f64, periods: f64) -> FormulaResult<PeriodicTerms> {
     if rate == 0.0 {
-        return Ok((1.0, periods));
+        return Ok(PeriodicTerms {
+            growth: 1.0,
+            annuity: periods,
+        });
     }
 
     let base = 1.0 + rate;
@@ -226,7 +239,7 @@ fn periodic_terms(rate: f64, periods: f64) -> Result<(f64, f64), FormulaError> {
         (growth, (growth - 1.0) / rate)
     };
     if growth.is_finite() && annuity.is_finite() {
-        Ok((growth, annuity))
+        Ok(PeriodicTerms { growth, annuity })
     } else {
         Err(FormulaError::Num)
     }
@@ -239,7 +252,7 @@ fn pv_value(
     future_value: f64,
     timing: bool,
 ) -> Result<f64, FormulaError> {
-    let (growth, annuity) = periodic_terms(rate, periods)?;
+    let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
     if growth == 0.0 {
         return Err(FormulaError::DivZero);
     }
@@ -254,7 +267,7 @@ fn fv_value(
     present_value: f64,
     timing: bool,
 ) -> Result<f64, FormulaError> {
-    let (growth, annuity) = periodic_terms(rate, periods)?;
+    let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
     let timing_factor = if timing { 1.0 + rate } else { 1.0 };
     finite(-(present_value * growth + payment * timing_factor * annuity))
 }
@@ -267,7 +280,7 @@ fn pmt_value(loan: Loan) -> Result<f64, FormulaError> {
         future_value,
         timing,
     } = loan;
-    let (growth, annuity) = periodic_terms(rate, periods)?;
+    let PeriodicTerms { growth, annuity } = periodic_terms(rate, periods)?;
     let timing_factor = if timing { 1.0 + rate } else { 1.0 };
     let denominator = timing_factor * annuity;
     if denominator == 0.0 {

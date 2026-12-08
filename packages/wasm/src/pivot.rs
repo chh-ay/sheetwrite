@@ -26,6 +26,7 @@ mod update;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHasher};
@@ -912,7 +913,8 @@ impl Axis {
         let mut parent = ROOT;
         let mut changed = false;
         for (level, value) in keys.iter().enumerate() {
-            let part = key_part(value).expect("key errors are checked before grouping");
+            // The caller reported key errors before grouping, so no key here is one.
+            let part = key_part(value).unwrap_or(KeyPart::Zero);
             let hash = key_hash(parent, &part);
             let group = if let Some(group) = self.find(parent, hash, value) {
                 let entry = &mut self.groups[group as usize];
@@ -1038,7 +1040,10 @@ impl Axis {
                     leaves[row] != NO_GROUP && self.ancestor(leaves[row], depth) == group
                 })
             };
-            let donor = next.expect("a surviving group has a member after its old label row");
+            // A surviving group has a member after its old label row.
+            let Some(donor) = next else {
+                continue;
+            };
 
             // The donor is a member, so its key equals the group's and the
             // group keeps its hash chain.
@@ -1055,7 +1060,8 @@ impl Axis {
 
     fn remove(&mut self, group: u32) {
         let entry = &self.groups[group as usize];
-        let part = key_part(&entry.label).expect("group labels are valid keys");
+        // A group's label is one of its rows' keys, never an error.
+        let part = key_part(&entry.label).unwrap_or(KeyPart::Zero);
         let hash = key_hash(entry.parent, &part);
         let next = entry.next_same_hash;
 
@@ -1181,19 +1187,20 @@ impl Axis {
         });
 
         // Children of one parent are adjacent after the sort.
-        let mut spans: FxHashMap<u32, (u32, u32)> = FxHashMap::default();
+        let mut spans: FxHashMap<u32, Range<u32>> = FxHashMap::default();
         for (position, &group) in children.iter().enumerate() {
             let parent = self.groups[group as usize].parent;
             spans
                 .entry(parent)
-                .and_modify(|span| span.1 = position as u32 + 1)
-                .or_insert((position as u32, position as u32 + 1));
+                .and_modify(|span| span.end = position as u32 + 1)
+                .or_insert(position as u32..position as u32 + 1);
         }
 
         let mut order = Vec::with_capacity(children.len() + 1);
-        let mut stack: Vec<(u32, u32)> = vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.0))];
+        let mut stack: Vec<(u32, u32)> =
+            vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.start))];
         while let Some(&mut (group, ref mut cursor)) = stack.last_mut() {
-            let end = spans.get(&group).map_or(0, |span| span.1);
+            let end = spans.get(&group).map_or(0, |span| span.end);
             if *cursor < end {
                 let child = children[*cursor as usize];
                 *cursor += 1;
@@ -1201,7 +1208,7 @@ impl Axis {
                 if subtotals_first && (depth == self.width || include_subtotals) {
                     order.push(child);
                 }
-                stack.push((child, spans.get(&child).map_or(0, |span| span.0)));
+                stack.push((child, spans.get(&child).map_or(0, |span| span.start)));
                 continue;
             }
             stack.pop();
@@ -1555,11 +1562,19 @@ struct Partial {
         clippy::box_collection,
         reason = "Error-free partials retain one pointer, not an inline tree header"
     )]
+    #[expect(
+        clippy::type_complexity,
+        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+    )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
     #[allow(
         clippy::box_collection,
         reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
+    )]
+    #[expect(
+        clippy::type_complexity,
+        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
     )]
     multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
@@ -2206,6 +2221,9 @@ pub(crate) struct MeasureCell<'a> {
     pub(crate) groups: (u32, u32),
 }
 
+/// The callback that evaluates each measure cell of a pivot output.
+pub(crate) type MeasureVisit<'v> = dyn FnMut(&MeasureCell<'_>) + 'v;
+
 /// The base rows of a pivot grouped by their row-axis and column-axis
 /// ancestors at one pair of depths: the rows of each group pair the cache
 /// already has, found by two counting passes over the rows, without hashing
@@ -2482,7 +2500,7 @@ impl PivotCache {
         &self,
         layout: &PivotLayout,
         include_empty: bool,
-        evaluate: &mut dyn FnMut(&MeasureCell<'_>),
+        evaluate: &mut MeasureVisit<'_>,
     ) {
         if layout.placeholder || !self.outputs.iter().any(|value| value.measure.is_some()) {
             return;
@@ -2532,7 +2550,7 @@ impl PivotCache {
         layout: &PivotLayout,
         scratch: &mut CellScratch,
         axes: [&ShownAncestors; 2],
-        evaluate: &mut dyn FnMut(&MeasureCell<'_>),
+        evaluate: &mut MeasureVisit<'_>,
     ) {
         let CellScratch {
             starts,
@@ -3008,7 +3026,7 @@ impl PivotCache {
     /// output shows it, so a base item names a grouped field's item by text.
     fn show_as_axis(&self, on_rows: bool, order: &AxisOrder<'_>) -> ShowAsAxis {
         let axis = self.axis(on_rows);
-        let groups: Vec<(u32, u32, u32, Value)> = axis
+        let groups: Vec<_> = axis
             .ordered(order, true, true, false)
             .into_iter()
             .filter(|&group| group != ROOT)

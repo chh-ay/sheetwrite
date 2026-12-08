@@ -9,11 +9,59 @@ use crate::types::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use paged::{all_bits, bit, DirtyView, PagedStorage};
+use paged::{all_bits, bit, DirtyView, PagedCell, PagedStorage};
 
 mod paged;
 mod structural;
 mod transfer;
+
+/// One cell's kind, payload and style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StyledCell {
+    pub(crate) kind: u8,
+    pub(crate) payload: u64,
+    pub(crate) style: u32,
+}
+
+impl StyledCell {
+    pub(crate) const EMPTY: Self = Self::empty(0);
+
+    /// An empty cell with `style`.
+    pub(crate) const fn empty(style: u32) -> Self {
+        Self {
+            kind: KIND_EMPTY,
+            payload: 0,
+            style,
+        }
+    }
+
+    /// A formula cell with `style`; its value lives in the calculated slot.
+    pub(crate) const fn formula(style: u32) -> Self {
+        Self {
+            kind: KIND_FORMULA,
+            payload: 0,
+            style,
+        }
+    }
+}
+
+/// The kind bytes and the payload words of a run of cells, of equal length.
+#[derive(Clone, Copy)]
+pub(crate) struct RawCells<'a> {
+    pub(crate) kinds: &'a [u8],
+    pub(crate) payloads: &'a [u64],
+}
+
+/// What the paged storage of a sheet holds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PagedStats {
+    pub(crate) resident_chunks: usize,
+    pub(crate) loaded_cells: usize,
+    pub(crate) dirty_cells: usize,
+    /// Bytes of the clean chunks.
+    pub(crate) clean_bytes: usize,
+    pub(crate) dirty_bytes: usize,
+}
 
 // One u64 per cell keeps the numeric bits and string-pool id in one cache
 // stream. `kind` stays the discriminator; the payload holds canonical f64 bits
@@ -295,6 +343,20 @@ impl CellStorage {
         })
     }
 
+    /// A dense sheet with no rows or columns; it allocates nothing.
+    pub(crate) fn empty() -> Self {
+        values_changed();
+        Self {
+            n_cols: 0,
+            row_count: 0,
+            kind: Vec::new(),
+            payload: Vec::new(),
+            style: Vec::new(),
+            paged: None,
+            dense_calculated_cells: 0,
+        }
+    }
+
     /// A sheet whose cells live in local pages: no datasource, every cell
     /// loaded. The store checks its workbook's local-cell limit first.
     pub(crate) fn try_new_local(n_cols: usize, row_count: usize) -> Result<Self, String> {
@@ -415,7 +477,11 @@ impl CellStorage {
     pub(crate) fn kind_at(&self, index: usize) -> u8 {
         if let Some(paged) = &self.paged {
             let (row, col) = self.coordinates(index);
-            let (source, _, _, loaded, _) = paged.read(row, col);
+            let PagedCell {
+                kind: source,
+                loaded,
+                ..
+            } = paged.read(row, col);
             if !loaded || source != KIND_EMPTY || !paged.has_calculated() {
                 return source;
             }
@@ -455,7 +521,7 @@ impl CellStorage {
     pub(crate) fn source_kind_at(&self, index: usize) -> u8 {
         if let Some(paged) = &self.paged {
             let (row, col) = self.coordinates(index);
-            paged.read(row, col).0
+            paged.read(row, col).kind
         } else {
             self.kind[index] & !CALCULATED
         }
@@ -466,7 +532,7 @@ impl CellStorage {
     pub(crate) fn source_at(&self, index: usize) -> (u8, u64) {
         if let Some(paged) = &self.paged {
             let (row, col) = self.coordinates(index);
-            let (kind, payload, _, _, _) = paged.read(row, col);
+            let PagedCell { kind, payload, .. } = paged.read(row, col);
             (kind, payload)
         } else {
             dense_source(self.kind[index], self.payload[index])
@@ -477,7 +543,12 @@ impl CellStorage {
     #[inline]
     pub(crate) fn loaded_source_at(&self, row: usize, col: usize) -> Option<(u8, u64)> {
         if let Some(paged) = &self.paged {
-            let (kind, payload, _, loaded, _) = paged.read(row, col);
+            let PagedCell {
+                kind,
+                payload,
+                loaded,
+                ..
+            } = paged.read(row, col);
             loaded.then_some((kind, payload))
         } else {
             let index = self.idx(row, col);
@@ -493,7 +564,7 @@ impl CellStorage {
     pub(crate) fn source_payload_at(&self, index: usize) -> u64 {
         if let Some(paged) = &self.paged {
             let (row, col) = self.coordinates(index);
-            paged.read(row, col).1
+            paged.read(row, col).payload
         } else {
             dense_source(self.kind[index], self.payload[index]).1
         }
@@ -506,7 +577,12 @@ impl CellStorage {
         };
 
         let (row, col) = self.coordinates(index);
-        let (kind, payload, _, loaded, _) = paged.read(row, col);
+        let PagedCell {
+            kind,
+            payload,
+            loaded,
+            ..
+        } = paged.read(row, col);
         if !loaded || !paged.has_calculated() {
             return payload;
         }
@@ -594,7 +670,7 @@ impl CellStorage {
     pub(crate) fn style_at(&self, index: usize) -> u32 {
         if let Some(paged) = &self.paged {
             let (row, col) = self.coordinates(index);
-            paged.read(row, col).2
+            paged.read(row, col).style
         } else {
             self.style[index]
         }
@@ -733,7 +809,7 @@ impl CellStorage {
     pub(crate) fn is_loaded(&self, row: usize, col: usize) -> bool {
         self.paged
             .as_ref()
-            .is_none_or(|paged| paged.read(row, col).3)
+            .is_none_or(|paged| paged.read(row, col).loaded)
     }
 
     /// Whether a paged cell holds an unacknowledged edit. A check, not a read:
@@ -786,15 +862,13 @@ impl CellStorage {
         }
     }
 
-    pub(crate) fn paged_stats(&self) -> Option<(usize, usize, usize, usize, usize)> {
-        self.paged.as_ref().map(|paged| {
-            (
-                paged.resident_chunks(),
-                paged.loaded_cells(),
-                paged.dirty_cells(),
-                paged.byte_len(),
-                paged.dirty_byte_len(),
-            )
+    pub(crate) fn paged_stats(&self) -> Option<PagedStats> {
+        self.paged.as_ref().map(|paged| PagedStats {
+            resident_chunks: paged.resident_chunks(),
+            loaded_cells: paged.loaded_cells(),
+            dirty_cells: paged.dirty_cells(),
+            clean_bytes: paged.byte_len(),
+            dirty_bytes: paged.dirty_byte_len(),
         })
     }
 
@@ -918,8 +992,11 @@ impl<'a> DenseSourceRun<'a> {
     /// literal's raw kind is its kind; a calculated slot carries the
     /// calculated bit, so a fold can classify a cell from its kind byte.
     #[inline]
-    pub(crate) fn raw(&self) -> (&'a [u8], &'a [u64]) {
-        (self.kinds, &self.payloads[..self.kinds.len()])
+    pub(crate) fn raw(&self) -> RawCells<'a> {
+        RawCells {
+            kinds: self.kinds,
+            payloads: &self.payloads[..self.kinds.len()],
+        }
     }
 
     /// The literal source at `index`, or `None` for empty and formula cells.
@@ -945,9 +1022,13 @@ pub(crate) struct DenseColumn<'a> {
 impl<'a> DenseColumn<'a> {
     /// Resolved kind, payload and style of `row`.
     #[inline]
-    pub(crate) fn cell(&self, row: usize) -> (u8, u64, u32) {
+    pub(crate) fn cell(&self, row: usize) -> StyledCell {
         let (kind, payload) = dense_resolved(self.kinds[row], self.payloads[row]);
-        (kind, payload, self.styles[row])
+        StyledCell {
+            kind,
+            payload,
+            style: self.styles[row],
+        }
     }
 
     /// Every row's source kind and literal payload, in order. A calculated slot
@@ -966,8 +1047,11 @@ impl<'a> DenseColumn<'a> {
     /// loop bounded by the kinds needs no bounds check on the payloads. A
     /// literal's raw kind is its kind; use [`source_kind`] for the others.
     #[inline]
-    pub(crate) fn raw_slices(&self) -> (&'a [u8], &'a [u64]) {
-        (self.kinds, &self.payloads[..self.kinds.len()])
+    pub(crate) fn raw_slices(&self) -> RawCells<'a> {
+        RawCells {
+            kinds: self.kinds,
+            payloads: &self.payloads[..self.kinds.len()],
+        }
     }
 
     /// Style ids of `rows`, as one slice so scans hoist the bounds check.
@@ -983,9 +1067,6 @@ impl<'a> DenseColumn<'a> {
 pub(crate) const fn source_kind(raw: u8) -> u8 {
     raw & !CALCULATED
 }
-
-/// A run's source kinds and payloads, one entry per cell.
-pub(crate) type SourceSlices<'a> = (&'a [u8], &'a [u64]);
 
 /// A borrowed column segment bounded by its source page or column, and for
 /// paged storage also by its dirty and calculated blocks. Indices are absolute
@@ -1014,9 +1095,13 @@ pub(crate) struct CellRun<'a> {
 
 impl CellRun<'_> {
     #[inline]
-    fn dirty_cell(&self, index: usize) -> Option<(u8, u64, u32)> {
+    fn dirty_cell(&self, index: usize) -> Option<StyledCell> {
         let cell = self.dirty?.get(index - self.dirty_base)?;
-        Some((cell.kind, cell.payload, cell.style))
+        Some(StyledCell {
+            kind: cell.kind,
+            payload: cell.payload,
+            style: cell.style,
+        })
     }
 
     #[inline]
@@ -1048,7 +1133,7 @@ impl CellRun<'_> {
 
     /// A paged cell's source scalar and style, or `None` when unloaded.
     #[inline]
-    fn paged_source(&self, index: usize) -> Option<(u8, u64, u32)> {
+    fn paged_source(&self, index: usize) -> Option<StyledCell> {
         debug_assert!(
             !self.is_dense && self.contains(index),
             "index outside the paged run"
@@ -1062,31 +1147,35 @@ impl CellRun<'_> {
         }
 
         if self.kinds.is_empty() {
-            return Some((KIND_EMPTY, 0, 0));
+            return Some(StyledCell::EMPTY);
         }
 
         let offset = index - self.source_base;
-        Some((
-            self.kinds[offset],
-            self.payloads[offset],
-            self.styles[offset],
-        ))
+        Some(StyledCell {
+            kind: self.kinds[offset],
+            payload: self.payloads[offset],
+            style: self.styles[offset],
+        })
     }
 
     /// Reads a paged resolved scalar, style and residency.
     #[inline]
-    fn paged_cell(&self, index: usize) -> Option<(u8, u64, u32)> {
-        let (source_kind, source_payload, style) = self.paged_source(index)?;
+    fn paged_cell(&self, index: usize) -> Option<StyledCell> {
+        let source = self.paged_source(index)?;
         let (kind, payload) = self
             .calculated_cell(index)
-            .unwrap_or((source_kind, source_payload));
-        Some((kind, payload, style))
+            .unwrap_or((source.kind, source.payload));
+        Some(StyledCell {
+            kind,
+            payload,
+            style: source.style,
+        })
     }
 
     /// A paged run's clean kinds and payloads, when every cell is loaded and
     /// none holds an edit or a calculated value. A local sheet's run without
     /// a page is all empty cells: `Some` with empty slices.
-    pub(crate) fn clean_sources(&self) -> Option<SourceSlices<'_>> {
+    pub(crate) fn clean_sources(&self) -> Option<RawCells<'_>> {
         if self.is_dense {
             return None;
         }
@@ -1101,22 +1190,25 @@ impl CellRun<'_> {
             return None;
         }
         if self.kinds.is_empty() {
-            return self.is_local.then_some((&[], &[]));
+            return self.is_local.then_some(RawCells {
+                kinds: &[],
+                payloads: &[],
+            });
         }
         let offset = self.start - self.source_base;
         let len = self.end - self.start;
         if !self.is_local && !self.loaded.is_some_and(|bits| all_bits(bits, offset, len)) {
             return None;
         }
-        Some((
-            &self.kinds[offset..offset + len],
-            &self.payloads[offset..offset + len],
-        ))
+        Some(RawCells {
+            kinds: &self.kinds[offset..offset + len],
+            payloads: &self.payloads[offset..offset + len],
+        })
     }
 
     /// Visits every cell of a paged run; `None` marks an unloaded cell. Dense
     /// render loops use [`CellStorage::dense_column`] instead.
-    pub(crate) fn visit_paged(&self, mut visit: impl FnMut(usize, Option<(u8, u64, u32)>)) {
+    pub(crate) fn visit_paged(&self, mut visit: impl FnMut(usize, Option<StyledCell>)) {
         debug_assert!(!self.is_dense, "a dense run has no pages to visit");
         for index in self.start..self.end {
             visit(index, self.paged_cell(index));
@@ -1131,7 +1223,7 @@ impl CellRun<'_> {
         }
 
         self.paged_source(index)
-            .map_or((KIND_EMPTY, 0), |(kind, payload, _)| (kind, payload))
+            .map_or((KIND_EMPTY, 0), |cell| (cell.kind, cell.payload))
     }
 
     /// Literal sources win; a calculated slot exists only over empty or formula
@@ -1145,7 +1237,7 @@ impl CellRun<'_> {
         }
 
         self.paged_cell(index)
-            .map_or((KIND_EMPTY, 0), |(kind, payload, _)| (kind, payload))
+            .map_or((KIND_EMPTY, 0), |cell| (cell.kind, cell.payload))
     }
 }
 
@@ -1195,7 +1287,7 @@ impl CellStorage {
         start: (usize, usize),
         dimensions: (usize, usize),
         revision: Option<u64>,
-        cell: impl Fn(usize, usize) -> (u8, u64, u32),
+        cell: impl Fn(usize, usize) -> StyledCell,
     ) -> bool {
         self.changed();
         let (rows, cols) = dimensions;
@@ -1205,7 +1297,11 @@ impl CellStorage {
             }
             for col_offset in 0..cols {
                 let column_cell = |row_offset| {
-                    let (kind, payload, style) = cell(row_offset, col_offset);
+                    let StyledCell {
+                        kind,
+                        payload,
+                        style,
+                    } = cell(row_offset, col_offset);
                     (start.0 + row_offset, kind, payload, style)
                 };
                 paged.write_column(
@@ -1229,7 +1325,11 @@ impl CellStorage {
                     self.dense_calculated_cells -= 1;
                 }
 
-                let (kind, payload, style) = cell(row_offset, col_offset);
+                let StyledCell {
+                    kind,
+                    payload,
+                    style,
+                } = cell(row_offset, col_offset);
                 kinds[row_offset] = kind;
                 payloads[row_offset] = payload;
                 styles[row_offset] = style;
@@ -1318,7 +1418,7 @@ impl CellStorage {
         &self,
         rows: &[u32],
         col: usize,
-        mut visit: impl FnMut(usize, usize, Option<(u8, u64, u32)>),
+        mut visit: impl FnMut(usize, usize, Option<StyledCell>),
     ) {
         debug_assert!(self.paged.is_some(), "the column's storage is paged");
         let base = col * self.row_count;

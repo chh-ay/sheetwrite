@@ -17,15 +17,17 @@
 //! references follow the rule of inserted and deleted rows inside those
 //! columns (see [`CellMove::shift_fate`]).
 
+use rustc_hash::FxHashMap;
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{
     sheet_name_needs_quotes, shift_range, Ast, RangeFlags, SheetRef, SHEET_COLS, SHEET_ROWS,
 };
+use crate::cells::StyledCell;
 use crate::graph::DirtyRect;
-use crate::permute::{MovedColumn, MovedSlots, MovedSources, PERMUTE_PARTIAL_SPILL};
+use crate::permute::{MovedColumn, PERMUTE_PARTIAL_SPILL};
 use crate::store::{CellStore, RangeWriteAt, BLOCK_INVALID, BLOCK_OK, BLOCK_RESOURCE_LIMIT};
-use crate::types::{cell_key, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
+use crate::types::{cell_key, CellKey, FormulaEntry, KIND_EMPTY, KIND_FORMULA};
 
 /// One corner of a block: its sheet and its top-left cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -632,25 +634,25 @@ impl CellStore {
             if start >= from.row {
                 return true;
             }
-            let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); (from.row - start) as usize];
+            let empty = vec![StyledCell::EMPTY; (from.row - start) as usize];
             return (from.col..from.col + edit.cols).all(|col| {
                 let at = RangeWriteAt {
                     sheet,
                     start: (start as usize, col as usize),
                     revision,
                 };
-                self.write_moved_column(at, MovedSources::default(), &empty)
+                self.write_moved_column(at, FxHashMap::default(), &empty)
             });
         }
         let start = to.col + edit.cols;
-        let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); edit.rows as usize];
+        let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         (start..from.col).all(|col| {
             let at = RangeWriteAt {
                 sheet,
                 start: (from.row as usize, col as usize),
                 revision,
             };
-            self.write_moved_column(at, MovedSources::default(), &empty)
+            self.write_moved_column(at, FxHashMap::default(), &empty)
         })
     }
 
@@ -662,7 +664,7 @@ impl CellStore {
         for col in 0..edit.cols {
             let mut column = MovedColumn {
                 slots: Vec::with_capacity(edit.rows as usize),
-                sources: MovedSources::default(),
+                sources: FxHashMap::default(),
             };
             for row in 0..edit.rows {
                 self.read_cell_to_move(edit, (row, col), &mut column);
@@ -671,14 +673,14 @@ impl CellStore {
         }
 
         let (from, to) = (edit.from, edit.to);
-        let empty: MovedSlots = vec![(KIND_EMPTY, 0, 0); edit.rows as usize];
+        let empty = vec![StyledCell::EMPTY; edit.rows as usize];
         let cleared = (from.col..from.col + edit.cols).all(|col| {
             let at = RangeWriteAt {
                 sheet: from.sheet as usize,
                 start: (from.row as usize, col as usize),
                 revision,
             };
-            self.write_moved_column(at, MovedSources::default(), &empty)
+            self.write_moved_column(at, FxHashMap::default(), &empty)
         });
         cleared
             && (to.col..).zip(columns).all(|(col, column)| {
@@ -708,7 +710,11 @@ impl CellStore {
         let kind = data.cells.source_kind_at(index);
         let style = data.cells.style_at(index);
         if kind != KIND_FORMULA {
-            slots.push((kind, data.cells.source_payload_at(index), style));
+            slots.push(StyledCell {
+                kind,
+                payload: data.cells.source_payload_at(index),
+                style,
+            });
             return;
         }
 
@@ -717,10 +723,10 @@ impl CellStore {
             .and_then(|key| data.formulas.get(key, &self.formula_slots))
             .and_then(|entry| self.moved_entry(edit, entry, target));
         let Some(moved) = entry else {
-            slots.push((KIND_EMPTY, 0, style));
+            slots.push(StyledCell::empty(style));
             return;
         };
-        slots.push((KIND_FORMULA, 0, style));
+        slots.push(StyledCell::formula(style));
         sources.insert(target, moved);
     }
 

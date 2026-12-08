@@ -2,6 +2,7 @@
 //! checked before any cell changes.
 
 use super::*;
+use crate::cells::StyledCell;
 
 pub(crate) const BLOCK_OK: u32 = 0;
 pub(crate) const BLOCK_INVALID: u32 = 1;
@@ -912,11 +913,15 @@ impl CellStore {
         if self.replace_range_sources(at, (rows, cols), entries, |row, col| {
             let offset = order.index(row, col, rows, cols);
             if source_kinds.get(offset).is_some_and(|&source| source != 0) {
-                return (KIND_FORMULA, 0, styles[offset]);
+                return StyledCell::formula(styles[offset]);
             }
             let (kind, payload) =
                 packed_literal(kinds[offset], numbers[offset], || string_ids[offset]);
-            (kind, payload, styles[offset])
+            StyledCell {
+                kind,
+                payload,
+                style: styles[offset],
+            }
         }) {
             BLOCK_OK
         } else {

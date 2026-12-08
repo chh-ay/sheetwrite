@@ -4,7 +4,7 @@ use super::super::functions::{require_arity, FuncAccumulator, FuncValue};
 use super::super::lift::ValueArgs;
 use super::super::value::aggregate_number;
 use super::args::{integer_arg, number_arg};
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     CUMIPMT,
@@ -60,8 +60,6 @@ const XIRR_MAX_ITERATIONS: usize = 100;
 const XIRR_TOLERANCE: f64 = 1e-8;
 const DB_RATE_PRECISION: f64 = 1000.0;
 
-type NumberResult = Result<f64, FormulaError>;
-
 pub(crate) fn evaluate(function: Function, arguments: &FuncAccumulator) -> EvalResult {
     match calculate(function, arguments) {
         Ok(number) if number.is_finite() => Value::number(number),
@@ -70,7 +68,7 @@ pub(crate) fn evaluate(function: Function, arguments: &FuncAccumulator) -> EvalR
     }
 }
 
-fn calculate(function: Function, arguments: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, arguments: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::NPER => periods(arguments),
         Function::CUMIPMT | Function::CUMPRINC => {
@@ -154,7 +152,7 @@ fn calculate(function: Function, arguments: &FuncAccumulator) -> NumberResult {
     }
 }
 
-fn periods(arguments: &FuncAccumulator) -> NumberResult {
+fn periods(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 5)?;
     let rate = number_arg(arguments, 0, None)?;
     let payment = number_arg(arguments, 1, None)?;
@@ -186,7 +184,7 @@ fn periods(arguments: &FuncAccumulator) -> NumberResult {
     Ok(ratio.ln() / rate.ln_1p())
 }
 
-fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> NumberResult {
+fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> FormulaResult<f64> {
     require_arity(arguments, 6, 6)?;
     let rate = number_arg(arguments, 0, None)?;
     let periods = number_arg(arguments, 1, None)?.trunc();
@@ -223,7 +221,7 @@ fn cumulative(arguments: &FuncAccumulator, is_interest: bool) -> NumberResult {
     })
 }
 
-fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> NumberResult {
+fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> FormulaResult<f64> {
     require_arity(arguments, 4, 5)?;
     let cost = number_arg(arguments, 0, None)?;
     let salvage = number_arg(arguments, 1, None)?;
@@ -283,7 +281,7 @@ fn depreciation(arguments: &FuncAccumulator, is_fixed: bool) -> NumberResult {
 /// truncated fraction below 0 is `#NUM!`, and one of 0 is `#DIV/0!`. The
 /// fractional part is read and written as digits over the next power of 10
 /// at or above the fraction, so 1.02 with fraction 16 means 1 and 2/16.
-fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> NumberResult {
+fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> FormulaResult<f64> {
     require_arity(arguments, 2, 2)?;
     let dollar = number_arg(arguments, 0, None)?;
     let fraction = number_arg(arguments, 1, None)?.trunc();
@@ -303,7 +301,7 @@ fn dollar_fraction(arguments: &FuncAccumulator, is_decimal: bool) -> NumberResul
     })
 }
 
-fn scheduled_value(arguments: &FuncAccumulator) -> NumberResult {
+fn scheduled_value(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 2, 2)?;
     let mut future = number_arg(arguments, 0, None)?;
     for entry in arguments.arg(1).unwrap_or_default() {
@@ -317,7 +315,7 @@ fn scheduled_value(arguments: &FuncAccumulator) -> NumberResult {
     Ok(future)
 }
 
-fn modified_return(arguments: &FuncAccumulator) -> NumberResult {
+fn modified_return(arguments: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(arguments, 3, 3)?;
     let cash_flows = arguments.arg(0).unwrap_or_default();
     let finance_rate = number_arg(arguments, 1, None)?;
@@ -347,7 +345,7 @@ fn modified_return(arguments: &FuncAccumulator) -> NumberResult {
     Ok((-positive_future / negative_present).powf(1.0 / last_period) - 1.0)
 }
 
-const fn list_number(entry: &FuncValue) -> NumberResult {
+const fn list_number(entry: &FuncValue) -> FormulaResult<f64> {
     match &entry.value {
         Value::Number(number) if number.is_finite() => Ok(*number),
         Value::Blank => Ok(0.0),
@@ -356,7 +354,7 @@ const fn list_number(entry: &FuncValue) -> NumberResult {
     }
 }
 
-fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> NumberResult {
+fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult<f64> {
     require_arity(arguments, if is_internal { 2 } else { 3 }, 3)?;
     let cash_index = if is_internal { 0 } else { 1 };
     let cash_flows = arguments.arg(cash_index).unwrap_or_default();
