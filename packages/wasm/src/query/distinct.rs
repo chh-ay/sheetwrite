@@ -31,7 +31,7 @@ impl PoolIdStamps {
     #[inline]
     pub(super) fn insert(&mut self, id: u32) -> bool {
         let index = id as usize;
-        let word = index / STAMP_WORD_BITS;
+        let word = index.div_euclid(STAMP_WORD_BITS);
         if word >= self.words.len() {
             self.grow_to(word);
         }
@@ -49,7 +49,7 @@ impl PoolIdStamps {
     pub(super) fn contains(&self, id: u32) -> bool {
         let index = id as usize;
         self.words
-            .get(index / STAMP_WORD_BITS)
+            .get(index.div_euclid(STAMP_WORD_BITS))
             .is_some_and(|bits| bits & (1u64 << (index % STAMP_WORD_BITS)) != 0)
     }
 
@@ -479,7 +479,7 @@ fn marked_text_run(kinds: &[u8], payloads: &[u64], marks: &[u64]) -> usize {
 fn stamp_marked(marks: &[u64], id: u32) -> bool {
     let index = id as usize;
     marks
-        .get(index / STAMP_WORD_BITS)
+        .get(index.div_euclid(STAMP_WORD_BITS))
         .is_some_and(|&bits| (bits >> (index % STAMP_WORD_BITS)) & 1 != 0)
 }
 

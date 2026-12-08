@@ -574,7 +574,7 @@ pub(crate) fn key_for_index(sheet: &SheetData, index: usize) -> Option<CellKey> 
         return None;
     }
     let row = index % sheet.cells.row_count();
-    let col = index / sheet.cells.row_count();
+    let col = index.div_euclid(sheet.cells.row_count());
     cell_key(row, col)
 }
 
