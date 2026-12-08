@@ -328,6 +328,8 @@ fn percent_rank(
             has_target = true;
         } else if upper.is_none_or(|previous| number.total_cmp(&previous).is_lt()) {
             upper = Some(number);
+        } else {
+            // Above the target but farther than the upper neighbour.
         }
     }
     let position = if has_target {

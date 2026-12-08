@@ -1,6 +1,7 @@
 import type { WorkbookSnapshot } from "@sheetwrite/core";
 import { DEFAULT_WORKBOOK_TABLE_RESOURCE_LIMITS, validateSheetName } from "@sheetwrite/core/codec";
 
+import { hasExcelDataModel } from "./data-model.js";
 import { dynamicArrayCellMetadata } from "./dynamic-array.js";
 import { readExternalLinks, type ImportedExternalLinks } from "./external-links.js";
 import { MAIN_NAMESPACES, META_STEM } from "./format.js";
@@ -93,6 +94,10 @@ export async function loadWorkbookPackage(
         relationshipTypeMatches(relationship.type, kind),
       ) ||
       (rich_errors_read && RICH_DATA_RELATIONSHIPS.includes(relationship.type)) ||
+      // The data model reader reads the model's relationships and reports what it cannot use;
+      // export writes the model part again from them.
+      (relationshipTypeMatches(relationship.type, "powerPivotData") &&
+        hasExcelDataModel(workbook_root)) ||
       (isRetainedRelationship("workbook", relationship.type) &&
         (!external_link || read_link_parts.has(relationship.target)))
     ) {

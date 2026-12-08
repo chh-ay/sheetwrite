@@ -258,11 +258,18 @@ fn first_delimiter_length(
     Ok(None)
 }
 
+/// Whether TEXTSPLIT keeps the empty text between two adjacent delimiters.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmptyParts {
+    Keep,
+    Skip,
+}
+
 fn split_parts<'a>(
     text: &'a str,
     delimiters: &[String],
     insensitive: bool,
-    ignore_empty: bool,
+    empty: EmptyParts,
     work: &mut usize,
 ) -> Result<Vec<&'a str>, FormulaError> {
     if delimiters.is_empty() {
@@ -276,7 +283,7 @@ fn split_parts<'a>(
             // Charge what the general scanner would: one comparison per character of each
             // part, and one per match. In ASCII text each byte is one character.
             comparisons += part.len() + usize::from(index != 0);
-            if !ignore_empty || !part.is_empty() {
+            if empty == EmptyParts::Keep || !part.is_empty() {
                 parts.push(part);
             }
         }
@@ -296,7 +303,7 @@ fn split_parts<'a>(
         if let Some(length) =
             first_delimiter_length(&text[offset..], delimiters, insensitive, work)?
         {
-            if !ignore_empty || start != offset {
+            if empty == EmptyParts::Keep || start != offset {
                 parts.push(&text[start..offset]);
             }
             offset += length;
@@ -309,7 +316,7 @@ fn split_parts<'a>(
                 .len_utf8();
         }
     }
-    if !ignore_empty || start != text.len() {
+    if empty == EmptyParts::Keep || start != text.len() {
         parts.push(&text[start..]);
     }
     Ok(parts)
@@ -741,15 +748,19 @@ fn text_split(
     if columns.is_empty() && rows.is_empty() {
         return Err(FormulaError::Value);
     }
-    let ignore_empty = context.boolean(arguments, 3, false)?;
+    let empty = if context.boolean(arguments, 3, false)? {
+        EmptyParts::Skip
+    } else {
+        EmptyParts::Keep
+    };
     let insensitive = mode(context, arguments, 4)?;
     let padding = context.scalar(arguments, 5, Value::Error(FormulaError::Na));
     let mut work = 0;
-    let row_parts = split_parts(&text, &rows, insensitive, ignore_empty, &mut work)?;
+    let row_parts = split_parts(&text, &rows, insensitive, empty, &mut work)?;
     let mut parts = Vec::new();
     let mut column_count = 0;
     for row in row_parts {
-        let row_columns = split_parts(row, &columns, insensitive, ignore_empty, &mut work)?;
+        let row_columns = split_parts(row, &columns, insensitive, empty, &mut work)?;
         column_count = column_count.max(row_columns.len());
         parts.push(row_columns);
     }

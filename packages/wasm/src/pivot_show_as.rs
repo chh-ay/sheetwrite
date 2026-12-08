@@ -153,15 +153,15 @@ impl ShowAsAxis {
     /// `(group, parent, depth, key)`, siblings in output order. Group ids
     /// are below `len`.
     pub(crate) fn new<'a>(
-        len: usize,
+        count: usize,
         groups: impl IntoIterator<Item = (u32, u32, u32, &'a Value)>,
     ) -> Self {
         let mut axis = Self {
-            parents: vec![NO_GROUP; len],
-            depths: vec![0; len],
-            positions: vec![0; len],
-            child_starts: vec![0; len + 1],
-            parts: vec![None; len],
+            parents: vec![NO_GROUP; count],
+            depths: vec![0; count],
+            positions: vec![0; count],
+            child_starts: vec![0; count + 1],
+            parts: vec![None; count],
             ..Self::default()
         };
         let mut order = Vec::new();

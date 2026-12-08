@@ -4,6 +4,15 @@
 
 use super::*;
 
+/// The pairs of a source row's groups that [`PivotCache::apply_row`] updates.
+#[derive(Clone, Copy)]
+pub(super) enum PairLevels {
+    /// The leaf pair only, which a build rolls up later.
+    Leaf,
+    /// The pairs at every level of both axes.
+    Every,
+}
+
 impl PivotCache {
     /// Replaces the contribution of each row in `rows` (ascending, no
     /// repeats, inside the source the cache was built from) with its current
@@ -173,7 +182,7 @@ impl PivotCache {
                 // free of errors, in `self.keys`: enter them without a
                 // second read.
                 if self.enter_row(index, source, true) {
-                    self.apply_row(index, true, true);
+                    self.apply_row(index, true, PairLevels::Every);
                 }
             } else {
                 self.add_row(index, source);
@@ -224,7 +233,7 @@ impl PivotCache {
 
     fn add_row(&mut self, row: usize, source: &impl PivotSource) {
         if self.enter_row(row, source, false) {
-            self.apply_row(row, true, true);
+            self.apply_row(row, true, PairLevels::Every);
         }
     }
 
@@ -415,7 +424,7 @@ impl PivotCache {
         if self.row_leaf[row] == NO_GROUP {
             return;
         }
-        self.apply_row(row, false, true);
+        self.apply_row(row, false, PairLevels::Every);
 
         let values = self.definition.values.len();
         for (index, value) in self.definition.values.iter().enumerate() {
@@ -434,15 +443,14 @@ impl PivotCache {
         self.col_leaf[row] = NO_GROUP;
     }
 
-    /// Adds or removes `row`'s contribution in every pair of its row and
-    /// column groups, at every level, or with `every_level` false in its
-    /// leaf pair only, which a build rolls up later. The build shares this
-    /// loop instead of a loop of its own, so the always-inlined pair lookup
-    /// and aggregate update are not expanded into one more loop body.
-    pub(super) fn apply_row(&mut self, row: usize, adding: bool, every_level: bool) {
+    /// Adds or removes `row`'s contribution in the pairs of its row and
+    /// column groups that `levels` names. The build shares this loop instead
+    /// of a loop of its own, so the always-inlined pair lookup and aggregate
+    /// update are not expanded into one more loop body.
+    pub(super) fn apply_row(&mut self, row: usize, adding: bool, levels: PairLevels) {
         let mut row_path = std::mem::take(&mut self.row_path);
         let mut col_path = std::mem::take(&mut self.col_path);
-        if every_level {
+        if matches!(levels, PairLevels::Every) {
             self.row_axis.path(self.row_leaf[row], &mut row_path);
             self.col_axis.path(self.col_leaf[row], &mut col_path);
         } else {

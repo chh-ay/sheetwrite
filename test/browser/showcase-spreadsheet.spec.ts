@@ -1114,7 +1114,8 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
   }
 
   // Format Cells fits a short or narrow window: its body scrolls, and OK and
-  // Cancel stay in view.
+  // Cancel stay in view. On a phone it is a sheet on the bottom edge, the
+  // full width; elsewhere it is centred.
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1_280, height: 400 },
@@ -1124,13 +1125,20 @@ test("Excel's keys reach the grid and its dialogs: cut and paste, formats, hide,
     await page.keyboard.press("Control+Digit1");
     const dialog = page.getByRole("dialog", { name: "Format Cells", exact: true });
     await expect(dialog).toBeVisible();
-    await expect_centred(page, dialog);
     const box = await dialog.boundingBox();
     if (!box) throw new Error("Format Cells must have a box");
+    if (viewport.width < 600) {
+      // The sheet spans the window, reaching over a classic scroll bar's
+      // gutter as a centred dialog does.
+      expect(box.width).toBeCloseTo(viewport.width, 0);
+      expect(box.y + box.height).toBeCloseTo(viewport.height, 0);
+    } else {
+      await expect_centred(page, dialog);
+    }
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
     for (const name of ["OK", "Cancel"]) {
       const button = dialog.getByRole("button", { name, exact: true });
       await expect(button).toBeInViewport({ ratio: 1 });
@@ -1741,6 +1749,58 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
     /color-mix/,
   );
   await expect(labels.first()).toBeVisible();
+});
+
+test("Format Axis › Categories in reverse order runs the categories from the far end", async ({
+  page,
+}) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const leftmost = () =>
+    chart.locator(".sheetwrite-chart-category-axis text").first().textContent();
+  const labels = await chart.locator(".sheetwrite-chart-category-axis text").allTextContents();
+
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: /Horizontal \(Category\) Axis/ }).click();
+  await pane.getByRole("checkbox", { name: "Categories in reverse order" }).check();
+  // The first category no longer sits at the left.
+  await expect.poll(leftmost).not.toBe(labels[0]);
+});
+
+test("Format Legend moves the legend to Top Right and deletes an entry", async ({ page }) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const items = chart.locator(".sheetwrite-chart-legend-item");
+  const count = await items.count();
+  expect(count).toBeGreaterThan(0);
+
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: "Legend", exact: true }).click();
+  await expect(pane.getByRole("heading", { name: "Format Legend" })).toBeVisible();
+
+  await pane.getByRole("combobox", { name: "Legend Position" }).click();
+  await page.getByRole("option", { name: "Top Right" }).click();
+  await expect(chart.locator(".sheetwrite-chart-legend")).toHaveAttribute(
+    "data-placement",
+    "topRight",
+  );
+
+  await pane.locator(".sheetwrite-panel-check input").last().uncheck();
+  await expect(items).toHaveCount(count - 1);
 });
 
 test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({

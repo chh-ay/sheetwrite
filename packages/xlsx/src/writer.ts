@@ -28,6 +28,7 @@ import {
 } from "./external-links.js";
 import { MAIN_NS, META_MARKER, META_STEM, RELATIONSHIPS_NS, sheetPrintName } from "./format.js";
 import { exportWorkbookFormulas } from "./formula.js";
+import type { ModelPivotParts } from "./model/model-pivot.js";
 import { type ContentTypeOverride, contentTypesXml, relationshipsXml } from "./opc.js";
 import { prepareSlicers, slicerFields } from "./pivot-slicers.js";
 import { preparePivots } from "./pivot.js";
@@ -76,6 +77,7 @@ export type ExtraRelationship = {
 
 export type WorkbookWriteHookResolver = (
   validated: WorkbookSnapshot,
+  content: EngineContent,
 ) => WorkbookWriteHook | undefined;
 
 export interface WorkbookWriteHook {
@@ -87,6 +89,17 @@ export interface WorkbookWriteHook {
   readonly externalBooks?: readonly string[];
   /** The names of the kept slicer and timeline caches, lower-cased, which new caches avoid. */
   readonly slicerCacheNames?: ReadonlySet<string>;
+  /** Whole `<definedName>` elements the hook adds, such as the data model's `_xlcn.` names. */
+  readonly definedNames?: readonly string[];
+  /** Whole `<ext>` elements the hook adds to the workbook `<extLst>`, after the slicer lists. */
+  readonly workbookExtensions?: readonly string[];
+  /**
+   * The native parts of a pivot over the data model, when the hook writes the
+   * model: undefined for other pivots, a reason when the pivot stays in metadata.
+   */
+  modelPivot?(pivot: PivotDefinition): ModelPivotParts | string | undefined;
+  /** A cell formula, on the named sheet, as the hook's model pivots need it spelled. */
+  modelFormula?(formula: string, sheet: string): string;
   /**
    * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`,
    * which the writer wraps in `<pivotCaches>` and `<externalReferences>`, and
@@ -302,7 +315,8 @@ function workbook_xml(
   extensions: readonly string[],
   /**
    * Whole `<definedName>` elements the codec writes itself: those of the
-   * slicer and timeline caches, and the hidden name of each query table's range.
+   * slicer and timeline caches, the hidden name of each query table's range,
+   * and the hidden `_xlcn.` name of each data model table.
    */
   codec_names: readonly string[],
 ): Uint8Array {
@@ -421,6 +435,8 @@ export interface EngineContent {
   readonly pivotOutputs?: readonly DashboardExport[];
   /** The resolved view of each worksheet chart over a pivot, by sheet and chart ID. */
   readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
+  /** The resolved view of each worksheet chart over cells, by sheet and chart ID. */
+  readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
   /** The rows each worksheet AutoFilter hides, by sheet; Excel stores them hidden. */
   readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
   /** The installed spills of each worksheet, by sheet; Excel keeps their values in the covered cells. */
@@ -484,12 +500,13 @@ function* write_workbook_parts(
     );
   }
   snapshot = checked.value;
-  const hook = resolve_hook?.(snapshot);
+  const hook = resolve_hook?.(snapshot, content);
   const links = new ExternalLinkExport(
     snapshot.workbook.externalLinks ?? [],
     hook?.externalBooks ?? [],
   );
   context.externalFormula = (formula) => links.fileFormula(formula);
+  if (hook?.modelFormula) context.modelFormula = hook.modelFormula;
   const shared_strings = new SharedStringTable(context.limits.maxSharedStrings);
   context.sharedStrings = shared_strings;
   const ordered = [...snapshot.sheets].sort((left, right) => left.order - right.order);
@@ -498,6 +515,9 @@ function* write_workbook_parts(
   const pivots = preparePivots(snapshot, ordered, styles, context, {
     outputs: content.pivotOutputs,
     itemizedFields: slicerFields(ordered),
+    ...(hook?.modelPivot
+      ? { modelPivot: (pivot: PivotDefinition) => hook.modelPivot?.(pivot) }
+      : {}),
   });
   const slicers = prepareSlicers(snapshot, ordered, pivots, hook?.slicerCacheNames, context);
   const metadata_name = metadata_sheet_name(snapshot);
@@ -544,6 +564,7 @@ function* write_workbook_parts(
         content.spills?.get(sheet.id),
         content.formulaValues?.get(sheet.id),
         slicers?.sheet(sheet.id),
+        content.chartViews?.get(sheet.id),
       );
     }
     const export_sheet = dashboard?.sheet ?? (pivots ? pivots.withSavedOutput(sheet) : sheet);
@@ -697,11 +718,14 @@ function* write_workbook_parts(
       context,
       pivot_caches,
       external_references,
-      slicerListExtensions("workbook", [
-        workbook_extra?.slicerLists,
-        slicers?.workbookLists(slicer_ids),
-      ]),
-      [...(slicers?.definedNames ?? []), ...query_table_names],
+      [
+        ...slicerListExtensions("workbook", [
+          workbook_extra?.slicerLists,
+          slicers?.workbookLists(slicer_ids),
+        ]),
+        ...(hook?.workbookExtensions ?? []),
+      ],
+      [...(slicers?.definedNames ?? []), ...query_table_names, ...(hook?.definedNames ?? [])],
     ),
   };
   yield {

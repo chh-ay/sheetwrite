@@ -46,28 +46,28 @@ impl MemoryOwnerStats {
         self.entries = self.entries.saturating_add(other.entries);
     }
 
-    pub(crate) const fn add_vec<T>(&mut self, len: usize, capacity: usize) {
+    pub(crate) const fn add_vec<T>(&mut self, count: usize, capacity: usize) {
         self.logical_bytes = self
             .logical_bytes
-            .saturating_add(len.saturating_mul(size_of::<T>()));
+            .saturating_add(count.saturating_mul(size_of::<T>()));
         self.allocated_bytes = self
             .allocated_bytes
             .saturating_add(capacity.saturating_mul(size_of::<T>()));
-        self.entries = self.entries.saturating_add(len);
+        self.entries = self.entries.saturating_add(count);
     }
 
-    pub(crate) const fn add_hash_table<K, V>(&mut self, len: usize, capacity: usize) {
+    pub(crate) const fn add_hash_table<K, V>(&mut self, count: usize, capacity: usize) {
         let bucket_bytes = size_of::<K>()
             .saturating_add(size_of::<V>())
             .saturating_add(1);
 
         self.logical_bytes = self
             .logical_bytes
-            .saturating_add(len.saturating_mul(bucket_bytes));
+            .saturating_add(count.saturating_mul(bucket_bytes));
         self.allocated_bytes = self
             .allocated_bytes
             .saturating_add(capacity.saturating_mul(bucket_bytes));
-        self.entries = self.entries.saturating_add(len);
+        self.entries = self.entries.saturating_add(count);
     }
 
     pub(crate) const fn add_payload(&mut self, logical_bytes: usize, allocated_bytes: usize) {

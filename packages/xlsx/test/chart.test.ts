@@ -12,6 +12,7 @@ import {
   type WorkbookSnapshot,
 } from "@sheetwrite/core";
 
+import { drawnLine, drawnMarker } from "../src/chart-format-xml.js";
 import { xlsxAddon } from "../src/index.js";
 import { packageProblems } from "./raw-opc.js";
 import {
@@ -132,6 +133,32 @@ function authored(): WorkbookSnapshot {
   ]);
 }
 
+/**
+ * `snapshot` as a file without the sidecar reads: each line and scatter
+ * series carries the line and marker it draws, which the writer writes so
+ * that Excel draws them too.
+ */
+function as_written(snapshot: WorkbookSnapshot): WorkbookSnapshot {
+  return {
+    ...snapshot,
+    sheets: snapshot.sheets.map((entry) => ({
+      ...entry,
+      charts: entry.charts?.map((chart) =>
+        chart.kind === "line" || chart.kind === "scatter"
+          ? {
+              ...chart,
+              series: chart.series.map((series) => ({
+                ...series,
+                line: drawnLine(chart.kind, series.line),
+                marker: drawnMarker(chart.kind, series.marker),
+              })),
+            }
+          : chart,
+      ),
+    })),
+  };
+}
+
 /** Without the sidecar the sheet gets a new ID, so compare ranges by sheet name instead. */
 function portable(snapshot: WorkbookSnapshot, sheet_name: string): unknown {
   const names = new Map(snapshot.sheets.map((entry) => [entry.id, entry.name]));
@@ -155,7 +182,9 @@ describe("native XLSX charts", () => {
     const bytes = await toXlsxWorkbook(snapshot);
     const restored = await fromXlsxWorkbook(withoutSidecar(bytes));
 
-    expect(portable(restored, "O'Brien sales")).toEqual(portable(snapshot, "O'Brien sales"));
+    expect(portable(restored, "O'Brien sales")).toEqual(
+      portable(as_written(snapshot), "O'Brien sales"),
+    );
     expect(packageProblems(bytes)).toEqual([]);
     const parts = partNames(bytes);
     expect(parts.filter((part) => /^xl\/charts\/[^/]*chart[^/]*\.xml$/.test(part))).toHaveLength(
@@ -178,6 +207,117 @@ describe("native XLSX charts", () => {
     const restored = await fromXlsxWorkbook(await toXlsxWorkbook(snapshot));
 
     expect(sheetAt(restored).charts).toEqual(sheetAt(snapshot).charts);
+  });
+
+  // Excel 16.0.20625 reads each of these elements' absence its own way: on
+  // opening a file without them it rounds the corners, smooths line and
+  // scatter series, gives them its automatic markers and a 3 pt line, draws a
+  // scatter line, inverts negative bars and lays bars out at gap width 150.
+  it("writes the corners, smoothing, markers, lines and bar layout Sheetwrite draws", async () => {
+    const bytes = await toXlsxWorkbook(authored());
+    const chart = (kind: ChartKind) =>
+      partText(bytes, `xl/charts/sheetwrite-chart1-${KINDS.indexOf(kind) + 1}.xml`);
+    const series = (kind: ChartKind) => chart(kind).split("<c:ser>").slice(1);
+
+    for (const kind of KINDS) expect(chart(kind)).toContain('<c:roundedCorners val="0"/>');
+    for (const kind of ["line", "scatter"] as const) {
+      for (const entry of series(kind)) expect(entry).toContain('<c:smooth val="0"/></c:ser>');
+    }
+    const [, line_other = ""] = series("line");
+    expect(line_other).toContain('<a:ln w="19050">');
+    expect(line_other).toContain('<c:marker><c:symbol val="none"/></c:marker>');
+    expect(chart("line")).toContain('<c:marker val="1"/><c:axId');
+    const [, scatter_other = ""] = series("scatter");
+    expect(scatter_other).toContain("<a:noFill/></a:ln>");
+    expect(scatter_other).toContain('<c:marker><c:symbol val="circle"/><c:size val="5"/>');
+    for (const kind of ["column", "bar"] as const) {
+      for (const entry of series(kind)) expect(entry).toContain('<c:invertIfNegative val="0"/>');
+      expect(chart(kind)).toContain('<c:gapWidth val="219"/><c:overlap val="-27"/>');
+    }
+  });
+
+  // Excel 16.0.20625 saves Top Right as `tr`, an overlaid legend as `overlay val="1"`, and a
+  // deleted entry by its place in the legend, which runs bottom up on a bar chart.
+  it("round trips Top Right, an overlaid legend and deleted entries as Excel numbers them", async () => {
+    const snapshot = authored();
+    const charts = sheetAt(snapshot).charts ?? [];
+    const [column, bar] = charts;
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    Object.assign(column, { legend: "topRight", legendOverlay: true, deletedLegendEntries: [0] });
+    Object.assign(bar, { deletedLegendEntries: [1] });
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toContain(
+      '<c:legend><c:legendPos val="tr"/><c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry><c:overlay val="1"/></c:legend>',
+    );
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-2.xml")).toContain(
+      '<c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry>',
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column).toMatchObject({
+      legend: "topRight",
+      legendOverlay: true,
+      deletedLegendEntries: [0],
+    });
+    expect(restored_bar?.deletedLegendEntries).toEqual([1]);
+    expect(packageProblems(bytes)).toEqual([]);
+  });
+
+  // Excel 16.0.20625 drops a deleted legend entry from a chart without cached points, so a
+  // store's export caches each series's name, categories and values, as Excel's save does.
+  it("caches the points of a chart over cells when it exports a store", async () => {
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const chart = partText(await toXlsxWorkbook(store), "xl/charts/sheetwrite-chart1-1.xml");
+    store.dispose();
+    expect(chart).toContain(
+      '<c:f>&apos;O&apos;&apos;Brien sales&apos;!$A$1:$A$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache>',
+    );
+    expect(chart).toContain(
+      '<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>3</c:v></c:pt></c:numCache>',
+    );
+  });
+
+  // Excel 16.0.20625 saves a chart title or an axis title nobody typed as a `c:title` without
+  // `c:tx`, and draws it as "Chart Title", the series name on a pie, or "Axis Title".
+  it("reads a title without text as the automatic title Excel draws", async () => {
+    const without_text = (xml: string) =>
+      xml.replaceAll(/<c:title><c:tx>.*?<\/c:tx>/g, "<c:title>");
+    // A store's export caches the series names, as Excel's files do.
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const exported = await toXlsxWorkbook(store);
+    store.dispose();
+    const bytes = editParts(withoutSidecar(exported), {
+      "xl/charts/sheetwrite-chart1-1.xml": without_text,
+      "xl/charts/sheetwrite-chart1-5.xml": without_text,
+    });
+    const charts = sheetAt(await fromXlsxWorkbook(bytes)).charts ?? [];
+    const column = charts.find((chart) => chart.kind === "column");
+    const pie = charts.find((chart) => chart.kind === "pie");
+    expect(column?.title).toBe("Chart Title");
+    expect(column?.axes).toMatchObject({ xTitle: "Axis Title", yTitle: "Axis Title" });
+    expect(pie?.title).toBe("Sales");
+  });
+
+  // Excel 16.0.20625 saves Categories in reverse order as the category axis's
+  // `orientation maxMin`, with the value axis at the top of a bar chart.
+  it("round trips Categories in reverse order as Excel saves it", async () => {
+    const snapshot = authored();
+    const [column, bar] = sheetAt(snapshot).charts ?? [];
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    column.axes = { ...column.axes, x: { ...column.axes?.x, reverse: true } };
+    bar.axes = { ...bar.axes, y: { ...bar.axes?.y, reverse: true } };
+    const bytes = await toXlsxWorkbook(snapshot);
+    const bar_xml = partText(bytes, "xl/charts/sheetwrite-chart1-2.xml");
+    expect(bar_xml).toMatch(/<c:catAx>.*?<c:orientation val="maxMin"\/>.*?<\/c:catAx>/);
+    expect(bar_xml).toMatch(/<c:valAx>.*?<c:axPos val="t"\/>/);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toMatch(
+      /<c:valAx>.*?<c:axPos val="r"\/>/,
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column?.axes?.x?.reverse).toBe(true);
+    expect(restored_bar?.axes?.y?.reverse).toBe(true);
   });
 
   it("writes no drawing or chart part for a workbook without charts", async () => {
@@ -230,8 +370,9 @@ describe("native XLSX charts", () => {
 
     expect(chart?.kind).toBe("line");
     expect(chart?.series).toEqual([
-      { name: "1st Column", values: range(source.id, 0, 0, 5, 0) },
-      { name: "2nd Column", values: range(source.id, 0, 1, 5, 1) },
+      // The file has no markers, so Excel draws its automatic ones.
+      { name: "1st Column", values: range(source.id, 0, 0, 5, 0), marker: {} },
+      { name: "2nd Column", values: range(source.id, 0, 1, 5, 1), marker: {} },
     ]);
     // `xdr:rowOff` 19049 EMU is 2 px at 9525 EMU per pixel.
     expect(chart?.anchor).toMatchObject({ row: 0, col: 0, offsetX: 0 });
@@ -259,7 +400,7 @@ describe("native XLSX charts", () => {
     expect(warnings.filter((warning) => warning.part?.includes("chart"))).toEqual([]);
     expect(packageProblems(saved)).toEqual([]);
     expect(portable(await fromXlsxWorkbook(withoutSidecar(saved)), owner.name)).toEqual(
-      portable(snapshot, owner.name),
+      portable(as_written(snapshot), owner.name),
     );
     store.dispose();
   });
