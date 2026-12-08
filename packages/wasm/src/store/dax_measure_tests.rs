@@ -233,8 +233,16 @@ impl Fixture {
                 entry.name.into(),
             ]);
         }
-        assert!(store.set_relationships(model), "the model installs");
-        install_pivot(&mut store, output, measures.len());
+        assert!(
+            store.set_relationships(model, Vec::new()),
+            "the model installs"
+        );
+        install_pivot(
+            &mut store,
+            output,
+            ["orders", "customers", "Region"],
+            measures.len(),
+        );
         Self { store, output }
     }
 
@@ -260,15 +268,21 @@ struct PivotRow {
     values: Vec<Value>,
 }
 
-/// A model pivot over orders on `output`: customers' region down, one
-/// value per measure `m0`, `m1`, …, and both grand totals.
-fn install_pivot(store: &mut CellStore, output: usize, measures: usize) {
-    let mut strings: Vec<String> = ["pivot", "orders", "customers", "Region"]
+/// A model pivot over `field`'s base table on `output`: `field`'s column
+/// (`[base, table, column]`) down, one value per measure `m0`, `m1`, …,
+/// and both grand totals.
+pub(super) fn install_pivot(
+    store: &mut CellStore,
+    output: usize,
+    field: [&str; 3],
+    measures: usize,
+) {
+    let mut strings: Vec<String> = ["pivot", field[0], field[1], field[2]]
         .map(String::from)
         .to_vec();
     let first_measure = strings.len();
     strings.extend((0..measures).map(|index| format!("m{index}")));
-    // Model source over orders with one field, customers' region; regions down.
+    // Model source over the base table with one field; that field down.
     let mut numbers = vec![0.0, 3.0, 1.0, 1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 0.0, 0.0];
     numbers.push(f64_from_usize(measures));
     for index in 0..measures {

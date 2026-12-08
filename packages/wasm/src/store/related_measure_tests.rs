@@ -226,7 +226,7 @@ impl Fixture {
             model.extend([id, "customers", formula, "", name].map(String::from));
         }
         assert!(
-            self.store.set_relationships(model),
+            self.store.set_relationships(model, Vec::new()),
             "the relationships install"
         );
     }

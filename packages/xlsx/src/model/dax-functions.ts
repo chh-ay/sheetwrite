@@ -39,6 +39,7 @@ export const DAX_FUNCTIONS: Readonly<Record<string, true>> = Object.fromEntries(
     "SUM",
     "SUMX",
     "TRUE",
+    "USERELATIONSHIP",
     "VALUES",
     // Time intelligence.
     "DATEADD",

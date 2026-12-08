@@ -53,7 +53,8 @@ impl FoldKind {
             | Function::Or
             | Function::Not
             | Function::MinPair
-            | Function::MaxPair => return None,
+            | Function::MaxPair
+            | Function::UseRelationship => return None,
         })
     }
 }
