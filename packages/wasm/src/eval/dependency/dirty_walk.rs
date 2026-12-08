@@ -35,8 +35,8 @@ pub(in crate::eval) fn collect_affected_formulas(
 
 /// The formulas that Excel calculates whenever it calculates, which a file
 /// marks `ca="1"`: every volatile formula, every member of a circular
-/// reference, and every formula that reads one of them, directly or through
-/// other formulas.
+/// reference, every formula whose spill something blocks, and every formula
+/// that reads one of them, directly or through other formulas.
 pub(crate) fn always_calculated_formulas(
     sheets: &[SheetData],
     slots: &FormulaStore,
@@ -52,6 +52,21 @@ pub(crate) fn always_calculated_formulas(
         })
         .collect();
     let components = circular_components(sheets, slots, index, &formulas);
+    let mut seeds: Vec<AbsCellKey> = Vec::new();
+    for (sheet, data) in sheets.iter().enumerate() {
+        if data.formulas.has_volatile() {
+            let volatile = data.formulas.volatile_keys(slots);
+            seeds.extend(volatile.map(|cell| AbsCellKey::from_local(sheet, cell)));
+        }
+        // Excel 16.0 saves a `#SPILL!` anchor with `ca="1"` and `aca="1"`.
+        let blocked = data.spill.blocked_ranges();
+        seeds.extend(blocked.map(|range| AbsCellKey::from_local(sheet, range.anchor)));
+    }
+    for (members, circular) in components.iter() {
+        if circular {
+            seeds.extend_from_slice(members);
+        }
+    }
     with_group_marks(index, |fired| {
         let mut walk = DirtyWalk {
             sheets,
@@ -62,19 +77,8 @@ pub(crate) fn always_calculated_formulas(
             row_matches: Vec::new(),
             fired,
         };
-        for (sheet, data) in sheets.iter().enumerate() {
-            if data.formulas.has_volatile() {
-                for cell in data.formulas.volatile_keys(slots) {
-                    walk.select_cell(AbsCellKey::from_local(sheet, cell));
-                }
-            }
-        }
-        for (members, circular) in components.iter() {
-            if circular {
-                for &key in members {
-                    walk.select_cell(key);
-                }
-            }
+        for &seed in &seeds {
+            walk.select_cell(seed);
         }
         walk.follow_readers();
         walk.affected

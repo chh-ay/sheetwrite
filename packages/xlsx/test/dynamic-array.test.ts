@@ -168,9 +168,9 @@ describe("dynamic arrays in XLSX", () => {
     ],
     [
       "a volatile dynamic array",
-      "=RANDARRAY(1)*0",
+      "=SEQUENCE(RANDBETWEEN(1,1))",
       null,
-      '<c r="A1" cm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.RANDARRAY(1)*0</f><v>0</v></c>',
+      '<c r="A1" cm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(RANDBETWEEN(1,1))</f><v>1</v></c>',
       undefined,
     ],
     [
