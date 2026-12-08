@@ -289,27 +289,25 @@ const fn dates(function: DatesFunction) -> Function {
     Function::Table(TableFunction::Dates(function))
 }
 
-/// Whether `name` is a function DAX evaluates, in any case.
-pub(crate) fn is_function_name(name: &str) -> bool {
+/// Every function name DAX evaluates, in upper case; `MIN` and `MAX`
+/// appear twice, once per signature.
+fn every_function_name() -> impl Iterator<Item = &'static str> {
     SIGNATURES
         .iter()
-        .any(|entry| entry.name.eq_ignore_ascii_case(name))
-        || TOTAL_FUNCTIONS
-            .iter()
-            .any(|(total, _)| total.eq_ignore_ascii_case(name))
-        || WORKSHEET_FUNCTIONS
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(name))
+        .map(|entry| entry.name)
+        .chain(TOTAL_FUNCTIONS.iter().map(|(total, _)| *total))
+        .chain(WORKSHEET_FUNCTIONS)
+}
+
+/// Whether `name` is a function DAX evaluates, in any case.
+pub(crate) fn is_function_name(name: &str) -> bool {
+    every_function_name().any(|known| known.eq_ignore_ascii_case(name))
 }
 
 /// Every function name DAX evaluates, once each, in upper case.
 #[cfg(test)]
 pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
-    SIGNATURES
-        .iter()
-        .map(|entry| entry.name)
-        .chain(WORKSHEET_FUNCTIONS)
-        .collect()
+    every_function_name().collect()
 }
 
 /// One bound expression.

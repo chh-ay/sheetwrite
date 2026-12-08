@@ -305,8 +305,9 @@ function measure_expression(
     if (name !== undefined) {
       // A bare name is a whole table, as in COUNTROWS(Sales); followed by `(` it is a function.
       const is_table = opener === undefined && table_names.has(name.toLowerCase());
-      // DAX reads TRUE and FALSE without parentheses as well.
-      const is_constant = opener === undefined && /^(?:TRUE|FALSE)$/i.test(name);
+      // DAX reads TRUE and FALSE without parentheses as well, and DATEADD's interval is a keyword.
+      const is_constant =
+        opener === undefined && /^(?:TRUE|FALSE|DAY|MONTH|QUARTER|YEAR)$/i.test(name);
       if (
         !is_table &&
         !is_constant &&
