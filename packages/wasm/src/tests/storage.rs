@@ -21,7 +21,10 @@ fn dense_grids_refuse_overflowing_and_oversized_cell_counts() {
     );
     assert_eq!(checked_dense_cell_count(1, MAX_DENSE_CELLS + 1), None);
     assert_eq!(checked_dense_cell_count(usize::MAX, 2), None);
-    assert_eq!(checked_dense_cell_count(usize::MAX / 2 + 1, 2), None);
+    assert_eq!(
+        checked_dense_cell_count(usize::MAX.div_euclid(2) + 1, 2),
+        None
+    );
     assert!(SheetData::try_new(usize::MAX, 2).is_err());
 
     // Clearing forgets a large set of dirty cells.

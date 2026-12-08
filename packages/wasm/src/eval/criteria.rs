@@ -536,8 +536,8 @@ impl CellStore {
         if arguments.is_empty() || !arguments.len().is_multiple_of(2) {
             return None;
         }
-        let mut readers = Vec::with_capacity(arguments.len() / 2);
-        let mut criteria = Vec::with_capacity(arguments.len() / 2);
+        let mut readers = Vec::with_capacity(arguments.len().div_euclid(2));
+        let mut criteria = Vec::with_capacity(arguments.len().div_euclid(2));
         for pair in arguments.as_chunks::<2>().0 {
             let range = range_from_ast(&pair[0], self.name_scope(sheet))?;
             let reader = match RangeReader::new(self, range, depth + 1) {
@@ -633,8 +633,8 @@ impl CellStore {
             Ok(reader) => reader,
             Err(error) => return Some(Value::Error(error)),
         };
-        let mut readers = Vec::with_capacity((arguments.len() - 1) / 2);
-        let mut criteria = Vec::with_capacity((arguments.len() - 1) / 2);
+        let mut readers = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
+        let mut criteria = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
         for pair in arguments[1..].as_chunks::<2>().0 {
             let range = range_from_ast(&pair[0], self.name_scope(sheet))?;
             let reader = match RangeReader::new(self, range, depth + 1) {
@@ -735,8 +735,8 @@ impl CellStore {
         if arguments.is_empty() || !arguments.len().is_multiple_of(2) {
             return Err(FormulaError::Value);
         }
-        let mut ranges = Vec::with_capacity(arguments.len() / 2);
-        let mut criteria = Vec::with_capacity(arguments.len() / 2);
+        let mut ranges = Vec::with_capacity(arguments.len().div_euclid(2));
+        let mut criteria = Vec::with_capacity(arguments.len().div_euclid(2));
         for pair in arguments.as_chunks::<2>().0 {
             let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
             if ranges
@@ -821,8 +821,8 @@ impl CellStore {
             return Err(FormulaError::Value);
         }
         let value_range = self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1)?;
-        let mut ranges = Vec::with_capacity((arguments.len() - 1) / 2);
-        let mut criteria = Vec::with_capacity((arguments.len() - 1) / 2);
+        let mut ranges = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
+        let mut criteria = Vec::with_capacity((arguments.len() - 1).div_euclid(2));
         for pair in arguments[1..].as_chunks::<2>().0 {
             let range = self.eval_matrix_arg(&pair[0], sheet, pass, depth + 1)?;
             if !value_range.same_shape(&range) {

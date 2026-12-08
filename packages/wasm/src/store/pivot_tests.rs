@@ -1076,7 +1076,7 @@ fn pivot_memory_stats_release_cache_when_definition_is_removed() {
     // This owner also counts the dependency graph and sheet indexes, whose
     // capacity estimates can change when the removal recomputes, so require
     // only that most of the cache was released, not its exact size.
-    assert!(metadata(&store) < retained - cache_bytes / 2);
+    assert!(metadata(&store) < retained - cache_bytes.div_euclid(2));
     assert_eq!(store.get_cell(output, 2, 1).kind(), KIND_EMPTY);
 }
 

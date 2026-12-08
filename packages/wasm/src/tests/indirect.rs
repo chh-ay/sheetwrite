@@ -289,7 +289,7 @@ fn offset_indirect_merged_reads_do_not_report_a_false_cycle() {
     store.set_formula(sheet, 1, 1, "=E1#*1", 0);
     store.recompute(sheet);
 
-    for row in [0, READS / 2, READS - 1] {
+    for row in [0, READS.div_euclid(2), READS - 1] {
         for (reader_row, col) in [(row, 4), (row + 1, 1)] {
             assert_eq!(string(&store, sheet, reader_row, col), None);
         }

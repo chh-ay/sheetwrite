@@ -532,7 +532,7 @@ pub(crate) fn write_col(mut col: u32, out: &mut String) {
         if col < 26 {
             break;
         }
-        col = col / 26 - 1;
+        col = col.div_euclid(26) - 1;
     }
     out.extend(letters[index..].iter().map(|&letter| char::from(letter)));
 }

@@ -11,13 +11,13 @@ impl CellStore {
     /// without weakening the old gate.
     #[wasm_bindgen(js_name = setSpillBlockers)]
     pub fn set_spill_blockers(&mut self, sheet: usize, bounds: &[u32]) -> bool {
-        if !bounds.len().is_multiple_of(4) || bounds.len() / 4 > 100_000 {
+        if !bounds.len().is_multiple_of(4) || bounds.len().div_euclid(4) > 100_000 {
             return false;
         }
         let Some(data) = self.sheets.get(sheet) else {
             return false;
         };
-        let mut blockers = Vec::with_capacity(bounds.len() / 4);
+        let mut blockers = Vec::with_capacity(bounds.len().div_euclid(4));
         for range in bounds.as_chunks::<4>().0 {
             if range[0] > range[2]
                 || range[1] > range[3]

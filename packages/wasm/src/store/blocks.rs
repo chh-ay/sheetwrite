@@ -73,7 +73,7 @@ impl SparseLiteralBlock<'_> {
                 if offset_index >= cells {
                     return None;
                 }
-                let word = &mut seen[offset_index / u64::BITS as usize];
+                let word = &mut seen[offset_index.div_euclid(u64::BITS as usize)];
                 let bit = 1u64 << (offset_index % u64::BITS as usize);
                 if *word & bit != 0 {
                     return None;
@@ -125,7 +125,7 @@ impl SparseLiteralBlock<'_> {
             self.string_ids[index]
         });
         (
-            self.start.0 + self.offsets[index] as usize / self.dimensions.1,
+            self.start.0 + (self.offsets[index] as usize).div_euclid(self.dimensions.1),
             kind,
             payload,
             self.styles[index],
@@ -316,7 +316,7 @@ impl SparseBlock<'_> {
     const fn cell(&self, offset: u32) -> (usize, usize) {
         let index = offset as usize;
         (
-            self.start_row + index / self.cols,
+            self.start_row + index.div_euclid(self.cols),
             self.start_col + index % self.cols,
         )
     }
@@ -416,8 +416,8 @@ impl BlockInputOrder {
     #[inline]
     const fn coordinates(self, offset: usize, rows: usize, cols: usize) -> (usize, usize) {
         match self {
-            Self::RowMajor => (offset / cols, offset % cols),
-            Self::ColumnMajor => (offset % rows, offset / rows),
+            Self::RowMajor => (offset.div_euclid(cols), offset % cols),
+            Self::ColumnMajor => (offset % rows, offset.div_euclid(rows)),
         }
     }
 }
@@ -983,7 +983,7 @@ impl CellStore {
             block.offsets.iter().filter_map(|&offset| {
                 let offset_index = offset as usize;
                 cell_key(
-                    block.start.0 + offset_index / block.dimensions.1,
+                    block.start.0 + offset_index.div_euclid(block.dimensions.1),
                     block.start.1 + offset_index % block.dimensions.1,
                 )
             })

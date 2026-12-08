@@ -113,13 +113,13 @@ impl CellStore {
     #[wasm_bindgen(js_name = setRelationships)]
     pub fn set_relationships(&mut self, strings: Vec<String>) -> bool {
         if !strings.len().is_multiple_of(RELATIONSHIP_STRIDE)
-            || strings.len() / RELATIONSHIP_STRIDE > MAX_RELATIONSHIPS
+            || strings.len().div_euclid(RELATIONSHIP_STRIDE) > MAX_RELATIONSHIPS
         {
             return false;
         }
 
         let mut parts = strings.into_iter();
-        let mut relationships = Vec::with_capacity(parts.len() / RELATIONSHIP_STRIDE);
+        let mut relationships = Vec::with_capacity(parts.len().div_euclid(RELATIONSHIP_STRIDE));
         while let (Some(id), Some(from_table), Some(from_column), Some(to_table), Some(to_column)) = (
             parts.next(),
             parts.next(),

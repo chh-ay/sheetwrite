@@ -197,7 +197,7 @@ pub(crate) fn shape(
         }
         validate_mode_resources(cells)?;
         // A mode occurs at least twice, so at most half of the values are modes.
-        ((cells / 2).max(1), 1)
+        (cells.div_euclid(2).max(1), 1)
     } else {
         if arguments.is_empty() || arguments.len() > LINEST_MAX_ARGS {
             return Err(FormulaError::Value);
@@ -303,7 +303,7 @@ fn validate_mode_resources(cells: usize) -> Result<(), FormulaError> {
     let workspace = cells
         .checked_mul(size_of::<(u64, usize)>())
         .ok_or(FormulaError::Num)?;
-    EvalMatrix::validate_shape((cells / 2).max(1), 1, 1, workspace)?;
+    EvalMatrix::validate_shape(cells.div_euclid(2).max(1), 1, 1, workspace)?;
     Ok(())
 }
 

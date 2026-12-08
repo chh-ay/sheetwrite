@@ -663,7 +663,7 @@ impl ChangedOutputs {
             return ranges_intersect(read, bounds).then_some(sequence);
         }
 
-        let middle = leaves.start + leaves.len() / 2;
+        let middle = leaves.start + leaves.len().div_euclid(2);
         let left = self.visit(2 * node, leaves.start..middle, outputs.clone(), read);
         let right = self.visit(2 * node + 1, middle..leaves.end, outputs, read);
         left.max(right)

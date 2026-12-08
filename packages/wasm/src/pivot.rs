@@ -2546,7 +2546,10 @@ impl PivotCache {
         let width = axes[1].groups.len();
         for cell in 0..starts.len() - 1 {
             let rows = &order[starts[cell] as usize..starts[cell + 1] as usize];
-            let pair = (axes[0].groups[cell / width], axes[1].groups[cell % width]);
+            let pair = (
+                axes[0].groups[cell.div_euclid(width)],
+                axes[1].groups[cell % width],
+            );
             for (slot, value) in self.outputs.iter().enumerate() {
                 if value.measure.is_none() {
                     continue;

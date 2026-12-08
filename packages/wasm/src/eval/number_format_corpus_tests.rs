@@ -148,7 +148,7 @@ impl Corpus {
         let digit_count = 1 + (self.next() % u64::from(MAX_DIGITS)) as u32;
         let mut digits = self.next() % 10u64.pow(digit_count);
         if self.next().is_multiple_of(3) {
-            digits = digits / 10 * 10 + 5;
+            digits = digits.div_euclid(10) * 10 + 5;
         }
         let scale = (self.next() % SCALES) as i32 - SCALE_OFFSET;
         let magnitude = digits as f64 * 10f64.powi(scale);

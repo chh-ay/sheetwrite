@@ -38,7 +38,7 @@ impl Options {
         (0..=7).contains(&code).then_some(Self {
             ignores_errors: matches!(code, 2 | 3 | 6 | 7),
             skipped: SkippedCells {
-                rows: (code % 2 == 1).then_some(SkippedRows::Hidden),
+                rows: (code.rem_euclid(2) == 1).then_some(SkippedRows::Hidden),
                 nested_subtotals: code <= 3,
             },
         })
@@ -195,7 +195,7 @@ fn push_data(
     let mut hidden = source.map(|(_, sheet)| options.skipped.hidden_rows(sheet));
     for (index, value) in matrix.values.iter().enumerate() {
         let is_skipped = source.is_some_and(|(range, sheet)| {
-            let row = range.row_start + (index / matrix.cols) as u32;
+            let row = range.row_start + index.div_euclid(matrix.cols) as u32;
             let col = range.col_start + (index % matrix.cols) as u32;
             hidden.as_mut().is_some_and(|rows| rows.skips(row))
                 || options

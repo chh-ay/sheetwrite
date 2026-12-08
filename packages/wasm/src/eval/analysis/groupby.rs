@@ -46,7 +46,7 @@ const AGGREGATORS: &[&str] = &[
 /// value read per value column. These passes over the source do not count
 /// against [`SPILL_MAX_RECOMPUTE_CELLS`]; the groups, sorting, output and other
 /// aggregators do.
-const GROUPING_MAX_PLACEMENTS: usize = SPILL_MAX_BYTES / 4;
+const GROUPING_MAX_PLACEMENTS: usize = SPILL_MAX_BYTES.div_euclid(4);
 /// The label of the grand total when the axis also shows subtotals.
 const GRAND_TOTAL_LABEL: &str = "Grand Total";
 
@@ -1083,7 +1083,13 @@ mod tests {
             store.set_string(sheet, row, 0, &format!("Region {}", product % 10), 0);
             store.set_string(sheet, row, 1, &format!("Product {product}"), 0);
             store.set_number(sheet, row, 2, 1.0, 0);
-            store.set_string(sheet, row, 3, &format!("Q{}", row / 100 % 4 + 1), 0);
+            store.set_string(
+                sheet,
+                row,
+                3,
+                &format!("Q{}", row.div_euclid(100) % 4 + 1),
+                0,
+            );
         }
         store.set_formula(sheet, 0, 5, formula, 0);
         store.recompute(sheet);

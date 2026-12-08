@@ -860,7 +860,7 @@ impl CellStore {
                     values,
                 } = &**array;
                 let cols = *width as usize;
-                return ArrayShape::of(values.len() / cols, cols);
+                return ArrayShape::of(values.len().div_euclid(cols), cols);
             }
             Ast::Func(Func::Transpose, arguments, _) => {
                 let source = self.source_shape(

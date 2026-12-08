@@ -286,7 +286,7 @@ mod tests {
 
     fn formulas() -> Vec<String> {
         let last = ROWS;
-        let half = ROWS / 2;
+        let half = ROWS.div_euclid(2);
         vec![
             format!("=SUMPRODUCT(A1:A{last})"),
             format!("=SUMPRODUCT(A1:A{last},C1:C{last})"),

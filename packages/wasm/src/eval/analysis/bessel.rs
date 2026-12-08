@@ -337,7 +337,7 @@ fn first_kind(order: u32, x: f64) -> f64 {
         return upward(order, x, first_kind_base(0, x), first_kind_base(1, x), -1.0);
     }
 
-    let start = 2 * ((order + (J_START_FACTOR * f64::from(order)).sqrt() as u32) / 2);
+    let start = 2 * (order + (J_START_FACTOR * f64::from(order)).sqrt() as u32).div_euclid(2);
     let (value, at_zero, even_sum) = downward(order, x, start, -1.0);
 
     value / (at_zero + 2.0 * even_sum)

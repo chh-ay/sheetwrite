@@ -452,7 +452,7 @@ impl CellStorage {
     }
 
     const fn coordinates(&self, index: usize) -> (usize, usize) {
-        (index % self.row_count, index / self.row_count)
+        (index % self.row_count, index.div_euclid(self.row_count))
     }
 
     /// Unordered source coordinates holding a value or explicit style. Calculated
@@ -616,7 +616,12 @@ impl CellStorage {
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {
-            return paged.set_calculated(index % row_count, index / row_count, kind, payload);
+            return paged.set_calculated(
+                index % row_count,
+                index.div_euclid(row_count),
+                kind,
+                payload,
+            );
         }
 
         let source = self.kind[index] & !CALCULATED;
@@ -1262,7 +1267,7 @@ impl CellStorage {
         let row_count = self.row_count;
 
         if let Some(paged) = &mut self.paged {
-            paged.remove_calculated(index % row_count, index / row_count);
+            paged.remove_calculated(index % row_count, index.div_euclid(row_count));
         } else if self.kind[index] & CALCULATED != 0 {
             self.kind[index] &= !CALCULATED;
             self.payload[index] = 0;
@@ -1478,7 +1483,7 @@ impl CellStorage {
             "a run spans at least one cell inside the storage"
         );
         let row = start % self.row_count;
-        let col = start / self.row_count;
+        let col = start.div_euclid(self.row_count);
         let run_end = end.min(start + self.row_count - row);
 
         let Some(paged) = &self.paged else {
@@ -1668,7 +1673,7 @@ mod lifecycle_tests {
         let sheet = store.add_sheet(2, rows);
         store.set_string(sheet, 0, 1, "discarded pool entry", 0);
         store.set_number(sheet, 0, 1, 0.0, 0);
-        let positions = [0, rows / 3, rows - 1];
+        let positions = [0, rows.div_euclid(3), rows - 1];
         for row in positions {
             store.set_formula(sheet, row, 0, "=\"retained\"&\" text\"", 0);
         }

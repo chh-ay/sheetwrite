@@ -431,7 +431,7 @@ impl ThresholdInput<'_> {
     /// The next scale rule's thresholds; formulas are parsed for `sheet`.
     fn next_scale(&mut self, store: &CellStore, sheet: usize) -> Vec<Threshold> {
         let count = self.nums.next().copied().unwrap_or_default() as usize;
-        let mut points = Vec::with_capacity(count.min(self.nums.len() / 2));
+        let mut points = Vec::with_capacity(count.min(self.nums.len().div_euclid(2)));
         for _ in 0..count {
             let (Some(&kind), Some(&value)) = (self.nums.next(), self.nums.next()) else {
                 break;

@@ -65,7 +65,7 @@ const MAX_CALCULATED_BLOCK_SHIFT: u32 = 10;
 
 #[inline]
 pub(super) const fn bit(bits: &[u64], offset: usize) -> bool {
-    bits[offset / BITS_PER_WORD] & (1 << (offset % BITS_PER_WORD)) != 0
+    bits[offset.div_euclid(BITS_PER_WORD)] & (1 << (offset % BITS_PER_WORD)) != 0
 }
 
 /// Whether the `len` bits from `start` are all set, a word at a time.
@@ -76,7 +76,7 @@ pub(super) fn all_bits(bits: &[u64], start: usize, length: usize) -> bool {
         let shift = offset % BITS_PER_WORD;
         let take = (BITS_PER_WORD - shift).min(end - offset);
         let mask = (u64::MAX >> (BITS_PER_WORD - take)) << shift;
-        if bits[offset / BITS_PER_WORD] & mask != mask {
+        if bits[offset.div_euclid(BITS_PER_WORD)] & mask != mask {
             return false;
         }
         offset += take;
@@ -86,7 +86,7 @@ pub(super) fn all_bits(bits: &[u64], start: usize, length: usize) -> bool {
 
 #[inline]
 const fn set_bit(bits: &mut [u64], offset: usize) {
-    bits[offset / BITS_PER_WORD] |= 1 << (offset % BITS_PER_WORD);
+    bits[offset.div_euclid(BITS_PER_WORD)] |= 1 << (offset % BITS_PER_WORD);
 }
 
 /// Takes a free slab entry or appends `value`, returning its id.

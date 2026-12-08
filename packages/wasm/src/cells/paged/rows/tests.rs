@@ -37,7 +37,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
         for (start, end) in [
             (0, cells.len() - 1),
             (0, 0),
-            (cells.len() / 2, cells.len() - 1),
+            (cells.len().div_euclid(2), cells.len() - 1),
         ] {
             assert_eq!(
                 storage.range_loaded(start, col, end, col),

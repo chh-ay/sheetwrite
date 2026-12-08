@@ -184,12 +184,12 @@ const SPARE_FLOOR: usize = 8;
 
 fn reserve_one<T>(items: &mut Vec<T>) {
     if items.len() == items.capacity() {
-        items.reserve_exact(items.len() / SPARE_DIVISOR + 1);
+        items.reserve_exact(items.len().div_euclid(SPARE_DIVISOR) + 1);
     }
 }
 
 fn trim_spare<T>(items: &mut Vec<T>) {
-    let keep = items.len() + items.len() / SPARE_DIVISOR;
+    let keep = items.len() + items.len().div_euclid(SPARE_DIVISOR);
     if items.capacity() > keep + SPARE_FLOOR {
         items.shrink_to(keep);
     }
@@ -309,7 +309,7 @@ impl DepIndex {
             return &[];
         };
         let bands = &self.exact[column].bands;
-        let band_index = cell.row / FORMULA_INDEX_PAGE_ROWS;
+        let band_index = cell.row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
         let Some(first) = bands.first() else {
             return &[];
         };
@@ -435,7 +435,8 @@ impl DepIndex {
 
     /// Whether the queue covers enough formulas that a rebuild beats a patch.
     pub(crate) fn needs_rebuild(&self) -> bool {
-        self.pending.len() > PATCH_FORMULA_FLOOR.max(self.formulas / PATCH_FORMULA_DIVISOR)
+        self.pending.len()
+            > PATCH_FORMULA_FLOOR.max(self.formulas.div_euclid(PATCH_FORMULA_DIVISOR))
     }
 
     /// Moves the queued formulas' edges from their old reads to the reads of
@@ -508,15 +509,15 @@ impl DepIndex {
             (
                 a.source.sheet,
                 a.source.col,
-                a.source.row / FORMULA_INDEX_PAGE_ROWS,
+                a.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
             ) == (
                 b.source.sheet,
                 b.source.col,
-                b.source.row / FORMULA_INDEX_PAGE_ROWS,
+                b.source.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
             )
         }) {
             let first = run[0].source;
-            let band = first.row / FORMULA_INDEX_PAGE_ROWS;
+            let band = first.row.div_euclid(FORMULA_INDEX_PAGE_ROWS);
             let column = match self
                 .exact
                 .binary_search_by_key(&(first.sheet, first.col), |column| {
@@ -1003,11 +1004,17 @@ fn exact_columns(edges: &[(AbsCellKey, FormulaId)]) -> Vec<ExactColumn> {
     let mut band_edges = Vec::new();
     for column in edges.chunk_by(|a, b| (a.0.sheet, a.0.col) == (b.0.sheet, b.0.col)) {
         let bands = column
-            .chunk_by(|a, b| a.0.row / FORMULA_INDEX_PAGE_ROWS == b.0.row / FORMULA_INDEX_PAGE_ROWS)
+            .chunk_by(|a, b| {
+                a.0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+                    == b.0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS)
+            })
             .map(|run| {
                 band_edges.clear();
                 band_edges.extend(run.iter().map(|&(cell, reader)| (cell.row, reader)));
-                ExactBand::from_edges(run[0].0.row / FORMULA_INDEX_PAGE_ROWS, &band_edges)
+                ExactBand::from_edges(
+                    run[0].0.row.div_euclid(FORMULA_INDEX_PAGE_ROWS),
+                    &band_edges,
+                )
             })
             .collect();
         exact.push(ExactColumn {

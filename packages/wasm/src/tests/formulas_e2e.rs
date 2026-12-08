@@ -233,7 +233,7 @@ fn array_operators_broadcast_each_axis_and_keep_element_errors() {
         store.set_formula(sheet, 0, 0, source, 0);
         store.recompute(sheet);
         for (index, expected) in expected.iter().enumerate() {
-            let row = index / cols;
+            let row = index.div_euclid(cols);
             let col = index % cols;
             if let Ok(expected_number) = expected.parse::<f64>() {
                 assert_eq!(string(&store, sheet, row, col), None, "{source}");
