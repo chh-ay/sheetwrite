@@ -3,13 +3,13 @@ import { dirname, extname, join, normalize, relative, resolve, sep } from "node:
 
 export interface ImportGraphIssue {
   readonly kind:
-    | "cycle"
-    | "generic-module"
-    | "leaf-facade"
-    | "store-edge"
-    | "type-barrel"
-    | "type-edge"
-    | "type-owner";
+  | "cycle"
+  | "generic-module"
+  | "leaf-facade"
+  | "store-edge"
+  | "type-barrel"
+  | "type-edge"
+  | "type-owner";
   readonly message: string;
 }
 
@@ -52,6 +52,8 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "../types/document.ts",
     "window-reader.ts",
   ],
+  // How sort keys reach the engine's sortRowsMulti, shared by the range sort and the view sort.
+  "sort-key-arguments.ts": ["../types/document.ts"],
   "view-patches.ts": [
     // Marks a filter's copied picks as owned, so the transaction measures them in one pass.
     "../json-bytes.ts",
@@ -71,6 +73,7 @@ const STORE_EDGES: Readonly<Record<string, readonly string[]>> = {
     "autofilter.ts",
     "engine-hidden-rows.ts",
     "sheet-registry.ts",
+    "sort-key-arguments.ts",
     "../types/store.ts",
     "wire-tags.ts",
   ],
