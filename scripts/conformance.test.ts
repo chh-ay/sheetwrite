@@ -3,6 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import { formulaEntry } from "../packages/core/src/formula-syntax.js";
+import { storeFunctions } from "../packages/core/src/functions/registry.js";
+import { initSheetwrite, SheetwriteStore } from "../packages/core/src/index.js";
 import { createCodecContext } from "../packages/xlsx/src/resources.js";
 import { writeZip } from "../packages/xlsx/src/zip.js";
 import {
@@ -30,6 +33,7 @@ import {
   verifyCaptureArtifacts,
   writeExcelWorkbook,
 } from "./conformance.js";
+import { excelWorkbookChecks } from "./conformance/excel-workbook.js";
 import { XlsxPackage } from "./excel-checks/ooxml.js";
 
 const [{ manifest: CHECKED_MANIFEST }, CHECKED_INVENTORY, CORPUS] = await Promise.all([
@@ -553,5 +557,38 @@ describe("captures and the offline run", () => {
     expect(compatibilityCheckSummary(result, true)).toContain(
       "Excel and Google Sheets compatibility remains unclaimed",
     );
+  });
+});
+
+describe("the Excel workbook", () => {
+  it("holds only formulas Excel accepts at entry, and leaves out every check it refuses", async () => {
+    await initSheetwrite();
+    const store = new SheetwriteStore({
+      activeSheet: "s",
+      sheets: [
+        {
+          id: "s",
+          name: "S",
+          rowCount: 1,
+          columns: [{ key: "a", header: "", width: 100, type: "text" }],
+        },
+      ],
+    });
+    const functions = new Map((await storeFunctions(store)).map((fn) => [fn.name, fn]));
+    // Excel removes a formula it refuses at entry from a workbook it opens,
+    // and repairs the file. Sheetwrite's formula bar refuses the same ones.
+    const refused = (entry: { formula?: string }) =>
+      typeof formulaEntry(entry.formula ?? "", functions) !== "string";
+    const {
+      cases,
+      positionDependent: position_dependent,
+      refusedAtEntry: refused_at_entry,
+    } = excelWorkbookChecks(CORPUS);
+    const held = [...cases, ...position_dependent];
+    expect(held.filter(refused).map((entry) => entry.id)).toEqual([]);
+    expect(refused_at_entry.filter((entry) => !refused(entry)).map((entry) => entry.id)).toEqual(
+      [],
+    );
+    expect(refused_at_entry.length).toBeGreaterThan(0);
   });
 });

@@ -1,0 +1,106 @@
+//! Number conversions and integer division, the one home of `as` in the crate.
+//!
+//! An `as` cast can truncate, wrap, drop a sign or round without saying so,
+//! and the engine must never panic in release builds. Each function here
+//! names what its conversion does with values that do not fit, so a caller
+//! reads the rule at the call site and a reviewer checks it in one place.
+
+use crate::types::FormulaError;
+
+// `usize_from_u32` is lossless only while `usize` holds every `u32`. Both are
+// 32 bits on wasm32 and `usize` is wider on native targets.
+const _: () = assert!(
+    usize::BITS >= u32::BITS,
+    "usize must hold every u32 for usize_from_u32 to be lossless"
+);
+
+/// Widens a `u32` row, column, id or offset to an index. Lossless.
+#[inline(always)]
+pub(crate) const fn usize_from_u32(value: u32) -> usize {
+    #[expect(
+        clippy::as_conversions,
+        reason = "the assertion above proves usize holds every u32; From is not const"
+    )]
+    let index = value as usize;
+    index
+}
+
+/// Narrows a length or index to `u32`. A sheet, a string pool and a formula
+/// store all stay under `u32::MAX` entries, so a larger value is a bug: debug
+/// builds stop on it, and release builds saturate rather than wrap to a small
+/// index. Free on wasm32, where both types are 32 bits.
+#[inline(always)]
+pub(crate) fn u32_from_usize(value: usize) -> u32 {
+    debug_assert!(
+        u32::try_from(value).is_ok(),
+        "u32_from_usize: {value} does not fit in u32"
+    );
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+/// Narrows a small count or index, such as a pivot level, to `u16`. Callers
+/// keep these far below `u16::MAX`, so a larger value is a bug: debug builds
+/// stop on it, and release builds saturate rather than wrap. Only the full
+/// engine's pivots use it so far.
+#[cfg(feature = "analysis")]
+#[inline(always)]
+pub(crate) fn u16_from_usize(value: usize) -> u16 {
+    debug_assert!(
+        u16::try_from(value).is_ok(),
+        "u16_from_usize: {value} does not fit in u16"
+    );
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
+
+/// Widens a count or index to `f64`, as formulas return it. Lossless on
+/// wasm32; on native targets a value above 2^53 rounds to the nearest `f64`,
+/// which no sheet reaches.
+#[inline(always)]
+pub(crate) const fn f64_from_usize(value: usize) -> f64 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "exact for every usize on wasm32; native counts stay far below 2^53"
+    )]
+    let number = value as f64;
+    number
+}
+
+/// Excel's rule for a number argument that must be a whole number: drop the
+/// fraction toward zero, and answer `#NUM!` for a value outside `i64`, an
+/// infinity or NaN.
+#[inline(always)]
+pub(crate) fn excel_integer(number: f64) -> Result<i64, FormulaError> {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "the bounds are the nearest f64 values to i64's limits"
+    )]
+    let (minimum, maximum) = (i64::MIN as f64, i64::MAX as f64);
+    if !number.is_finite() || number < minimum || number > maximum {
+        return Err(FormulaError::Num);
+    }
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "the number is finite and inside i64's range, so `as` only drops the fraction"
+    )]
+    let integer = number.trunc() as i64;
+    Ok(integer)
+}
+
+/// Unsigned division rounded down, as for a word index in a bitset.
+/// The divisor must not be zero.
+#[inline(always)]
+pub(crate) const fn div_floor(dividend: usize, divisor: usize) -> usize {
+    debug_assert!(divisor != 0, "div_floor: the divisor must not be zero");
+    dividend.div_euclid(divisor)
+}
+
+/// The remainder that goes with [`div_floor`], as for a bit index in a word.
+/// The divisor must not be zero.
+#[inline(always)]
+pub(crate) const fn rem_floor(dividend: usize, divisor: usize) -> usize {
+    debug_assert!(divisor != 0, "rem_floor: the divisor must not be zero");
+    dividend.rem_euclid(divisor)
+}

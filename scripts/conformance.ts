@@ -98,12 +98,21 @@ const print = (line = "") => process.stdout.write(`${line}\n`);
 /** Write the workbook of every formula check for Excel to calculate. */
 async function write_excel_workbook(output: string): Promise<void> {
   const corpus = await loadCorpus();
-  const { cases, positionDependent: position_dependent } = excelWorkbookChecks(corpus);
+  const {
+    cases,
+    positionDependent: position_dependent,
+    refusedAtEntry: refused_at_entry,
+  } = excelWorkbookChecks(corpus);
   writeFileSync(output || EXCEL_WORKBOOK_NAME, await writeExcelWorkbook(corpus));
   print(`Wrote ${output || EXCEL_WORKBOOK_NAME}: ${cases.length} formula checks, one sheet each.`);
   if (position_dependent.length > 0) {
     print(
       `Left out ${position_dependent.length} checks whose result depends on their sheet's position: ${position_dependent.map((entry) => entry.id).join(", ")}`,
+    );
+  }
+  if (refused_at_entry.length > 0) {
+    print(
+      `Left out ${refused_at_entry.length} checks whose formula Excel refuses at entry: ${refused_at_entry.map((entry) => entry.id).join(", ")}`,
     );
   }
 }

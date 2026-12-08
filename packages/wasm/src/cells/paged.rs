@@ -18,9 +18,8 @@ use std::cell::Cell;
 
 mod cols;
 mod rows;
+mod transfer;
 
-#[cfg(any(target_arch = "wasm32", test))]
-use super::transfer::{all_source_kinds, source_kind, INVALID_SOURCE_KIND};
 use super::{DirtyRowWrite, MAX_PAGE_CHUNK_ROWS};
 use crate::derived::{decode_cell, encode_cell, ABSENT_TAG};
 use crate::memory::{
@@ -31,10 +30,6 @@ use crate::transfer::Writer;
 #[cfg(any(target_arch = "wasm32", test))]
 use crate::transfer::{Reader, TransferResult};
 use crate::types::{CellKey, KIND_EMPTY};
-
-/// The transfer error of a dirty row offset past a page.
-#[cfg(any(target_arch = "wasm32", test))]
-const INVALID_DIRTY_ROW: &str = "invalid transferred dirty row";
 
 pub(super) const BITS_PER_WORD: usize = 64;
 
@@ -342,10 +337,7 @@ struct PageRecord {
 
 // There is one record per page of a paged sheet, so its size matters. The
 // queued bit lives in the access stamp, so the record needs no second stamp.
-const _: () = assert!(
-    std::mem::size_of::<PageRecord>() == 32,
-    "PageRecord changed size: measure, then update this number"
-);
+assert_size!(PageRecord, 32);
 
 impl PageRecord {
     /// A new record starts as [`PageState::Pinned`] with no pins: its caller
@@ -489,10 +481,7 @@ struct SingleBlock {
 }
 
 // One per isolated unacknowledged edit of a paged sheet.
-const _: () = assert!(
-    std::mem::size_of::<SingleBlock>() == 8,
-    "SingleBlock changed size: measure, then update this number"
-);
+assert_size!(SingleBlock, 8);
 
 const FREE_SINGLE_BLOCK: SingleBlock = SingleBlock {
     col: FREE_ENTRY,
@@ -2014,266 +2003,6 @@ impl PagedStorage {
             formulas.add_vec::<u64>(block.values.len(), block.values.capacity());
         }
     }
-
-    fn write_record_transfer(&self, out: &mut Writer) {
-        out.usize(self.records.len());
-        for record in &self.records {
-            for value in [
-                record.col,
-                record.page,
-                record.clean,
-                record.prev,
-                record.next,
-                record.state as u32,
-                u32::from(record.pins),
-            ] {
-                out.u32(value);
-            }
-            out.u64(record.last_access.get());
-        }
-        out.ints(&self.free_records);
-    }
-
-    /// Writes the clean pages. A free page is reset before reuse, so a
-    /// transfer drops its rows: releasing memory then also returns the pages
-    /// that evictions, row deletes and shrinking local sheets left free.
-    fn write_clean_transfer(&self, out: &mut Writer) {
-        let mut free = vec![false; self.clean.len()];
-        for &id in &self.free_clean {
-            free[id as usize] = true;
-        }
-        out.usize(self.clean.len());
-        for (page, is_free) in self.clean.iter().zip(free) {
-            let empty = CleanPage::default();
-            let clean = if is_free { &empty } else { page };
-            out.bytes(&clean.kind);
-            out.words(&clean.payload);
-            out.ints(&clean.style);
-            out.words(&clean.loaded);
-        }
-        out.ints(&self.free_clean);
-    }
-
-    pub(super) fn write_transfer(&self, out: &mut Writer) {
-        out.usize(self.chunk_rows);
-        out.usize(self.byte_budget);
-        out.usize(self.max_dirty_cells);
-
-        self.pages.write_transfer(out);
-        self.write_record_transfer(out);
-
-        self.write_clean_transfer(out);
-
-        self.dirty.write_transfer(out);
-        out.usize(self.dirty_blocks.len());
-        for block in &self.dirty_blocks {
-            out.u32(block.col);
-            out.u32(block.block);
-            let offsets: Vec<u32> = block.offsets.iter().map(|&offset| offset.into()).collect();
-            out.ints(&offsets);
-            out.ints(&block.slots);
-        }
-        out.ints(&self.free_dirty_blocks);
-        out.usize(self.single_blocks.len());
-        for single in &self.single_blocks {
-            out.u32(single.col);
-            out.u32(single.block);
-        }
-        out.ints(&self.free_single_blocks);
-
-        out.usize(self.slots.len());
-        for slot in &self.slots {
-            out.u64(slot.payload);
-            out.u64(slot.revision);
-            for value in [
-                slot.style,
-                slot.block,
-                slot.revision_index,
-                u32::from(slot.offset),
-                u32::from(slot.kind),
-            ] {
-                out.u32(value);
-            }
-        }
-        out.ints(&self.free_slots);
-
-        out.usize(self.revisions.len());
-        for list in &self.revisions {
-            out.u64(list.revision);
-            out.ints(&list.slots);
-        }
-
-        self.calculated.write_transfer(out);
-        out.usize(self.calculated_blocks.len());
-        for block in &self.calculated_blocks {
-            out.u32(block.col);
-            out.u32(block.block);
-            out.u32(block.cells);
-            out.words(&block.values);
-        }
-        out.ints(&self.free_calculated_blocks);
-
-        out.ints(&self.read_pins);
-        out.ints(&self.viewport_pins);
-        out.u32(self.lru_head);
-        out.u32(self.lru_tail);
-        out.u64(self.clock.get());
-        out.u64(self.eviction_candidate_checks);
-        out.u64(self.evictions);
-        out.u32(u32::from(self.local));
-    }
-
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(super) fn read_transfer(input: &mut Reader<'_>) -> TransferResult<Self> {
-        let mut paged = Self::new(input.usize()?, input.usize()?, input.usize()?)?;
-        let rows = paged.chunk_rows;
-
-        paged.pages = Directory::read_transfer(input)?;
-        for _ in 0..input.count()? {
-            let mut fields = [0u32; 7];
-            for field in &mut fields {
-                *field = input.u32()?;
-            }
-            let [col, page, clean, prev, next, state, pins] = fields;
-            paged.records.push(PageRecord {
-                col,
-                page,
-                clean,
-                prev,
-                next,
-                last_access: Cell::new(input.u64()?),
-                state: PageState::from_transfer(state).ok_or("invalid transferred page state")?,
-                pins: u8::try_from(pins)
-                    .ok()
-                    .ok_or("invalid transferred page pins")?,
-            });
-        }
-        paged.free_records = input.ints()?;
-
-        for _ in 0..input.count()? {
-            let clean = CleanPage {
-                kind: input.bytes()?,
-                payload: input.words()?,
-                style: input.ints()?,
-                loaded: input.words()?,
-            };
-            let empty = clean.kind.is_empty()
-                && clean.payload.is_empty()
-                && clean.style.is_empty()
-                && clean.loaded.is_empty();
-            let full = clean.kind.len() == rows
-                && clean.payload.len() == rows
-                && clean.style.len() == rows
-                && clean.loaded.len() == rows.div_ceil(BITS_PER_WORD);
-            if !empty && !full {
-                return Err("invalid transferred page chunk".into());
-            }
-            if !all_source_kinds(&clean.kind) {
-                return Err(INVALID_SOURCE_KIND.into());
-            }
-            paged.clean.push(clean);
-        }
-        paged.free_clean = input.ints()?;
-        let mut free = vec![false; paged.clean.len()];
-        for &id in &paged.free_clean {
-            *free
-                .get_mut(id as usize)
-                .ok_or("invalid transferred free page")? = true;
-        }
-        // Only a free page may arrive without its rows.
-        if paged
-            .clean
-            .iter()
-            .zip(&free)
-            .any(|(clean, &is_free)| clean.kind.is_empty() && !is_free)
-        {
-            return Err("invalid transferred page chunk".into());
-        }
-
-        paged.dirty = Directory::read_transfer(input)?;
-        for _ in 0..input.count()? {
-            let mut block = DirtyBlock::new(input.u32()?, input.u32()?);
-            block.offsets = input
-                .ints()?
-                .into_iter()
-                .map(|offset| u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW))
-                .collect::<Result<_, _>>()?;
-            block.slots = input.ints()?;
-
-            if block.offsets.len() != block.slots.len() {
-                return Err("invalid transferred dirty block".into());
-            }
-
-            block.rebuild_bands();
-            paged.dirty_blocks.push(block);
-        }
-        paged.free_dirty_blocks = input.ints()?;
-        for _ in 0..input.count()? {
-            paged.single_blocks.push(SingleBlock {
-                col: input.u32()?,
-                block: input.u32()?,
-            });
-        }
-        paged.free_single_blocks = input.ints()?;
-
-        for _ in 0..input.count()? {
-            let payload = input.u64()?;
-            let revision = input.u64()?;
-            let mut fields = [0u32; 5];
-            for field in &mut fields {
-                *field = input.u32()?;
-            }
-            let [style, block, revision_index, offset, kind] = fields;
-            paged.slots.push(DirtySlot {
-                payload,
-                revision,
-                style,
-                block,
-                revision_index,
-                offset: u16::try_from(offset).ok().ok_or(INVALID_DIRTY_ROW)?,
-                kind: source_kind(kind).ok_or(INVALID_SOURCE_KIND)?,
-            });
-        }
-        paged.free_slots = input.ints()?;
-
-        for _ in 0..input.count()? {
-            paged.revisions.push(RevisionSlots {
-                revision: input.u64()?,
-                slots: input.ints()?,
-            });
-        }
-
-        paged.calculated = Directory::read_transfer(input)?;
-        for _ in 0..input.count()? {
-            let block = CalculatedBlock {
-                col: input.u32()?,
-                block: input.u32()?,
-                cells: input.u32()?,
-                values: input.words()?,
-            };
-            let is_live = block.col != FREE_ENTRY;
-            if is_live && block.values.len() != paged.calculated_rows() {
-                return Err("invalid transferred calculated block".into());
-            }
-            paged.calculated_blocks.push(block);
-        }
-        paged.free_calculated_blocks = input.ints()?;
-
-        paged.read_pins = input.ints()?;
-        paged.viewport_pins = input.ints()?;
-        paged.lru_head = input.u32()?;
-        paged.lru_tail = input.u32()?;
-        paged.clock.set(input.u64()?);
-        paged.eviction_candidate_checks = input.u64()?;
-        paged.evictions = input.u64()?;
-        paged.local = match input.u32()? {
-            0 => false,
-            1 => true,
-            _ => return Err("invalid transferred page storage mode".into()),
-        };
-
-        Ok(paged)
-    }
 }
 
 #[cfg(test)]
@@ -2289,20 +2018,41 @@ mod tests {
     const ROWS: usize = 4;
     const TRANSFER_TAG: u32 = 1;
 
+    /// Where a source cell's value lives, as `read` reports it.
+    #[derive(Clone, Copy)]
+    pub(super) enum Residency {
+        /// Its page is not loaded.
+        Unloaded,
+        /// Its loaded page holds it, with no edit over it.
+        Loaded,
+        /// An edit holds it.
+        Edited,
+    }
+
+    impl Residency {
+        /// `Edited` for a cell an edit holds, else `Loaded`.
+        pub(super) const fn loaded(edited: bool) -> Self {
+            if edited {
+                Self::Edited
+            } else {
+                Self::Loaded
+            }
+        }
+    }
+
     /// The source cell that `read` reports, written on one line.
     pub(super) const fn source(
         kind: u8,
         payload: u64,
         style: u32,
-        loaded: bool,
-        dirty: bool,
+        residency: Residency,
     ) -> SourceCell {
         SourceCell {
             kind,
             payload,
             style,
-            loaded,
-            dirty,
+            loaded: !matches!(residency, Residency::Unloaded),
+            dirty: matches!(residency, Residency::Edited),
         }
     }
 
@@ -2363,22 +2113,31 @@ mod tests {
         for &row in &order {
             assert_eq!(
                 storage.read(row, 0),
-                source(KIND_NUMBER, row as u64, 0, true, true)
+                source(KIND_NUMBER, row as u64, 0, Residency::Edited)
             );
         }
 
-        assert_eq!(storage.read(1, 0), source(KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(
+            storage.read(1, 0),
+            source(KIND_EMPTY, 0, 0, Residency::Unloaded)
+        );
         assert!(storage.mark_clean(2, 0));
-        assert_eq!(storage.read(3, 0), source(KIND_NUMBER, 3, 0, true, true));
+        assert_eq!(
+            storage.read(3, 0),
+            source(KIND_NUMBER, 3, 0, Residency::Edited)
+        );
         assert!(storage.mark_clean(71, 0));
-        assert_eq!(storage.read(70, 0), source(KIND_NUMBER, 70, 0, true, true));
+        assert_eq!(
+            storage.read(70, 0),
+            source(KIND_NUMBER, 70, 0, Residency::Edited)
+        );
 
         storage.acknowledge_revision(1);
         for (index, &row) in order.iter().enumerate() {
             let dirty = revision_of(index) == 2 && row != 2 && row != 71;
             assert_eq!(
                 storage.read(row, 0),
-                source(KIND_NUMBER, row as u64, 0, true, dirty)
+                source(KIND_NUMBER, row as u64, 0, Residency::loaded(dirty))
             );
         }
 
@@ -2402,7 +2161,10 @@ mod tests {
         load(&mut storage, 1, 0, 2);
 
         assert!(!is_resident(&storage, 0, 0));
-        assert_eq!(storage.read(1, 0), source(KIND_NUMBER, 10, 0, true, true));
+        assert_eq!(
+            storage.read(1, 0),
+            source(KIND_NUMBER, 10, 0, Residency::Edited)
+        );
         assert_eq!(storage.calculated_at(2, 0), Some((KIND_NUMBER, 20)));
 
         storage.remove_calculated(2, 0);
@@ -2410,12 +2172,18 @@ mod tests {
         storage.acknowledge_revision(4);
         assert_eq!(
             storage.read(1, 0),
-            source(KIND_NUMBER, 10, 0, true, true),
+            source(KIND_NUMBER, 10, 0, Residency::Edited),
             "revision 5 owns the cell"
         );
         storage.acknowledge_revision(5);
-        assert_eq!(storage.read(1, 0), source(KIND_NUMBER, 10, 0, true, false));
-        assert_eq!(storage.read(0, 0), source(KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(
+            storage.read(1, 0),
+            source(KIND_NUMBER, 10, 0, Residency::Loaded)
+        );
+        assert_eq!(
+            storage.read(0, 0),
+            source(KIND_EMPTY, 0, 0, Residency::Unloaded)
+        );
         assert_eq!(storage.dirty_byte_len(), 0);
     }
 
@@ -2443,9 +2211,15 @@ mod tests {
         assert!(storage.write(4, 0, KIND_EMPTY, 2, 0, Some(1)));
         assert!(!storage.write(8, 0, KIND_EMPTY, 3, 0, Some(1)));
         assert_eq!(storage.dirty_cells(), 2);
-        assert_eq!(storage.read(8, 0), source(KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(
+            storage.read(8, 0),
+            source(KIND_EMPTY, 0, 0, Residency::Unloaded)
+        );
         assert!(storage.write(0, 0, KIND_EMPTY, 4, 0, Some(2)));
-        assert_eq!(storage.read(0, 0), source(KIND_EMPTY, 4, 0, true, true));
+        assert_eq!(
+            storage.read(0, 0),
+            source(KIND_EMPTY, 4, 0, Residency::Edited)
+        );
     }
 
     #[test]
@@ -2458,7 +2232,10 @@ mod tests {
 
         let mut restored = transferred(&storage);
 
-        assert_eq!(restored.read(5, 1), source(KIND_NUMBER, 30, 7, true, true));
+        assert_eq!(
+            restored.read(5, 1),
+            source(KIND_NUMBER, 30, 7, Residency::Edited)
+        );
         assert_eq!(restored.calculated_at(3, 1), Some((KIND_NUMBER, 40)));
         assert_eq!(restored.dirty_coordinates(), vec![5.0, 1.0]);
         assert_eq!(restored.dirty_byte_len(), storage.dirty_byte_len());

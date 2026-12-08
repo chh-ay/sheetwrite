@@ -17,6 +17,7 @@ use super::{
     PivotCache, PivotDefinition, PivotSource, ValueOrder, BLANK_CAPTION, COLUMN_LABELS_CAPTION,
     GRAND_TOTAL_LABEL, MAX_PIVOT_OUTPUT_CELLS, NO_GROUP, ROOT, ROW_LABELS_CAPTION,
 };
+use crate::convert::{u16_from_usize, u32_from_usize, usize_from_u32};
 use crate::eval::analysis::grouping::TOTAL_LABEL;
 use crate::types::{FormulaError, Value};
 
@@ -316,7 +317,7 @@ pub(crate) struct Line {
 impl Line {
     /// The line's value field when Σ Values is on its axis.
     pub(super) fn slot(self) -> Option<usize> {
-        (self.slot != NO_SLOT).then_some(self.slot as usize)
+        (self.slot != NO_SLOT).then_some(usize::from(self.slot))
     }
 
     /// Whether the line shows values: an item's own line or a total.
@@ -328,7 +329,7 @@ impl Line {
 /// The levels of an axis with `fields` fields and Σ Values at `position`
 /// when it holds `values` value fields.
 fn axis_levels(fields: usize, values: u16, position: usize) -> Vec<Level> {
-    let mut levels: Vec<Level> = (1..=fields as u32).map(Level::Field).collect();
+    let mut levels: Vec<Level> = (1..=u32_from_usize(fields)).map(Level::Field).collect();
     if values > 0 {
         levels.insert(position.min(fields), Level::Values);
     }
@@ -359,7 +360,7 @@ struct AxisWalk<'a> {
 impl AxisWalk<'_> {
     const fn level_options(&self, level: usize) -> LevelOptions {
         match self.levels[level] {
-            Level::Field(depth) => self.options[depth as usize - 1],
+            Level::Field(depth) => self.options[usize_from_u32(depth) - 1],
             Level::Values => LevelOptions::values(self.values_form),
         }
     }
@@ -372,8 +373,9 @@ impl AxisWalk<'_> {
         let Level::Field(depth) = self.levels[level] else {
             return false;
         };
-        self.collapsed[depth as usize - 1]
-            .is_some_and(|collapsed| collapsed.collapses(&self.axis.groups[group as usize].label))
+        self.collapsed[usize_from_u32(depth) - 1].is_some_and(|collapsed| {
+            collapsed.collapses(&self.axis.groups[usize_from_u32(group)].label)
+        })
     }
 
     /// The lines of every item, then the grand totals with `totals`.
@@ -409,7 +411,7 @@ impl AxisWalk<'_> {
             Level::Field(_) => {
                 let (start, end) = self.spans.get(&group).copied().unwrap_or_default();
                 for index in start..end {
-                    let child = self.children[index as usize];
+                    let child = self.children[usize_from_u32(index)];
                     self.walk(child, slot, level);
                 }
             }
@@ -426,7 +428,7 @@ impl AxisWalk<'_> {
         let field_below = self.levels[level + 1..]
             .iter()
             .any(|inner| matches!(inner, Level::Field(_)));
-        let at = level as u16;
+        let at = u16_from_usize(level);
         if last || self.collapses(group, level) {
             self.push(group, slot, at, LineKind::Item);
         } else {
@@ -488,8 +490,8 @@ impl Axis {
     /// direction or by value (`order`), and the span of each group's
     /// children. Excel lists the "(blank)" item last in either direction.
     fn sorted_children(&self, order: &AxisOrder<'_>) -> (Vec<u32>, ChildSpans) {
-        let mut children: Vec<u32> = (1..self.groups.len() as u32)
-            .filter(|&group| self.groups[group as usize].rows > 0)
+        let mut children: Vec<u32> = (1..u32_from_usize(self.groups.len()))
+            .filter(|&group| self.groups[usize_from_u32(group)].rows > 0)
             .collect();
         let is_blank = |label: &Value| match label {
             Value::Blank => true,
@@ -497,8 +499,10 @@ impl Axis {
             Value::Number(_) | Value::Bool(_) | Value::Error(_) => false,
         };
         sort_indices_by(&mut children, &mut |left, right| {
-            let (left_group, right_group) =
-                (&self.groups[left as usize], &self.groups[right as usize]);
+            let (left_group, right_group) = (
+                &self.groups[usize_from_u32(left)],
+                &self.groups[usize_from_u32(right)],
+            );
             let blanks = is_blank(&left_group.label).cmp(&is_blank(&right_group.label));
             left_group
                 .parent
@@ -510,11 +514,12 @@ impl Axis {
         // Children of one parent are adjacent after the sort.
         let mut spans = ChildSpans::default();
         for (position, &group) in children.iter().enumerate() {
-            let parent = self.groups[group as usize].parent;
+            let parent = self.groups[usize_from_u32(group)].parent;
+            let start = u32_from_usize(position);
             spans
                 .entry(parent)
-                .and_modify(|span| span.1 = position as u32 + 1)
-                .or_insert((position as u32, position as u32 + 1));
+                .and_modify(|span| span.1 = start + 1)
+                .or_insert((start, start + 1));
         }
         (children, spans)
     }
@@ -636,9 +641,9 @@ impl PivotLayout {
     /// shows it; `None` for a slot that shows its aggregate.
     fn shown_cell(&self, slot: usize, groups: (u32, u32)) -> Option<Value> {
         let cells = self.shown.get(slot).filter(|cells| !cells.is_empty())?;
-        let row = *self.shown_rows.get(groups.0 as usize)?;
-        let col = *self.shown_cols.get(groups.1 as usize)?;
-        let index = row as usize * self.shown_width + col as usize;
+        let row = *self.shown_rows.get(usize_from_u32(groups.0))?;
+        let col = *self.shown_cols.get(usize_from_u32(groups.1))?;
+        let index = usize_from_u32(row) * self.shown_width + usize_from_u32(col);
         Some(cells.get(index).cloned().unwrap_or(Value::Blank))
     }
 
@@ -650,7 +655,7 @@ impl PivotLayout {
         } else {
             (&self.col_positions, self.col_slots)
         };
-        let start = group as usize * slots;
+        let start = usize_from_u32(group) * slots;
         positions
             .get(start..start + slots)
             .is_some_and(|lines| lines.iter().any(|&line| line != NO_GROUP))
@@ -660,9 +665,9 @@ impl PivotLayout {
 /// The position at `group * slots + slot`, unless hidden.
 fn shown(positions: &[u32], group: u32, slots: usize, slot: usize) -> Option<usize> {
     positions
-        .get(group as usize * slots + slot)
+        .get(usize_from_u32(group) * slots + slot)
         .filter(|&&position| position != NO_GROUP)
-        .map(|&position| position as usize)
+        .map(|&position| usize_from_u32(position))
 }
 
 /// The groups of `lines` that show values, once each in line order, and
@@ -676,10 +681,10 @@ fn shown_groups(lines: &[Line], groups: usize) -> ShownGroups {
     let mut shown = Vec::new();
     for line in lines.iter().filter(|line| line.shows_values()) {
         if let Some(entry) = index
-            .get_mut(line.group as usize)
+            .get_mut(usize_from_u32(line.group))
             .filter(|entry| **entry == NO_GROUP)
         {
-            *entry = shown.len() as u32;
+            *entry = u32_from_usize(shown.len());
             shown.push(line.group);
         }
     }
@@ -703,7 +708,7 @@ pub(super) fn report_filters(definition: &PivotDefinition) -> Vec<usize> {
 
 /// Words of report filter bits per source row.
 pub(super) const fn page_words(pages: usize) -> usize {
-    pages.div_ceil(u64::BITS as usize)
+    pages.div_ceil(usize_from_u32(u64::BITS))
 }
 
 /// The line that shows each `(group, slot)`'s values; see
@@ -714,9 +719,9 @@ fn line_positions(lines: &[Line], groups: usize, slots: usize) -> Vec<u32> {
         if !line.shows_values() {
             continue;
         }
-        let index = line.group as usize * slots + line.slot().unwrap_or(0);
+        let index = usize_from_u32(line.group) * slots + line.slot().unwrap_or(0);
         if let Some(entry) = positions.get_mut(index) {
-            *entry = position as u32;
+            *entry = u32_from_usize(position);
         }
     }
     positions
@@ -754,7 +759,7 @@ fn output_size(
 /// there) and starts a new column otherwise.
 fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
     let form = |level: Level| match level {
-        Level::Field(depth) => options.row_levels[depth as usize - 1].form,
+        Level::Field(depth) => options.row_levels[usize_from_u32(depth) - 1].form,
         Level::Values => options.values_form,
     };
     let mut columns = Vec::with_capacity(levels.len());
@@ -767,7 +772,7 @@ fn label_columns(levels: &[Level], options: &OutputOptions) -> LabelColumns {
     }
     let mut deepest = vec![0u16; columns.last().map_or(0, |&last| usize::from(last) + 1)];
     for (level, &column) in columns.iter().enumerate() {
-        deepest[usize::from(column)] = level as u16;
+        deepest[usize::from(column)] = u16_from_usize(level);
     }
     (columns, deepest)
 }
@@ -854,7 +859,7 @@ impl PivotCache {
         );
         let col_lines = self.walk_axis(false, &col_levels, col_values, &orders[1]);
         let values_shown_on_columns = col_values > 0;
-        let col_header_levels: Vec<u16> = (0..col_levels.len() as u16).collect();
+        let col_header_levels: Vec<u16> = (0..u16_from_usize(col_levels.len())).collect();
         let shows_value_columns = !definition.columns.is_empty() || values > 0;
         let value_cols = if shows_value_columns {
             col_lines.len()
@@ -996,7 +1001,7 @@ impl PivotCache {
         let line = layout.row_lines.get(row)?;
         self.row_axis
             .groups
-            .get(line.group as usize)
+            .get(usize_from_u32(line.group))
             .map(|entry| entry.depth)
     }
 
@@ -1089,16 +1094,20 @@ impl PivotCache {
         let first = layout
             .level_columns
             .iter()
-            .position(|&column| column as usize == col)
+            .position(|&column| usize::from(column) == col)
             .unwrap_or(0);
         match layout.row_levels[first] {
-            Level::Field(depth) if options.row_levels[depth as usize - 1].form == Form::Compact => {
+            Level::Field(depth)
+                if options.row_levels[usize_from_u32(depth) - 1].form == Form::Compact =>
+            {
                 Value::text(options.row_caption.as_deref().unwrap_or(ROW_LABELS_CAPTION))
             }
             Level::Values if options.values_form == Form::Compact => {
                 Value::text(options.row_caption.as_deref().unwrap_or(ROW_LABELS_CAPTION))
             }
-            Level::Field(depth) => self.field_caption(self.definition.rows[depth as usize - 1]),
+            Level::Field(depth) => {
+                self.field_caption(self.definition.rows[usize_from_u32(depth) - 1])
+            }
             Level::Values => Value::text(VALUES_CAPTION),
         }
     }
@@ -1129,10 +1138,10 @@ impl PivotCache {
         match layout
             .col_header_levels
             .get(offset)
-            .map(|&level| layout.col_levels[level as usize])
+            .map(|&level| layout.col_levels[usize::from(level)])
         {
             Some(Level::Field(depth)) => {
-                self.field_caption(self.definition.columns[depth as usize - 1])
+                self.field_caption(self.definition.columns[usize_from_u32(depth) - 1])
             }
             Some(Level::Values) => Value::text(VALUES_CAPTION),
             None => Value::Blank,
@@ -1163,17 +1172,17 @@ impl PivotCache {
                     layout.values_shown_on_columns,
                 )
             } else {
-                self.level_label(false, line, layout.col_levels[level as usize])
+                self.level_label(false, line, layout.col_levels[usize::from(level)])
             };
         }
-        let repeats = match layout.col_levels[level as usize] {
+        let repeats = match layout.col_levels[usize::from(level)] {
             Level::Field(depth) => {
-                self.definition.options.column_levels[depth as usize - 1].repeats()
+                self.definition.options.column_levels[usize_from_u32(depth) - 1].repeats()
             }
             Level::Values => false,
         };
         if line.carry <= level || repeats {
-            self.level_label(false, line, layout.col_levels[level as usize])
+            self.level_label(false, line, layout.col_levels[usize::from(level)])
         } else {
             Value::Blank
         }
@@ -1249,8 +1258,8 @@ impl PivotCache {
             }
             LineKind::Item | LineKind::Label | LineKind::Total => {}
         }
-        let level = line.level as usize;
-        let own = layout.level_columns[level] as usize;
+        let level = usize::from(line.level);
+        let own = usize::from(layout.level_columns[level]);
         if col > own {
             return Value::Blank;
         }
@@ -1263,12 +1272,14 @@ impl PivotCache {
         }
 
         let ancestor = layout.column_levels[col];
-        let repeats = match layout.row_levels[ancestor as usize] {
-            Level::Field(depth) => self.definition.options.row_levels[depth as usize - 1].repeats(),
+        let repeats = match layout.row_levels[usize::from(ancestor)] {
+            Level::Field(depth) => {
+                self.definition.options.row_levels[usize_from_u32(depth) - 1].repeats()
+            }
             Level::Values => false,
         };
         if line.carry <= ancestor || repeats {
-            self.level_label(true, line, layout.row_levels[ancestor as usize])
+            self.level_label(true, line, layout.row_levels[usize::from(ancestor)])
         } else {
             Value::Blank
         }
@@ -1289,8 +1300,8 @@ impl PivotCache {
                 } else {
                     &self.definition.columns
                 };
-                let key = &axis.groups[group as usize].label;
-                let level = depth as usize - 1;
+                let key = &axis.groups[usize_from_u32(group)].label;
+                let level = usize_from_u32(depth) - 1;
                 self.item_caption(fields[level], key, || {
                     self.shown_label(on_rows, level, key.clone())
                 })
@@ -1327,12 +1338,12 @@ impl PivotCache {
         levels: &[Level],
         values_shown: bool,
     ) -> Value {
-        let label = self.level_label(on_rows, line, levels[line.level as usize]);
+        let label = self.level_label(on_rows, line, levels[usize::from(line.level)]);
         let item = caption_text(&label);
         let above_values = levels
             .iter()
             .position(|&level| level == Level::Values)
-            .is_some_and(|values| values > line.level as usize);
+            .is_some_and(|values| values > usize::from(line.level));
         match line.slot() {
             Some(slot) if above_values && values_shown => {
                 Value::text(format!("{item} {}", self.value_caption(slot)))
@@ -1378,8 +1389,8 @@ impl PivotCache {
         for (page, &index) in self.pages.iter().enumerate() {
             let filter = &self.definition.filters[index];
             let fails = !filter.keeps(&source.value(row, filter.field), &mut self.folded);
-            let word = row * words + page / u64::BITS as usize;
-            let bit = 1u64 << (page % u64::BITS as usize);
+            let word = row * words + page / usize_from_u32(u64::BITS);
+            let bit = 1u64 << (page % usize_from_u32(u64::BITS));
             let Some(bits) = self.page_bits.get_mut(word) else {
                 continue;
             };
