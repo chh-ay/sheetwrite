@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { analyzeFormula } from "../src/formula-analysis.js";
+import { formulaEntry } from "../src/formula-syntax.js";
 import type { FormulaFunctionMetadata } from "../src/functions/types.js";
 import { initSheetwrite } from "../src/index.js";
 
@@ -158,5 +159,38 @@ describe("analyzeFormula: diagnostics", () => {
     expect(messages("=ROW(1)")).toContain(
       "ROW needs a reference here, such as A1:A10, not a value.",
     );
+  });
+});
+
+describe("formulaEntry", () => {
+  const refused = (text: string) => typeof formulaEntry(text) !== "string";
+
+  it("refuses a value where Excel's function takes only a reference", () => {
+    // Excel removes each of these from a workbook it opens.
+    for (const text of [
+      "=ISFORMULA(1)",
+      "=FORMULATEXT(1/0)",
+      "=RANK(3.5,{7;3.5;1},1)",
+      "=RANK.AVG(94,{89,94,97})",
+      '=DSUM(1/0,"Profit",K1:K2)',
+    ]) {
+      expect({ text, refused: refused(text) }).toEqual({ text, refused: true });
+    }
+    for (const text of ["=ISFORMULA(A1)", "=RANK(3.5,A1:A3,1)", '=DSUM(E1:I7,"Profit",K1:K2)']) {
+      expect({ text, refused: refused(text) }).toEqual({ text, refused: false });
+    }
+  });
+
+  it("refuses a LAMBDA parameter that is not a name", () => {
+    expect(refused("=LAMBDA(1/0,1)")).toBe(true);
+    expect(refused("=LAMBDA(C1:C2,1)")).toBe(true);
+    expect(refused("=LAMBDA(x,x+1)(2)")).toBe(false);
+  });
+
+  it("refuses a union with a value beside the comma", () => {
+    expect(refused("=SUM((C1,1/0))")).toBe(true);
+    expect(refused("=SUM((C1,C2))")).toBe(false);
+    expect(refused("=INDEX((C1,C2),1,1,2)")).toBe(false);
+    expect(refused("=LAMBDA(a,b,a+b)(1,2)")).toBe(false);
   });
 });

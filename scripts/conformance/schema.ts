@@ -84,6 +84,7 @@ const CASE_KEYS = [
   "knownDivergence",
   "unsupported",
   "localCanary",
+  "refusedAtEntry",
 ] as const;
 const RESULT_TOLERANCE_KEYS = ["kind", "value"] as const;
 const CASE_TOLERANCE_KEYS = ["kind", "value"] as const;
@@ -742,6 +743,12 @@ export function validateCorpus(
     if (entry.localCanary === true) counts.localCanary += 1;
     else if (entry.localCanary !== undefined)
       issues.push(`${path}.localCanary: expected true or absent`);
+    if (entry.refusedAtEntry !== undefined && entry.refusedAtEntry !== true) {
+      issues.push(`${path}.refusedAtEntry: expected true or absent`);
+    }
+    if (entry.refusedAtEntry === true && entry.kind !== "formula") {
+      issues.push(`${path}.refusedAtEntry: only a formula check is refused at entry`);
+    }
     if (entry.calculation !== undefined && entry.kind !== "formula") {
       issues.push(`${path}.calculation: only formula cases set iterative calculation`);
     }

@@ -476,6 +476,37 @@ describe("pinned external XLSX behavioral vectors", () => {
     expect(warnings).toEqual([]);
   });
 
+  // Excel does not keep `<dimension>` in sync with its data validations: a
+  // rule below the last row with data lies outside the saved dimension.
+  const validation_below_dimension = (sqref: string) =>
+    one_sheet(
+      `<dimension ref="A1:Z1"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><dataValidations count="1"><dataValidation type="whole" operator="greaterThan" sqref="${sqref}"><formula1>0</formula1></dataValidation></dataValidations>`,
+    );
+
+  it("keeps a validation below the saved dimension, growing the sheet to hold it", async () => {
+    const sheet = sheetAt(await backend.fromXlsxWorkbook(validation_below_dimension("A2:A30")));
+    expect(sheet.validationRules).toEqual([
+      expect.objectContaining({
+        range: expect.objectContaining({ start: { row: 1, col: 0 }, end: { row: 29, col: 0 } }),
+      }),
+    ]);
+    expect(sheet.rowCount).toBeGreaterThanOrEqual(30);
+  });
+
+  it("clamps a validation that runs past the sheet limits to the last row", async () => {
+    const sheet = sheetAt(
+      await backend.fromXlsxWorkbook(validation_below_dimension("A2:A1048576"), {
+        resourceLimits: { maxRowsPerSheet: 100 },
+      }),
+    );
+    expect(sheet.validationRules).toEqual([
+      expect.objectContaining({
+        range: expect.objectContaining({ start: { row: 1, col: 0 }, end: { row: 99, col: 0 } }),
+      }),
+    ]);
+    expect(sheet.rowCount).toBe(100);
+  });
+
   it("ports cases 36-37: imports multi-author comments with exact whitespace and newlines", async () => {
     const { warnings, onWarning: on_warning } = collectWarnings();
     const comments = `<?xml version="1.0"?><comments xmlns="${TRANSITIONAL_MAIN}"><authors><author>Cuke</author><author>Not Cuke</author></authors><commentList><comment ref="A1" authorId="0"><text><r><rPr><b/></rPr><t xml:space="preserve"> Cuke:\nFirst Comment </t></r></text></comment><comment ref="D1" authorId="0"><text><t xml:space="preserve">trailing </t></text></comment><comment ref="A2" authorId="1"><text><t xml:space="preserve"> both \n spaced </t></text></comment></commentList></comments>`;

@@ -78,6 +78,11 @@ export interface ExcelWorkbookChecks {
   readonly cases: readonly ConformanceCase[];
   /** Checks whose result depends on their sheet's position (`SHEET`). */
   readonly positionDependent: readonly ConformanceCase[];
+  /**
+   * Checks whose formula Excel refuses at entry: Excel removes them from a
+   * workbook it opens and repairs the file.
+   */
+  readonly refusedAtEntry: readonly ConformanceCase[];
 }
 
 /** The applicable formula checks; the checks marked not applicable test nothing. */
@@ -85,9 +90,11 @@ export function excelWorkbookChecks(corpus: ConformanceCorpus): ExcelWorkbookChe
   const formulas = corpus.cases.filter(
     (entry) => entry.kind === "formula" && entry.unsupported !== true,
   );
+  const enterable = formulas.filter((entry) => entry.refusedAtEntry !== true);
   return {
-    cases: formulas.filter((entry) => !POSITION_DEPENDENT.test(formula_of(entry))),
-    positionDependent: formulas.filter((entry) => POSITION_DEPENDENT.test(formula_of(entry))),
+    cases: enterable.filter((entry) => !POSITION_DEPENDENT.test(formula_of(entry))),
+    positionDependent: enterable.filter((entry) => POSITION_DEPENDENT.test(formula_of(entry))),
+    refusedAtEntry: formulas.filter((entry) => entry.refusedAtEntry === true),
   };
 }
 
