@@ -1743,6 +1743,35 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
   await expect(labels.first()).toBeVisible();
 });
 
+test("Format Legend moves the legend to Top Right and deletes an entry", async ({ page }) => {
+  await open(page, 1_440, 900);
+  await insert_sales_chart(page);
+  const chart = page.locator("[data-chart-id]").first();
+  const items = chart.locator(".sheetwrite-chart-legend-item");
+  const count = await items.count();
+  expect(count).toBeGreaterThan(0);
+
+  await chart.getByRole("button", { name: "Chart Elements" }).click();
+  await page
+    .getByRole("dialog", { name: "Chart Elements" })
+    .getByRole("button", { name: "More Options…" })
+    .click();
+  const pane = page.locator(".sheetwrite-panel");
+  await pane.getByRole("combobox", { name: "Element" }).click();
+  await page.getByRole("option", { name: "Legend", exact: true }).click();
+  await expect(pane.getByRole("heading", { name: "Format Legend" })).toBeVisible();
+
+  await pane.getByRole("combobox", { name: "Legend Position" }).click();
+  await page.getByRole("option", { name: "Top Right" }).click();
+  await expect(chart.locator(".sheetwrite-chart-legend")).toHaveAttribute(
+    "data-placement",
+    "topRight",
+  );
+
+  await pane.locator(".sheetwrite-panel-check input").last().uncheck();
+  await expect(items).toHaveCount(count - 1);
+});
+
 test("the try steps: a named range, a Date and Revenue line chart, dates through Format Cells, Row Above, and the theme control", async ({
   page,
 }) => {

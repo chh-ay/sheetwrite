@@ -236,6 +236,48 @@ describe("native XLSX charts", () => {
     }
   });
 
+  // Excel 16.0.20625 saves Top Right as `tr`, an overlaid legend as `overlay val="1"`, and a
+  // deleted entry by its place in the legend, which runs bottom up on a bar chart.
+  it("round trips Top Right, an overlaid legend and deleted entries as Excel numbers them", async () => {
+    const snapshot = authored();
+    const charts = sheetAt(snapshot).charts ?? [];
+    const [column, bar] = charts;
+    if (!column || !bar) throw new Error("authored workbook has no column and bar chart");
+    Object.assign(column, { legend: "topRight", legendOverlay: true, deletedLegendEntries: [0] });
+    Object.assign(bar, { deletedLegendEntries: [1] });
+
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-1.xml")).toContain(
+      '<c:legend><c:legendPos val="tr"/><c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry><c:overlay val="1"/></c:legend>',
+    );
+    expect(partText(bytes, "xl/charts/sheetwrite-chart1-2.xml")).toContain(
+      '<c:legendEntry><c:idx val="0"/><c:delete val="1"/></c:legendEntry>',
+    );
+    const [restored_column, restored_bar] =
+      sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? [];
+    expect(restored_column).toMatchObject({
+      legend: "topRight",
+      legendOverlay: true,
+      deletedLegendEntries: [0],
+    });
+    expect(restored_bar?.deletedLegendEntries).toEqual([1]);
+    expect(packageProblems(bytes)).toEqual([]);
+  });
+
+  // Excel 16.0.20625 drops a deleted legend entry from a chart without cached points, so a
+  // store's export caches each series's name, categories and values, as Excel's save does.
+  it("caches the points of a chart over cells when it exports a store", async () => {
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const chart = partText(await toXlsxWorkbook(store), "xl/charts/sheetwrite-chart1-1.xml");
+    store.dispose();
+    expect(chart).toContain(
+      '<c:f>&apos;O&apos;&apos;Brien sales&apos;!$A$1:$A$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache>',
+    );
+    expect(chart).toContain(
+      '<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>3</c:v></c:pt></c:numCache>',
+    );
+  });
+
   it("writes no drawing or chart part for a workbook without charts", async () => {
     const snapshot = authored();
     delete sheetAt(snapshot).charts;
