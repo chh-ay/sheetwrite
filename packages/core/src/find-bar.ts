@@ -60,13 +60,13 @@ function unique_id(part: string): string {
  * Home and End in the list, calls `onSelect` with the row's index.
  */
 class CellList {
-  readonly el = h("div");
+  readonly el: HTMLDivElement;
   // The header scrolls with the list, so its columns line up with the rows'.
   private readonly head = h("div", {
     class: "sheetwrite-find-results-head",
     "aria-hidden": "true",
   });
-  private readonly list = h("div");
+  private readonly list: HTMLDivElement;
   // Rows sit in the spacer, which find.css insets so their corners are concentric with the list's.
   private readonly spacer = h("div", "sheetwrite-find-results-rows");
   private readonly status = h("span", {
@@ -90,22 +90,23 @@ class CellList {
   ) {
     this.headers = headers;
     this.columns = headers.length;
-    this.el.className = `sheetwrite-find-results ${className}`;
-    this.el.hidden = true;
 
+    this.list = h(
+      "div",
+      {
+        class: "sheetwrite-surface sheetwrite-scope sheetwrite-find-results-list",
+        "data-density": "compact",
+        id: unique_id("list"),
+        tabIndex: 0,
+        role: "listbox",
+        "aria-label": label,
+        style: { position: "relative", overflowY: "auto" },
+        on: { scroll: () => this.render() },
+      },
+      this.head,
+      this.spacer,
+    );
     const list = this.list;
-    list.className = "sheetwrite-surface sheetwrite-scope sheetwrite-find-results-list";
-    list.dataset.density = "compact";
-    list.id = unique_id("list");
-    list.tabIndex = 0;
-    list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", label);
-    list.style.position = "relative";
-    list.style.overflowY = "auto";
-    list.append(this.head, this.spacer);
-    list.addEventListener("scroll", () => {
-      this.render();
-    });
     list.addEventListener("keydown", (e) => {
       const last = this.row_count - 1;
       const target =
@@ -131,7 +132,12 @@ class CellList {
       if (row) onSelect(Number(row.dataset.index));
     });
 
-    this.el.append(list, this.status);
+    this.el = h(
+      "div",
+      { class: `sheetwrite-find-results ${className}`, hidden: true },
+      list,
+      this.status,
+    );
     this.show_columns(this.columns);
   }
 
@@ -205,17 +211,21 @@ class CellList {
     );
     const rows: HTMLDivElement[] = [];
     for (let index = first; index < end; index++) {
-      const row = this.create_row();
-      row.id = `${list.id}-${index}`;
-      row.dataset.index = String(index);
-      row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", String(index === this.active));
-      row.style.position = "absolute";
-      row.style.top = `${index * row_height}px`;
-      for (const text of this.row_text(index).slice(0, this.columns)) {
+      const row = h(
+        "div",
+        {
+          class: "sheetwrite-row sheetwrite-find-result",
+          id: `${list.id}-${index}`,
+          "data-index": String(index),
+          role: "option",
+          "aria-selected": String(index === this.active),
+          style: { position: "absolute", top: `${index * row_height}px` },
+        },
         // A value cut short by its column shows whole in the tooltip.
-        row.append(h("span", { title: text }, text));
-      }
+        ...this.row_text(index)
+          .slice(0, this.columns)
+          .map((text) => h("span", { title: text }, text)),
+      );
       rows.push(row);
     }
     this.spacer.replaceChildren(...rows);

@@ -1097,7 +1097,7 @@ export async function manageRulesCommand(context: RulesDialogContext): Promise<v
       const range_text = h("span", null, applies.value);
       const range = h(
         "span",
-        { className: "sheetwrite-rules-range" },
+        "sheetwrite-rules-range",
         h("span", "sheetwrite-rules-hidden", "Applies to "),
         range_text,
       );
