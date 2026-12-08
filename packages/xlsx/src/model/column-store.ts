@@ -153,7 +153,7 @@ export function maxDataId(column: HashEncodedColumn): number {
 }
 
 /** The narrowest XMRENoSplit width that holds `range` (the largest value minus Min). */
-function bitWidth(range: number): number {
+function bit_width(range: number): number {
   for (const width of BIT_WIDTHS) {
     if (range < 2 ** width) return width;
   }
@@ -212,7 +212,7 @@ export function columnDataFile(rowIds: Int32Array): PackedColumn {
     min = BLANK_DATA_ID;
     max = BLANK_DATA_ID;
   }
-  const width = bitWidth(max - min);
+  const width = bit_width(max - min);
   const writer = new ByteWriter();
   append_segment(writer, primary_segment(rowIds.length));
   append_segment(writer, bit_packed(rowIds, min, width));
@@ -292,7 +292,7 @@ export interface RelationshipIndex {
 export function relationshipIndexFile(rows: Int32Array): RelationshipIndex {
   let max = 0;
   for (const row of rows) max = Math.max(max, row);
-  const width = bitWidth(max + 1);
+  const width = bit_width(max + 1);
   const writer = new ByteWriter();
   append_segment(writer, bit_packed(rows, -1, width));
   return { file: writer.finish(), records: rows.length, width };

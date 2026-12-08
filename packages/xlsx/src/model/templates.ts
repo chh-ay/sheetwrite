@@ -3,7 +3,7 @@
  * Excel 16.0.20625 (Microsoft 365) writes inside `xl/model/item.data`
  * ([MS-XLDM] 2.2 names the files, 2.5 specifies the table stores, 2.6 the
  * Analysis Services objects). Each template is the exact text Excel wrote,
- * with `{{TOKEN}}` in place of the fields that vary; `fillTemplate`
+ * with `{{TOKEN}}` in place of the fields that vary; `fill_template`
  * replaces them. [MS-XLDM] does not give every element Excel requires, so
  * the templates keep Excel's own, which is the reverse-engineered part.
  *
