@@ -126,10 +126,10 @@ impl<'a> WindowRules<'a> {
         self.row_holds.push(None);
     }
 
-    /// Sets in `masks` the bit of each rule that holds at window cell `dst`,
+    /// Sets in `masks` the bit of each rule that holds at window `slot`,
     /// which shows data cell `target`. One loop over the rules, with the
     /// fields borrowed once: it runs for every cell and rule of the window.
-    fn mark_cell(&mut self, dst: usize, target: (u32, u32), masks: &mut [u32]) {
+    fn mark_cell(&mut self, slot: usize, target: (u32, u32), masks: &mut [u32]) {
         let Self {
             store,
             sheet,
@@ -139,7 +139,7 @@ impl<'a> WindowRules<'a> {
             row_holds,
         } = self;
         let (row, col) = target;
-        let kind = cells.kind(dst);
+        let kind = cells.kind(slot);
         for (local, ((rule, stats), known)) in rules.iter().zip(row_holds.iter_mut()).enumerate() {
             if !rule.covers(target) {
                 continue;
@@ -164,12 +164,12 @@ impl<'a> WindowRules<'a> {
                     kind == KIND_NUMBER
                         && stats
                             .as_deref()
-                            .is_some_and(|read| read.number_holds(cells.number(dst)))
+                            .is_some_and(|read| read.number_holds(cells.number(slot)))
                 }
                 CondPred::Duplicate { unique } => {
                     let count = stats
                         .as_deref()
-                        .map_or(0, |read| read.count_at(cells, dst, &store.strings));
+                        .map_or(0, |read| read.count_at(cells, slot, &store.strings));
                     if *unique {
                         count == 1
                     } else {
@@ -186,10 +186,10 @@ impl<'a> WindowRules<'a> {
                 | CondPred::Areas(_)) => cond_pred_matches(
                     predicate,
                     kind,
-                    cells.number(dst),
+                    cells.number(slot),
                     cell_text(
-                        cells.pool_string_id(dst),
-                        cells.local_string_id(dst),
+                        cells.pool_string_id(slot),
+                        cells.local_string_id(slot),
                         &store.strings,
                         &cells.strings,
                     ),
@@ -301,10 +301,10 @@ impl RangeStats {
         }
     }
 
-    /// How often the value of window cell `dst` occurs in a Duplicate rule's range.
-    fn count_at(&self, cells: &WindowCells, dst: usize, strings: &StringStorage) -> u32 {
+    /// How often the value at window `slot` occurs in a Duplicate rule's range.
+    fn count_at(&self, cells: &WindowCells, slot: usize, strings: &StringStorage) -> u32 {
         match self {
-            Self::Counts(counts) => counts.of(cells, dst, strings),
+            Self::Counts(counts) => counts.of(cells, slot, strings),
             Self::Bound { .. } | Self::Thresholds(_) => 0,
         }
     }
@@ -336,16 +336,16 @@ impl ValueCounts {
         counts
     }
 
-    /// How often the value of window cell `dst` occurs.
-    fn of(&self, cells: &WindowCells, dst: usize, strings: &StringStorage) -> u32 {
-        match cells.kind(dst) {
-            KIND_NUMBER => self.numbers.get(&number_key(cells.number(dst))).copied(),
+    /// How often the value at window `slot` occurs.
+    fn of(&self, cells: &WindowCells, slot: usize, strings: &StringStorage) -> u32 {
+        match cells.kind(slot) {
+            KIND_NUMBER => self.numbers.get(&number_key(cells.number(slot))).copied(),
             KIND_BOOL => self
                 .logicals
-                .get(usize::from(cells.number(dst) != 0.0))
+                .get(usize::from(cells.number(slot) != 0.0))
                 .copied(),
             KIND_STRING => strings
-                .get(cells.pool_string_id(dst))
+                .get(cells.pool_string_id(slot))
                 .and_then(|text| self.texts.get(&text.to_lowercase()))
                 .map(|&count| u32::try_from(count).unwrap_or(u32::MAX)),
             _ => None,

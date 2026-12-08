@@ -876,19 +876,19 @@ fn trailing_token_error(tok: &Tok<'_>) -> String {
 }
 
 /// The leading `=` is optional.
-pub(crate) fn parse(src: &str) -> Result<Ast, String> {
-    parse_with_features(src).map(|(ast, _)| ast)
+pub(crate) fn parse(source: &str) -> Result<Ast, String> {
+    parse_with_features(source).map(|(ast, _)| ast)
 }
 
 /// [`parse`], with the resolution steps the formula needs.
-pub(crate) fn parse_with_features(src: &str) -> ParseResult {
-    parse_source(src, None)
+pub(crate) fn parse_with_features(source: &str) -> ParseResult {
+    parse_source(source, None)
 }
 
 /// [`parse`] for the formula of a defined name, where a comma outside
 /// parentheses is the union operator.
-pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
-    parse_body_with(formula_body(src), None, Parser::name_expr).map(|(ast, _)| ast)
+pub(crate) fn parse_name(source: &str) -> Result<Ast, String> {
+    parse_body_with(formula_body(source), None, Parser::name_expr).map(|(ast, _)| ast)
 }
 
 /// [`parse_with_features`], binding sheet names to their stable handles,
@@ -902,7 +902,7 @@ pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
     reason = "the store keeps #VALUE! for a formula that does not parse, not the message"
 )]
 pub(crate) fn parse_bound_with_features(
-    src: &str,
+    source: &str,
     resolve: &SheetResolver<'_>,
     place_span: &SpanPlacer<'_>,
     bind_table: &TableBinder<'_>,
@@ -912,19 +912,19 @@ pub(crate) fn parse_bound_with_features(
         place_span,
         bind_table,
     };
-    parse_source(src, Some(binding))
+    parse_source(source, Some(binding))
         .map(|(ast, features)| ParsedFormula { ast, features })
         .map_err(|_| FormulaError::Value)
 }
 
 /// Formula text without its surrounding space and leading `=`.
-fn formula_body(src: &str) -> &str {
-    let trimmed = src.trim();
+fn formula_body(source: &str) -> &str {
+    let trimmed = source.trim();
     trimmed.strip_prefix('=').unwrap_or(trimmed)
 }
 
-fn parse_source(src: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
-    let body = formula_body(src);
+fn parse_source(source: &str, sheets: Option<SheetBinding<'_>>) -> ParseResult {
+    let body = formula_body(source);
     // Only ingest binds references, and only ingest meets long runs of
     // formulas of one shape, so only its parses look for a kept tree.
     if let Some(binding) = sheets.filter(|_| looks_for_shapes()) {

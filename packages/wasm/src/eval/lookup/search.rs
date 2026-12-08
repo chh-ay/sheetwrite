@@ -259,7 +259,7 @@ pub(super) fn storage_number_scan(
         strings,
         first,
         step,
-        len,
+        len: count,
     } = list
     else {
         return Ok(None);
@@ -290,13 +290,13 @@ pub(super) fn storage_number_scan(
     };
 
     if search_reverse {
-        for position in (0..len).rev() {
+        for position in (0..count).rev() {
             if equal(position)? {
                 return Ok(Some(position));
             }
         }
     } else {
-        for position in 0..len {
+        for position in 0..count {
             if equal(position)? {
                 return Ok(Some(position));
             }
@@ -684,14 +684,14 @@ fn number_value(number: f64) -> u64 {
 /// A stable bottom-up merge sort. One copy serves every comparator, so the
 /// index adds no generic sort to the module.
 fn merge_sort(items: &mut [u32], compare: &mut dyn FnMut(u32, u32) -> Ordering) {
-    let len = items.len();
-    let mut scratch = vec![0u32; len];
+    let count = items.len();
+    let mut scratch = vec![0u32; count];
     let mut width = 1;
-    while width < len {
+    while width < count {
         let mut start = 0;
-        while start < len {
-            let middle = (start + width).min(len);
-            let end = (start + 2 * width).min(len);
+        while start < count {
+            let middle = (start + width).min(count);
+            let end = (start + 2 * width).min(count);
             let (mut left, mut right, mut write) = (start, middle, start);
             while left < middle && right < end {
                 if compare(items[right], items[left]).is_lt() {

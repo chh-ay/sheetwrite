@@ -561,12 +561,16 @@ impl CellStore {
             .zip(bounds.as_chunks::<4>().0)
             .enumerate()
         {
-            let num = nums.get(i).copied().unwrap_or_default();
+            let number = nums.get(i).copied().unwrap_or_default();
             let flag = flags.get(i).copied().unwrap_or_default();
             let rule_areas = next_areas(&mut area_input);
-            let Some(parsed) =
-                cond_pred(self, sheet, (kind, flag), (num, text), &mut threshold_input)
-            else {
+            let Some(parsed) = cond_pred(
+                self,
+                sheet,
+                (kind, flag),
+                (number, text),
+                &mut threshold_input,
+            ) else {
                 continue;
             };
 
@@ -655,8 +659,8 @@ impl CellStore {
                 clamped_row_start..clamped_row_end,
                 col,
                 |row, resolved| {
-                    let dst = (row - clamped_row_start) * n_cols + col_index;
-                    cells.fill(source, WindowCell { row, col, dst }, resolved);
+                    let slot = (row - clamped_row_start) * n_cols + col_index;
+                    cells.fill(source, WindowCell { row, col, slot }, resolved);
                 },
             );
         }
@@ -701,7 +705,7 @@ impl CellStore {
                         let at = WindowCell {
                             row: sheet_row,
                             col,
-                            dst: row_index * n_cols + col_index,
+                            slot: row_index * n_cols + col_index,
                         };
                         cells.fill(source, at, Some(column.cell(sheet_row)));
                     }
@@ -711,8 +715,8 @@ impl CellStore {
 
             s.cells
                 .visit_paged_rows(rows, col, |row_index, row, resolved| {
-                    let dst = row_index * n_cols + col_index;
-                    cells.fill(source, WindowCell { row, col, dst }, resolved);
+                    let slot = row_index * n_cols + col_index;
+                    cells.fill(source, WindowCell { row, col, slot }, resolved);
                 });
         }
 
@@ -748,7 +752,9 @@ fn visit_column_cells(
     let end = sheet.cells.idx(rows.end, col);
     while start < end {
         let run = sheet.cells.run(start, end);
-        run.visit_paged(|src, resolved| visit(src - col * sheet.cells.row_count(), resolved));
+        run.visit_paged(|cell_index, resolved| {
+            visit(cell_index - col * sheet.cells.row_count(), resolved);
+        });
         start = run.end;
     }
 }
@@ -760,13 +766,13 @@ struct WindowSource<'a> {
     slots: &'a FormulaStore,
 }
 
-/// A sheet cell a window shows, with its slot `dst` in the window's
+/// A sheet cell a window shows, with its `slot` in the window's
 /// row-major cells.
 #[derive(Clone, Copy)]
 struct WindowCell {
     row: usize,
     col: usize,
-    dst: usize,
+    slot: usize,
 }
 
 /// Cells of one render window, row-major over `n_rows x n_cols`, written in
@@ -857,96 +863,96 @@ impl WindowCells {
     #[inline(always)]
     fn fill(&mut self, source: WindowSource<'_>, at: WindowCell, resolved: Option<StyledCell>) {
         let WindowSource { sheet, slots } = source;
-        let WindowCell { row, col, dst } = at;
+        let WindowCell { row, col, slot } = at;
         let Some(StyledCell {
             kind: stored_kind,
             payload,
             style,
         }) = resolved
         else {
-            self.set_error(dst, (FormulaError::Loading, KIND_STRING));
+            self.set_error(slot, (FormulaError::Loading, KIND_STRING));
             return;
         };
 
         let style_index = local_style_index(style, &mut self.style_dict);
-        self.write(self.style_index_start, dst, style_index.to_le_bytes());
+        self.write(self.style_index_start, slot, style_index.to_le_bytes());
 
         match stored_kind {
             KIND_NUMBER | KIND_BOOL => {
-                self.set_kind(dst, stored_kind);
-                self.write(self.numbers_start, dst, payload_num(payload).to_le_bytes());
+                self.set_kind(slot, stored_kind);
+                self.write(self.numbers_start, slot, payload_num(payload).to_le_bytes());
             }
             KIND_STRING => {
                 // A string cell without pool text stays empty.
                 let pool_id = payload_str_id(payload);
                 if pool_id != NO_STRING {
-                    self.set_kind(dst, KIND_STRING);
-                    self.write(self.string_ids_start, dst, pool_id.to_le_bytes());
+                    self.set_kind(slot, KIND_STRING);
+                    self.write(self.string_ids_start, slot, pool_id.to_le_bytes());
                 }
             }
-            KIND_ERROR => self.set_error(dst, sheet.stored_error(row, col, payload)),
+            KIND_ERROR => self.set_error(slot, sheet.stored_error(row, col, payload)),
             KIND_FORMULA => {
                 let key = cell_key(row, col);
                 let entry = key.and_then(|cell| sheet.formulas.get(cell, slots));
                 let error = key.and_then(|cell| formula_error_with_entry(sheet, cell, entry));
                 if let Some(found) = error {
-                    self.set_error(dst, (found, KIND_STRING));
+                    self.set_error(slot, (found, KIND_STRING));
                 } else {
-                    self.set_kind(dst, KIND_NUMBER);
-                    self.write(self.numbers_start, dst, payload_num(payload).to_le_bytes());
+                    self.set_kind(slot, KIND_NUMBER);
+                    self.write(self.numbers_start, slot, payload_num(payload).to_le_bytes());
                 }
             }
-            _ => self.set_kind(dst, stored_kind),
+            _ => self.set_kind(slot, stored_kind),
         }
     }
 
-    fn set_kind(&mut self, dst: usize, kind: u8) {
-        if let Some(slot) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + dst) {
-            *slot = kind;
+    fn set_kind(&mut self, slot: usize, kind: u8) {
+        if let Some(kind_byte) = self.packed.get_mut(WINDOW_PACKED_HEADER_BYTES + slot) {
+            *kind_byte = kind;
         }
     }
 
-    /// Show an error's sentinel in cell `dst`, of its kind (`SheetData::stored_error`).
-    fn set_error(&mut self, dst: usize, (error, kind): (FormulaError, u8)) {
+    /// Show an error's sentinel in the cell at `slot`, of its kind (`SheetData::stored_error`).
+    fn set_error(&mut self, slot: usize, (error, kind): (FormulaError, u8)) {
         let local = local_error_index(error, &mut self.error_slots, &mut self.strings);
-        self.set_kind(dst, kind);
-        self.write(self.string_index_start, dst, local.to_le_bytes());
+        self.set_kind(slot, kind);
+        self.write(self.string_index_start, slot, local.to_le_bytes());
     }
 
-    /// Write cell `dst`'s `N`-byte value into the section at `section_start`.
+    /// Write the `N`-byte value of the cell at `slot` into the section at `section_start`.
     #[inline(always)]
-    fn write<const N: usize>(&mut self, section_start: usize, dst: usize, bytes: [u8; N]) {
-        let at = section_start + dst * N;
-        if let Some(slot) = self.packed.get_mut(at..at + N) {
-            slot.copy_from_slice(&bytes);
+    fn write<const N: usize>(&mut self, section_start: usize, slot: usize, bytes: [u8; N]) {
+        let at = section_start + slot * N;
+        if let Some(value_bytes) = self.packed.get_mut(at..at + N) {
+            value_bytes.copy_from_slice(&bytes);
         }
     }
 
-    /// Cell `dst`'s `N`-byte value in the section at `section_start`.
-    fn read<const N: usize>(&self, section_start: usize, dst: usize) -> Option<[u8; N]> {
-        let at = section_start + dst * N;
+    /// The `N`-byte value of the cell at `slot` in the section at `section_start`.
+    fn read<const N: usize>(&self, section_start: usize, slot: usize) -> Option<[u8; N]> {
+        let at = section_start + slot * N;
         self.packed.get(at..at + N)?.try_into().ok()
     }
 
-    fn kind(&self, dst: usize) -> u8 {
+    fn kind(&self, slot: usize) -> u8 {
         self.packed
-            .get(WINDOW_PACKED_HEADER_BYTES + dst)
+            .get(WINDOW_PACKED_HEADER_BYTES + slot)
             .copied()
             .unwrap_or(KIND_EMPTY)
     }
 
-    fn number(&self, dst: usize) -> f64 {
-        self.read(self.numbers_start, dst)
+    fn number(&self, slot: usize) -> f64 {
+        self.read(self.numbers_start, slot)
             .map_or(0.0, f64::from_le_bytes)
     }
 
-    fn pool_string_id(&self, dst: usize) -> u32 {
-        self.read(self.string_ids_start, dst)
+    fn pool_string_id(&self, slot: usize) -> u32 {
+        self.read(self.string_ids_start, slot)
             .map_or(NO_STRING, u32::from_le_bytes)
     }
 
-    fn local_string_id(&self, dst: usize) -> i32 {
-        self.read(self.string_index_start, dst)
+    fn local_string_id(&self, slot: usize) -> i32 {
+        self.read(self.string_index_start, slot)
             .map_or(-1, i32::from_le_bytes)
     }
 
@@ -1004,8 +1010,8 @@ impl WindowCells {
 /// visible window holds a handful of distinct styles, so a scan beats a
 /// per-frame `HashMap` allocation and hashing on the 60Hz render path.
 fn local_style_index(style_id: u32, style_dict: &mut Vec<u32>) -> u32 {
-    if let Some(pos) = style_dict.iter().position(|&s| s == style_id) {
-        return pos as u32;
+    if let Some(local_index) = style_dict.iter().position(|&s| s == style_id) {
+        return local_index as u32;
     }
     style_dict.push(style_id);
     (style_dict.len() - 1) as u32

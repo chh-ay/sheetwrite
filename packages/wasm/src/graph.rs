@@ -122,7 +122,7 @@ struct DirtyCells {
 
 impl DirtyCells {
     fn insert(&mut self, key: CellKey) {
-        let len = self.cells.len();
+        let length = self.cells.len();
         let Some(&last) = self.cells.last() else {
             self.cells.push(key);
             self.sorted_len = 1;
@@ -132,7 +132,7 @@ impl DirtyCells {
             return;
         }
 
-        if self.sorted_len == len && last < key {
+        if self.sorted_len == length && last < key {
             self.cells.push(key);
             self.sorted_len += 1;
             return;
@@ -145,7 +145,7 @@ impl DirtyCells {
 
         // Fold before growing. Room for as many cells again as survive the
         // fold keeps each fold amortized.
-        if len == self.cells.capacity() {
+        if length == self.cells.capacity() {
             self.cells.sort_unstable();
             self.cells.dedup();
             self.sorted_len = self.cells.len();

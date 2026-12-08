@@ -322,7 +322,7 @@ impl NumberText {
 
     pub(crate) fn as_str(&self) -> &str {
         match self {
-            Self::Short { bytes, len } => ascii(&bytes[..*len]),
+            Self::Short { bytes, len: length } => ascii(&bytes[..*length]),
             Self::Long(text) => text,
         }
     }
@@ -354,12 +354,12 @@ impl NumberText {
     /// stack buffer.
     fn push(&mut self, more: &[u8]) {
         match self {
-            Self::Short { bytes, len } if *len + more.len() <= SHORT_TEXT_CAPACITY => {
-                bytes[*len..*len + more.len()].copy_from_slice(more);
-                *len += more.len();
+            Self::Short { bytes, len: length } if *length + more.len() <= SHORT_TEXT_CAPACITY => {
+                bytes[*length..*length + more.len()].copy_from_slice(more);
+                *length += more.len();
             }
-            Self::Short { bytes, len } => {
-                let mut text = String::from(ascii(&bytes[..*len]));
+            Self::Short { bytes, len: length } => {
+                let mut text = String::from(ascii(&bytes[..*length]));
                 text.push_str(ascii(more));
                 *self = Self::Long(text);
             }
@@ -644,23 +644,23 @@ impl Big {
 
     /// Subtracts `other`, which is not larger.
     fn sub(&mut self, other: &Self) {
-        let len = self.len.max(other.len);
+        let length = self.len.max(other.len);
         let mut borrow = false;
-        for (limb, &subtrahend) in self.limbs[..len].iter_mut().zip(&other.limbs[..len]) {
+        for (limb, &subtrahend) in self.limbs[..length].iter_mut().zip(&other.limbs[..length]) {
             let (difference, first) = limb.overflowing_sub(subtrahend);
             let (borrowed, second) = difference.overflowing_sub(u32::from(borrow));
             *limb = borrowed;
             borrow = first || second;
         }
-        self.len = len;
+        self.len = length;
     }
 
     fn cmp(&self, other: &Self) -> Ordering {
-        let len = self.len.max(other.len);
-        self.limbs[..len]
+        let length = self.len.max(other.len);
+        self.limbs[..length]
             .iter()
             .rev()
-            .cmp(other.limbs[..len].iter().rev())
+            .cmp(other.limbs[..length].iter().rev())
     }
 
     #[cfg(feature = "analysis")]
