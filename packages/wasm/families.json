@@ -6,7 +6,8 @@
       "eval::analysis::compatibility::",
       "eval::analysis::discrete::",
       "eval::analysis::hypothesis::",
-      "eval::analysis::regression::"
+      "eval::analysis::regression::",
+      "eval::analysis::forecast_ets::"
     ],
     "bit": 0
   },

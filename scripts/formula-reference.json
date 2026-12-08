@@ -907,6 +907,22 @@
     "summary": "A future value on the linear trend of existing values.",
     "syntax": "FORECAST.LINEAR(x, known_y's, known_x's)"
   },
+  "FORECAST.ETS": {
+    "summary": "A future value by exponential smoothing of a timeline, with its trend and seasons.",
+    "syntax": "FORECAST.ETS(target_date, values, timeline, [seasonality], [data_completion], [aggregation])"
+  },
+  "FORECAST.ETS.CONFINT": {
+    "summary": "The half-width of the prediction interval around a FORECAST.ETS forecast.",
+    "syntax": "FORECAST.ETS.CONFINT(target_date, values, timeline, [confidence_level], [seasonality], [data_completion], [aggregation])"
+  },
+  "FORECAST.ETS.SEASONALITY": {
+    "summary": "The season length FORECAST.ETS detects in a timeline, or 0 for none.",
+    "syntax": "FORECAST.ETS.SEASONALITY(values, timeline, [data_completion], [aggregation])"
+  },
+  "FORECAST.ETS.STAT": {
+    "summary": "A smoothing weight, error measure or step of the FORECAST.ETS fit.",
+    "syntax": "FORECAST.ETS.STAT(values, timeline, statistic_type, [seasonality], [data_completion], [aggregation])"
+  },
   "DATEDIF": {
     "summary": "The difference between two dates in years, months or days.",
     "syntax": "DATEDIF(start_date, end_date, unit)"

@@ -2502,6 +2502,187 @@
       ],
       "returns": "scalar"
     },
+    "forecast-ets": {
+      "arguments": [
+        {
+          "name": "targetDate",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "values",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "timeline",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "seasonality",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "dataCompletion",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "aggregation",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "scalar"
+    },
+    "forecast-ets-confint": {
+      "arguments": [
+        {
+          "name": "targetDate",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "values",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "timeline",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "confidenceLevel",
+          "required": false,
+          "default": 0.95,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "seasonality",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "dataCompletion",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "aggregation",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "scalar"
+    },
+    "forecast-ets-seasonality": {
+      "arguments": [
+        {
+          "name": "values",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "timeline",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "dataCompletion",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "aggregation",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "scalar"
+    },
+    "forecast-ets-stat": {
+      "arguments": [
+        {
+          "name": "values",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "timeline",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "statisticType",
+          "required": true,
+          "default": null,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "seasonality",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "dataCompletion",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "aggregation",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        }
+      ],
+      "returns": "scalar"
+    },
     "datedif": {
       "arguments": [
         {
@@ -6883,6 +7064,18 @@
         "Regression functions skip pairs where either value is not a number. PERCENTRANK results are truncated, not rounded, to the requested significant digits."
       ]
     },
+    "analysis-forecast-ets": {
+      "excel": "divergent",
+      "googleSheets": "unverified",
+      "openFormula": "unverified",
+      "divergences": [
+        "Excel does not publish its exponential-smoothing method; the rules were inferred from Excel's results. Of 141 recorded Excel values, 91 match bit for bit, 49 within 5e-15 relative, and 1 differs.",
+        "For about 10% of random-walk series Excel forecasts from the starting trend with weights it does not show, for a reason not found; these results differ, as does Microsoft's airline sample workbook.",
+        "In about 2% of series Excel refines the smoothing weights to sixths (1/6, 1/3, …); those results differ.",
+        "FORECAST.ETS.SEASONALITY and automatic seasonality agree with Excel on every recorded case and about 70% of random series.",
+        "A timeline with points off its step grid, and the step FORECAST.ETS.STAT shows for monthly and quarterly dates (Excel shows 31, 90 or 365), can differ. Beyond 2^24 steps CONFINT sums its variance in closed form."
+      ]
+    },
     "analysis-regression": {
       "excel": "documented",
       "googleSheets": "unverified",
@@ -7160,6 +7353,32 @@
       "evidence": {
         "status": "source-linked",
         "paths": ["scripts/formula-contract.test.ts"]
+      }
+    },
+    "analysis-forecast-ets": {
+      "parser": {
+        "status": "implemented",
+        "paths": ["packages/wasm/src/calc/functions.rs"]
+      },
+      "evaluator": {
+        "status": "implemented",
+        "paths": [
+          "packages/wasm/src/eval/analysis/forecast_ets.rs",
+          "packages/wasm/src/eval/analysis/forecast_ets/model.rs",
+          "packages/wasm/src/eval/analysis/forecast_ets/series.rs",
+          "packages/wasm/src/eval/analysis/forecast_ets/detection.rs"
+        ]
+      },
+      "assist": {
+        "status": "implemented",
+        "paths": ["packages/core/src/formula-assist.ts"]
+      },
+      "evidence": {
+        "status": "source-linked",
+        "paths": [
+          "packages/wasm/src/eval/analysis/forecast_ets/recorded_tests.rs",
+          "packages/wasm/src/eval/analysis/forecast_ets/rules_tests.rs"
+        ]
       }
     },
     "analysis-dates": {
@@ -10170,6 +10389,50 @@
       "semantics": "analysis-descriptive",
       "dialects": "analysis-descriptive",
       "implementation": "analysis-descriptive",
+      "version": 1
+    },
+    {
+      "canonical": "FORECAST.ETS",
+      "aliases": [],
+      "family": "statistical",
+      "contractStatus": "supported",
+      "signature": "forecast-ets",
+      "semantics": "analysis-descriptive",
+      "dialects": "analysis-forecast-ets",
+      "implementation": "analysis-forecast-ets",
+      "version": 1
+    },
+    {
+      "canonical": "FORECAST.ETS.CONFINT",
+      "aliases": [],
+      "family": "statistical",
+      "contractStatus": "supported",
+      "signature": "forecast-ets-confint",
+      "semantics": "analysis-descriptive",
+      "dialects": "analysis-forecast-ets",
+      "implementation": "analysis-forecast-ets",
+      "version": 1
+    },
+    {
+      "canonical": "FORECAST.ETS.SEASONALITY",
+      "aliases": [],
+      "family": "statistical",
+      "contractStatus": "supported",
+      "signature": "forecast-ets-seasonality",
+      "semantics": "analysis-descriptive",
+      "dialects": "analysis-forecast-ets",
+      "implementation": "analysis-forecast-ets",
+      "version": 1
+    },
+    {
+      "canonical": "FORECAST.ETS.STAT",
+      "aliases": [],
+      "family": "statistical",
+      "contractStatus": "supported",
+      "signature": "forecast-ets-stat",
+      "semantics": "analysis-descriptive",
+      "dialects": "analysis-forecast-ets",
+      "implementation": "analysis-forecast-ets",
       "version": 1
     },
     {
