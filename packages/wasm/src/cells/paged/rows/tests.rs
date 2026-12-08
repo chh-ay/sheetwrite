@@ -1,6 +1,6 @@
 //! A coordinate model checks rows independently of page layout and directories.
 
-use super::super::tests::source;
+use super::super::tests::{source, Residency};
 use super::super::{PagedStorage, NONE};
 use crate::tests::support::xorshift as next;
 use crate::types::KIND_NUMBER;
@@ -27,8 +27,7 @@ fn check(storage: &PagedStorage, columns: &ModelColumns) {
                         KIND_NUMBER,
                         cell.payload,
                         cell.style,
-                        true,
-                        cell.revision.is_some()
+                        Residency::loaded(cell.revision.is_some())
                     ),
                     "row {row}, col {col}"
                 ),
@@ -217,15 +216,15 @@ fn widely_separated_sparse_pages_move_without_loading_the_gap() {
     assert_eq!(storage.read(1_000_001, 0).payload, 10);
     assert_eq!(
         storage.read(last + 1_000_000, 0),
-        source(KIND_NUMBER, 20, 3, true, false)
+        source(KIND_NUMBER, 20, 3, Residency::Loaded)
     );
     storage.move_rows(1_000_001, 1, last + 1_000_001);
     assert_eq!(
         storage.read(last, 0),
-        source(KIND_NUMBER, 20, 3, true, false)
+        source(KIND_NUMBER, 20, 3, Residency::Loaded)
     );
     assert_eq!(
         storage.read(last - 1, 0),
-        source(KIND_NUMBER, 30, 4, true, true)
+        source(KIND_NUMBER, 30, 4, Residency::Edited)
     );
 }

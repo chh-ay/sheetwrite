@@ -191,20 +191,25 @@ pub(crate) fn shape(
         if args.is_empty() || args.len() > LINEST_MAX_ARGS {
             return Err(FormulaError::Value);
         }
-        let y = argument_shape(store, &args[0], sheet, pass)?;
-        let x =
-            optional_ast(args, 1).map_or(Ok(y), |ast| argument_shape(store, ast, sheet, pass))?;
-        let predictors = predictor_count(y.rows, y.cols, x.rows, x.cols)?;
-        validate_fit_resources(y.cells, predictors)?;
+        let known_y = argument_shape(store, &args[0], sheet, pass)?;
+        let known_x = optional_ast(args, 1)
+            .map_or(Ok(known_y), |ast| argument_shape(store, ast, sheet, pass))?;
+        let predictors = predictor_count(known_y.rows, known_y.cols, known_x.rows, known_x.cols)?;
+        validate_fit_resources(known_y.cells, predictors)?;
         if function == Function::LINEST || function == Function::LOGEST {
             (statistics_rows_bound(args), predictors + 1)
         } else if let Some(ast) = optional_ast(args, 2) {
             let new = argument_shape(store, ast, sheet, pass)?;
-            let output = prediction_shape(predictors, y.cols == 1, new.rows, new.cols)?;
-            validate_prediction_resources(y.cells + x.cells, new.rows, new.cols, new.cells)?;
+            let output = prediction_shape(predictors, known_y.cols == 1, new.rows, new.cols)?;
+            validate_prediction_resources(
+                known_y.cells + known_x.cells,
+                new.rows,
+                new.cols,
+                new.cells,
+            )?;
             (output.rows, output.cols)
         } else {
-            (y.rows, y.cols)
+            (known_y.rows, known_y.cols)
         }
     };
     ArrayShape::of(rows, cols)
