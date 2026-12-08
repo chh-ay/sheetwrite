@@ -95,7 +95,7 @@ While a cell of a rule is selected, the rule's `inputTitle` and `inputMessage` s
 
 Typing, clear and host transactions pass through the same validation check. A paste works as Excel's does: its values land unchecked, and the cells it covers take the copied cells' rules in place of their own. Paste Values, and a paste from outside the grid, keep the target's rules.
 
-A fill works as in Excel. The fill handle, Ctrl/Cmd + D and Ctrl/Cmd + R land their values unchecked. Each filled cell takes the rules of the source cell it repeats, in place of its own. A rule over the whole source extends over the filled cells. Copy Cells, Fill Series and Fill Formatting Only in Auto Fill Options do the same, because Excel counts a cell's validation with its formats. Fill Without Formatting keeps the filled cells' own rules. `paste.keepValidation` applies to pastes only.
+A fill works as in Excel. The fill handle, Ctrl/Cmd + D and Ctrl/Cmd + R land their values unchecked. Each filled cell takes the rules of the source cell it repeats, in place of its own. A rule over the whole source extends over the filled cells. Copy Cells, Fill Series and Fill Without Formatting in Auto Fill Options do the same, because Excel counts a cell's validation with its value. Fill Formatting Only keeps the filled cells' own rules. `paste.keepValidation` applies to pastes only.
 
 With `GridConfig.paste.keepValidation: true`, a paste keeps the target's rules instead, and checks the values:
 

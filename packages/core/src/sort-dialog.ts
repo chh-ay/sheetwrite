@@ -272,10 +272,11 @@ export function sortDialogCommand(host: SortDialogHost): void {
       const wrong = blank >= 0 ? blank : repeated;
       if (wrong >= 0) {
         const column = columns[(levels[wrong]?.col ?? 0) - range.start.col]?.[1] ?? "";
+        // Excel 16.0.20625's wording, two spaces included.
         status.textContent =
           blank >= 0
             ? NO_COLUMN
-            : `'${column}' is being sorted by values more than once. Delete the duplicate sort condition and try again.`;
+            : `${column} is being sorted by values more than once.  Delete the duplicate sort criteria and try again.`;
         rows.children[wrong]?.querySelector<HTMLElement>("[role=combobox]")?.focus();
         return false;
       }

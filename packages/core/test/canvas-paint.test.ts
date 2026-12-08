@@ -26,7 +26,14 @@ import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
 import { SheetwriteStore } from "../src/store.js";
 import { KIND_ERROR, KIND_STRING } from "../src/store/wire-tags.js";
-import type { CellStyle, RenderLayout, Theme, Viewport, VisibleWindowView } from "../src/types.js";
+import type {
+  CellScalar,
+  CellStyle,
+  RenderLayout,
+  Theme,
+  Viewport,
+  VisibleWindowView,
+} from "../src/types.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
 // read back the rectangles, text and stroked lines `paintFrame` emitted.
@@ -358,32 +365,24 @@ it("lets a per-cell style override the column cellStyle", () => {
 });
 
 it.each([
-  { name: "a date at the right, as every number", value: 46023, rightToLeft: false, at: "right" },
-  { name: "Hebrew text at the right", value: "שלום", rightToLeft: false, at: "right" },
-  {
-    name: "text whose first letter is Arabic at the right",
-    value: "12 مرحبا",
-    rightToLeft: false,
-    at: "right",
-  },
-  {
-    name: "a number at the left of a right-to-left sheet",
-    value: 42,
-    rightToLeft: true,
-    at: "left",
-  },
-  {
-    name: "Hebrew text at the right of a right-to-left sheet",
-    value: "סך הכול",
-    rightToLeft: true,
-    at: "right",
-  },
-] as const)(
-  "General alignment puts $name, as Excel does",
-  ({ value, rightToLeft: right_to_left, at }) => {
-    expect(cellAlign({}, value, "general", right_to_left)).toBe(at);
-  },
-);
+  { name: "a date at the right, as every number", value: 46023, at: "right" },
+  { name: "Hebrew text at the right", value: "שלום", at: "right" },
+  { name: "text whose first letter is Arabic at the right", value: "12 مرحبا", at: "right" },
+] as const)("General alignment puts $name, as Excel does", ({ value, at }) => {
+  expect(cellAlign({}, value, "general")).toBe(at);
+});
+
+it("keeps a General number at the right of its cell on a right-to-left sheet, and text at the left", () => {
+  // Verified in Excel 16.0.20625. The frame is laid out left to right and the
+  // screen mirrors it, so the screen's right is the frame's left.
+  const view = make_view(new Uint32Array(6), [{}]);
+  (view.values as CellScalar[]).splice(0, 3, 42, "", "Total");
+  const layout = { ...make_layout(text_columns([100, 100])), rightToLeft: true };
+  const ctx = render(view, layout, UNIFORM_VIEWPORT);
+  const number = ctx.fillTexts.find((call) => call.text === "42");
+  const text = ctx.fillTexts.find((call) => call.text === "Total");
+  expect(number?.x).toBeLessThan(text?.x ?? Number.NEGATIVE_INFINITY);
+});
 
 it("lets text spill through empty cells but stops before occupied neighbours", () => {
   const view = make_view(new Uint32Array(9), [{}], [0, 1, 2]);
@@ -402,6 +401,18 @@ it("lets text spill through empty cells but stops before occupied neighbours", (
         rect.y + rect.h > HEADER_HEIGHT,
     );
   expect([crosses_first_row(20), crosses_first_row(44)]).toEqual([false, true]);
+});
+
+it("leaves out cell gridlines below 40% zoom, as Excel does", () => {
+  // Verified in Excel 16.0.20625: none at 10%, 25% and 30%; back at 40%.
+  const grid_line = make_theme().gridLine;
+  const cell_gridlines = (zoom: number): number => {
+    const layout = { ...make_layout(text_columns([40, 40])), zoom };
+    const ctx = render(make_view(new Uint32Array(6), [{}]), layout, UNIFORM_VIEWPORT);
+    return ctx.fillRects.filter((rect) => rect.fillStyle === grid_line && rect.y >= HEADER_HEIGHT)
+      .length;
+  };
+  expect([cell_gridlines(0.3), cell_gridlines(0.4) > 0]).toEqual([0, true]);
 });
 
 it("lays out header text before the filter button for every alignment, as Excel does", () => {
@@ -906,15 +917,16 @@ it("paints a number in its section's color, over the font color", () => {
 });
 
 // https://support.microsoft.com/en-us/office/underline-cell-contents-entire-cells-or-rows-on-a-worksheet-417059bf-a786-4654-b7da-a9c7a337d5cb
-it("draws Excel's double underline and its accounting underlines across the cell", () => {
+it("draws Excel's double underline and its accounting underlines across the cell, or under a number only", () => {
   const ctx = paint_column(
     [
       { underline: true },
       { underline: "double" },
       { underline: "singleAccounting" },
       { underline: "doubleAccounting" },
+      { underline: "doubleAccounting" },
     ],
-    ["ab", "ab", "ab", "ab"],
+    ["ab", "ab", "ab", "ab", 12],
   );
   // Underlines are 1 px rects inside the 100 px cell; gridlines run the whole canvas.
   const lines = (row: number) => {
@@ -935,6 +947,12 @@ it("draws Excel's double underline and its accounting underlines across the cell
   expect(accounting).toEqual({ x: 6, w: 88, dy: expect.any(Number) });
   expect(accounting.dy).toBeGreaterThan(single.dy);
   expect(lines(3)).toEqual([accounting, { ...accounting, dy: accounting.dy + 2 }]);
+  // Verified in Excel 16.0.20625: under a number, the accounting lines span
+  // only its digits, at the right of the cell.
+  expect(lines(4)).toEqual([
+    { ...accounting, x: 80, w: 14 },
+    { ...accounting, x: 80, w: 14, dy: accounting.dy + 2 },
+  ]);
 });
 
 it("draws a cell's diagonal borders from corner to corner", () => {

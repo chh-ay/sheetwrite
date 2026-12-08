@@ -86,7 +86,7 @@ pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
 #[cfg(feature = "analysis")]
 pub(crate) use date::YearMonthDay;
-pub(crate) use dependency::{build_dep_index, DepIndex};
+pub(crate) use dependency::{always_calculated_formulas, build_dep_index, DepIndex};
 use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
     seed_dependency_depth_errors,

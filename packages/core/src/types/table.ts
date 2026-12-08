@@ -103,10 +103,12 @@ export interface WorkbookTable {
   /** How the table looks in Excel and in the grid. */
   style?: WorkbookTableStyle;
   /**
-   * The table's AutoFilter: present while the header row shows filter
-   * buttons. Its children are the Excel filter rules Sheetwrite keeps but
-   * doesn't apply, such as colour or top 10 filters; the filters it applies
-   * are the columns' `filter`.
+   * The table's AutoFilter: present while the table filters, with filter
+   * buttons on its header row. Its children are the Excel filter rules
+   * Sheetwrite keeps but doesn't apply, such as colour or top 10 filters,
+   * and the `filterColumn` elements whose `hiddenButton="1"` hides a
+   * column's button (Table Design › Filter Button off); the filters it
+   * applies are the columns' `filter`.
    */
   autoFilter?: WorkbookTableXmlElement;
   /** Persisted Excel sort state; not applied to rows by the Sheetwrite engine. */

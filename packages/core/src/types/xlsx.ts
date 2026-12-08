@@ -184,6 +184,12 @@ export interface XlsxFormulaValueExport {
    * array, 3 an empty array, 24 a LAMBDA that nothing called).
    */
   readonly calcSubType?: number;
+  /**
+   * Whether Excel calculates the formula always: it is volatile, part of a
+   * circular reference or a blocked spill, or reads such a formula. Excel
+   * stores it `ca="1"`.
+   */
+  readonly calculateAlways?: true;
 }
 
 /**

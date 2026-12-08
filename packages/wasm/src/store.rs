@@ -33,6 +33,9 @@ use crate::types::{
 use crate::window::ConditionalRules;
 use names::NameScope;
 
+mod always_calculated;
+#[cfg(test)]
+mod always_calculated_tests;
 mod blocks;
 mod external_links;
 mod hidden_rows;
