@@ -346,7 +346,7 @@ export async function captureSlicers(
         const label = `PivotTable "${decodeXstring(name ?? "")}"`;
         if (!match || sheet === undefined) problem = `the ${label} it filters is missing`;
         else if (modelled.has(match.relationship.target)) {
-          problem = `it filters ${label}, which Sheetwrite writes anew. It will be kept once Sheetwrite writes slicers with the PivotTables it writes`;
+          problem = `it filters ${label}, which Sheetwrite writes anew, and its slicer or timeline could not be read with it`;
         }
         if (problem || sheet === undefined) break;
         sheets.push(sheet);
@@ -368,14 +368,25 @@ export async function captureSlicers(
   const reported = new Set<string>();
   for (const root of view_roots) {
     const target = root.relationship.target;
-    const sheet = snapshot.sheets.find((candidate) => candidate.id === root.sheetId)?.name;
+    const owner = snapshot.sheets.find((candidate) => candidate.id === root.sheetId);
+    const sheet = owner?.name;
     const noun = kind_of(root) === "timeline" ? "timeline" : "slicer";
+    // The pivot reader already read these as the sheet's live slicers, which
+    // export writes again; only their source parts go.
+    const live = new Set(
+      owner?.kind === "dashboard"
+        ? []
+        : (owner?.slicers ?? [])
+            .filter((slicer) => slicer.kind === noun)
+            .map((slicer) => slicer.name),
+    );
     const part = await read(target);
     const views = part ? read_views(part) : [];
     const keep = views.filter((view) => kept.has(view.cache));
     for (const view of views) {
       if (kept.has(view.cache)) continue;
       reported.add(view.cache);
+      if (live.has(decodeXstring(view.name))) continue;
       warn(
         target,
         `Excel ${noun} "${decodeXstring(view.name)}" was dropped: ${problems.get(view.cache)?.problem ?? "its cache is missing"}`,

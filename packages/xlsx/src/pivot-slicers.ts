@@ -100,6 +100,8 @@ export interface SlicerReadInput {
   /** The PivotTable parts the pivot reader modelled. */
   readonly tables: ReadonlyMap<string, ReadPivotTable>;
   readonly metadata: WorkbookSnapshot | null;
+  /** Grows a sheet so a slicer anchored past its last cell stays inside it. */
+  extendSheet(sheet: SheetSnapshot, row: number, col: number): void;
 }
 
 async function read_part(
@@ -241,7 +243,7 @@ async function shape_anchors(
  */
 export async function readPivotSlicers(
   packageFile: OpcPackage,
-  { snapshot, sheetParts, sheetIds, workbookPart, tables, metadata }: SlicerReadInput,
+  { snapshot, sheetParts, sheetIds, workbookPart, tables, metadata, extendSheet }: SlicerReadInput,
   context: XlsxCodecContext,
 ): Promise<void> {
   if (tables.size === 0) return;
@@ -302,6 +304,8 @@ export async function readPivotSlicers(
         const cache = caches.get(decodeXstring(xmlAttribute(view, "cache") ?? ""));
         const anchor = anchors.get(name);
         if (!cache || !anchor || cache.kind !== xmlLocalName(view.name)) continue;
+        // Excel's sheet holds every cell, so a shape may sit past the last one.
+        extendSheet(sheet, anchor.row, anchor.col);
         const meta = meta_slicers.find(
           (candidate) => candidate.name === name && candidate.kind === cache.kind,
         );
