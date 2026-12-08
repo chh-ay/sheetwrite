@@ -29,6 +29,13 @@ export const TEST_FIXTURE_ISLANDS = {
         with_props(FormulasEngineFixture),
       ),
   },
+  "test-model-axis": {
+    source: "src/test-fixtures/model-axis/ModelAxisFixture.tsx",
+    load: () =>
+      import("./model-axis/ModelAxisFixture.js").then(({ ModelAxisFixture }) =>
+        with_props(ModelAxisFixture),
+      ),
+  },
   "test-collaboration": {
     source: "src/test-fixtures/collaboration/CollaborationFixture.tsx",
     load: () =>
