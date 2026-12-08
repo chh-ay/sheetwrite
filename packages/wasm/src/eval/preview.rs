@@ -18,7 +18,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::calc::{Ast, Func, NameId};
 use crate::cells::{encode_num, encode_str_id};
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::usize_from_u32;
 use crate::formula_slots::{FormulaResults, FormulaWork};
 use crate::store::names::shapes;
 use crate::store::CellStore;
@@ -445,7 +445,7 @@ impl SafetyWalk<'_> {
             .store
             .bindings
             .names
-            .formula_id(name, u32_from_usize(self.sheet))
+            .formula_id(name, crate::convert::u32_from_usize(self.sheet))
         {
             // Only walked for what it calls, so its shape is not marked.
             return self.visit(&Ast::DefinedName(id, false), depth + 1);
