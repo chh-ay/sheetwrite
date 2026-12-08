@@ -207,7 +207,7 @@ impl CellStore {
         for id in self.sheets[sheet].formulas.ids() {
             let _ = self.formula_slots.retire(id);
         }
-        self.sheets[sheet] = SheetData::new(0, 0);
+        self.sheets[sheet] = SheetData::empty();
         self.conditional_rules.remove_sheet(sheet);
         self.sheet_alive[sheet] = false;
         self.forget_pivot_sheet(sheet);

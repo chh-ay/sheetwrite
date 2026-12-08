@@ -81,6 +81,9 @@ function chart_format(kind: ChartKind, index: number): Partial<ChartDefinition> 
             ...(kind === "bar" ? { x: value, y: category } : { x: category, y: value }),
           },
         }),
+    // The kinds Excel draws a data table for: one with keys, one without its outline.
+    ...(kind === "column" || kind === "line" ? { dataTable: { legendKeys: true } } : {}),
+    ...(kind === "bar" || kind === "area" ? { dataTable: { outline: false } } : {}),
   };
 }
 

@@ -10,7 +10,7 @@ use crate::formula_slots::{FormulaResults, FormulaStore};
 use wasm_bindgen::prelude::*;
 
 use crate::calc::{relative_reach, translate_relative_refs, Ast, Func, SHEET_COLS, SHEET_ROWS};
-use crate::cells::{payload_num, payload_str_id, values_changed, values_revision};
+use crate::cells::{payload_num, payload_str_id, values_changed, values_revision, StyledCell};
 use crate::memory::{MemoryOwnerStats, StoreMemoryStats, SHEET_INDEXES_METADATA};
 use crate::query::matches_needle;
 use crate::sheet::{formula_error_with_entry, SheetData};
@@ -715,7 +715,7 @@ fn visit_column_cells(
     sheet: &SheetData,
     rows: std::ops::Range<usize>,
     col: usize,
-    mut visit: impl FnMut(usize, Option<(u8, u64, u32)>),
+    mut visit: impl FnMut(usize, Option<StyledCell>),
 ) {
     if let Some(column) = sheet.cells.dense_column(col) {
         for row in rows {
@@ -796,6 +796,26 @@ impl WindowCells {
         })
     }
 
+    /// A window of no cells: the header alone, whose length cannot overflow.
+    fn empty() -> Self {
+        const START: usize = (WINDOW_PACKED_HEADER_BYTES + 7) & !7;
+        let mut packed = Vec::with_capacity(START + STYLE_DICT_RESERVE_BYTES);
+        packed.resize(START, 0);
+        Self {
+            n_rows: 0,
+            n_cols: 0,
+            cell_count: 0,
+            packed,
+            numbers_start: START,
+            string_ids_start: START,
+            string_index_start: START,
+            style_index_start: START,
+            strings: Vec::new(),
+            style_dict: vec![NO_STYLE_ID],
+            error_slots: [-1i32; FormulaError::COUNT],
+        }
+    }
+
     /// `None` marks an unloaded cell; its payload must not be read before this check.
     #[inline(always)]
     fn fill(
@@ -804,10 +824,15 @@ impl WindowCells {
         row: usize,
         col: usize,
         dst: usize,
-        resolved: Option<(u8, u64, u32)>,
+        resolved: Option<StyledCell>,
         slots: &FormulaStore,
     ) {
-        let Some((stored_kind, payload, style)) = resolved else {
+        let Some(StyledCell {
+            kind: stored_kind,
+            payload,
+            style,
+        }) = resolved
+        else {
             self.set_error(dst, (FormulaError::Loading, KIND_STRING));
             return;
         };
@@ -978,7 +1003,7 @@ fn visit_area_values<'a>(
 ) {
     for col in cols {
         visit_column_cells(data, rows.clone(), col, |row, resolved| {
-            let Some((kind, payload, _)) = resolved else {
+            let Some(StyledCell { kind, payload, .. }) = resolved else {
                 return;
             };
             let shown = match kind {
@@ -1181,8 +1206,7 @@ impl WindowView {
     }
 
     pub(crate) fn empty(epoch: u32) -> Self {
-        let cells = WindowCells::new(0, 0).expect("an empty window has no cells");
-        Self::new(epoch, cells, CondWindow::default())
+        Self::new(epoch, WindowCells::empty(), CondWindow::default())
     }
 }
 

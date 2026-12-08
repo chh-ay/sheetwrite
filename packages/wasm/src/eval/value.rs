@@ -10,7 +10,7 @@ use crate::types::{
     KIND_NUMBER, KIND_STRING,
 };
 
-use super::date::{parse_date, parse_time_with_date};
+use super::date::{parse_date, parse_time_with_date, DateAndTime};
 use super::number_format::{format_number, general_text};
 use super::text::{parse_number, InnerSpaces};
 
@@ -81,7 +81,7 @@ pub(super) fn number_from_text(text: &str) -> Result<f64, FormulaError> {
     if let Some(serial) = parse_date(trimmed) {
         return Ok(serial);
     }
-    if let Some((date, time)) = parse_time_with_date(trimmed) {
+    if let Some(DateAndTime { date, time }) = parse_time_with_date(trimmed) {
         return Ok(date.map_or(time, |day| day.floor() + time));
     }
     parse_number(trimmed, '.', Some(','), InnerSpaces::Reject)

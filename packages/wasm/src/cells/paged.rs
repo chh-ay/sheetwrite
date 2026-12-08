@@ -210,6 +210,30 @@ impl Directory {
     }
 }
 
+/// One source cell of paged storage: its scalar and style, whether its page
+/// holds it, and whether an edit does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SourceCell {
+    pub(super) kind: u8,
+    pub(super) payload: u64,
+    pub(super) style: u32,
+    pub(super) loaded: bool,
+    pub(super) dirty: bool,
+}
+
+impl SourceCell {
+    /// An empty cell, loaded when the sheet is local.
+    const fn empty(loaded: bool) -> Self {
+        Self {
+            kind: KIND_EMPTY,
+            payload: 0,
+            style: 0,
+            loaded,
+            dirty: false,
+        }
+    }
+}
+
 /// Clean, reloadable source values of one page. Eviction frees the entry and
 /// the next loaded page reuses its arrays. A free page that came through a
 /// transfer has empty arrays until reuse allocates them.
@@ -917,40 +941,46 @@ impl PagedStorage {
         self.dirty_slot(row, col).is_some()
     }
 
-    /// `(kind, payload, style, loaded, dirty)` of one source cell. Out of line
-    /// so the dense branches of the cell accessors stay small.
+    /// One source cell and its residency. Out of line so the dense branches
+    /// of the cell accessors stay small.
     #[inline(never)]
-    pub(super) fn read(&self, row: usize, col: usize) -> (u8, u64, u32, bool, bool) {
+    pub(super) fn read(&self, row: usize, col: usize) -> SourceCell {
         if let Some(slot) = self.dirty_slot(row, col) {
             let cell = &self.slots[slot as usize];
-            return (cell.kind, cell.payload, cell.style, true, true);
+            return SourceCell {
+                kind: cell.kind,
+                payload: cell.payload,
+                style: cell.style,
+                loaded: true,
+                dirty: true,
+            };
         }
 
         let (page, offset) = self.split(row);
         let id = self.page_id(col, page);
         if id == NONE {
-            return (KIND_EMPTY, 0, 0, self.local, false);
+            return SourceCell::empty(self.local);
         }
 
         let clean = self.records[id as usize].clean;
         if clean == NONE {
-            return (KIND_EMPTY, 0, 0, self.local, false);
+            return SourceCell::empty(self.local);
         }
 
         self.touch(id);
         let clean_page = &self.clean[clean as usize];
 
         if !bit(&clean_page.loaded, offset) {
-            return (KIND_EMPTY, 0, 0, self.local, false);
+            return SourceCell::empty(self.local);
         }
 
-        (
-            clean_page.kind[offset],
-            clean_page.payload[offset],
-            clean_page.style[offset],
-            true,
-            false,
-        )
+        SourceCell {
+            kind: clean_page.kind[offset],
+            payload: clean_page.payload[offset],
+            style: clean_page.style[offset],
+            loaded: true,
+            dirty: false,
+        }
     }
 
     /// The clean page, dirty block and calculated block around (`row`, `col`).
@@ -1978,7 +2008,8 @@ impl PagedStorage {
 #[cfg(test)]
 mod tests {
     use super::{
-        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedStorage, DIRTY_BLOCK_ROWS, NONE,
+        Directory, DirtyBlock, DirtyRowWrite, DirtySlot, PagedStorage, SourceCell,
+        DIRTY_BLOCK_ROWS, NONE,
     };
     use crate::tests::support::xorshift as next_random;
     use crate::transfer::{Reader, Writer};
@@ -1986,6 +2017,44 @@ mod tests {
 
     const ROWS: usize = 4;
     const TRANSFER_TAG: u32 = 1;
+
+    /// Where a source cell's value lives, as `read` reports it.
+    #[derive(Clone, Copy)]
+    pub(super) enum Residency {
+        /// Its page is not loaded.
+        Unloaded,
+        /// Its loaded page holds it, with no edit over it.
+        Loaded,
+        /// An edit holds it.
+        Edited,
+    }
+
+    impl Residency {
+        /// `Edited` for a cell an edit holds, else `Loaded`.
+        pub(super) const fn loaded(edited: bool) -> Self {
+            if edited {
+                Self::Edited
+            } else {
+                Self::Loaded
+            }
+        }
+    }
+
+    /// The source cell that `read` reports, written on one line.
+    pub(super) const fn source(
+        kind: u8,
+        payload: u64,
+        style: u32,
+        residency: Residency,
+    ) -> SourceCell {
+        SourceCell {
+            kind,
+            payload,
+            style,
+            loaded: !matches!(residency, Residency::Unloaded),
+            dirty: matches!(residency, Residency::Edited),
+        }
+    }
 
     fn budget_for(pages: usize) -> usize {
         PagedStorage::new(ROWS, 0, 0).unwrap().chunk_bytes() * pages
@@ -2044,22 +2113,31 @@ mod tests {
         for &row in &order {
             assert_eq!(
                 storage.read(row, 0),
-                (KIND_NUMBER, row as u64, 0, true, true)
+                source(KIND_NUMBER, row as u64, 0, Residency::Edited)
             );
         }
 
-        assert_eq!(storage.read(1, 0), (KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(
+            storage.read(1, 0),
+            source(KIND_EMPTY, 0, 0, Residency::Unloaded)
+        );
         assert!(storage.mark_clean(2, 0));
-        assert_eq!(storage.read(3, 0), (KIND_NUMBER, 3, 0, true, true));
+        assert_eq!(
+            storage.read(3, 0),
+            source(KIND_NUMBER, 3, 0, Residency::Edited)
+        );
         assert!(storage.mark_clean(71, 0));
-        assert_eq!(storage.read(70, 0), (KIND_NUMBER, 70, 0, true, true));
+        assert_eq!(
+            storage.read(70, 0),
+            source(KIND_NUMBER, 70, 0, Residency::Edited)
+        );
 
         storage.acknowledge_revision(1);
         for (index, &row) in order.iter().enumerate() {
             let dirty = revision_of(index) == 2 && row != 2 && row != 71;
             assert_eq!(
                 storage.read(row, 0),
-                (KIND_NUMBER, row as u64, 0, true, dirty)
+                source(KIND_NUMBER, row as u64, 0, Residency::loaded(dirty))
             );
         }
 
@@ -2083,7 +2161,10 @@ mod tests {
         load(&mut storage, 1, 0, 2);
 
         assert!(!is_resident(&storage, 0, 0));
-        assert_eq!(storage.read(1, 0), (KIND_NUMBER, 10, 0, true, true));
+        assert_eq!(
+            storage.read(1, 0),
+            source(KIND_NUMBER, 10, 0, Residency::Edited)
+        );
         assert_eq!(storage.calculated_at(2, 0), Some((KIND_NUMBER, 20)));
 
         storage.remove_calculated(2, 0);
@@ -2091,12 +2172,18 @@ mod tests {
         storage.acknowledge_revision(4);
         assert_eq!(
             storage.read(1, 0),
-            (KIND_NUMBER, 10, 0, true, true),
+            source(KIND_NUMBER, 10, 0, Residency::Edited),
             "revision 5 owns the cell"
         );
         storage.acknowledge_revision(5);
-        assert_eq!(storage.read(1, 0), (KIND_NUMBER, 10, 0, true, false));
-        assert_eq!(storage.read(0, 0), (KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(
+            storage.read(1, 0),
+            source(KIND_NUMBER, 10, 0, Residency::Loaded)
+        );
+        assert_eq!(
+            storage.read(0, 0),
+            source(KIND_EMPTY, 0, 0, Residency::Unloaded)
+        );
         assert_eq!(storage.dirty_byte_len(), 0);
     }
 
@@ -2124,9 +2211,15 @@ mod tests {
         assert!(storage.write(4, 0, KIND_EMPTY, 2, 0, Some(1)));
         assert!(!storage.write(8, 0, KIND_EMPTY, 3, 0, Some(1)));
         assert_eq!(storage.dirty_cells(), 2);
-        assert_eq!(storage.read(8, 0), (KIND_EMPTY, 0, 0, false, false));
+        assert_eq!(
+            storage.read(8, 0),
+            source(KIND_EMPTY, 0, 0, Residency::Unloaded)
+        );
         assert!(storage.write(0, 0, KIND_EMPTY, 4, 0, Some(2)));
-        assert_eq!(storage.read(0, 0), (KIND_EMPTY, 4, 0, true, true));
+        assert_eq!(
+            storage.read(0, 0),
+            source(KIND_EMPTY, 4, 0, Residency::Edited)
+        );
     }
 
     #[test]
@@ -2139,7 +2232,10 @@ mod tests {
 
         let mut restored = transferred(&storage);
 
-        assert_eq!(restored.read(5, 1), (KIND_NUMBER, 30, 7, true, true));
+        assert_eq!(
+            restored.read(5, 1),
+            source(KIND_NUMBER, 30, 7, Residency::Edited)
+        );
         assert_eq!(restored.calculated_at(3, 1), Some((KIND_NUMBER, 40)));
         assert_eq!(restored.dirty_coordinates(), vec![5.0, 1.0]);
         assert_eq!(restored.dirty_byte_len(), storage.dirty_byte_len());

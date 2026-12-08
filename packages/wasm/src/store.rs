@@ -8,7 +8,7 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
     moved_index, moved_span, parse, parse_bound_with_features, place_span, sheet_name_key,
-    shift_range, Ast, NamedRangeRef, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames,
+    shift_range, Ast, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
@@ -26,8 +26,9 @@ use crate::sorting::sort_by_key96;
 use crate::spill::{SpillBlocker, MAX_SPILL_OWNER_CELLS};
 use crate::tables::{Table, TableColumn};
 use crate::types::{
-    cell_key, string_from_pool, AbsCellKey, FormulaEntry, FormulaError, StringStorage, KIND_BOOL,
-    KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, NO_STRING,
+    cell_key, string_from_pool, AbsCellKey, FormulaEntry, FormulaError, StringCollection,
+    StringStorage, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING,
+    NO_STRING,
 };
 use crate::window::ConditionalRules;
 use names::NameScope;
@@ -334,22 +335,21 @@ impl CellStore {
             return vec![0.0; 6];
         };
 
-        let Some((chunks, loaded, dirty, clean_bytes, dirty_bytes)) = data.cells.paged_stats()
-        else {
+        let Some(stats) = data.cells.paged_stats() else {
             return vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         };
 
         vec![
-            chunks as f64,
-            loaded as f64,
-            dirty as f64,
-            clean_bytes as f64,
+            stats.resident_chunks as f64,
+            stats.loaded_cells as f64,
+            stats.dirty_cells as f64,
+            stats.clean_bytes as f64,
             if data.cells.is_fully_loaded() {
                 1.0
             } else {
                 0.0
             },
-            dirty_bytes as f64,
+            stats.dirty_bytes as f64,
         ]
     }
 
@@ -1428,7 +1428,11 @@ impl CellStore {
             self.strings.postpone_collection();
             return;
         }
-        if let Some((replacement, remap)) = self.strings.collection(&marks, force) {
+        if let Some(StringCollection {
+            strings: replacement,
+            remap,
+        }) = self.strings.collection(&marks, force)
+        {
             for sheet in &mut self.sheets {
                 sheet.cells.remap_string_ids(&remap);
             }

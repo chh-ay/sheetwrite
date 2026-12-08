@@ -140,6 +140,7 @@ automatic format. The names follow Excel's Format pane.
 | `style` | Chart Design › Chart Styles | The ID of the chart's Office chart style, such as 201, as Excel's Chart Style part names it. XLSX keeps it as it is. |
 | `legacyStyle` | — | The chart's `c:style`, 1 to 48, which XLSX keeps as it is. |
 | `dataLabels` | Chart Elements › Data Labels | `{ value, category, seriesName, percent, position, numberFormat }`; every series shows them. |
+| `dataTable` | Chart Elements › Data Table | `{ legendKeys, horizontalBorders, verticalBorders, outline }`: the values in a table under the plot area, a column per category and a row per series, which replaces the category labels. Column, bar, line and area charts only. Absent borders are drawn. XLSX writes and reads it as `c:dTable`. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
 | `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines }`. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash }` for the line. |
@@ -282,7 +283,8 @@ As in Excel, a selected chart has three ways to change its format, each change
 one undo step:
 
 - The **Chart Elements** button (+) in its top-right corner: check boxes for
-  Axis Titles, Chart Title, Data Labels, Gridlines and Legend, and
+  Axis Titles, Chart Title, Data Labels, Data Table (on column, bar, line and
+  area charts), Gridlines and Legend, and
   **More Options…** for the Format pane.
 - The **Chart Design** tab, which shows while a chart is selected: **Add Chart
   Element** (each element's choices, such as Legend › Bottom or Data Labels ›
@@ -295,8 +297,9 @@ one undo step:
   line), Marker, Axis Options, Label Options and Number sections.
 
 Quick Layout and Chart Styles use Excel's numbered names. What each one sets,
-for each kind, is a table in `chart-design.ts`, read from Excel; Layout 5's
-data table is left out, as Sheetwrite's charts have none. The
+for each kind, is a table in `chart-design.ts`, read from Excel; Layout 5 of a
+column, bar, line or area chart adds a data table with legend keys. Add Chart
+Element › Data Table offers None, With Legend Keys and No Legend Keys. The
 [`chart-quick-layouts-and-styles`](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/chart-quick-layouts-and-styles.md)
 Excel check confirms them in Excel's gallery.
 
