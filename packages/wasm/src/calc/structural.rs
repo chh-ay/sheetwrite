@@ -238,7 +238,7 @@ fn shift_index(index: u32, at: u32, delta: i64) -> Option<u32> {
     if index < at {
         return Some(index);
     }
-    if delta < 0 && index < at.saturating_add((-delta) as u32) {
+    if delta < 0 && index < at.saturating_add(u32::try_from(-delta).unwrap_or(u32::MAX)) {
         return None;
     }
     Some(clamp_index(i64::from(index) + delta))
@@ -301,7 +301,7 @@ pub(crate) fn shift_range(start: u32, end: u32, at: u32, delta: i64) -> Option<(
         return Some((shifted_start, shifted_end));
     }
 
-    let count = (-delta) as u32;
+    let count = u32::try_from(-delta).unwrap_or(u32::MAX);
     let deleted_end = at.saturating_add(count);
     if end < at {
         return Some((start, end));
@@ -318,12 +318,7 @@ pub(crate) fn shift_range(start: u32, end: u32, at: u32, delta: i64) -> Option<(
     }
 }
 
+/// `shifted` held to `0..=u32::MAX`.
 fn clamp_index(shifted: i64) -> u32 {
-    if shifted <= 0 {
-        0
-    } else if shifted >= i64::from(u32::MAX) {
-        u32::MAX
-    } else {
-        shifted as u32
-    }
+    u32::try_from(shifted.max(0)).unwrap_or(u32::MAX)
 }

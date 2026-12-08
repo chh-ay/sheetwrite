@@ -9,6 +9,13 @@ use crate::store::names::NAME_READS;
 use crate::store::CellStore;
 use crate::tests::support::{evaluations, number, string as text, tree_address};
 
+/// `sheet` as the scope argument of the name functions, where -1 is the
+/// workbook.
+fn sheet_scope(sheet: usize) -> i32 {
+    // The tests' few sheets fit; a sheet past i32 would name no scope.
+    i32::try_from(sheet).unwrap_or(i32::MAX)
+}
+
 /// A store with one sheet, `Data`, holding 1, 2, 3 in A1:A3 and 10, 20, 30
 /// in B1:B3.
 fn data_store() -> (CellStore, usize) {
@@ -121,7 +128,7 @@ fn chain_over_rate(sheet_rate: bool) -> usize {
     assert!(store.set_named_formula("Rate", -1, "=1"), "define Rate");
     if sheet_rate {
         assert!(
-            store.set_named_formula("Rate", other as i32, "=2"),
+            store.set_named_formula("Rate", sheet_scope(other), "=2"),
             "define Other's Rate"
         );
     }
@@ -316,7 +323,7 @@ fn a_workbook_name_without_a_sheet_reads_the_sheet_of_each_formula() {
 fn a_workbook_name_reads_a_sheets_own_name_on_that_sheet() {
     let (mut store, data, other) = two_sheet_store();
     assert!(store.set_named_formula("Rate", -1, "=1"));
-    assert!(store.set_named_formula("Rate", other as i32, "=2"));
+    assert!(store.set_named_formula("Rate", sheet_scope(other), "=2"));
     assert!(store.set_named_formula("Calc", -1, "=Rate*10"));
     store.set_formula(data, 0, 4, "=Calc", 0);
     store.set_formula(other, 0, 4, "=Calc", 0);
@@ -325,7 +332,7 @@ fn a_workbook_name_reads_a_sheets_own_name_on_that_sheet() {
     assert_eq!(number(&store, data, 0, 4), 10.0);
     assert_eq!(number(&store, other, 0, 4), 20.0);
 
-    assert!(store.remove_named_range("Rate", other as i32));
+    assert!(store.remove_named_range("Rate", sheet_scope(other)));
     store.set_formula(other, 1, 4, "=Calc", 0);
     store.recompute(other);
     assert_eq!(number(&store, other, 0, 4), 10.0);
@@ -403,8 +410,8 @@ fn roll_store() -> (CellStore, usize, usize) {
     let roll = store.add_sheet(6, 6);
     store.set_sheet_name(roll, "roll", "5 Day Roll");
     for (name, scope, source) in [
-        ("RollLiquids", roll as i32, "=7"),
-        ("Rate", roll as i32, "=10"),
+        ("RollLiquids", sheet_scope(roll), "=7"),
+        ("Rate", sheet_scope(roll), "=10"),
         ("Rate", -1, "=1"),
         ("Doubled", -1, "='5 Day Roll'!RollLiquids*2"),
     ] {
@@ -437,7 +444,7 @@ fn sheet_qualified_names_read_that_sheets_definition() {
     assert_eq!(text(&store, data, 3, 3).as_deref(), Some("#NAME?"));
     assert_eq!(number(&store, data, 4, 3), 14.0);
 
-    assert!(store.set_named_formula("Rate", roll as i32, "=20"));
+    assert!(store.set_named_formula("Rate", sheet_scope(roll), "=20"));
     store.recompute(data);
     assert_eq!(number(&store, data, 1, 3), 21.0);
 }
@@ -662,7 +669,7 @@ fn a_sheets_own_name_binds_the_formulas_on_that_sheet() {
     assert_eq!(number(&store, other, 0, 0), 30.0, "the workbook's Rate");
 
     assert!(
-        store.set_named_formula("Rate", other as i32, "=7"),
+        store.set_named_formula("Rate", sheet_scope(other), "=7"),
         "Other has its own Rate"
     );
     store.recompute(other);

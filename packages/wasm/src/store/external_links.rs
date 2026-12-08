@@ -9,6 +9,7 @@ use wasm_bindgen::prelude::*;
 use super::names::NameScope;
 use super::CellStore;
 use crate::calc::sheet_name_key;
+use crate::convert::u32_from_usize;
 
 #[wasm_bindgen]
 impl CellStore {
@@ -44,7 +45,7 @@ impl CellStore {
         let key = sheet_name_key(&name);
         self.sheet_lookup.insert(key.clone(), handle);
         self.sheet_names[handle] = name;
-        self.relink_external_sheet(&key, Some(handle as u32));
+        self.relink_external_sheet(&key, Some(u32_from_usize(handle)));
         handle
     }
 
@@ -76,7 +77,7 @@ impl CellStore {
             }
 
             let mut changed = false;
-            let names = NameScope::new(&self.bindings, formula_sheet as u32);
+            let names = NameScope::new(&self.bindings, u32_from_usize(formula_sheet));
             data.formulas
                 .rewrite_entries(&mut self.formula_slots, |entry| {
                     changed |= entry.relink_sheet(key, handle, names, &self.sheet_names);
