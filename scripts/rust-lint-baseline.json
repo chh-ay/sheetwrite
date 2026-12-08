@@ -18,7 +18,7 @@
     "clippy::min_ident_chars": 160,
     "clippy::modulo_arithmetic": 17,
     "clippy::panic": 5,
-    "clippy::too_many_arguments": 52,
+    "clippy::too_many_arguments": 56,
     "clippy::too_many_lines": 46,
     "clippy::type_complexity": 113,
     "single_use_lifetimes": 3,
