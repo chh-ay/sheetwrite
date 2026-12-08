@@ -18,6 +18,7 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashSet;
 
+use crate::convert::usize_from_u32;
 use crate::sheet::formula_error_with_entry;
 use crate::sorting::sort_cells_row_major;
 use crate::store::CellStore;
@@ -169,10 +170,10 @@ impl CellStore {
     /// Excel shows for an unresolved circular reference.
     fn starting_value(&self, key: AbsCellKey) -> EvalResult {
         let local = key.local();
-        let Some(sheet) = self.sheets.get(key.sheet as usize) else {
+        let Some(sheet) = self.sheets.get(usize_from_u32(key.sheet)) else {
             return Value::Number(0.0);
         };
-        let (row, col) = (local.0 as usize, local.1 as usize);
+        let (row, col) = (usize_from_u32(local.0), usize_from_u32(local.1));
         if !sheet.cells.contains_cell(row, col) {
             return Value::Number(0.0);
         }
@@ -196,15 +197,17 @@ impl CellStore {
     /// to one cell owns no range and iterates like any scalar formula.
     fn is_scalar_formula(&self, key: AbsCellKey) -> bool {
         let local = key.local();
-        self.sheets.get(key.sheet as usize).is_some_and(|sheet| {
-            sheet
-                .formulas
-                .get(local, &self.formula_slots)
-                .is_some_and(|entry| {
-                    !entry.produces_array()
-                        || (entry.has_spill_refs() && sheet.spill.installed(local).is_none())
-                })
-        })
+        self.sheets
+            .get(usize_from_u32(key.sheet))
+            .is_some_and(|sheet| {
+                sheet
+                    .formulas
+                    .get(local, &self.formula_slots)
+                    .is_some_and(|entry| {
+                        !entry.produces_array()
+                            || (entry.has_spill_refs() && sheet.spill.installed(local).is_none())
+                    })
+            })
     }
 
     /// Settles the formulas that the depth walk marked `#CYCLE!`. A circular
@@ -300,8 +303,8 @@ impl CellStore {
                 let (row, col) = key.local();
                 let current = {
                     let mut pass = EvalPass { affected, results };
-                    let at = EvalAt::new(key.sheet as usize, 0);
-                    self.eval_at(at, row as usize, col as usize, &mut pass)
+                    let at = EvalAt::new(usize_from_u32(key.sheet), 0);
+                    self.eval_at(at, usize_from_u32(row), usize_from_u32(col), &mut pass)
                 };
                 converged &= !limits.moved(&current, &next);
                 self.flush_pulled(results);

@@ -398,11 +398,14 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
             .collect::<Vec<_>>();
         (years, vec![0.0; date_count])
     });
+    let flows = DatedFlows {
+        cash_flows,
+        dates,
+        first_date,
+    };
     let mut discount = |rate| match &mut cached_powers {
-        Some((years, powers)) => {
-            discounted_cached(cash_flows, dates, first_date, years, powers, rate)
-        }
-        None => discounted(cash_flows, dates, first_date, rate),
+        Some((years, powers)) => discounted_cached(flows, years, powers, rate),
+        None => discounted(flows, rate),
     };
     if !is_internal {
         return Ok(discount(rate).0);
@@ -429,12 +432,21 @@ fn dated_return(arguments: &FuncAccumulator, is_internal: bool) -> FormulaResult
     Err(FormulaError::Num)
 }
 
-fn discounted(
-    cash_flows: &[FuncValue],
-    dates: &[FuncValue],
+/// The cash flows of XNPV or XIRR, their dates, and the first date, from
+/// which each flow's years count.
+#[derive(Clone, Copy)]
+struct DatedFlows<'a> {
+    cash_flows: &'a [FuncValue],
+    dates: &'a [FuncValue],
     first_date: f64,
-    rate: f64,
-) -> (f64, f64) {
+}
+
+fn discounted(flows: DatedFlows<'_>, rate: f64) -> (f64, f64) {
+    let DatedFlows {
+        cash_flows,
+        dates,
+        first_date,
+    } = flows;
     let mut present = 0.0;
     let mut derivative = 0.0;
     for (cash_cell, date_cell) in cash_flows.iter().zip(dates) {
@@ -457,13 +469,16 @@ fn discounted(
 }
 
 fn discounted_cached(
-    cash_flows: &[FuncValue],
-    dates: &[FuncValue],
-    first_date: f64,
+    flows: DatedFlows<'_>,
     years: &[f64],
     powers: &mut [f64],
     rate: f64,
 ) -> (f64, f64) {
+    let DatedFlows {
+        cash_flows,
+        dates,
+        first_date,
+    } = flows;
     // Repeated dates share a power, but cash flows retain their original summation order.
     for (power, &year) in powers.iter_mut().zip(years) {
         *power = (1.0 + rate).powf(year);

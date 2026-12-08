@@ -73,6 +73,21 @@ impl CellStore {
             .collect()
     }
 
+    /// `[row, col, row_end, col_end]` of each spill on `sheet` that something
+    /// blocks, as `spillRanges` lists installed ones: the range its anchor
+    /// would cover, which can run past the sheet's edge. An XLSX export keeps
+    /// its size beside the anchor's `#SPILL!`, as Excel does.
+    #[wasm_bindgen(js_name = blockedSpillRanges)]
+    pub fn blocked_spill_ranges(&self, sheet: usize) -> Vec<u32> {
+        let Some(data) = self.sheets.get(sheet) else {
+            return Vec::new();
+        };
+        data.spill
+            .blocked_ranges()
+            .flat_map(|range| [range.anchor.0, range.anchor.1, range.row_end, range.col_end])
+            .collect()
+    }
+
     /// Row-major mask aligned with render-window layout; `1` marks a derived
     /// spill cell and deliberately excludes the anchor.
     #[wasm_bindgen(js_name = spillDerivedMask)]

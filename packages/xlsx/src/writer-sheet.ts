@@ -1,10 +1,11 @@
-import type {
-  CellScalar,
-  DataValidationOperand,
-  DataValidationRule,
-  Range,
-  SheetSnapshot,
-  WorkbookSnapshot,
+import {
+  CELL_ERROR_CODES,
+  type CellValue,
+  type DataValidationOperand,
+  type DataValidationRule,
+  type Range,
+  type SheetSnapshot,
+  type WorkbookSnapshot,
 } from "@sheetwrite/core";
 import { cellA1, rangeA1 } from "@sheetwrite/core/codec";
 
@@ -234,16 +235,18 @@ function index_sheet_rows(sheet: SheetSnapshot) {
 
 /**
  * Add the values each spill shows in the cells it covers, which Excel files
- * keep there. A covered cell with only a style keeps its style. Each row's
- * column index is built once and kept up to date, so many spills on one row
- * cost no more than their cells.
+ * keep there. A covered cell with only a style keeps its style, and an error
+ * is an error cell, as Excel writes it. Each row's column index is built once
+ * and kept up to date, so many spills on one row cost no more than their
+ * cells. Returns the `spillKey` of each covered error cell.
  */
 function add_spill_values(
   sheet: SheetSnapshot,
   by_row: Map<number, AbsoluteCell[]>,
   spills: readonly SpillOutput[],
   context: XlsxCodecContext,
-): void {
+): Set<number> {
+  const spilled_errors = new Set<number>();
   const column_indexes = new Map<number, Map<number, number>>();
   let written = 0;
   for (const spill of spills) {
@@ -265,19 +268,23 @@ function add_spill_values(
         written += 1;
         if ((written & 4_095) === 0) checkAbort(context);
         const value = spill.values[(row - spill.row) * spill.cols + col - spill.col] ?? null;
+        const error =
+          typeof value === "string" && value.startsWith("#")
+            ? CELL_ERROR_CODES.find((code) => code === value)
+            : undefined;
+        if (error !== undefined) spilled_errors.add(spillKey(row, col));
+        const cell_value: CellValue =
+          error === undefined ? { kind: "literal", value } : { kind: "error", error };
         const index = index_by_col.get(col);
         const existing = index === undefined ? undefined : cells[index];
         if (index !== undefined && existing !== undefined) {
-          cells[index] = {
-            ...existing,
-            source: { ...existing.source, value: { kind: "literal", value } },
-          };
+          cells[index] = { ...existing, source: { ...existing.source, value: cell_value } };
         } else if (value !== null) {
           index_by_col.set(col, cells.length);
           cells.push({
             row,
             col,
-            source: { rowOffset: row, colOffset: col, value: { kind: "literal", value } },
+            source: { rowOffset: row, colOffset: col, value: cell_value },
           });
         }
       }
@@ -285,6 +292,7 @@ function add_spill_values(
   }
   // A row the spills only passed with empty values writes no `<row>`.
   for (const row of column_indexes.keys()) if (by_row.get(row)?.length === 0) by_row.delete(row);
+  return spilled_errors;
 }
 
 interface WorksheetOutlines {
@@ -717,12 +725,11 @@ export function* writeSheet(
   slicers?: SheetSlicerWrite,
 ): Generator<Uint8Array, SheetWriteResult> {
   const by_row = index_sheet_rows(sheet);
-  add_spill_values(sheet, by_row, spills, context);
-  const values = new Map<number, CellScalar>();
-  for (const { row, col, value } of formulaValues) values.set(spillKey(row, col), value);
+  const spilled_errors = add_spill_values(sheet, by_row, spills, context);
   const arrays: SheetDynamicArrays = {
     spills: new Map(spills.map((spill) => [spillKey(spill.row, spill.col), spill])),
-    values,
+    values: new Map(formulaValues.map((value) => [spillKey(value.row, value.col), value])),
+    spilledErrors: spilled_errors,
     written: false,
   };
   const row_metadata = new Map(sheet.rowMeta ?? []);

@@ -6,6 +6,7 @@ use regex_lite::{Captures, Regex};
 
 use super::super::regex_patterns::build_regex;
 
+use super::super::calc_reason::CalcReason;
 use super::super::lift::ValueArgs;
 use super::super::matrix::{optional_ast, range_from_ast, EvalMatrix, SPILL_MAX_CELLS};
 use super::super::number_format::{format_number, general_text, round_decimal, Rounding};
@@ -667,7 +668,7 @@ fn text_split(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<EvalMatrix,
         parts.push(row_columns);
     }
     if parts.is_empty() || column_count == 0 {
-        return Err(FormulaError::Calc);
+        return Err(CalcReason::EmptyArray.error());
     }
     let cells = EvalMatrix::validate_shape(parts.len(), column_count, 1, 0)?;
     let mut values = Vec::with_capacity(cells);

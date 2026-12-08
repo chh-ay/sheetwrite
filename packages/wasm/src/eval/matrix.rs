@@ -1,6 +1,7 @@
 //! Matrix values and AST-to-range conversion helpers.
 
 use crate::calc::{Ast, Func, NameId, SHEET_COLS, SHEET_ROWS};
+use crate::convert::usize_from_u32;
 use crate::store::names::NameScope;
 use crate::store::CellStore;
 use crate::types::{CellRange, FormulaError, Value};
@@ -25,8 +26,8 @@ pub(crate) fn reset_matrix_resource_stats() {
         stats.set([current, current, 0]);
     });
 }
-pub(super) const SPILL_MAX_ROWS: usize = SHEET_ROWS as usize;
-pub(super) const SPILL_MAX_COLS: usize = SHEET_COLS as usize;
+pub(super) const SPILL_MAX_ROWS: usize = usize_from_u32(SHEET_ROWS);
+pub(super) const SPILL_MAX_COLS: usize = usize_from_u32(SHEET_COLS);
 pub(super) const SPILL_MAX_CELLS: usize = 1_000_000;
 pub(super) const SPILL_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub(super) const SPILL_MAX_RECOMPUTE_CELLS: usize = 2_000_000;
@@ -49,7 +50,8 @@ impl EvalMatrix {
         // A path that skipped the shape check still cannot hand an oversized
         // array to a preview: the refusal is sticky, so the preview fails.
         let _refused = preview_limits::array(values.len());
-        let bytes = values.capacity().saturating_mul(size_of::<Value>()) as u64;
+        let bytes =
+            u64::try_from(values.capacity().saturating_mul(size_of::<Value>())).unwrap_or(u64::MAX);
         MATRIX_RESOURCE_STATS.with(|stats| {
             let [live, peak, allocations] = stats.get();
             let current = live.saturating_add(bytes);
