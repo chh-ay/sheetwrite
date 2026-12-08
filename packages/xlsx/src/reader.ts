@@ -236,6 +236,7 @@ async function load_workbook_objects(
       workbookPart: package_file.officeDocumentPart(),
       tables: read_pivots.tables,
       metadata,
+      extendSheet,
     },
     context,
   );
