@@ -141,6 +141,12 @@ export interface ChartAxis {
   majorGridlines?: boolean;
   /** Minor gridlines; absent draws none. */
   minorGridlines?: boolean;
+  /**
+   * Axis Options › Categories in reverse order, on a category axis: the first
+   * category sits at the far end, and the value axis crosses at that end
+   * too, so it moves to the top of a bar chart or the right of a column chart.
+   */
+  reverse?: boolean;
 }
 
 /**
@@ -231,8 +237,18 @@ export interface ChartDefinition {
   chartArea?: ChartShape;
   /** Format Plot Area: the fill and border behind the plotted data. */
   plotArea?: ChartShape;
-  /** Legend position; `undefined` lets the renderer use its default position. */
-  legend?: "none" | "top" | "right" | "bottom" | "left";
+  /** Legend position; `undefined` lets the renderer use its default position. `topRight` is Top Right. */
+  legend?: "none" | "top" | "right" | "bottom" | "left" | "topRight";
+  /**
+   * Format Legend › Show the legend without overlapping the chart, cleared:
+   * the legend sits over the plot area, which keeps its full size.
+   */
+  legendOverlay?: boolean;
+  /**
+   * Legend entries deleted, as Excel deletes a selected entry: series
+   * indices, or slice indices on a pie or doughnut, ascending.
+   */
+  deletedLegendEntries?: number[];
   /** The data table under the plot area; column, bar, line and area charts only, as in Excel. */
   dataTable?: ChartDataTable;
   /** Where the chart sits on the sheet, and its size. */

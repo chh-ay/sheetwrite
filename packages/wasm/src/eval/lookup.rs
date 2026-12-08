@@ -202,7 +202,7 @@ pub(super) enum ListView<'a> {
 impl SearchList for ListView<'_> {
     fn len(&self) -> usize {
         match self {
-            Self::Storage { len, .. } => *len,
+            Self::Storage { len: count, .. } => *count,
             Self::Values(values) => values.len(),
         }
     }
@@ -580,7 +580,7 @@ impl CellStore {
         match argument {
             LookupArg::Storage { range, shared } => {
                 let cells = &self.sheets[range.sheet].cells;
-                let (step, len) = match part {
+                let (step, count) = match part {
                     ListPart::FirstColumn => (1, range.rows),
                     ListPart::FirstRow => (range.row_count, range.cols),
                     ListPart::Whole if range.rows == 1 => (range.row_count, range.cols),
@@ -595,7 +595,7 @@ impl CellStore {
                         strings: &self.strings,
                         first: range.first,
                         step,
-                        len,
+                        len: count,
                     };
                     return find_match(&list, key, match_mode, search_mode, state);
                 };
@@ -606,7 +606,7 @@ impl CellStore {
                     strings: &self.strings,
                     first: range.first,
                     step,
-                    len,
+                    len: count,
                 };
                 find_match(&list, key, match_mode, search_mode, state)
             }

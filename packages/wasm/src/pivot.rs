@@ -53,6 +53,7 @@ pub(crate) const GROUP_FIELD_BASE: usize = 16_384;
 pub(crate) const CALC_FIELD_BASE: usize = 32_768;
 
 pub(crate) use cell_path::{CellArea, CellPath};
+pub(crate) use layout::Form;
 use layout::{page_words, report_filters};
 pub(crate) use layout::{Collapsed, ItemName, ItemOrder, LevelOptions, OutputOptions, PivotLayout};
 
@@ -1157,18 +1158,11 @@ impl Axis {
         false
     }
 
-    /// The displayed groups in output order. Siblings sort by key in the
-    /// level's direction, or by value on a level `order` sorts by value.
-    /// `subtotals_first` puts each subtotal before its children (compact
-    /// rows), otherwise after them. With `include_root`, the grand total is
-    /// last. An axis without fields has only the root.
-    fn ordered(
-        &self,
-        order: &AxisOrder<'_>,
-        include_subtotals: bool,
-        subtotals_first: bool,
-        include_root: bool,
-    ) -> Vec<u32> {
+    /// Every group with rows in output order, each subtotal before its
+    /// children, as compact rows show them; an axis without fields has only
+    /// the root. Siblings sort by key in the level's direction, or by value
+    /// on a level `order` sorts by value.
+    fn ordered(&self, order: &AxisOrder<'_>) -> Vec<u32> {
         if self.width == 0 {
             return vec![ROOT];
         }
@@ -1195,7 +1189,7 @@ impl Axis {
                 .or_insert(position as u32..position as u32 + 1);
         }
 
-        let mut order = Vec::with_capacity(children.len() + 1);
+        let mut order = Vec::with_capacity(children.len());
         let mut stack: Vec<(u32, u32)> =
             vec![(ROOT, spans.get(&ROOT).map_or(0, |span| span.start))];
         while let Some(&mut (group, ref mut cursor)) = stack.last_mut() {
@@ -1203,21 +1197,11 @@ impl Axis {
             if *cursor < end {
                 let child = children[*cursor as usize];
                 *cursor += 1;
-                let depth = self.groups[child as usize].depth as usize;
-                if subtotals_first && (depth == self.width || include_subtotals) {
-                    order.push(child);
-                }
+                order.push(child);
                 stack.push((child, spans.get(&child).map_or(0, |span| span.start)));
                 continue;
             }
             stack.pop();
-            let depth = self.groups[group as usize].depth as usize;
-            if group != ROOT && !subtotals_first && (depth == self.width || include_subtotals) {
-                order.push(group);
-            }
-        }
-        if include_root {
-            order.push(ROOT);
         }
         order
     }
@@ -2720,7 +2704,7 @@ impl PivotCache {
         }
         for row in 0..rows {
             if cache.enter_row(row, source, false) {
-                cache.apply_row(row, true, false);
+                cache.apply_row(row, true, update::PairLevels::Leaf);
             }
             if cache.group_count() > MAX_PIVOT_GROUPS {
                 return Err(FormulaError::Num);
@@ -3018,7 +3002,7 @@ impl PivotCache {
     fn show_as_axis(&self, on_rows: bool, order: &AxisOrder<'_>) -> ShowAsAxis {
         let axis = self.axis(on_rows);
         let groups: Vec<_> = axis
-            .ordered(order, true, true, false)
+            .ordered(order)
             .into_iter()
             .filter(|&group| group != ROOT)
             .map(|group| {
@@ -3263,7 +3247,7 @@ mod tests {
             column_descending: vec![false],
             row_totals: true,
             column_totals: true,
-            options: OutputOptions::uniform(1, 1, true, false),
+            options: OutputOptions::uniform(1, 1, Form::Tabular, false),
             groups: Vec::new(),
             calculated: Vec::new(),
             value_sorts: Vec::new(),

@@ -980,6 +980,8 @@ pub(crate) fn evaluate_matrix(
         for column in 0..values.cols {
             output[rows.width + column] = value_name(column);
         }
+    } else {
+        // No column axis and no header row: the output starts with the rows.
     }
     for (position, &row_group) in rows.order.iter().enumerate() {
         let offset = (position + header_rows) * output_cols;

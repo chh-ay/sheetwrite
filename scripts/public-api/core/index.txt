@@ -406,6 +406,7 @@ interface ChartAxis
     numberFormat?: string;
     majorGridlines?: boolean;
     minorGridlines?: boolean;
+    reverse?: boolean;
   }
 
 interface ChartCategoryLevel
@@ -496,7 +497,10 @@ interface ChartDefinition
       | "top"
       | "right"
       | "bottom"
-      | "left";
+      | "left"
+      | "topRight";
+    legendOverlay?: boolean;
+    deletedLegendEntries?: number[];
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
@@ -5086,6 +5090,7 @@ interface XlsxWorkbookExportContext
     readonly dashboards?: readonly DashboardExport[];
     readonly pivotOutputs?: readonly DashboardExport[];
     readonly pivotCharts?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
+    readonly chartViews?: ReadonlyMap<SheetId, ReadonlyMap<string, ChartView>>;
     readonly filteredRows?: ReadonlyMap<SheetId, readonly number[]>;
     readonly spills?: ReadonlyMap<SheetId, readonly XlsxSpillExport[]>;
     readonly formulaValues?: ReadonlyMap<SheetId, readonly XlsxFormulaValueExport[]>;
