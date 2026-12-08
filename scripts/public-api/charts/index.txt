@@ -51,6 +51,7 @@ interface ChartDefinition
     deletedLegendEntries?: number[];
     gapWidth?: number;
     overlap?: number;
+    holeSize?: number;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];

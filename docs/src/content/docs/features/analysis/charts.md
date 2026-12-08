@@ -119,7 +119,9 @@ step and returns the transaction result, so a rejected chart reports why.
 | `pivotValues` | With `pivot`, the value fields to plot, by position in the pivot's `values`. Without it, the chart plots every value field. |
 | `dataLabels`, `colors`, `style`, `legacyStyle`, `chartArea`, `plotArea` | The chart's format. See [Format a chart](#format-a-chart). |
 
-Ranges can be on any sheet. Pie and doughnut charts draw the first series.
+Ranges can be on any sheet. A pie chart draws the first series, and a
+doughnut chart a ring per series, the first innermost, as in Excel. Neither
+shows labels unless the chart has data labels.
 Scatter charts use numeric categories as x values.
 
 - `getCharts(sheet?)` returns copies of the definitions.
@@ -144,6 +146,7 @@ automatic format. The names follow Excel's Format pane.
 | `gapWidth`, `overlap` | Format Data Series › Series Options › Gap Width, Series Overlap | Percentages of a bar's width for column and bar charts: 0 to 500, and -100 to 100. Absent is Excel's 219 and -27. |
 | `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
 | `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a bar chart. |
+| `holeSize` | Format Data Series › Series Options › Doughnut Hole Size | 1 to 90% of a doughnut's radius; absent is Excel's 75%. XLSX writes it as `c:holeSize`. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
 | `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse, hidden, onTickMarks, type }`. `reverse` is Categories in reverse order, on the category axis; `hidden` deletes the axis (Chart Elements › Axes); `onTickMarks` is Axis position › On tick marks, the default for area charts; `type` is Axis Type, `text` or `date`, absent Automatic, which makes dates a date axis. A bar chart's categories run from the bottom up, as in Excel. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash, compound, cap, join }` for the line. Compound types are `single`, `double`, `thickThin`, `thinThick` and `triple`; caps `flat`, `square` and `round`; joins `round`, `bevel` and `miter`. A line series draws 2.25 pt with round caps and joins by default, as in Excel. |

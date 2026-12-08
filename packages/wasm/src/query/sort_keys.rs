@@ -29,22 +29,15 @@ impl<'a> ComparableCell<'a> {
         match sheet.cells.kind_at(index) {
             KIND_NUMBER => ComparableCell::Number(OrderedNumber(sheet.cells.num_at(index))),
             KIND_BOOL => ComparableCell::Bool(sheet.cells.num_at(index) != 0.0),
-            KIND_FORMULA => {
-                let Some(key) = key_for_index(sheet, index) else {
-                    return ComparableCell::Empty;
-                };
-                if formula_error_at(sheet, key, slots).is_some() {
-                    ComparableCell::Error
-                } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Blank {
-                    ComparableCell::Empty
-                } else if sheet.cells.formula_value_kind(index) == FormulaValueKind::Bool {
-                    ComparableCell::Bool(sheet.cells.num_at(index) != 0.0)
-                } else if let Some(text) = Self::pool_text(strings, sheet.cells.str_id_at(index)) {
-                    text
-                } else {
+            KIND_FORMULA => match resolve_formula_cell(sheet, index, slots) {
+                Some(FormulaShows::Error(_)) => ComparableCell::Error,
+                Some(FormulaShows::Blank) | None => ComparableCell::Empty,
+                Some(FormulaShows::Bool(value)) => ComparableCell::Bool(value),
+                Some(FormulaShows::Text(id)) => Self::pool_text(strings, id).unwrap_or_else(|| {
                     ComparableCell::Number(OrderedNumber(sheet.cells.num_at(index)))
-                }
-            }
+                }),
+                Some(FormulaShows::Number(number)) => ComparableCell::Number(OrderedNumber(number)),
+            },
             KIND_STRING => Self::pool_text(strings, sheet.cells.str_id_at(index))
                 .unwrap_or(ComparableCell::Empty),
             KIND_ERROR => ComparableCell::Error,
