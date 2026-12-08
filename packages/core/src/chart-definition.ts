@@ -76,8 +76,8 @@ export const CHART_PALETTES: readonly ChartColors[] = [
 
 const one_of =
   (values: readonly unknown[]): FieldCheck =>
-  (value) =>
-    values.includes(value) ? value : null;
+    (value) =>
+      values.includes(value) ? value : null;
 const flag: FieldCheck = (value) => (typeof value === "boolean" ? value : null);
 const color: FieldCheck = (value) =>
   value === "none" || (typeof value === "string" && CHART_COLOR.test(value)) ? value : null;
@@ -199,9 +199,9 @@ const SERIES_FORMAT_CHECKS: FieldChecks = {
     ]),
     size: (value) =>
       typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= MIN_MARKER_POINTS &&
-      value <= MAX_MARKER_POINTS
+        Number.isInteger(value) &&
+        value >= MIN_MARKER_POINTS &&
+        value <= MAX_MARKER_POINTS
         ? value
         : null,
     fill: color,
@@ -239,6 +239,7 @@ const CHART_FORMAT_CHECKS: FieldChecks = {
       : null,
   overlap: (value) =>
     Number.isInteger(value) && Math.abs(value as number) <= MAX_OVERLAP ? value : null,
+  grouping: one_of(["stacked", "percentStacked"]),
   holeSize: (value) =>
     Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_HOLE_SIZE
       ? value
@@ -607,28 +608,28 @@ export function mapChartSources(
  */
 export type ChartAxisEdit =
   | {
-      readonly kind: "insert";
-      readonly sheet: SheetId;
-      readonly axis: "row" | "column";
-      readonly at: number;
-      readonly count: number;
-    }
+    readonly kind: "insert";
+    readonly sheet: SheetId;
+    readonly axis: "row" | "column";
+    readonly at: number;
+    readonly count: number;
+  }
   | {
-      readonly kind: "delete";
-      readonly sheet: SheetId;
-      readonly axis: "row" | "column";
-      readonly at: number;
-      readonly count: number;
-      readonly remaining: number;
-    }
+    readonly kind: "delete";
+    readonly sheet: SheetId;
+    readonly axis: "row" | "column";
+    readonly at: number;
+    readonly count: number;
+    readonly remaining: number;
+  }
   | {
-      readonly kind: "move";
-      readonly sheet: SheetId;
-      readonly axis: "row" | "column";
-      readonly from: number;
-      readonly count: number;
-      readonly to: number;
-    };
+    readonly kind: "move";
+    readonly sheet: SheetId;
+    readonly axis: "row" | "column";
+    readonly from: number;
+    readonly count: number;
+    readonly to: number;
+  };
 
 /**
  * The new inclusive span of `[start, end]`, or null when every index was deleted.
@@ -695,15 +696,15 @@ export function rebaseChartAxis(
 
     return rows
       ? {
-          sheet: range.sheet,
-          start: { row: span[0], col: range.start.col },
-          end: { row: span[1], col: range.end.col },
-        }
+        sheet: range.sheet,
+        start: { row: span[0], col: range.start.col },
+        end: { row: span[1], col: range.end.col },
+      }
       : {
-          sheet: range.sheet,
-          start: { row: range.start.row, col: span[0] },
-          end: { row: range.end.row, col: span[1] },
-        };
+        sheet: range.sheet,
+        start: { row: range.start.row, col: span[0] },
+        end: { row: range.end.row, col: span[1] },
+      };
   });
   if (owner !== edit.sheet) return rebased;
 

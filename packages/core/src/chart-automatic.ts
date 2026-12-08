@@ -25,6 +25,12 @@ export const CHART_AUTOMATIC_GAP_WIDTH = 219;
  */
 export const CHART_AUTOMATIC_OVERLAP = -27;
 
+/** Gap Width of a stacked column or bar chart. */
+export const CHART_AUTOMATIC_STACKED_GAP_WIDTH = 150;
+
+/** Series Overlap of a stacked column or bar chart: each series's bars sit on the last's. */
+export const CHART_AUTOMATIC_STACKED_OVERLAP = 100;
+
 /** Where a chart without a legend position draws its legend. */
 export const CHART_AUTOMATIC_LEGEND = "bottom";
 
