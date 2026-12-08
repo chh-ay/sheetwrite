@@ -145,7 +145,7 @@ class CellStore
     setNumber: (sheet: number, row: number, col: number, value: number, style: number) => void;
     setPivots: (sheet: number, numbers: Float64Array | number[], strings: string[]) => boolean;
     setRecalculationTracking: (enabled: boolean) => void;
-    setRelationships: (strings: string[]) => boolean;
+    setRelationships: (strings: string[], inactive: Uint32Array | number[]) => boolean;
     setRowVisibility: (sheet: number, manual: Uint32Array | number[], kept?: Uint32Array | number[] | null) => boolean;
     setSheetName: (sheet: number, id: string, name: string) => boolean;
     setSheetOrder: (order: Uint32Array | number[]) => boolean;
@@ -397,7 +397,7 @@ interface InitOutput
     readonly cellstore_setNumber: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly cellstore_setPivots: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setRecalculationTracking: (a: number, b: number) => void;
-    readonly cellstore_setRelationships: (a: number, b: number, c: number) => number;
+    readonly cellstore_setRelationships: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly cellstore_setRowVisibility: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetName: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly cellstore_setSheetOrder: (a: number, b: number, c: number) => number;
