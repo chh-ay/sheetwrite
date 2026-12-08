@@ -19,11 +19,7 @@ import {
 
 import { type DrawingChart, type PivotChartData } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
-import {
-  DYNAMIC_ARRAY_METADATA,
-  SHEET_METADATA_CONTENT,
-  SHEET_METADATA_REL,
-} from "./dynamic-array.js";
+import { SHEET_METADATA_CONTENT, SHEET_METADATA_REL, sheetMetadataXml } from "./dynamic-array.js";
 import {
   EXTERNAL_LINK_CONTENT,
   EXTERNAL_LINK_REL,
@@ -44,6 +40,7 @@ import {
   validateCodecSnapshot,
   type XlsxCodecContext,
 } from "./resources.js";
+import { type SlicerLists, slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { type FormulaValue, quotedSheet, type SpillOutput } from "./writer-cells.js";
 import { writeSheet, type SheetWriteResult } from "./writer-sheet.js";
@@ -89,14 +86,14 @@ export interface WorkbookWriteHook {
   /** Books of the kept external link parts, in the order formulas number them. */
   readonly externalBooks?: readonly string[];
   /**
-   * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`;
-   * the writer wraps them in `<pivotCaches>` and `<externalReferences>`, and
-   * writes `extensions`, whole `<ext>` elements, in the workbook `<extLst>`.
+   * `<pivotCache>` and `<externalReference>` elements for `workbookRelationships`,
+   * which the writer wraps in `<pivotCaches>` and `<externalReferences>`, and
+   * the slicer caches it lists in the workbook `<extLst>`.
    */
   workbookXml?(ids: readonly string[]): {
     pivotCaches?: readonly string[];
     externalReferences?: readonly string[];
-    extensions?: readonly string[];
+    slicerLists?: SlicerLists;
   };
   /** Called for every written sheet; `firstTableId` is the part id of its first table. */
   sheet?(
@@ -106,8 +103,8 @@ export interface WorkbookWriteHook {
     | {
         relationships?: readonly ExtraRelationship[];
         beforeLegacyDrawing?(ids: readonly string[]): string;
-        /** Whole `<ext>` elements for the worksheet `<extLst>`. */
-        extensions?(ids: readonly string[]): readonly string[];
+        /** The slicer and timeline parts the worksheet `<extLst>` lists. */
+        slicerLists?(ids: readonly string[]): SlicerLists;
       }
     | undefined;
   cellRows?(sheet: SheetSnapshot): Iterable<{ row: number; cells: readonly AbsoluteCell[] }>;
@@ -655,13 +652,27 @@ function* write_workbook_parts(
     ...(workbook_extra?.pivotCaches ?? []),
     ...(pivots?.pivotCaches(pivot_ids) ?? []),
   ];
-  if (dynamic_arrays) {
-    yield { name: "xl/metadata.xml", data: TEXT_ENCODER.encode(DYNAMIC_ARRAY_METADATA) };
+  // The worksheets are written, so every rich error value is known.
+  const rich_values = context.richErrorValues?.size ?? 0;
+  if (dynamic_arrays || rich_values > 0) {
+    yield {
+      name: "xl/metadata.xml",
+      data: TEXT_ENCODER.encode(sheetMetadataXml(dynamic_arrays, rich_values)),
+    };
     overrides.push({ part: "xl/metadata.xml", contentType: SHEET_METADATA_CONTENT });
     workbook_relationships.push({
       id: `rId${workbook_relationships.length + 1}`,
       type: SHEET_METADATA_REL,
       target: "metadata.xml",
+    });
+  }
+  for (const part of context.richErrorValues?.parts() ?? []) {
+    yield { name: part.name, data: TEXT_ENCODER.encode(part.xml) };
+    overrides.push({ part: part.name, contentType: part.contentType });
+    workbook_relationships.push({
+      id: `rId${workbook_relationships.length + 1}`,
+      type: part.relationship,
+      target: part.target,
     });
   }
   // The worksheets are written, so the table is complete.
@@ -684,7 +695,10 @@ function* write_workbook_parts(
       context,
       pivot_caches,
       external_references,
-      [...(workbook_extra?.extensions ?? []), ...(slicers?.workbookExtensions(slicer_ids) ?? [])],
+      slicerListExtensions("workbook", [
+        workbook_extra?.slicerLists,
+        slicers?.workbookLists(slicer_ids),
+      ]),
       [...(slicers?.definedNames ?? []), ...query_table_names],
     ),
   };

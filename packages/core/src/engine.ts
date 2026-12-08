@@ -16,7 +16,7 @@ export type EngineFamily = defaultEngine.EngineFamily;
 export interface EngineOptions {
   /**
    * Families to load with the engine, or `"all"`. By default a family loads
-   * when a formula first needs it, and the formula shows `#LOADING!` until
+   * when a formula first needs it, and the formula shows `#GETTING_DATA` until
    * then; Node loads every family with the engine. Preload what a page needs
    * at once, such as every family for a headless export or a test.
    */
@@ -228,7 +228,7 @@ export function isEngineFamilyLoaded(name: EngineFamily): boolean {
 /**
  * Starts loading the families that engine calls asked for since the last
  * request: one engine call, made after each commit. The formulas that need
- * them show `#LOADING!` until they arrive and recalculate. A failed load is
+ * them show `#GETTING_DATA` until they arrive and recalculate. A failed load is
  * reported and asked for again by the next request.
  */
 export function requestEngineFamilies(): void {

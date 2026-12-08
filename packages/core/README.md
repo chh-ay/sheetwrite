@@ -69,7 +69,7 @@ Read the [0.7.0 upgrade guide](https://www.sheetwrite.dev/docs/start/upgrade-to-
 
 ## Engine families
 
-The engine, `@sheetwrite/wasm`, computes every function, LAMBDA, GROUPBY and PIVOTBY, pivot table and data model. The first download holds the common functions; families such as statistics, finance and pivot tables load the first time a formula needs them. Until its family arrives, the formula shows `#LOADING!`. To load families up front, name them, or `"all"`, when you initialize:
+The engine, `@sheetwrite/wasm`, computes every function, LAMBDA, GROUPBY and PIVOTBY, pivot table and data model. The first download holds the common functions; families such as statistics, finance and pivot tables load the first time a formula needs them. Until its family arrives, the formula shows `#GETTING_DATA`. To load families up front, name them, or `"all"`, when you initialize:
 
 ```ts
 import { initSheetwrite, loadEngineFamilies } from "@sheetwrite/core";

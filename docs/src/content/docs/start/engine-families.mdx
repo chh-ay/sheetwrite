@@ -35,9 +35,9 @@ Brotli. The [function catalog](/docs/reference/formula-functions/) lists every f
 
 ## While a family loads
 
-A formula that calls a function of a family that has not loaded shows `#LOADING!`, with the faint
-loading bar that a cell of [paged data](/docs/concepts/calculation-engine/#paged-data-and-loading)
-shows. `getCell` returns the `#LOADING!` error value. The family starts loading at once:
+A formula that calls a function of a family that has not loaded shows `#GETTING_DATA`, with the faint
+loading bar that a cell of [paged data](/docs/concepts/calculation-engine/#paged-data-and-gettingdata)
+shows. `getCell` returns the `#GETTING_DATA` error value. The family starts loading at once:
 Sheetwrite asks for the families that new formulas need after each commit, and for the families
 of a workbook's formulas when the workbook loads. Families load in parallel. When a family
 arrives, the formulas that wait for it calculate again.
@@ -49,13 +49,13 @@ arrives, the formulas that wait for it calculate again.
 - XLSX import and export load `xlsx` themselves, and `releaseEngineMemory()` loads `memory`.
 
 In Node, for tests, headless scripts and server rendering, the engine loads every family with
-itself, synchronously when the package is imported. No formula shows `#LOADING!` there.
+itself, synchronously when the package is imported. No formula shows `#GETTING_DATA` there.
 
 ## Preload families
 
 Pass `engine: { preload }` to `initSheetwrite` to load families with the engine. It resolves
 when the engine and those families are ready, so the first paint of a grid created after it
-shows no `#LOADING!` for them.
+shows no `#GETTING_DATA` for them.
 
 ```ts compile title="Load every family with the engine"
 import { initSheetwrite } from "@sheetwrite/core";

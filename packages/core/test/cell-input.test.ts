@@ -37,14 +37,18 @@ describe("parseCellInput", () => {
     // Text columns do not coerce; general ones do.
     ["5", "text", undefined, "5"],
     ["5", "general", undefined, 5],
-    // Excel's seven error constants are error values in any letter case; a
-    // leading apostrophe, the Text format and the newer errors stay text.
+    // Excel's error constants, #SPILL!, #CALC! and #GETTING_DATA among them,
+    // are error values in any letter case (verified in Excel 16.0.20625); a
+    // leading apostrophe and the Text format keep them text.
     ["#N/A", "general", undefined, { kind: "error", error: "#N/A" }],
     [" #div/0! ", "number", undefined, { kind: "error", error: "#DIV/0!" }],
     ["#NULL!", "text", undefined, { kind: "error", error: "#NULL!" }],
     ["'#N/A", "general", undefined, "#N/A"],
     ["#N/A", "general", "@", "#N/A"],
-    ["#SPILL!", "general", undefined, "#SPILL!"],
+    ["#SPILL!", "general", undefined, { kind: "error", error: "#SPILL!" }],
+    ["#calc!", "general", undefined, { kind: "error", error: "#CALC!" }],
+    ["#getting_data", "general", undefined, { kind: "error", error: "#GETTING_DATA" }],
+    ["#CONNECT!", "general", undefined, "#CONNECT!"],
   ] as const)("reads %p in a %s column (format %p)", (raw, type, format, expected) => {
     expect(parseCellInput(raw, type as CellFormat, format)).toEqual(
       typeof expected === "object" && expected !== null

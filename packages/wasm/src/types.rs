@@ -108,6 +108,21 @@ pub(crate) enum FormulaError {
 // Every error value is one byte, so `Value::Error` adds nothing to `Value`.
 assert_size!(FormulaError, 1);
 
+/// A count or size past what its integer type holds: Excel shows `#NUM!`, as
+/// for any result too large to compute.
+impl From<std::num::TryFromIntError> for FormulaError {
+    fn from(_: std::num::TryFromIntError) -> Self {
+        Self::Num
+    }
+}
+
+/// A result whose memory cannot be reserved is too large to hold: `#NUM!`.
+impl From<std::collections::TryReserveError> for FormulaError {
+    fn from(_: std::collections::TryReserveError) -> Self {
+        Self::Num
+    }
+}
+
 impl FormulaError {
     pub(crate) const COUNT: usize = 11;
 
@@ -122,7 +137,7 @@ impl FormulaError {
             Self::Na => "#N/A",
             Self::Spill => "#SPILL!",
             Self::Calc => "#CALC!",
-            Self::Loading => "#LOADING!",
+            Self::Loading => "#GETTING_DATA",
             Self::Null => "#NULL!",
         }
     }

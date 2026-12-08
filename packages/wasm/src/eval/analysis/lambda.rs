@@ -23,7 +23,7 @@ use super::super::matrix::{
     argument_range, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
 use super::super::value::number_from_value;
-use super::super::{settled_cell_value, EvalAt, EvalPass};
+use super::super::{calc_reason::CalcReason, settled_cell_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::cells::payload_num;
 use crate::families::Module;
@@ -597,7 +597,7 @@ pub(crate) fn parameter_value(
         // Shape analysis binds shapes only; it never reads a value.
         Some(Slot::Shaped { .. }) => Value::Error(FormulaError::Value),
         // A LAMBDA is not a value, as `=LAMBDA(x,x)` is not.
-        Some(Slot::Closure { .. }) => Value::Error(FormulaError::Calc),
+        Some(Slot::Closure { .. }) => Value::Error(CalcReason::Lambda.error()),
         None => Value::Error(FormulaError::Name),
     }
 }
@@ -865,7 +865,7 @@ fn source_shape(context: &mut Context<'_, '_>, expression: &Ast) -> Result<Shape
     }
 }
 
-/// The shape of a LAMBDA call; `#LOADING!` while the lambda family is not
+/// The shape of a LAMBDA call; `#GETTING_DATA` while the lambda family is not
 /// resident.
 pub(crate) fn shape(
     store: &CellStore,
@@ -972,7 +972,7 @@ fn helper_shape(
     Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 2, 0)?))
 }
 
-/// The cell bound of a LAMBDA call; `#LOADING!` while the lambda family is
+/// The cell bound of a LAMBDA call; `#GETTING_DATA` while the lambda family is
 /// not resident.
 pub(crate) fn bound(
     store: &CellStore,
@@ -1244,7 +1244,7 @@ impl<'a, 'p> Context<'a, 'p> {
         if ast_produces_array(body, self.shapes()) {
             let matrix = self.matrix(body)?;
             if matrix.values.len() != 1 {
-                return Err(FormulaError::Calc);
+                return Err(CalcReason::NestedArray.error());
             }
             Ok(matrix.into_first())
         } else {
@@ -1258,7 +1258,7 @@ impl<'a, 'p> Context<'a, 'p> {
     }
 }
 
-/// Evaluates a LAMBDA call or helper; `#LOADING!` while the lambda family is
+/// Evaluates a LAMBDA call or helper; `#GETTING_DATA` while the lambda family is
 /// not resident.
 pub(crate) fn evaluate(
     store: &CellStore,
@@ -1293,7 +1293,7 @@ fn evaluate_family(
     };
     let result = match invocation {
         Invocation::Helper(Function::LAMBDA) => match arguments.split_last() {
-            Some((_, parameters)) if valid_parameters(parameters) => Err(FormulaError::Calc),
+            Some((_, names)) if valid_parameters(names) => Err(CalcReason::Lambda.error()),
             _ => Err(FormulaError::Value),
         },
         Invocation::Helper(Function::ISOMITTED) if arguments.len() == 1 => {
@@ -1316,7 +1316,7 @@ fn evaluate_family(
     result.unwrap_or_else(Value::Error)
 }
 
-/// Evaluates a LAMBDA call as an array; `#LOADING!` while the lambda family
+/// Evaluates a LAMBDA call as an array; `#GETTING_DATA` while the lambda family
 /// is not resident.
 pub(in crate::eval) fn evaluate_matrix(
     store: &CellStore,
@@ -1599,7 +1599,7 @@ impl Context<'_, '_> {
         if ast_produces_array(expression, self.shapes()) {
             let matrix = self.matrix(expression)?;
             if matrix.values.len() != 1 {
-                return Err(FormulaError::Calc);
+                return Err(CalcReason::NestedArray.error());
             }
             Ok(matrix.into_first())
         } else {

@@ -37,7 +37,7 @@ fn skipped_and_unloaded_window_cells_have_no_style() {
         assert_eq!(decoded.style_dict[decoded.style_index[1] as usize], 0);
         assert_eq!(
             decoded.strings[decoded.string_index[1] as usize],
-            "#LOADING!"
+            "#GETTING_DATA"
         );
     }
 }

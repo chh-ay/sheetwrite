@@ -316,9 +316,30 @@ function sheet_spills(
   return spills;
 }
 
+/** Columns per row in a formula cell's key; above any sheet's column count. */
+const CELL_KEY_COLUMNS = 2 ** 24;
+
+/** The rows and columns each blocked spill of `sheet` would cover, by its anchor's key. */
+function blocked_spills(
+  engine: StoreDataEngine,
+  sheet: SheetId,
+): Map<number, { rows: number; cols: number }> {
+  const blocked = new Map<number, { rows: number; cols: number }>();
+  const ranges = engine.blockedSpillRanges(sheet);
+  for (let index = 0; index < ranges.length; index += 4) {
+    const [row = 0, col = 0, row_end = 0, col_end = 0] = ranges.subarray(index, index + 4);
+    blocked.set(row * CELL_KEY_COLUMNS + col, {
+      rows: row_end - row + 1,
+      cols: col_end - col + 1,
+    });
+  }
+  return blocked;
+}
+
 /**
  * Each worksheet's formula and reference values, which Excel files cache in
- * the formula cells, and which formulas Excel calculates always.
+ * the formula cells, with why a formula shows `#SPILL!` or `#CALC!`, which
+ * they keep beside the error, and which formulas Excel calculates always.
  */
 function sheet_formula_values(
   engine: StoreDataEngine,
@@ -328,29 +349,46 @@ function sheet_formula_values(
   const worksheets = sheets.filter((sheet) => !isDashboard(sheet));
   const always = engine.alwaysCalculatedCells(worksheets.map((sheet) => sheet.id));
   for (const sheet of worksheets) {
-    const cells: { row: number; col: number }[] = [];
+    const cells: { row: number; col: number; formula: string | undefined }[] = [];
     for (const block of sheet.cells) {
       for (const cell of block.cells) {
-        if (cell.value.kind === "literal") continue;
-        cells.push({ row: block.startRow + cell.rowOffset, col: block.startCol + cell.colOffset });
+        if (cell.value.kind !== "formula" && cell.value.kind !== "ref") continue;
+        cells.push({
+          row: block.startRow + cell.rowOffset,
+          col: block.startCol + cell.colOffset,
+          formula: cell.value.kind === "formula" ? cell.value.src : undefined,
+        });
       }
     }
     if (cells.length === 0) continue;
     const pairs = always.get(sheet.id) ?? [];
-    // Keyed by row and column, with room for any sheet's columns.
     const calculated = new Set<number>();
     for (let index = 0; index + 1 < pairs.length; index += 2) {
-      calculated.add((pairs[index] ?? 0) * 2 ** 24 + (pairs[index + 1] ?? 0));
+      calculated.add((pairs[index] ?? 0) * CELL_KEY_COLUMNS + (pairs[index + 1] ?? 0));
     }
     const resolved = engine.captureResolvedCells(sheet.id, cells);
+    let blocked: Map<number, { rows: number; cols: number }> | undefined;
     values.set(
       sheet.id,
-      cells.map(({ row, col }, index) => ({
-        row,
-        col,
-        value: resolved[index]?.resolved ?? null,
-        ...(calculated.has(row * 2 ** 24 + col) ? { calculateAlways: true as const } : {}),
-      })),
+      cells.map(({ row, col, formula }, index): XlsxFormulaValueExport => {
+        const value = resolved[index]?.resolved ?? null;
+        const key = row * CELL_KEY_COLUMNS + col;
+        const entry = calculated.has(key)
+          ? { row, col, value, calculateAlways: true as const }
+          : { row, col, value };
+        if (formula === undefined) return entry;
+        if (value === "#SPILL!") {
+          blocked ??= blocked_spills(engine, sheet.id);
+          const spill = blocked.get(key);
+          return spill ? { ...entry, blockedSpill: spill } : entry;
+        }
+        if (value === "#CALC!") {
+          const source = formula.startsWith("=") ? formula : `=${formula}`;
+          const sub_type = engine.calcErrorSubType({ sheet: sheet.id, row, col }, source);
+          return sub_type > 0 ? { ...entry, calcSubType: sub_type } : entry;
+        }
+        return entry;
+      }),
     );
   }
   return values;
