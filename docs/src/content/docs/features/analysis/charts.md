@@ -286,7 +286,7 @@ one undo step:
   **More Options…** for the Format pane.
 - The **Chart Design** tab, which shows while a chart is selected: **Add Chart
   Element** (each element's choices, such as Legend › Bottom or Data Labels ›
-  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 7 for pies), **Change
+  Outside End), **Quick Layout** (Layout 1 to 11; 1 to 10 for bars, 1 to 8 for areas and 1 to 7 for pies), **Change
   Colors** (Colorful Palettes 1 to 4 and Monochromatic Palettes 1 to 13) and
   **Chart Styles** (Style 1 onward).
 - The **Format** pane, from **Format Chart Area…** or **More Options…**. Its
@@ -294,10 +294,11 @@ one undo step:
   or a series, and the pane shows that element's Fill, Border (Line for a
   line), Marker, Axis Options, Label Options and Number sections.
 
-Quick Layout and Chart Styles use Excel's numbered names. What each one sets
-is a table in `chart-design.ts`; the
+Quick Layout and Chart Styles use Excel's numbered names. What each one sets,
+for each kind, is a table in `chart-design.ts`, read from Excel; Layout 5's
+data table is left out, as Sheetwrite's charts have none. The
 [`chart-quick-layouts-and-styles`](https://github.com/chh-ay/sheetwrite/blob/develop/docs/contributing/excel-checks/chart-quick-layouts-and-styles.md)
-Excel check confirms them against Excel.
+Excel check confirms them in Excel's gallery.
 
 Charts sit above the cells, as in Excel: a selection or highlight under a chart
 is hidden by it, while the cell editor and its tips show above. Click a chart to
