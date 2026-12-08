@@ -28,6 +28,8 @@ export interface XlsxCodecContext {
   formulas?: ReadonlyMap<string, string>;
   /** On export, `ExportFormulas.arrayFormulas`. */
   arrayFormulas?: ReadonlySet<string>;
+  /** On export, `ExportFormulas.refusedFormulas`. */
+  refusedFormulas?: ReadonlyMap<string, string>;
   /** On import, the book name of each `[n]` link index of file formulas. */
   externalBooks?: readonly (string | undefined)[];
   /** On import, the cell `cm` values that mark a formula as a dynamic array. */

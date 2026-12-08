@@ -204,6 +204,25 @@ export function cellXml(
       });
       return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(`=${formula}`))}</t></is></c>`;
     }
+    const refusal = value.kind === "formula" ? context.refusedFormulas?.get(value.src) : undefined;
+    if (refusal !== undefined) {
+      // Excel would remove the formula when it opens the file; it keeps the value.
+      emitWarning(context, {
+        code: "formula-loss",
+        message: `Formula ${formula} was written as its value because Excel refuses it (${refusal})`,
+        sheet: sheet.name,
+        cell: reference,
+      });
+      const current = arrays.values.get(spillKey(cell.row, cell.col))?.value ?? null;
+      if (typeof current === "string" && isRichErrorCode(current)) {
+        const written = rich_error_value(context, { kind: "constant", error: current });
+        return `<c r="${reference}"${style_attribute}${written.type}${written.metadata}>${written.element}</c>`;
+      }
+      if (typeof current === "string" && Object.hasOwn(ERROR_VALUES, current)) {
+        return `<c r="${reference}"${style_attribute} t="e"><v>${current}</v></c>`;
+      }
+      return literal_xml(reference, style_attribute, current, context);
+    }
     if (value.kind === "formula") {
       const converted = context.formulas?.get(value.src);
       if (converted === undefined) throw new Error("Cell formula was not converted");
@@ -250,18 +269,28 @@ export function cellXml(
         };
     return `<c r="${reference}"${style_attribute}${written.type}${written.metadata}>${written.element}</c>`;
   }
-  if (value.value === null) return `<c r="${reference}"${style_attribute}/>`;
-  if (typeof value.value === "string") {
-    const index = context.sharedStrings?.index(value.value);
+  return literal_xml(reference, style_attribute, value.value, context);
+}
+
+/** A cell holding `value`, as Excel writes a typed value. */
+function literal_xml(
+  reference: string,
+  style_attribute: string,
+  value: CellScalar,
+  context: XlsxCodecContext,
+): string {
+  if (value === null) return `<c r="${reference}"${style_attribute}/>`;
+  if (typeof value === "string") {
+    const index = context.sharedStrings?.index(value);
     if (index !== undefined) {
       return `<c r="${reference}"${style_attribute} t="s"><v>${index}</v></c>`;
     }
-    return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(value.value))}</t></is></c>`;
+    return `<c r="${reference}"${style_attribute} t="inlineStr"><is><t xml:space="preserve">${escapeXml(encodeXstring(value))}</t></is></c>`;
   }
-  if (typeof value.value === "boolean") {
-    return `<c r="${reference}"${style_attribute} t="b"><v>${value.value ? 1 : 0}</v></c>`;
+  if (typeof value === "boolean") {
+    return `<c r="${reference}"${style_attribute} t="b"><v>${value ? 1 : 0}</v></c>`;
   }
-  return `<c r="${reference}"${style_attribute}><v>${value.value}</v></c>`;
+  return `<c r="${reference}"${style_attribute}><v>${value}</v></c>`;
 }
 
 function hyperlink_row_styles(

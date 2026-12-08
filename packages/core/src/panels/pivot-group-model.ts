@@ -262,6 +262,40 @@ export function withDateGroups(
   return with_range_groups(pivot, source, old, added);
 }
 
+/**
+ * Excel's automatic grouping of a date field that the field list puts on an
+ * axis: one grouped field per part of `parts`, largest first and with
+ * Excel's default caption ("Months (Date)"), just before the field, which
+ * stays below them. Each grouped field starts with every item collapsed
+ * (verified in Excel 16.0.20625). The bounds stay Auto, so a refresh keeps
+ * the grouping over the new dates. A field already grouped by dates or
+ * numbers, or on neither axis, is left as it is.
+ */
+export function withAutomaticDateGroups(
+  pivot: PivotDefinition,
+  field: number,
+  parts: readonly PivotDateGroupBy[],
+): PivotDefinition {
+  const place = axis_of(pivot, new Set([field]));
+  if (place === null || parts.length === 0 || range_groups(pivot, field).size > 0) return pivot;
+  const groups = pivot.groups ?? [];
+  const added = PART_ORDER.filter((part) => parts.includes(part)).map((by): PivotFieldGroup => ({
+    field,
+    dates: { by },
+  }));
+  const new_fields = added.map((_, at) => PIVOT_GROUP_FIELD_BASE + groups.length + at);
+  const axis = pivot[place.axis];
+  return {
+    ...pivot,
+    groups: [...groups, ...added],
+    [place.axis]: [...axis.slice(0, place.at), ...new_fields, ...axis.slice(place.at)],
+    collapsed: [
+      ...(pivot.collapsed ?? []),
+      ...new_fields.map((grouped) => ({ field: grouped, all: true as const })),
+    ],
+  };
+}
+
 /** What the Grouping dialog sets for a number field. */
 export interface NumberGrouping {
   readonly by: number;
