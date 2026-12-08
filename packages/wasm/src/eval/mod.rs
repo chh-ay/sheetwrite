@@ -51,6 +51,8 @@ mod subtotal;
 #[cfg(test)]
 mod subtotal_tests;
 mod text;
+#[cfg(test)]
+mod text_tests;
 mod value;
 mod wildcard;
 
