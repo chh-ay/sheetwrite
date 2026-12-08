@@ -145,7 +145,7 @@ export class Ribbon {
 
     // A dense token scope: every control inside derives from its inputs.
     this.element = h("div", {
-      className: "sheetwrite-scope sheetwrite-ribbon",
+      class: "sheetwrite-scope sheetwrite-ribbon",
       "data-density": "compact",
       role: "region",
       "aria-label": "Ribbon",
@@ -156,7 +156,7 @@ export class Ribbon {
     // token scope of its own: it sets the header colours as inputs.
     const tab_row = h("div", "sheetwrite-scope sheetwrite-ribbon-tabs");
     this.tab_list = h("div", {
-      className: "sheetwrite-ribbon-tablist",
+      class: "sheetwrite-ribbon-tablist",
       role: "tablist",
       "aria-label": "Ribbon tabs",
     });
@@ -321,7 +321,7 @@ export class Ribbon {
     const spec = this.tab_specs[index];
     if (spec === undefined) throw new RangeError(`No ribbon tab ${index}`);
     const element = h("div", {
-      className: "sheetwrite-ribbon-panel",
+      class: "sheetwrite-ribbon-panel",
       id: `sheetwrite-ribbon-${this.id}-panel-${index}`,
       role: "tabpanel",
       "aria-labelledby": `sheetwrite-ribbon-${this.id}-tab-${index}`,
@@ -371,14 +371,14 @@ export class Ribbon {
   ): GroupView {
     const group_controls: { spec: RibbonControlSpec; view: RibbonControlView }[] = [];
     const element = h("div", {
-      className: "sheetwrite-ribbon-group",
+      class: "sheetwrite-ribbon-group",
       "data-size": "large",
       role: "group",
       "aria-label": spec.label,
     });
 
     const body = h("div", {
-      className: "sheetwrite-ribbon-group-body",
+      class: "sheetwrite-ribbon-group-body",
       "data-layout": spec.layout,
     });
     const rows = spec.layout === "rows" ? spec.rows : [spec.controls];
@@ -414,7 +414,7 @@ export class Ribbon {
 
     const label = h(
       "div",
-      { className: "sheetwrite-ribbon-group-label", "aria-hidden": "true" },
+      { class: "sheetwrite-ribbon-group-label", "aria-hidden": "true" },
       spec.label,
     );
     element.append(body, collapsed, label);
@@ -681,11 +681,11 @@ export class Ribbon {
         h(
           "div",
           {
-            className: "sheetwrite-ribbon-more-section",
+            class: "sheetwrite-ribbon-more-section",
             role: "group",
             "aria-label": group.spec.label,
           },
-          h("div", { className: "sheetwrite-heading", "aria-hidden": "true" }, group.spec.label),
+          h("div", { class: "sheetwrite-heading", "aria-hidden": "true" }, group.spec.label),
           group.body,
         ),
       );

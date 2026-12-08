@@ -121,7 +121,7 @@ type ItemView =
 /** Mount the view into `viewport`, hidden until `show` names a dashboard. */
 export function mountDashboardView(grid: Grid, viewport: HTMLElement): DashboardView {
   const lifetime = new Scope();
-  const root = h("div", { className: "sheetwrite-dashboard", hidden: true });
+  const root = h("div", { class: "sheetwrite-dashboard", hidden: true });
   viewport.appendChild(root);
   checkStylePart(root, "dashboard", "The dashboard");
 
@@ -282,7 +282,7 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
     const size = cell_size(container);
     const drag: Drag = { item, kind, startX: event.clientX, startY: event.clientY, box: item.box };
     const preview = h("div", {
-      className: "sheetwrite-card sheetwrite-dashboard-preview",
+      class: "sheetwrite-card sheetwrite-dashboard-preview",
       "data-empty": "",
     });
     place_box(preview, item.box);
@@ -340,7 +340,7 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
   const render_item = (view: ItemView): HTMLElement => {
     const { item } = view;
     const element = h("section", {
-      className: "sheetwrite-card sheetwrite-dashboard-item",
+      class: "sheetwrite-card sheetwrite-dashboard-item",
       tabIndex: 0,
       "data-item-id": item.id,
       "aria-label": item_title(grid, item),
@@ -381,7 +381,7 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
         if (event.target instanceof Element && event.target.closest("button")) return;
         start_drag(event, item, "move");
       });
-      const handle = h("div", { className: "sheetwrite-dashboard-resize", "aria-hidden": "true" });
+      const handle = h("div", { class: "sheetwrite-dashboard-resize", "aria-hidden": "true" });
       handle.addEventListener("pointerdown", (event) => start_drag(event, item, "resize"));
       element.appendChild(handle);
     }
@@ -390,9 +390,7 @@ export function mountDashboardView(grid: Grid, viewport: HTMLElement): Dashboard
 
   const build = (views: readonly ItemView[]): void => {
     root.replaceChildren();
-    root.append(
-      h("p", { className: "sheetwrite-dashboard-status", role: "status" }, message ?? ""),
-    );
+    root.append(h("p", { class: "sheetwrite-dashboard-status", role: "status" }, message ?? ""));
 
     const container = h("div", "sheetwrite-dashboard-grid");
     // A slicer whose values wrap past its box grows its rows, so none is cut off.
@@ -547,8 +545,9 @@ function pivot_table(
     const tr = h("tr");
     for (let col = 0; col < result.cols; col++) {
       const header = row < result.headerRows || col < result.labelCols;
-      const cell = document.createElement(header ? "th" : "td");
-      if (header) cell.scope = row < result.headerRows ? "col" : "row";
+      const cell = h(header ? "th" : "td", {
+        scope: header ? (row < result.headerRows ? "col" : "row") : null,
+      });
       const value = result.cells[row * result.cols + col] ?? null;
       const format = header
         ? label_at?.(row, col)
@@ -614,7 +613,7 @@ function render_slicer(
     "button",
     {
       type: "button",
-      className: "sheetwrite-button sheetwrite-dashboard-slicer-clear",
+      class: "sheetwrite-button sheetwrite-dashboard-slicer-clear",
       "data-variant": "ghost",
       "data-density": "compact",
     },
@@ -625,7 +624,7 @@ function render_slicer(
   body.appendChild(clear);
 
   const list = h("div", {
-    className: "sheetwrite-dashboard-slicer",
+    class: "sheetwrite-dashboard-slicer",
     role: "group",
     "aria-label": `${item_title(grid, item)} values`,
   });
@@ -638,7 +637,7 @@ function render_slicer(
       "button",
       {
         type: "button",
-        className: "sheetwrite-chip sheetwrite-dashboard-slicer-value",
+        class: "sheetwrite-chip sheetwrite-dashboard-slicer-value",
         "data-empty": no_data ? "" : null,
         "aria-pressed": String(on),
       },

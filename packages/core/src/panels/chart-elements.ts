@@ -45,7 +45,7 @@ export function openChartElements(
     grid.getCharts(ref.sheet).find((chart) => chart.id === ref.id) ?? null;
   const chart = read();
   const surface = h("div", {
-    className: "sheetwrite-popover sheetwrite-chart-elements",
+    class: "sheetwrite-popover sheetwrite-chart-elements",
     role: "dialog",
     "aria-label": "Chart Elements",
   });
@@ -64,7 +64,7 @@ export function openChartElements(
     });
     surface.appendChild(row);
   }
-  const more = h("button", { type: "button", className: "sheetwrite-button" }, "More Options…");
+  const more = h("button", { type: "button", class: "sheetwrite-button" }, "More Options…");
   surface.append(more);
 
   const close = (): void => {

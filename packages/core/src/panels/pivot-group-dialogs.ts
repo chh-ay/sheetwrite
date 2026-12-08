@@ -165,7 +165,7 @@ export async function openGrouping(
     enable();
     const list = h(
       "div",
-      { className: "sheetwrite-dialog-choices", role: "group", "aria-label": "By" },
+      { class: "sheetwrite-dialog-choices", role: "group", "aria-label": "By" },
       ...checks.map((check) => check.wrapper),
     );
     body.append(dialogGroup("By", [list, ui.dialogField("Number of days:", days)]));
@@ -276,8 +276,8 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
   name.setAttribute("list", names.id);
   const formula = ui.dialogTextBox(NEW_FORMULA, MAX_FORMULA) as HTMLInputElement;
   formula.spellcheck = false;
-  const add = h("button", { type: "button", className: "sheetwrite-button" });
-  const remove = h("button", { type: "button", className: "sheetwrite-button" }, "Delete");
+  const add = h("button", { type: "button", class: "sheetwrite-button" });
+  const remove = h("button", { type: "button", class: "sheetwrite-button" }, "Delete");
 
   let field_value = context.headers[0] ?? "";
   const fields = ui.dialogListbox(
@@ -290,7 +290,7 @@ export async function openCalculatedField(grid: Grid, sheet: SheetId, id: string
     },
   );
   fields.list.style.setProperty("--sheetwrite-rows", String(Math.min(8, context.headers.length)));
-  const insert = h("button", { type: "button", className: "sheetwrite-button" }, "Insert Field");
+  const insert = h("button", { type: "button", class: "sheetwrite-button" }, "Insert Field");
   const insert_field = (): void => {
     if (field_value === "") return;
     const text = formulaFieldName(field_value);

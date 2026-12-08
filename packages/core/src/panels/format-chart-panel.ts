@@ -346,7 +346,7 @@ function color_field(
   const choice = panelField(label, dropdown(COLOR_OPTIONS, theme ? value : CUSTOM), focus_key);
   const custom = h("input", {
     type: "color",
-    className: "sheetwrite-panel-control",
+    class: "sheetwrite-panel-control",
     "aria-label": `${label}: custom color`,
     "data-focus-key": `${focus_key}-custom`,
     value: !theme && value !== undefined && value !== NONE ? value : "#4472c4",

@@ -128,7 +128,7 @@ export function renderGridSkeleton(
 ): () => void {
   host.classList.add("sheetwrite");
   host.setAttribute("aria-busy", "true");
-  const skeleton = h("div", { className: "sheetwrite-skeleton", "aria-hidden": "true" });
+  const skeleton = h("div", { class: "sheetwrite-skeleton", "aria-hidden": "true" });
   for (const [name, value] of Object.entries(gridSkeletonStyle(options, host.clientWidth))) {
     skeleton.style.setProperty(name, value);
   }

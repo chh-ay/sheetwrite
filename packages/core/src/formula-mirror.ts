@@ -94,7 +94,7 @@ export class TextMirror {
     const style = getComputedStyle(field);
     // A token scope, so its error marks read the danger colour outside the grid too.
     const layer = h("div", {
-      className: "sheetwrite-formula-mirror sheetwrite-scope",
+      class: "sheetwrite-formula-mirror sheetwrite-scope",
       "aria-hidden": "true",
     });
     for (const name of GEOMETRY_STYLES) layer.style[name] = style[name];
@@ -114,17 +114,18 @@ export class TextMirror {
    * field does not hold yet), then align the layer with the field.
    */
   render(text: string, marks: readonly MirrorMark[], ghost = ""): void {
-    const spans = runs(text.length, marks).map(({ from, to, color, error }) => {
-      const span = document.createElement("span");
-      span.textContent = text.slice(from, to);
-      if (color !== "") span.style.color = color;
-      if (error) span.className = "sheetwrite-formula-mirror-error";
-      return span;
-    });
+    const spans = runs(text.length, marks).map(({ from, to, color, error }) =>
+      h(
+        "span",
+        {
+          class: error ? "sheetwrite-formula-mirror-error" : null,
+          style: color === "" ? null : { color },
+        },
+        text.slice(from, to),
+      ),
+    );
 
-    const suggested = document.createElement("span");
-    suggested.className = "sheetwrite-formula-ghost";
-    suggested.textContent = ghost;
+    const suggested = h("span", "sheetwrite-formula-ghost", ghost);
     // A trailing newline needs a character after it to take up a line.
     const trailer = text.endsWith("\n") && ghost === "" ? " " : "";
     this.layer.replaceChildren(...spans, ...(ghost === "" ? [] : [suggested]), trailer);

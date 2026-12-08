@@ -31,7 +31,7 @@ function choice_row(
 }
 
 function radio(group: string, checked: boolean): HTMLInputElement {
-  return h("input", { type: "radio", className: "sheetwrite-radio", name: group, checked });
+  return h("input", { type: "radio", class: "sheetwrite-radio", name: group, checked });
 }
 
 /** Builds the source parts of the dialog for `grid`; `group` names its radio set. */
@@ -44,7 +44,7 @@ export function pivotInsertForm(grid: Grid, group: string): PivotInsertForm {
 
   const range_choice = choice_row(data, "Select a table or range", radio(group, true));
   const field = h("input", {
-    className: "sheetwrite-input",
+    class: "sheetwrite-input",
     autocomplete: "off",
     spellcheck: false,
     value: pivotSourceText(grid),
@@ -65,7 +65,7 @@ export function pivotInsertForm(grid: Grid, group: string): PivotInsertForm {
   const add_to_model = choice_row(
     model,
     "Add this data to the Data Model",
-    h("input", { type: "checkbox", className: "sheetwrite-check" }),
+    h("input", { type: "checkbox", class: "sheetwrite-check" }),
   );
 
   // As in Excel, a model source is already in the Data Model.

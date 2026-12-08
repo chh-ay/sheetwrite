@@ -165,7 +165,7 @@ export class SplitBars {
   private create_bar(axis: "rows" | "columns"): HTMLDivElement {
     // View › Split is the keyboard's way to split; the bars are for the pointer.
     const bar = h("div", {
-      className: "sheetwrite-split-bar",
+      class: "sheetwrite-split-bar",
       "data-axis": axis,
       "aria-hidden": "true",
       hidden: true,
