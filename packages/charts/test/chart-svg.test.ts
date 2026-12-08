@@ -324,11 +324,12 @@ describe("renderChartSvg", () => {
 
   it("places scatter points at their numeric x categories", () => {
     const growth = seriesView("Growth", [1, 2, 3], { categories: [0, 10, 100] });
-    const points = render(chartView("scatter", [growth])).querySelectorAll(
-      ".sheetwrite-chart-point",
+    const markers = render(chartView("scatter", [growth])).querySelector(
+      ".sheetwrite-chart-markers",
     );
-    const [first = 0, second = 0, third = 0] = [...points].map((point) =>
-      number_attribute(point, "cx"),
+    // Each automatic circle marker starts at its left edge, so the starts are spaced as the centers are.
+    const [first = 0, second = 0, third = 0] = path_points(markers?.getAttribute("d")).map(
+      ([x]) => x,
     );
 
     expect((third - second) / (second - first)).toBeCloseTo(9);

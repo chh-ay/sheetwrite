@@ -7,7 +7,12 @@ import type {
   SheetSnapshot,
   WorkbookSnapshot,
 } from "@sheetwrite/core";
-import { colToA1 } from "@sheetwrite/core/codec";
+import {
+  CHART_AUTOMATIC_GAP_WIDTH,
+  CHART_AUTOMATIC_LEGEND,
+  CHART_AUTOMATIC_OVERLAP,
+  colToA1,
+} from "@sheetwrite/core/codec";
 
 import { locatePoints, type PivotCells, type PointCells } from "./chart-cells.js";
 import {
@@ -45,6 +50,14 @@ const VALUE_AXIS_ID = 2;
 /** Excel's default doughnut hole, as a percentage of the radius. */
 const DOUGHNUT_HOLE_PERCENT = 50;
 const LEGEND_CODES = { top: "t", right: "r", bottom: "b", left: "l" } as const;
+
+/**
+ * `c:smooth` of a line or scatter series. Excel smooths a series without
+ * one, while the renderer draws straight segments.
+ */
+function smooth_xml(chart: ChartDefinition): string {
+  return chart.kind === "line" || chart.kind === "scatter" ? '<c:smooth val="0"/>' : "";
+}
 
 /** One chart to place in a worksheet drawing. */
 export interface DrawingChart {
@@ -240,7 +253,7 @@ function pivot_series_xml(
     if (scatter) xml.append(position_literal(series.values.length));
     else xml.append(pivot_categories_xml(series, link, snapshot));
     xml.append(pivot_values_xml(scatter ? "yVal" : "val", series, index, link, snapshot));
-    xml.append("</c:ser>");
+    xml.append(`${smooth_xml(chart)}</c:ser>`);
   }
 }
 
@@ -277,7 +290,7 @@ function series_xml(chart: ChartDefinition, snapshot: WorkbookSnapshot, xml: Xml
       xml.append(position_literal(point_count(series.values)));
     }
     xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef"));
-    xml.append("</c:ser>");
+    xml.append(`${smooth_xml(chart)}</c:ser>`);
   }
 }
 
@@ -333,7 +346,7 @@ function chart_xml(
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
   xml.append(
-    `<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${DRAWINGML_NS}" xmlns:r="${RELATIONSHIPS_NS}">`,
+    `<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${DRAWINGML_NS}" xmlns:r="${RELATIONSHIPS_NS}"><c:roundedCorners val="0"/>`,
   );
   if (chart.legacyStyle !== undefined) xml.append(`<c:style val="${chart.legacyStyle}"/>`);
   if (link?.pivotTable !== undefined) {
@@ -358,6 +371,14 @@ function chart_xml(
   if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
   else series_xml(chart, snapshot, xml);
   xml.append(labelsXml(chart.dataLabels, chart.kind));
+  if (bar) {
+    xml.append(
+      `<c:gapWidth val="${CHART_AUTOMATIC_GAP_WIDTH}"/><c:overlap val="${CHART_AUTOMATIC_OVERLAP}"/>`,
+    );
+  } else if (chart.kind === "line") {
+    // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
+    xml.append('<c:marker val="1"/>');
+  }
   if (chart.kind === "doughnut")
     xml.append(`<c:firstSliceAng val="0"/><c:holeSize val="${DOUGHNUT_HOLE_PERCENT}"/>`);
   if (!circular) xml.append(`<c:axId val="${CATEGORY_AXIS_ID}"/><c:axId val="${VALUE_AXIS_ID}"/>`);
@@ -397,7 +418,7 @@ function chart_xml(
 
   if (chart.legend !== "none") {
     xml.append(
-      `<c:legend><c:legendPos val="${LEGEND_CODES[chart.legend ?? "right"]}"/><c:overlay val="0"/></c:legend>`,
+      `<c:legend><c:legendPos val="${LEGEND_CODES[chart.legend ?? CHART_AUTOMATIC_LEGEND]}"/><c:overlay val="0"/></c:legend>`,
     );
   }
   xml.append(
