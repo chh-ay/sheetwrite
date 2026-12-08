@@ -19,11 +19,7 @@ import {
 
 import { type DrawingChart, type PivotChartData } from "./chart-write.js";
 import { staticDashboard, warnStaticDashboards } from "./dashboard.js";
-import {
-  DYNAMIC_ARRAY_METADATA,
-  SHEET_METADATA_CONTENT,
-  SHEET_METADATA_REL,
-} from "./dynamic-array.js";
+import { SHEET_METADATA_CONTENT, SHEET_METADATA_REL, sheetMetadataXml } from "./dynamic-array.js";
 import {
   EXTERNAL_LINK_CONTENT,
   EXTERNAL_LINK_REL,
@@ -656,13 +652,27 @@ function* write_workbook_parts(
     ...(workbook_extra?.pivotCaches ?? []),
     ...(pivots?.pivotCaches(pivot_ids) ?? []),
   ];
-  if (dynamic_arrays) {
-    yield { name: "xl/metadata.xml", data: TEXT_ENCODER.encode(DYNAMIC_ARRAY_METADATA) };
+  // The worksheets are written, so every rich error value is known.
+  const rich_values = context.richErrorValues?.size ?? 0;
+  if (dynamic_arrays || rich_values > 0) {
+    yield {
+      name: "xl/metadata.xml",
+      data: TEXT_ENCODER.encode(sheetMetadataXml(dynamic_arrays, rich_values)),
+    };
     overrides.push({ part: "xl/metadata.xml", contentType: SHEET_METADATA_CONTENT });
     workbook_relationships.push({
       id: `rId${workbook_relationships.length + 1}`,
       type: SHEET_METADATA_REL,
       target: "metadata.xml",
+    });
+  }
+  for (const part of context.richErrorValues?.parts() ?? []) {
+    yield { name: part.name, data: TEXT_ENCODER.encode(part.xml) };
+    overrides.push({ part: part.name, contentType: part.contentType });
+    workbook_relationships.push({
+      id: `rId${workbook_relationships.length + 1}`,
+      type: part.relationship,
+      target: part.target,
     });
   }
   // The worksheets are written, so the table is complete.

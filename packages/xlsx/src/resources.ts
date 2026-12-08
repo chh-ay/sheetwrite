@@ -15,6 +15,7 @@ import {
   XlsxResourceError,
 } from "@sheetwrite/core/codec";
 
+import type { RichErrorCode, RichErrorValues } from "./rich-errors.js";
 import type { SharedStringTable } from "./writer-strings.js";
 
 export interface XlsxCodecContext {
@@ -31,10 +32,14 @@ export interface XlsxCodecContext {
   externalBooks?: readonly (string | undefined)[];
   /** On import, the cell `cm` values that mark a formula as a dynamic array. */
   dynamicArrayMetadata?: ReadonlySet<string>;
+  /** On import, the rich error each cell `vm` value names, by `vm` less 1. */
+  richErrorCodes?: readonly (RichErrorCode | undefined)[];
   /** On export, the file spelling of a formula that names linked workbooks (`[1]` for `[Budget.xlsx]`). */
   externalFormula?: (formula: string) => string;
   /** On export, the table that worksheet text cells refer to. */
   sharedStrings?: SharedStringTable;
+  /** On export, the rich error values that worksheet error cells refer to. */
+  richErrorValues?: RichErrorValues;
 }
 
 /** Warnings one conversion reports, so a hostile file cannot flood the host callback. */

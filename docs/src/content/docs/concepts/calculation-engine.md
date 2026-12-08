@@ -16,7 +16,7 @@ primary module holds storage, recalculation, and the standard math, lookup,
 text, logic, date and dynamic array functions. Statistics, finance, `LAMBDA`,
 `GROUPBY` and `PIVOTBY`, pivot tables, the data model and the other areas are
 families that load the first time a formula needs them; until a family
-arrives, the formula shows `#GETTING_DATA` (see [below](#paged-data-and-getting_data)).
+arrives, the formula shows `#GETTING_DATA` (see [below](#paged-data-and-gettingdata)).
 Node loads every family with the engine. See
 [Engine families](/docs/start/engine-families/) and the
 [analysis formulas guide](/docs/features/formulas/analysis-formulas/).

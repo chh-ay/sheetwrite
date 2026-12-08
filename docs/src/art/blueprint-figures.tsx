@@ -105,12 +105,12 @@ function architecture_layout(
   const renderer = is_stacked
     ? node({ ...RENDERER, x: 0, y: wasm.rect.y + wasm.rect.h + SPACING.tile, w: column })
     : node({
-      ...RENDERER,
-      x: column + linkGap(labels.side === undefined ? [] : [labels.side]),
-      y: core.rect.y,
-      w: nodeWidth(RENDERER),
-      h: row_height,
-    });
+        ...RENDERER,
+        x: column + linkGap(labels.side === undefined ? [] : [labels.side]),
+        y: core.rect.y,
+        w: nodeWidth(RENDERER),
+        h: row_height,
+      });
   const down = 0.5 - PAIR_OFFSET / column;
   const up = 0.5 + PAIR_OFFSET / column;
   const pair = (
@@ -118,9 +118,9 @@ function architecture_layout(
     lower: BlueprintNode,
     [down_label, up_label]: readonly [string, string],
   ): BlueprintEdge[] => [
-      { from: upper.id, fromSide: "bottom", to: lower.id, t: down, kind: "main", label: down_label },
-      { from: lower.id, fromSide: "top", to: upper.id, t: up, kind: "back", label: up_label },
-    ];
+    { from: upper.id, fromSide: "bottom", to: lower.id, t: down, kind: "main", label: down_label },
+    { from: lower.id, fromSide: "top", to: upper.id, t: up, kind: "back", label: up_label },
+  ];
   return {
     nodes: [host, core, renderer, wasm],
     edges: [

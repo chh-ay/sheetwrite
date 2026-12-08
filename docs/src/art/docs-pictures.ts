@@ -39,7 +39,7 @@ export const DOCS_PICTURE_PLACEMENTS: Readonly<Record<string, readonly PicturePl
   "/docs/concepts/calculation-engine/": [
     { after: "what-happens-on-an-edit", picture: "recalculation" },
     { after: "spills", picture: "spills" },
-    { after: "paged-data-and-getting_data", picture: "loading" },
+    { after: "paged-data-and-gettingdata", picture: "loading" },
     { after: "errors-are-values", picture: "error-flow" },
     { after: "volatile-functions", picture: "volatile" },
   ],
