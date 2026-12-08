@@ -36,7 +36,7 @@ import {
 
 import { type CellRect, parseCellRect, rectA1 } from "./cell-reference.js";
 import { staticCell } from "./dashboard.js";
-import { isoDateSerial, MAIN_NS, RELATIONSHIPS_NS } from "./format.js";
+import { isoDateSerial, MAIN_NS, RELATIONSHIPS_NS, serialIsoDate } from "./format.js";
 import {
   type ContentTypeOverride,
   type OpcPackage,
@@ -85,6 +85,9 @@ import type { ZipPart } from "./zip.js";
  * - The writer emits a cache with refreshOnLoad and no records, so Excel and
  *   LibreOffice rebuild the output from the source cells when they open the
  *   file. Pivots that OOXML cannot express stay only in Sheetwrite metadata.
+ *   With no records, Excel needs the items of every field a grouping groups,
+ *   as dates for a date grouping, as its own save lists them; else it drops
+ *   the pivot in repair.
  */
 
 const PIVOT_TABLE_REL = `${RELATIONSHIPS_NS}/pivotTable`;
@@ -97,8 +100,14 @@ const PIVOT_CACHE_CONTENT =
 const VALUES_FIELD = -2;
 /** Shared strings longer than this need `longText` on their cache field. */
 const SHORT_TEXT_LIMIT = 255;
-/** Excel 2007 format version: the oldest that refreshes a cache on load. */
-const PIVOT_FORMAT_VERSION = 3;
+/** Excel 2007's format version: the oldest that refreshes a cache on load. */
+const PIVOT_MIN_VERSION = 3;
+/**
+ * The version a pivot that Excel 365 builds saves as created, updated and
+ * refreshed. Excel drops the slicers and timelines of a pivot last updated
+ * in Excel 2007 (version 3), which it treats as one in compatibility mode.
+ */
+const PIVOT_APP_VERSION = 8;
 /** Excel puts one blank row between the page filters and the pivot body. */
 const PAGE_FILTER_GAP_ROWS = 1;
 /** Most rendered cells kept as one pivot's saved output; core's output bound. */
@@ -1526,8 +1535,12 @@ class FieldStats {
     }
   }
 
-  /** `CT_SharedItems` attributes; each default is written only when it is false. */
-  attributes(): string {
+  /**
+   * `CT_SharedItems` attributes; each default is written only when it is
+   * false. With `dates`, the numbers are dates, as Excel writes the field a
+   * date grouping groups.
+   */
+  attributes(dates = false): string {
     const kinds = Number(this.hasString) + Number(this.hasNumber) + Number(this.hasBoolean);
     const attributes: string[] = [];
     if (!this.hasString && !this.hasBlank && !this.hasBoolean && !this.hasFormula) {
@@ -1536,7 +1549,12 @@ class FieldStats {
     if (!this.hasString && !this.hasFormula) attributes.push('containsString="0"');
     if (this.hasBlank) attributes.push('containsBlank="1"');
     if (kinds > 1) attributes.push('containsMixedTypes="1"');
-    if (this.hasNumber) {
+    if (this.hasNumber && dates) {
+      if (kinds === 1 && !this.hasFormula) attributes.push('containsNonDate="0"');
+      attributes.push(
+        `containsDate="1" minDate="${serialIsoDate(this.min)}" maxDate="${serialIsoDate(this.max)}"`,
+      );
+    } else if (this.hasNumber) {
       attributes.push('containsNumber="1"');
       if (this.isInteger) attributes.push('containsInteger="1"');
       attributes.push(`minValue="${this.min}" maxValue="${this.max}"`);
@@ -1563,12 +1581,13 @@ function new_plan(
   with_fields: boolean,
   more_items: ReadonlySet<number> = new Set(),
 ): WritePlan {
-  // Base fields of Group Selections and of Show Values As list their items too.
+  // Base fields of groupings and of Show Values As list their items too: with
+  // no records, Excel places a grouping's items from its base field's items.
   const itemized = new Set([
     ...pivot.rows,
     ...pivot.columns,
     ...(pivot.filters ?? []).map((filter) => filter.field),
-    ...(pivot.groups ?? []).flatMap((group) => ("items" in group ? [group.field] : [])),
+    ...(pivot.groups ?? []).map((group) => group.field),
     ...pivot.values.flatMap((value) =>
       "field" in value ? (value.showValuesAs?.baseField ?? []) : [],
     ),
@@ -1844,11 +1863,12 @@ function native_write_blocker(
   return typeof layout === "string" ? layout : undefined;
 }
 
-function shared_item_xml(value: CellScalar): string {
+/** A shared item; with `dates`, a number is a date (`d`). */
+function shared_item_xml(value: CellScalar, dates = false): string {
   if (value === null) return "<m/>";
   if (typeof value === "string") return `<s v="${escapeXml(encodeXstring(value))}"/>`;
   if (typeof value === "boolean") return `<b v="${value ? 1 : 0}"/>`;
-  return `<n v="${value}"/>`;
+  return dates ? `<d v="${serialIsoDate(value)}"/>` : `<n v="${value}"/>`;
 }
 
 /**
@@ -1873,12 +1893,16 @@ function cache_definition_xml(
   // saveData="0" declares that no records part exists; refreshOnLoad makes
   // the reading application rebuild the cache and the output from the source.
   xml.append(
-    `<pivotCacheDefinition xmlns="${MAIN_NS}" saveData="0" refreshOnLoad="1" createdVersion="${PIVOT_FORMAT_VERSION}" refreshedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}">`,
+    `<pivotCacheDefinition xmlns="${MAIN_NS}" saveData="0" refreshOnLoad="1" createdVersion="${PIVOT_APP_VERSION}" refreshedVersion="${PIVOT_APP_VERSION}" minRefreshableVersion="${PIVOT_MIN_VERSION}">`,
   );
   xml.append(
     `<cacheSource type="worksheet"><worksheetSource ${plan.source.reference}/></cacheSource>`,
   );
   xml.append(`<cacheFields count="${layout.names.length}">`);
+  // Excel repairs a date grouping of a field whose items are numbers, not dates.
+  const date_bases = new Set(
+    (plan.pivot.groups ?? []).flatMap((group) => ("dates" in group ? [group.field] : [])),
+  );
   const field_group = (index: number) => {
     const parent = layout.parents.get(index);
     const par = parent === undefined ? "" : ` par="${parent}"`;
@@ -1912,11 +1936,12 @@ function cache_definition_xml(
     const format = field_number_format(plan, index);
     const format_id = format === undefined ? 0 : styles.numberFormatId(format);
     xml.append(`<cacheField name="${caption}" numFmtId="${format_id}">`);
+    const dates = date_bases.has(index);
     if (stats.items) {
-      xml.append(`<sharedItems${stats.attributes()} count="${stats.items.length}">`);
-      for (const value of stats.items) xml.append(shared_item_xml(value));
+      xml.append(`<sharedItems${stats.attributes(dates)} count="${stats.items.length}">`);
+      for (const value of stats.items) xml.append(shared_item_xml(value, dates));
       xml.append("</sharedItems>");
-    } else xml.append(`<sharedItems${stats.attributes()}/>`);
+    } else xml.append(`<sharedItems${stats.attributes(dates)}/>`);
     field_group(index);
     xml.append("</cacheField>");
   }
@@ -1925,6 +1950,69 @@ function cache_definition_xml(
     `</cacheFields><extLst><ext uri="${PIVOT_CACHE_EXT}" xmlns:x14="${X14_NS}"><x14:pivotCacheDefinition pivotCacheId="${pivot_cache_id}"/></ext></extLst></pivotCacheDefinition>`,
   );
   return xml.finish();
+}
+
+/**
+ * What a native pivot's `<location>` covers: the saved output it was read
+ * with, written as its cells, or the engine's current output, which the
+ * export writes as the cells of an installed spill.
+ */
+interface PivotPlacement {
+  readonly saved: CellRect | undefined;
+  readonly output: DashboardItemExport | undefined;
+}
+
+/** The engine's current output of the pivot that `plan` writes, if core sent one. */
+function output_of(
+  outputs: readonly DashboardExport[],
+  plan: WritePlan,
+): DashboardItemExport | undefined {
+  return outputs
+    .find((entry) => entry.sheet === plan.owner.id)
+    ?.items.find((item) => item.id === plan.pivot.id);
+}
+
+/**
+ * The attributes of a pivot's `<location>`: its report body, below the
+ * report filter rows and the blank row under them (`above` rows), and the
+ * offsets of its first header row, data row and data column, as Excel saves
+ * them. Without output to cover, a one-cell location at the anchor, which
+ * the reading application lays out on refresh. Excel puts the header row at
+ * offset 0 only when the column axis holds just the Values field, as with two
+ * value fields and no column field.
+ */
+function location_attributes(
+  pivot: PivotDefinition,
+  placement: PivotPlacement,
+  above: number,
+): string {
+  const top = pivot.anchor.row + above;
+  const { saved, output } = placement;
+  const body_rows = output ? output.cells.length - above : 0;
+  const body_cols = output ? Math.max(0, ...output.cells.map((row) => row.length)) : 0;
+  if (
+    output?.headerRows !== undefined &&
+    output.labelCols !== undefined &&
+    output.headerRows >= above &&
+    body_rows > output.headerRows - above &&
+    body_cols > 0
+  ) {
+    const values_on_columns = pivot.values.length > 1 && pivot.valuesOnRows !== true;
+    const header_row = pivot.columns.length === 0 && values_on_columns ? 0 : 1;
+    const ref = rectA1({
+      r0: top,
+      c0: pivot.anchor.col,
+      r1: top + body_rows - 1,
+      c1: pivot.anchor.col + body_cols - 1,
+    });
+    return `ref="${ref}" firstHeaderRow="${header_row}" firstDataRow="${output.headerRows - above}" firstDataCol="${output.labelCols}"`;
+  }
+  // Saved output is written as the rendered cells, so the location covers them.
+  const ref =
+    saved && saved.r1 >= saved.r0 + above
+      ? rectA1({ ...saved, r0: saved.r0 + above })
+      : cellA1(top, pivot.anchor.col);
+  return `ref="${ref}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"`;
 }
 
 /**
@@ -2138,7 +2226,7 @@ function pivot_table_xml(
   plan: WritePlan,
   layout: CacheLayout,
   cache_id: number,
-  saved_rect: CellRect | undefined,
+  placement: PivotPlacement,
   styles: StylesRegistry,
   context: XlsxCodecContext,
 ): Uint8Array {
@@ -2225,20 +2313,11 @@ function pivot_table_xml(
       : "",
   ].join("");
   xml.append(
-    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_FORMAT_VERSION}" updatedVersion="${PIVOT_FORMAT_VERSION}" minRefreshableVersion="${PIVOT_FORMAT_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${options}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}${pivot.showExpandButtons === false ? ' showDrill="0"' : ""}>`,
+    `<pivotTableDefinition xmlns="${MAIN_NS}" name="${escapeXml(encodeXstring(pivot.name))}" cacheId="${cache_id}" dataCaption="Values" createdVersion="${PIVOT_APP_VERSION}" updatedVersion="${PIVOT_APP_VERSION}" minRefreshableVersion="${PIVOT_MIN_VERSION}"${pivot.autofitColumns === false ? "" : ' useAutoFormatting="1"'}${pivot.preserveFormatting === false ? ' preserveFormatting="0"' : ""} itemPrintTitles="1" outline="1" outlineData="1"${options}${pivot.enableShowDetails === false ? ' enableDrill="0"' : ""}${pivot.showExpandButtons === false ? ' showDrill="0"' : ""}>`,
   );
-  // Saved output is written as the rendered cells, so the location covers
-  // them; otherwise a one-cell location, and the reading application lays the
-  // output out on refresh. That location is Excel's report body: the report
-  // filter rows and the blank row below them sit above it, where
-  // Sheetwrite's anchor starts.
   const above = pages.length > 0 ? pages.length + PAGE_FILTER_GAP_ROWS : 0;
-  const anchor =
-    saved_rect && saved_rect.r1 >= saved_rect.r0 + above
-      ? rectA1({ ...saved_rect, r0: saved_rect.r0 + above })
-      : cellA1(pivot.anchor.row + above, pivot.anchor.col);
   xml.append(
-    `<location ref="${anchor}" firstHeaderRow="1" firstDataRow="1" firstDataCol="1"${pages.length > 0 ? ` rowPageCount="${pages.length}" colPageCount="1"` : ""}/>`,
+    `<location ${location_attributes(pivot, placement, above)}${pages.length > 0 ? ` rowPageCount="${pages.length}" colPageCount="1"` : ""}/>`,
   );
 
   xml.append(`<pivotFields count="${layout.names.length}">`);
@@ -2356,12 +2435,12 @@ function pivot_table_xml(
       `<filters count="${condition_filters.length}">${condition_filters.join("")}</filters>`,
     );
   }
-  // Repeat All Item Labels is Excel 2010's.
-  if (pivot.repeatLabels === true) {
-    xml.append(
-      `<extLst><ext uri="${PIVOT_TABLE_EXT}" xmlns:x14="${X14_NS}"><x14:pivotTableDefinition fillDownLabelsDefault="1"/></ext></extLst>`,
-    );
-  }
+  // Excel 2010's settings: the output has no row for the Values field's own
+  // label, as a pivot Excel builds saves it (and as Sheetwrite lays it out),
+  // and Repeat All Item Labels.
+  xml.append(
+    `<extLst><ext uri="${PIVOT_TABLE_EXT}" xmlns:x14="${X14_NS}"><x14:pivotTableDefinition${pivot.repeatLabels === true ? ' fillDownLabelsDefault="1"' : ""} hideValuesRow="1"/></ext></extLst>`,
+  );
   xml.append("</pivotTableDefinition>");
   return xml.finish();
 }
@@ -2565,7 +2644,14 @@ export function preparePivots(
       },
       {
         name: table_part,
-        data: pivot_table_xml(plan, layout, cache_id, saved_rect, styles, context),
+        data: pivot_table_xml(
+          plan,
+          layout,
+          cache_id,
+          { saved: saved_rect, output: output_of(outputs, plan) },
+          styles,
+          context,
+        ),
       },
       {
         name: `xl/pivotTables/_rels/pivotTable${table_number}.xml.rels`,
