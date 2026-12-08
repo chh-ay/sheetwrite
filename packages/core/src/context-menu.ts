@@ -466,7 +466,7 @@ export class ContextMenu {
   private create_menu_element(class_name: string): HTMLDivElement {
     const menu = h("div", {
       className: `${class_name} sheetwrite-menu sheetwrite-scope`,
-      "data-size": "sm",
+      "data-density": "compact",
       role: "menu",
     });
     // Fixed positioning + visibility toggle are behavior; cosmetics live in styles.css.

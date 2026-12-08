@@ -146,7 +146,7 @@ export class Ribbon {
     // A dense token scope: every control inside derives from its inputs.
     this.element = h("div", {
       className: "sheetwrite-scope sheetwrite-ribbon",
-      "data-size": "sm",
+      "data-density": "compact",
       role: "region",
       "aria-label": "Ribbon",
     });
@@ -553,8 +553,19 @@ export class Ribbon {
       delete tab.dataset.overflow;
       name(tab, tab.dataset.label);
     }
-    // Both widths round to whole pixels, so fractional tab widths can differ by one.
-    const overflows = (): boolean => list.scrollWidth > list.clientWidth + 1;
+    // scrollWidth and clientWidth round to whole pixels: an excess of one
+    // pixel may be a fit or a tab poking out by a fraction, so the exact
+    // edges decide it.
+    const overflows = (): boolean => {
+      const excess = list.scrollWidth - list.clientWidth;
+      if (excess <= 0) return false;
+      if (excess > 1) return true;
+      const box = list.getBoundingClientRect();
+      return [...list.children].some((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5);
+      });
+    };
     this.more_tabs_button.hidden = !overflows();
     for (let index = this.tabs.length - 1; index >= 0 && overflows(); index -= 1) {
       const tab = this.tabs[index];

@@ -95,7 +95,7 @@ class CellList {
 
     const list = this.list;
     list.className = "sheetwrite-surface sheetwrite-scope sheetwrite-find-results-list";
-    list.dataset.size = "sm";
+    list.dataset.density = "compact";
     list.id = unique_id("list");
     list.tabIndex = 0;
     list.setAttribute("role", "listbox");

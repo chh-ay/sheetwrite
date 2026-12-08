@@ -2342,7 +2342,7 @@ export class GridImpl implements Grid {
   private build_tab_bar(): void {
     const bar = document.createElement("div");
     bar.className = "sheetwrite-scope sheetwrite-tabbar";
-    bar.dataset.size = "sm";
+    bar.dataset.density = "compact";
     // Positioning is behavior (the viewport ends above the bar); its height
     // and everything cosmetic live in tabs.css behind CSS custom properties
     // seeded from the theme, so host CSS can restyle freely.
