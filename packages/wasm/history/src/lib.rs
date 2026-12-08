@@ -6,10 +6,12 @@
 
 mod axis;
 mod compare;
+mod convert;
 mod touch;
 mod transfer;
 
 use axis::{Axis, AxisOp, NONE};
+use convert::{u32_from_usize, usize_from_u32};
 use touch::{Touch, Touches};
 use transfer::{read_block, Block};
 use wasm_bindgen::prelude::*;
@@ -85,7 +87,7 @@ impl DiffKernel {
             before: Block::default(),
             after: Block::default(),
             page: Page::default(),
-            limit: limit.max(1) as usize,
+            limit: usize_from_u32(limit.max(1)),
         }
     }
 
@@ -106,13 +108,13 @@ impl DiffKernel {
             touches: Touches::default(),
         }));
 
-        (self.sheets.len() - 1) as u32
+        u32_from_usize(self.sheets.len() - 1)
     }
 
     /// Stop tracking a removed sheet.
     #[wasm_bindgen(js_name = removeSheet)]
     pub fn remove_sheet(&mut self, slot: u32) {
-        if let Some(sheet) = self.sheets.get_mut(slot as usize) {
+        if let Some(sheet) = self.sheets.get_mut(usize_from_u32(slot)) {
             *sheet = None;
         }
     }
@@ -160,7 +162,7 @@ impl DiffKernel {
     )]
     #[wasm_bindgen(js_name = touch)]
     pub fn touch(&mut self, slot: u32, r0: u32, c0: u32, r1: u32, c1: u32, author: u32) {
-        if let Some(Some(sheet)) = self.sheets.get_mut(slot as usize) {
+        if let Some(Some(sheet)) = self.sheets.get_mut(usize_from_u32(slot)) {
             sheet.touches.add(Touch {
                 r0,
                 c0,
@@ -237,7 +239,7 @@ impl DiffKernel {
         from: u32,
     ) -> u32 {
         let total = rows.saturating_mul(cols);
-        let Some(Some(sheet)) = self.sheets.get(slot as usize) else {
+        let Some(Some(sheet)) = self.sheets.get(usize_from_u32(slot)) else {
             return total;
         };
         if !self.after.holds(piece_row, piece_col, rows, cols)
@@ -257,14 +259,15 @@ impl DiffKernel {
             let row = ordinal / cols;
             let col = ordinal % cols;
             // In range: both windows hold the piece, checked above.
-            let after_index = (piece_col + col) as usize * window_rows + (piece_row + row) as usize;
+            let after_index =
+                usize_from_u32(piece_col + col) * window_rows + usize_from_u32(piece_row + row);
             let after = compare::Cell {
                 block: &self.after,
                 index: after_index,
                 style: compare::style(&self.after_styles, self.after.styles[after_index]),
             };
             let before = earlier.then(|| {
-                let index = col as usize * self.before.rows + row as usize;
+                let index = usize_from_u32(col) * self.before.rows + usize_from_u32(row);
                 compare::Cell {
                     block: &self.before,
                     index,
@@ -363,7 +366,7 @@ impl DiffKernel {
     #[must_use]
     pub fn cell_authors(&self, slot: u32, row: u32, col: u32) -> Vec<u32> {
         let mut authors = Vec::new();
-        if let Some(Some(sheet)) = self.sheets.get(slot as usize) {
+        if let Some(Some(sheet)) = self.sheets.get(usize_from_u32(slot)) {
             sheet.touches.authors(row, col, &mut authors);
         }
 
@@ -375,7 +378,7 @@ impl DiffKernel {
     /// Apply `op` to the rows of the sheet in `slot`, and to its writers'
     /// rectangles only when the rows took it: an ignored operation moves no cells.
     fn rows(&mut self, slot: u32, op: AxisOp) {
-        if let Some(Some(sheet)) = self.sheets.get_mut(slot as usize) {
+        if let Some(Some(sheet)) = self.sheets.get_mut(usize_from_u32(slot)) {
             if sheet.rows.apply(op) {
                 sheet.touches.apply_rows(op);
             }
@@ -383,7 +386,7 @@ impl DiffKernel {
     }
 
     fn cols(&mut self, slot: u32, op: AxisOp) {
-        if let Some(Some(sheet)) = self.sheets.get_mut(slot as usize) {
+        if let Some(Some(sheet)) = self.sheets.get_mut(usize_from_u32(slot)) {
             if sheet.cols.apply(op) {
                 sheet.touches.apply_cols(op);
             }
@@ -391,7 +394,7 @@ impl DiffKernel {
     }
 
     fn segments(&self, slot: u32, rows: bool) -> Vec<u32> {
-        let Some(Some(sheet)) = self.sheets.get(slot as usize) else {
+        let Some(Some(sheet)) = self.sheets.get(usize_from_u32(slot)) else {
             return Vec::new();
         };
 
@@ -430,8 +433,8 @@ mod tests {
         let after: Vec<Cell> = (0..count).map(|index| cell_at(index, true)).collect();
         let before: Vec<Cell> = (0..count).map(|index| cell_at(index, false)).collect();
         (
-            block_bytes(rows as usize, cols as usize, &after, &[]),
-            block_bytes(rows as usize, cols as usize, &before, &[]),
+            block_bytes(usize_from_u32(rows), usize_from_u32(cols), &after, &[]),
+            block_bytes(usize_from_u32(rows), usize_from_u32(cols), &before, &[]),
         )
     }
 
