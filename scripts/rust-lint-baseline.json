@@ -1,11 +1,11 @@
 {
   "wasm": {
     "clippy::allow_attributes": 124,
-    "clippy::as_conversions": 2045,
+    "clippy::as_conversions": 1946,
     "clippy::cast_lossless": 10,
-    "clippy::cast_possible_truncation": 583,
+    "clippy::cast_possible_truncation": 565,
     "clippy::cast_possible_wrap": 62,
-    "clippy::cast_precision_loss": 331,
+    "clippy::cast_precision_loss": 329,
     "clippy::cast_sign_loss": 108,
     "clippy::cognitive_complexity": 22,
     "clippy::disallowed_names": 382,
