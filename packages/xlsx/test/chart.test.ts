@@ -278,6 +278,27 @@ describe("native XLSX charts", () => {
     );
   });
 
+  // Excel 16.0.20625 saves a chart title or an axis title nobody typed as a `c:title` without
+  // `c:tx`, and draws it as "Chart Title", the series name on a pie, or "Axis Title".
+  it("reads a title without text as the automatic title Excel draws", async () => {
+    const without_text = (xml: string) =>
+      xml.replaceAll(/<c:title><c:tx>.*?<\/c:tx>/g, "<c:title>");
+    // A store's export caches the series names, as Excel's files do.
+    const store = SheetwriteStore.fromSnapshot(authored());
+    const exported = await toXlsxWorkbook(store);
+    store.dispose();
+    const bytes = editParts(withoutSidecar(exported), {
+      "xl/charts/sheetwrite-chart1-1.xml": without_text,
+      "xl/charts/sheetwrite-chart1-5.xml": without_text,
+    });
+    const charts = sheetAt(await fromXlsxWorkbook(bytes)).charts ?? [];
+    const column = charts.find((chart) => chart.kind === "column");
+    const pie = charts.find((chart) => chart.kind === "pie");
+    expect(column?.title).toBe("Chart Title");
+    expect(column?.axes).toMatchObject({ xTitle: "Axis Title", yTitle: "Axis Title" });
+    expect(pie?.title).toBe("Sales");
+  });
+
   it("writes no drawing or chart part for a workbook without charts", async () => {
     const snapshot = authored();
     delete sheetAt(snapshot).charts;
