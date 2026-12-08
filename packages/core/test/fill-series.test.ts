@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { allCustomLists } from "../src/custom-lists.js";
 import { dateToSerial } from "../src/date-serial.js";
 import { detectFillSeries, type FillOptions, type FillSourceCell } from "../src/fill-series.js";
 
@@ -11,6 +12,7 @@ const dates = (...serials: number[]): FillSourceCell[] =>
   serials.map((value) => ({ value, isFormula: false, isDate: true }));
 const span = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
+const levels: FillOptions = { lists: allCustomLists([["High", "Medium", "Low"]]) };
 
 describe("detectFillSeries", () => {
   it.each<[string, FillSourceCell[], FillOptions, number[], (number | string)[]]>([
@@ -34,6 +36,17 @@ describe("detectFillSeries", () => {
     ["text with a padded step", cells("Q01", "Q03"), {}, [2], ["Q05"]],
     ["day names", cells("Sat"), {}, [2], ["Mon"]],
     ["month names in capitals", cells("JANUARY"), {}, [1], ["FEBRUARY"]],
+    // Verified in Excel 16.0.20625: the first two letters set the case.
+    ["a lower-case first letter, in lower case", cells("mOn"), {}, span(1, 2), ["tue", "wed"]],
+    ["two capitals, in capitals", cells("MOn"), {}, span(1, 2), ["TUE", "WED"]],
+    ["a user's list, wrapping", cells("Medium"), levels, span(1, 3), ["Low", "High", "Medium"]],
+    [
+      "a user's list by its step",
+      cells("High", "Low"),
+      levels,
+      span(2, 4),
+      ["Medium", "High", "Low"],
+    ],
     ["other text, as a copy", cells("north"), {}, [1], ["tile 0"]],
     ["Qtr after 4", cells("Qtr3"), {}, span(1, 3), ["Qtr4", "Qtr1", "Qtr2"]],
     ["Q after 4", cells("Q3"), {}, span(1, 3), ["Q4", "Q1", "Q2"]],

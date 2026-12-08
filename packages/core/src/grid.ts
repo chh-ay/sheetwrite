@@ -35,6 +35,7 @@ import { cellDisplayText, cellEditText, cellScalarToText } from "./cell-input.js
 import { EMPTY_STYLE, MAX_CELL_INDENT } from "./cell-style-fields.js";
 import { ClipboardController } from "./clipboard-controller.js";
 import { fadeOutCover } from "./cover.js";
+import { allCustomLists } from "./custom-lists.js";
 import { isDashboard } from "./dashboard.js";
 import type { DashboardViewHook } from "./dashboard/dashboard-loader.js";
 import { DatasourceController } from "./datasource-controller.js";
@@ -841,6 +842,7 @@ export class GridImpl implements Grid {
     "chart-activate": new Set(),
     "engine-failed": new Set(),
     "key-bindings-change": new Set(),
+    "custom-lists-change": new Set(),
   };
 
   /** Which renderer actually constructed; set by `create_renderer`. */
@@ -1533,6 +1535,7 @@ export class GridImpl implements Grid {
       anchorCell: (row, col) => this.anchor_cell(row, col),
       toDataRow: (view_row) => this.to_data_row(view_row),
       rowSpan: (first, last) => this.row_span(first, last),
+      customLists: () => allCustomLists(this.config?.customLists),
       clearSelection: () => this.clear_selection(),
       emitSelection: () => this.emit_selection(),
       scrollToCell: (addr) => this.scrollToCell(addr),
@@ -4481,7 +4484,18 @@ export class GridImpl implements Grid {
       this.with_dialogs(import("./sort-dialog.js")),
       ([{ sortDialogCommand: sort_dialog }, dialogs]) => {
         if (this.lifetime.closed) return;
-        sort_dialog({ dialogs, cells: this.cell_commands() });
+        sort_dialog({
+          dialogs,
+          cells: this.cell_commands(),
+          lists: {
+            user: () => this.config?.customLists ?? [],
+            change: (lists) => {
+              this.setConfig({ ...this.config, customLists: lists });
+              const copy = lists.map((list) => [...list]);
+              for (const fn of this.listeners["custom-lists-change"]) fn({ lists: copy });
+            },
+          },
+        });
       },
     );
   }
@@ -6746,14 +6760,17 @@ function pad_target(
  * flag objects from declarative hosts compare equal. Ribbon settings compare
  * by field so a re-render does not reset the user's layout choice. Arrays,
  * functions, and other nested objects recreated inline compare different
- * (conservatively rebuilding).
+ * (conservatively rebuilding). `customLists` is left out: no chrome shows
+ * it, and the fills and the Sort dialog read it when they run.
  */
 function shallow_equal_config(a: GridConfig | undefined, b: GridConfig | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
 
-  const a_keys = Object.keys(a) as Array<keyof GridConfig>;
-  const b_keys = Object.keys(b) as Array<keyof GridConfig>;
+  const chrome_keys = (config: GridConfig) =>
+    (Object.keys(config) as Array<keyof GridConfig>).filter((key) => key !== "customLists");
+  const a_keys = chrome_keys(a);
+  const b_keys = chrome_keys(b);
   if (a_keys.length !== b_keys.length) return false;
 
   for (const key of a_keys) {

@@ -56,6 +56,8 @@ export interface GridControllerHandlers<Id extends RowBridgeId = RowBridgeId> {
 
   /** Forwarded after the user changes keys in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?(event: GridEvents["key-bindings-change"]): void;
+  /** Forwarded after the user changes a list in the Custom Lists dialog. */
+  onCustomListsChange?(event: GridEvents["custom-lists-change"]): void;
 }
 
 /**
@@ -189,6 +191,7 @@ export function createGridController<Id extends RowBridgeId = RowBridgeId>(
     grid.on("loading-change", (event) => handlers.onLoadingChange?.(event)),
     grid.on("export-error", (event) => handlers.onExportError?.(event)),
     grid.on("key-bindings-change", (event) => handlers.onKeyBindingsChange?.(event)),
+    grid.on("custom-lists-change", (event) => handlers.onCustomListsChange?.(event)),
   ];
 
   sync_command_state_subscription();

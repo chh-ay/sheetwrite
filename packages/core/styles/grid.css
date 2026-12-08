@@ -1160,6 +1160,60 @@
   }
 }
 
+/* Custom Lists (src/custom-lists-dialog.ts), laid out as Excel's: the lists,
+   the selected list's entries as tall as them, then Add over Delete, with
+   the note under the lists. On a phone the parts stack, Add beside Delete. */
+.sheetwrite-custom-lists {
+  --sheetwrite-rows: 8;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+  align-items: start;
+  gap: var(--sheetwrite-space-3);
+}
+
+.sheetwrite-custom-lists .sheetwrite-dialog-listbox,
+.sheetwrite-custom-lists .sheetwrite-textarea {
+  box-sizing: border-box;
+  height: calc(
+    var(--sheetwrite-rows) * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset)
+  );
+}
+
+.sheetwrite-custom-lists .sheetwrite-textarea {
+  width: 100%;
+  resize: none;
+}
+
+/* A list shows on one line, cut short as Excel's are, so every row keeps its height. */
+.sheetwrite-custom-lists [role="option"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheetwrite-custom-lists-actions {
+  display: grid;
+  gap: var(--sheetwrite-space-2);
+  padding-block-start: calc(1lh + var(--sheetwrite-space-1));
+}
+
+.sheetwrite-custom-lists > .sheetwrite-dialog-note {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 37.5em) {
+  .sheetwrite-custom-lists {
+    --sheetwrite-rows: 5;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheetwrite-custom-lists-actions {
+    grid-auto-flow: column;
+    justify-content: start;
+    padding-block-start: 0;
+  }
+}
+
 /* The data-validation error alert (src/validation-alert.ts): the style's
    glyph beside the message, as Excel's Stop, Warning and Information icons.
    Hosts can recolour each style with --sheetwrite-validation-*. */
