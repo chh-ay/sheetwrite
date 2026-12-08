@@ -32,7 +32,7 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::eval::analysis::grouping::{
-    compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL,
+    compare_group_values, key_part, range_number, same_group_value, KeyPart, TOTAL_LABEL,
 };
 use crate::eval::Wildcard;
 use crate::float_text::NumberText;
@@ -2942,7 +2942,7 @@ impl PivotCache {
     }
 
     /// The child of `parent` at axis level `level` whose item, as the output
-    /// shows it, equals `item` without case.
+    /// shows it or by its key (Excel's sort scopes name a year by its key), equals `item`.
     fn child_shown_as(
         &self,
         on_rows: bool,
@@ -2957,8 +2957,7 @@ impl PivotCache {
                 let shown = self.shown_label(on_rows, level, entry.label.clone());
                 (entry.parent == parent
                     && entry.rows > 0
-                    && key_part(&shown).is_ok()
-                    && compare_group_values(&shown, item).is_eq())
+                    && (same_group_value(&shown, item) || same_group_value(&entry.label, item)))
                 .then_some(group)
             })
     }

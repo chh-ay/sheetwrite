@@ -65,6 +65,7 @@ export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
+  pivotValueCaption,
   pivotValueNumberFormat,
 } from "./pivot-calculations.js";
 export { validateSheetName } from "./sheet-name.js";

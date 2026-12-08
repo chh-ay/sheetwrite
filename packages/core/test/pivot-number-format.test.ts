@@ -125,8 +125,8 @@ it("paints a value field's number format on its value cells only, as Excel does,
   };
   (await loadPanels(grid)).openPivotPanel(grid, "data", "by-region");
   const panel = () => document.querySelector(".sheetwrite-panel");
-  const actions = () =>
-    panel()?.querySelector('[aria-label="Count Numbers of Amount in Values actions"]');
+  // Excel heads a Count Numbers field "Count of Amount", as it does a Count.
+  const actions = () => panel()?.querySelector('[aria-label="Count of Amount in Values actions"]');
   const open_settings = () => {
     press(actions());
     press(

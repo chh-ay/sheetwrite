@@ -5,6 +5,7 @@
 import { isPlainRecord, ownValue, type PlainRecord } from "./plain-data.js";
 import type { CellScalar } from "./types/cell.js";
 import type {
+  PivotAggregation,
   PivotCalculatedField,
   PivotDateGroupBy,
   PivotDefinition,
@@ -23,6 +24,35 @@ import type {
 export const PIVOT_GROUP_FIELD_BASE = 16_384;
 /** The first field number of calculated fields, which value fields name. */
 export const PIVOT_CALCULATED_FIELD_BASE = 32_768;
+
+/** Excel's names for the aggregations, in the order of its value-field menu. */
+export const AGGREGATION_LABELS: readonly (readonly [PivotAggregation, string])[] = [
+  ["SUM", "Sum"],
+  ["COUNTA", "Count"],
+  ["AVERAGE", "Average"],
+  ["MAX", "Max"],
+  ["MIN", "Min"],
+  ["PRODUCT", "Product"],
+  ["COUNT", "Count Numbers"],
+  ["STDEV", "StdDev"],
+  ["STDEVP", "StdDevp"],
+  ["VAR", "Var"],
+  ["VARP", "Varp"],
+  ["DISTINCTCOUNT", "Distinct Count"],
+];
+
+/**
+ * Excel's caption of a value field without a name of its own: "Sum of
+ * Revenue". Count Numbers is "Count of Revenue", as Count is, and as the
+ * engine heads its values (verified in Excel 16.0.20625).
+ */
+export function pivotValueCaption(aggregation: PivotAggregation, fieldName: string): string {
+  const label =
+    aggregation === "COUNT"
+      ? "Count"
+      : (AGGREGATION_LABELS.find(([key]) => key === aggregation)?.[1] ?? "");
+  return `${label} of ${fieldName}`;
+}
 
 /** Most grouped or calculated fields of one pivot. */
 const MAX_DERIVED_FIELDS = 256;
