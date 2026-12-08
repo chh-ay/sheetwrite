@@ -33,6 +33,7 @@ import {
   emitWarning,
   type XlsxCodecContext,
 } from "./resources.js";
+import { slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { autoFilterXml } from "./writer-autofilter.js";
 import {
@@ -690,10 +691,10 @@ function append_sheet_relationships(
     tables,
     chartParts: chart_parts,
     chartOverrides: chart_overrides,
-    extensions: [
-      ...(sheet_hook?.extensions?.(extra_ids) ?? []),
-      ...(slicers?.extensions(slicer_ids) ?? []),
-    ],
+    extensions: slicerListExtensions("sheet", [
+      sheet_hook?.slicerLists?.(extra_ids),
+      slicers?.lists(slicer_ids),
+    ]),
   };
 }
 

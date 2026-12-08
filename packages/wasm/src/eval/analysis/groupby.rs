@@ -362,6 +362,7 @@ impl Aggregator {
             } else {
                 1
             };
+            #[expect(clippy::map_err_ignore, reason = "an unparsable label is #VALUE!")]
             let Ast::Func(function, ..) =
                 parse(&format!("={label}(0)")).map_err(|_| FormulaError::Value)?
             else {
