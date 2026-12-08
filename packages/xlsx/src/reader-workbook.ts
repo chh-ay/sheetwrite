@@ -22,8 +22,11 @@ import {
   xmlChildren,
 } from "./xml.js";
 
-/** The hidden name Excel gives a query table's range, after its queryTable. */
-const QUERY_TABLE_RANGE_NAME = /^ExternalData_\d+$/u;
+/**
+ * The hidden names Excel gives a query table's range, after its queryTable,
+ * and a worksheet table it loads into the data model (`_xlcn.` names).
+ */
+const HIDDEN_RANGE_NAME = /^(?:ExternalData_\d+$|_xlcn\.)/u;
 
 /**
  * Iterative calculation options from `<calcPr>`, or `undefined` when they are
@@ -65,8 +68,9 @@ export function parseNativeDefinedNames(
     if (!raw_name) continue;
     const decoded = decodeXstring(raw_name);
     // Excel names each query table's range after its queryTable, hidden; the writer names every
-    // query table it writes again, so keeping the name would write it twice.
-    if (xmlBoolean(xmlAttribute(definition, "hidden")) && QUERY_TABLE_RANGE_NAME.test(decoded)) {
+    // query table it writes again, so keeping the name would write it twice. A data model
+    // connection's name belongs to the model, which reads it.
+    if (xmlBoolean(xmlAttribute(definition, "hidden")) && HIDDEN_RANGE_NAME.test(decoded)) {
       continue;
     }
     const local_sheet_id = xmlAttribute(definition, "localSheetId");
