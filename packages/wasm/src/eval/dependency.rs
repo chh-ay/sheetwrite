@@ -1147,7 +1147,13 @@ pub(super) fn seed_dependency_depth_errors(
     index: &DepIndex,
     results: &mut FormulaResults,
 ) -> bool {
-    seed_depth_errors(sheets, slots, affected, index, results, false)
+    let inputs = DepthWalkInputs {
+        sheets,
+        slots,
+        affected,
+        index,
+    };
+    seed_depth_errors(inputs, results, false)
 }
 
 /// Spill expansion may add formulas, but must not replace values of components
@@ -1159,17 +1165,38 @@ pub(super) fn seed_additional_depth_errors(
     index: &DepIndex,
     results: &mut FormulaResults,
 ) -> bool {
-    seed_depth_errors(sheets, slots, affected, index, results, true)
+    let inputs = DepthWalkInputs {
+        sheets,
+        slots,
+        affected,
+        index,
+    };
+    seed_depth_errors(inputs, results, true)
 }
 
+/// What a depth walk reads: the sheets and formulas, the formulas a pass
+/// recomputes, and the dependency index.
+#[derive(Clone, Copy)]
+struct DepthWalkInputs<'a> {
+    sheets: &'a [SheetData],
+    slots: &'a FormulaStore,
+    affected: &'a FormulaWork,
+    index: &'a DepIndex,
+}
+
+/// Seeds the depth and cycle errors the walk over `inputs` finds; with
+/// `preserve_results`, only for formulas `results` holds no value for.
 fn seed_depth_errors(
-    sheets: &[SheetData],
-    slots: &FormulaStore,
-    affected: &FormulaWork,
-    index: &DepIndex,
+    inputs: DepthWalkInputs<'_>,
     results: &mut FormulaResults,
     preserve_results: bool,
 ) -> bool {
+    let DepthWalkInputs {
+        sheets,
+        slots,
+        affected,
+        index,
+    } = inputs;
     if !index.has_formula_dependencies {
         return false;
     }
