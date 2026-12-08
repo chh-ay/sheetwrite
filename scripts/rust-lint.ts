@@ -420,10 +420,13 @@ async function check_shape(update: boolean): Promise<void> {
   }
   if (stale.length === 0) return;
   if (!update) {
-    throw new Error(
-      `${relative(root, shape_exceptions_path)} allows more than the code needs:\n  ${stale.join("\n  ")}\n` +
-        "Run `bun scripts/rust-lint.ts --update` to lower it.",
+    // A file may shrink under its ceiling while a stack of changes that
+    // grows it is still open; `--update` records the lower ceiling later.
+    process.stderr.write(
+      `${relative(root, shape_exceptions_path)} allows more than the code needs; ` +
+        `\`--update\` lowers it:\n  ${stale.join("\n  ")}\n`,
     );
+    return;
   }
   // `needed` never exceeds `allowed` here, so it is the lowered list.
   await writeFile(shape_exceptions_path, `${JSON.stringify(needed, null, 2)}\n`);

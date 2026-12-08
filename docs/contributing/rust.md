@@ -59,10 +59,12 @@ bun scripts/check-engine-exports.ts  # after build:packages: callers of generate
   `pub use` lists read one sorted item per line. The files that broke these
   rules when they were adopted are listed in
   `scripts/rust-shape-exceptions.json`. Its entries only shrink: `--update`
-  lowers a ceiling or drops an entry, never adds one, and the check fails
-  while an entry allows more than its file needs. Before adding code to a
-  file over its cap, move the area you will touch into its own module, in its
-  own pull request.
+  lowers a ceiling or drops an entry, never adds or raises one, and a pull
+  request never raises one by hand. A file may sit below its ceiling for a
+  while, so that a move made ahead of an open change leaves room for it; the
+  check lists such entries, and `--update` lowers them. Before adding code to
+  a file over its cap, move an area out of it into its own module, in its own
+  pull request.
 
 The existing Type Checks & Generated Docs job checks engine exports. Every
 exported Rust function and method names its JavaScript binding with an
