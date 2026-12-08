@@ -41,16 +41,16 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn sum_product_range_family(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         depth: usize,
     ) -> Option<EvalResult> {
         let mut ranges: Vec<LiteralColumns<'_>> = Vec::new();
-        ranges.try_reserve_exact(args.len()).ok()?;
+        ranges.try_reserve_exact(arguments.len()).ok()?;
         let mut shape = None;
 
-        for arg in args {
-            let range = written_range(arg, self.name_scope(sheet))?;
+        for argument in arguments {
+            let range = written_range(argument, self.name_scope(sheet))?;
             let reader = RangeView::clipped(self, range, depth).ok()?;
             reader.charge_preview(RangeRead::Typed).ok()?;
             if *shape.get_or_insert_with(|| reader.shape()) != reader.shape() {
@@ -128,15 +128,15 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn sum_product_streamed_family(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<EvalResult> {
         let mut readers: Vec<RangeReader<'_>> = Vec::new();
-        readers.try_reserve_exact(args.len()).ok()?;
-        for arg in args {
-            let range = written_range(arg, self.name_scope(sheet))?;
+        readers.try_reserve_exact(arguments.len()).ok()?;
+        for argument in arguments {
+            let range = written_range(argument, self.name_scope(sheet))?;
             let reader = RangeReader::new(self, range, depth).ok()?;
             if readers
                 .first()
