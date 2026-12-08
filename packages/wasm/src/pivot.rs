@@ -3651,9 +3651,8 @@ impl PivotCache {
             let found = if field >= self.source_width {
                 self.child_shown_as(on_rows, group, level, item)
             } else {
-                #[expect(clippy::map_err_ignore, reason = "an unkeyable item is #REF!")]
-                let part = key_part(item).map_err(|_| FormulaError::Ref)?;
-                axis.find(group, key_hash(group, &part), item)
+                let part = key_part(item).ok();
+                part.and_then(|key| axis.find(group, key_hash(group, &key), item))
             };
             group = found.ok_or(FormulaError::Ref)?;
         }

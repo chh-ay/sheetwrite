@@ -1785,14 +1785,12 @@ impl CellStore {
             row: formula_row,
             col: formula_col,
         };
-        #[expect(clippy::map_err_ignore, reason = "an unparsable formula is #VALUE!")]
         let (mut ast, features) = parse_bound_with_features(
             source,
             &|name| self.sheet_handle(name),
             &|span| place_span(span, &self.tab_order()),
             &|written| self.bindings.tables.bind(written, at),
-        )
-        .map_err(|_| FormulaError::Value)?;
+        )?;
 
         if features.names {
             ast = self.bind_formula_names(ast, formula_sheet);

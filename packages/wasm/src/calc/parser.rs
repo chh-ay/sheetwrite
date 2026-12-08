@@ -836,21 +836,25 @@ pub(crate) fn parse_name(src: &str) -> Result<Ast, String> {
 /// [`parse_with_features`], binding sheet names to their stable handles,
 /// placing 3-D references and binding table references while the tree is
 /// built. During ingest, a formula of the same shape as one parsed before
-/// it gets a copy of that tree instead of a parse (`template`).
+/// it gets a copy of that tree instead of a parse (`template`). A formula
+/// that does not parse is `#VALUE!`; its caller stores the error, not the
+/// parser's message.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the store keeps #VALUE! for a formula that does not parse, not the message"
+)]
 pub(crate) fn parse_bound_with_features(
     src: &str,
     resolve: &SheetResolver<'_>,
     place_span: &SpanPlacer<'_>,
     bind_table: &TableBinder<'_>,
-) -> ParseResult {
-    parse_source(
-        src,
-        Some(SheetBinding {
-            resolve,
-            place_span,
-            bind_table,
-        }),
-    )
+) -> Result<(Ast, ParseFeatures), FormulaError> {
+    let binding = SheetBinding {
+        resolve,
+        place_span,
+        bind_table,
+    };
+    parse_source(src, Some(binding)).map_err(|_| FormulaError::Value)
 }
 
 /// Formula text without its surrounding space and leading `=`.
