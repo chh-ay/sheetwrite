@@ -140,6 +140,8 @@ impl<'t, 's> TokenView<'t, 's> {
                 if let Some(slot) = open.pop().and_then(|start| closes.get_mut(start)) {
                     *slot = index;
                 }
+            } else {
+                // Any other token leaves the nesting unchanged.
             }
         }
         Self { tokens, closes }
@@ -266,6 +268,8 @@ impl<'t, 's> TokenView<'t, 's> {
             } else if matches!(tok, Tok::Comma) {
                 arguments.push((first, at));
                 first = at + 1;
+            } else {
+                // A token inside the current argument.
             }
             at += 1;
         }
@@ -921,6 +925,8 @@ fn changed_singles_in(
         } else if let Some((_, operand_end)) = view.bytes(index + 1, end) {
             add_edit(&mut edits, (token.start, token.end, "_xlfn.SINGLE("));
             add_edit(&mut edits, (operand_end, operand_end, ")"));
+        } else {
+            // An operand with no source text stays as written.
         }
     }
     replaced(source, &edits)
