@@ -42,6 +42,7 @@ import { Route as TestFormulasEngineRouteImport } from './routes/test.formulas-e
 import { Route as TestGridMemoryRouteImport } from './routes/test.grid-memory'
 import { Route as TestIslandsRouteImport } from './routes/test.islands'
 import { Route as TestPrefetchRouteImport } from './routes/test.prefetch'
+import { Route as TestTimeIntelligenceRouteImport } from './routes/test.time-intelligence'
 import { Route as TestXlsxRouteImport } from './routes/test.xlsx'
 import { Route as TestFrameworkLifecycleFrameworkRouteImport } from './routes/test.framework-lifecycle.$framework'
 
@@ -211,6 +212,11 @@ const TestPrefetchRoute = TestPrefetchRouteImport.update({
   path: '/test/prefetch',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TestTimeIntelligenceRoute = TestTimeIntelligenceRouteImport.update({
+  id: '/test/time-intelligence',
+  path: '/test/time-intelligence',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestXlsxRoute = TestXlsxRouteImport.update({
   id: '/test/xlsx',
   path: '/test/xlsx',
@@ -255,6 +261,7 @@ export interface FileRoutesByFullPath {
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
@@ -292,6 +299,7 @@ export interface FileRoutesByTo {
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs': typeof DocsIndexRoute
   '/showcases': typeof ShowcasesIndexRoute
@@ -330,6 +338,7 @@ export interface FileRoutesById {
   '/test/grid-memory': typeof TestGridMemoryRoute
   '/test/islands': typeof TestIslandsRoute
   '/test/prefetch': typeof TestPrefetchRoute
+  '/test/time-intelligence': typeof TestTimeIntelligenceRoute
   '/test/xlsx': typeof TestXlsxRoute
   '/docs/': typeof DocsIndexRoute
   '/showcases/': typeof ShowcasesIndexRoute
@@ -369,6 +378,7 @@ export interface FileRouteTypes {
     | '/test/grid-memory'
     | '/test/islands'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs/'
     | '/showcases/'
@@ -406,6 +416,7 @@ export interface FileRouteTypes {
     | '/test/grid-memory'
     | '/test/islands'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs'
     | '/showcases'
@@ -443,6 +454,7 @@ export interface FileRouteTypes {
     | '/test/grid-memory'
     | '/test/islands'
     | '/test/prefetch'
+    | '/test/time-intelligence'
     | '/test/xlsx'
     | '/docs/'
     | '/showcases/'
@@ -481,6 +493,7 @@ export interface RootRouteChildren {
   TestGridMemoryRoute: typeof TestGridMemoryRoute
   TestIslandsRoute: typeof TestIslandsRoute
   TestPrefetchRoute: typeof TestPrefetchRoute
+  TestTimeIntelligenceRoute: typeof TestTimeIntelligenceRoute
   TestXlsxRoute: typeof TestXlsxRoute
   DocsIndexRoute: typeof DocsIndexRoute
   ShowcasesIndexRoute: typeof ShowcasesIndexRoute
@@ -720,6 +733,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof TestPrefetchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/test/time-intelligence': {
+      id: '/test/time-intelligence'
+      path: '/test/time-intelligence'
+      fullPath: '/test/time-intelligence'
+      preLoaderRoute: typeof TestTimeIntelligenceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test/xlsx': {
       id: '/test/xlsx'
       path: '/test/xlsx'
@@ -769,6 +789,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestGridMemoryRoute: TestGridMemoryRoute,
   TestIslandsRoute: TestIslandsRoute,
   TestPrefetchRoute: TestPrefetchRoute,
+  TestTimeIntelligenceRoute: TestTimeIntelligenceRoute,
   TestXlsxRoute: TestXlsxRoute,
   DocsIndexRoute: DocsIndexRoute,
   ShowcasesIndexRoute: ShowcasesIndexRoute,
