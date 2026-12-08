@@ -1442,6 +1442,7 @@ mod tests {
                 "=LOOKUP(2,1/(A1:A9<>\"\"),A1:A9)",
             ),
             ("=SUM(_xlfn.SINGLE(A1:A3))", "=SUM(@A1:A3)"),
+            ("=SUM(TRANSPOSE(A1:B2))", "=SUM(TRANSPOSE(@A1:B2))"),
         ];
         without_workbook(|shapes| {
             for (xlsx, shown) in cases {
@@ -1457,6 +1458,9 @@ mod tests {
                 "=SUM(A1:A3*B1:B3)",
                 "=INDEX(A1:A10,B1)",
                 "=A1:A10+@A1:A10",
+                // TRANSPOSE's argument is a value: a legacy formula
+                // intersects it, and Excel shows #VALUE!.
+                "=SUM(TRANSPOSE(A1:B2))",
             ] {
                 assert!(is_dynamic_array(formula, shapes), "{formula}");
             }
