@@ -69,16 +69,6 @@ fn is_array_argument(ast: &Ast, shapes: Shapes<'_>) -> bool {
     range_from_ast(ast, shapes.names()).is_some() || ast_produces_array(ast, shapes)
 }
 
-/// Excel shows a blank source cell as 0 in a reshaped array.
-fn output_value(value: &Value) -> Value {
-    match value {
-        Value::Blank => Value::Number(0.0),
-        other @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Error(_)) => {
-            other.clone()
-        }
-    }
-}
-
 enum StaticArgument {
     Omitted,
     Literal(f64),
@@ -420,9 +410,10 @@ impl Evaluation<'_, '_> {
         }
     }
 
+    /// The pad value; a blank stays blank, as a blank source cell does, and
+    /// shows as 0 only when it spills into a cell.
     fn pad(&mut self, index: usize) -> Value {
-        self.scalar(index)
-            .map_or(Value::Error(FormulaError::Na), |value| output_value(&value))
+        self.scalar(index).unwrap_or(Value::Error(FormulaError::Na))
     }
 }
 
@@ -509,7 +500,7 @@ impl Output {
                 return Err(FormulaError::Num);
             }
         }
-        self.values.push(output_value(value));
+        self.values.push(value.clone());
         Ok(())
     }
 }
