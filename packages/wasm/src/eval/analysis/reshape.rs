@@ -294,13 +294,13 @@ fn estimate(
 
 /// The result size of TOCOL or TOROW over `cells` source cells: exact when
 /// nothing is skipped and the scan order is known before evaluation.
-fn to_vector_estimate(function: Function, args: &[Ast], cells: usize) -> Estimate {
-    let keeps_all = match static_argument(args, 1) {
+fn to_vector_estimate(function: Function, arguments: &[Ast], cells: usize) -> Estimate {
+    let keeps_all = match static_argument(arguments, 1) {
         StaticArgument::Omitted => true,
         StaticArgument::Literal(ignore) => ignore.trunc() == 0.0,
         StaticArgument::Computed => false,
     };
-    let scan_is_static = !matches!(static_argument(args, 2), StaticArgument::Computed);
+    let scan_is_static = !matches!(static_argument(arguments, 2), StaticArgument::Computed);
     let is_column = function == Function::TOCOL;
     match (is_column, keeps_all && scan_is_static) {
         (true, true) => Estimate::Exact {
@@ -326,8 +326,8 @@ fn to_vector_estimate(function: Function, args: &[Ast], cells: usize) -> Estimat
 
 /// The result size of WRAPCOLS or WRAPROWS over `cells` source cells: exact
 /// for a vector source with a literal wrap count.
-fn wrap_estimate(function: Function, args: &[Ast], is_vector: bool, cells: usize) -> Estimate {
-    match static_argument(args, 1) {
+fn wrap_estimate(function: Function, arguments: &[Ast], is_vector: bool, cells: usize) -> Estimate {
+    match static_argument(arguments, 1) {
         StaticArgument::Literal(wrap_count) if is_vector && wrap_count.trunc() >= 1.0 => {
             let (wrap, length) = wrap_extent(cells, wrap_count.trunc());
             let (rows, cols) = if function == Function::WRAPROWS {
