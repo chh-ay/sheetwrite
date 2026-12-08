@@ -241,6 +241,25 @@ pub(super) struct Definition {
 pub(super) struct SheetFacts(Vec<(u32, NameFacts)>);
 
 impl Definition {
+    /// A name defined by `source`, parsed and sheet-resolved into `ast`, before
+    /// the bind pass fills its expression, shape and facts.
+    fn parsed(name: String, source: String, ast: Ast) -> Self {
+        let positional = is_positional(&ast);
+        Self {
+            name,
+            source,
+            ast,
+            expression: Ast::Missing,
+            positional,
+            nodes: Cell::new(None),
+            follows_names: true,
+            plain: false,
+            reach: NEVER_IN_PLACE,
+            sheet_shapes: None,
+            facts: NameFacts::default(),
+        }
+    }
+
     /// Whether the formula reads differently on some sheet; see
     /// [`Self::sheet_shapes`].
     const fn sheet_shapes(&self) -> bool {
@@ -1206,19 +1225,7 @@ impl CellStore {
         };
 
         let key = workbook_name_key(name);
-        let definition = Definition {
-            name: name.to_owned(),
-            source: source.to_owned(),
-            positional: is_positional(&ast),
-            ast,
-            expression: Ast::Missing,
-            nodes: Cell::new(None),
-            follows_names: true,
-            plain: false,
-            reach: NEVER_IN_PLACE,
-            sheet_shapes: None,
-            facts: NameFacts::default(),
-        };
+        let definition = Definition::parsed(name.to_owned(), source.to_owned(), ast);
         self.bindings.names.insert(
             name_scope,
             key.clone(),
@@ -1661,19 +1668,7 @@ impl CellStore {
             .and_then(|ast| self.resolve_sheets(ast).ok())
             .ok_or("invalid transferred defined name")?;
         let key = workbook_name_key(&name);
-        let definition = Definition {
-            positional: is_positional(&ast),
-            name: name.clone(),
-            source,
-            ast,
-            expression: Ast::Missing,
-            nodes: Cell::new(None),
-            follows_names: true,
-            plain: false,
-            reach: NEVER_IN_PLACE,
-            sheet_shapes: None,
-            facts: NameFacts::default(),
-        };
+        let definition = Definition::parsed(name.clone(), source, ast);
         self.bindings.names.insert(
             scope,
             key,

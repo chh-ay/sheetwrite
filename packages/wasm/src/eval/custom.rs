@@ -439,7 +439,6 @@ mod javascript {
 
     fn host_function(callback: HostCallback, volatile: bool) -> CustomFunction {
         CustomFunction {
-            volatile,
             implementation: Rc::new(move |arguments| {
                 let flat = FlatArguments::new(arguments);
                 value_from_tagged(callback.invoke(
@@ -451,6 +450,7 @@ mod javascript {
                     &flat.text_ends,
                 ))
             }),
+            volatile,
         }
     }
 

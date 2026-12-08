@@ -1985,13 +1985,9 @@ fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
 /// not to the source size (see the module docs). The output cells are read
 /// from it on demand.
 pub(crate) struct PivotCache {
-    definition: PivotDefinition,
     headers: Vec<Value>,
     row_axis: Axis,
     col_axis: Axis,
-    /// Value fields in output order, measures included. `definition.values`
-    /// holds only the aggregated ones, so the row loops never skip a slot.
-    outputs: Vec<PivotValue>,
     /// Leaf group of each source row on each axis, or `NO_GROUP`.
     row_leaf: Vec<u32>,
     col_leaf: Vec<u32>,
@@ -2047,6 +2043,10 @@ pub(crate) struct PivotCache {
     /// The value filters' unfiltered twin and the groups they hide; `None`
     /// without value filters.
     ranking: Option<Box<Ranking>>,
+    /// Value fields in output order, measures included. `definition.values`
+    /// holds only the aggregated ones, so the row loops never skip a slot.
+    outputs: Vec<PivotValue>,
+    definition: PivotDefinition,
     #[cfg(test)]
     pub(crate) aggregate_updates: usize,
     #[cfg(test)]
@@ -2706,10 +2706,10 @@ impl PivotCache {
             source_width,
             aggregated: plan.aggregated,
             formulas: plan.formulas,
+            pages: report_filters(&definition),
             page_misses: Vec::new(),
             page_bits: Vec::new(),
             ranking: None,
-            pages: report_filters(&definition),
             outputs,
             definition,
             #[cfg(test)]

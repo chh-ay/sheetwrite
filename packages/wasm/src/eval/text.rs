@@ -600,7 +600,7 @@ fn code(values: &FuncAccumulator) -> Value {
             .chars()
             .next()
             .map_or(Value::Error(FormulaError::Value), |ch| {
-                Value::number(ch as u32 as f64)
+                Value::number(f64::from(u32::from(ch)))
             }),
         Err(error) => Value::Error(error),
     }

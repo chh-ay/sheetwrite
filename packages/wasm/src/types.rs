@@ -814,11 +814,12 @@ impl FormulaEntry {
         // name or array: every flag below stays clear, and its reads are the
         // only metadata that needs a walk.
         if ast_is_plain(&ast) {
+            let reads = ReadSet::from_ast(&ast, names);
             let mut entry = Self {
-                flags: 0,
-                reads: ReadSet::from_ast(&ast, names),
                 ast: Some(ast),
                 source,
+                reads,
+                flags: 0,
             };
             entry.set_flag(Self::NAME_REFS, features.names);
             entry.set_source_error(missing_local.then_some(FormulaError::Ref));
@@ -833,10 +834,10 @@ impl FormulaEntry {
         let (reads, volatile) = formula_metadata(&ast, names, contains_let, features.names);
 
         let mut entry = Self {
-            flags: 0,
             ast: None,
             source,
             reads,
+            flags: 0,
         };
 
         entry.set_volatile(volatile);
@@ -926,12 +927,12 @@ impl FormulaEntry {
             RefFlags::default(),
         );
         Self {
+            ast: Some(ast),
+            source: String::new(),
             reads: ReadSet {
                 cells: vec![target],
                 ranges: Vec::new(),
             },
-            ast: Some(ast),
-            source: String::new(),
             flags: Self::REFERENCE,
         }
     }
@@ -1062,9 +1063,9 @@ impl FormulaEntry {
     pub(crate) fn rebound(&mut self, names: NameScope<'_>) -> Option<Self> {
         let ast = self.ast.take()?;
         let features = ParseFeatures {
-            detached_sheets: true,
-            table_refs: self.uses_tables(),
             names: self.uses_names(),
+            table_refs: self.uses_tables(),
+            detached_sheets: true,
             #[cfg(feature = "analysis")]
             pivot_data: self.calls_pivot_data(),
             ..ParseFeatures::default()

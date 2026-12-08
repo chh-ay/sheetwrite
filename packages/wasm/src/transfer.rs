@@ -175,9 +175,8 @@ pub(crate) struct Reader<'a> {
     offset: usize,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 impl<'a> Reader<'a> {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn new(bytes: &'a [u8], tag: u32) -> TransferResult<Self> {
         let mut input = Self { bytes };
 
@@ -187,13 +186,17 @@ impl<'a> Reader<'a> {
 
         Ok(input)
     }
+}
 
+#[cfg(any(target_arch = "wasm32", test))]
+impl Reader<'_> {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn new(source: js_sys::Uint8Array, tag: u32) -> TransferResult<Self> {
+        let length = source.length() as usize;
         let mut input = Self {
             _native_borrow: std::marker::PhantomData,
-            length: source.length() as usize,
             source,
+            length,
             buffer: Vec::new(),
             offset: 0,
         };

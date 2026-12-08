@@ -331,8 +331,8 @@ impl QueryBatch {
     fn from_batch(batch: Batch) -> Result<Self, Diagnostic> {
         let rows = flat_index(batch.row_count())?;
         Ok(Self {
-            rows,
             columns: batch.columns.into_iter().map(Some).collect(),
+            rows,
         })
     }
 }

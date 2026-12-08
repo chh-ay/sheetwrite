@@ -800,7 +800,7 @@ impl CellStore {
                 col
             }
         };
-        Ok(Value::number(coordinate as f64 + 1.0))
+        Ok(Value::number(f64::from(coordinate) + 1.0))
     }
 
     /// ROWS or COLUMNS(array). A written reference has its shape without its
