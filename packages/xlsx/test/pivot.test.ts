@@ -552,6 +552,8 @@ describe("XLSX pivot tables", () => {
         `A1:${last}`,
         ...offsets,
       ]);
+      // Excel 2010's setting that leaves out the Values row, as Sheetwrite lays the output out.
+      expect(partText(saved, TABLE_ONE)).toContain('hideValuesRow="1"');
       expect(packageProblems(saved)).toEqual([]);
     },
   );
@@ -951,6 +953,8 @@ describe("XLSX worksheet slicers and timelines", () => {
     expect(partText(saved, "xl/workbook.xml")).toContain(
       '<definedName name="Slicer_Region">#N/A</definedName>',
     );
+    // Excel keeps a pivot's slicers and timelines only when the pivot is newer than Excel 2007's.
+    expect(packageProblems(saved)).toEqual([]);
     const report = sheetNamed(await fromXlsxWorkbook(saved), "Report");
     expect(report.pivots).toEqual([pivot]);
     expect(report.slicers).toEqual(slicers);
