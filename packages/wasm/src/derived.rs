@@ -10,7 +10,8 @@ const BOOL_TAG_PREFIX: u64 = 0xFFFD;
 const BLANK_TAG_PREFIX: u64 = 0xFFFE;
 
 const ERROR_TAG: u64 = ERROR_TAG_PREFIX << 48;
-const ERROR_SLOT_MASK: u64 = u16::MAX as u64;
+/// `u16::MAX`: an error slot fills the low 16 bits.
+const ERROR_SLOT_MASK: u64 = 0xFFFF;
 const BOOL_TAG: u64 = BOOL_TAG_PREFIX << 48;
 const BLANK_TAG: u64 = BLANK_TAG_PREFIX << 48;
 

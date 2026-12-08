@@ -23,7 +23,7 @@ use super::super::matrix::{
     argument_range, range_from_ast, EvalMatrix, SPILL_MAX_RECOMPUTE_CELLS, UNKNOWN_SIZE_PRECHARGE,
 };
 use super::super::value::number_from_value;
-use super::super::{settled_cell_value, EvalAt, EvalPass};
+use super::super::{calc_reason::CalcReason, settled_cell_value, EvalAt, EvalPass};
 use crate::calc::{Ast, Func, LambdaDefinition};
 use crate::cells::payload_num;
 use crate::families::Module;
@@ -419,7 +419,7 @@ pub(crate) fn parameter_value(
         // Shape analysis binds shapes only; it never reads a value.
         Some(Slot::Shaped { .. }) => Value::Error(FormulaError::Value),
         // A LAMBDA is not a value, as `=LAMBDA(x,x)` is not.
-        Some(Slot::Closure { .. }) => Value::Error(FormulaError::Calc),
+        Some(Slot::Closure { .. }) => Value::Error(CalcReason::Lambda.error()),
         None => Value::Error(FormulaError::Name),
     }
 }
@@ -1066,7 +1066,7 @@ impl<'a, 'p> Context<'a, 'p> {
         if ast_produces_array(body, self.shapes()) {
             let matrix = self.matrix(body)?;
             if matrix.values.len() != 1 {
-                return Err(FormulaError::Calc);
+                return Err(CalcReason::NestedArray.error());
             }
             Ok(matrix.into_first())
         } else {
@@ -1115,7 +1115,7 @@ fn evaluate_family(
     };
     let result = match invocation {
         Invocation::Helper(Function::LAMBDA) => match arguments.split_last() {
-            Some((_, parameters)) if valid_parameters(parameters) => Err(FormulaError::Calc),
+            Some((_, names)) if valid_parameters(names) => Err(CalcReason::Lambda.error()),
             _ => Err(FormulaError::Value),
         },
         Invocation::Helper(Function::ISOMITTED) if arguments.len() == 1 => {
@@ -1421,7 +1421,7 @@ impl Context<'_, '_> {
         if ast_produces_array(expression, self.shapes()) {
             let matrix = self.matrix(expression)?;
             if matrix.values.len() != 1 {
-                return Err(FormulaError::Calc);
+                return Err(CalcReason::NestedArray.error());
             }
             Ok(matrix.into_first())
         } else {

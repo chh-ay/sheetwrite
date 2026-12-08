@@ -144,6 +144,19 @@ export function literalFromCell(
     return { kind: "literal", value: serial };
   }
   if (type === "e") {
+    // Excel saves its newer errors as `#VALUE!` with `vm` naming a rich value
+    // that holds the error; one Sheetwrite has no equivalent for keeps the
+    // saved error.
+    if (cell.vm !== undefined) {
+      const rich_error = context.richErrorCodes?.[Number(cell.vm) - 1];
+      if (rich_error !== undefined) return { kind: "error", error: rich_error };
+      emitWarning(context, {
+        code: "unsupported-cell-value",
+        message: `Excel error without a Sheetwrite equivalent was read as its saved ${value_text}`,
+        sheet,
+        cell: address,
+      });
+    }
     // One of the error constants a user can type is an error value, as in Excel.
     const error = CELL_ERROR_CODES.find((code) => code === value_text);
     if (error !== undefined) return { kind: "error", error };

@@ -6,7 +6,7 @@ import type { HostFunctionHooks } from "../store/data-engine.js";
 import { storeEngine } from "../store/engine-registry.js";
 import type { Store } from "../types/store.js";
 import { type HostCall, hostCall } from "./host-call.js";
-import type { FormulaFunction, FormulaFunctionMetadata } from "./types.js";
+import type { BuiltInFunctionTable, FormulaFunction, FormulaFunctionMetadata } from "./types.js";
 
 /** Row flag bit; `scripts/formula-docs.ts` writes the same bit. */
 const FUNCTION_FLAG_VOLATILE = 1;
@@ -109,11 +109,13 @@ function frozen_metadata(metadata: FormulaFunctionMetadata): FormulaFunctionMeta
 async function built_in_functions(): Promise<FormulaFunctionMetadata[]> {
   const { BUILT_IN_FUNCTIONS, ARGUMENT_CHOICES } =
     await import("../generated/function-metadata.js");
+  // The decoder reads the declared row layout, not whatever the generated module infers.
+  const table: BuiltInFunctionTable = BUILT_IN_FUNCTIONS;
 
-  return BUILT_IN_FUNCTIONS.functions.flatMap(([name, family, profile, flags, names]) => {
-    const family_title = BUILT_IN_FUNCTIONS.families[family];
-    const signature = BUILT_IN_FUNCTIONS.profiles[profile];
-    const argument_names = BUILT_IN_FUNCTIONS.argumentNames[names];
+  return table.functions.flatMap(([name, family, profile, flags, names]) => {
+    const family_title = table.families[family];
+    const signature = table.profiles[profile];
+    const argument_names = table.argumentNames[names];
     if (family_title === undefined || signature === undefined || argument_names === undefined) {
       return [];
     }

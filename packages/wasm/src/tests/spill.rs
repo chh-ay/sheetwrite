@@ -2,6 +2,7 @@
 //! spill references and spills sized from cells.
 
 use super::*;
+use crate::convert::{f64_from_usize, u32_from_usize};
 
 #[test]
 fn dynamic_arrays_spill_resize_obstruct_persist_and_invalidate_dependents() {
@@ -78,7 +79,7 @@ fn dynamic_array_errors_and_resource_caps_fail_closed() {
     let mut store = CellStore::new();
     let sheet = store.add_sheet(4, 4);
     for row in 0..4 {
-        store.set_number(sheet, row, 0, row as f64, 0);
+        store.set_number(sheet, row, 0, f64_from_usize(row), 0);
         store.set_bool(sheet, row, 1, false, 0);
     }
     store.set_formula(sheet, 0, 2, "=FILTER(A1:A4,B1:B4)", 0);
@@ -105,7 +106,7 @@ fn spill_ownership_budget_is_store_wide_atomic_and_released() {
     let second = store.add_sheet(2, 3);
     for sheet in [first, second] {
         for row in 0..3 {
-            store.set_number(sheet, row, 0, row as f64 + 1.0, 0);
+            store.set_number(sheet, row, 0, f64_from_usize(row) + 1.0, 0);
         }
         store.set_formula(sheet, 0, 1, "=A1:A3", 0);
     }
@@ -221,8 +222,8 @@ mod spill_query_fixtures {
         let sheet = store.add_sheet(2, ROWS);
         store.set_formula(sheet, 0, 0, "=SEQUENCE(4096,2,8192,-1)", 0);
         store.recompute(sheet);
-        let ascending: Vec<u32> = (0..ROWS as u32).rev().collect();
-        let descending: Vec<u32> = (0..ROWS as u32).collect();
+        let ascending: Vec<u32> = (0..u32_from_usize(ROWS)).rev().collect();
+        let descending: Vec<u32> = (0..u32_from_usize(ROWS)).collect();
 
         for col in [0, 1] {
             assert_eq!(store.sort_rows_multi(sheet, &[col], &[1], &[]), ascending);
@@ -343,7 +344,7 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
         let sheet = store.add_sheet(10, 60);
         store.set_number(sheet, 0, 9, 3.0, 0);
         for row in 0..20 {
-            store.set_number(sheet, row, 8, (row + 1) as f64, 0);
+            store.set_number(sheet, row, 8, f64_from_usize(row + 1), 0);
         }
         // Six copies stacked in column A, far enough apart to spill freely.
         for copy in 0..6 {
@@ -360,7 +361,7 @@ fn array_sizes_read_from_cells_spill_in_every_formula_of_a_pass() {
             );
             assert_eq!(
                 store.spill_anchor_row(sheet, anchor + 1, 0),
-                anchor as u32,
+                u32_from_usize(anchor),
                 "{source} copy {copy}"
             );
         }
