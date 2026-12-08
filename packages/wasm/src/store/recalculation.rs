@@ -204,6 +204,7 @@ impl CellStore {
 #[cfg(test)]
 mod tests {
     use super::{Recalculation, MAX_RECTS};
+    use crate::convert::u32_from_usize;
     use crate::graph::DirtyRect;
     use crate::store::CellStore;
 
