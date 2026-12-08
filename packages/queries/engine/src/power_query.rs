@@ -42,7 +42,7 @@ impl Strings {
 /// Section text, member names, and differences as (query, step or `NO_COLUMN`, code) triples.
 #[wasm_bindgen(js_name = PowerQuerySection)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -89,7 +89,7 @@ impl PowerQuerySection {
 
 /// Writes saved queries, encoded as query-list lanes, as one M section.
 #[wasm_bindgen(js_name = emitPowerQuery)]
-#[allow(unreachable_pub, reason = "a wasm-bindgen export")]
+#[expect(unreachable_pub, reason = "a wasm-bindgen export")]
 pub fn emit_power_query(
     codes: &[u32],
     numbers: &[f64],
@@ -134,7 +134,7 @@ pub fn emit_power_query(
 /// (start, end) byte spans with name, reason and detail strings.
 #[wasm_bindgen(js_name = PowerQueryImport)]
 #[derive(Debug)]
-#[allow(
+#[expect(
     unnameable_types,
     reason = "a wasm-bindgen export that only JavaScript names"
 )]
@@ -186,7 +186,7 @@ impl PowerQueryImport {
 
 /// Reads an M section document without evaluating it.
 #[wasm_bindgen(js_name = importPowerQuery)]
-#[allow(unreachable_pub, reason = "a wasm-bindgen export")]
+#[expect(unreachable_pub, reason = "a wasm-bindgen export")]
 pub fn import_power_query(text: &str) -> Result<PowerQueryImport, JsValue> {
     if text.len() > MAX_SECTION_BYTES {
         return Err(error(Diagnostic::limit()));

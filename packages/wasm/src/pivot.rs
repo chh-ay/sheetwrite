@@ -1460,7 +1460,7 @@ fn grow_partials(partials: &mut [f64], start_count: usize, number: f64, carry: &
 /// Moves the whole carry units out of `number` and returns their signed
 /// count. Each subtraction is exact: the unit is a multiple of the ulp of
 /// `number`, and the difference is smaller than `number`.
-#[allow(
+#[expect(
     clippy::while_float,
     reason = "each step takes one whole unit off `number` exactly, so its size falls below the unit"
 )]
@@ -1542,23 +1542,15 @@ struct Partial {
     numbers: u32,
     nonblank: u32,
     /// Error rows by source row: the first one is the aggregate's error.
-    #[allow(
-        clippy::box_collection,
-        reason = "Error-free partials retain one pointer, not an inline tree header"
-    )]
     #[expect(
         clippy::type_complexity,
-        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+        reason = "an optional boxed map: error-free partials keep one pointer, not an inline tree header; a named wrapper would add nothing"
     )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
-    #[allow(
-        clippy::box_collection,
-        reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
-    )]
     #[expect(
         clippy::type_complexity,
-        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+        reason = "an optional boxed map: SUM, COUNT and AVERAGE partials keep one pointer, not an unused tree header; a named wrapper would add nothing"
     )]
     multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
@@ -1969,13 +1961,9 @@ fn field_type(source: &impl PivotSource, field: usize) -> (u8, u8) {
 /// not to the source size (see the module docs). The output cells are read
 /// from it on demand.
 pub(crate) struct PivotCache {
-    definition: PivotDefinition,
     headers: Vec<Value>,
     row_axis: Axis,
     col_axis: Axis,
-    /// Value fields in output order, measures included. `definition.values`
-    /// holds only the aggregated ones, so the row loops never skip a slot.
-    outputs: Vec<PivotValue>,
     /// Leaf group of each source row on each axis, or `NO_GROUP`.
     row_leaf: Vec<u32>,
     col_leaf: Vec<u32>,
@@ -2031,6 +2019,10 @@ pub(crate) struct PivotCache {
     /// The value filters' unfiltered twin and the groups they hide; `None`
     /// without value filters.
     ranking: Option<Box<Ranking>>,
+    /// Value fields in output order, measures included. `definition.values`
+    /// holds only the aggregated ones, so the row loops never skip a slot.
+    outputs: Vec<PivotValue>,
+    definition: PivotDefinition,
     #[cfg(test)]
     pub(crate) aggregate_updates: usize,
     #[cfg(test)]
@@ -2690,10 +2682,10 @@ impl PivotCache {
             source_width,
             aggregated: plan.aggregated,
             formulas: plan.formulas,
+            pages: report_filters(&definition),
             page_misses: Vec::new(),
             page_bits: Vec::new(),
             ranking: None,
-            pages: report_filters(&definition),
             outputs,
             definition,
             #[cfg(test)]

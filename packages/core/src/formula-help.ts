@@ -775,7 +775,7 @@ export class FormulaHelp {
 
     const list = this.list ?? document.createElement("div");
     list.className = "sheetwrite-menu sheetwrite-assist";
-    list.dataset.size = "sm";
+    list.dataset.density = "compact";
     list.id = `${this.id}-list`;
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", "Formula AutoComplete");
@@ -901,7 +901,7 @@ export class FormulaHelp {
         {
           type: "button",
           className: "sheetwrite-button sheetwrite-formula-fix",
-          "data-size": "sm",
+          "data-density": "compact",
           title: "Tab",
         },
         fix.label,

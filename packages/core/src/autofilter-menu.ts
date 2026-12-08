@@ -434,7 +434,7 @@ export class AutoFilterMenu {
     const kept = request.kept === null ? values : request.kept;
     const root = h("div", {
       className: "sheetwrite-autofilter sheetwrite-menu sheetwrite-scope",
-      "data-size": "sm",
+      "data-density": "compact",
       role: "dialog",
       "aria-label": `Filter ${request.header}`,
     });
@@ -663,7 +663,7 @@ export class AutoFilterMenu {
   private button(label: string, run: () => void): HTMLButtonElement {
     const button = h(
       "button",
-      { type: "button", className: "sheetwrite-button", "data-size": "sm" },
+      { type: "button", className: "sheetwrite-button", "data-density": "compact" },
       label,
     );
     button.addEventListener("click", run);
@@ -677,7 +677,7 @@ export class AutoFilterMenu {
       {
         type: "submit",
         className: "sheetwrite-button sheetwrite-autofilter-ok",
-        "data-size": "sm",
+        "data-density": "compact",
         "data-variant": "primary",
       },
       "OK",
@@ -798,7 +798,7 @@ export class AutoFilterMenu {
       pivot.fields.map((name, index) => [String(index), name] as const),
       String(pivot.field),
     );
-    select.dataset.size = "sm";
+    select.dataset.density = "compact";
     select.addEventListener("change", () => {
       this.dismiss();
       pivot.selectField(Number(select.value));
@@ -841,7 +841,7 @@ export class AutoFilterMenu {
       const element = h("input", {
         type: "text",
         className: "sheetwrite-input",
-        "data-size": "sm",
+        "data-density": "compact",
         "aria-label": label,
       });
       element.value =
@@ -854,7 +854,7 @@ export class AutoFilterMenu {
       value: string,
     ) => {
       const select = dropdown(options, value);
-      select.dataset.size = "sm";
+      select.dataset.density = "compact";
       select.setAttribute("aria-label", label);
       return select;
     };
@@ -1073,12 +1073,12 @@ export class AutoFilterMenu {
       choices.push([value, (kind === "date" && DATE_OP_LABELS[value]) || label]);
     }
     const select = dropdown(choices, op ?? "");
-    select.dataset.size = "sm";
+    select.dataset.density = "compact";
     select.setAttribute("aria-label", `Condition ${index}`);
     const input = h("input", {
       type: "text",
       className: "sheetwrite-input",
-      "data-size": "sm",
+      "data-density": "compact",
       "aria-label": `Value ${index}`,
     });
     if (condition && session) {

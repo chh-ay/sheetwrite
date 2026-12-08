@@ -25,6 +25,13 @@ use super::{current_formula_origin, placed_range, EvalAt, EvalPass};
 pub(super) type AreaRange = Result<(CellRange, usize), FormulaError>;
 
 /// The area that INDEX reads.
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        variant_size_differences,
+        reason = "a 16-byte stack value per INDEX call; boxing the range would allocate on every call"
+    )
+)]
 pub(super) enum IndexArea<'a> {
     /// A reference, resolved for the cell being evaluated.
     Range(CellRange),

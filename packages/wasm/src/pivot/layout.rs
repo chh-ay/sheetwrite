@@ -818,6 +818,17 @@ fn output_shape(
     })
 }
 
+/// The value slots on the column axis: every value field when the Σ Values
+/// field is on columns, and the one value field when no label column holds
+/// the corner, so its caption heads a column.
+const fn column_value_slots(values_on_rows: bool, values: u16, label_cols: usize) -> u16 {
+    if !values_on_rows && (values > 1 || (values == 1 && label_cols == 0)) {
+        values
+    } else {
+        0
+    }
+}
+
 impl PivotCache {
     /// The output shape and order. Fails with `#NUM!` past
     /// [`MAX_PIVOT_OUTPUT_CELLS`].
@@ -843,11 +854,7 @@ impl PivotCache {
         let (level_columns, column_levels) = label_columns(&row_levels, options);
         let label_cols = column_levels.len();
 
-        let col_values = if !values_on_rows && (values > 1 || (values == 1 && label_cols == 0)) {
-            values
-        } else {
-            0
-        };
+        let col_values = column_value_slots(values_on_rows, values, label_cols);
         let col_levels = axis_levels(
             definition.columns.len(),
             col_values,
@@ -876,19 +883,15 @@ impl PivotCache {
         let (shown_rows, row_groups) = shown_groups(&row_lines, self.row_axis.groups.len());
         let (shown_cols, col_groups) = shown_groups(&col_lines, self.col_axis.groups.len());
         let shown = self.shown_values(&row_groups, &col_groups, &orders);
+        let row_positions = line_positions(&row_lines, self.row_axis.groups.len(), row_slots);
+        let col_positions = line_positions(&col_lines, self.col_axis.groups.len(), col_slots);
         Ok(PivotLayout {
-            shown,
-            shown_rows,
-            shown_width: col_groups.len(),
-            shown_cols,
             rows: shape.rows,
             cols: shape.cols,
             header_rows: shape.header_rows,
             page_rows: shape.page_rows,
             label_cols,
             placeholder: shape.placeholder,
-            row_positions: line_positions(&row_lines, self.row_axis.groups.len(), row_slots),
-            col_positions: line_positions(&col_lines, self.col_axis.groups.len(), col_slots),
             row_lines,
             col_lines,
             row_levels,
@@ -900,7 +903,13 @@ impl PivotCache {
             values_on_rows,
             row_slots,
             col_slots,
+            row_positions,
+            col_positions,
             pages,
+            shown,
+            shown_rows,
+            shown_cols,
+            shown_width: col_groups.len(),
         })
     }
 

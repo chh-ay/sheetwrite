@@ -156,7 +156,7 @@ impl DiffKernel {
     }
 
     /// Record that `author` wrote rows `r0..=r1` and columns `c0..=c1`.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the rectangle as numbers, without building an object per call"
     )]
@@ -219,7 +219,7 @@ impl DiffKernel {
     /// of the next cell to compare: `rows * cols` when the piece is done, less
     /// when the page filled up first. A piece that does not lie inside the
     /// loaded windows is skipped and reported done, as for an unknown slot.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the piece as numbers, without building an object per call"
     )]

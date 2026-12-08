@@ -5,7 +5,7 @@ use super::*;
 /// The legacy statistics names: their examples, closed forms worked by
 /// hand, their remarks, and references read like their successors.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn legacy_statistics_names() {
     assert_results(&[

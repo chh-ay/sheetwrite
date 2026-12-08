@@ -1910,10 +1910,10 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
         source: fixture.flat,
         last_row: 31,
         last_col: 3,
+        anchor: (1, 0),
         rows: &[0],
         value_field: 2,
         aggregations: &[SUM],
-        anchor: (1, 0),
         ..PivotPayload::default()
     }
     .numbers();
@@ -1939,10 +1939,10 @@ fn related_pivot_output_over_a_related_table_spills() {
         source: fixture.flat,
         last_row: 31,
         last_col: 3,
+        anchor: (2, 1),
         rows: &[0],
         value_field: 1,
         aggregations: &[SUM],
-        anchor: (2, 1),
         ..PivotPayload::default()
     }
     .numbers();

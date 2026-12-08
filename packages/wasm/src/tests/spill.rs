@@ -231,11 +231,11 @@ mod spill_query_fixtures {
         store.recompute(sheet);
 
         assert_eq!(
-            store.sort_rows_multi(sheet, &[0, 1], &[1, 1], &[]),
+            store.sort_rows_multi(sheet, &[0, 1], &[1, 1], &[], &[], Vec::new()),
             vec![1, 3, 2, 0]
         );
         assert_eq!(
-            store.sort_rows_multi(sheet, &[0, 1], &[0, 1], &[]),
+            store.sort_rows_multi(sheet, &[0, 1], &[0, 1], &[], &[], Vec::new()),
             vec![2, 0, 1, 3]
         );
     }
@@ -251,8 +251,14 @@ mod spill_query_fixtures {
         let descending: Vec<u32> = (0..u32_from_usize(ROWS)).collect();
 
         for col in [0, 1] {
-            assert_eq!(store.sort_rows_multi(sheet, &[col], &[1], &[]), ascending);
-            assert_eq!(store.sort_rows_multi(sheet, &[col], &[0], &[]), descending);
+            assert_eq!(
+                store.sort_rows_multi(sheet, &[col], &[1], &[], &[], Vec::new()),
+                ascending
+            );
+            assert_eq!(
+                store.sort_rows_multi(sheet, &[col], &[0], &[], &[], Vec::new()),
+                descending
+            );
         }
     }
 }

@@ -7,7 +7,7 @@ use crate::pivot::Form;
 
 impl Payload<'_> {
     /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
-    #[allow(
+    #[expect(
         clippy::option_option,
         reason = "the outer `None` is a malformed payload, the inner one an absent text, as `Payload` reads every slot"
     )]
