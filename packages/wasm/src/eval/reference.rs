@@ -399,7 +399,7 @@ impl CellStore {
             }
             #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => {
-                let body = &mut std::rc::Rc::make_mut(definition).body;
+                let body = &mut Rc::make_mut(definition).body;
                 self.rewrite_deferred(std::slice::from_mut(body), sheet, pass, depth);
             }
             // The copy is only evaluated, never written back, so the name's

@@ -78,8 +78,8 @@ fn paged_sheet_allocates_lazily_and_evicts_only_clean_chunks() {
     );
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0]);
-    crate::tests::write_number_column(&mut store, sheet, 0, 4096, &[2.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0]);
+    write_number_column(&mut store, sheet, 0, 4096, &[2.0]);
     store.commit_sources();
     let loaded = store.paged_stats(sheet);
     assert_eq!(loaded[0], 2.0);
@@ -90,8 +90,8 @@ fn paged_sheet_allocates_lazily_and_evicts_only_clean_chunks() {
     // the page budget and evict the older chunks; the local edit stays.
     store.set_number(sheet, 0, 0, 10.0, 0);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 8192, &[3.0]);
-    crate::tests::write_number_column(&mut store, sheet, 0, 12288, &[4.0]);
+    write_number_column(&mut store, sheet, 0, 8192, &[3.0]);
+    write_number_column(&mut store, sheet, 0, 12288, &[4.0]);
     store.commit_sources();
     let evicted = store.paged_stats(sheet);
     assert_eq!(evicted[0], 2.0);
@@ -111,20 +111,20 @@ fn viewport_and_mapped_read_pins_have_independent_lifetimes() {
     store.pin_read_window(sheet, 0, 1, &[8], &[0]);
     store.begin_page_load();
     for row in [4, 8] {
-        crate::tests::write_number_column(&mut store, sheet, 0, row, &[f64_from_usize(row) + 1.0]);
+        write_number_column(&mut store, sheet, 0, row, &[f64_from_usize(row) + 1.0]);
     }
     store.commit_sources();
 
     store.pin_read_window(sheet, 0, 0, &[], &[]);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 12, &[13.0]);
+    write_number_column(&mut store, sheet, 0, 12, &[13.0]);
     store.commit_sources();
     assert_close(number(&store, sheet, 4, 0), 5.0);
     assert_eq!(store.cell_state(sheet, 8, 0), 0);
 
     store.pin_viewport_bands(sheet, &[]);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 16, &[17.0]);
+    write_number_column(&mut store, sheet, 0, 16, &[17.0]);
     store.commit_sources();
     assert_eq!(store.cell_state(sheet, 4, 0), 0);
 }
@@ -135,8 +135,8 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
     let sheet = store.add_paged_sheet(3, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
-    crate::tests::write_number_column(&mut store, sheet, 2, 0, &[5.0, 6.0, 7.0, 8.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, sheet, 2, 0, &[5.0, 6.0, 7.0, 8.0]);
     store.commit_sources();
 
     assert!(store.columns_fully_loaded(sheet, 0, 4, &[0]));
@@ -160,9 +160,9 @@ fn columns_fully_loaded_tracks_disjoint_columns_holes_bounds_and_sparse_accounti
 
     // Loading every remaining cell makes the sheet fully loaded.
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 4, &[0.0; 4]);
-    crate::tests::write_number_column(&mut store, sheet, 1, 0, &[0.0; 8]);
-    crate::tests::write_number_column(&mut store, sheet, 2, 4, &[0.0; 4]);
+    write_number_column(&mut store, sheet, 0, 4, &[0.0; 4]);
+    write_number_column(&mut store, sheet, 1, 0, &[0.0; 8]);
+    write_number_column(&mut store, sheet, 2, 4, &[0.0; 4]);
     store.commit_sources();
     assert!(store.is_fully_loaded(sheet));
 }
@@ -172,7 +172,7 @@ fn scalar_index_only_waits_for_its_selected_paged_cell() {
     let mut store = CellStore::new();
     let sheet = store.add_paged_sheet(3, 6000, 4096, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[17.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[17.0]);
     store.commit_sources();
     store.set_formula(sheet, 0, 1, "=INDEX(A1:A6000,1)", 0);
     store.set_formula(sheet, 0, 2, "=INDEX(A1:A6000,5001)", 0);
@@ -184,7 +184,7 @@ fn scalar_index_only_waits_for_its_selected_paged_cell() {
     );
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
+    write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
     store.commit_sources();
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 17.0);
@@ -210,7 +210,7 @@ fn paged_formulas_propagate_loading_until_dependencies_arrive() {
     );
 
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
+    write_number_column(&mut store, sheet, 0, 5000, &[41.0]);
     store.commit_sources();
     store.recompute(sheet);
     assert_close(number(&store, sheet, 0, 1), 42.0);
@@ -358,8 +358,8 @@ fn loaded_spans_cover_loaded_and_dirty_rows_inside_the_sheet() {
     let mut store = CellStore::new();
     let sheet = store.add_paged_sheet(3, 8, 4, 1_000_000, DEFAULT_MAX_PAGED_DIRTY_CELLS);
     store.begin_page_load();
-    crate::tests::write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
-    crate::tests::write_number_column(&mut store, sheet, 1, 2, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, sheet, 0, 0, &[1.0, 2.0, 3.0, 4.0]);
+    write_number_column(&mut store, sheet, 1, 2, &[1.0, 2.0, 3.0, 4.0]);
     store.commit_sources();
     // A local edit is loaded but dirty; both states belong in a run.
     store.set_number(sheet, 7, 0, 9.0, 0);

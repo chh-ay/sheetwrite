@@ -138,7 +138,7 @@ fn range_sheet_and_name_edits_with_missing_targets_are_refused() {
                 &[],
                 &[],
             ),
-            crate::store::BLOCK_INVALID
+            store::BLOCK_INVALID
         );
         assert!(!store.clear_range(99, 0, 0, 0, 0, true, true));
         assert!(store.range_style_ids(99, 0, 0, 0, 0).is_empty());
@@ -237,8 +237,8 @@ fn string_collection_waits_for_a_commit_and_bounds_committed_overwrites() {
     for cycle in 0..4 {
         commit_string_overwrites(&mut store, sheet, cycle);
         let memory = store.memory_stats();
-        let utf8_bytes = memory[3 + crate::memory::STRING_POOL_UTF8 * 3];
-        let span_bytes = memory[3 + crate::memory::STRING_POOL_SPANS * 3];
+        let utf8_bytes = memory[3 + memory::STRING_POOL_UTF8 * 3];
+        let span_bytes = memory[3 + memory::STRING_POOL_SPANS * 3];
         assert!(utf8_bytes + span_bytes < 600_000.0);
         commit_clear(&mut store, sheet);
     }

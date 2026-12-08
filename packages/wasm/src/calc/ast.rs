@@ -270,7 +270,7 @@ pub(crate) enum Ast {
         private_interfaces,
         reason = "LAMBDA definitions are not part of the public AST API"
     )]
-    Lambda(std::rc::Rc<LambdaDefinition>),
+    Lambda(Rc<LambdaDefinition>),
     /// The literal pattern of a REGEX call, shared by every formula in the
     /// store with the same pattern text. Its compiled programs live as long
     /// as the formulas that hold it.
@@ -279,7 +279,7 @@ pub(crate) enum Ast {
         private_interfaces,
         reason = "shared patterns are not part of the public AST API"
     )]
-    RegexPattern(std::rc::Rc<crate::eval::regex_patterns::SharedPattern>),
+    RegexPattern(Rc<crate::eval::regex_patterns::SharedPattern>),
     /// A name the store does not bind: as parsed, a LET or LAMBDA name, or
     /// a defined name before binding.
     Name(Box<str>),
@@ -340,7 +340,7 @@ pub(crate) enum Ast {
 assert_size!(Ast, 24);
 // The node shape lives in the padding of the call and operator variants.
 const _: () = assert!(
-    std::mem::size_of::<NodeShape>() == 1,
+    size_of::<NodeShape>() == 1,
     "NodeShape must fit in the padding of Ast::Func and the operators"
 );
 
@@ -556,7 +556,7 @@ impl Ast {
             // Writing through a shared definition gives this formula its own
             // copy; outside evaluation no closure shares it.
             #[cfg(feature = "analysis")]
-            Self::Lambda(definition) => visit(&mut std::rc::Rc::make_mut(definition).body),
+            Self::Lambda(definition) => visit(&mut Rc::make_mut(definition).body),
             #[cfg(feature = "analysis")]
             Self::RegexPattern(_) => false,
             Self::LetName { .. } => false,
@@ -599,7 +599,7 @@ impl Ast {
             Self::Str(value) => {
                 // The shared string owns its strong and weak counts as well
                 // as its UTF-8 bytes; the inline Rc handle is in the AST root.
-                let allocated = value.len().saturating_add(2 * std::mem::size_of::<usize>());
+                let allocated = value.len().saturating_add(2 * size_of::<usize>());
                 out.add_payload(value.len(), allocated);
             }
             Self::Name(value) => out.add_payload(value.len(), value.len()),
@@ -607,7 +607,7 @@ impl Ast {
             // The store's name table holds the name's definitions.
             Self::DefinedName(..) => {}
             Self::UnresolvedStructured(value) => {
-                let bytes = std::mem::size_of::<UnresolvedStructuredRef>();
+                let bytes = size_of::<UnresolvedStructuredRef>();
                 out.add_payload(bytes, bytes);
                 if let Some(name) = &value.table_name {
                     add_string_memory(name, out);
@@ -616,12 +616,12 @@ impl Ast {
             }
             Self::Structured(_) | Self::AbsCell(..) | Self::AbsRange(..) => {}
             Self::SheetCell(reference) => {
-                let bytes = std::mem::size_of::<DetachedCellRef>();
+                let bytes = size_of::<DetachedCellRef>();
                 out.add_payload(bytes, bytes);
                 add_string_memory(&reference.sheet.name, out);
             }
             Self::SheetRange(reference) => {
-                let bytes = std::mem::size_of::<DetachedRangeRef>();
+                let bytes = size_of::<DetachedRangeRef>();
                 out.add_payload(bytes, bytes);
                 add_string_memory(&reference.sheet.name, out);
             }
@@ -630,7 +630,7 @@ impl Ast {
             Self::UnknownFunc(call) => {
                 let UnknownCall { name, args } = &**call;
 
-                let bytes = std::mem::size_of::<UnknownCall>();
+                let bytes = size_of::<UnknownCall>();
                 out.add_payload(bytes, bytes);
                 add_string_memory(name, out);
                 add_ast_slice_memory(args, out);
@@ -660,8 +660,8 @@ impl Ast {
 #[cfg(feature = "analysis")]
 fn add_lambda_memory(definition: &LambdaDefinition, out: &mut MemoryOwnerStats) {
     // An `Rc` allocation holds its strong and weak counts first.
-    const RC_COUNT_BYTES: usize = std::mem::size_of::<(usize, usize)>();
-    let bytes = RC_COUNT_BYTES + std::mem::size_of::<LambdaDefinition>();
+    const RC_COUNT_BYTES: usize = size_of::<(usize, usize)>();
+    let bytes = RC_COUNT_BYTES + size_of::<LambdaDefinition>();
     out.add_payload(bytes, bytes);
     let LambdaDefinition { parameters, body } = definition;
     add_ast_slice_memory(parameters, out);
@@ -671,7 +671,7 @@ fn add_lambda_memory(definition: &LambdaDefinition, out: &mut MemoryOwnerStats) 
 /// Add the boxed payload of a 3-D reference: its endpoint names while
 /// detached, and its list of sheet handles.
 fn add_sheet_span_memory(span: &SheetSpanRef, out: &mut MemoryOwnerStats) {
-    let bytes = std::mem::size_of::<SheetSpanRef>();
+    let bytes = size_of::<SheetSpanRef>();
     out.add_payload(bytes, bytes);
     for endpoint in [&span.first, &span.last] {
         if let Some(name) = &endpoint.name {
@@ -686,9 +686,9 @@ fn add_sheet_span_memory(span: &SheetSpanRef, out: &mut MemoryOwnerStats) {
 fn add_array_memory(array: &ArrayLiteral, out: &mut MemoryOwnerStats) {
     let ArrayLiteral { values, .. } = array;
 
-    let payload = std::mem::size_of::<ArrayLiteral>();
+    let payload = size_of::<ArrayLiteral>();
     out.add_payload(payload, payload);
-    let bytes = std::mem::size_of::<Value>();
+    let bytes = size_of::<Value>();
     let values_bytes = values.len().saturating_mul(bytes);
     out.add_payload(values_bytes, values_bytes);
     for value in &**values {
@@ -704,8 +704,8 @@ const fn add_string_memory(value: &String, out: &mut MemoryOwnerStats) {
 
 fn add_ast_slice_memory(values: &[Ast], out: &mut MemoryOwnerStats) {
     out.add_payload(
-        values.len().saturating_mul(std::mem::size_of::<Ast>()),
-        values.len().saturating_mul(std::mem::size_of::<Ast>()),
+        values.len().saturating_mul(size_of::<Ast>()),
+        values.len().saturating_mul(size_of::<Ast>()),
     );
     for value in values {
         value.heap_memory_stats(out);
@@ -713,6 +713,6 @@ fn add_ast_slice_memory(values: &[Ast], out: &mut MemoryOwnerStats) {
 }
 
 fn add_boxed_ast_memory(value: &Ast, out: &mut MemoryOwnerStats) {
-    out.add_payload(std::mem::size_of::<Ast>(), std::mem::size_of::<Ast>());
+    out.add_payload(size_of::<Ast>(), size_of::<Ast>());
     value.heap_memory_stats(out);
 }

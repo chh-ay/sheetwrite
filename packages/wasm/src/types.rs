@@ -644,12 +644,12 @@ pub(crate) struct FormulaEntry {
 // One per stored formula, in every workbook's formula table.
 #[cfg(target_arch = "wasm32")]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 64,
+    size_of::<FormulaEntry>() == 64,
     "FormulaEntry changed size: measure, then update this number"
 );
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    std::mem::size_of::<FormulaEntry>() == 104,
+    size_of::<FormulaEntry>() == 104,
     "FormulaEntry changed size: measure, then update this number"
 );
 
@@ -1184,21 +1184,21 @@ impl FormulaEntry {
             self.reads
                 .cells
                 .len()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
             self.reads
                 .cells
                 .capacity()
-                .saturating_mul(std::mem::size_of::<AbsCellKey>()),
+                .saturating_mul(size_of::<AbsCellKey>()),
         );
         out.add_payload(
             self.reads
                 .ranges
                 .len()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
             self.reads
                 .ranges
                 .capacity()
-                .saturating_mul(std::mem::size_of::<CellRange>()),
+                .saturating_mul(size_of::<CellRange>()),
         );
         if let Some(ast) = &self.ast {
             ast.heap_memory_stats(out);
@@ -1374,7 +1374,7 @@ impl StringStorage {
     }
 
     pub(crate) const fn retained_bytes(&self) -> usize {
-        self.bytes.len() + self.spans.len() * std::mem::size_of::<PoolSpan>()
+        self.bytes.len() + self.spans.len() * size_of::<PoolSpan>()
     }
 
     /// A new pool that holds only the strings `marks` marks, with the map
@@ -1391,7 +1391,7 @@ impl StringStorage {
             .filter(|(_, marked)| **marked)
             .map(|(span, _)| span.len as usize)
             .sum::<usize>();
-        let live_bytes = live_utf8 + live_count * std::mem::size_of::<PoolSpan>();
+        let live_bytes = live_utf8 + live_count * size_of::<PoolSpan>();
 
         if !force
             && (self.retained_bytes() <= live_bytes.saturating_mul(2)

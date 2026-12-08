@@ -1607,7 +1607,7 @@ impl CellStore {
         }
 
         let metadata = stats.owner_mut(SHEET_INDEXES_METADATA);
-        metadata.add_payload(std::mem::size_of::<Self>(), std::mem::size_of::<Self>());
+        metadata.add_payload(size_of::<Self>(), size_of::<Self>());
         if self.iteration.is_some() {
             metadata.add_payload(size_of::<IterationLimits>(), size_of::<IterationLimits>());
         }
