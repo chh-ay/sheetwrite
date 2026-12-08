@@ -129,7 +129,7 @@ function escape_xml(value: string): string {
 }
 
 /** A template with each `{{TOKEN}}` replaced by its field; every token must have one. */
-function fillTemplate(text: string, fields: Readonly<Record<string, string | number>>): string {
+function fill_template(text: string, fields: Readonly<Record<string, string | number>>): string {
   return text.replace(/\{\{([A-Z_]+)\}\}/g, (_token, name: string) => {
     const value = fields[name];
     if (value === undefined) throw new Error(`model template field ${name} is missing`);
@@ -206,7 +206,7 @@ function table_column_xml(
   const { encoded, role } = column;
   const dictionary = dictionary_metadata(column);
   const text = column.storage.dictionary === XM_TYPE_STRING;
-  return fillTemplate(template.TABLE_COLUMN, {
+  return fill_template(template.TABLE_COLUMN, {
     TABLE: escape_xml(table),
     COLUMN: escape_xml(column.column.name),
     // Excel's flags: 8 for a column, 11 for a relationship's key column.
@@ -241,13 +241,13 @@ function column_files(
   const packed = columnDataFile(column.encoded.rowIds);
   const layout = hierarchyLayout(column.encoded);
   const segment = (records: number) =>
-    fillTemplate(template.HIERARCHY_SEGMENT, { RECORDS: records });
+    fill_template(template.HIERARCHY_SEGMENT, { RECORDS: records });
   const segments: string[] = [];
   for (let index = 0; index < layout.segments; index += 1) {
     const start = index * layout.recordsPerSegment;
     segments.push(segment(Math.min(layout.recordsPerSegment, layout.records - start)));
   }
-  const hierarchy = fillTemplate(template.HIERARCHY_TABLE, {
+  const hierarchy = fill_template(template.HIERARCHY_TABLE, {
     TABLE: escape_xml(table),
     COLUMN: escape_xml(name),
     SEGMENT_COUNT: layout.segments,
@@ -336,7 +336,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     content: rowNumberFile(row_count),
   });
   column_xml.push(
-    fillTemplate(template.TABLE_ROW_NUMBER, {
+    fill_template(template.TABLE_ROW_NUMBER, {
       TABLE: escape_xml(name),
       ROW_COUNT: row_count,
       MAX_ID: row_count + FIRST_DATA_ID - 1,
@@ -357,7 +357,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
       {
         path: `${folder}\\${store}.0.tbl.xml`,
         content: ENCODER.encode(
-          fillTemplate(template.RELATIONSHIP_TABLE, {
+          fill_template(template.RELATIONSHIP_TABLE, {
             ...fields,
             INDEX_RECORDS: index.records,
             WIDTH: index.width,
@@ -366,12 +366,12 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
       },
     );
     relationship_xml.push(
-      fillTemplate(template.TABLE_RELATIONSHIP, { ...fields, INDEX_RECORDS: index.records }),
+      fill_template(template.TABLE_RELATIONSHIP, { ...fields, INDEX_RECORDS: index.records }),
     );
-    dimension_relationships.push(fillTemplate(template.DIMENSION_RELATIONSHIP, fields));
+    dimension_relationships.push(fill_template(template.DIMENSION_RELATIONSHIP, fields));
   }
 
-  const store = fillTemplate(template.TABLE_STORE, {
+  const store = fill_template(template.TABLE_STORE, {
     TABLE: escape_xml(name),
     ROW_COUNT: row_count,
     COLUMNS: column_xml.join(""),
@@ -380,7 +380,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   data_files.push({ path: `${folder}\\${name}.0.tbl.xml`, content: ENCODER.encode(store) });
 
   const attributes = columns.map((column, index) =>
-    fillTemplate(template.DIMENSION_ATTRIBUTE, {
+    fill_template(template.DIMENSION_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
       SHORT_ID: short_column_id(index),
       DATA_TYPE: column.storage.dataType,
@@ -388,7 +388,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     }),
   );
   const attribute_relationships = columns.map((column) =>
-    fillTemplate(template.DIMENSION_ATTRIBUTE_RELATIONSHIP, {
+    fill_template(template.DIMENSION_ATTRIBUTE_RELATIONSHIP, {
       COLUMN: escape_xml(column.column.name),
       // Excel names the relationship to a column called Name `Name_`.
       RELATIONSHIP_NAME: escape_xml(column.column.name === "Name" ? "Name_" : column.column.name),
@@ -396,13 +396,13 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
     }),
   );
   attributes.push(
-    fillTemplate(template.DIMENSION_ROW_NUMBER, {
+    fill_template(template.DIMENSION_ROW_NUMBER, {
       ATTRIBUTE_RELATIONSHIPS: attribute_relationships.join(""),
     }),
   );
   const estimated_size = data_files.reduce((size, file) => size + file.content.length, 0);
   const object_id = context.ids.take();
-  const definition = fillTemplate(template.DIMENSION, {
+  const definition = fill_template(template.DIMENSION, {
     DATABASE_ID: model.databaseId,
     TABLE: escape_xml(name),
     TIME: MODEL_TIME,
@@ -416,7 +416,7 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
         ? `<ddl300_300:Relationships>${dimension_relationships.join("")}</ddl300_300:Relationships>`
         : "",
   });
-  const info = fillTemplate(template.DIMENSION_INFO, {
+  const info = fill_template(template.DIMENSION_INFO, {
     PROPERTIES: template.DIMENSION_INFO_PROPERTY.repeat(columns.length + 1),
   });
   return {
@@ -486,7 +486,7 @@ function reference_dimension_xml(
   const { model } = context;
   const attributes = (context.encoded[relationship.toTable] ?? []).map((column, column_index) => {
     const granularity = column_index === relationship.toColumn;
-    return fillTemplate(template.GROUP_REFERENCE_ATTRIBUTE, {
+    return fill_template(template.GROUP_REFERENCE_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
       ATTRIBUTE_TYPE: granularity ? "Granularity" : "Regular",
       DATA_TYPE: column.storage.dataType,
@@ -495,7 +495,7 @@ function reference_dimension_xml(
   });
   attributes.push(template.GROUP_REFERENCE_ROW_NUMBER);
   const intermediate = model.tables[relationship.fromTable];
-  return fillTemplate(template.GROUP_REFERENCE_DIMENSION, {
+  return fill_template(template.GROUP_REFERENCE_DIMENSION, {
     TABLE: escape_xml(model.tables[relationship.toTable]?.name ?? ""),
     ATTRIBUTES: attributes.join(""),
     INTERMEDIATE_TABLE: escape_xml(intermediate?.name ?? ""),
@@ -512,15 +512,15 @@ function measure_group_xml(context: ModelContext, table_index: number, object_id
   const { model } = context;
   const name = model.tables[table_index]?.name ?? "";
   const own = (context.encoded[table_index] ?? []).map((column) =>
-    fillTemplate(template.GROUP_OWN_ATTRIBUTE, {
+    fill_template(template.GROUP_OWN_ATTRIBUTE, {
       COLUMN: escape_xml(column.column.name),
       DATA_TYPE: column.storage.dataType,
       NULL_PROCESSING: column.role === "key" ? "Error" : "Preserve",
     }),
   );
-  own.push(fillTemplate(template.GROUP_OWN_ROW_NUMBER, { TABLE: escape_xml(name) }));
+  own.push(fill_template(template.GROUP_OWN_ROW_NUMBER, { TABLE: escape_xml(name) }));
   const dimensions = [
-    fillTemplate(template.GROUP_OWN_DIMENSION, {
+    fill_template(template.GROUP_OWN_DIMENSION, {
       TABLE: escape_xml(name),
       ATTRIBUTES: own.join(""),
     }),
@@ -530,7 +530,7 @@ function measure_group_xml(context: ModelContext, table_index: number, object_id
       reference_dimension_xml(context, relationship, relationship.fromTable === table_index),
     );
   }
-  return fillTemplate(template.MEASURE_GROUP, {
+  return fill_template(template.MEASURE_GROUP, {
     DATABASE_ID: model.databaseId,
     TABLE: escape_xml(name),
     TIME: MODEL_TIME,
@@ -544,7 +544,7 @@ function mdx_script_xml(context: ModelContext, object_id: string): string {
   const { model } = context;
   const commands = model.measures.map((measure) => {
     const table = model.tables[measure.table]?.name ?? "";
-    return fillTemplate(template.MEASURE_COMMAND, {
+    return fill_template(template.MEASURE_COMMAND, {
       TABLE_REFERENCE: escape_xml(dax_table(table)),
       MEASURE_REFERENCE: escape_xml(measure.name.replaceAll("]", "]]")),
       DAX: escape_xml(measure.expression),
@@ -553,13 +553,13 @@ function mdx_script_xml(context: ModelContext, object_id: string): string {
     });
   });
   const properties = model.measures.map((measure) =>
-    fillTemplate(template.MEASURE_PROPERTY, {
+    fill_template(template.MEASURE_PROPERTY, {
       MEASURE_REFERENCE: escape_xml(measure.name.replaceAll("]", "]]")),
       FORMAT_STRING: "''",
       FORMAT: '<Format Format="General" xmlns=""/>',
     }),
   );
-  return fillTemplate(template.MDX_SCRIPT, {
+  return fill_template(template.MDX_SCRIPT, {
     DATABASE_ID: model.databaseId,
     TIME: MODEL_TIME,
     OBJECT_ID: object_id,
@@ -583,7 +583,7 @@ function hex_bytes(hex: string): Uint8Array {
 function database_group(context: ModelContext): ModelBackupGroup {
   const { model, databaseFolder: database_folder } = context;
   const object_id = context.ids.take();
-  const definition = fillTemplate(template.DATABASE, {
+  const definition = fill_template(template.DATABASE, {
     DATABASE_ID: model.databaseId,
     TIME: MODEL_TIME,
     OBJECT_ID: object_id,
@@ -608,15 +608,15 @@ function cube_group(context: ModelContext, cube_folder: string): ModelBackupGrou
   const object_id = context.ids.take();
   const dimensions = model.tables.map((table) => {
     const attributes = table.columns.map((column) =>
-      fillTemplate(template.CUBE_ATTRIBUTE, { COLUMN: escape_xml(column.name) }),
+      fill_template(template.CUBE_ATTRIBUTE, { COLUMN: escape_xml(column.name) }),
     );
     attributes.push(template.CUBE_ROW_NUMBER_ATTRIBUTE);
-    return fillTemplate(template.CUBE_DIMENSION, {
+    return fill_template(template.CUBE_DIMENSION, {
       TABLE: escape_xml(table.name),
       ATTRIBUTES: attributes.join(""),
     });
   });
-  const cube = fillTemplate(template.CUBE, {
+  const cube = fill_template(template.CUBE, {
     DATABASE_ID: model.databaseId,
     TIME: MODEL_TIME,
     OBJECT_ID: object_id,
@@ -646,7 +646,7 @@ function table_groups(
   const group_folder = `${cube_folder}\\${name}.0.det`;
   const group_id = context.ids.take();
   const partition_id = context.ids.take();
-  const partition = fillTemplate(template.PARTITION, {
+  const partition = fill_template(template.PARTITION, {
     DATABASE_ID: context.model.databaseId,
     TABLE: escape_xml(name),
     TIME: MODEL_TIME,
@@ -715,7 +715,7 @@ function model_groups(context: ModelContext): ModelBackupGroup[] {
 }
 
 /** The files of the part for `model`, before they are packed. */
-function modelBackup(model: Model): ModelBackup {
+function model_backup(model: Model): ModelBackup {
   const encoded = model.tables.map((table, table_index) =>
     table.columns.map((column, column_index) => ({
       column,
@@ -747,5 +747,5 @@ function modelBackup(model: Model): ModelBackup {
 
 /** The bytes of `xl/model/item.data` for `model`. */
 export function writeItemData(model: Model): Uint8Array {
-  return writeModelBackup(modelBackup(model));
+  return writeModelBackup(model_backup(model));
 }
