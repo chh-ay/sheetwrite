@@ -1688,6 +1688,18 @@ test("Chart Elements, Chart Design and the Format pane format the selected chart
   const flyout = page.getByRole("dialog", { name: "Chart Elements" });
   await flyout.getByRole("checkbox", { name: "Data Labels" }).check();
   await expect(labels.first()).toBeVisible();
+  // Data Table adds the table with legend keys, as Excel's box does, and takes it away.
+  // chart-svg.test.ts checks how it draws: a chart too small for its table draws none.
+  const data_table = () =>
+    page.evaluate(() => {
+      const grid = window.__sheetwriteSpreadsheetGrid;
+      return grid?.getCharts(grid.getActiveSheet())[0]?.dataTable ?? null;
+    });
+  const table = flyout.getByRole("checkbox", { name: "Data Table" });
+  await table.check();
+  await expect.poll(data_table).toEqual({ legendKeys: true });
+  await table.uncheck();
+  await expect.poll(data_table).toBeNull();
   await page.keyboard.press("Escape");
   await expect(flyout).toBeHidden();
 

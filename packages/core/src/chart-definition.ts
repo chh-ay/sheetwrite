@@ -176,6 +176,12 @@ const SERIES_FORMAT_CHECKS: FieldChecks = {
 };
 const CHART_FORMAT_CHECKS: FieldChecks = {
   dataLabels: data_labels,
+  dataTable: record({
+    legendKeys: flag,
+    horizontalBorders: flag,
+    verticalBorders: flag,
+    outline: flag,
+  }),
   colors: one_of(CHART_PALETTES),
   // An `xsd:unsignedInt`, as the Chart Style part's `id`.
   style: (value) =>
