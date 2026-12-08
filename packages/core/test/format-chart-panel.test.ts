@@ -144,14 +144,25 @@ describe("Format pane", () => {
     const picked: ChartFormatElement[] = [];
     const format = pane(grid, "series-0", picked);
 
+    // Marker Options › Built-in shows its Type and Size, as Excel's pane does.
+    format.choose("marker-kind", "builtIn");
     format.choose("marker-type", "diamond");
     format.type("marker-size", "7");
+    format.choose("markerfill", "none");
+    format.choose("line-compound", "double");
+    format.choose("line-cap", "flat");
+    format.check("line-smooth", true);
     format.check("label-value", true);
     format.choose("label-position", "above");
     expect(read(grid)?.series[0]).toMatchObject({
-      marker: { symbol: "diamond", size: 7 },
+      marker: { symbol: "diamond", size: 7, fill: "none" },
+      line: { compound: "double", cap: "flat" },
+      smooth: true,
       dataLabels: { value: true, position: "above" },
     });
+
+    format.choose("marker-kind", "none");
+    expect(read(grid)?.series[0]?.marker).toEqual({ symbol: "none" });
 
     format.choose("format-element", "plotArea");
     expect(picked).toEqual(["plotArea"]);

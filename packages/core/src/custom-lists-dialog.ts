@@ -49,8 +49,8 @@ export async function customListsDialog(
 
   const entries = code.dialogTextBox("", ENTRIES_MAX_LENGTH, true);
   entries.id = `${id}-entries`;
-  const add = h("button", { type: "button", className: "sheetwrite-button" }, "Add");
-  const remove = h("button", { type: "button", className: "sheetwrite-button" }, "Delete");
+  const add = h("button", { type: "button", class: "sheetwrite-button" }, "Add");
+  const remove = h("button", { type: "button", class: "sheetwrite-button" }, "Delete");
   const list_slot = h("div", "sheetwrite-custom-lists-names");
   const is_built_in = (): boolean => chosen >= 0 && chosen < BUILT_IN_CUSTOM_LISTS.length;
 
@@ -120,7 +120,7 @@ export async function customListsDialog(
     h(
       "div",
       "sheetwrite-dialog-field",
-      h("label", { className: "sheetwrite-dialog-label", htmlFor: entries.id }, "List entries:"),
+      h("label", { class: "sheetwrite-dialog-label", htmlFor: entries.id }, "List entries:"),
       entries,
     ),
     h("div", "sheetwrite-custom-lists-actions", add, remove),

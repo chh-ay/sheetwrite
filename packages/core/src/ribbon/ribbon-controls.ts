@@ -88,7 +88,7 @@ export function isDisabled(availability: RibbonAvailability, states: RibbonComma
 export function ribbonButton(areaClass = "sheetwrite-ribbon-button"): HTMLButtonElement {
   const button = h("button", {
     type: "button",
-    className: `sheetwrite-button ${areaClass}`,
+    class: `sheetwrite-button ${areaClass}`,
     "data-variant": "ghost",
     "data-density": "compact",
   });
@@ -103,7 +103,7 @@ export function iconSlot(name: IconName, overrides: IconOverrides | undefined): 
 
 /** The chevron of a button that opens a menu or list. */
 export function chevron(): HTMLSpanElement {
-  return h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" });
+  return h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" });
 }
 
 /** A button's text: the label edge child. */
@@ -265,7 +265,7 @@ function menu_surface(items: readonly RibbonMenuItem[], context: RibbonContext):
       item.prepend(
         h(
           "span",
-          { className: "sheetwrite-ribbon-thumbnail", "aria-hidden": "true" },
+          { class: "sheetwrite-ribbon-thumbnail", "aria-hidden": "true" },
           entry.thumbnail(),
         ),
       );
@@ -393,13 +393,13 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
   combo_serial += 1;
   const list_id = `sheetwrite-ribbon-list-${combo_serial}`;
   const box = h("div", {
-    className: "sheetwrite-field sheetwrite-ribbon-combo",
+    class: "sheetwrite-field sheetwrite-ribbon-combo",
     "data-density": "compact",
   });
 
   const input = h("input", {
     type: "text",
-    className: "sheetwrite-field-input",
+    class: "sheetwrite-field-input",
     // The box fits its longest common value in the field's own font.
     size: spec.chars,
     title: spec.label,
@@ -416,7 +416,7 @@ function render_combo(spec: RibbonComboSpec, context: RibbonContext): RibbonCont
     "button",
     {
       type: "button",
-      className: "sheetwrite-icon-slot",
+      class: "sheetwrite-icon-slot",
       tabIndex: -1,
       "aria-label": `${spec.label} list`,
     },
@@ -609,13 +609,13 @@ function render_color(spec: RibbonColorSpec, context: RibbonContext): RibbonCont
 
 /** A ribbon form's error line, hidden until a submit fails. */
 function form_error(): HTMLParagraphElement {
-  return h("p", { className: "sheetwrite-ribbon-form-error", role: "alert", hidden: true });
+  return h("p", { class: "sheetwrite-ribbon-form-error", role: "alert", hidden: true });
 }
 
 function ok_button(): HTMLButtonElement {
   return h(
     "button",
-    { type: "submit", className: "sheetwrite-button", "data-variant": "primary" },
+    { type: "submit", class: "sheetwrite-button", "data-variant": "primary" },
     "OK",
   );
 }
@@ -629,7 +629,7 @@ function render_form(spec: RibbonFormSpec, context: RibbonContext): RibbonContro
     if (cell === null) return;
 
     const field = h(spec.multiline ? "textarea" : "input", {
-      className: spec.multiline ? "sheetwrite-textarea" : "sheetwrite-input",
+      class: spec.multiline ? "sheetwrite-textarea" : "sheetwrite-input",
     });
     field.value = spec.read(context.grid, cell);
     const error = form_error();
@@ -747,7 +747,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     const choice = (text: string, checked: boolean): HTMLInputElement => {
       const radio = h("input", {
         type: "radio",
-        className: "sheetwrite-radio",
+        class: "sheetwrite-radio",
         name: group,
         checked,
       });
@@ -758,7 +758,7 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
     const existing = choice("Existing worksheet", false);
 
     const field = h("input", {
-      className: "sheetwrite-input",
+      class: "sheetwrite-input",
       disabled: true,
       autocomplete: "off",
       spellcheck: false,
@@ -834,18 +834,18 @@ function render_placement(spec: RibbonPlacementSpec, context: RibbonContext): Ri
  */
 function render_zoom(context: RibbonContext): RibbonControlView {
   const zoom = h("div", {
-    className: "sheetwrite-segmented sheetwrite-ribbon-zoom",
+    class: "sheetwrite-segmented sheetwrite-ribbon-zoom",
     role: "group",
     "aria-label": "Zoom",
   });
 
   const segment = (): HTMLButtonElement => {
-    const button = h("button", { type: "button", className: "sheetwrite-segment" });
+    const button = h("button", { type: "button", class: "sheetwrite-segment" });
     button.addEventListener("mousedown", keep_focus);
     return button;
   };
 
-  const readout = h("output", { className: "sheetwrite-label", "aria-live": "polite" });
+  const readout = h("output", { class: "sheetwrite-label", "aria-live": "polite" });
   const reset = segment();
   reset.classList.add("sheetwrite-ribbon-zoom-readout");
   reset.title = "Zoom to 100%";
@@ -909,7 +909,7 @@ function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): Ribbon
             "button",
             {
               type: "button",
-              className: "sheetwrite-ribbon-gallery-item",
+              class: "sheetwrite-ribbon-gallery-item",
               role: "menuitemradio",
               "aria-checked": String(entry.value === selected),
               "aria-label": entry.label,
@@ -959,7 +959,7 @@ function render_gallery(spec: RibbonGallerySpec, context: RibbonContext): Ribbon
 
 /** A checkbox with its label; it shows what `read` says on every refresh. */
 function render_check(spec: RibbonCheckSpec, context: RibbonContext): RibbonControlView {
-  const input = h("input", { type: "checkbox", className: "sheetwrite-check" });
+  const input = h("input", { type: "checkbox", class: "sheetwrite-check" });
   const label = h(
     "label",
     "sheetwrite-choice sheetwrite-ribbon-check",
@@ -994,7 +994,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
   const input = h("input", {
     id,
     type: "text",
-    className: "sheetwrite-input",
+    class: "sheetwrite-input",
     "data-density": "compact",
     size: spec.chars,
     spellcheck: false,
@@ -1003,7 +1003,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
   const field = h(
     "div",
     "sheetwrite-ribbon-field",
-    h("label", { className: "sheetwrite-label", htmlFor: id }, `${spec.label}:`),
+    h("label", { class: "sheetwrite-label", htmlFor: id }, `${spec.label}:`),
     box,
   );
   const revert = (): void => {
@@ -1032,7 +1032,7 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
     box.append(
       h(
         "span",
-        { className: "sheetwrite-ribbon-field-unit", "aria-hidden": "true" },
+        { class: "sheetwrite-ribbon-field-unit", "aria-hidden": "true" },
         spec.spin.unit ?? "",
       ),
     );
@@ -1041,14 +1041,14 @@ function render_field(spec: RibbonFieldSpec, context: RibbonContext): RibbonCont
         "button",
         {
           type: "button",
-          className: "sheetwrite-icon-button sheetwrite-ribbon-spin",
+          class: "sheetwrite-icon-button sheetwrite-ribbon-spin",
           "data-variant": "ghost",
           "data-density": "compact",
           tabIndex: -1,
           "aria-label": `${direction === 1 ? "Increase" : "Decrease"} ${spec.label}`,
         },
         h("span", {
-          className: "sheetwrite-chevron",
+          class: "sheetwrite-chevron",
           "data-direction": direction === 1 ? "up" : null,
           "aria-hidden": "true",
         }),

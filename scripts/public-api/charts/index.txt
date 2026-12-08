@@ -46,6 +46,8 @@ interface ChartDefinition
       | "topRight";
     legendOverlay?: boolean;
     deletedLegendEntries?: number[];
+    gapWidth?: number;
+    overlap?: number;
     dataTable?: ChartDataTable;
     anchor: ChartAnchor;
     series: ChartSeries[];
@@ -88,6 +90,7 @@ interface ChartSeries
     values: ChartRange;
     categories?: ChartRange;
     marker?: ChartMarker;
+    smooth?: boolean;
     dataLabels?: ChartDataLabels;
     fill?: ChartColor
       | "none";

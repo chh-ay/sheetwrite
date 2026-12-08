@@ -197,7 +197,7 @@ export class RibbonPopup {
       "button",
       {
         type: "button",
-        className: "sheetwrite-row sheetwrite-ribbon-back",
+        class: "sheetwrite-row sheetwrite-ribbon-back",
         "aria-label": `Back to ${covers.getAttribute("aria-label") ?? "the menu"}`,
       },
       h("span", "sheetwrite-label", "‹ Back"),

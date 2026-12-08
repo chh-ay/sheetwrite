@@ -1,3 +1,4 @@
+import { h } from "./dom.js";
 import type { CellScalar, Column } from "./types/cell.js";
 import type { CellAddress } from "./types/coordinates.js";
 import type {
@@ -73,16 +74,15 @@ export class CustomEditorController {
   begin(options: BeginCustomEditorOptions): void {
     this.cancel(false);
 
-    const wrapper = document.createElement("div");
-    wrapper.className = "sheetwrite-custom-editor";
-    wrapper.setAttribute("role", "group");
-    wrapper.setAttribute("aria-label", options.label);
     // Focusable so a press on an editor button that does not take focus (WebKit
     // never focuses pressed buttons) moves focus to the wrapper, not out of it.
-    wrapper.tabIndex = -1;
-    wrapper.style.position = "absolute";
-    wrapper.style.zIndex = "6";
-    wrapper.style.pointerEvents = "auto";
+    const wrapper = h("div", {
+      class: "sheetwrite-custom-editor",
+      role: "group",
+      "aria-label": options.label,
+      tabIndex: -1,
+      style: { position: "absolute", zIndex: "6", pointerEvents: "auto" },
+    });
 
     const active: ActiveEditor = {
       generation: ++this.generation,

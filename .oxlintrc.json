@@ -33,6 +33,38 @@
       "rules": {
         "typescript/no-this-alias": "off"
       }
+    },
+    {
+      "files": ["packages/core/src/**"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "document",
+            "property": "createElement",
+            "message": "Build HTML with h() from dom.ts (CONTRIBUTING.md, Building UI)."
+          },
+          {
+            "object": "document",
+            "property": "createElementNS",
+            "message": "Build SVG with s() from dom.ts (CONTRIBUTING.md, Building UI)."
+          }
+        ]
+      }
+    },
+    {
+      // dom.ts is where h() and s() create elements. canvas-paint.ts and
+      // cell-fill-paint.ts run in the render worker too, where a document
+      // canvas is only the fallback without OffscreenCanvas, so they stay
+      // free of the DOM helpers.
+      "files": [
+        "packages/core/src/dom.ts",
+        "packages/core/src/canvas-paint.ts",
+        "packages/core/src/cell-fill-paint.ts"
+      ],
+      "rules": {
+        "no-restricted-properties": "off"
+      }
     }
   ],
   "ignorePatterns": [

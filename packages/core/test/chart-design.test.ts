@@ -29,10 +29,24 @@ describe("Chart Design", () => {
         title: "Chart Title",
         legend: "top",
         dataLabels: { value: true, position: "outsideEnd" },
-        axes: { y: { majorGridlines: false } },
+        // Excel's Layout 2 deletes the value axis (`c:delete val="1"`).
+        axes: { y: { majorGridlines: false, hidden: true } },
       },
     ],
     // The layouts and styles below are Excel 16.0.20625's.
+    [
+      "Layout 11 of a line chart deletes both axes",
+      applyQuickLayout(chart("line"), 11),
+      {
+        legend: "none",
+        axes: { x: { hidden: true }, y: { majorGridlines: false, hidden: true } },
+      },
+    ],
+    [
+      "Layout 12 of a line chart, which Excel has and the others lack",
+      applyQuickLayout(chart("line", { title: "Sales" }), 12),
+      { legend: "right" },
+    ],
     [
       "Layout 10 of a line chart keeps its own axis title",
       applyQuickLayout(chart("line", { title: "Sales", axes: { xTitle: "Month" } }), 10),

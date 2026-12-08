@@ -44,7 +44,7 @@ export function iconCount(set: ConditionalIconSetName): number {
 const ICON_PX = 16;
 
 function picture(kind: string, tag: "span" | "canvas" = "span"): HTMLElement {
-  return h(tag, { className: "sheetwrite-rule-picture", "data-kind": kind, "aria-hidden": "true" });
+  return h(tag, { class: "sheetwrite-rule-picture", "data-kind": kind, "aria-hidden": "true" });
 }
 
 function bars(color: string, gradient: boolean, border: string | undefined): HTMLElement {
