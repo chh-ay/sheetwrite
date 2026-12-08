@@ -312,8 +312,8 @@ fn sequence_shape(args: &[Ast]) -> Result<(usize, usize, usize), FormulaError> {
     if requested_rows <= 0 || requested_cols <= 0 {
         return Err(FormulaError::Value);
     }
-    let rows = usize::try_from(requested_rows).map_err(|_| FormulaError::Num)?;
-    let cols = usize::try_from(requested_cols).map_err(|_| FormulaError::Num)?;
+    let rows = usize::try_from(requested_rows)?;
+    let cols = usize::try_from(requested_cols)?;
     let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
     Ok((rows, cols, cells))
 }
@@ -1397,9 +1397,7 @@ impl CellStore {
         EvalMatrix::validate_shape(source.cols, source.rows, 2, 0)?;
         source.validate_copies(2)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(source.values.len())
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(source.values.len())?;
         for row in 0..source.cols {
             for col in 0..source.rows {
                 values.push(source.values[col * source.cols + row].clone());
@@ -1445,9 +1443,7 @@ impl CellStore {
         let cols = trimmed_span(source.cols, first_col, last_col, trim_cols);
         let mut values = Vec::new();
 
-        values
-            .try_reserve_exact((rows.end - rows.start) * (cols.end - cols.start))
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact((rows.end - rows.start) * (cols.end - cols.start))?;
 
         for row in rows.clone() {
             for col in cols.clone() {
@@ -1502,15 +1498,13 @@ impl CellStore {
         if requested_rows <= 0 || requested_cols <= 0 {
             return Err(FormulaError::Value);
         }
-        let rows = usize::try_from(requested_rows).map_err(|_| FormulaError::Num)?;
-        let cols = usize::try_from(requested_cols).map_err(|_| FormulaError::Num)?;
+        let rows = usize::try_from(requested_rows)?;
+        let cols = usize::try_from(requested_cols)?;
         let cells = EvalMatrix::validate_shape(rows, cols, 1, 0)?;
         let start = number_from_value(&scalar(2, Value::Number(1.0), pass))?;
         let step = number_from_value(&scalar(3, Value::Number(1.0), pass))?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for index in 0..cells {
             let value = start + step * index as f64;
             if !value.is_finite() {
@@ -1587,9 +1581,7 @@ impl CellStore {
         // `ValueRows` spans only whole rows, so a column cut is copied.
         let matrix = source.into_matrix();
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for row in row_start..row_start + output_rows {
             for col in col_start..col_start + output_cols {
                 values.push(matrix.values[row * matrix.cols + col].clone());
@@ -1625,9 +1617,7 @@ impl CellStore {
         };
         EvalMatrix::validate_shape(selector_shape.0, selector_shape.1, 0, index_bytes)?;
         let mut indices = Vec::new();
-        indices
-            .try_reserve_exact(selector_count)
-            .map_err(|_| FormulaError::Num)?;
+        indices.try_reserve_exact(selector_count)?;
         for ast in &args[1..] {
             let index = integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))?;
             if index == 0 {
@@ -1658,7 +1648,7 @@ impl CellStore {
             if normalized >= dimension {
                 return Err(FormulaError::Value);
             }
-            *index = i32::try_from(normalized).map_err(|_| FormulaError::Num)?;
+            *index = i32::try_from(normalized)?;
         }
         if rows_axis {
             return Ok(source.pick(indices.into_iter().map(|row| row as usize)));
@@ -1667,9 +1657,7 @@ impl CellStore {
         // `ValueRows` picks only rows, so chosen columns are copied.
         let matrix = source.into_matrix();
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for row in 0..matrix.rows {
             for &col in &indices {
                 values.push(matrix.values[row * matrix.cols + col as usize].clone());
