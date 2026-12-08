@@ -2,7 +2,7 @@
 //! the number out must give the same answer as matching its text.
 
 use crate::float_text::NumberText;
-use crate::query::TextNeedle;
+use crate::query::find::TextNeedle;
 
 #[test]
 fn numeric_matches_equal_matching_the_number_text() {
