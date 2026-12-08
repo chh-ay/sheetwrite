@@ -1,12 +1,12 @@
 {
   "wasm": {
     "clippy::allow_attributes": 124,
-    "clippy::as_conversions": 1943,
-    "clippy::cast_lossless": 10,
-    "clippy::cast_possible_truncation": 565,
-    "clippy::cast_possible_wrap": 62,
-    "clippy::cast_precision_loss": 329,
-    "clippy::cast_sign_loss": 108,
+    "clippy::as_conversions": 1737,
+    "clippy::cast_lossless": 8,
+    "clippy::cast_possible_truncation": 478,
+    "clippy::cast_possible_wrap": 53,
+    "clippy::cast_precision_loss": 300,
+    "clippy::cast_sign_loss": 92,
     "clippy::cognitive_complexity": 21,
     "clippy::disallowed_names": 382,
     "clippy::else_if_without_else": 38,
