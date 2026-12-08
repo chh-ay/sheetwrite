@@ -224,6 +224,16 @@ pub(crate) fn is_function_name(name: &str) -> bool {
             .any(|known| known.eq_ignore_ascii_case(name))
 }
 
+/// Every function name DAX evaluates, once each, in upper case.
+#[cfg(test)]
+pub(crate) fn function_names() -> std::collections::BTreeSet<&'static str> {
+    SIGNATURES
+        .iter()
+        .map(|entry| entry.name)
+        .chain(WORKSHEET_FUNCTIONS)
+        .collect()
+}
+
 /// One bound expression.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Expr {
