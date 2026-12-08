@@ -2072,29 +2072,24 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
     }
 }
 
-fn edge_scan(
-    mut position: usize,
-    limit: usize,
-    step: isize,
-    occupied: impl Fn(usize) -> bool,
-) -> usize {
+fn edge_scan(mut at: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
     if limit == 0 || step == 0 {
-        return position.min(limit.saturating_sub(1));
+        return at.min(limit.saturating_sub(1));
     }
     let last = limit - 1;
-    let next = position as isize + step;
+    let next = at as isize + step;
     if next < 0 || next as usize > last {
         return if step < 0 { 0 } else { last };
     }
     let next_index = next as usize;
-    if occupied(position) && occupied(next_index) {
-        position = next_index;
+    if occupied(at) && occupied(next_index) {
+        at = next_index;
         loop {
-            let ahead = position as isize + step;
+            let ahead = at as isize + step;
             if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                return position;
+                return at;
             }
-            position = ahead as usize;
+            at = ahead as usize;
         }
     }
     let mut candidate = next_index as isize;
