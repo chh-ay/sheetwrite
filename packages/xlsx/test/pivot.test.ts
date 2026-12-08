@@ -31,6 +31,7 @@ import {
   range,
   sheet,
   sheetNamed,
+  withoutSidecar,
 } from "./workbook-fixtures.js";
 
 const SAMPLE = "preserve-ExcelPivotTableSample.xlsx";
@@ -516,6 +517,47 @@ describe("XLSX pivot tables", () => {
     expect(report.pivots).toEqual([{ ...pivot, savedOutput: fresh }]);
     expect(cell_count(report)).toBe(0);
   });
+
+  // Excel's location covers the report body that the export writes as cells,
+  // with the offsets of its first header row, data row and data column. The
+  // offsets are Excel 16.0.20625's own, saved from the same layouts built in
+  // Excel: a one-cell location over written cells shows #SPILL! in Excel.
+  it.each([
+    ["row labels", pivot_on({}), [1, 1, 1]],
+    ["row and column labels", pivot_on({ columns: [1] }), [1, 2, 1]],
+    [
+      "two values",
+      pivot_on({
+        values: [
+          { field: 2, aggregation: "SUM" },
+          { field: 2, aggregation: "COUNT" },
+        ],
+      }),
+      [0, 1, 1],
+    ],
+    ["two tabular row fields", pivot_on({ rows: [0, 1], layout: "tabular" }), [1, 1, 2]],
+  ] as const)(
+    "writes the location of a pivot with %s over its output",
+    async (_, pivot, offsets) => {
+      const store = SheetwriteStore.fromSnapshot(authored([pivot]));
+      const result = store.getPivotResult("report", pivot.id);
+      expect(result?.status).toBe("ok");
+      const saved = await toXlsxWorkbook(store);
+      store.dispose();
+      const location =
+        /<location ref="([A-Z]+\d+(?::[A-Z]+\d+)?)" firstHeaderRow="(\d+)" firstDataRow="(\d+)" firstDataCol="(\d+)"/u.exec(
+          partText(saved, TABLE_ONE),
+        );
+      const last = `${String.fromCharCode(64 + (result?.cols ?? 0))}${result?.rows ?? 0}`;
+      expect(location?.slice(1).map((part, index) => (index === 0 ? part : Number(part)))).toEqual([
+        `A1:${last}`,
+        ...offsets,
+      ]);
+      // Excel 2010's setting that leaves out the Values row, as Sheetwrite lays the output out.
+      expect(partText(saved, TABLE_ONE)).toContain('hideValuesRow="1"');
+      expect(packageProblems(saved)).toEqual([]);
+    },
+  );
 });
 
 describe("XLSX pivot value number formats", () => {
@@ -912,8 +954,74 @@ describe("XLSX worksheet slicers and timelines", () => {
     expect(partText(saved, "xl/workbook.xml")).toContain(
       '<definedName name="Slicer_Region">#N/A</definedName>',
     );
+    // Excel keeps a pivot's slicers and timelines only when the pivot is newer than Excel 2007's.
+    expect(packageProblems(saved)).toEqual([]);
     const report = sheetNamed(await fromXlsxWorkbook(saved), "Report");
     expect(report.pivots).toEqual([pivot]);
     expect(report.slicers).toEqual(slicers);
+  });
+
+  // Excel's sheet holds every row and column, so a slicer may sit below and right of the last
+  // cell, as next to a pivot whose output the reader keeps as saved output, not as cells.
+  it("reads a slicer and a timeline past the sheet's last cell, without a warning", async () => {
+    const pivot = sales_pivot({});
+    const snapshot = dated([pivot]);
+    const report = sheetNamed(snapshot, "Report");
+    report.rowCount = 40;
+    report.columns = Array.from({ length: 8 }, (_, index) => ({
+      key: `column${index + 1}`,
+      header: String.fromCharCode(65 + index),
+      width: 75,
+      type: "general" as const,
+    }));
+    const at = (row: number, col: number) => ({
+      row,
+      col,
+      offsetX: 0,
+      offsetY: 0,
+      width: 144,
+      height: 192,
+    });
+    report.slicers = [
+      {
+        kind: "slicer",
+        id: "region",
+        name: "Region",
+        anchor: at(30, 6),
+        pivots: ["sales"],
+        field: 1,
+      },
+      {
+        kind: "timeline",
+        id: "date",
+        name: "Date",
+        anchor: at(34, 7),
+        pivots: ["sales"],
+        field: 0,
+      },
+    ];
+    // Excel's save sizes the sheet by its cells: no row or column definitions reach the slicers.
+    const excel_like = editParts(withoutSidecar(await toXlsxWorkbook(snapshot)), {
+      "xl/worksheets/sheet2.xml": (xml) =>
+        xml
+          .replace(/<dimension ref="[^"]*"\/>/u, '<dimension ref="A1"/>')
+          .replace(/<cols>.*?<\/cols>/u, ""),
+    });
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const read = await fromXlsxWorkbook(excel_like, { onWarning: on_warning });
+    const reread = sheetNamed(read, "Report");
+    expect(
+      reread.slicers?.map((slicer) => [slicer.name, slicer.anchor.row, slicer.anchor.col]),
+    ).toEqual([
+      ["Region", 30, 6],
+      ["Date", 34, 7],
+    ]);
+    expect(reread.rowCount).toBeGreaterThan(34);
+    expect(reread.columns.length).toBeGreaterThan(7);
+    expect(
+      warnings.filter(
+        (warning) => warning.message.includes("slicer") || warning.message.includes("timeline"),
+      ),
+    ).toEqual([]);
   });
 });
