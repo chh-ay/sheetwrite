@@ -58,6 +58,19 @@ impl CellStore {
     }
 }
 
+/// A half-open interval of rows, ordered by start then end.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct RowSpan {
+    start: u32,
+    end: u32,
+}
+
+/// One column's merged, disjoint row spans.
+struct ColumnRows {
+    col: u32,
+    rows: Vec<RowSpan>,
+}
+
 struct ReadWalk<'a> {
     data: &'a SheetData,
     slots: &'a FormulaStore,
@@ -65,8 +78,8 @@ struct ReadWalk<'a> {
     remaining_cells: usize,
     visited: FxHashSet<CellKey>,
     pending: Vec<CellKey>,
-    /// Half-open row intervals per column, unsorted until `into_rectangles`.
-    rows_by_col: BTreeMap<u32, Vec<(u32, u32)>>,
+    /// Row spans per column, unsorted until `into_rectangles`.
+    rows_by_col: BTreeMap<u32, Vec<RowSpan>>,
 }
 
 impl<'a> ReadWalk<'a> {
@@ -159,10 +172,10 @@ impl<'a> ReadWalk<'a> {
         self.remaining_cells -= cells;
 
         for col in col_start..=col_end {
-            self.rows_by_col
-                .entry(col)
-                .or_default()
-                .push((row_start, row_end + 1));
+            self.rows_by_col.entry(col).or_default().push(RowSpan {
+                start: row_start,
+                end: row_end + 1,
+            });
 
             for row in row_start..=row_end {
                 self.visit((row, col));
@@ -172,40 +185,46 @@ impl<'a> ReadWalk<'a> {
 
     /// Merges each column's rows, then joins adjacent columns with equal rows.
     fn into_rectangles(self) -> Vec<u32> {
-        let mut merged: Vec<(u32, Vec<(u32, u32)>)> = Vec::with_capacity(self.rows_by_col.len());
+        let mut merged: Vec<ColumnRows> = Vec::with_capacity(self.rows_by_col.len());
 
         for (col, mut rows) in self.rows_by_col {
             rows.sort_unstable();
-            let mut disjoint: Vec<(u32, u32)> = Vec::with_capacity(rows.len());
+            let mut disjoint: Vec<RowSpan> = Vec::with_capacity(rows.len());
 
-            for (start, end) in rows {
+            for span in rows {
                 match disjoint.last_mut() {
-                    Some(last) if start <= last.1 => last.1 = last.1.max(end),
-                    _ => disjoint.push((start, end)),
+                    Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+                    _ => disjoint.push(span),
                 }
             }
 
-            merged.push((col, disjoint));
+            merged.push(ColumnRows {
+                col,
+                rows: disjoint,
+            });
         }
 
         let mut out = Vec::new();
         let mut index = 0;
 
         while index < merged.len() {
-            let (first_col, rows) = &merged[index];
+            let ColumnRows {
+                col: first_col,
+                rows,
+            } = &merged[index];
             let mut next = index + 1;
 
             while next < merged.len()
-                && merged[next].0 == merged[next - 1].0 + 1
-                && merged[next].1 == *rows
+                && merged[next].col == merged[next - 1].col + 1
+                && merged[next].rows == *rows
             {
                 next += 1;
             }
 
-            let col_end = merged[next - 1].0 + 1;
+            let col_end = merged[next - 1].col + 1;
 
-            for &(row_start, row_end) in rows {
-                out.extend_from_slice(&[row_start, row_end, *first_col, col_end]);
+            for span in rows {
+                out.extend_from_slice(&[span.start, span.end, *first_col, col_end]);
             }
 
             index = next;

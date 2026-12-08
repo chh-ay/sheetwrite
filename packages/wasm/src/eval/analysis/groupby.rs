@@ -3,6 +3,7 @@ use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
+use super::super::shape::{ArrayShape, Extent};
 use super::super::value::{bool_from_value, compare_values, number_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
@@ -10,7 +11,7 @@ use super::lambda::Slot;
 use crate::calc::{lookup_func, Ast, Func};
 use crate::store::names::NameScope;
 use crate::store::CellStore;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 use grouping::{compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL};
 
 /// This module is not a family, so the function registry does not list it.
@@ -46,6 +47,30 @@ const AGGREGATORS: &[&str] = &[
 /// aggregators do.
 const GROUPING_MAX_PLACEMENTS: usize = SPILL_MAX_BYTES / 4;
 
+/// The sum of one value column over a group's rows. The rows are known by
+/// the address and length of their list: group lists do not change or move
+/// during one evaluation, so one key always means the same rows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct SumKey {
+    rows_at: usize,
+    rows_len: usize,
+    column: usize,
+}
+
+/// A row group and a column group of PIVOTBY: the rows in both.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Intersection {
+    row_group: usize,
+    col_group: usize,
+}
+
+/// A group's parent and its own key at its level.
+#[derive(PartialEq, Eq, Hash)]
+struct GroupKey {
+    parent: usize,
+    key: KeyPart,
+}
+
 struct Context<'a, 'p> {
     store: &'a CellStore,
     sheet: usize,
@@ -56,7 +81,7 @@ struct Context<'a, 'p> {
     /// arguments and passing over the source rows are not charged: the matrix
     /// byte limit and [`GROUPING_MAX_PLACEMENTS`] bound them.
     work: usize,
-    sums: FxHashMap<(usize, usize, usize), Value>,
+    sums: FxHashMap<SumKey, Value>,
 }
 
 impl Context<'_, '_> {
@@ -88,9 +113,11 @@ impl Context<'_, '_> {
         rows: &[usize],
         column: usize,
     ) -> Result<Value, FormulaError> {
-        // The key is the address and length of a group's rows. Group vectors do not change
-        // or move during this evaluation, so one key always means the same rows.
-        let key = (rows.as_ptr() as usize, rows.len(), column);
+        let key = SumKey {
+            rows_at: rows.as_ptr() as usize,
+            rows_len: rows.len(),
+            column,
+        };
         if let Some(sum) = self.sums.get(&key) {
             return Ok(sum.clone());
         }
@@ -177,7 +204,7 @@ impl Axis {
         }];
         // A group is found by its parent and its own key at each level, so a
         // row costs one lookup per level whatever the width of the key.
-        let mut buckets: FxHashMap<(usize, KeyPart), Vec<usize>> = FxHashMap::default();
+        let mut buckets: FxHashMap<GroupKey, Vec<usize>> = FxHashMap::default();
         // Every included row belongs to the root and one group per prefix.
         let membership_width = fields.cols + 1;
         let mut memberships = vec![
@@ -193,7 +220,12 @@ impl Axis {
             for width in 1..=fields.cols {
                 let values = &fields.values[row * fields.cols..row * fields.cols + width];
                 let value = &values[width - 1];
-                let bucket = buckets.entry((parent, key_part(value)?)).or_default();
+                let bucket = buckets
+                    .entry(GroupKey {
+                        parent,
+                        key: key_part(value)?,
+                    })
+                    .or_default();
                 let found = bucket.iter().copied().find(|&group| {
                     compare_group_values(&groups[group].fields[width - 1], value) == Ordering::Equal
                 });
@@ -240,10 +272,12 @@ impl Axis {
     }
 
     fn ancestor(&self, mut group: usize, width: usize) -> usize {
+        // Only the root has no parent, and it has no fields, so the walk stops there.
         while self.groups[group].fields.len() > width {
-            group = self.groups[group]
-                .parent
-                .expect("nonroot group has a parent");
+            let Some(parent) = self.groups[group].parent else {
+                break;
+            };
+            group = parent;
         }
         group
     }
@@ -336,11 +370,12 @@ impl Axis {
                     let column = sort[0].unsigned_abs() as usize - self.width - 1;
                     let left_ancestor = self.ancestor(left_index, field + 1);
                     let right_ancestor = self.ancestor(right_index, field + 1);
+                    // The sort values were checked for errors, so the comparison cannot fail.
                     let value_order = compare_values(
                         &aggregates[left_ancestor][column],
                         &aggregates[right_ancestor][column],
                     )
-                    .expect("sort values are checked");
+                    .unwrap_or(Ordering::Equal);
                     if value_order != Ordering::Equal {
                         return Some(if sort[0] < 0 {
                             value_order.reverse()
@@ -380,7 +415,8 @@ impl Axis {
                     &aggregates[right_index][column - self.width],
                 )
             };
-            let order = compare_values(left_value, right_value).expect("sort values are checked");
+            // The sort values were checked for errors, so the comparison cannot fail.
+            let order = compare_values(left_value, right_value).unwrap_or(Ordering::Equal);
             if order != Ordering::Equal {
                 return if code < 0 { order.reverse() } else { order };
             }
@@ -518,8 +554,8 @@ pub(crate) const fn shape(
     _: &[Ast],
     _: usize,
     _: &mut EvalPass<'_>,
-) -> Result<(usize, usize, usize), FormulaError> {
-    Ok((1, 1, 1))
+) -> FormulaResult<ArrayShape> {
+    Ok(ArrayShape::CELL)
 }
 
 pub(crate) fn bound(
@@ -534,28 +570,40 @@ pub(crate) fn bound(
     if arguments.len() < required {
         return Err(FormulaError::Value);
     }
-    let mut extent = |expression: &Ast| -> Result<(usize, usize), FormulaError> {
+    let mut extent = |expression: &Ast| -> FormulaResult<Extent> {
         if !super::super::array::ast_produces_array(
             expression,
             pass.shapes(store.name_scope(sheet)),
         ) {
-            return Ok((1, 1));
+            return Ok(Extent::CELL);
         }
-        let (rows, cols, cells) = store.matrix_shape(expression, sheet, pass)?;
+        let shape = store.matrix_shape(expression, sheet, pass)?;
         let bound = store
             .dynamic_array_bound(expression, sheet, pass)
             .transpose()?
-            .unwrap_or(cells);
-        Ok(if bound > cells {
-            (bound, bound)
+            .unwrap_or(shape.cells);
+        Ok(if bound > shape.cells {
+            Extent {
+                rows: bound,
+                cols: bound,
+            }
         } else {
-            (rows, cols)
+            Extent {
+                rows: shape.rows,
+                cols: shape.cols,
+            }
         })
     };
-    let (source_rows, row_width) = extent(&arguments[0])?;
-    let (_, value_width) = extent(&arguments[required - 2])?;
+    let Extent {
+        rows: source_rows,
+        cols: row_width,
+    } = extent(&arguments[0])?;
+    let value_width = extent(&arguments[required - 2])?.cols;
     let (column_groups, header_rows) = if is_pivot {
-        let (source_rows, column_width) = extent(&arguments[1])?;
+        let Extent {
+            rows: source_rows,
+            cols: column_width,
+        } = extent(&arguments[1])?;
         (
             source_rows.saturating_mul(column_width).saturating_add(1),
             column_width.saturating_add(1),
@@ -839,7 +887,7 @@ pub(crate) fn evaluate_matrix(
         },
         &row_aggregates,
     )?;
-    let mut intersections: FxHashMap<(usize, usize), Vec<usize>> = FxHashMap::default();
+    let mut intersections: FxHashMap<Intersection, Vec<usize>> = FxHashMap::default();
     if let Some(columns) = &mut column_axis {
         let mut col_aggregates = Vec::with_capacity(columns.groups.len());
         for group in &columns.groups {
@@ -870,7 +918,10 @@ pub(crate) fn evaluate_matrix(
             for &row_group in rows.memberships(row) {
                 for &col_group in columns.memberships(row) {
                     intersections
-                        .entry((row_group, col_group))
+                        .entry(Intersection {
+                            row_group,
+                            col_group,
+                        })
                         .or_default()
                         .push(row);
                 }
@@ -946,20 +997,32 @@ pub(crate) fn evaluate_matrix(
         if let Some(columns) = &column_axis {
             for (col_position, &col_group) in columns.order.iter().enumerate() {
                 let subset = intersections
-                    .get(&(row_group, col_group))
+                    .get(&Intersection {
+                        row_group,
+                        col_group,
+                    })
                     .map_or(&[][..], Vec::as_slice);
                 let denominator = match relative {
-                    0 => (rows.grand, col_group),
-                    1 => (row_group, columns.grand),
-                    2 => (rows.grand, columns.grand),
-                    3 => (
-                        row_group,
-                        columns.groups[col_group].parent.unwrap_or(columns.grand),
-                    ),
-                    4 => (
-                        rows.groups[row_group].parent.unwrap_or(rows.grand),
+                    0 => Intersection {
+                        row_group: rows.grand,
                         col_group,
-                    ),
+                    },
+                    1 => Intersection {
+                        row_group,
+                        col_group: columns.grand,
+                    },
+                    2 => Intersection {
+                        row_group: rows.grand,
+                        col_group: columns.grand,
+                    },
+                    3 => Intersection {
+                        row_group,
+                        col_group: columns.groups[col_group].parent.unwrap_or(columns.grand),
+                    },
+                    4 => Intersection {
+                        row_group: rows.groups[row_group].parent.unwrap_or(rows.grand),
+                        col_group,
+                    },
                     _ => unreachable!(),
                 };
                 let total_rows = intersections

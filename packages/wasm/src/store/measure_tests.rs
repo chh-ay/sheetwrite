@@ -448,20 +448,50 @@ fn tabular_path(labels: Vec<Value>, previous: &mut Vec<Value>) -> Vec<Value> {
     path
 }
 
+/// The row fields, column fields and layout flags of one pivot.
+#[derive(Clone, Copy)]
+struct Layout {
+    rows: &'static [usize],
+    columns: &'static [usize],
+    flags: u32,
+}
+
+/// Compact and tabular rows, with and without a column field.
+const LAYOUTS: [Layout; 3] = [
+    Layout {
+        rows: &[REGION],
+        columns: &[QUARTER],
+        flags: ROW_TOTALS | COLUMN_TOTALS,
+    },
+    Layout {
+        rows: &[REGION, SEGMENT],
+        columns: &[QUARTER],
+        flags: ROW_TOTALS | COLUMN_TOTALS | SUBTOTALS | TABULAR,
+    },
+    Layout {
+        rows: &[REGION, SEGMENT],
+        columns: &[],
+        flags: ROW_TOTALS | SUBTOTALS,
+    },
+];
+
+/// The labels of one axis of a cell, level by level, with their fields.
+#[derive(Clone, Copy)]
+struct LabelPath<'a> {
+    fields: &'a [usize],
+    labels: &'a [Value],
+}
+
 #[test]
 fn measures_equal_their_formula_over_each_cells_flattened_rows() {
-    let layouts: [(&[usize], &[usize], u32); 3] = [
-        (&[REGION], &[QUARTER], ROW_TOTALS | COLUMN_TOTALS),
-        (
-            &[REGION, SEGMENT],
-            &[QUARTER],
-            ROW_TOTALS | COLUMN_TOTALS | SUBTOTALS | TABULAR,
-        ),
-        (&[REGION, SEGMENT], &[], ROW_TOTALS | SUBTOTALS),
-    ];
     for seed in [3, 29] {
         let mut fixture = MeasureFixture::new(seed);
-        for (rows, columns, flags) in layouts {
+        for Layout {
+            rows,
+            columns,
+            flags,
+        } in LAYOUTS
+        {
             fixture.install(rows, columns, flags);
             fixture.assert_matches_flattened(rows, columns, flags);
         }
@@ -517,15 +547,11 @@ const CALCULATE_REMOVED: [&[usize]; 5] =
 /// Rows passing the report filter, unless `removed` holds its field, whose
 /// fields equal the labels at every level of the paths except the
 /// `removed` fields, until a total or blank label ends a path.
-fn select_without(
-    data: &[Order],
-    paths: [(&[usize], &[Value]); 2],
-    removed: &[usize],
-) -> Vec<usize> {
+fn select_without(data: &[Order], paths: [LabelPath<'_>; 2], removed: &[usize]) -> Vec<usize> {
     (0..ROWS)
         .filter(|&row| removed.contains(&CHANNEL) || KEPT_CHANNELS.contains(&data[row].channel))
         .filter(|&row| {
-            paths.iter().all(|(fields, labels)| {
+            paths.iter().all(|LabelPath { fields, labels }| {
                 fields
                     .iter()
                     .zip(labels.iter())
@@ -544,22 +570,26 @@ fn select_without(
 /// too, so it is blank where the cell has none.
 #[test]
 fn calculate_removes_axis_field_filters() {
-    let layouts: [(&[usize], &[usize], u32); 3] = [
-        (&[REGION], &[QUARTER], ROW_TOTALS | COLUMN_TOTALS),
-        (
-            &[REGION, SEGMENT],
-            &[QUARTER],
-            ROW_TOTALS | COLUMN_TOTALS | SUBTOTALS | TABULAR,
-        ),
-        (&[REGION, SEGMENT], &[], ROW_TOTALS | SUBTOTALS),
-    ];
     let mut fixture = MeasureFixture::new(17);
     fixture.set_measures(&CALCULATE_MEASURES);
-    for (rows, columns, flags) in layouts {
+    for Layout {
+        rows,
+        columns,
+        flags,
+    } in LAYOUTS
+    {
         fixture.install(rows, columns, flags);
         for cell in fixture.measure_cells(rows, columns, flags) {
-            let paths: [(&[usize], &[Value]); 2] =
-                [(rows, &cell.row_labels), (columns, &cell.col_labels)];
+            let paths = [
+                LabelPath {
+                    fields: rows,
+                    labels: &cell.row_labels,
+                },
+                LabelPath {
+                    fields: columns,
+                    labels: &cell.col_labels,
+                },
+            ];
             let context = select_without(&fixture.data, paths, CALCULATE_REMOVED[cell.slot]);
             let qty = |selected: &[usize]| {
                 selected
@@ -618,16 +648,27 @@ const CALCULATE_ERROR_MEASURES: [&str; 6] = [
 
 #[test]
 fn errors_inside_calculate_reach_iferror_and_iserror() {
-    let (rows, columns, flags): (&[usize], &[usize], u32) =
-        (&[REGION], &[QUARTER], ROW_TOTALS | COLUMN_TOTALS);
+    let Layout {
+        rows,
+        columns,
+        flags,
+    } = LAYOUTS[0];
     let mut fixture = MeasureFixture::new(23);
     fixture.set_measures(&CALCULATE_ERROR_MEASURES);
     fixture.install(rows, columns, flags);
     let mut errors = 0;
 
     for cell in fixture.measure_cells(rows, columns, flags) {
-        let paths: [(&[usize], &[Value]); 2] =
-            [(rows, &cell.row_labels), (columns, &cell.col_labels)];
+        let paths = [
+            LabelPath {
+                fields: rows,
+                labels: &cell.row_labels,
+            },
+            LabelPath {
+                fields: columns,
+                labels: &cell.col_labels,
+            },
+        ];
         let context = select_without(&fixture.data, paths, &[CHANNEL]);
         let amount_error = context.contains(&ERROR_ROW);
         let amount: f64 = context

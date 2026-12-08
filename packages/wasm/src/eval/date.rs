@@ -17,6 +17,15 @@ const MAX_DATE_SCAN: usize = MAX_DATE_SERIAL as usize + 1;
 const MAX_TIME_COMPONENT: i64 = 32_767;
 const MILLISECONDS_PER_DAY: f64 = (SECONDS_PER_DAY * 1_000) as f64;
 
+/// A calendar date. Excel's dates include day 0 of January 1900 and
+/// February 29, 1900, which no calendar has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct YearMonthDay {
+    pub(crate) year: i64,
+    pub(crate) month: i64,
+    pub(crate) day: i64,
+}
+
 /// The host's current instant as a UTC serial, the conversion the TypeScript
 /// store uses for `recalculateVolatile`, so both clocks agree to the
 /// millisecond in every host timezone.
@@ -44,7 +53,7 @@ fn days_from_civil(mut year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
+fn civil_from_days(days: i64) -> YearMonthDay {
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted - era * 146_097;
@@ -56,7 +65,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
     let month = shifted_month + if shifted_month < 10 { 3 } else { -9 };
     year += i64::from(month <= 2);
-    (year, month, day)
+    YearMonthDay { year, month, day }
 }
 
 pub(super) fn date_serial(mut year: i64, month: i64, day: i64) -> Result<f64, FormulaError> {
@@ -82,14 +91,14 @@ pub(super) fn date_serial(mut year: i64, month: i64, day: i64) -> Result<f64, Fo
     let serial = first_serial
         .checked_add(day_offset)
         .ok_or(FormulaError::Num)?;
-    let (result_year, _, _) = date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    let result_year = date_parts(serial as f64).ok_or(FormulaError::Num)?.year;
     if !(0..=9999).contains(&result_year) {
         return Err(FormulaError::Num);
     }
     Ok(serial as f64)
 }
 
-pub(super) fn date_parts(serial: f64) -> Option<(i64, i64, i64)> {
+pub(super) fn date_parts(serial: f64) -> Option<YearMonthDay> {
     if !serial.is_finite() {
         return None;
     }
@@ -98,7 +107,11 @@ pub(super) fn date_parts(serial: f64) -> Option<(i64, i64, i64)> {
         return None;
     }
     if days == 60.0 {
-        return Some((1900, 2, 29));
+        return Some(YearMonthDay {
+            year: 1900,
+            month: 2,
+            day: 29,
+        });
     }
     let offset = if days < 60.0 {
         UNIX_EPOCH_SERIAL - 1
@@ -106,18 +119,22 @@ pub(super) fn date_parts(serial: f64) -> Option<(i64, i64, i64)> {
         UNIX_EPOCH_SERIAL
     };
     let parts = civil_from_days(days as i64 - offset);
-    (0..=9999).contains(&parts.0).then_some(parts)
+    (0..=9999).contains(&parts.year).then_some(parts)
 }
 
 /// The year, month and day that YEAR, MONTH, DAY and date formats give a
 /// serial. Excel's calendar starts at serial 0, shown as 1900-01-00, and a
 /// negative serial is not a date.
-pub(crate) fn excel_date_parts(serial: f64) -> Option<(i64, i64, i64)> {
+pub(crate) fn excel_date_parts(serial: f64) -> Option<YearMonthDay> {
     if serial.is_nan() || serial < 0.0 {
         return None;
     }
     if serial < 1.0 {
-        return Some((1900, 1, 0));
+        return Some(YearMonthDay {
+            year: 1900,
+            month: 1,
+            day: 0,
+        });
     }
     date_parts(serial)
 }
@@ -127,7 +144,7 @@ fn exact_date(year: i64, month: i64, day: i64) -> Option<f64> {
         return None;
     }
     let serial = date_serial(year, month, day).ok()?;
-    (date_parts(serial) == Some((year, month, day))).then_some(serial)
+    (date_parts(serial) == Some(YearMonthDay { year, month, day })).then_some(serial)
 }
 
 /// The date at the start of `text`, before any time after a space or `T`, as
@@ -159,9 +176,16 @@ pub(super) fn parse_date(date: &str) -> Option<f64> {
     exact_date(year, month, day)
 }
 
+/// A time read from text, and the serial of the date before it, if any.
+pub(super) struct DateAndTime {
+    pub(super) date: Option<f64>,
+    /// The time as a fraction of a day.
+    pub(super) time: f64,
+}
+
 /// A time (`13:30`, `1:30:15 PM`), alone or after a date and a space or `T`:
 /// the date's serial, if any, and the time as a fraction of a day.
-pub(super) fn parse_time_with_date(text: &str) -> Option<(Option<f64>, f64)> {
+pub(super) fn parse_time_with_date(text: &str) -> Option<DateAndTime> {
     let mut raw = text.trim();
     let mut meridiem = None;
     if raw.len() >= 2 {
@@ -208,7 +232,10 @@ pub(super) fn parse_time_with_date(text: &str) -> Option<(Option<f64>, f64)> {
         None => {}
     }
     let fraction = (hour as f64 * 3_600.0 + minute as f64 * 60.0 + second) / SECONDS_PER_DAY as f64;
-    Some((date, fraction))
+    Some(DateAndTime {
+        date,
+        time: fraction,
+    })
 }
 
 fn temporal_serial(value: &Value) -> Result<f64, FormulaError> {
@@ -449,7 +476,7 @@ pub(super) fn format_date_serial(serial: f64, section: &str) -> Option<String> {
     let units = (serial * SECONDS_PER_DAY as f64 * fraction_scale as f64).round() as u64;
     let seconds = units / fraction_scale;
     let days = seconds / SECONDS_PER_DAY as u64;
-    let (year, month, day) = excel_date_parts(days as f64)?;
+    let YearMonthDay { year, month, day } = excel_date_parts(days as f64)?;
     let day_seconds = seconds % SECONDS_PER_DAY as u64;
     let hour = day_seconds / SECONDS_PER_HOUR;
     let month_name = packed_name(MONTH_NAMES, &MONTH_NAME_ENDS, month as usize - 1);
@@ -529,7 +556,7 @@ const fn is_leap_year(year: i64) -> bool {
 }
 
 fn add_months(serial: i64, months: i64, end_of_month: bool) -> Result<f64, FormulaError> {
-    let (year, month, day) = date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay { year, month, day } = date_parts(serial as f64).ok_or(FormulaError::Num)?;
     let total_months = year
         .checked_mul(12)
         .and_then(|value| value.checked_add(month - 1))
@@ -576,7 +603,7 @@ fn weekday_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
 }
 
 fn iso_week_number(serial: i64) -> Result<i64, FormulaError> {
-    let (year, month, day) = date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay { year, month, day } = date_parts(serial as f64).ok_or(FormulaError::Num)?;
     let days = if (year, month, day) == (1900, 2, 29) {
         days_from_civil(1900, 3, 1)
     } else {
@@ -584,7 +611,7 @@ fn iso_week_number(serial: i64) -> Result<i64, FormulaError> {
     };
     let monday_zero = (days + 3).rem_euclid(7);
     let thursday = days + 3 - monday_zero;
-    let (iso_year, _, _) = civil_from_days(thursday);
+    let iso_year = civil_from_days(thursday).year;
     let january_fourth = days_from_civil(iso_year, 1, 4);
     let week_one_monday = january_fourth - (january_fourth + 3).rem_euclid(7);
     Ok((thursday - week_one_monday) / 7 + 1)
@@ -602,7 +629,9 @@ fn week_number(serial: i64, return_type: i64) -> Result<i64, FormulaError> {
     };
     // Serial 0 is 1900-01-00, the day before week 1 starts on Sunday,
     // January 1, 1900, so it falls in week 0 when weeks start on Sunday.
-    let (year, _, _) = excel_date_parts(serial as f64).ok_or(FormulaError::Num)?;
+    let year = excel_date_parts(serial as f64)
+        .ok_or(FormulaError::Num)?
+        .year;
     let year_start = exact_date(year, 1, 1).ok_or(FormulaError::Num)? as i64;
     let ordinal = serial - year_start;
     let offset = (sunday_zero_weekday(year_start)? - first_day).rem_euclid(7);
@@ -751,8 +780,8 @@ fn networkdays(values: &FuncAccumulator) -> Result<f64, FormulaError> {
 }
 
 fn interval_has_leap_day(start: i64, end: i64) -> bool {
-    let (start_year, _, _) = date_parts(start as f64).unwrap_or_default();
-    let (end_year, _, _) = date_parts(end as f64).unwrap_or_default();
+    let start_year = date_parts(start as f64).map_or(0, |date| date.year);
+    let end_year = date_parts(end as f64).map_or(0, |date| date.year);
     (start_year..=end_year).any(|year| {
         is_leap_year(year)
             && exact_date(year, 2, 29)
@@ -764,8 +793,16 @@ fn actual_actual_yearfrac(start: i64, end: i64) -> Result<f64, FormulaError> {
     if start == end {
         return Ok(0.0);
     }
-    let (start_year, start_month, start_day) = date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let (end_year, end_month, end_day) = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay {
+        year: start_year,
+        month: start_month,
+        day: start_day,
+    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay {
+        year: end_year,
+        month: end_month,
+        day: end_day,
+    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
     let days = (end - start) as f64;
     if start_year == end_year
         || (end_year == start_year + 1 && (end_month, end_day) <= (start_month, start_day))
@@ -790,9 +827,16 @@ fn is_last_day_of_february(year: i64, month: i64, day: i64) -> bool {
 }
 
 fn days_360(start: i64, end: i64, european: bool) -> Result<i64, FormulaError> {
-    let (start_year, start_month, mut start_day) =
-        date_parts(start as f64).ok_or(FormulaError::Num)?;
-    let (end_year, end_month, mut end_day) = date_parts(end as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay {
+        year: start_year,
+        month: start_month,
+        day: mut start_day,
+    } = date_parts(start as f64).ok_or(FormulaError::Num)?;
+    let YearMonthDay {
+        year: end_year,
+        month: end_month,
+        day: mut end_day,
+    } = date_parts(end as f64).ok_or(FormulaError::Num)?;
     if european {
         start_day = start_day.min(30);
         end_day = end_day.min(30);
@@ -888,7 +932,8 @@ pub(super) fn apply(func: Func, values: &FuncAccumulator) -> Option<EvalResult> 
         Func::DateValue => date_value_function(values),
         Func::Day | Func::Month | Func::Year => require_arity(values, 1, 1).and_then(|_| {
             let serial = number_arg(values, 0, None)?;
-            let (year, month, day) = excel_date_parts(serial).ok_or(FormulaError::Num)?;
+            let YearMonthDay { year, month, day } =
+                excel_date_parts(serial).ok_or(FormulaError::Num)?;
             Ok(match func {
                 Func::Day => day,
                 Func::Month => month,
@@ -946,7 +991,7 @@ fn time_value_function(values: &FuncAccumulator) -> Result<f64, FormulaError> {
     require_arity(values, 1, 1)?;
     let text = text_arg(values, 0, None)?;
     parse_time_with_date(&text)
-        .map(|(_, time)| time)
+        .map(|parsed| parsed.time)
         .ok_or(FormulaError::Value)
 }
 

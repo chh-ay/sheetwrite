@@ -6,7 +6,7 @@ use super::super::functions::{
 };
 use super::super::lift::ValueArgs;
 use super::distributions::{ensure, f_probability, gamma_probability, normal_cdf, student_tail};
-use crate::types::{EvalResult, FormulaError, Value, RANGE_CELL_LIMIT};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value, RANGE_CELL_LIMIT};
 
 family_functions! {
     CHISQ_TEST = "CHISQ.TEST",
@@ -38,8 +38,6 @@ const EQUAL_VARIANCE: f64 = 2.0;
 const UNEQUAL_VARIANCE: f64 = 3.0;
 const HALF: f64 = 0.5;
 
-type NumberResult = Result<f64, FormulaError>;
-
 pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResult {
     calculate(function, values).map_or_else(Value::Error, |number| {
         if number.is_finite() {
@@ -50,7 +48,7 @@ pub(crate) fn evaluate(function: Function, values: &FuncAccumulator) -> EvalResu
     })
 }
 
-fn calculate(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn calculate(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     match function {
         Function::CHITEST | Function::CHISQ_TEST => chi_squared_test(values),
         Function::FTEST | Function::F_TEST => f_test(values),
@@ -112,19 +110,31 @@ impl Sample {
     }
 }
 
+/// The numbers at one position of two lists.
+struct NumberPair {
+    first: f64,
+    second: f64,
+}
+
+/// A t statistic and its degrees of freedom.
+struct TStatistic {
+    statistic: f64,
+    degrees: f64,
+}
+
 /// The numbers at the same position in two lists. A pair where either value
 /// is not a number is skipped; an error in either list is returned.
-fn paired_numbers(
-    left: &[FuncValue],
-    right: &[FuncValue],
-) -> Result<Vec<(f64, f64)>, FormulaError> {
+fn paired_numbers(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<Vec<NumberPair>> {
     let mut pairs = Vec::new();
     pairs.try_reserve(left.len())?;
 
     for (left, right) in left.iter().zip(right) {
         match (&left.value, &right.value) {
             (Value::Error(error), _) | (_, Value::Error(error)) => return Err(*error),
-            (Value::Number(first), Value::Number(second)) => pairs.push((*first, *second)),
+            (Value::Number(first), Value::Number(second)) => pairs.push(NumberPair {
+                first: *first,
+                second: *second,
+            }),
             _ => {}
         }
     }
@@ -134,7 +144,7 @@ fn paired_numbers(
 
 /// `CHITEST(actual_range, expected_range)`: the right tail of the chi-squared
 /// statistic. The ranges must have the same shape.
-fn chi_squared_test(values: &FuncAccumulator) -> NumberResult {
+fn chi_squared_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let (rows, cols) = values.arg_shape(0).ok_or(FormulaError::Value)?;
 
@@ -155,7 +165,11 @@ fn chi_squared_test(values: &FuncAccumulator) -> NumberResult {
     )?;
     let mut statistic = 0.0;
 
-    for (actual, expected) in pairs {
+    for NumberPair {
+        first: actual,
+        second: expected,
+    } in pairs
+    {
         if expected == 0.0 {
             return Err(FormulaError::DivZero);
         }
@@ -169,7 +183,7 @@ fn chi_squared_test(values: &FuncAccumulator) -> NumberResult {
 
 /// `FTEST(array1, array2)`: the two-tailed probability that the variances
 /// of the two samples are not different.
-fn f_test(values: &FuncAccumulator) -> NumberResult {
+fn f_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let first = Sample::from_entries(values.arg(0).unwrap_or_default())?;
     let second = Sample::from_entries(values.arg(1).unwrap_or_default())?;
@@ -186,7 +200,7 @@ fn f_test(values: &FuncAccumulator) -> NumberResult {
 /// `TTEST(array1, array2, tails, type)`: the probability of Student's t
 /// statistic for a paired test (type 1), a two-sample test with equal
 /// variances (type 2) or a two-sample test with unequal variances (type 3).
-fn t_test(values: &FuncAccumulator) -> NumberResult {
+fn t_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 4, 4)?;
     let left = values.arg(0).unwrap_or_default();
     let right = values.arg(1).unwrap_or_default();
@@ -195,7 +209,7 @@ fn t_test(values: &FuncAccumulator) -> NumberResult {
 
     ensure(tails == ONE_TAIL || tails == TWO_TAILS)?;
 
-    let (statistic, degrees) = if kind == PAIRED {
+    let TStatistic { statistic, degrees } = if kind == PAIRED {
         paired_statistic(left, right)?
     } else if kind == EQUAL_VARIANCE || kind == UNEQUAL_VARIANCE {
         two_sample_statistic(left, right, kind == EQUAL_VARIANCE)?
@@ -207,14 +221,14 @@ fn t_test(values: &FuncAccumulator) -> NumberResult {
 }
 
 /// The t statistic and degrees of freedom of the paired differences.
-fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> Result<(f64, f64), FormulaError> {
+fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> FormulaResult<TStatistic> {
     if left.len() != right.len() {
         return Err(FormulaError::Na);
     }
 
     let differences: Vec<f64> = paired_numbers(left, right)?
         .into_iter()
-        .map(|(first, second)| first - second)
+        .map(|pair| pair.first - pair.second)
         .collect();
     let sample = Sample::from_numbers(&differences);
 
@@ -222,7 +236,10 @@ fn paired_statistic(left: &[FuncValue], right: &[FuncValue]) -> Result<(f64, f64
 
     let statistic = sample.mean / (sample.variance / sample.count).sqrt();
 
-    Ok((statistic, sample.count - 1.0))
+    Ok(TStatistic {
+        statistic,
+        degrees: sample.count - 1.0,
+    })
 }
 
 /// The t statistic and degrees of freedom of two independent samples. With
@@ -232,7 +249,7 @@ fn two_sample_statistic(
     left: &[FuncValue],
     right: &[FuncValue],
     is_equal_variance: bool,
-) -> Result<(f64, f64), FormulaError> {
+) -> FormulaResult<TStatistic> {
     let first = Sample::from_entries(left)?;
     let second = Sample::from_entries(right)?;
 
@@ -264,13 +281,16 @@ fn two_sample_statistic(
         return Err(FormulaError::DivZero);
     }
 
-    Ok((difference / squared_error.sqrt(), degrees))
+    Ok(TStatistic {
+        statistic: difference / squared_error.sqrt(),
+        degrees,
+    })
 }
 
 /// `ZTEST(array, x, [sigma])`: the one-tailed probability that the sample
 /// mean is greater than its observed value when the population mean is `x`.
 /// Without `sigma`, the sample standard deviation is used.
-fn z_test(values: &FuncAccumulator) -> NumberResult {
+fn z_test(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 3)?;
     let sample = Sample::from_entries(values.arg(0).unwrap_or_default())?;
     let hypothesized_mean = number_arg(values, 1, None)?;

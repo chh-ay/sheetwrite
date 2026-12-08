@@ -12,11 +12,12 @@
 use crate::calc::{Ast, Func, NameId, SheetSpanRef};
 use crate::store::names::{NameFacts, NameScope};
 use crate::store::CellStore;
-use crate::types::{CellRange, FormulaError, Value, FORMULA_RECURSION_LIMIT};
+use crate::types::{CellRange, FormulaError, FormulaResult, Value, FORMULA_RECURSION_LIMIT};
 
 use super::functions::FuncAccumulator;
 use super::lookup::positive_index;
 use super::matrix::{intersection_range, range_from_ast, EvalMatrix};
+use super::shape::Extent;
 use super::{current_formula_origin, placed_range, EvalAt, EvalPass};
 
 /// One range of a multi-area reference and the depth to read it at, or the
@@ -272,7 +273,7 @@ impl CellStore {
         areas: Vec<AreaRange>,
         pass: &mut EvalPass<'_>,
         values: &mut FuncAccumulator,
-    ) -> Result<(usize, usize), FormulaError> {
+    ) -> FormulaResult<Extent> {
         let start = values.len();
         for area in areas {
             let (range, range_depth) = area?;
@@ -284,9 +285,12 @@ impl CellStore {
             // Every sheet of the span is smaller than the range. One blank
             // keeps the argument, and the aggregates skip blank cells.
             values.push_range(Value::Blank)?;
-            return Ok((1, 1));
+            return Ok(Extent::CELL);
         }
-        Ok((cells, 1))
+        Ok(Extent {
+            rows: cells,
+            cols: 1,
+        })
     }
 
     /// The ranges of a union or 3-D reference that `func` reads, in order,

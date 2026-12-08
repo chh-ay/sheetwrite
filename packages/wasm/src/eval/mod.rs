@@ -46,6 +46,7 @@ mod recompute;
 mod reference;
 #[cfg(feature = "analysis")]
 pub(crate) mod regex_patterns;
+mod shape;
 mod statistic_args;
 pub(crate) mod statistics;
 mod subtotal;
@@ -72,9 +73,9 @@ use crate::spill::{spill_ownership_within_budget, SpillRange, VacatedSpill};
 use crate::store::names::{InPlace, NameScope};
 use crate::store::CellStore;
 use crate::types::{
-    cell_key, string_from_pool_ref, AbsCellKey, CellRange, EvalResult, FormulaError, StringStorage,
-    Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY, KIND_ERROR, KIND_FORMULA, KIND_NUMBER,
-    KIND_STRING, RANGE_CELL_LIMIT,
+    cell_key, string_from_pool_ref, AbsCellKey, CellKey, CellRange, EvalResult, FormulaError,
+    FormulaResult, StringStorage, Value, FORMULA_RECURSION_LIMIT, KIND_BOOL, KIND_EMPTY,
+    KIND_ERROR, KIND_FORMULA, KIND_NUMBER, KIND_STRING, RANGE_CELL_LIMIT,
 };
 
 use areas::has_areas;
@@ -83,6 +84,8 @@ pub(crate) use array::{ast_produces_array, call_shape, node_shape, produces_arra
 pub(crate) use criteria::{sum_range_extent, Criterion};
 pub(crate) use date::excel_date_parts;
 use date::host_clock_serial;
+#[cfg(feature = "analysis")]
+pub(crate) use date::YearMonthDay;
 pub(crate) use dependency::{build_dep_index, DepIndex};
 use dependency::{
     collect_affected_formulas, direct_readers, seed_additional_depth_errors,
@@ -102,6 +105,7 @@ pub(crate) use matrix::{intersection_range, matrix_resource_stats, reset_matrix_
 pub(crate) use operators::comparison;
 pub(crate) use random::RandomSource;
 use reference::{finish_runtime_reads, start_runtime_reads, RewriteAt, RewriteScope, RuntimeReads};
+use shape::Extent;
 use statistic_args::StatisticCall;
 pub(crate) use statistic_args::{OrderedRange, OrderedRanges};
 pub(crate) use subtotal::ast_calls_subtotal;
@@ -118,7 +122,7 @@ struct EvaluationPlace {
     /// The cell whose formula is being evaluated. Each evaluation sets it
     /// and its guard restores the enclosing value, so nested evaluations keep
     /// a stack on the native stack without a heap list.
-    origin: Cell<Option<(u32, u32)>>,
+    origin: Cell<Option<CellKey>>,
     /// Rows and columns that relative references of the expression being
     /// evaluated move by. A conditional-format rule's one parsed expression
     /// is written for the rule range's top-left cell; at every other cell it
@@ -148,11 +152,11 @@ thread_local! {
 /// Sets the formula origin for one evaluation or binding and restores the
 /// enclosing origin when dropped.
 pub(crate) struct FormulaOriginGuard {
-    enclosing: Option<(u32, u32)>,
+    enclosing: Option<CellKey>,
 }
 
 impl FormulaOriginGuard {
-    pub(crate) fn push(origin: (u32, u32)) -> Self {
+    pub(crate) fn push(origin: CellKey) -> Self {
         let enclosing = EVALUATION_PLACE.with(|place| place.origin.replace(Some(origin)));
         Self { enclosing }
     }
@@ -166,14 +170,14 @@ impl Drop for FormulaOriginGuard {
 }
 
 /// The cell whose formula is being evaluated, or nothing outside a formula.
-pub(crate) fn current_formula_origin() -> Option<(u32, u32)> {
+pub(crate) fn current_formula_origin() -> Option<CellKey> {
     EVALUATION_PLACE.with(|place| place.origin.get())
 }
 
 /// Run `bind` as the formula at `origin`, for work on a formula outside
 /// evaluation that reads its defined names: a name whose formula is
 /// relative to the cell that uses it is placed for `origin`.
-pub(crate) fn with_formula_origin<R>(origin: (u32, u32), bind: impl FnOnce() -> R) -> R {
+pub(crate) fn with_formula_origin<R>(origin: CellKey, bind: impl FnOnce() -> R) -> R {
     let _origin = FormulaOriginGuard::push(origin);
     bind()
 }
@@ -424,15 +428,25 @@ impl<'a> LiteralSources<'a> {
 /// enclose it inside the expansion.
 type LetBinding<'a> = (&'a str, &'a Ast, usize, u32, u16);
 
-/// Expands a LET call into an expression tree where every binding use carries
-/// the slot its value is kept in, and reports how many slots the tree holds.
-pub(super) fn expand_let_ast(args: &[Ast]) -> Result<(Ast, u32), FormulaError> {
+/// A LET call expanded into one expression tree.
+pub(super) struct ExpandedLet {
+    /// The tree, where every binding use carries the slot its value is kept in.
+    pub(super) ast: Ast,
+    /// How many slots the tree holds.
+    pub(super) slots: u32,
+}
+
+/// Expands a LET call into one expression tree.
+pub(super) fn expand_let_ast(args: &[Ast]) -> FormulaResult<ExpandedLet> {
     let mut bindings = Vec::new();
     bindings.try_reserve(args.len() / 2)?;
     let mut nodes = 0usize;
     let mut next_slot = 0u32;
-    let expanded = expand_let_args(args, &mut bindings, &mut nodes, &mut next_slot, 0)?;
-    Ok((expanded, next_slot))
+    let ast = expand_let_args(args, &mut bindings, &mut nodes, &mut next_slot, 0)?;
+    Ok(ExpandedLet {
+        ast,
+        slots: next_slot,
+    })
 }
 
 /// Expands every LET reachable from `ast`, for the analysis passes that read
@@ -696,12 +710,18 @@ fn shift_parameters(ast: &mut Ast, by: u16) {
 #[cfg(not(feature = "analysis"))]
 const fn shift_parameters(_ast: &mut Ast, _by: u16) {}
 
-/// The match and search modes of XMATCH and XLOOKUP. A missing argument takes
-/// its default, and an argument error is returned unchanged.
+/// The match and search modes of XMATCH and XLOOKUP.
+struct LookupModes {
+    match_mode: i32,
+    search_mode: i32,
+}
+
+/// The modes of XMATCH and XLOOKUP. A missing argument takes its default,
+/// and an argument error is returned unchanged.
 fn lookup_modes(
     match_mode_arg: Option<Value>,
     search_mode_arg: Option<Value>,
-) -> Result<(i32, i32), FormulaError> {
+) -> FormulaResult<LookupModes> {
     let match_mode = match match_mode_arg.as_ref().map(option_code).transpose()? {
         None => 0,
         Some(mode @ -1..=2) => mode,
@@ -712,7 +732,10 @@ fn lookup_modes(
         Some(mode @ (-2 | -1 | 1 | 2)) => mode,
         Some(_) => return Err(FormulaError::Value),
     };
-    Ok((match_mode, search_mode))
+    Ok(LookupModes {
+        match_mode,
+        search_mode,
+    })
 }
 
 fn address_text(
@@ -1495,7 +1518,10 @@ impl CellStore {
                 return self.eval_let_family(args, sheet, pass, depth);
             }
             return match expand_let_ast(args) {
-                Ok((expanded_ast, slots)) => {
+                Ok(ExpandedLet {
+                    ast: expanded_ast,
+                    slots,
+                }) => {
                     let enclosing = pass.results.let_frame_mut().open_expanded(slots);
                     let rewrite = RewriteAt {
                         at: EvalAt::new(sheet, depth + 1),
@@ -1708,8 +1734,9 @@ impl CellStore {
                         values.push_range(value)
                     },
                 ) {
-                    let finished = read
-                        .and_then(|(rows, cols)| values.finish_arg_with_missing(rows, cols, false));
+                    let finished = read.and_then(|extent| {
+                        values.finish_arg_with_missing(extent.rows, extent.cols, false)
+                    });
                     if let Err(error) = finished {
                         break 'collect Err(error);
                     }
@@ -1732,7 +1759,10 @@ impl CellStore {
                             if let Err(error) = matrix.validate_copies(2) {
                                 break 'collect Err(error);
                             }
-                            let shape = (matrix.rows, matrix.cols);
+                            let shape = Extent {
+                                rows: matrix.rows,
+                                cols: matrix.cols,
+                            };
                             for value in &matrix.values {
                                 if let (Value::Error(error), false) = (value, counts_errors) {
                                     break 'collect Err(*error);
@@ -1759,7 +1789,7 @@ impl CellStore {
                             if let Err(error) = pushed {
                                 break 'collect Err(error);
                             }
-                            (1, 1)
+                            Extent::CELL
                         }
                     }
                 } else {
@@ -1777,11 +1807,13 @@ impl CellStore {
                     if let Err(error) = pushed {
                         break 'collect Err(error);
                     }
-                    (1, 1)
+                    Extent::CELL
                 };
-                if let Err(error) =
-                    values.finish_arg_with_missing(shape.0, shape.1, matches!(arg, Ast::Missing))
-                {
+                if let Err(error) = values.finish_arg_with_missing(
+                    shape.rows,
+                    shape.cols,
+                    matches!(arg, Ast::Missing),
+                ) {
                     break 'collect Err(error);
                 }
             }
@@ -1975,7 +2007,7 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
         values: &mut FuncAccumulator,
-    ) -> Result<(usize, usize), FormulaError> {
+    ) -> FormulaResult<Extent> {
         if depth > FORMULA_RECURSION_LIMIT {
             return Err(FormulaError::Num);
         }
@@ -2036,6 +2068,9 @@ impl CellStore {
             }
         }
 
-        Ok((row_len, col_len))
+        Ok(Extent {
+            rows: row_len,
+            cols: col_len,
+        })
     }
 }

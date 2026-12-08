@@ -8,7 +8,7 @@ use super::super::lift::ValueArgs;
 use super::super::value::text_from_value;
 use super::args::number_arg;
 use super::distributions::gamma_probability;
-use crate::types::{EvalResult, FormulaError, Value};
+use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
     BIN2DEC,
@@ -77,8 +77,6 @@ const BIT_LIMIT: f64 = 281_474_976_710_656.0;
 const MAX_SHIFT: f64 = 53.0;
 
 const HALF: f64 = 0.5;
-
-type NumberResult = Result<f64, FormulaError>;
 
 /// A number base with the bit width of its 10-digit two's complement form.
 #[derive(Clone, Copy)]
@@ -270,7 +268,7 @@ fn bit_argument(values: &FuncAccumulator, index: usize) -> Result<u64, FormulaEr
 }
 
 /// `BITAND`, `BITOR` and `BITXOR`.
-fn bitwise(function: Function, values: &FuncAccumulator) -> NumberResult {
+fn bitwise(function: Function, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let left = bit_argument(values, 0)?;
     let right = bit_argument(values, 1)?;
@@ -287,7 +285,7 @@ fn bitwise(function: Function, values: &FuncAccumulator) -> NumberResult {
 }
 
 /// `BITLSHIFT` and `BITRSHIFT`. A negative shift moves the other way.
-fn bit_shift(is_left: bool, values: &FuncAccumulator) -> NumberResult {
+fn bit_shift(is_left: bool, values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 2, 2)?;
     let number = bit_argument(values, 0)? as f64;
     let shift = number_arg(values, 1, None)?.trunc();
@@ -312,7 +310,7 @@ fn bit_shift(is_left: bool, values: &FuncAccumulator) -> NumberResult {
 
 /// `DELTA(number1, [number2])` and `GESTEP(number, [step])`: 1 when the test
 /// holds, else 0. The second number is 0 when it is omitted.
-fn compare_step(values: &FuncAccumulator, test: impl Fn(f64, f64) -> bool) -> NumberResult {
+fn compare_step(values: &FuncAccumulator, test: impl Fn(f64, f64) -> bool) -> FormulaResult<f64> {
     require_arity(values, 1, 2)?;
     let number = number_arg(values, 0, None)?;
     let step = number_arg(values, 1, Some(0.0))?;
@@ -320,7 +318,7 @@ fn compare_step(values: &FuncAccumulator, test: impl Fn(f64, f64) -> bool) -> Nu
     Ok(if test(number, step) { 1.0 } else { 0.0 })
 }
 
-fn single_number(values: &FuncAccumulator) -> NumberResult {
+fn single_number(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 1)?;
 
     number_arg(values, 0, None)
@@ -328,7 +326,7 @@ fn single_number(values: &FuncAccumulator) -> NumberResult {
 
 /// `ERF(lower_limit, [upper_limit])`: erf(lower) alone, or the integral
 /// between the limits.
-fn error_function_between(values: &FuncAccumulator) -> NumberResult {
+fn error_function_between(values: &FuncAccumulator) -> FormulaResult<f64> {
     require_arity(values, 1, 2)?;
     let lower = number_arg(values, 0, None)?;
 

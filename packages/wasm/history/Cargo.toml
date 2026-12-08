@@ -68,15 +68,14 @@ perf = { level = "deny", priority = -1 }
 complexity = { level = "deny", priority = -1 }
 style = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
+# Named types instead of nested generics and tuples (#1636).
+type_complexity = "deny"
 
 # Lints with warnings left warn while they are fixed (#1636);
 # scripts/rust-lint-baseline.json holds their counts.
 cognitive_complexity = "warn"
-expect_used = "warn"
-panic = "warn"
 too_many_arguments = "warn"
 too_many_lines = "warn"
-type_complexity = "warn"
 
 # Number conversions go through `convert.rs`, the one home of `as`, so every
 # cast that can truncate, wrap, lose sign or lose precision says how it does.
@@ -186,10 +185,12 @@ dbg_macro = "deny"
 deref_by_slicing = "deny"
 empty_drop = "deny"
 exit = "deny"
+expect_used = "deny"
 let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 mem_forget = "deny"
 missing_assert_message = "deny"
+panic = "deny"
 print_stderr = "deny"
 print_stdout = "deny"
 rc_buffer = "deny"
