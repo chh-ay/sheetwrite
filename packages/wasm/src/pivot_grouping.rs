@@ -155,6 +155,9 @@ pub(crate) struct FieldGroup {
     /// The bounds in effect, auto bounds read from the base field.
     start: f64,
     end: f64,
+    /// Whether every number of the base field is whole, which with whole
+    /// bounds and width gives number ranges Excel's `0-9` labels.
+    whole_values: bool,
     /// Item groups by the key bucket of each item, so keying a value is
     /// one lookup instead of a scan of every selected item.
     members: ItemBuckets,
@@ -191,6 +194,7 @@ impl FieldGroup {
             rule,
             start: 0.0,
             end: 0.0,
+            whole_values: true,
             members,
         }
     }
@@ -221,14 +225,18 @@ impl FieldGroup {
             GroupRule::Items(_) => return,
         };
         let (mut smallest, mut largest) = (f64::INFINITY, f64::NEG_INFINITY);
-        if bounds.start.is_none() || bounds.end.is_none() {
+        let mut whole_values = true;
+        let numbers = matches!(self.rule, GroupRule::Numbers { .. });
+        if numbers || bounds.start.is_none() || bounds.end.is_none() {
             for row in 0..source.rows() {
                 if let Value::Number(number) = source.value(row, self.base) {
                     smallest = smallest.min(number);
                     largest = largest.max(number);
+                    whole_values &= number.fract() == 0.0;
                 }
             }
         }
+        self.whole_values = whole_values;
         if smallest > largest {
             // No numbers: nothing to key, any bounds do.
             (smallest, largest) = (0.0, 0.0);
@@ -300,6 +308,13 @@ impl FieldGroup {
             )
     }
 
+    /// How many ranges `by` wide a number grouping has between its bounds:
+    /// at least one, and the last one takes the end (verified in Excel
+    /// 16.0.20625: 0 to 8 by 2 makes `0-1`, `2-3`, `4-5`, `6-8`).
+    fn range_count(&self, by: f64) -> f64 {
+        significant((self.end - self.start) / by).ceil().max(1.0)
+    }
+
     /// The lower end of the range `number` falls in, or an out-of-range key.
     fn range_key(&self, number: f64, by: f64) -> f64 {
         if number < self.start {
@@ -313,7 +328,9 @@ impl FieldGroup {
         }
         // The quotient can fall just below a boundary (0.3 / 0.1 is
         // 2.999..), so it is read at 15 significant digits, as FLOOR does.
-        let index = significant((number - self.start) / by).floor();
+        let index = significant((number - self.start) / by)
+            .floor()
+            .min(self.range_count(by) - 1.0);
         self.start + index * by
     }
 
@@ -366,15 +383,24 @@ impl FieldGroup {
         if low == BEFORE_START {
             return format!("<{}", general(self.start));
         }
+        let ranges = self.range_count(by);
         if low == AFTER_END {
-            // The end of the last range, as ECMA-376's `>5` after `3-4`.
-            let ranges = ((self.end - self.start) / by).floor() + 1.0;
             return format!(">{}", general(self.start + ranges * by));
         }
-        // Whole ranges of whole numbers end one below the next range, as in
-        // Excel's `0-9`, `10-19`; other ranges end where the next starts.
-        let whole = by.fract() == 0.0 && self.start.fract() == 0.0;
-        let high = if whole { low + by - 1.0 } else { low + by };
+        // Over whole numbers with whole bounds and width, a range ends one
+        // below the next (`0-9`, `10-19`) and the last one at the end
+        // (`6-8`); other ranges end where the next starts (`0-2.5`), as
+        // Excel 16.0.20625 labels them.
+        let whole = self.whole_values
+            && by.fract() == 0.0
+            && self.start.fract() == 0.0
+            && self.end.fract() == 0.0;
+        let last = significant((low - self.start) / by) >= ranges - 1.0;
+        let high = match (whole, last) {
+            (true, true) => (low + by - 1.0).max(self.end),
+            (true, false) => low + by - 1.0,
+            (false, _) => low + by,
+        };
         format!("{}-{}", general(low), general(high))
     }
 
@@ -634,30 +660,73 @@ mod tests {
         assert!(group.has_auto_bounds());
     }
 
+    /// A number grouping's start, end and width, the base field's values,
+    /// the values keyed and the labels Excel shows for them.
+    type RangeCase<'a> = (f64, f64, f64, &'a [f64], &'a [f64], &'a [&'a str]);
+
     #[test]
     fn number_ranges_label_items_as_excel_does() {
-        let numbers = |start, end, by| {
+        let numbers = |start, end, by, values: &[f64]| {
             let bounds = GroupBounds {
                 start: Some(start),
                 end: Some(end),
             };
             bound(
                 FieldGroup::new(0, None, GroupRule::Numbers { by, bounds }),
-                &[],
+                values,
             )
         };
         // ECMA-376's example: 1 to 4 by 2 gives `<1`, `1-2`, `3-4`, `>5`.
         assert_eq!(
-            labels(&numbers(1.0, 4.0, 2.0), &[0.0, 2.0, 3.0, 4.5]),
+            labels(&numbers(1.0, 4.0, 2.0, &[]), &[0.0, 2.0, 3.0, 4.5]),
             ["<1", "1-2", "3-4", ">5"]
         );
         // Whole numbers by 10 from 0: `0-9`, `10-19`; fractions end where
         // the next range starts, and 0.3 is in `0.3-0.4`, not `0.2-0.3`.
         assert_eq!(
-            labels(&numbers(0.0, 100.0, 10.0), &[9.0, 10.0]),
+            labels(&numbers(0.0, 100.0, 10.0, &[]), &[9.0, 10.0]),
             ["0-9", "10-19"]
         );
-        assert_eq!(labels(&numbers(0.0, 1.0, 0.1), &[0.3]), ["0.3-0.4"]);
+        assert_eq!(labels(&numbers(0.0, 1.0, 0.1, &[]), &[0.3]), ["0.3-0.4"]);
+        // Read from Excel 16.0.20625's Group dialog: the last range takes
+        // the end, the item after it starts at the next whole range, and a
+        // fraction among the values gives every range the next one's start.
+        let whole: &[f64] = &[2.0, 3.0, 7.0];
+        let fraction: &[f64] = &[0.3, 3.0];
+        let cases: [RangeCase<'_>; 7] = [
+            (
+                0.0,
+                8.0,
+                2.0,
+                whole,
+                &[-1.0, 1.0, 7.0, 8.0, 9.0],
+                &["<0", "0-1", "6-8", "6-8", ">8"],
+            ),
+            (
+                0.0,
+                9.0,
+                2.0,
+                whole,
+                &[7.0, 9.0, 10.0],
+                &["6-7", "8-9", ">10"],
+            ),
+            (0.0, 7.0, 10.0, whole, &[7.0, 8.0], &["0-9", ">10"]),
+            (0.0, 10.0, 5.0, whole, &[4.0, 10.0], &["0-4", "5-10"]),
+            (0.0, 9.5, 2.0, whole, &[3.0, 9.0], &["2-4", "8-10"]),
+            (
+                0.0,
+                8.0,
+                2.0,
+                fraction,
+                &[2.0, 8.0, 8.5],
+                &["2-4", "6-8", ">8"],
+            ),
+            (0.0, 8.0, 3.0, fraction, &[8.0, 8.5], &["6-9", ">9"]),
+        ];
+        for (start, end, by, values, keyed, expected) in cases {
+            let group = numbers(start, end, by, values);
+            assert_eq!(labels(&group, keyed), expected, "{start} to {end} by {by}");
+        }
     }
 
     #[test]

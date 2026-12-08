@@ -180,30 +180,75 @@
   white-space: nowrap;
 }
 
-/* The header: the rows' inset and padding, so its columns sit over theirs. */
+/* The header: the rows' padding, so its columns sit over theirs; words in
+   the tertiary ink, in sentence case, as the Rules Manager's. */
 .sheetwrite-find-results-head {
   position: sticky;
   inset-block-start: 0;
   z-index: var(--sheetwrite-z-overlay);
-  margin-inline: var(--sheetwrite-space-xs);
-  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-md);
-  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  padding: var(--sheetwrite-list-cell-block) var(--sheetwrite-list-cell-inline);
+  border-bottom: var(--sheetwrite-hairline) solid var(--sheetwrite-color-divider);
   background: var(--sheetwrite-color-surface);
   color: var(--sheetwrite-color-text-tertiary);
-  font-weight: var(--sheetwrite-weight-strong);
+  font-weight: var(--sheetwrite-weight-medium);
   cursor: default;
 }
 
 /* Eight dense rows under the header before it scrolls (the list is a dense
-   scope). The rows sit in a spacer inset from the list's border, so their
-   corners are concentric with the list's. */
+   scope), framed as the list anatomy's lists (primitives.css): no inset,
+   the rows full width at the list cell padding. */
 .sheetwrite-find-results-list {
-  max-block-size: calc(9 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
+  max-block-size: calc(9 * var(--sheetwrite-size-row));
+  border-color: var(--sheetwrite-color-divider);
+  border-radius: var(
+    --sheetwrite-list-radius,
+    var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md))
+  );
+  box-shadow: none;
 }
 
 .sheetwrite-find-results-rows {
   position: relative;
-  margin: var(--sheetwrite-space-xs);
+}
+
+.sheetwrite-find-result {
+  padding-inline: var(--sheetwrite-list-cell-inline);
+  border-radius: 0;
+}
+
+/* On a phone a result is the compact two-line row: the value, then where it
+   is (sheet and cell) and its formula in small secondary text. The header's
+   columns have no row to head, so it gives way. */
+@media (max-width: 37.5em) {
+  .sheetwrite-find-results-head {
+    display: none;
+  }
+
+  .sheetwrite-find-results-list {
+    max-block-size: calc(6 * var(--sheetwrite-size-touch));
+  }
+
+  /* A fixed height, so the empty row src/find-bar.ts measures is as tall
+     as the two-line rows it places. */
+  .sheetwrite-find-result {
+    box-sizing: border-box;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-content: center;
+    gap: 0 var(--sheetwrite-space-sm);
+    height: var(--sheetwrite-size-touch);
+    padding-block: 0;
+    line-height: var(--sheetwrite-leading-tight);
+  }
+
+  .sheetwrite-find-result > :nth-child(3) {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .sheetwrite-find-result > :not(:nth-child(3)) {
+    grid-row: 2;
+    color: var(--sheetwrite-color-text-secondary);
+    font-size: var(--sheetwrite-text-label);
+  }
 }
 
 .sheetwrite-find-results-list:focus-visible {

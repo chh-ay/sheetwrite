@@ -34,7 +34,7 @@ function create_lazy_chart_renderer(store: Store): ChartRenderer {
 
   const load = () =>
     load_drawing_code().then(({ createSvgChartRenderer: create_svg_chart_renderer }) => {
-      if (!is_disposed) renderer ??= create_svg_chart_renderer(createChartViewCache(store));
+      if (!is_disposed) renderer ??= create_svg_chart_renderer(createChartViewCache(store), store);
       return renderer;
     });
   load().catch(report_load_failure);

@@ -10,6 +10,7 @@ import type {
   CellVerticalAlign,
   SheetSnapshot,
   WorkbookFont,
+  WorkbookThemeColors,
 } from "@sheetwrite/core";
 import {
   isCellFontFamily,
@@ -1078,6 +1079,31 @@ export class ParsedStyles {
   numberFormat(numFmtId: number): string | undefined {
     const format = this.#formats.get(numFmtId);
     return format === "General" ? undefined : format;
+  }
+
+  /** The theme's twelve colors as `#rrggbb`, or undefined when the theme lacks one. */
+  get themeColors(): WorkbookThemeColors | undefined {
+    const keys = [
+      "light1",
+      "dark1",
+      "light2",
+      "dark2",
+      "accent1",
+      "accent2",
+      "accent3",
+      "accent4",
+      "accent5",
+      "accent6",
+      "hyperlink",
+      "followedHyperlink",
+    ] as const;
+    const colors: Partial<WorkbookThemeColors> = {};
+    for (const [index, key] of keys.entries()) {
+      const color = this.#theme.get(index);
+      if (color === undefined) return undefined;
+      colors[key] = `#${color.toLowerCase()}`;
+    }
+    return colors as WorkbookThemeColors;
   }
 
   constructor(

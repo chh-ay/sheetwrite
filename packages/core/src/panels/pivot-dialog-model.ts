@@ -2,7 +2,11 @@
 // as plain data: each takes a definition and returns the next one, which
 // the caller commits with ONE `setPivot` (see pivot-update.ts).
 
-import { PIVOT_CALCULATED_FIELD_BASE, PIVOT_GROUP_FIELD_BASE } from "../pivot-calculations.js";
+import {
+  PIVOT_CALCULATED_FIELD_BASE,
+  PIVOT_GROUP_FIELD_BASE,
+  pivotValueCaption,
+} from "../pivot-calculations.js";
 import type { CellScalar } from "../types/cell.js";
 import type { Range, SheetId } from "../types/coordinates.js";
 import type {
@@ -15,7 +19,6 @@ import type {
   PivotSource,
   PivotValueField,
 } from "../types/pivot.js";
-import { AGGREGATION_LABELS } from "./pivot-model.js";
 
 /**
  * The name Excel lists field `field` by: a source field's header, a grouped
@@ -75,8 +78,7 @@ export function valueCaption(
 ): string {
   if (value.name !== undefined) return value.name;
   if ("measure" in value) return measureName(value.measure);
-  const label = AGGREGATION_LABELS.find(([key]) => key === value.aggregation)?.[1] ?? "";
-  return `${label} of ${pivotFieldName(pivot, headers, value.field)}`;
+  return pivotValueCaption(value.aggregation, pivotFieldName(pivot, headers, value.field));
 }
 
 /**

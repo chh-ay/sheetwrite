@@ -211,6 +211,10 @@ const CATEGORY_ASSERTIONS_BY_OPERATOR: Readonly<
     boundary: "AND(C1:XFD1 C1:C1048576=0,ROWS(C1:C1048576 A1:XFD1)=1)",
     "range-array": "AND(SUM(C1:C2 C1:D2)=3,ROWS(C1:C2 C1:D9)=2)",
   },
+  // Unary plus returns its operand unchanged: text stays text (Excel 16.0.20625).
+  "unary-plus": {
+    mixed: 'AND(ISTEXT(+C1),+C1="2")',
+  },
   union: {
     empty: "AND(COUNT((C1,C2))=0,SUM((C1,C2))=0)",
     mixed: "AND(SUM((C1,C2))=0,COUNTA((C1,C2))=1)",
@@ -229,7 +233,8 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
   ABS: {
     empty: "ABS(C1)=0",
     mixed: "ABS(C1)=2",
-    "range-array": "TYPE(ABS(C1:C2))=1",
+    // A range makes ABS an array, and TYPE of an array is 64 (Excel 16.0.20625).
+    "range-array": "TYPE(ABS(C1:C2))=64",
     error: "ISERROR(ABS(1/0))",
     boundary: "ABS(C1)=0",
   },
@@ -436,10 +441,14 @@ const CATEGORY_ASSERTIONS_BY_FUNCTION: Readonly<
     boundary: "ISFORMULA(C1)=FALSE",
     "range-array": "ISFORMULA(C1:C2)=FALSE",
   },
-  // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)` and
-  // `LAMBDA(C1:C2,…)` at entry, so the input goes in the calculation.
+  // A LAMBDA parameter is a name: Excel refuses `LAMBDA(1/0,…)`,
+  // `LAMBDA(C1:C2,…)` and `LAMBDA(C1,…)` (an R1C1 reference) at entry, so the
+  // input goes in the calculation (each verified in Excel 16.0.20625).
   LAMBDA: {
+    empty: "LAMBDA(x,x+C1)(1)=1",
+    mixed: 'LAMBDA(x,x&C1)(1)="12"',
     error: "ISERROR(LAMBDA(x,x+1/0)(1))",
+    boundary: "LAMBDA(x,x*C1)(5)=0",
     "range-array": "LAMBDA(x,ROWS(C1:C2)*x)(1)=2",
   },
   CELL: {

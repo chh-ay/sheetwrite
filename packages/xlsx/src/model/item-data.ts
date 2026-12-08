@@ -129,6 +129,23 @@ const TYPE_STORAGE: Readonly<Record<ModelColumnType, TypeStorage>> = {
   boolean: { dbType: 11, dictionary: XM_TYPE_LONG, dataType: "Boolean" },
 };
 
+/**
+ * Column names, without case, that Analysis Services reserves for member
+ * properties. Excel 16.0.20625 names the attribute relationship of such a
+ * column with a trailing `_`; under the bare name, refreshing the model fails
+ * with "'ID' is one of the reserved words".
+ */
+const RESERVED_PROPERTY_NAMES: Readonly<Record<string, true>> = {
+  id: true,
+  key: true,
+  name: true,
+  unique_name: true,
+  member_caption: true,
+  member_name: true,
+  member_unique_name: true,
+  member_value: true,
+};
+
 /** Creation and processing time written into every object: fixed, so an export is reproducible. */
 const MODEL_TIME = "2026-01-01T00:00:00";
 /**
@@ -420,8 +437,13 @@ function dimension_group(context: ModelContext, table_index: number): ModelBacku
   const attribute_relationships = columns.map((column) =>
     fill_template(template.DIMENSION_ATTRIBUTE_RELATIONSHIP, {
       COLUMN: escape_xml(column.column.name),
-      // Excel names the relationship to a column called Name `Name_`.
-      RELATIONSHIP_NAME: escape_xml(column.column.name === "Name" ? "Name_" : column.column.name),
+      // Excel adds `_` to the name of a relationship to a column whose name is
+      // a reserved member property, such as `ID_`.
+      RELATIONSHIP_NAME: escape_xml(
+        RESERVED_PROPERTY_NAMES[column.column.name.toLowerCase()] === true
+          ? `${column.column.name}_`
+          : column.column.name,
+      ),
       CARDINALITY: column.role === "key" ? "One" : "Many",
     }),
   );

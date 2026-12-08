@@ -230,7 +230,12 @@ async function with_engine_content(
   source: ReturnType<typeof workbook_snapshot_of>,
 ): Promise<XlsxWorkbookExportContext> {
   const store = source.store;
-  if (store === undefined) return source.context;
+  if (store === undefined) {
+    const filtered_rows = snapshot_filtered_rows(source.snapshot);
+    return filtered_rows.size > 0
+      ? { ...source.context, filteredRows: filtered_rows }
+      : source.context;
+  }
   const sheets = source.snapshot.sheets;
   const filtered_rows = auto_filtered_rows(store, sheets);
   const engine = storeEngine(store);
@@ -285,6 +290,25 @@ function cell_chart_views(
     }
   }
   return views;
+}
+
+/**
+ * The rows the AutoFilters and table filters of a plain snapshot hide. Only
+ * an engine can tell, so a store is built for this alone and disposed.
+ * Excel stores those rows hidden, and shows every row of a file without
+ * them (verified in Excel 16.0.20625 with a table filtered by its slicer).
+ */
+function snapshot_filtered_rows(snapshot: WorkbookSnapshot): Map<SheetId, number[]> {
+  const filtered = snapshot.sheets.some((sheet) =>
+    filterScopes(sheet).some((scope) => scope.filters.size > 0),
+  );
+  if (!filtered) return new Map();
+  const store = SheetwriteStore.fromSnapshot(snapshot);
+  try {
+    return storeEngine(store) === null ? new Map() : auto_filtered_rows(store, snapshot.sheets);
+  } finally {
+    store.dispose();
+  }
 }
 
 /**
@@ -434,7 +458,9 @@ function sheet_formula_values(
  * }
  * ```
  * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
- *   `exportSnapshot()` is called first.
+ *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ *   loads a temporary engine to find the rows the filter hides; a host with a
+ *   live grid or store should export from it, which skips that step.
  * @param options - A signal that stops the export, resource limits, and a warning callback.
  * @returns The bytes of the `.xlsx` file.
  * @see fromXlsxWorkbook
@@ -467,7 +493,9 @@ export async function toXlsxWorkbook(
  * Stream formula-preserving workbook XLSX with backpressure and cancellation.
  *
  * @param input - The workbook to write: a `WorkbookSnapshot`, or a grid, whose
- *   `exportSnapshot()` is called first.
+ *   `exportSnapshot()` is called first. A plain snapshot with an active filter
+ *   loads a temporary engine to find the rows the filter hides; a host with a
+ *   live grid or store should export from it, which skips that step.
  * @param options - A signal that stops the export, resource limits, and a warning callback.
  * @returns The `.xlsx` file's bytes, produced as the stream is read; cancelling
  *   the stream stops the export.
