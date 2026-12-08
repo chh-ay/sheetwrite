@@ -48,6 +48,19 @@ describe("detectFillSeries", () => {
     ],
     ["ordinals past 10", cells("1st"), {}, span(10, 12), ["11th", "12th", "13th"]],
     ["ordinals in capitals", cells("21ST"), {}, [1], ["22ND"]],
+    // Verified in Excel 16.0.20625: a whole number and a space at the start
+    // count up before a number at the end; padding is not kept.
+    [
+      "a leading number",
+      cells("1 Apple"),
+      {},
+      span(1, 4),
+      ["2 Apple", "3 Apple", "4 Apple", "5 Apple"],
+    ],
+    ["a leading number before a trailing one", cells("1 Apple 2"), {}, [1], ["2 Apple 2"]],
+    ["a padded leading number", cells("01 Apple"), {}, [1], ["2 Apple"]],
+    ["a leading number with no space, as a copy", cells("1Apple"), {}, [1], ["tile 0"]],
+    ["a leading decimal, as a copy", cells("1.5 Apple"), {}, [1], ["tile 0"]],
     [
       "each text with a number once per repeat",
       cells("text1", "textA"),

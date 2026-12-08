@@ -307,7 +307,9 @@ fn rounding_and_text_formulas_match_their_digest() {
         "TEXT(A{row},\"#,##0.000\")",
         "TEXT(A{row},\"0.00E+00\")",
     ];
-    assert_eq!(formula_digest(&templates), "0x43d2d5ea2fbb4268");
+    // The corpus's largest numbers in `#,##0.000` pass TEXT's 255-character
+    // limit and are #VALUE!, as in Excel.
+    assert_eq!(formula_digest(&templates), "0xd9a64374fd2540f8");
 }
 
 /// FIXED and DOLLAR round first and then format with a generated code;
@@ -433,8 +435,8 @@ const EXPECTED: &[(&str, u64)] = &[
     ("TEXT \".00\"", 0x3272da45d745e82c),
     ("TEXT \"0.\"", 0x8fa03c80ec9c10ee),
     ("TEXT \"#,\"", 0xdd0eab8f907958ea),
-    ("TEXT \"# ?/?\"", 0xa3ae92dba546e82e),
-    ("TEXT \"# ??/??\"", 0xfe98dd3028b8af73),
+    ("TEXT \"# ?/?\"", 0x98e1b425109cc9bf),
+    ("TEXT \"# ??/??\"", 0x8bb97eb217ed0ab4),
     ("TEXT \"General\\\" items\\\"\"", 0xad2c41994e9dc17f),
     ("TEXT \"@\"", 0xb9f4b156515a176b),
     ("TEXT \"\"", 0x4739d0fc15085a4c),

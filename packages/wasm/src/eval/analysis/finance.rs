@@ -28,21 +28,22 @@ family_functions! {
 }
 
 /// The arguments of `function` that take one value: every argument, except
-/// the schedules, cash flows and dates, which are ranges or arrays.
+/// the schedules, cash flows and dates, which are ranges or arrays. The
+/// functions that came from the Analysis ToolPak refuse a range there.
 pub(super) const fn value_args(function: Function) -> ValueArgs {
     match function {
-        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]),
+        Function::FVSCHEDULE | Function::XNPV => ValueArgs::at(&[0]).refusing_ranges(),
         Function::MIRR => ValueArgs::at(&[1, 2]),
-        Function::XIRR => ValueArgs::at(&[2]),
+        Function::XIRR => ValueArgs::at(&[2]).refusing_ranges(),
         Function::CUMIPMT
         | Function::CUMPRINC
-        | Function::DB
-        | Function::DDB
         | Function::DOLLARDE
         | Function::DOLLARFR
         | Function::EFFECT
+        | Function::NOMINAL => ValueArgs::ALL.refusing_ranges(),
+        Function::DB
+        | Function::DDB
         | Function::ISPMT
-        | Function::NOMINAL
         | Function::NPER
         | Function::PDURATION
         | Function::RRI

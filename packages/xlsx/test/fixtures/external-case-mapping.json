@@ -315,6 +315,6 @@
     "local deterministic and adversarial XLSX gates > makes native external edits win over stale value, style, name, note, and view sidecar data",
     "local deterministic and adversarial XLSX gates > accounts UTF-8 bytes incrementally for CJK, emoji, and escaped output",
     "column types of an imported sheet > makes unformatted columns General and keeps each cell's stored type (#911)",
-    "column types of an imported sheet > writes a text column in the Text format and reads it back as text"
+    "column types of an imported sheet > writes a text column in General unless its number format is Text"
   ]
 }

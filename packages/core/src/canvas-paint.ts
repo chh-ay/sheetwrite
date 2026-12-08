@@ -6,6 +6,7 @@ import type { ConditionalPaint } from "./conditional-draw.js";
 import type { ExcelTextLayout, TextFrame, TextPaintKit } from "./excel-text-layout.js";
 import { formatGeneral, GENERAL_WIDTH, isGeneralCode } from "./general-format.js";
 import { formatNumber, numberFormatColor } from "./number-format.js";
+import { KIND_ERROR } from "./store/wire-tags.js";
 import type {
   CellAlign,
   CellBorder,
@@ -47,7 +48,21 @@ const TEXT_MARK_GLYPH_EM = 0.5;
 const INDENT_STEP = 9;
 
 /** The error value of a cell whose page has not loaded, or of a formula that reads one. */
-export const LOADING_VALUE = "#LOADING!";
+export const LOADING_VALUE = "#GETTING_DATA";
+/** A paint job's value: an error, which keeps its cell. */
+const JOB_ERROR = 1;
+/** A paint job's value: still loading, which paints the loading bar. */
+const JOB_LOADING = 2;
+
+/**
+ * Whether window cell `index` holds a value still loading, which paints a
+ * bar. A typed `#GETTING_DATA` constant is an error that paints its text,
+ * as Excel does: nothing it waits for will arrive.
+ */
+export function isLoadingCell(view: VisibleWindowView, index: number): boolean {
+  return view.values[index] === LOADING_VALUE && view.valueKinds?.[index] !== KIND_ERROR;
+}
+
 /** The loading placeholder's share of the cell width. */
 const LOADING_BAR_WIDTH = 0.6;
 /** The loading placeholder's height in CSS pixels at zoom 1. */
@@ -1388,6 +1403,7 @@ export function paintFrame(
   const job_style: CellStyle[] = new Array(n_cols);
   const job_text_right: (number | undefined)[] = new Array(n_cols);
   const job_col = new Int32Array(n_cols);
+  const job_error = new Uint8Array(n_cols);
   const job_geometry = new Float64Array(n_cols * 6);
   ctx.save();
   ctx.beginPath();
@@ -1414,6 +1430,8 @@ export function paintFrame(
         : row_h;
       const i = ri * n_cols + cj;
       const value = view.values[i] ?? null;
+      // An error value keeps its cell, as a number does (Excel 16.0.20625).
+      const error = (view.stringLocalIds?.[i] ?? -1) >= 0;
       const style_id = view.styleIds[i]!;
       const style = view.styles[style_id] ?? EMPTY_STYLE;
       // A header cell with a filter button (an AutoFilter's or a pivot
@@ -1430,8 +1448,9 @@ export function paintFrame(
       // painter chooses the relevant side after resolving alignment. Numbers
       // and custom renderers deliberately keep their own cell bounds, and a
       // filter header cell keeps its text in its box. Text centered across a
-      // selection, a number too, covers the empty cells to its right that have
-      // that alignment, as in Excel.
+      // selection, a number too, covers the blank cells to its right that have
+      // that alignment, as in Excel; a cell holding empty text is not blank
+      // and ends the run (verified in Excel 16.0.20625).
       let spill_x = x;
       let spill_right = x + cw;
       if (
@@ -1448,13 +1467,19 @@ export function paintFrame(
             view.styles[view.styleIds[next]!]?.align ?? layout.columns[next_col]?.cellStyle?.align;
           if (
             next_col !== view.cols[k - 1]! + 1 ||
-            !empty_value(view.values[next]) ||
+            view.values[next] != null ||
             next_align !== "centerAcrossSelection"
           )
             break;
           spill_right = col_x[next_col + 1]! - scroll_left + g;
         }
-      } else if (!merge && text_right === undefined && typeof value === "string" && value !== "") {
+      } else if (
+        !merge &&
+        text_right === undefined &&
+        typeof value === "string" &&
+        value !== "" &&
+        !error
+      ) {
         for (let k = cj - 1; k >= 0; k--) {
           const adjacent = view.cols[k]! + 1 === view.cols[k + 1]!;
           const neighbour = view.values[ri * n_cols + k];
@@ -1484,6 +1509,7 @@ export function paintFrame(
       );
       job_text_right[jobs] = text_right;
       job_col[jobs] = col;
+      job_error[jobs] = isLoadingCell(view, i) ? JOB_LOADING : error ? JOB_ERROR : 0;
       const at = jobs * 6;
       job_geometry[at] = x;
       job_geometry[at + 1] = y;
@@ -1561,6 +1587,8 @@ export function paintFrame(
         job_geometry[at + 5]!,
         renderers,
         state,
+        job_error[job] !== 0,
+        job_error[job] === JOB_LOADING,
       );
     }
   }
@@ -1789,11 +1817,7 @@ function fitted_number_text(
   locale: string | undefined,
   available: number,
 ): string {
-  if (state.measuredFont !== state.lastFont) {
-    state.measuredFont = state.lastFont;
-    state.digitWidth = ctx.measureText("0").width;
-    state.hashWidth = ctx.measureText("#").width || 1;
-  }
+  measure_font_digits(ctx, state);
 
   // Most numeric cells are comfortably wider than their formatted value.
   // Only pay for exact measurement when a cached digit-width estimate says
@@ -1801,10 +1825,30 @@ function fitted_number_text(
   const may_overflow = text.length * state.digitWidth > available * OVERFLOW_ESTIMATE_SHARE;
   if (!may_overflow || ctx.measureText(text).width <= available) return text;
 
-  return (
-    narrow_general(ctx, value, format, locale, available) ??
-    "#".repeat(Math.max(1, Math.floor(available / state.hashWidth)))
-  );
+  return narrow_general(ctx, value, format, locale, available) ?? hash_run(state, available);
+}
+
+/**
+ * An error value as it fits its cell: as written, else a run of `#` that
+ * fills the cell, as Excel shows `#########` for `#GETTING_DATA` in a
+ * column of the default width.
+ */
+function fitted_error_text(ctx: Ctx, state: PaintState, text: string, available: number): string {
+  measure_font_digits(ctx, state);
+  return ctx.measureText(text).width <= available ? text : hash_run(state, available);
+}
+
+/** Measures the digit and `#` widths of the current font once per font. */
+function measure_font_digits(ctx: Ctx, state: PaintState): void {
+  if (state.measuredFont === state.lastFont) return;
+  state.measuredFont = state.lastFont;
+  state.digitWidth = ctx.measureText("0").width;
+  state.hashWidth = ctx.measureText("#").width || 1;
+}
+
+/** As many `#` as fit `available` canvas px, at least one. */
+function hash_run(state: PaintState, available: number): string {
+  return "#".repeat(Math.max(1, Math.floor(available / state.hashWidth)));
 }
 
 /** How far a style's indent moves its text, in canvas px at `zoom`. */
@@ -1896,6 +1940,10 @@ function paint_cell_content(
   spill_w: number,
   renderers: ReadonlyMap<string, CellRenderer>,
   state: PaintState,
+  /** Whether the value is an error, which keeps its cell as a number does. */
+  error: boolean,
+  /** Whether the value is still loading, which paints the loading bar. */
+  loading: boolean,
 ): void {
   const column = layout.columns[col];
 
@@ -1952,7 +2000,7 @@ function paint_cell_content(
         : theme.fg),
   );
 
-  if (value === LOADING_VALUE) {
+  if (loading) {
     paint_loading_placeholder(ctx, x, y, w, h, layout.zoom ?? 1);
     return;
   }
@@ -2066,12 +2114,14 @@ function paint_cell_content(
       column?.numberLocale,
       available_text_width,
     );
+  } else if (error) {
+    text = fitted_error_text(ctx, state, text, available_text_width);
   }
 
   const line_height = font_px * LINE_HEIGHT_EM;
 
   ctx.save();
-  if (effective.wrap && !numeric) {
+  if (effective.wrap && !numeric && !error) {
     clip_cell(ctx, x, y, (text_right ?? x + w) - x, h);
 
     // The draw loop below never paints a line whose band starts past the cell,
@@ -2264,7 +2314,7 @@ function text_frame(ctx: Ctx, state: PaintState, theme: Theme, zoom: number): Te
 }
 
 /**
- * Paints a static bar where a loading cell's `#LOADING!` would be, in the
+ * Paints a static bar where a loading cell's `#GETTING_DATA` would be, in the
  * fill already applied for its text, at the `--sheetwrite-skeleton` mix. It
  * is about 60 % of the cell wide, starts at the text's left padding and is
  * centred on the cell's middle line. It is drawn in frames that happen

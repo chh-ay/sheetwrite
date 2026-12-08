@@ -116,20 +116,23 @@ fn columns_sort_in_the_documented_order() {
     }
 }
 
+/// Space and punctuation sort before text digits, then letters: the order
+/// Excel 16.0.20625 gives in Data › Sort (verified), not the digits-first
+/// order of Microsoft's sort order table.
 #[test]
-fn text_characters_follow_the_documented_order() {
-    let documented = [
-        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", " ", "!", "\"", "#", "$", "%", "&", "(",
-        ")", "*", ",", ".", "/", ":", ";", "?", "@", "[", "\\", "]", "^", "_", "`", "{", "|", "}",
-        "~", "+", "<", "=", ">", "A", "B", "Z",
+fn text_characters_follow_excel_order() {
+    let excel_order = [
+        " ", "!", "\"", "#", "$", "%", "&", "(", ")", "*", ",", ".", "/", ":", ";", "?", "@", "[",
+        "\\", "]", "^", "_", "`", "{", "|", "}", "~", "+", "<", "=", ">", "0", "1", "2", "3", "4",
+        "5", "6", "7", "8", "9", "A", "B", "Z",
     ];
-    let entries: Vec<Entry> = documented
+    let entries: Vec<Entry> = excel_order
         .iter()
         .rev()
         .map(|text| Entry::Text(text))
         .collect();
     let (store, sheet) = column(&entries);
-    let ascending: Vec<u32> = (0..documented.len() as u32).rev().collect();
+    let ascending: Vec<u32> = (0..excel_order.len() as u32).rev().collect();
 
     assert_eq!(sorted(&store, sheet, true), ascending);
 }

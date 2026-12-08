@@ -1,21 +1,22 @@
 {
+  "reason": "Develop's sizes from CI's Delivery Size at b06921107 (first load 418,504 B, primary 406,574 B), each plus a fixed headroom of 2,048 B that pull requests share. Reset after the merge batch with #1663 and #1687 used the headroom. A pull request doesn't edit this file; after each merge batch that used headroom, one pull request resets every budget to develop's measured size plus the headroom and rewrites this reason.",
   "engine": {
-    "firstLoadBrotliBytes": 416209,
+    "firstLoadBrotliBytes": 420552,
     "modules": {
-      "primary": 404279,
-      "stats": 28057,
-      "finance": 18484,
-      "engineering": 17287,
-      "math": 17670,
-      "array": 24440,
-      "lambda": 12105,
-      "text": 36493,
-      "dates": 6961,
-      "database": 6867,
-      "pivot": 110142,
-      "xlsx": 14342,
-      "memory": 28056,
-      "functions": 6274
+      "primary": 408622,
+      "stats": 25766,
+      "finance": 14937,
+      "engineering": 15169,
+      "math": 15745,
+      "array": 22197,
+      "lambda": 10217,
+      "text": 34585,
+      "dates": 4990,
+      "database": 4815,
+      "pivot": 112322,
+      "xlsx": 13326,
+      "memory": 27414,
+      "functions": 4287
     }
   }
 }

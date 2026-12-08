@@ -139,7 +139,7 @@
         },
         {
           "name": "colDelimiter",
-          "required": false,
+          "required": true,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "once"
@@ -373,6 +373,19 @@
       ],
       "returns": "scalar"
     },
+    "count-blank": {
+      "arguments": [
+        {
+          "name": "range",
+          "required": true,
+          "default": null,
+          "accepts": ["range", "reference"],
+          "repeat": "once",
+          "refusesValues": true
+        }
+      ],
+      "returns": "scalar"
+    },
     "unary-number": {
       "arguments": [
         {
@@ -428,18 +441,6 @@
       ],
       "returns": "array"
     },
-    "optional-variadic-values": {
-      "arguments": [
-        {
-          "name": "value",
-          "required": false,
-          "default": null,
-          "accepts": ["scalar", "range", "array", "reference"],
-          "repeat": "zero-or-more"
-        }
-      ],
-      "returns": "scalar"
-    },
     "logical-variadic": {
       "arguments": [
         {
@@ -463,8 +464,8 @@
         },
         {
           "name": "valueIfTrue",
-          "required": false,
-          "default": true,
+          "required": true,
+          "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "once"
         },
@@ -625,7 +626,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "array", "reference"],
-          "repeat": "one-or-more"
+          "repeat": "one-or-more",
+          "refusesValues": true
         }
       ],
       "returns": "scalar"
@@ -1051,7 +1053,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "array", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         },
         {
           "name": "order",
@@ -1108,7 +1111,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "array", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         },
         {
           "name": "criteria",
@@ -1127,7 +1131,8 @@
           "required": true,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
-          "repeat": "paired"
+          "repeat": "paired",
+          "refusesValues": "first"
         }
       ],
       "returns": "scalar"
@@ -1139,7 +1144,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "array", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         },
         {
           "name": "criteria",
@@ -1153,7 +1159,8 @@
           "required": false,
           "default": "range",
           "accepts": ["range", "array", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         }
       ],
       "returns": "scalar"
@@ -1165,14 +1172,16 @@
           "required": true,
           "default": null,
           "accepts": ["range", "array", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         },
         {
           "name": "rangeAndCriteria",
           "required": true,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
-          "repeat": "paired"
+          "repeat": "paired",
+          "refusesValues": "first"
         }
       ],
       "returns": "scalar"
@@ -1254,6 +1263,13 @@
         },
         {
           "name": "column",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "areaNum",
           "required": false,
           "default": 1,
           "accepts": ["scalar", "reference"],
@@ -1453,7 +1469,8 @@
           "required": false,
           "default": "formula-cell",
           "accepts": ["range", "array", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         }
       ],
       "returns": "contextual"
@@ -1579,8 +1596,22 @@
           "repeat": "once"
         },
         {
-          "name": "byArrayAndOrder",
+          "name": "byArray",
           "required": true,
+          "default": null,
+          "accepts": ["range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "sortOrder",
+          "required": false,
+          "default": 1,
+          "accepts": ["scalar", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "byArrayAndOrder",
+          "required": false,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "paired"
@@ -3008,8 +3039,8 @@
         },
         {
           "name": "lowerLimit",
-          "required": false,
-          "default": 0,
+          "required": true,
+          "default": null,
           "accepts": ["scalar", "reference"],
           "repeat": "once"
         },
@@ -3030,7 +3061,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         },
         {
           "name": "field",
@@ -3125,11 +3157,26 @@
           "repeat": "once"
         },
         {
-          "name": "reference",
+          "name": "array",
           "required": true,
           "default": null,
           "accepts": ["range", "array", "reference"],
-          "repeat": "one-or-more"
+          "repeat": "once"
+        },
+        {
+          "name": "k",
+          "required": false,
+          "default": null,
+          "accepts": ["scalar", "range", "array", "reference"],
+          "repeat": "once"
+        },
+        {
+          "name": "reference",
+          "required": false,
+          "default": null,
+          "accepts": ["range", "reference"],
+          "repeat": "zero-or-more",
+          "refusesValues": true
         }
       ],
       "returns": "scalar"
@@ -3316,7 +3363,7 @@
       "arguments": [
         {
           "name": "initialValue",
-          "required": false,
+          "required": true,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "once"
@@ -3342,7 +3389,7 @@
       "arguments": [
         {
           "name": "initialValue",
-          "required": false,
+          "required": true,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "once"
@@ -3375,7 +3422,7 @@
         },
         {
           "name": "lambda",
-          "required": true,
+          "required": false,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "once"
@@ -3394,7 +3441,7 @@
         },
         {
           "name": "lambda",
-          "required": true,
+          "required": false,
           "default": null,
           "accepts": ["scalar", "range", "array", "reference"],
           "repeat": "once"
@@ -3628,7 +3675,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         },
         {
           "name": "rows",
@@ -3687,7 +3735,8 @@
           "required": true,
           "default": null,
           "accepts": ["range", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         }
       ],
       "returns": "scalar"
@@ -3725,7 +3774,8 @@
           "required": false,
           "default": "formula-cell",
           "accepts": ["range", "reference"],
-          "repeat": "once"
+          "repeat": "once",
+          "refusesValues": true
         }
       ],
       "returns": "scalar"
@@ -7741,7 +7791,7 @@
       "aliases": [],
       "family": "math",
       "contractStatus": "supported",
-      "signature": "optional-variadic-values",
+      "signature": "variadic-values",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
@@ -7752,7 +7802,7 @@
       "aliases": ["AVG"],
       "family": "statistical",
       "contractStatus": "supported",
-      "signature": "optional-variadic-values",
+      "signature": "variadic-values",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
@@ -7763,7 +7813,7 @@
       "aliases": [],
       "family": "statistical",
       "contractStatus": "supported",
-      "signature": "optional-variadic-values",
+      "signature": "variadic-values",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
@@ -7774,7 +7824,7 @@
       "aliases": [],
       "family": "statistical",
       "contractStatus": "supported",
-      "signature": "optional-variadic-values",
+      "signature": "variadic-values",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
@@ -7785,7 +7835,7 @@
       "aliases": [],
       "family": "statistical",
       "contractStatus": "supported",
-      "signature": "optional-variadic-values",
+      "signature": "variadic-values",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
@@ -8159,7 +8209,7 @@
       "aliases": [],
       "family": "statistical",
       "contractStatus": "supported",
-      "signature": "optional-variadic-values",
+      "signature": "variadic-values",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
@@ -9204,7 +9254,7 @@
       "aliases": [],
       "family": "statistical",
       "contractStatus": "required-supported",
-      "signature": "unary-value",
+      "signature": "count-blank",
       "semantics": "aggregate",
       "dialects": "excel-documented",
       "implementation": "implemented-assisted",
