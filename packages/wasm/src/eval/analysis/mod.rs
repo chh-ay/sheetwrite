@@ -94,12 +94,12 @@ macro_rules! ast_hook {
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
                 id: u16,
-                args: &[Ast],
+                arguments: &[Ast],
                 sheet: usize,
                 pass: &mut EvalPass<'_>,
                 depth: usize,
             ) -> EvalResult {
-                $family::$evaluate(store, <$input>::of(id), args, sheet, pass, depth)
+                $family::$evaluate(store, <$input>::of(id), arguments, sheet, pass, depth)
             }
         }
         $hooks::evaluate as AstEvaluator
@@ -119,21 +119,21 @@ macro_rules! array_hooks {
             pub(in crate::eval::analysis) fn shape(
                 store: &CellStore,
                 id: u16,
-                args: &[Ast],
+                arguments: &[Ast],
                 sheet: usize,
                 pass: &mut EvalPass<'_>,
             ) -> Result<(usize, usize, usize), FormulaError> {
-                $family::shape(store, <$input>::of(id), args, sheet, pass)
+                $family::shape(store, <$input>::of(id), arguments, sheet, pass)
             }
 
             pub(in crate::eval::analysis) fn bound(
                 store: &CellStore,
                 id: u16,
-                args: &[Ast],
+                arguments: &[Ast],
                 sheet: usize,
                 pass: &mut EvalPass<'_>,
             ) -> Result<usize, FormulaError> {
-                $family::bound(store, <$input>::of(id), args, sheet, pass)
+                $family::bound(store, <$input>::of(id), arguments, sheet, pass)
             }
 
             #[allow(
@@ -143,17 +143,17 @@ macro_rules! array_hooks {
             pub(in crate::eval::analysis) fn evaluate(
                 store: &CellStore,
                 id: u16,
-                args: &[Ast],
+                arguments: &[Ast],
                 sheet: usize,
                 pass: &mut EvalPass<'_>,
                 depth: usize,
             ) -> Result<EvalMatrix, FormulaError> {
-                $family::$evaluate(store, <$input>::of(id), args, sheet, pass, depth)
+                $family::$evaluate(store, <$input>::of(id), arguments, sheet, pass, depth)
             }
         }
         ArrayHooks {
-            produces_array: |id, args, shapes| {
-                $family::produces_array(<$input>::of(id), args, shapes)
+            produces_array: |id, arguments, shapes| {
+                $family::produces_array(<$input>::of(id), arguments, shapes)
             },
             shape: $hooks::shape,
             bound: $hooks::bound,
@@ -201,7 +201,7 @@ use super::EvalPass;
 
 /// The argument coercions families call for every value, inlined into each
 /// family so that `wasm-split` leaves no call into the primary module there.
-mod args {
+mod arguments {
     pub(super) use super::super::functions::{
         bool_arg_inline as bool_arg, integer_arg_inline as integer_arg,
         number_arg_inline as number_arg,
@@ -606,13 +606,13 @@ pub(crate) fn module(id: u16) -> Module {
 /// array; `None` for a family without them or a call they leave scalar.
 pub(super) fn array_hooks(
     id: u16,
-    args: &[Ast],
+    arguments: &[Ast],
     shapes: super::array::Shapes<'_>,
 ) -> Option<&'static ArrayHooks> {
     family(id)
         .array
         .as_ref()
-        .filter(|hooks| (hooks.produces_array)(id, args, shapes))
+        .filter(|hooks| (hooks.produces_array)(id, arguments, shapes))
 }
 
 pub(super) fn evaluate_scalar(id: u16, values: &FuncAccumulator) -> EvalResult {

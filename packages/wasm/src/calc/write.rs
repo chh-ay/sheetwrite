@@ -249,10 +249,10 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             out.push('}');
         }
         Ast::LetSlot { expression, .. } => write_ast_with_names(expression, out, names),
-        Ast::Func(Func::AnchorArray, args, _) if args.len() == 1 => {
-            write_ast_with_names(&args[0], out, names);
+        Ast::Func(Func::AnchorArray, arguments, _) if arguments.len() == 1 => {
+            write_ast_with_names(&arguments[0], out, names);
             // A deleted anchor writes as #REF!, which has no spill suffix.
-            if !matches!(args[0], Ast::InvalidRef) {
+            if !matches!(arguments[0], Ast::InvalidRef) {
                 out.push('#');
             }
         }
@@ -284,42 +284,44 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
                 }
             }
         }
-        Ast::Func(Func::Single, args, _) if args.len() == 1 => {
+        Ast::Func(Func::Single, arguments, _) if arguments.len() == 1 => {
             out.push('@');
             // `@` takes the operand right after it, so a signed, percent or
             // intersection operand needs its own parentheses.
             let grouped = matches!(
-                args[0],
+                arguments[0],
                 Ast::Neg(..) | Ast::Pos(..) | Ast::Percent(..) | Ast::Func(Func::Intersect, ..)
             );
             if grouped {
                 out.push('(');
             }
-            write_ast_with_names(&args[0], out, names);
+            write_ast_with_names(&arguments[0], out, names);
             if grouped {
                 out.push(')');
             }
         }
-        Ast::Func(func, args, _) => {
+        Ast::Func(func, arguments, _) => {
             out.push_str(func_name(*func));
             out.push('(');
-            for (index, arg) in args.iter().enumerate() {
+            for (index, argument) in arguments.iter().enumerate() {
                 if index > 0 {
                     out.push(',');
                 }
-                write_ast_with_names(arg, out, names);
+                write_ast_with_names(argument, out, names);
             }
             out.push(')');
         }
         #[cfg(feature = "analysis")]
         Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
-            let UnknownCall { args, .. } = &**call;
+            let UnknownCall {
+                args: arguments, ..
+            } = &**call;
 
-            if let Some(callee) = args.first() {
+            if let Some(callee) = arguments.first() {
                 write_ast_with_names(callee, out, names);
             }
             out.push('(');
-            for (index, argument) in args.iter().skip(1).enumerate() {
+            for (index, argument) in arguments.iter().skip(1).enumerate() {
                 if index > 0 {
                     out.push(',');
                 }
@@ -328,15 +330,18 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
             out.push(')');
         }
         Ast::UnknownFunc(call) => {
-            let UnknownCall { name, args } = &**call;
+            let UnknownCall {
+                name,
+                args: arguments,
+            } = &**call;
 
             out.push_str(name);
             out.push('(');
-            for (index, arg) in args.iter().enumerate() {
+            for (index, argument) in arguments.iter().enumerate() {
                 if index > 0 {
                     out.push(',');
                 }
-                write_ast_with_names(arg, out, names);
+                write_ast_with_names(argument, out, names);
             }
             out.push(')');
         }

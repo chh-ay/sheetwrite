@@ -330,13 +330,13 @@ impl ReadSet {
             Ast::Func(Func::Areas, ..) => {}
             // SUMIF and AVERAGEIF read as many sum cells as the criteria
             // range has, whatever size the sum range is written with.
-            Ast::Func(Func::SumIf | Func::AverageIf, args, _) if args.len() == 3 => {
-                for arg in args {
-                    collect(self, arg);
+            Ast::Func(Func::SumIf | Func::AverageIf, arguments, _) if arguments.len() == 3 => {
+                for argument in arguments {
+                    collect(self, argument);
                 }
                 if let (Some(criteria), Some(sum)) = (
-                    crate::eval::static_range(&args[0], names),
-                    crate::eval::static_range(&args[2], names),
+                    crate::eval::static_range(&arguments[0], names),
+                    crate::eval::static_range(&arguments[2], names),
                 ) {
                     self.push_range(crate::eval::sum_range_extent(
                         sum,
@@ -356,14 +356,14 @@ impl ReadSet {
                     }
                 }
             },
-            Ast::Func(_, args, _) => {
-                for arg in args {
-                    collect(self, arg);
+            Ast::Func(_, arguments, _) => {
+                for argument in arguments {
+                    collect(self, argument);
                 }
             }
             Ast::UnknownFunc(call) => {
-                for arg in &call.args {
-                    collect(self, arg);
+                for argument in &call.args {
+                    collect(self, argument);
                 }
             }
             Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {

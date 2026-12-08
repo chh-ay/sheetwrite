@@ -29,12 +29,12 @@ pub(crate) fn ast_calls_subtotal(ast: &Ast, names: NameScope<'_>) -> bool {
         Ast::Func(Func::Subtotal, ..) => true,
         #[cfg(feature = "analysis")]
         Ast::Func(Func::Analysis(super::analysis::AGGREGATE_ID), ..) => true,
-        Ast::Func(_, args, _) => args.iter().any(calls),
+        Ast::Func(_, arguments, _) => arguments.iter().any(calls),
         #[cfg(feature = "analysis")]
         Ast::Lambda(definition) => calls(&definition.body),
         Ast::UnknownFunc(call) => {
-            let args = &call.args;
-            args.iter().any(calls)
+            let arguments = &call.args;
+            arguments.iter().any(calls)
         }
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => calls(left) || calls(right),
         Ast::Neg(inner, _) | Ast::Pos(inner, _) | Ast::Percent(inner, _) => calls(inner),
@@ -119,7 +119,7 @@ impl CellStore {
     #[inline(never)]
     pub(super) fn eval_subtotal_family(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
@@ -137,8 +137,8 @@ impl CellStore {
         };
 
         let mut code = Err(FormulaError::Value);
-        for (index, arg) in args.iter().enumerate() {
-            let first = match reader.argument(index, arg, pass, depth) {
+        for (index, argument) in arguments.iter().enumerate() {
+            let first = match reader.argument(index, argument, pass, depth) {
                 Ok(first) => first,
                 Err(error) => return Value::Error(error),
             };
@@ -146,7 +146,7 @@ impl CellStore {
                 return Value::Error(FormulaError::Value);
             }
             if index == 0 {
-                code = subtotal_code(&first, matches!(arg, Ast::Missing));
+                code = subtotal_code(&first, matches!(argument, Ast::Missing));
                 let (function, rows) = code.unwrap_or((9, SkippedRows::Filtered));
                 reader.fold = SubtotalFold::new(function);
                 reader.skipped.rows = Some(rows);
@@ -154,7 +154,7 @@ impl CellStore {
             }
         }
 
-        if args.len() < 2 {
+        if arguments.len() < 2 {
             return Value::Error(FormulaError::Value);
         }
         match code {
@@ -192,32 +192,32 @@ impl SubtotalReader<'_> {
     fn argument(
         &mut self,
         index: usize,
-        arg: &Ast,
+        argument: &Ast,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
         // A cell after the code is a one-cell reference, so its row can be
         // hidden.
         let names = self.store.name_scope(self.sheet);
-        let written = if index > 0 && matches!(arg, Ast::Cell(..) | Ast::AbsCell(..)) {
-            range_from_ast(arg, names)
+        let written = if index > 0 && matches!(argument, Ast::Cell(..) | Ast::AbsCell(..)) {
+            range_from_ast(argument, names)
         } else {
-            argument_range(arg, names)
+            argument_range(argument, names)
         };
         // A LAMBDA's parameter bound to a range is that range, as in Excel.
         #[cfg(feature = "analysis")]
         let reference = written.or_else(|| {
-            super::analysis::lambda::parameter_reference(pass.results.call_frame(), arg)
+            super::analysis::lambda::parameter_reference(pass.results.call_frame(), argument)
         });
         #[cfg(not(feature = "analysis"))]
         let reference = written;
         if let Some(range) = reference {
             return self.range(range, index > 0, pass, depth + 1);
         }
-        if has_areas(arg, names) {
-            return self.areas(arg, pass, depth + 1);
+        if has_areas(argument, names) {
+            return self.areas(argument, pass, depth + 1);
         }
-        self.value(arg, pass, depth)
+        self.value(argument, pass, depth)
     }
 
     /// One range, with the checks of the accumulator's range read. With
@@ -291,14 +291,14 @@ impl SubtotalReader<'_> {
     /// An array or one value.
     fn value(
         &mut self,
-        arg: &Ast,
+        argument: &Ast,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<Value, FormulaError> {
-        if ast_produces_array(arg, pass.shapes(self.store.name_scope(self.sheet))) {
-            if let Some(result) = self
-                .store
-                .eval_dynamic_array(arg, self.sheet, pass, depth + 1)
+        if ast_produces_array(argument, pass.shapes(self.store.name_scope(self.sheet))) {
+            if let Some(result) =
+                self.store
+                    .eval_dynamic_array(argument, self.sheet, pass, depth + 1)
             {
                 let matrix = result?;
                 matrix.validate_copies(2)?;
@@ -315,7 +315,7 @@ impl SubtotalReader<'_> {
             }
         }
 
-        let value = self.store.eval_ast(arg, self.sheet, pass, depth + 1);
+        let value = self.store.eval_ast(argument, self.sheet, pass, depth + 1);
         if let Value::Error(error) = value {
             return Err(error);
         }

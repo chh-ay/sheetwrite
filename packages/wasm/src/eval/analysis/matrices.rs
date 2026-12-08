@@ -77,7 +77,7 @@ const fn matrix_number(value: &Value) -> Result<f64, FormulaError> {
 pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
     depth: usize,
@@ -88,7 +88,7 @@ pub(crate) fn evaluate_ast(
         pass,
         depth,
     };
-    let [argument] = args else {
+    let [argument] = arguments else {
         return Value::Error(FormulaError::Value);
     };
     context
@@ -103,11 +103,11 @@ pub(crate) fn evaluate_ast(
 pub(crate) fn shape(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<(usize, usize, usize), FormulaError> {
-    let (rows, cols) = match (function, args) {
+    let (rows, cols) = match (function, arguments) {
         (Function::MUNIT, [dimension_ast]) => {
             let dimension = literal_dimension(dimension_ast).ok_or(FormulaError::Value)??;
             (dimension, dimension)
@@ -137,22 +137,22 @@ pub(crate) fn shape(
 pub(crate) fn bound(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    if let (Function::MUNIT, [dimension]) = (function, args) {
+    if let (Function::MUNIT, [dimension]) = (function, arguments) {
         if literal_dimension(dimension).is_none() {
             return Ok(UNKNOWN_SIZE_PRECHARGE);
         }
     }
-    shape(store, function, args, sheet, pass).map(|(_, _, cells)| cells)
+    shape(store, function, arguments, sheet, pass).map(|(_, _, cells)| cells)
 }
 
 pub(crate) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
     depth: usize,
@@ -163,7 +163,7 @@ pub(crate) fn evaluate_matrix(
         pass,
         depth,
     };
-    let (rows, cols, numbers) = match (function, args) {
+    let (rows, cols, numbers) = match (function, arguments) {
         (Function::MUNIT, [dimension_ast]) => {
             let dimension = dimension_from_number(context.number(dimension_ast)?)?;
             EvalMatrix::validate_shape(dimension, dimension, 1, 0)?;

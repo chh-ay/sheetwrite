@@ -172,8 +172,8 @@ impl EvalMatrix {
     }
 }
 
-pub(super) fn optional_ast(args: &[Ast], index: usize) -> Option<&Ast> {
-    match args.get(index) {
+pub(super) fn optional_ast(arguments: &[Ast], index: usize) -> Option<&Ast> {
+    match arguments.get(index) {
         Some(Ast::Missing) | None => None,
         value => value,
     }
@@ -233,9 +233,9 @@ pub(crate) fn is_range_argument(argument: &Ast, names: NameScope<'_>) -> bool {
 /// The range an argument of an aggregate or statistic names: a written
 /// range, a defined name of one, a table column or an intersection. A lone
 /// cell is a value there, not a range.
-pub(super) fn argument_range(arg: &Ast, names: NameScope<'_>) -> Option<CellRange> {
-    match arg {
-        Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(arg, names),
+pub(super) fn argument_range(argument: &Ast, names: NameScope<'_>) -> Option<CellRange> {
+    match argument {
+        Ast::Range(..) | Ast::AbsRange(..) => range_from_ast(argument, names),
         Ast::DefinedName(id, _) => names.range_family(*id),
         Ast::Structured(reference) => Some(CellRange::new(
             reference.sheet,

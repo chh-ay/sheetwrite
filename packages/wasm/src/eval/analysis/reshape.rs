@@ -39,14 +39,14 @@ const IGNORE_ERRORS: u8 = 2;
 /// An EXPAND size above every spill limit. `validate_shape` rejects it.
 const OVERSIZED: usize = SPILL_MAX_ROWS + 1;
 
-fn check_arity(function: Function, args: &[Ast]) -> Result<(), FormulaError> {
+fn check_arity(function: Function, arguments: &[Ast]) -> Result<(), FormulaError> {
     let is_valid = match function {
-        Function::HSTACK | Function::VSTACK => !args.is_empty(),
-        Function::TOCOL | Function::TOROW => (1..=3).contains(&args.len()),
-        Function::WRAPCOLS | Function::WRAPROWS => (2..=3).contains(&args.len()),
-        Function::EXPAND => (2..=4).contains(&args.len()),
+        Function::HSTACK | Function::VSTACK => !arguments.is_empty(),
+        Function::TOCOL | Function::TOROW => (1..=3).contains(&arguments.len()),
+        Function::WRAPCOLS | Function::WRAPROWS => (2..=3).contains(&arguments.len()),
+        Function::EXPAND => (2..=4).contains(&arguments.len()),
         // SORTBY(array, by_array1, [order1], by_array2, [order2], ...)
-        Function::SORTBY => (2..=MAX_FUNCTION_ARGS).contains(&args.len()),
+        Function::SORTBY => (2..=MAX_FUNCTION_ARGS).contains(&arguments.len()),
     };
     if is_valid {
         Ok(())
@@ -55,11 +55,11 @@ fn check_arity(function: Function, args: &[Ast]) -> Result<(), FormulaError> {
     }
 }
 
-fn sources(function: Function, args: &[Ast]) -> &[Ast] {
+fn sources(function: Function, arguments: &[Ast]) -> &[Ast] {
     if matches!(function, Function::HSTACK | Function::VSTACK) {
-        args
+        arguments
     } else {
-        &args[..1]
+        &arguments[..1]
     }
 }
 
@@ -119,8 +119,8 @@ fn literal_number(ast: &Ast) -> Option<f64> {
     }
 }
 
-fn static_argument(args: &[Ast], index: usize) -> StaticArgument {
-    match optional_ast(args, index) {
+fn static_argument(arguments: &[Ast], index: usize) -> StaticArgument {
+    match optional_ast(arguments, index) {
         None => StaticArgument::Omitted,
         Some(ast) => literal_number(ast).map_or(StaticArgument::Computed, StaticArgument::Literal),
     }
@@ -158,9 +158,9 @@ fn source_extent(
     if !is_array_argument(ast, pass.shapes(store.name_scope(sheet))) {
         return Ok(Some((1, 1)));
     }
-    if let Ast::Func(Func::Analysis(id), args, _) = ast {
+    if let Ast::Func(Func::Analysis(id), arguments, _) = ast {
         if let Some(function) = reshape_function(*id) {
-            return Ok(match estimate(store, function, args, sheet, pass)? {
+            return Ok(match estimate(store, function, arguments, sheet, pass)? {
                 Estimate::Exact { rows, cols } => Some((rows, cols)),
                 Estimate::Approximate { .. } | Estimate::Unknown => None,
             });
@@ -230,16 +230,17 @@ fn stack_extent(
 fn estimate(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<Estimate, FormulaError> {
-    check_arity(function, args)?;
+    check_arity(function, arguments)?;
     if matches!(function, Function::HSTACK | Function::VSTACK) {
         return Ok(
             match stack_extent(
                 function,
-                args.iter()
+                arguments
+                    .iter()
                     .map(|ast| source_extent(store, ast, sheet, pass)),
             )? {
                 Some((rows, cols)) => Estimate::Exact { rows, cols },
@@ -247,7 +248,7 @@ fn estimate(
             },
         );
     }
-    let Some((source_rows, source_cols)) = source_extent(store, &args[0], sheet, pass)? else {
+    let Some((source_rows, source_cols)) = source_extent(store, &arguments[0], sheet, pass)? else {
         return Ok(Estimate::Unknown);
     };
     let cells = source_rows
@@ -255,12 +256,12 @@ fn estimate(
         .ok_or(FormulaError::Num)?;
     Ok(match function {
         Function::TOCOL | Function::TOROW => {
-            let keeps_all = match static_argument(args, 1) {
+            let keeps_all = match static_argument(arguments, 1) {
                 StaticArgument::Omitted => true,
                 StaticArgument::Literal(ignore) => ignore.trunc() == 0.0,
                 StaticArgument::Computed => false,
             };
-            let scan_is_static = !matches!(static_argument(args, 2), StaticArgument::Computed);
+            let scan_is_static = !matches!(static_argument(arguments, 2), StaticArgument::Computed);
             let is_column = function == Function::TOCOL;
             match (is_column, keeps_all && scan_is_static) {
                 (true, true) => Estimate::Exact {
@@ -285,7 +286,7 @@ fn estimate(
         }
         Function::WRAPCOLS | Function::WRAPROWS => {
             let is_vector = source_rows == 1 || source_cols == 1;
-            match static_argument(args, 1) {
+            match static_argument(arguments, 1) {
                 StaticArgument::Literal(wrap_count) if is_vector && wrap_count.trunc() >= 1.0 => {
                     let (wrap, length) = wrap_extent(cells, wrap_count.trunc());
                     let (rows, cols) = if function == Function::WRAPROWS {
@@ -306,8 +307,8 @@ fn estimate(
             }
         }
         Function::EXPAND => match (
-            literal_expand_size(static_argument(args, 1), source_rows),
-            literal_expand_size(static_argument(args, 2), source_cols),
+            literal_expand_size(static_argument(arguments, 1), source_rows),
+            literal_expand_size(static_argument(arguments, 2), source_cols),
         ) {
             (Some(rows), Some(cols)) => Estimate::Exact { rows, cols },
             // A computed size is known only after evaluation, and so is the error for a
@@ -330,11 +331,11 @@ pub(super) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> boo
 pub(super) fn shape(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<(usize, usize, usize), FormulaError> {
-    let (rows, cols) = match estimate(store, function, args, sheet, pass)? {
+    let (rows, cols) = match estimate(store, function, arguments, sheet, pass)? {
         Estimate::Exact { rows, cols } => (rows, cols),
         Estimate::Approximate {
             rows,
@@ -356,11 +357,11 @@ pub(super) fn shape(
 pub(super) fn bound(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    match estimate(store, function, args, sheet, pass)? {
+    match estimate(store, function, arguments, sheet, pass)? {
         Estimate::Exact { rows, cols } => EvalMatrix::validate_shape(rows, cols, 1, 0),
         Estimate::Approximate { max_cells, .. } => Ok(max_cells.min(SPILL_MAX_CELLS)),
         Estimate::Unknown => Ok(UNKNOWN_SIZE_PRECHARGE),
@@ -411,13 +412,13 @@ struct Inputs {
 
 impl Inputs {
     fn read(evaluation: &mut Evaluation<'_, '_>, function: Function) -> Result<Self, FormulaError> {
-        let args = evaluation.args;
+        let arguments = evaluation.args;
         let mut inputs = Self {
-            matrices: Vec::with_capacity(sources(function, args).len()),
+            matrices: Vec::with_capacity(sources(function, arguments).len()),
             cells: 0,
             bytes: 0,
         };
-        for ast in sources(function, args) {
+        for ast in sources(function, arguments) {
             let matrix = evaluation.source(ast)?;
             let bytes = matrix.values.iter().try_fold(
                 matrix
@@ -495,15 +496,15 @@ impl Output {
 pub(super) fn evaluate(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> Result<EvalMatrix, FormulaError> {
-    check_arity(function, args)?;
+    check_arity(function, arguments)?;
     let mut evaluation = Evaluation {
         store,
-        args,
+        args: arguments,
         sheet,
         pass,
         depth,
@@ -579,12 +580,12 @@ fn sort_by(
     inputs: &Inputs,
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
-    let args = evaluation.args;
+    let arguments = evaluation.args;
     let mut agreed_sorts_rows = None;
-    let mut keys = Vec::with_capacity(args.len() / 2);
+    let mut keys = Vec::with_capacity(arguments.len() / 2);
     let mut work = inputs.cells;
-    for by_index in (1..args.len()).step_by(2) {
-        let by = evaluation.source(&args[by_index])?;
+    for by_index in (1..arguments.len()).step_by(2) {
+        let by = evaluation.source(&arguments[by_index])?;
         let is_column_key = by.cols == 1 && by.rows == source.rows;
         let is_row_key = by.rows == 1 && by.cols == source.cols;
         let key_sorts_rows = match (is_column_key, is_row_key) {

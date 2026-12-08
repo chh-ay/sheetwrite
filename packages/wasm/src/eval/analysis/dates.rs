@@ -4,7 +4,7 @@ use super::super::date::{date_parts, date_serial};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
-use super::args::integer_arg;
+use super::arguments::integer_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {

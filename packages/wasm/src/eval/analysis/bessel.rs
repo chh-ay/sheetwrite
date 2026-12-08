@@ -19,7 +19,7 @@
 //! The results are accurate to about 1E-8.
 
 use super::super::functions::{require_arity, FuncAccumulator};
-use super::args::number_arg;
+use super::arguments::number_arg;
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {

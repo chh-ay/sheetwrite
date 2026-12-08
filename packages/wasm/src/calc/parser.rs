@@ -232,10 +232,10 @@ impl<'a> Parser<'a, '_> {
     fn called_value_family(&mut self, mut value: Ast, depth: usize) -> Result<Ast, String> {
         while matches!(self.peek(), Some(Tok::LParen)) {
             let _ = self.next();
-            let mut args = vec![value];
+            let mut arguments = vec![value];
             if !matches!(self.peek(), Some(Tok::RParen)) {
                 loop {
-                    args.push(if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
+                    arguments.push(if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
                         Ast::Missing
                     } else {
                         self.expr_at(depth + 1)?
@@ -250,7 +250,7 @@ impl<'a> Parser<'a, '_> {
             self.features.names = true;
             value = Ast::UnknownFunc(Box::new(UnknownCall {
                 name: "$LAMBDA_CALL".into(),
-                args: args.into(),
+                args: arguments.into(),
             }));
         }
         Ok(self.percent_suffix(value))
@@ -523,12 +523,12 @@ impl<'a> Parser<'a, '_> {
         let first = self.args.len();
         if !matches!(self.peek(), Some(Tok::RParen)) {
             loop {
-                let arg = if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
+                let argument = if matches!(self.peek(), Some(Tok::Comma | Tok::RParen)) {
                     Ast::Missing
                 } else {
                     self.expr_at(depth + 1)?
                 };
-                self.args.push(arg);
+                self.args.push(argument);
                 match self.peek() {
                     Some(Tok::Comma) => {
                         let _ = self.next();
@@ -543,14 +543,14 @@ impl<'a> Parser<'a, '_> {
             return Err(TOO_MANY_ARGUMENTS.into());
         }
         self.close_paren()?;
-        let args: Box<[Ast]> = self.args.drain(first..).collect();
+        let arguments: Box<[Ast]> = self.args.drain(first..).collect();
         Ok(if let Some(known) = func {
-            Ast::call(known, args)
+            Ast::call(known, arguments)
         } else {
             self.features.names = true;
             Ast::UnknownFunc(Box::new(UnknownCall {
                 name: name.into_owned(),
-                args,
+                args: arguments,
             }))
         })
     }

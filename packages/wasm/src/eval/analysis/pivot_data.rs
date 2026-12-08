@@ -38,23 +38,23 @@ const MAX_PAIRS: usize = 126;
 pub(crate) fn evaluate_ast(
     store: &CellStore,
     _: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> EvalResult {
-    pivot_data(store, args, sheet, pass, depth).unwrap_or_else(Value::Error)
+    pivot_data(store, arguments, sheet, pass, depth).unwrap_or_else(Value::Error)
 }
 
 fn pivot_data(
     store: &CellStore,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
     depth: usize,
 ) -> Result<Value, FormulaError> {
-    let pair_arguments = args.len().saturating_sub(FIXED_ARGUMENTS);
-    if args.len() < FIXED_ARGUMENTS
+    let pair_arguments = arguments.len().saturating_sub(FIXED_ARGUMENTS);
+    if arguments.len() < FIXED_ARGUMENTS
         || !pair_arguments.is_multiple_of(2)
         || pair_arguments / 2 > MAX_PAIRS
     {
@@ -64,14 +64,14 @@ fn pivot_data(
     let text = |ast: &Ast, pass: &mut EvalPass<'_>| {
         text_from_value(&store.eval_ast(ast, sheet, pass, depth + 1)).map(Cow::into_owned)
     };
-    let data_field = text(&args[0], pass)?;
+    let data_field = text(&arguments[0], pass)?;
 
     // The pivot is the one whose output holds the reference's first cell. A
     // value that is not a reference names no pivot.
-    let pivot_cell = match range_from_ast(&args[1], store.name_scope(sheet)) {
+    let pivot_cell = match range_from_ast(&arguments[1], store.name_scope(sheet)) {
         Some(range) => range,
         None => {
-            return match store.eval_ast(&args[1], sheet, pass, depth + 1) {
+            return match store.eval_ast(&arguments[1], sheet, pass, depth + 1) {
                 Value::Error(error) => Err(error),
                 Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
                     Err(FormulaError::Ref)
@@ -81,7 +81,7 @@ fn pivot_data(
     };
 
     let mut items = Vec::with_capacity(pair_arguments / 2);
-    let (pairs, _) = args[FIXED_ARGUMENTS..].as_chunks::<2>();
+    let (pairs, _) = arguments[FIXED_ARGUMENTS..].as_chunks::<2>();
     for [field_ast, item_ast] in pairs {
         let field = text(field_ast, pass)?;
         let item = match store.eval_ast(item_ast, sheet, pass, depth + 1) {

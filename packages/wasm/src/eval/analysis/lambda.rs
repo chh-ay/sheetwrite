@@ -677,23 +677,28 @@ fn read_slot_values(
 pub(in crate::eval) fn fold_row_parameters(
     store: &CellStore,
     frame: Option<&CallFrame>,
-    args: &[Ast],
+    arguments: &[Ast],
     fold: &mut ReductionFold,
 ) -> Option<Result<(), FormulaError>> {
     let active = frame?;
-    let row_slot = |arg: &Ast| {
-        let Ast::Parameter { depth, index, .. } = arg else {
+    let row_slot = |argument: &Ast| {
+        let Ast::Parameter { depth, index, .. } = argument else {
             return None;
         };
         active
             .slot(*depth, *index)
             .filter(|slot| matches!(slot, Slot::Rows { .. }))
     };
-    if args.is_empty() || !args.iter().all(|arg| row_slot(arg).is_some()) {
+    if arguments.is_empty()
+        || !arguments
+            .iter()
+            .all(|argument| row_slot(argument).is_some())
+    {
         return None;
     }
     Some(
-        args.iter()
+        arguments
+            .iter()
             .filter_map(row_slot)
             .try_for_each(|slot| fold_rows(store, slot, fold)),
     )

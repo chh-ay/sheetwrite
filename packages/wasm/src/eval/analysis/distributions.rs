@@ -1,7 +1,7 @@
 //! Scalar probability distributions for the opt-in analysis engine.
 
 use super::super::functions::{require_arity, FuncAccumulator};
-use super::args::{bool_arg, number_arg};
+use super::arguments::{bool_arg, number_arg};
 use crate::types::{EvalResult, FormulaError, Value};
 
 family_functions! {

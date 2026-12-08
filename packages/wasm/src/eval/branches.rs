@@ -74,18 +74,18 @@ impl Branching {
     }
 
     /// Whether a selecting argument is an array, so the call is lifted.
-    fn lifts(self, args: &[Ast], shapes: Shapes<'_>) -> bool {
-        let is_array = |arg: &Ast| ast_produces_array(arg, shapes);
+    fn lifts(self, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+        let is_array = |argument: &Ast| ast_produces_array(argument, shapes);
         match self {
             Self::If | Self::IfError | Self::IfNa | Self::Choose => {
-                args.first().is_some_and(is_array)
+                arguments.first().is_some_and(is_array)
             }
-            Self::Ifs => args.iter().step_by(2).any(is_array),
+            Self::Ifs => arguments.iter().step_by(2).any(is_array),
             Self::Switch => {
-                let cases = args
-                    .get(1..switch_pairs_end(args.len()))
+                let cases = arguments
+                    .get(1..switch_pairs_end(arguments.len()))
                     .unwrap_or_default();
-                args.first().is_some_and(is_array) || cases.iter().step_by(2).any(is_array)
+                arguments.first().is_some_and(is_array) || cases.iter().step_by(2).any(is_array)
             }
         }
     }
@@ -107,16 +107,16 @@ impl Branching {
 
     /// The scalar rule of the function. `element` gives the value of an
     /// argument; the rule asks only for the arguments it needs, in order.
-    fn pick(self, args: &[Ast], mut element: impl FnMut(usize) -> Value) -> Pick {
+    fn pick(self, arguments: &[Ast], mut element: impl FnMut(usize) -> Value) -> Pick {
         match self {
             Self::If => match bool_from_value(&element(0)) {
                 Ok(true) => Pick::Argument(1),
-                Ok(false) if args.len() > 2 => Pick::Argument(2),
+                Ok(false) if arguments.len() > 2 => Pick::Argument(2),
                 Ok(false) => Pick::Value(Value::Bool(false)),
                 Err(error) => Pick::Value(Value::Error(error)),
             },
             Self::IfError => match element(0) {
-                Value::Error(_) if args.len() > 1 => Pick::Argument(1),
+                Value::Error(_) if arguments.len() > 1 => Pick::Argument(1),
                 Value::Error(_) => Pick::Value(Value::Number(0.0)),
                 value @ (Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank) => {
                     Pick::Value(value)
@@ -130,10 +130,10 @@ impl Branching {
                 | Value::Blank
                 | Value::Error(_)) => Pick::Value(value),
             },
-            Self::Ifs => pick_ifs(args.len(), element),
-            Self::Switch => pick_switch(args.len(), element),
+            Self::Ifs => pick_ifs(arguments.len(), element),
+            Self::Switch => pick_switch(arguments.len(), element),
             Self::Choose => match positive_index(&element(0)) {
-                Ok(position) if position + 1 < args.len() => Pick::Argument(position + 1),
+                Ok(position) if position + 1 < arguments.len() => Pick::Argument(position + 1),
                 Ok(_) => Pick::Value(Value::Error(FormulaError::Value)),
                 Err(error) => Pick::Value(Value::Error(error)),
             },
@@ -234,31 +234,33 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        let Ast::Func(func, args, _) = call else {
+        let Ast::Func(func, arguments, _) = call else {
             return Err(FormulaError::Value);
         };
         let kind = Branching::of(*func).ok_or(FormulaError::Value)?;
-        if !kind.takes(args.len()) {
+        if !kind.takes(arguments.len()) {
             return Err(FormulaError::Value);
         }
-        if kind.lifts(args, pass.shapes(self.name_scope(sheet))) {
+        if kind.lifts(arguments, pass.shapes(self.name_scope(sheet))) {
             let lifted = LiftedCall {
                 kind,
-                args,
+                args: arguments,
                 sheet,
                 depth,
             };
             return self.eval_lifted_branches(lifted, pass);
         }
 
-        let picked = kind.pick(args, |index| {
-            self.eval_ast(&args[index], sheet, pass, depth + 1)
+        let picked = kind.pick(arguments, |index| {
+            self.eval_ast(&arguments[index], sheet, pass, depth + 1)
         });
         let value = match picked {
-            Pick::Argument(index) => match self.branch_operand(&args[index], sheet, pass, depth) {
-                Operand::Array(matrix) => return Ok(matrix),
-                Operand::Scalar(value) => value,
-            },
+            Pick::Argument(index) => {
+                match self.branch_operand(&arguments[index], sheet, pass, depth) {
+                    Operand::Array(matrix) => return Ok(matrix),
+                    Operand::Scalar(value) => value,
+                }
+            }
             Pick::Value(value) => value,
         };
         Ok(EvalMatrix::new(1, 1, vec![value]))
@@ -276,21 +278,21 @@ impl CellStore {
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
     ) -> Result<ArrayShape, FormulaError> {
-        let Ast::Func(func, args, _) = call else {
+        let Ast::Func(func, arguments, _) = call else {
             return Err(FormulaError::Value);
         };
         let kind = Branching::of(*func)
-            .filter(|kind| kind.takes(args.len()))
+            .filter(|kind| kind.takes(arguments.len()))
             .ok_or(FormulaError::Value)?;
-        let lifted = kind.lifts(args, pass.shapes(self.name_scope(formula_sheet)));
+        let lifted = kind.lifts(arguments, pass.shapes(self.name_scope(formula_sheet)));
 
-        let implicit_false = matches!(kind, Branching::If) && args.len() == 2;
+        let implicit_false = matches!(kind, Branching::If) && arguments.len() == 2;
         let mut first = implicit_false.then_some((1, 1, 1));
         let mut same = true;
         let (mut rows, mut cols) = (1, 1);
-        for (index, arg) in args.iter().enumerate() {
-            if lifted || kind.returns_argument(index, args.len()) {
-                let shape = self.argument_shape(arg, formula_sheet, pass)?;
+        for (index, argument) in arguments.iter().enumerate() {
+            if lifted || kind.returns_argument(index, arguments.len()) {
+                let shape = self.argument_shape(argument, formula_sheet, pass)?;
                 same &= *first.get_or_insert(shape) == shape;
                 rows = rows.max(shape.0);
                 cols = cols.max(shape.1);
@@ -305,12 +307,12 @@ impl CellStore {
     /// The shape of one argument before evaluation; a value is one cell.
     pub(super) fn argument_shape(
         &self,
-        arg: &Ast,
+        argument: &Ast,
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
     ) -> Result<ArrayShape, FormulaError> {
-        if ast_produces_array(arg, pass.shapes(self.name_scope(formula_sheet))) {
-            self.matrix_shape(arg, formula_sheet, pass)
+        if ast_produces_array(argument, pass.shapes(self.name_scope(formula_sheet))) {
+            self.matrix_shape(argument, formula_sheet, pass)
         } else {
             Ok((1, 1, 1))
         }
@@ -323,12 +325,16 @@ impl CellStore {
     /// rectangle; the pending loop charges the rest after evaluation.
     pub(super) fn branches_bound(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
     ) -> usize {
-        args.iter()
-            .filter_map(|arg| self.dynamic_array_bound(arg, formula_sheet, pass)?.ok())
+        arguments
+            .iter()
+            .filter_map(|argument| {
+                self.dynamic_array_bound(argument, formula_sheet, pass)?
+                    .ok()
+            })
             .max()
             .unwrap_or(UNKNOWN_SIZE_PRECHARGE)
     }
@@ -339,18 +345,18 @@ impl CellStore {
     /// functions return where they take it.
     fn branch_operand(
         &self,
-        arg: &Ast,
+        argument: &Ast,
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Operand {
-        if matches!(arg, Ast::Missing) {
+        if matches!(argument, Ast::Missing) {
             return Operand::Scalar(Value::Number(0.0));
         }
-        match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
+        match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
             Some(Ok(matrix)) => Operand::Array(matrix),
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
-            None => Operand::Scalar(self.eval_ast(arg, sheet, pass, depth + 1)),
+            None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
         }
     }
 
@@ -363,14 +369,14 @@ impl CellStore {
     ) -> Result<EvalMatrix, FormulaError> {
         let LiftedCall {
             kind,
-            args,
+            args: arguments,
             sheet,
             depth,
         } = call;
-        let mut operands = Vec::with_capacity(args.len());
+        let mut operands = Vec::with_capacity(arguments.len());
         let (mut rows, mut cols, mut operand_bytes) = (1, 1, 0_usize);
-        for arg in args {
-            let operand = self.branch_operand(arg, sheet, pass, depth);
+        for argument in arguments {
+            let operand = self.branch_operand(argument, sheet, pass, depth);
             let (operand_rows, operand_cols) = operand.shape();
             rows = rows.max(operand_rows);
             cols = cols.max(operand_cols);
@@ -392,7 +398,7 @@ impl CellStore {
                         .cloned()
                         .unwrap_or(Value::Error(FormulaError::Na))
                 };
-                let value = match kind.pick(args, element) {
+                let value = match kind.pick(arguments, element) {
                     Pick::Argument(index) => element(index),
                     Pick::Value(value) => value,
                 };

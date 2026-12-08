@@ -34,11 +34,11 @@ pub(super) enum IndexArea<'a> {
 /// Whether the functions that read a union or a 3-D reference read `arg`
 /// area by area: it is one, or a name whose formula is a union.
 #[inline]
-pub(super) fn has_areas(arg: &Ast, names: NameScope<'_>) -> bool {
-    if let Ast::DefinedName(id, _) = arg {
+pub(super) fn has_areas(argument: &Ast, names: NameScope<'_>) -> bool {
+    if let Ast::DefinedName(id, _) = argument {
         return is_union_name(*id, names);
     }
-    matches!(arg, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_))
+    matches!(argument, Ast::Func(Func::Union, ..) | Ast::SheetSpan(_))
 }
 
 /// Whether the name `id` holds a union of areas for the formula's sheet.
@@ -141,12 +141,12 @@ impl CellStore {
     /// its top-left value, and a single value is itself.
     pub(super) fn eval_implicit_intersection(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
-        let [operand] = args else {
+        let [operand] = arguments else {
             return Value::Error(FormulaError::Value);
         };
 
@@ -182,12 +182,12 @@ impl CellStore {
 
     pub(super) fn eval_areas(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
-        let [reference] = args else {
+        let [reference] = arguments else {
             return Value::Error(FormulaError::Value);
         };
         match self.area_count(reference, sheet, pass, depth + 1) {
@@ -224,8 +224,8 @@ impl CellStore {
                 intersection_range(operands, self.name_scope(sheet)).map(|_| 1)
             }
             // Inside LET and LAMBDA these calls are still unresolved here.
-            Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) => self
-                .runtime_range(*func, args, sheet, pass, depth + 1)
+            Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) => self
+                .runtime_range(*func, arguments, sheet, pass, depth + 1)
                 .map(|_| 1),
             Ast::InvalidRef => Err(FormulaError::Ref),
             other @ (Ast::Num(_)

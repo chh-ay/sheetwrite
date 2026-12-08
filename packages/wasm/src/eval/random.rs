@@ -120,19 +120,19 @@ impl CellStore {
     pub(super) fn eval_random_func(
         &self,
         between: bool,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
         if !between {
-            if !args.is_empty() {
+            if !arguments.is_empty() {
                 return Value::Error(FormulaError::Value);
             }
             return Value::number(self.random.next_unit());
         }
 
-        let [bottom, top] = args else {
+        let [bottom, top] = arguments else {
             return Value::Error(FormulaError::Value);
         };
         let bound =

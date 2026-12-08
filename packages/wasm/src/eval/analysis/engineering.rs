@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::super::value::text_from_value;
-use super::args::number_arg;
+use super::arguments::number_arg;
 use super::distributions::gamma_probability;
 use crate::types::{EvalResult, FormulaError, Value};
 

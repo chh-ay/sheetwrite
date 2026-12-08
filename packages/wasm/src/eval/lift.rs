@@ -248,25 +248,28 @@ const fn is_text_date_or_test_of_values(func: Func) -> bool {
 /// and without looking `func` up; the conditional-format rules ask it of
 /// every nested call in every visible cell. Each argument is checked once.
 #[inline]
-pub(super) fn lifts(func: Func, args: &[Ast], shapes: Shapes<'_>) -> bool {
-    args.iter()
-        .position(|arg| ast_produces_array(arg, shapes))
-        .is_some_and(|first| array_at_value_arg(func, args, first, shapes))
+pub(super) fn lifts(func: Func, arguments: &[Ast], shapes: Shapes<'_>) -> bool {
+    arguments
+        .iter()
+        .position(|argument| ast_produces_array(argument, shapes))
+        .is_some_and(|first| array_at_value_arg(func, arguments, first, shapes))
 }
 
 /// Whether an argument of `func` that takes one value is an array, given
 /// that the argument at `first` is the first array argument. Out of line,
 /// so the common case stays small.
 #[inline(never)]
-fn array_at_value_arg(func: Func, args: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
+fn array_at_value_arg(func: Func, arguments: &[Ast], first: usize, shapes: Shapes<'_>) -> bool {
     let value_args = value_args(func);
     value_args.takes(first)
         || (!value_args.is_none()
-            && args
+            && arguments
                 .iter()
                 .enumerate()
                 .skip(first + 1)
-                .any(|(index, arg)| value_args.takes(index) && ast_produces_array(arg, shapes)))
+                .any(|(index, argument)| {
+                    value_args.takes(index) && ast_produces_array(argument, shapes)
+                }))
 }
 
 /// The argument that gives the scalar path `value`. Blank and errors have no
@@ -288,16 +291,17 @@ fn literal(value: &Value) -> Ast {
 /// argument's element as a literal, every other argument as written. `None`
 /// when the element lies outside a smaller lifted argument.
 fn element_args(
-    args: &[Ast],
+    arguments: &[Ast],
     operands: &[Option<Operand>],
     row: usize,
     col: usize,
 ) -> Option<Box<[Ast]>> {
-    args.iter()
+    arguments
+        .iter()
         .zip(operands)
-        .map(|(arg, operand)| match operand {
+        .map(|(argument, operand)| match operand {
             Some(lifted) => lifted.at(row, col).map(literal),
-            None => Some(arg.clone()),
+            None => Some(argument.clone()),
         })
         .collect()
 }
@@ -323,15 +327,15 @@ impl CellStore {
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Option<Result<EvalMatrix, FormulaError>> {
-        let Ast::Func(func, args, _) = call else {
+        let Ast::Func(func, arguments, _) = call else {
             return None;
         };
-        if !lifts(*func, args, pass.shapes(self.name_scope(sheet))) {
+        if !lifts(*func, arguments, pass.shapes(self.name_scope(sheet))) {
             return None;
         }
         let lifted = LiftedCall {
             func: *func,
-            args,
+            args: arguments,
             sheet,
             depth,
         };
@@ -343,15 +347,15 @@ impl CellStore {
     pub(super) fn lifted_shape(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         formula_sheet: usize,
         pass: &mut EvalPass<'_>,
     ) -> Result<ArrayShape, FormulaError> {
         let value_args = value_args(func);
         let (mut rows, mut cols) = (1, 1);
-        for (index, arg) in args.iter().enumerate() {
+        for (index, argument) in arguments.iter().enumerate() {
             if value_args.takes(index) {
-                let (arg_rows, arg_cols, _) = self.argument_shape(arg, formula_sheet, pass)?;
+                let (arg_rows, arg_cols, _) = self.argument_shape(argument, formula_sheet, pass)?;
                 rows = rows.max(arg_rows);
                 cols = cols.max(arg_cols);
             }
@@ -364,15 +368,15 @@ impl CellStore {
     /// in every element.
     fn lifted_operand(
         &self,
-        arg: &Ast,
+        argument: &Ast,
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Operand {
-        match self.eval_dynamic_array(arg, sheet, pass, depth + 1) {
+        match self.eval_dynamic_array(argument, sheet, pass, depth + 1) {
             Some(Ok(matrix)) => Operand::Array(matrix),
             Some(Err(error)) => Operand::Scalar(Value::Error(error)),
-            None => Operand::Scalar(self.eval_ast(arg, sheet, pass, depth + 1)),
+            None => Operand::Scalar(self.eval_ast(argument, sheet, pass, depth + 1)),
         }
     }
 
@@ -386,16 +390,16 @@ impl CellStore {
     ) -> Result<EvalMatrix, FormulaError> {
         let LiftedCall {
             func,
-            args,
+            args: arguments,
             sheet,
             depth,
         } = call;
         let value_args = value_args(func);
-        let mut operands = Vec::with_capacity(args.len());
+        let mut operands = Vec::with_capacity(arguments.len());
         let (mut rows, mut cols, mut operand_bytes) = (1, 1, 0_usize);
-        for (index, arg) in args.iter().enumerate() {
-            let lifted = value_args.takes(index) && !matches!(arg, Ast::Missing);
-            let operand = lifted.then(|| self.lifted_operand(arg, sheet, pass, depth));
+        for (index, argument) in arguments.iter().enumerate() {
+            let lifted = value_args.takes(index) && !matches!(argument, Ast::Missing);
+            let operand = lifted.then(|| self.lifted_operand(argument, sheet, pass, depth));
             if let Some(evaluated) = &operand {
                 let (operand_rows, operand_cols) = evaluated.shape();
                 rows = rows.max(operand_rows);
@@ -412,7 +416,7 @@ impl CellStore {
         let mut values = Vec::with_capacity(cells);
         for row in 0..rows {
             for col in 0..cols {
-                let value = match element_args(args, &operands, row, col) {
+                let value = match element_args(arguments, &operands, row, col) {
                     Some(element) => {
                         self.eval_ast(&Ast::call(func, element), sheet, pass, depth + 1)
                     }

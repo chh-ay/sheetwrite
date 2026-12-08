@@ -161,7 +161,7 @@ fn heap_memory_stats_accounts_owning_ast_shapes() {
             "unknown function",
             Ast::UnknownFunc(Box::new(UnknownCall {
                 name: "Foo".to_owned(),
-                args: (vec![Ast::Num(1.0), Ast::Num(2.0)]).into(),
+                arguments: (vec![Ast::Num(1.0), Ast::Num(2.0)]).into(),
             })),
             std::mem::size_of::<UnknownCall>() + 3 + boxed * 2,
         ),

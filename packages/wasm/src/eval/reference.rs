@@ -92,10 +92,10 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
     let contains = move |child: &Ast| ast_contains_runtime_ref(child, names);
     match ast {
         Ast::Func(Func::Offset | Func::Indirect, ..) => true,
-        Ast::Func(_, args, _) => args.iter().any(contains),
+        Ast::Func(_, arguments, _) => arguments.iter().any(contains),
         Ast::UnknownFunc(call) => {
-            let args = &call.args;
-            args.iter().any(contains)
+            let arguments = &call.args;
+            arguments.iter().any(contains)
         }
         Ast::Bin(_, left, right, _) | Ast::Cmp(_, left, right, _) => {
             contains(left) || contains(right)
@@ -233,14 +233,14 @@ impl CellStore {
     pub(super) fn runtime_range(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<CellRange, FormulaError> {
         let range = match func {
-            Func::Offset => self.offset_reference(args, sheet, pass, depth)?,
-            Func::Indirect => self.indirect_reference(args, sheet, pass, depth)?,
+            Func::Offset => self.offset_reference(arguments, sheet, pass, depth)?,
+            Func::Indirect => self.indirect_reference(arguments, sheet, pass, depth)?,
             _ => return Err(FormulaError::Ref),
         };
 
@@ -261,12 +261,12 @@ impl CellStore {
     pub(super) fn eval_runtime_reference(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Value {
-        match self.runtime_range(func, args, sheet, pass, depth) {
+        match self.runtime_range(func, arguments, sheet, pass, depth) {
             Ok(range) if is_single_cell(range) => self.eval_at(
                 range.sheet as usize,
                 range.row_start as usize,
@@ -282,12 +282,12 @@ impl CellStore {
     pub(super) fn eval_runtime_reference_matrix(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<EvalMatrix, FormulaError> {
-        let range = self.runtime_range(func, args, sheet, pass, depth)?;
+        let range = self.runtime_range(func, arguments, sheet, pass, depth)?;
         self.eval_matrix_arg(&range_ast(range), sheet, pass, depth + 1)
     }
 
@@ -303,9 +303,9 @@ impl CellStore {
     ) -> Ast {
         // A formula that is one call over arguments the rewrite keeps becomes
         // the node its range resolves to, so the arguments are not copied.
-        if let Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) = ast {
-            if !args.iter().any(rewrite_replaces) {
-                let range = self.runtime_range(*func, args, sheet, pass, depth + 1);
+        if let Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) = ast {
+            if !arguments.iter().any(rewrite_replaces) {
+                let range = self.runtime_range(*func, arguments, sheet, pass, depth + 1);
                 return RewriteScope::Root
                     .resolved_node(range)
                     .unwrap_or_else(|| ast.clone());
@@ -322,16 +322,16 @@ impl CellStore {
     /// follows in the same scope.
     pub(super) fn resolve_let_runtime_refs(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         mut expanded: Ast,
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
         scope: RewriteScope,
     ) -> Ast {
-        if args
+        if arguments
             .iter()
-            .any(|arg| ast_contains_runtime_ref(arg, self.name_scope(sheet)))
+            .any(|argument| ast_contains_runtime_ref(argument, self.name_scope(sheet)))
         {
             self.rewrite_references(&mut expanded, sheet, pass, depth, scope);
         }
@@ -352,26 +352,34 @@ impl CellStore {
 
         let child = scope.child();
         match ast {
-            Ast::Func(Func::AnchorArray, args, _) => *ast = self.spill_reference(args, sheet),
-            Ast::Func(func @ (Func::Offset | Func::Indirect), args, _) => {
-                for arg in args.iter_mut() {
-                    self.rewrite_references(arg, sheet, pass, depth + 1, child);
+            Ast::Func(Func::AnchorArray, arguments, _) => {
+                *ast = self.spill_reference(arguments, sheet)
+            }
+            Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _) => {
+                for argument in arguments.iter_mut() {
+                    self.rewrite_references(argument, sheet, pass, depth + 1, child);
                 }
                 if scope == RewriteScope::Deferred {
                     return;
                 }
 
-                if let Some(node) =
-                    scope.resolved_node(self.runtime_range(*func, args, sheet, pass, depth + 1))
-                {
+                if let Some(node) = scope.resolved_node(self.runtime_range(
+                    *func,
+                    arguments,
+                    sheet,
+                    pass,
+                    depth + 1,
+                )) {
                     *ast = node;
                 }
             }
-            Ast::Func(Func::Let, args, _) => self.rewrite_deferred(args, sheet, pass, depth),
+            Ast::Func(Func::Let, arguments, _) => {
+                self.rewrite_deferred(arguments, sheet, pass, depth)
+            }
             Ast::UnknownFunc(call) => self.rewrite_deferred(&mut call.args, sheet, pass, depth),
             #[cfg(feature = "analysis")]
-            Ast::Func(Func::Analysis(_), args, _) => {
-                self.rewrite_deferred(args, sheet, pass, depth)
+            Ast::Func(Func::Analysis(_), arguments, _) => {
+                self.rewrite_deferred(arguments, sheet, pass, depth)
             }
             #[cfg(feature = "analysis")]
             Ast::Lambda(definition) => {
@@ -426,31 +434,31 @@ impl CellStore {
     /// only when the call that holds them is evaluated.
     fn rewrite_deferred(
         &self,
-        args: &mut [Ast],
+        arguments: &mut [Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) {
-        for arg in args {
-            self.rewrite_references(arg, sheet, pass, depth + 1, RewriteScope::Deferred);
+        for argument in arguments {
+            self.rewrite_references(argument, sheet, pass, depth + 1, RewriteScope::Deferred);
         }
     }
 
     fn offset_reference(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<CellRange, FormulaError> {
-        if !(OFFSET_MIN_ARGS..=OFFSET_MAX_ARGS).contains(&args.len()) {
+        if !(OFFSET_MIN_ARGS..=OFFSET_MAX_ARGS).contains(&arguments.len()) {
             return Err(FormulaError::Value);
         }
 
-        let source = match range_from_ast(&args[0], self.name_scope(sheet)) {
+        let source = match range_from_ast(&arguments[0], self.name_scope(sheet)) {
             Some(source) => source,
             None => {
-                return Err(match self.eval_ast(&args[0], sheet, pass, depth + 1) {
+                return Err(match self.eval_ast(&arguments[0], sheet, pass, depth + 1) {
                     Value::Error(error) => error,
                     Value::Number(_) | Value::Text(_) | Value::Bool(_) | Value::Blank => {
                         FormulaError::Value
@@ -459,7 +467,7 @@ impl CellStore {
             }
         };
         let mut integer = |index: usize, default: i64| -> Result<i64, FormulaError> {
-            match args.get(index) {
+            match arguments.get(index) {
                 None | Some(Ast::Missing) => Ok(default),
                 Some(expression) => {
                     let value = self.eval_ast(expression, sheet, pass, depth + 1);
@@ -506,21 +514,21 @@ impl CellStore {
 
     fn indirect_reference(
         &self,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> Result<CellRange, FormulaError> {
-        if args.is_empty() || args.len() > 2 {
+        if arguments.is_empty() || arguments.len() > 2 {
             return Err(FormulaError::Value);
         }
 
-        let value = self.eval_ast(&args[0], sheet, pass, depth + 1);
+        let value = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
         if let Value::Error(error) = value {
             return Err(error);
         }
         let text = text_from_value(&value)?;
-        let a1 = match args.get(1) {
+        let a1 = match arguments.get(1) {
             None | Some(Ast::Missing) => true,
             Some(expression) => {
                 bool_from_value(&self.eval_ast(expression, sheet, pass, depth + 1))?
@@ -675,35 +683,35 @@ impl CellStore {
     pub(super) fn eval_reference_family(
         &self,
         func: Func,
-        args: &[Ast],
+        arguments: &[Ast],
         sheet: usize,
         pass: &mut EvalPass<'_>,
         depth: usize,
     ) -> EvalResult {
         if matches!(func, Func::Offset | Func::Indirect) {
-            return self.eval_runtime_reference(func, args, sheet, pass, depth);
+            return self.eval_runtime_reference(func, arguments, sheet, pass, depth);
         }
 
         match func {
-            Func::Intersect => return self.eval_intersection(args, sheet, pass, depth),
-            Func::Single => return self.eval_implicit_intersection(args, sheet, pass, depth),
+            Func::Intersect => return self.eval_intersection(arguments, sheet, pass, depth),
+            Func::Single => return self.eval_implicit_intersection(arguments, sheet, pass, depth),
             // A union has several areas, and a value position takes one.
             Func::Union => return Value::Error(FormulaError::Value),
-            Func::Areas => return self.eval_areas(args, sheet, pass, depth),
+            Func::Areas => return self.eval_areas(arguments, sheet, pass, depth),
             _ => {}
         }
 
         if func == Func::Choose {
-            if args.len() < 2 {
+            if arguments.len() < 2 {
                 return Value::Error(FormulaError::Value);
             }
-            let index_value = self.eval_ast(&args[0], sheet, pass, depth + 1);
+            let index_value = self.eval_ast(&arguments[0], sheet, pass, depth + 1);
             let index = match positive_index(&index_value) {
-                Ok(position) if position + 1 < args.len() => position + 1,
+                Ok(position) if position + 1 < arguments.len() => position + 1,
                 Ok(_) => return Value::Error(FormulaError::Value),
                 Err(error) => return Value::Error(error),
             };
-            let selected = &args[index];
+            let selected = &arguments[index];
             if range_from_ast(selected, self.name_scope(sheet)).is_some() {
                 return match self.eval_matrix_arg(selected, sheet, pass, depth + 1) {
                     Ok(matrix) => matrix.into_first(),
@@ -717,14 +725,14 @@ impl CellStore {
         }
 
         if matches!(func, Func::Row | Func::Column) {
-            if args.len() > 1 {
+            if arguments.len() > 1 {
                 return Value::Error(FormulaError::Value);
             }
-            let coordinate = if let Some(reference) = args.first() {
+            let coordinate = if let Some(reference) = arguments.first() {
                 let range = match (range_from_ast(reference, self.name_scope(sheet)), reference) {
                     (Some(range), _) => range,
-                    (None, Ast::Func(func @ (Func::Offset | Func::Indirect), args, _)) => {
-                        match self.runtime_range(*func, args, sheet, pass, depth + 1) {
+                    (None, Ast::Func(func @ (Func::Offset | Func::Indirect), arguments, _)) => {
+                        match self.runtime_range(*func, arguments, sheet, pass, depth + 1) {
                             Ok(range) => range,
                             Err(error) => return Value::Error(error),
                         }
@@ -751,12 +759,12 @@ impl CellStore {
         }
 
         if matches!(func, Func::Rows | Func::Columns) {
-            if args.len() != 1 {
+            if arguments.len() != 1 {
                 return Value::Error(FormulaError::Value);
             }
             // A written reference has its shape without its cells, which
             // keeps `ROWS(A:A)` at 1048576 instead of the used rows.
-            if let Some(range) = range_from_ast(&args[0], self.name_scope(sheet)) {
+            if let Some(range) = range_from_ast(&arguments[0], self.name_scope(sheet)) {
                 if self.sheets.get(range.sheet as usize).is_none() {
                     return Value::Error(FormulaError::Ref);
                 }
@@ -767,7 +775,7 @@ impl CellStore {
                 };
                 return Value::number(f64::from(end - start) + 1.0);
             }
-            let matrix = match self.eval_matrix_arg(&args[0], sheet, pass, depth + 1) {
+            let matrix = match self.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1) {
                 Ok(matrix) => matrix,
                 Err(error) => return Value::Error(error),
             };
@@ -779,20 +787,20 @@ impl CellStore {
         }
 
         if func == Func::Address {
-            if !(2..=5).contains(&args.len()) {
+            if !(2..=5).contains(&arguments.len()) {
                 return Value::Error(FormulaError::Value);
             }
             let scalar =
                 |ast: &Ast, pass: &mut EvalPass<'_>| self.eval_ast(ast, sheet, pass, depth + 1);
-            let row = match positive_index(&scalar(&args[0], pass)) {
+            let row = match positive_index(&scalar(&arguments[0], pass)) {
                 Ok(row) => row,
                 Err(error) => return Value::Error(error),
             };
-            let col = match positive_index(&scalar(&args[1], pass)) {
+            let col = match positive_index(&scalar(&arguments[1], pass)) {
                 Ok(col) => col,
                 Err(error) => return Value::Error(error),
             };
-            let abs = match optional_ast(args, 2) {
+            let abs = match optional_ast(arguments, 2) {
                 Some(ast) => match option_code(&scalar(ast, pass)) {
                     Ok(value @ 1..=4) => value,
                     Ok(_) => return Value::Error(FormulaError::Value),
@@ -800,14 +808,14 @@ impl CellStore {
                 },
                 None => 1,
             };
-            let a1 = match optional_ast(args, 3) {
+            let a1 = match optional_ast(arguments, 3) {
                 Some(ast) => match bool_from_value(&scalar(ast, pass)) {
                     Ok(value) => value,
                     Err(error) => return Value::Error(error),
                 },
                 None => true,
             };
-            let sheet_name = match optional_ast(args, 4) {
+            let sheet_name = match optional_ast(arguments, 4) {
                 Some(ast) => match text_from_value(&scalar(ast, pass)) {
                     Ok(value) => Some(value.into_owned()),
                     Err(error) => return Value::Error(error),
