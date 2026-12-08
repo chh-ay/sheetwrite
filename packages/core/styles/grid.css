@@ -1241,14 +1241,14 @@
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
   align-items: start;
-  gap: var(--sheetwrite-space-3);
+  gap: var(--sheetwrite-space-md);
 }
 
 .sheetwrite-custom-lists .sheetwrite-dialog-listbox,
 .sheetwrite-custom-lists .sheetwrite-textarea {
   box-sizing: border-box;
   height: calc(
-    var(--sheetwrite-rows) * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset)
+    var(--sheetwrite-rows) * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs)
   );
 }
 
@@ -1266,8 +1266,8 @@
 
 .sheetwrite-custom-lists-actions {
   display: grid;
-  gap: var(--sheetwrite-space-2);
-  padding-block-start: calc(1lh + var(--sheetwrite-space-1));
+  gap: var(--sheetwrite-space-sm);
+  padding-block-start: calc(1lh + var(--sheetwrite-space-xs));
 }
 
 .sheetwrite-custom-lists > .sheetwrite-dialog-note {
