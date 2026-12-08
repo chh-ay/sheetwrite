@@ -1707,6 +1707,7 @@ impl RelatedFixture {
                 ]
                 .map(String::from)
                 .to_vec(),
+                Vec::new(),
             ),
             "the relationships install"
         );
@@ -1881,7 +1882,7 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
     fixture.store.recompute_changed();
     fixture.assert_equal();
 
-    assert!(fixture.store.set_relationships(Vec::new()));
+    assert!(fixture.store.set_relationships(Vec::new(), Vec::new()));
     let ref_error = FormulaError::Ref.slot() as u32 + 1;
     assert_eq!(
         fixture.store.pivot_status(fixture.model_output)[0],
@@ -1902,6 +1903,7 @@ fn related_pivot_key_failures_recover_and_missing_relationships_show_ref() {
         ]
         .map(String::from)
         .to_vec(),
+        Vec::new(),
     ));
     fixture.assert_equal();
 

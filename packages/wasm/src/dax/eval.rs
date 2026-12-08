@@ -387,6 +387,8 @@ impl<'e, 'm, C: CellFilter> Evaluator<'e, 'm, C> {
                 Err(error) => Value::Error(error),
             },
             Function::Related => self.related(ids[0], context),
+            // A modifier only means something as a `CALCULATE` argument.
+            Function::UseRelationship => Value::Error(FormulaError::Value),
             Function::MinPair | Function::MaxPair => {
                 let first = self.scalar(ids[0], context);
                 let second = self.scalar(ids[1], context);
@@ -702,7 +704,8 @@ impl FoldKind {
             | Function::Or
             | Function::Not
             | Function::MinPair
-            | Function::MaxPair => return None,
+            | Function::MaxPair
+            | Function::UseRelationship => return None,
         })
     }
 }

@@ -2270,6 +2270,7 @@ function measure_pivot_fixture(count: number): TimedFixture {
         "",
         `Measure ${index}`,
       ]),
+      new Uint32Array(),
     ),
     "measures set",
   );

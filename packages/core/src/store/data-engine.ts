@@ -1308,7 +1308,8 @@ export class StoreDataEngine {
   /**
    * Sends every relationship and measure of `model` to the engine. A measure
    * travels as a relationship record with an empty one-side table:
-   * `[id, homeTable, formula, "", name]`. Returns false when the engine
+   * `[id, homeTable, formula, "", name]`. The indices of the inactive
+   * relationships travel beside the records. Returns false when the engine
    * refuses them. Until the pivot family loads, the model waits in the
    * workbook and its arrival sends it (`send_waiting_pivots`). Measures
    * also need the DAX family, which their model pivots wait for.
@@ -1319,17 +1320,21 @@ export class StoreDataEngine {
       if (model?.relationships.length || model?.measures?.length) requestEngineFamily("pivot");
       return true;
     }
-    const strings = (model?.relationships ?? []).flatMap((relationship) => [
+    const relationships = model?.relationships ?? [];
+    const strings = relationships.flatMap((relationship) => [
       relationship.id,
       relationship.from.table,
       relationship.from.column,
       relationship.to.table,
       relationship.to.column,
     ]);
+    const inactive = relationships.flatMap((relationship, index) =>
+      relationship.active === false ? [index] : [],
+    );
     for (const measure of model?.measures ?? []) {
       strings.push(measure.id, measure.table, measure.formula, "", measure.name);
     }
-    return wasm.setRelationships(strings);
+    return wasm.setRelationships(strings, new Uint32Array(inactive));
   }
 
   /**

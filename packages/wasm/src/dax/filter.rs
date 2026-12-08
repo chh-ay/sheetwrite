@@ -337,9 +337,7 @@ pub(crate) fn blank_row_visible(
     context: &Context,
 ) -> Result<bool, FormulaError> {
     let activation = context.activation;
-    if !model.has_blank_row(table, activation)
-        || !cell.admits_blank_row(table, context.kept, activation)
-    {
+    if !model.has_blank_row(table) || !cell.admits_blank_row(table, context.kept, activation) {
         return Ok(false);
     }
     for filter in &context.filters {

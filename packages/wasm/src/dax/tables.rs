@@ -295,8 +295,9 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
     /// `CALCULATE(expression, filter, …)`: `expression` in the context
     /// that the filters make from `context`. The filters are evaluated in
     /// `context`; then every row context becomes a filter (context
-    /// transition), `ALL` and `ALLEXCEPT` remove filters, and each other
-    /// filter replaces the filters on its columns.
+    /// transition), `USERELATIONSHIP` turns its relationships on, `ALL` and
+    /// `ALLEXCEPT` remove filters, and each other filter replaces the
+    /// filters on its columns.
     pub(crate) fn calculate(
         &mut self,
         expression: ExprId,
@@ -314,11 +315,16 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         if let Err(error) = self.transition(&mut inner) {
             return Value::Error(error);
         }
+        for argument in &added {
+            if let FilterArgument::Activate(relationship) = argument {
+                inner.activation = self.model.activate(inner.activation, *relationship);
+            }
+        }
         let removed = added.iter().try_for_each(|argument| match argument {
             FilterArgument::Remove(function, ids) => {
                 self.remove_filters(*function, ids, &mut inner)
             }
-            FilterArgument::Add(_) => Ok(()),
+            FilterArgument::Add(_) | FilterArgument::Activate(_) => Ok(()),
         });
         if let Err(error) = removed {
             return Value::Error(error);
@@ -343,6 +349,9 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
         context: &Context,
     ) -> Result<FilterArgument, FormulaError> {
         let expression = self.program.expression(id);
+        if let Expr::Call(Function::UseRelationship, arguments) = expression {
+            return self.used_relationship(self.program.arguments(arguments));
+        }
         if let Expr::Call(
             Function::Table(function @ (TableFunction::All | TableFunction::AllExcept)),
             arguments,
@@ -363,6 +372,20 @@ impl<C: CellFilter> Evaluator<'_, '_, C> {
             return table_filter(&table).map(FilterArgument::Add);
         }
         self.boolean_filter(id, context)
+    }
+
+    /// The relationship `USERELATIONSHIP(first, second)` names: one that
+    /// joins the two columns, in either order. Naming no relationship is
+    /// an error.
+    fn used_relationship(&self, ids: &[ExprId]) -> Result<FilterArgument, FormulaError> {
+        let columns = self.columns_of(ids).ok_or(FormulaError::Value)?;
+        let [first, second] = columns[..] else {
+            return Err(FormulaError::Value);
+        };
+        self.model
+            .relationship_between(first, second)
+            .map(FilterArgument::Activate)
+            .ok_or(FormulaError::Value)
     }
 
     /// `Table[Column] op value`, with the value evaluated once in
@@ -571,6 +594,8 @@ struct RowKey {
 enum FilterArgument {
     /// `ALL` or `ALLEXCEPT` with its arguments, applied after context transition.
     Remove(TableFunction, Vec<ExprId>),
+    /// `USERELATIONSHIP`'s relationship, turned on before `ALL` applies.
+    Activate(usize),
     Add(Filter),
 }
 
@@ -593,6 +618,7 @@ const fn is_iterating(function: Function) -> bool {
             | Function::MaxX
             | Function::CountX
             | Function::Calculate
+            | Function::UseRelationship
             | Function::Sum
             | Function::Average
             | Function::Min

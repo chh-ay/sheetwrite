@@ -203,7 +203,7 @@ impl MeasureFixture {
             })
             .collect();
         assert!(
-            self.store.set_relationships(strings),
+            self.store.set_relationships(strings, Vec::new()),
             "the relationships install"
         );
     }
