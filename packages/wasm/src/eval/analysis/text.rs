@@ -64,31 +64,48 @@ struct Context<'a, 'p> {
 }
 
 impl Context<'_, '_> {
-    fn scalar(&mut self, args: &[Ast], index: usize, default: Value) -> Value {
-        optional_ast(args, index).map_or(default, |ast| {
+    fn scalar(&mut self, arguments: &[Ast], index: usize, default: Value) -> Value {
+        optional_ast(arguments, index).map_or(default, |ast| {
             self.store
                 .eval_ast(ast, self.sheet, self.pass, self.depth + 1)
         })
     }
 
-    fn text(&mut self, args: &[Ast], index: usize, default: &str) -> Result<String, FormulaError> {
-        let text = text_from_value(&self.scalar(args, index, Value::text(default)))?.into_owned();
+    fn text(
+        &mut self,
+        arguments: &[Ast],
+        index: usize,
+        default: &str,
+    ) -> Result<String, FormulaError> {
+        let text =
+            text_from_value(&self.scalar(arguments, index, Value::text(default)))?.into_owned();
         if text.len() > MAX_TEXT_BYTES || text.chars().count() > MAX_TEXT_CHARS {
             return Err(FormulaError::Value);
         }
         Ok(text)
     }
 
-    fn integer(&mut self, args: &[Ast], index: usize, default: i64) -> Result<i64, FormulaError> {
-        let number = number_from_value(&self.scalar(args, index, Value::number(default as f64)))?;
+    fn integer(
+        &mut self,
+        arguments: &[Ast],
+        index: usize,
+        default: i64,
+    ) -> Result<i64, FormulaError> {
+        let number =
+            number_from_value(&self.scalar(arguments, index, Value::number(default as f64)))?;
         if number < i64::MIN as f64 || number >= i64::MAX as f64 {
             return Err(FormulaError::Value);
         }
         Ok(number.trunc() as i64)
     }
 
-    fn boolean(&mut self, args: &[Ast], index: usize, default: bool) -> Result<bool, FormulaError> {
-        bool_from_value(&self.scalar(args, index, Value::Bool(default)))
+    fn boolean(
+        &mut self,
+        arguments: &[Ast],
+        index: usize,
+        default: bool,
+    ) -> Result<bool, FormulaError> {
+        bool_from_value(&self.scalar(arguments, index, Value::Bool(default)))
     }
 
     fn matrix(&mut self, ast: &Ast) -> Result<EvalMatrix, FormulaError> {
@@ -116,15 +133,15 @@ impl Context<'_, '_> {
     /// The delimiter argument of TEXTBEFORE and TEXTAFTER: one text, read
     /// as a scalar argument without a list to hold it, or the texts of an
     /// array or range to match any of.
-    fn any_delimiter(&mut self, args: &[Ast]) -> Result<AnyDelimiter, FormulaError> {
-        match optional_ast(args, 1) {
+    fn any_delimiter(&mut self, arguments: &[Ast]) -> Result<AnyDelimiter, FormulaError> {
+        match optional_ast(arguments, 1) {
             Some(ast) if self.is_array(ast) => self.delimiter_list(ast).map(AnyDelimiter::Many),
-            _ => self.text(args, 1, "").map(AnyDelimiter::One),
+            _ => self.text(arguments, 1, "").map(AnyDelimiter::One),
         }
     }
 
-    fn delimiters(&mut self, args: &[Ast], index: usize) -> Result<Vec<String>, FormulaError> {
-        let Some(ast) = optional_ast(args, index) else {
+    fn delimiters(&mut self, arguments: &[Ast], index: usize) -> Result<Vec<String>, FormulaError> {
+        let Some(ast) = optional_ast(arguments, index) else {
             return Ok(Vec::new());
         };
         let delimiters = self.delimiter_list(ast)?;
@@ -154,8 +171,8 @@ impl Context<'_, '_> {
     }
 }
 
-const fn arity(args: &[Ast], minimum: usize, maximum: usize) -> Result<(), FormulaError> {
-    if args.len() < minimum || args.len() > maximum {
+const fn arity(arguments: &[Ast], minimum: usize, maximum: usize) -> Result<(), FormulaError> {
+    if arguments.len() < minimum || arguments.len() > maximum {
         Err(FormulaError::Value)
     } else {
         Ok(())
@@ -171,8 +188,12 @@ fn text_value(text: String) -> Result<Value, FormulaError> {
     }
 }
 
-fn mode(context: &mut Context<'_, '_>, args: &[Ast], index: usize) -> Result<bool, FormulaError> {
-    match number_from_value(&context.scalar(args, index, Value::number(0.0)))? {
+fn mode(
+    context: &mut Context<'_, '_>,
+    arguments: &[Ast],
+    index: usize,
+) -> Result<bool, FormulaError> {
+    match number_from_value(&context.scalar(arguments, index, Value::number(0.0)))? {
         0.0 => Ok(false),
         1.0 => Ok(true),
         _ => Err(FormulaError::Value),
@@ -297,17 +318,17 @@ fn split_parts<'a>(
 fn before_after(
     context: &mut Context<'_, '_>,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
 ) -> Result<Value, FormulaError> {
-    arity(args, 2, 6)?;
-    let text = context.text(args, 0, "")?;
-    let delimiter = context.any_delimiter(args)?;
+    arity(arguments, 2, 6)?;
+    let text = context.text(arguments, 0, "")?;
+    let delimiter = context.any_delimiter(arguments)?;
     let delimiters = delimiter.as_slice();
-    let instance = context.integer(args, 2, 1)?;
-    let insensitive = mode(context, args, 3)?;
-    let match_end = mode(context, args, 4)?;
+    let instance = context.integer(arguments, 2, 1)?;
+    let insensitive = mode(context, arguments, 3)?;
+    let match_end = mode(context, arguments, 4)?;
     if text.is_empty() {
-        return empty_text_before_after(context, args, delimiters, instance);
+        return empty_text_before_after(context, arguments, delimiters, instance);
     }
     if instance == 0 || instance.unsigned_abs() > text.chars().count() as u64 {
         return Err(FormulaError::Value);
@@ -366,7 +387,7 @@ fn before_after(
             text[end..].to_string()
         })
     } else {
-        not_found(context, args)
+        not_found(context, arguments)
     }
 }
 
@@ -400,15 +421,19 @@ fn not_found(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<Value, 
 fn fixed(
     context: &mut Context<'_, '_>,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
 ) -> Result<Value, FormulaError> {
-    arity(args, 1, if function == Function::FIXED { 3 } else { 2 })?;
-    let number = number_from_value(&context.scalar(args, 0, Value::Blank))?;
-    let decimals = context.integer(args, 1, 2)?;
+    arity(
+        arguments,
+        1,
+        if function == Function::FIXED { 3 } else { 2 },
+    )?;
+    let number = number_from_value(&context.scalar(arguments, 0, Value::Blank))?;
+    let decimals = context.integer(arguments, 1, 2)?;
     if !(-MAX_DECIMALS..=MAX_DECIMALS).contains(&decimals) {
         return Err(FormulaError::Value);
     }
-    let no_commas = function == Function::FIXED && context.boolean(args, 2, false)?;
+    let no_commas = function == Function::FIXED && context.boolean(arguments, 2, false)?;
     let rounded = round_decimal(number, decimals as i32, Rounding::Nearest);
     if !rounded.is_finite() {
         return Err(FormulaError::Num);
@@ -460,16 +485,20 @@ fn serialize(output: &mut String, value: &Value, strict: bool) -> Result<(), For
 fn to_text(
     context: &mut Context<'_, '_>,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
 ) -> Result<Value, FormulaError> {
-    arity(args, 1, 2)?;
-    let strict = mode(context, args, 1)?;
+    arity(arguments, 1, 2)?;
+    let strict = mode(context, arguments, 1)?;
     if function == Function::VALUETOTEXT {
         let mut output = String::new();
-        serialize(&mut output, &context.scalar(args, 0, Value::Blank), strict)?;
+        serialize(
+            &mut output,
+            &context.scalar(arguments, 0, Value::Blank),
+            strict,
+        )?;
         return text_value(output);
     }
-    let matrix = array_to_text_source(context, &args[0])?;
+    let matrix = array_to_text_source(context, &arguments[0])?;
     let mut output = String::new();
     if strict {
         output.push('{');
@@ -528,11 +557,11 @@ fn array_to_text_source(
 /// it in the pass's small table of recent programs.
 fn compile_regex(
     results: &mut FormulaResults,
-    args: &[Ast],
+    arguments: &[Ast],
     pattern: &str,
     insensitive: bool,
 ) -> Result<Rc<Regex>, FormulaError> {
-    if let Some(Ast::RegexPattern(shared)) = args.get(1) {
+    if let Some(Ast::RegexPattern(shared)) = arguments.get(1) {
         return shared.program(insensitive);
     }
 
@@ -590,10 +619,10 @@ fn append_replacement(
 fn regex_scalar(
     context: &mut Context<'_, '_>,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
 ) -> Result<Value, FormulaError> {
     arity(
-        args,
+        arguments,
         if function == Function::REGEXREPLACE {
             3
         } else {
@@ -605,23 +634,23 @@ fn regex_scalar(
             3
         },
     )?;
-    let text = context.text(args, 0, "")?;
-    let pattern = context.text(args, 1, "")?;
+    let text = context.text(arguments, 0, "")?;
+    let pattern = context.text(arguments, 1, "")?;
     let insensitive = mode(
         context,
-        args,
+        arguments,
         if function == Function::REGEXREPLACE {
             4
         } else {
             2
         },
     )?;
-    let regex = compile_regex(context.pass.results, args, &pattern, insensitive)?;
+    let regex = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
     if function == Function::REGEXTEST {
         return Ok(Value::Bool(regex.is_match(&text)));
     }
-    let replacement = context.text(args, 2, "")?;
-    let occurrence = context.integer(args, 3, 0)?;
+    let replacement = context.text(arguments, 2, "")?;
+    let occurrence = context.integer(arguments, 3, 0)?;
     let selected = if occurrence < 0 {
         (regex.find_iter(&text).count() as i64).checked_add(occurrence)
     } else {
@@ -642,16 +671,16 @@ fn regex_scalar(
     text_value(output)
 }
 
-fn extract(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<EvalMatrix, FormulaError> {
-    arity(args, 2, 4)?;
-    let text = context.text(args, 0, "")?;
-    let pattern = context.text(args, 1, "")?;
-    let return_mode = number_from_value(&context.scalar(args, 2, Value::number(0.0)))?;
+fn extract(context: &mut Context<'_, '_>, arguments: &[Ast]) -> Result<EvalMatrix, FormulaError> {
+    arity(arguments, 2, 4)?;
+    let text = context.text(arguments, 0, "")?;
+    let pattern = context.text(arguments, 1, "")?;
+    let return_mode = number_from_value(&context.scalar(arguments, 2, Value::number(0.0)))?;
     if !matches!(return_mode, 0.0 | 1.0 | 2.0) {
         return Err(FormulaError::Value);
     }
-    let insensitive = mode(context, args, 3)?;
-    let regex = compile_regex(context.pass.results, args, &pattern, insensitive)?;
+    let insensitive = mode(context, arguments, 3)?;
+    let regex = compile_regex(context.pass.results, arguments, &pattern, insensitive)?;
     let mut values = Vec::new();
     if return_mode == 1.0 {
         for matched in regex.find_iter(&text) {
@@ -696,22 +725,25 @@ fn checked_matrix(
     Ok(matrix)
 }
 
-fn text_split(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<EvalMatrix, FormulaError> {
-    arity(args, 2, 6)?;
-    let text = context.text(args, 0, "")?;
+fn text_split(
+    context: &mut Context<'_, '_>,
+    arguments: &[Ast],
+) -> Result<EvalMatrix, FormulaError> {
+    arity(arguments, 2, 6)?;
+    let text = context.text(arguments, 0, "")?;
     // Excel splits no empty text: `TEXTSPLIT("",",")` is #VALUE! (verified
     // in Excel 16.0.20625).
     if text.is_empty() {
         return Err(FormulaError::Value);
     }
-    let columns = context.delimiters(args, 1)?;
-    let rows = context.delimiters(args, 2)?;
+    let columns = context.delimiters(arguments, 1)?;
+    let rows = context.delimiters(arguments, 2)?;
     if columns.is_empty() && rows.is_empty() {
         return Err(FormulaError::Value);
     }
-    let ignore_empty = context.boolean(args, 3, false)?;
-    let insensitive = mode(context, args, 4)?;
-    let padding = context.scalar(args, 5, Value::Error(FormulaError::Na));
+    let ignore_empty = context.boolean(arguments, 3, false)?;
+    let insensitive = mode(context, arguments, 4)?;
+    let padding = context.scalar(arguments, 5, Value::Error(FormulaError::Na));
     let mut work = 0;
     let row_parts = split_parts(&text, &rows, insensitive, ignore_empty, &mut work)?;
     let mut parts = Vec::new();
@@ -740,22 +772,22 @@ fn text_split(context: &mut Context<'_, '_>, args: &[Ast]) -> Result<EvalMatrix,
 fn scalar_result(
     context: &mut Context<'_, '_>,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
 ) -> Result<Value, FormulaError> {
     match function {
-        Function::TEXTBEFORE | Function::TEXTAFTER => before_after(context, function, args),
-        Function::FIXED | Function::DOLLAR => fixed(context, function, args),
-        Function::VALUETOTEXT | Function::ARRAYTOTEXT => to_text(context, function, args),
-        Function::REGEXTEST | Function::REGEXREPLACE => regex_scalar(context, function, args),
-        Function::REGEXEXTRACT => extract(context, args).map(EvalMatrix::into_first),
-        Function::TEXTSPLIT => text_split(context, args).map(EvalMatrix::into_first),
+        Function::TEXTBEFORE | Function::TEXTAFTER => before_after(context, function, arguments),
+        Function::FIXED | Function::DOLLAR => fixed(context, function, arguments),
+        Function::VALUETOTEXT | Function::ARRAYTOTEXT => to_text(context, function, arguments),
+        Function::REGEXTEST | Function::REGEXREPLACE => regex_scalar(context, function, arguments),
+        Function::REGEXEXTRACT => extract(context, arguments).map(EvalMatrix::into_first),
+        Function::TEXTSPLIT => text_split(context, arguments).map(EvalMatrix::into_first),
     }
 }
 
 pub(super) fn evaluate_ast(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
@@ -768,7 +800,7 @@ pub(super) fn evaluate_ast(
             depth,
         },
         function,
-        args,
+        arguments,
     )
     .unwrap_or_else(Value::Error)
 }
@@ -780,7 +812,7 @@ pub(super) const fn produces_array(function: Function, _args: &[Ast], _: Shapes<
 pub(super) fn evaluate_matrix(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> Result<EvalMatrix, FormulaError> {
@@ -792,8 +824,8 @@ pub(super) fn evaluate_matrix(
         depth,
     };
     match function {
-        Function::TEXTSPLIT => text_split(&mut context, args),
-        Function::REGEXEXTRACT => extract(&mut context, args),
+        Function::TEXTSPLIT => text_split(&mut context, arguments),
+        Function::REGEXEXTRACT => extract(&mut context, arguments),
         Function::ARRAYTOTEXT
         | Function::DOLLAR
         | Function::FIXED
@@ -811,7 +843,7 @@ pub(super) fn evaluate_matrix(
 pub(super) fn shape(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     outer: &mut EvalPass<'_>,
 ) -> FormulaResult<ArrayShape> {
@@ -823,7 +855,7 @@ pub(super) fn shape(
         affected: &affected,
         results: &mut results,
     };
-    let evaluated = evaluate_matrix(store, function, args, EvalAt::new(sheet, 0), &mut pass);
+    let evaluated = evaluate_matrix(store, function, arguments, EvalAt::new(sheet, 0), &mut pass);
 
     results.swap_scratch(outer.results);
     let matrix = evaluated?;
@@ -837,11 +869,11 @@ pub(super) fn shape(
 pub(super) fn bound(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     sheet: usize,
     pass: &mut EvalPass<'_>,
 ) -> Result<usize, FormulaError> {
-    shape(store, function, args, sheet, pass).map(|shape| shape.cells)
+    shape(store, function, arguments, sheet, pass).map(|shape| shape.cells)
 }
 
 #[cfg(test)]

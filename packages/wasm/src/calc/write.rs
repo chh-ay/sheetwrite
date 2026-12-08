@@ -149,15 +149,15 @@ pub(crate) fn write_ast_with_names(ast: &Ast, out: &mut String, names: &WrittenN
         Ast::InvalidRef => out.push_str("#REF!"),
         Ast::Array(array) => write_array_literal(array, out),
         Ast::LetSlot { expression, .. } => write_ast_with_names(expression, out, names),
-        Ast::Func(Func::AnchorArray, args, _) if args.len() == 1 => {
-            write_spill_ref(&args[0], out, names);
+        Ast::Func(Func::AnchorArray, arguments, _) if arguments.len() == 1 => {
+            write_spill_ref(&arguments[0], out, names);
         }
         Ast::Func(Func::Union, areas, _) => write_union(areas, out, names),
         Ast::Func(Func::Intersect, operands, _) => write_intersection(operands, out, names),
-        Ast::Func(Func::Single, args, _) if args.len() == 1 => {
-            write_implicit_intersection(&args[0], out, names);
+        Ast::Func(Func::Single, arguments, _) if arguments.len() == 1 => {
+            write_implicit_intersection(&arguments[0], out, names);
         }
-        Ast::Func(func, args, _) => write_call(func_name(*func), args, out, names),
+        Ast::Func(func, arguments, _) => write_call(func_name(*func), arguments, out, names),
         #[cfg(feature = "analysis")]
         Ast::UnknownFunc(call) if call.name == crate::eval::analysis::lambda::CALL => {
             write_lambda_call(&call.args, out, names);
@@ -331,21 +331,21 @@ fn write_array_literal(array: &ArrayLiteral, out: &mut String) {
 
 /// Writes `args` separated by `,`, without parentheses.
 #[inline]
-fn write_arguments(args: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
-    for (index, arg) in args.iter().enumerate() {
+fn write_arguments(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    for (index, argument) in arguments.iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
-        write_ast_with_names(arg, out, names);
+        write_ast_with_names(argument, out, names);
     }
 }
 
 /// Writes a call of the function `name` as `NAME(arg,...)`.
 #[inline]
-fn write_call(name: &str, args: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+fn write_call(name: &str, arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
     out.push_str(name);
     out.push('(');
-    write_arguments(args, out, names);
+    write_arguments(arguments, out, names);
     out.push(')');
 }
 
@@ -367,12 +367,12 @@ fn write_lambda(definition: &LambdaDefinition, out: &mut String, names: &Written
 /// callee, as `callee(arg,...)`.
 #[cfg(feature = "analysis")]
 #[inline]
-fn write_lambda_call(args: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
-    if let Some(callee) = args.first() {
+fn write_lambda_call(arguments: &[Ast], out: &mut String, names: &WrittenNames<'_>) {
+    if let Some(callee) = arguments.first() {
         write_ast_with_names(callee, out, names);
     }
     out.push('(');
-    write_arguments(args.get(1..).unwrap_or_default(), out, names);
+    write_arguments(arguments.get(1..).unwrap_or_default(), out, names);
     out.push(')');
 }
 

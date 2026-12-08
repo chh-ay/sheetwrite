@@ -32,21 +32,21 @@ type CriteriaRows = Vec<Vec<(usize, Criterion)>>;
 pub(crate) fn evaluate_ast(
     store: &CellStore,
     function: Function,
-    args: &[Ast],
+    arguments: &[Ast],
     at: EvalAt,
     pass: &mut EvalPass<'_>,
 ) -> EvalResult {
     let EvalAt { sheet, depth } = at;
-    if args.len() != ARGUMENT_COUNT {
+    if arguments.len() != ARGUMENT_COUNT {
         return Value::Error(FormulaError::Value);
     }
-    let database = match store.eval_matrix_arg(&args[0], sheet, pass, depth + 1) {
+    let database = match store.eval_matrix_arg(&arguments[0], sheet, pass, depth + 1) {
         Ok(matrix) => matrix,
         Err(error) => return Value::Error(error),
     };
-    let field = store.eval_ast(&args[1], sheet, pass, depth + 1);
+    let field = store.eval_ast(&arguments[1], sheet, pass, depth + 1);
     let column = if matches!(function, Function::DCOUNT | Function::DCOUNTA)
-        && (matches!(args[1], Ast::Missing)
+        && (matches!(arguments[1], Ast::Missing)
             || matches!(&field, Value::Blank)
             || matches!(&field, Value::Text(text) if text.is_empty()))
     {
@@ -57,7 +57,7 @@ pub(crate) fn evaluate_ast(
             Err(error) => return Value::Error(error),
         }
     };
-    let criteria = match store.eval_matrix_arg(&args[2], sheet, pass, depth + 1) {
+    let criteria = match store.eval_matrix_arg(&arguments[2], sheet, pass, depth + 1) {
         Ok(matrix) => matrix,
         Err(error) => return Value::Error(error),
     };
