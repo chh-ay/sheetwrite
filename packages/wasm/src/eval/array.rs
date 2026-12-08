@@ -31,7 +31,10 @@ use super::{placed_cell, EvalAt, EvalPass};
 
 mod produces;
 
-pub(crate) use produces::{ast_produces_array, node_shape, produces_array_with, Shapes};
+pub(crate) use produces::ast_produces_array;
+pub(crate) use produces::node_shape;
+pub(crate) use produces::produces_array_with;
+pub(crate) use produces::Shapes;
 
 pub(super) fn static_integer(ast: Option<&Ast>) -> Option<i64> {
     match ast? {
