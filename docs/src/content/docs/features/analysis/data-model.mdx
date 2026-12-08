@@ -85,8 +85,8 @@ store.dispose();
 In the ribbon, **Data › Data Tools › Manage Data Model** (its button is labeled **Data Model**) and **Relationships** open the data model panel. Data Model appears when the workbook has a table, and Relationships when it has two. The panels come with the [pivots add-on](/docs/features/analysis/pivot-tables/#install-the-add-on) and load on first use.
 
 - **Tables** lists each table with its column and data-row counts.
-- **Relationships** lists each relationship as `Data[Key] → Lookup[Key]` with its key status, and **Edit** and **Delete** buttons.
-- The form picks the data table and its key column (the many side), and the lookup table and its key column (the one side).
+- **Relationships** lists each relationship as `Data[Key] → Lookup[Key]` with its key status, **Inactive** before it when it is inactive, and **Edit** and **Delete** buttons.
+- The form picks the data table and its key column (the many side), and the lookup table and its key column (the one side). Its **Active** box is ticked for a new relationship; untick it to save an inactive one, as in Excel's Edit Relationship dialog.
 
 Each save and delete is one undo step. As Excel's Create Relationship dialog does, the panel does not keep a relationship whose lookup keys repeat or whose key types differ; it shows the reason instead. The API keeps such a relationship, because cells can change later.
 
@@ -96,8 +96,11 @@ A relationship refers to tables and columns by their stable IDs, so renames, col
 
 - a table or a column does not exist,
 - both sides are the same table,
-- another relationship already joins the same two tables,
-- the relationships would form a cycle when direction is ignored. So two related tables always have exactly one path between them.
+- another relationship already joins the same two columns,
+- it is active and another active relationship already joins the same two tables,
+- it is active and the active relationships would form a cycle when direction is ignored. So two related tables always have exactly one active path between them, as in Excel.
+
+An inactive relationship (`active: false`) carries no filter and groups no pivot. It is there for a measure's `USERELATIONSHIP`, so two tables can relate through two key pairs, such as orders to days by order day and by ship day. Leaving `active` out means active.
 
 Removing a table or a column keeps the relationships that refer to it, and undo restores a working model.
 
@@ -128,7 +131,7 @@ The engine checks the key values each time `getRelationshipStatus` is called. Th
 
 ## Pivots across related tables
 
-A model source names a base table (the many side) and the fields to read. Each field is a table and column ID. A field's table must be the base table or a table the base reaches through many-to-one relationships. Field `i` in `rows`, `columns`, `values` and `filters` is `model.fields[i]`.
+A model source names a base table (the many side) and the fields to read. Each field is a table and column ID. A field's table must be the base table or a table the base reaches through active many-to-one relationships. Field `i` in `rows`, `columns`, `values` and `filters` is `model.fields[i]`.
 
 ```ts prelude="core" partial="requires a grid with the tables and relationship above" title="Amount by customer region"
 grid.setPivot({
@@ -201,6 +204,7 @@ grid.setPivot({
 - **Functions.** The aggregates `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `COUNTBLANK` and `DISTINCTCOUNT` of one column, and `COUNTROWS` of a table. The iterators `SUMX`, `AVERAGEX`, `MINX`, `MAXX` and `COUNTX`, which evaluate an expression for each row of a table or table expression. The table functions `FILTER`, `ALL`, `ALLEXCEPT`, `VALUES` and `DISTINCT`. `CALCULATE`, `RELATED`, `DIVIDE`, `IF`, `IFERROR`, `ISBLANK`, `ISERROR`, `AND`, `OR`, `NOT`, `BLANK`, `TRUE`, `FALSE`, and `MIN` and `MAX` of two values. And the DAX functions that mean what the worksheet function of the same name means: `ABS`, `ACOS`, `ASIN`, `ATAN`, `CONCATENATE`, `COS`, `DATE`, `DATEVALUE`, `DAY`, `EDATE`, `EOMONTH`, `EXACT`, `EXP`, `FIND`, `HOUR`, `INT`, `ISLOGICAL`, `ISNONTEXT`, `ISNUMBER`, `ISTEXT`, `LEFT`, `LEN`, `LN`, `LOG`, `LOG10`, `LOWER`, `MID`, `MINUTE`, `MOD`, `MONTH`, `POWER`, `REPT`, `RIGHT`, `ROUND`, `ROUNDDOWN`, `ROUNDUP`, `SEARCH`, `SECOND`, `SIGN`, `SIN`, `SQRT`, `SUBSTITUTE`, `TAN`, `TRIM`, `TRUNC`, `UPPER` and `YEAR`. Each follows Microsoft's [DAX function reference](https://learn.microsoft.com/en-us/dax/dax-function-reference); the results were checked against Excel's own data model.
 - **Related tables.** A table's visible rows pass the cell's row items, column items and report filters on the columns it reaches through many-to-one relationships, including its own columns. Fields it cannot reach put no condition on it, so filters flow from the one side to the many side only, as with a single [cross-filter direction](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-create-and-manage-relationships#cross-filter-direction). With orders related to customers, `=SUM(Customers[Credit])` changes with a customer region on rows but shows the same value in every order month column. A key that matches no row relates to the one side's blank row, which `VALUES` and `ALL` list, as in Excel.
 - **CALCULATE.** `=CALCULATE(expression, filter, …)` evaluates its expression in a changed filter context, following [CALCULATE](https://learn.microsoft.com/en-us/dax/calculate-function-dax). The filters are evaluated in the current context. `ALL(Table[Column])` removes the filters on its columns, `ALL(Table)` removes those on the table and on every table it reaches, and `ALLEXCEPT(Table, Table[Column], …)` keeps the listed columns' filters. A comparison of one column, such as `Customers[Region]="West"`, and any other condition on one column, such as `Customers[Region] IN {"North", "West"}`, replaces the filters on that column. A table expression, such as `FILTER(Orders, Orders[Qty] > 2)` or `VALUES(Customers[Region])`, filters its table and the tables it reaches. A condition over two columns shows `#VALUE!`, because Excel's data model refuses it. For example, `=SUM(Orders[Amount])/CALCULATE(SUM(Orders[Amount]), ALL(Customers[Region]))` is each region's share of its month.
+- **Inactive relationships.** `USERELATIONSHIP(Orders[ShipDay], Days[Day])`, as a filter argument of `CALCULATE`, makes filters follow that inactive relationship instead of the active one between the same tables, following [USERELATIONSHIP](https://learn.microsoft.com/en-us/dax/userelationship-function-dax). It applies before `ALL`, so `=CALCULATE(SUM(Orders[Qty]), USERELATIONSHIP(Orders[ShipDay], Days[Day]))` by day on rows is the quantity shipped each day. Its two columns must be the keys of a relationship, in either order; otherwise, and outside `CALCULATE`, it shows `#VALUE!`, as in Excel. A pivot groups only through active relationships. As in Excel, a table has a blank row when a key of any relationship into it, active or not, matches no row.
 - **Row context.** The iterators and `FILTER` evaluate their expression for each row; there, `Table[Column]` reads the current row, and `RELATED(Customers[Region])` reads the row the current row reaches through many-to-one relationships. `CALCULATE`, and every `[Measure]` reference, turn the current rows into filters ([context transition](https://learn.microsoft.com/en-us/dax/dax-overview#row-context)), so `=SUMX(VALUES(Customers[Region]), [Revenue])` adds each region's revenue. A column outside any row context shows `#VALUE!`.
 - **Values.** Values follow DAX. An aggregate of no values is BLANK, `BLANK()+1` is 1 while `BLANK()*1` is BLANK, text compares without case, and comparing text with a number is `#VALUE!`. `DIVIDE(x, 0)` is BLANK; `x/0` is an infinity in DAX, which a cell shows as `#DIV/0!`.
 - **Errors.** A formula that is not DAX, or calls a function DAX does not have, shows `#NAME?` in its value cells. A missing table, column or measure shows `#REF!`. An argument of the wrong kind, such as `SUM(Orders[Qty]*2)`, measures that refer to each other in a cycle, and a table where one value must be show `#VALUE!`. A pivot whose measure was removed shows `#REF!` at its anchor until undo restores the measure.

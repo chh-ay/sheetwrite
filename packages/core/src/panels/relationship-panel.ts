@@ -1,7 +1,8 @@
 // Data › Data Tools: the data model panel. It lists the workbook tables and
 // their relationships with each relationship's key status, and edits
 // relationships through document operations, so undo, sync and the
-// admission rules (no cycle, one relationship per pair of tables) apply.
+// admission rules (among active relationships, no cycle and one per pair of
+// tables) apply.
 
 import { h } from "../dom.js";
 import { dropdown, type Dropdown } from "../dropdown.js";
@@ -15,6 +16,7 @@ import {
   panelActions,
   panelButton,
   panelCard,
+  panelCheckbox,
   panelField,
   panelList,
   panelMeta,
@@ -67,7 +69,9 @@ function next_relationship_id(relationships: readonly TableRelationship[]): stri
 /**
  * The data model panel. A form edits one relationship: the data (many) side
  * names the column that repeats keys, the lookup (one) side the column that
- * holds each key once, as in Excel's Create Relationship dialog.
+ * holds each key once, as in Excel's Create Relationship dialog. Its Active
+ * box is Excel's: filters follow an inactive relationship only where a
+ * measure's `USERELATIONSHIP` turns it on.
  */
 export function relationshipPanel(grid: Grid): GridPanel {
   return {
@@ -88,6 +92,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
       const from_column = panelField("Key column", dropdown([], ""), "from-column");
       const to_table = panelField("Lookup table", dropdown([], ""), "to-table");
       const to_column = panelField("Key column", dropdown([], ""), "to-column");
+      const active = panelCheckbox("Active", true, "relationship-active");
       const save = panelSubmit("Save", "save-relationship");
       let editing: string | undefined;
 
@@ -116,6 +121,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
 
       const edit = (relationship: TableRelationship | undefined): void => {
         editing = relationship?.id;
+        active.box.checked = relationship?.active !== false;
         if (relationship !== undefined) {
           from_table.control.value = relationship.from.table;
           fill_columns(from_table.control, from_column.control);
@@ -139,6 +145,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
         from_column.element,
         to_table.element,
         to_column.element,
+        active.element,
         panelActions(
           save,
           panelButton("New relationship", () => edit(undefined), "new-relationship"),
@@ -180,12 +187,11 @@ export function relationshipPanel(grid: Grid): GridPanel {
             to_column.setError(rejectionMessage(result));
           });
           remove.setAttribute("aria-label", `Delete ${label}`);
+          const status = status_text(
+            engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
+          );
           row.append(
-            panelMeta(
-              status_text(
-                engine?.getRelationshipStatus(relationship.id) ?? { status: "unavailable" },
-              ),
-            ),
+            panelMeta(relationship.active === false ? `Inactive · ${status}` : status),
             panelActions(change, remove),
           );
           entries.append(row);
@@ -199,6 +205,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
           id: editing ?? next_relationship_id(relationships()),
           from: { table: from_table.control.value, column: from_column.control.value },
           to: { table: to_table.control.value, column: to_column.control.value },
+          ...(active.box.checked ? {} : { active: false }),
         };
         if (relationship.from.table === relationship.to.table) {
           to_column.setError("Choose two different tables.");
@@ -218,7 +225,7 @@ export function relationshipPanel(grid: Grid): GridPanel {
         const message = rejectionMessage(grid.applyTransaction({ patches: [patch] }));
         if (message !== null) {
           to_column.setError(
-            "Two tables can have only one relationship, and relationships can't form a loop.",
+            "Two tables can have only one active relationship, and active relationships can't form a loop.",
           );
           return;
         }

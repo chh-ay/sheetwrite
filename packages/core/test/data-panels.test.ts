@@ -214,6 +214,7 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
     field,
     press,
     choose,
+    input,
     addTable: add_table,
     openPanel: open_panel,
   } = await setup();
@@ -248,6 +249,21 @@ it("creates, edits and deletes a relationship as single undo steps", async () =>
   expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([
     { ...created, from: { table: "orders", column: "amount" } },
   ]);
+  grid.undo();
+  expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([created]);
+
+  // Unticking Active keeps the relationship for USERELATIONSHIP only.
+  const edit_again = host.querySelector<HTMLButtonElement>(`[aria-label="Edit ${label}"]`);
+  if (edit_again === null) throw new Error("missing edit button");
+  press(edit_again);
+  press(input("relationship-active"));
+  press(save);
+  expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([
+    { ...created, active: false },
+  ]);
+  expect(host.querySelector(".sheetwrite-panel")?.textContent).toContain(
+    "Inactive · Every key matches.",
+  );
   grid.undo();
   expect(grid.store.getWorkbook().dataModel?.relationships).toEqual([created]);
 
