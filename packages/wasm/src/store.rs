@@ -397,9 +397,12 @@ impl CellStore {
 
     /// Bytes of WebAssembly memory committed so far; 0 in a native build.
     #[wasm_bindgen(js_name = wasmCommittedBytes)]
-    #[expect(
-        clippy::missing_const_for_fn,
-        reason = "wasm_bindgen exports cannot be const"
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "wasm_bindgen exports cannot be const"
+        )
     )]
     pub fn wasm_committed_bytes(&self) -> usize {
         #[cfg(target_arch = "wasm32")]

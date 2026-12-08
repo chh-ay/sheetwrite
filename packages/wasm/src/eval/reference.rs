@@ -160,10 +160,6 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
 
 /// Whether the formula-cell rewrite replaces a node in `ast`: an `A1#`, an
 /// OFFSET or INDIRECT call, or a defined name.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; the rewrite replaces no other node"
-)]
 fn rewrite_replaces(ast: &Ast) -> bool {
     matches!(
         ast,

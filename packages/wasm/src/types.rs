@@ -484,10 +484,6 @@ fn ast_is_volatile(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a call of a volatile function.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is a call"
-)]
 const fn calls_volatile(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -554,10 +550,6 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a spill or runtime reference.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is such a call"
-)]
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,

@@ -1864,10 +1864,6 @@ impl<'a> NameUses<'a> {
 /// calls. A name's formula keeps its LET variables as names, so a LET's
 /// variables are in scope from the value after each one to the end of the
 /// LET, as the binder scopes them.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node uses no name"
-)]
 fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     match ast {
         Ast::Name(name) => uses.add(name),
@@ -1910,10 +1906,6 @@ fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
 /// Whether a name's formula reads differently from different cells: it has
 /// a relative row or column, or a table reference, which can name the row
 /// of the cell that uses it.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node has no reference to read"
-)]
 fn is_positional(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(_, _, flags) | Ast::AbsCell(_, _, _, flags) => {

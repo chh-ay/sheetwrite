@@ -232,9 +232,12 @@ fn is_local(locals: &[Box<str>], name: &str) -> bool {
     locals.iter().any(|local| local.eq_ignore_ascii_case(name))
 }
 
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node binds through its children"
+#[cfg_attr(
+    feature = "analysis",
+    expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node binds through its children"
+    )
 )]
 fn bind_names_in(ast: &mut Ast, resolve: &mut NameBinder<'_>, locals: &mut Vec<Box<str>>) {
     match ast {

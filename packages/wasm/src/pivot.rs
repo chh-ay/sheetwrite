@@ -1559,22 +1559,14 @@ struct Partial {
     nonblank: u32,
     /// Error rows by source row: the first one is the aggregate's error.
     #[expect(
-        clippy::box_collection,
-        reason = "Error-free partials retain one pointer, not an inline tree header"
-    )]
-    #[expect(
         clippy::type_complexity,
-        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+        reason = "an optional boxed map: error-free partials keep one pointer, not an inline tree header; a named wrapper would add nothing"
     )]
     errors: Option<Box<BTreeMap<u32, FormulaError>>>,
     /// `(tag, key) → rows` for MIN, MAX and DISTINCTCOUNT.
     #[expect(
-        clippy::box_collection,
-        reason = "SUM/COUNT/AVERAGE partials retain one pointer, not an unused tree header"
-    )]
-    #[expect(
         clippy::type_complexity,
-        reason = "an optional boxed map, boxed for the reason above; a named wrapper would add nothing"
+        reason = "an optional boxed map: SUM, COUNT and AVERAGE partials keep one pointer, not an unused tree header; a named wrapper would add nothing"
     )]
     multiset: Option<Box<BTreeMap<(u8, u64), u32>>>,
 }
