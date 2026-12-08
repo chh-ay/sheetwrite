@@ -98,8 +98,8 @@ fn checked_value(batch: &Batch, column: usize, row: usize) -> Result<Value<'_>, 
     let value = batch.value(column, row)?;
     if matches!(value, Value::Error(_)) {
         return Err(Diagnostic {
-            row: Some(row),
             column: Some(at(&batch.columns, column)?.id().to_owned()),
+            row: Some(row),
             ..Diagnostic::new("predicate-error")
         });
     }

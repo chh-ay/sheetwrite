@@ -154,7 +154,7 @@ impl PatternIndex {
     /// Counts the index and each pattern text once. Compiled programs are not
     /// counted: `regex-lite` does not report their size.
     pub(crate) fn add_memory_stats(&self, out: &mut MemoryOwnerStats) {
-        let bytes = std::mem::size_of::<Self>();
+        let bytes = size_of::<Self>();
         out.add_payload(bytes, bytes);
         out.add_vec::<IndexEntry>(self.entries.len(), self.entries.capacity());
         for IndexEntry { text, .. } in &self.entries {

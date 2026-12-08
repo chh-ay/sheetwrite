@@ -23,7 +23,8 @@ export interface ExportedInput {
   readonly snapshot: () => WorkbookSnapshot;
 }
 
-type Value = string | number | { readonly formula: string };
+/** A cell's value; null leaves the cell empty, with only its style. */
+type Value = string | number | null | { readonly formula: string };
 type Cell = readonly [row: number, col: number, value: Value, style?: CellStyle];
 
 const DEFAULT_COLUMNS = 12;
@@ -41,7 +42,7 @@ function sheet(
     rowOffset: row,
     colOffset: col,
     value:
-      typeof value === "object"
+      typeof value === "object" && value !== null
         ? { kind: "formula", src: value.formula }
         : { kind: "literal", value },
     ...(style ? { style } : {}),
@@ -118,8 +119,8 @@ function alignment_options(): WorkbookSnapshot {
   const cells = rows.map(([value, style], row): Cell => [row, 0, value, style]);
   // Center Across Selection on A3:C3 sets B3 and C3 too, and they stay empty.
   const across_blanks: Cell[] = [
-    [2, 1, "", across],
-    [2, 2, "", across],
+    [2, 1, null, across],
+    [2, 2, null, across],
   ];
   const data = sheet("s1", "Sheet1", [...cells, ...across_blanks], {
     rowMeta: [[4, { height: ALIGNMENT_TALL_ROW_PX }]],

@@ -72,7 +72,8 @@ macro_rules! scalar_hook {
                 $family::$evaluate($family::Function::of(id), values)
             }
         }
-        $hooks::evaluate as ScalarEvaluator
+        let evaluator: ScalarEvaluator = $hooks::evaluate;
+        evaluator
     }};
 }
 
@@ -97,7 +98,8 @@ macro_rules! ast_hook {
                 $family::$evaluate(store, <$input>::of(id), args, at, pass)
             }
         }
-        $hooks::evaluate as AstEvaluator
+        let evaluator: AstEvaluator = $hooks::evaluate;
+        evaluator
     }};
 }
 
@@ -447,7 +449,7 @@ const FAMILIES: &[Family] = &[
     Family {
         names: regression::NAMES,
         module: Module::Stats,
-        reference_cells: NO_REFERENCE_CELLS,
+        reference_cells: |id| regression::reads_cells_as_references(regression::Function::of(id)),
         value_args: |id| regression::value_args(regression::Function::of(id)),
         evaluate: Some(scalar_hook!(regression_scalar: regression::evaluate)),
         evaluate_ast: None,

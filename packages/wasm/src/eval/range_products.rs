@@ -60,6 +60,10 @@ impl CellStore {
         }
 
         let (rows, cols) = shape?;
+        // One cell may be empty, which is #VALUE!; the general path says so.
+        if (rows, cols) == (1, 1) {
+            return None;
+        }
 
         #[cfg(test)]
         KERNEL_RESULTS.with(|calls| calls.set(calls.get() + 1));
@@ -143,6 +147,9 @@ impl CellStore {
             readers.push(reader);
         }
         let (rows, cols) = readers.first()?.shape();
+        if (rows, cols) == (1, 1) {
+            return None;
+        }
 
         // The accumulator reads each argument whole before it multiplies, so
         // an argument's first error comes before any later argument's.

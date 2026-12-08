@@ -184,6 +184,7 @@ export function tableSortState(body: Range, keys: readonly SortKey[]): WorkbookT
       attributes: {
         ref: `${colToA1(key.col)}${first_row}:${colToA1(key.col)}${last_row}`,
         ...(key.ascending ? {} : { descending: "1" }),
+        ...(key.customList ? { customList: key.customList.join(",") } : {}),
       },
       text: "",
       children: [],

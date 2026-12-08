@@ -167,6 +167,14 @@ export interface SortKey {
   col: number;
   /** `true` sorts smallest first (A to Z for text); `false` the reverse. */
   ascending: boolean;
+  /**
+   * Sort by this list's order, as Excel's Sort dialog does with Order ›
+   * Custom List…. Text equal to an entry, ignoring case, sorts in the
+   * list's order before every other value, which then sorts as usual;
+   * `ascending: false` reverses both, so the entries come last, in reverse.
+   * Blank cells stay last either way.
+   */
+  customList?: readonly string[];
 }
 
 /** Excel's AutoFilter on a sheet: filter buttons on the first row of `range`. */

@@ -81,7 +81,7 @@ fn sales_pivot(
 fn sales_column(store: &CellStore, output: usize, col: usize) -> Vec<String> {
     (0..7)
         .map(|row| {
-            if store.get_cell(output, row, col).kind() == crate::types::KIND_EMPTY {
+            if store.get_cell(output, row, col).kind() == KIND_EMPTY {
                 String::new()
             } else {
                 shown(store, output, row, col)

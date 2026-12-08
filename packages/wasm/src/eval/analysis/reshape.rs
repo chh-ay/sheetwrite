@@ -269,56 +269,10 @@ fn estimate(
         .checked_mul(source_cols)
         .ok_or(FormulaError::Num)?;
     Ok(match function {
-        Function::TOCOL | Function::TOROW => {
-            let keeps_all = match static_argument(args, 1) {
-                StaticArgument::Omitted => true,
-                StaticArgument::Literal(ignore) => ignore.trunc() == 0.0,
-                StaticArgument::Computed => false,
-            };
-            let scan_is_static = !matches!(static_argument(args, 2), StaticArgument::Computed);
-            let is_column = function == Function::TOCOL;
-            match (is_column, keeps_all && scan_is_static) {
-                (true, true) => Estimate::Exact {
-                    rows: cells,
-                    cols: 1,
-                },
-                (true, false) => Estimate::Approximate {
-                    rows: cells,
-                    cols: 1,
-                    max_cells: cells,
-                },
-                (false, true) => Estimate::Exact {
-                    rows: 1,
-                    cols: cells,
-                },
-                (false, false) => Estimate::Approximate {
-                    rows: 1,
-                    cols: cells.min(SPILL_MAX_COLS),
-                    max_cells: cells,
-                },
-            }
-        }
+        Function::TOCOL | Function::TOROW => to_vector_estimate(function, args, cells),
         Function::WRAPCOLS | Function::WRAPROWS => {
             let is_vector = source_rows == 1 || source_cols == 1;
-            match static_argument(args, 1) {
-                StaticArgument::Literal(wrap_count) if is_vector && wrap_count.trunc() >= 1.0 => {
-                    let (wrap, length) = wrap_extent(cells, wrap_count.trunc());
-                    let (rows, cols) = if function == Function::WRAPROWS {
-                        (length, wrap)
-                    } else {
-                        (wrap, length)
-                    };
-                    Estimate::Exact { rows, cols }
-                }
-                // Any wrap gives fewer than twice the source cells.
-                StaticArgument::Omitted | StaticArgument::Literal(_) | StaticArgument::Computed => {
-                    Estimate::Approximate {
-                        rows: cells,
-                        cols: 1,
-                        max_cells: cells.saturating_mul(2).saturating_sub(1),
-                    }
-                }
-            }
+            wrap_estimate(function, args, is_vector, cells)
         }
         Function::EXPAND => match (
             literal_expand_size(static_argument(args, 1), source_rows),
@@ -336,6 +290,62 @@ fn estimate(
         // Unreachable: the stacks return above, sized from their sources.
         Function::HSTACK | Function::VSTACK => return Err(FormulaError::Value),
     })
+}
+
+/// The result size of TOCOL or TOROW over `cells` source cells: exact when
+/// nothing is skipped and the scan order is known before evaluation.
+fn to_vector_estimate(function: Function, arguments: &[Ast], cells: usize) -> Estimate {
+    let keeps_all = match static_argument(arguments, 1) {
+        StaticArgument::Omitted => true,
+        StaticArgument::Literal(ignore) => ignore.trunc() == 0.0,
+        StaticArgument::Computed => false,
+    };
+    let scan_is_static = !matches!(static_argument(arguments, 2), StaticArgument::Computed);
+    let is_column = function == Function::TOCOL;
+    match (is_column, keeps_all && scan_is_static) {
+        (true, true) => Estimate::Exact {
+            rows: cells,
+            cols: 1,
+        },
+        (true, false) => Estimate::Approximate {
+            rows: cells,
+            cols: 1,
+            max_cells: cells,
+        },
+        (false, true) => Estimate::Exact {
+            rows: 1,
+            cols: cells,
+        },
+        (false, false) => Estimate::Approximate {
+            rows: 1,
+            cols: cells.min(SPILL_MAX_COLS),
+            max_cells: cells,
+        },
+    }
+}
+
+/// The result size of WRAPCOLS or WRAPROWS over `cells` source cells: exact
+/// for a vector source with a literal wrap count.
+fn wrap_estimate(function: Function, arguments: &[Ast], is_vector: bool, cells: usize) -> Estimate {
+    match static_argument(arguments, 1) {
+        StaticArgument::Literal(wrap_count) if is_vector && wrap_count.trunc() >= 1.0 => {
+            let (wrap, length) = wrap_extent(cells, wrap_count.trunc());
+            let (rows, cols) = if function == Function::WRAPROWS {
+                (length, wrap)
+            } else {
+                (wrap, length)
+            };
+            Estimate::Exact { rows, cols }
+        }
+        // Any wrap gives fewer than twice the source cells.
+        StaticArgument::Omitted | StaticArgument::Literal(_) | StaticArgument::Computed => {
+            Estimate::Approximate {
+                rows: cells,
+                cols: 1,
+                max_cells: cells.saturating_mul(2).saturating_sub(1),
+            }
+        }
+    }
 }
 
 pub(super) const fn produces_array(_: Function, _: &[Ast], _: Shapes<'_>) -> bool {
@@ -670,7 +680,10 @@ fn wrap(
     inputs: &Inputs,
 ) -> Result<EvalMatrix, FormulaError> {
     let source = &inputs.matrices[0];
-    if source.rows != 1 && source.cols != 1 {
+    // An empty cell given alone is #VALUE!: `WRAPCOLS(A1,3)` of an empty A1
+    // (verified in Excel 16.0.20625).
+    let is_lone_empty_cell = matches!(source.values.as_slice(), [Value::Blank]);
+    if (source.rows != 1 && source.cols != 1) || is_lone_empty_cell {
         return Err(FormulaError::Value);
     }
     let wrap_count = match evaluation.scalar(1) {
