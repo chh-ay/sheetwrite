@@ -141,6 +141,12 @@ export interface ChartAxis {
   majorGridlines?: boolean;
   /** Minor gridlines; absent draws none. */
   minorGridlines?: boolean;
+  /**
+   * Axis Options › Categories in reverse order, on a category axis: the first
+   * category sits at the far end, and the value axis crosses at that end
+   * too, so it moves to the top of a bar chart or the right of a column chart.
+   */
+  reverse?: boolean;
 }
 
 /**

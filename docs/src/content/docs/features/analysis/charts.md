@@ -144,7 +144,7 @@ automatic format. The names follow Excel's Format pane.
 | `legendOverlay` | Format Legend › Show the legend without overlapping the chart, cleared | `true` draws the legend over the plot area, which keeps its size. XLSX writes it as `c:overlay`. |
 | `deletedLegendEntries` | Select a legend entry, then Delete | Series indices (slice indices on a pie) whose entries the legend leaves out. The Format Legend pane lists a check box per series. XLSX writes `c:legendEntry` with `c:delete`, numbered by place in the legend as Excel does: bottom up on a bar chart. |
 | `chartArea`, `plotArea` | Format Chart Area, Format Plot Area | `{ fill, line }`: the Fill and the Border. |
-| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines }`. |
+| `axes.x`, `axes.y` | Format Axis, Gridlines | `{ min, max, majorUnit, numberFormat, majorGridlines, minorGridlines, reverse }`. `reverse` is Categories in reverse order, on the category axis. A bar chart's categories run from the bottom up, as in Excel. |
 | `series[n].fill`, `series[n].line` | Format Data Series › Fill and Border (or Line) | A fill color; `{ color, width, dash }` for the line. |
 | `series[n].marker` | Format Data Series › Marker | `{ symbol, size }`, for line and scatter charts. |
 | `series[n].dataLabels` | Format Data Labels of one series | As `dataLabels`; it replaces the chart's labels for that series. |

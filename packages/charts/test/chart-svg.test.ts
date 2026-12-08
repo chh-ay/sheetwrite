@@ -124,7 +124,8 @@ describe("renderChartSvg", () => {
       const inner_middle = (number_attribute(inner[0], "y") + number_attribute(inner[1], "y")) / 2;
       const dividers = [...svg.querySelectorAll(".sheetwrite-chart-category-dividers line")];
 
-      expect(contents(outer)).toEqual(["East", "West"]);
+      // A bar chart runs its categories bottom up, so West is drawn first, at the top.
+      expect(contents(outer)).toEqual(["West", "East"]);
       expect(outer.every(is_upward)).toBe(true);
       expect(number_attribute(outer[0], "x")).toBeLessThan(number_attribute(inner[0], "x"));
       expect(number_attribute(outer[0], "y")).toBeCloseTo(inner_middle);
@@ -585,5 +586,56 @@ describe("legend", () => {
     // Entries in one column share their x, so there are fewer distinct xs than entries.
     expect(xs.length).toBeLessThan(items.length);
     expect(xs.length * ys.length).toBeGreaterThanOrEqual(items.length);
+  });
+});
+
+// Excel 16.0.20625's bar charts, from `Chart.Export` pictures of charts it built.
+describe("category order", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [3, 5, 7, 6], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const label_y = (svg: Element, text: string) =>
+    number_attribute(
+      [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+        (node) => node.textContent === text,
+      ),
+      "y",
+    );
+  const bar_ys = (svg: Element, series: number) =>
+    [...svg.querySelectorAll(".sheetwrite-chart-series")][series]?.querySelectorAll(
+      ".sheetwrite-chart-bar",
+    ) ?? [];
+
+  it("puts a bar chart's first category next to the origin and its first series lowest", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH]));
+    expect(label_y(svg, "Q1")).toBeGreaterThan(label_y(svg, "Q4"));
+    const north_q1 = number_attribute(bar_ys(svg, 0)[0], "y");
+    const south_q1 = number_attribute(bar_ys(svg, 1)[0], "y");
+    expect(north_q1).toBeGreaterThan(south_q1);
+  });
+
+  it("runs reversed categories from the top of a bar chart, with the value axis over the plot", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH], { axes: { y: { reverse: true } } }));
+    expect(label_y(svg, "Q1")).toBeLessThan(label_y(svg, "Q4"));
+    const value_label = svg.querySelector(".sheetwrite-chart-value-axis text");
+    expect(number_attribute(value_label, "y")).toBeLessThan(label_y(svg, "Q1"));
+  });
+
+  it("lists a reversed bar chart's legend top down, as its bars run", () => {
+    const svg = render(chartView("bar", [NORTH, SOUTH], { axes: { y: { reverse: true } } }));
+    expect(texts(svg, ".sheetwrite-chart-legend-item text")).toEqual(["North", "South"]);
+  });
+
+  it("runs reversed categories of a column chart from the right, with the value axis there", () => {
+    const svg = render(chartView("column", [NORTH, SOUTH], { axes: { x: { reverse: true } } }));
+    const label_x = (text: string) =>
+      number_attribute(
+        [...svg.querySelectorAll(".sheetwrite-chart-category-axis text")].find(
+          (node) => node.textContent === text,
+        ),
+        "x",
+      );
+    expect(label_x("Q1")).toBeGreaterThan(label_x("Q4"));
+    const value_label = svg.querySelector(".sheetwrite-chart-value-axis text");
+    expect(value_label?.getAttribute("text-anchor")).toBe("start");
   });
 });
