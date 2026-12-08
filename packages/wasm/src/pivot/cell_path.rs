@@ -14,6 +14,7 @@ use std::ops::Range;
 
 use super::layout::{Level, Line, LineKind, PivotLayout, ROOT_LEVEL};
 use super::{PivotCache, NO_GROUP};
+use crate::convert::{u32_from_usize, usize_from_u32};
 use crate::types::Value;
 
 /// Receives one +/- button: its level, its field's depth and whether the item is collapsed.
@@ -187,14 +188,14 @@ impl PivotCache {
         let first = layout
             .level_columns
             .iter()
-            .position(|&column| column as usize == col)?;
+            .position(|&column| usize::from(column) == col)?;
         match layout.row_levels.get(first)? {
             Level::Field(depth)
                 if self
                     .definition
                     .options
                     .row_levels
-                    .get(*depth as usize - 1)
+                    .get(usize_from_u32(*depth) - 1)
                     .is_some_and(|level| level.form != super::layout::Form::Compact) =>
             {
                 Some((true, *depth))
@@ -224,7 +225,7 @@ impl PivotCache {
         match layout
             .col_header_levels
             .get(offset)
-            .and_then(|&level| layout.col_levels.get(level as usize))
+            .and_then(|&level| layout.col_levels.get(usize::from(level)))
         {
             Some(Level::Field(depth)) => CellPath {
                 field: Some((false, *depth)),
@@ -256,7 +257,7 @@ impl PivotCache {
         if !shows {
             return path;
         }
-        match layout.col_levels.get(level as usize) {
+        match layout.col_levels.get(usize::from(level)) {
             Some(Level::Field(depth)) => {
                 path.area = CellArea::ColumnLabel;
                 path.field = Some((false, *depth));
@@ -271,24 +272,24 @@ impl PivotCache {
     }
 
     fn column_level_repeats(&self, layout: &PivotLayout, level: u16) -> bool {
-        match layout.col_levels.get(level as usize) {
+        match layout.col_levels.get(usize::from(level)) {
             Some(Level::Field(depth)) => self
                 .definition
                 .options
                 .column_levels
-                .get(*depth as usize - 1)
+                .get(usize_from_u32(*depth) - 1)
                 .is_some_and(|options| options.repeats()),
             Some(Level::Values) | None => false,
         }
     }
 
     fn row_level_repeats(&self, layout: &PivotLayout, level: u16) -> bool {
-        match layout.row_levels.get(level as usize) {
+        match layout.row_levels.get(usize::from(level)) {
             Some(Level::Field(depth)) => self
                 .definition
                 .options
                 .row_levels
-                .get(*depth as usize - 1)
+                .get(usize_from_u32(*depth) - 1)
                 .is_some_and(|options| options.repeats()),
             Some(Level::Values) | None => false,
         }
@@ -311,12 +312,12 @@ impl PivotCache {
             }
             LineKind::Item | LineKind::Label | LineKind::Total => {}
         }
-        let Some(&own) = layout.level_columns.get(line.level as usize) else {
+        let Some(&own) = layout.level_columns.get(usize::from(line.level)) else {
             return path;
         };
-        let level = if col == own as usize {
+        let level = if col == usize::from(own) {
             line.level
-        } else if col < own as usize {
+        } else if col < usize::from(own) {
             let Some(&ancestor) = layout.column_levels.get(col) else {
                 return path;
             };
@@ -327,7 +328,7 @@ impl PivotCache {
         } else {
             return path;
         };
-        match layout.row_levels.get(level as usize) {
+        match layout.row_levels.get(usize::from(level)) {
             Some(Level::Field(depth)) => {
                 path.area = CellArea::RowLabel;
                 path.field = Some((true, *depth));
@@ -352,14 +353,14 @@ impl PivotCache {
         } else {
             &self.definition.columns
         };
-        let Some(entry) = axis.groups.get(group as usize) else {
+        let Some(entry) = axis.groups.get(usize_from_u32(group)) else {
             return Vec::new();
         };
         (1..=entry.depth)
             .filter_map(|depth| {
-                let field = *fields.get(depth as usize - 1)?;
+                let field = *fields.get(usize_from_u32(depth) - 1)?;
                 let ancestor = axis.ancestor(group, depth);
-                Some((field, &axis.groups.get(ancestor as usize)?.label))
+                Some((field, &axis.groups.get(usize_from_u32(ancestor))?.label))
             })
             .collect()
     }
@@ -372,7 +373,7 @@ impl PivotCache {
         let depth = |on_rows: bool, group: u32| {
             self.axis(on_rows)
                 .groups
-                .get(group as usize)
+                .get(usize_from_u32(group))
                 .map(|entry| entry.depth)
         };
         let (Some(row_depth), Some(col_depth)) = (depth(true, groups.0), depth(false, groups.1))
@@ -387,7 +388,7 @@ impl PivotCache {
             if self.row_axis.ancestor(row_leaf, row_depth) == groups.0
                 && self.col_axis.ancestor(col_leaf, col_depth) == groups.1
             {
-                rows.push(row as u32);
+                rows.push(u32_from_usize(row));
             }
         }
         rows
@@ -409,11 +410,16 @@ impl PivotCache {
         let row_lines = layout.row_lines.get(lines.clone()).unwrap_or_default();
         for (offset, &line) in row_lines.iter().enumerate() {
             self.push_line_buttons(layout, true, line, &mut |level, depth, collapsed| {
-                let Some(&column) = layout.level_columns.get(level as usize) else {
+                let Some(&column) = layout.level_columns.get(usize::from(level)) else {
                     return;
                 };
                 let row = body + lines.start + offset;
-                buttons.extend([row as u32, u32::from(column), u32::from(collapsed), depth]);
+                buttons.extend([
+                    u32_from_usize(row),
+                    u32::from(column),
+                    u32::from(collapsed),
+                    depth,
+                ]);
             });
         }
         let header_rows = layout.page_rows + 1..layout.header_rows;
@@ -432,7 +438,12 @@ impl PivotCache {
                 let row = layout.page_rows + 1 + header;
                 if rows.contains(&row) {
                     let col = layout.label_cols + index;
-                    buttons.extend([row as u32, col as u32, u32::from(collapsed), depth]);
+                    buttons.extend([
+                        u32_from_usize(row),
+                        u32_from_usize(col),
+                        u32::from(collapsed),
+                        depth,
+                    ]);
                 }
             });
         }
@@ -459,17 +470,17 @@ impl PivotCache {
         };
         let axis = self.axis(on_rows);
         for level in line.carry.min(line.level)..=line.level {
-            let Some(Level::Field(depth)) = levels.get(level as usize) else {
+            let Some(Level::Field(depth)) = levels.get(usize::from(level)) else {
                 continue;
             };
-            if *depth as usize >= fields.len() {
+            if usize_from_u32(*depth) >= fields.len() {
                 continue;
             }
-            let Some(&field) = fields.get(*depth as usize - 1) else {
+            let Some(&field) = fields.get(usize_from_u32(*depth) - 1) else {
                 continue;
             };
             let group = axis.ancestor(line.group, *depth);
-            let Some(entry) = axis.groups.get(group as usize) else {
+            let Some(entry) = axis.groups.get(usize_from_u32(group)) else {
                 continue;
             };
             let collapsed = self

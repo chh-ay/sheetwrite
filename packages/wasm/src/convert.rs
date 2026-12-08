@@ -38,6 +38,19 @@ pub(crate) fn u32_from_usize(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
+/// Narrows a small count or index, such as a pivot level or a function's
+/// argument position, to `u16`. Callers keep these far below `u16::MAX`, so a
+/// larger value is a bug: debug builds stop on it, and release builds
+/// saturate rather than wrap.
+#[inline(always)]
+pub(crate) fn u16_from_usize(value: usize) -> u16 {
+    debug_assert!(
+        u16::try_from(value).is_ok(),
+        "u16_from_usize: {value} does not fit in u16"
+    );
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
+
 /// Widens a count or index to `f64`, as formulas return it. Lossless on
 /// wasm32; on native targets a value above 2^53 rounds to the nearest `f64`,
 /// which no sheet reaches.
