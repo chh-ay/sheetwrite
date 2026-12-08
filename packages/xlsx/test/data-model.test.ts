@@ -191,10 +191,20 @@ it("writes a model pivot's current output as cells, and reopens it as the pivot"
   // cell is one record: the field's number format wins, the cell's other formatting stays.
   expect(packageProblems(saved)).toEqual([]);
   const plain = await sheetwriteWorkbookBackend.fromXlsxWorkbook(withoutSidecar(saved));
+  // Without the sidecar, a column takes the number format that all its formatted cells share,
+  // so a cell shows its own format or its column's.
+  const columns = sheetAt(plain).columns;
   expect(
     cellsOf(plain)
       .filter((cell) => cell.row === 6 && cell.col > 0)
-      .map((cell) => [cell.col, cell.value, cell.style]),
+      .map((cell) => [
+        cell.col,
+        cell.value,
+        {
+          ...cell.style,
+          numberFormat: cell.style?.numberFormat ?? columns[cell.col]?.numberFormat,
+        },
+      ]),
   ).toEqual([
     [1, { kind: "literal", value: 7 }, { numberFormat: "0.00" }],
     [2, { kind: "literal", value: 7 }, { numberFormat: "$#,##0", bold: true }],
