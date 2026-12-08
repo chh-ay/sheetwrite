@@ -410,7 +410,7 @@ export class FormulaHelp {
         functions: () => this.functions,
         refresh: () => this.update(),
       });
-      const status = h("div", { className: "sheetwrite-formula-ghost-status", role: "status" });
+      const status = h("div", { class: "sheetwrite-formula-ghost-status", role: "status" });
       this.layer?.append(status);
       this.ghost_status = status;
     }
@@ -632,13 +632,13 @@ export class FormulaHelp {
 
     // The guide is a live region from the start, so its first text is announced.
     const guide = h("div", {
-      className: "sheetwrite-popover sheetwrite-formula-guide",
+      class: "sheetwrite-popover sheetwrite-formula-guide",
       id: `${this.id}-guide`,
       role: "status",
     });
     // The preview is not a live region: it changes on every keystroke.
     const preview = h("div", {
-      className: "sheetwrite-popover sheetwrite-formula-preview",
+      class: "sheetwrite-popover sheetwrite-formula-preview",
       id: `${this.id}-preview`,
     });
     layer.append(guide, preview);
@@ -773,12 +773,15 @@ export class FormulaHelp {
     const field = this.field;
     if (field === null || this.layer === null) return;
 
-    const list = this.list ?? document.createElement("div");
-    list.className = "sheetwrite-menu sheetwrite-assist";
-    list.dataset.density = "compact";
-    list.id = `${this.id}-list`;
-    list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", "Formula AutoComplete");
+    const list =
+      this.list ??
+      h("div", {
+        class: "sheetwrite-menu sheetwrite-assist",
+        "data-density": "compact",
+        id: `${this.id}-list`,
+        role: "listbox",
+        "aria-label": "Formula AutoComplete",
+      });
     list.replaceChildren(
       ...matches.map((item, index) => {
         // Excel writes an argument's value and its meaning on one line: `FALSE - Exact match`.
@@ -788,7 +791,7 @@ export class FormulaHelp {
         const option = h(
           "div",
           {
-            className: "sheetwrite-row",
+            class: "sheetwrite-row",
             id: `${this.id}-option-${index}`,
             role: "option",
             "data-kind": item.kind,
@@ -904,7 +907,7 @@ export class FormulaHelp {
         "button",
         {
           type: "button",
-          className: "sheetwrite-button sheetwrite-formula-fix",
+          class: "sheetwrite-button sheetwrite-formula-fix",
           "data-density": "compact",
           title: "Tab",
         },

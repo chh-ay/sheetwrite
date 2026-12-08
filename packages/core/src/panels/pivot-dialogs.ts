@@ -8,6 +8,7 @@
 
 import { scanColumnValues } from "../data-window-reads.js";
 import type { DialogCode } from "../dialog-host.js";
+import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
 import { formatCellsDialog } from "../format-cells.js";
 import { loadDialogHost } from "../grid-dialogs.js";
@@ -96,8 +97,7 @@ export async function openValueFieldSettings(
       pivot,
     );
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-section");
   const source =
     "field" in value ? pivotFieldName(pivot, headers, value.field) : measures(value.measure);
   body.append(source_line("Source Name", source));
@@ -116,10 +116,11 @@ export async function openValueFieldSettings(
       `sheetwrite-value-field-${sheet}-${id}-${index}`,
       VALUE_FIELD_SETTINGS,
     );
-    const intro = document.createElement("p");
-    intro.className = "sheetwrite-dialog-note";
-    intro.textContent =
-      "Choose the type of calculation that you want to use to summarize data from selected field";
+    const intro = h(
+      "p",
+      "sheetwrite-dialog-note",
+      "Choose the type of calculation that you want to use to summarize data from selected field",
+    );
     // Renaming follows the function while the name is still its default, as in Excel.
     const list = ui.dialogListbox(
       `sheetwrite-value-field-${sheet}-${id}-${index}-summarize`,
@@ -328,8 +329,7 @@ export async function openFieldSettings(
   const source = pivotFieldName(pivot, headers, field);
   const key = `sheetwrite-field-settings-${sheet}-${id}-${field}`;
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-section");
   body.append(source_line("Source Name", source));
   const name = ui.dialogTextBox(current.name ?? source, MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
@@ -445,9 +445,7 @@ function text_option(
   box.input.addEventListener("change", () => {
     field.disabled = !box.input.checked;
   });
-  const row = document.createElement("div");
-  row.className = "sheetwrite-dialog-row";
-  row.append(box.wrapper, field);
+  const row = h("div", "sheetwrite-dialog-row", box.wrapper, field);
   return {
     element: row,
     value: () => (box.input.checked ? field.value : undefined),
@@ -465,8 +463,7 @@ export async function openPivotOptions(grid: Grid, sheet: SheetId, id: string): 
   const { pivot } = context;
   const ui = context.host.code;
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-section");
   const name = ui.dialogTextBox(pivot.name, MAX_PIVOT_NAME) as HTMLInputElement;
   name.spellcheck = false;
   body.append(ui.dialogField("PivotTable Name", name));
@@ -611,11 +608,8 @@ export async function openChangeDataSource(grid: Grid, sheet: SheetId, id: strin
   if (context === null) return;
   const ui = context.host.code;
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
-  const prompt = document.createElement("p");
-  prompt.className = "sheetwrite-dialog-message";
-  prompt.textContent = "Choose the data that you want to analyze";
+  const body = h("div", "sheetwrite-dialog-section");
+  const prompt = h("p", "sheetwrite-dialog-message", "Choose the data that you want to analyze");
   const reference = ui.dialogTextBox(
     source_text(grid, context.pivot.source, grid.getActiveSheet()),
     MAX_PIVOT_NAME,
@@ -688,8 +682,7 @@ export async function openMovePivot(grid: Grid, sheet: SheetId, id: string): Pro
   if (context === null) return;
   const ui = context.host.code;
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-section");
   const where = ui.dialogRadios(
     `sheetwrite-move-pivot-${sheet}-${id}`,
     "Choose where you want the PivotTable to be placed",
@@ -839,8 +832,7 @@ function preview_table(
   columns: SourceColumns,
   headers: readonly string[],
 ): HTMLTableElement {
-  const table = document.createElement("table");
-  table.className = "sheetwrite-pivot-preview";
+  const table = h("table", "sheetwrite-pivot-preview");
   const [row_field] = recommendation.rows;
   const [column_field] = recommendation.columns;
   const [value] = recommendation.values;
@@ -874,9 +866,7 @@ function preview_table(
   const line = (cells: readonly string[], header = false): void => {
     const tr = table.insertRow();
     for (const text of cells) {
-      const cell = document.createElement(header ? "th" : "td");
-      cell.textContent = text;
-      tr.append(cell);
+      tr.append(h(header ? "th" : "td", null, text));
     }
   };
   const total_of = (by_column: ReadonlyMap<CellScalar, number>): number =>
@@ -934,10 +924,8 @@ export async function openRecommendedPivots(
   const columns = read_columns(grid, source, headers);
   const suggestions = recommendPivots(columns.fields, columns.rows);
 
-  const body = document.createElement("div");
-  body.className = "sheetwrite-dialog-columns sheetwrite-pivot-recommended";
-  const preview = document.createElement("div");
-  preview.className = "sheetwrite-dialog-section";
+  const body = h("div", "sheetwrite-dialog-columns sheetwrite-pivot-recommended");
+  const preview = h("div", "sheetwrite-dialog-section");
   const show = (index: number): void => {
     const chosen = suggestions[index];
     preview.replaceChildren(
@@ -947,11 +935,13 @@ export async function openRecommendedPivots(
     );
   };
   if (suggestions.length === 0) {
-    const none = document.createElement("p");
-    none.className = "sheetwrite-dialog-message";
-    none.textContent =
-      "We can't recommend any PivotTables for this data. Insert a blank PivotTable and choose its fields.";
-    body.append(none);
+    body.append(
+      h(
+        "p",
+        "sheetwrite-dialog-message",
+        "We can't recommend any PivotTables for this data. Insert a blank PivotTable and choose its fields.",
+      ),
+    );
   }
   const list = ui.dialogListbox(
     "sheetwrite-pivot-recommended",

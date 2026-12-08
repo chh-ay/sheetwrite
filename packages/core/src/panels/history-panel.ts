@@ -328,7 +328,7 @@ class HistoryPanel {
     this.preview?.destroy();
     section.querySelector(".sheetwrite-panel-preview")?.remove();
     const host = h("div", {
-      className: "sheetwrite-panel-preview",
+      class: "sheetwrite-panel-preview",
       "aria-label": "Read-only version preview",
     });
     section.append(host);
@@ -522,7 +522,7 @@ class HistoryPanel {
   ): void {
     host.replaceChildren();
     const dialog = h("div", {
-      className: "sheetwrite-panel-confirm",
+      class: "sheetwrite-panel-confirm",
       role: "alertdialog",
       "aria-label": "Confirm version restore",
     });

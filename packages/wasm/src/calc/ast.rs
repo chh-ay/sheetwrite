@@ -390,9 +390,9 @@ impl NodeShape {
 }
 
 impl Ast {
-    pub(crate) fn call(func: Func, args: Box<[Self]>) -> Self {
-        let shape = NodeShape(crate::eval::call_shape(func, &args));
-        Self::Func(func, args, shape)
+    pub(crate) fn call(func: Func, arguments: Box<[Self]>) -> Self {
+        let shape = NodeShape(crate::eval::call_shape(func, &arguments));
+        Self::Func(func, arguments, shape)
     }
 
     /// `left op right`, an array when either operand is.
@@ -436,8 +436,8 @@ impl Ast {
     /// is left as it is.
     fn refresh_shape(&mut self) {
         match self {
-            Self::Func(func, args, shape) => {
-                *shape = NodeShape(crate::eval::call_shape(*func, args))
+            Self::Func(func, arguments, shape) => {
+                *shape = NodeShape(crate::eval::call_shape(*func, arguments))
             }
             Self::Bin(_, left, right, shape) | Self::Cmp(_, left, right, shape) => {
                 *shape = NodeShape(Shape::any([left.shape(), right.shape()]));
@@ -490,10 +490,10 @@ impl Ast {
     /// must say whether it has children.
     pub(crate) fn any_child(&self, test: &mut NodeTest<'_>) -> bool {
         match self {
-            Self::Func(_, args, _) => args.iter().any(test),
+            Self::Func(_, arguments, _) => arguments.iter().any(test),
             Self::UnknownFunc(call) => {
-                let args = &call.args;
-                args.iter().any(test)
+                let arguments = &call.args;
+                arguments.iter().any(test)
             }
             Self::Bin(_, left, right, _) | Self::Cmp(_, left, right, _) => {
                 test(left) || test(right)
@@ -536,13 +536,14 @@ impl Ast {
     /// children.
     pub(crate) fn fold_children_mut(&mut self, visit: &mut NodeRewrite<'_>) -> bool {
         let changed = match self {
-            Self::Func(_, args, _) => args
+            Self::Func(_, arguments, _) => arguments
                 .iter_mut()
-                .fold(false, |changed, arg| visit(arg) | changed),
+                .fold(false, |changed, argument| visit(argument) | changed),
             Self::UnknownFunc(call) => {
-                let args = &mut call.args;
-                args.iter_mut()
-                    .fold(false, |changed, arg| visit(arg) | changed)
+                let arguments = &mut call.args;
+                arguments
+                    .iter_mut()
+                    .fold(false, |changed, argument| visit(argument) | changed)
             }
             Self::Bin(_, left, right, _) | Self::Cmp(_, left, right, _) => {
                 visit(left) | visit(right)
@@ -624,14 +625,17 @@ impl Ast {
                 add_string_memory(&reference.sheet.name, out);
             }
             Self::SheetSpan(span) => add_sheet_span_memory(span, out),
-            Self::Func(_, args, _) => add_ast_slice_memory(args, out),
+            Self::Func(_, arguments, _) => add_ast_slice_memory(arguments, out),
             Self::UnknownFunc(call) => {
-                let UnknownCall { name, args } = &**call;
+                let UnknownCall {
+                    name,
+                    args: arguments,
+                } = &**call;
 
                 let bytes = size_of::<UnknownCall>();
                 out.add_payload(bytes, bytes);
                 add_string_memory(name, out);
-                add_ast_slice_memory(args, out);
+                add_ast_slice_memory(arguments, out);
             }
             Self::Bin(_, left, right, _) | Self::Cmp(_, left, right, _) => {
                 add_boxed_ast_memory(left, out);

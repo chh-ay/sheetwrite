@@ -3,7 +3,7 @@
 
 use super::super::functions::{require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
-use super::args::{bool_arg, number_arg};
+use super::arguments::{bool_arg, number_arg};
 use super::securities::{Basis, Date};
 use super::whole_steps;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};

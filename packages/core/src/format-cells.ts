@@ -15,7 +15,7 @@ import {
 import { colorButton, colorName, colorPalette, hexColor } from "./color-palette.js";
 import type { DialogCode, DialogHost } from "./dialog-host.js";
 import type { DialogListbox } from "./dialog.js";
-import { h } from "./dom.js";
+import { h, s } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import { fillEffectsDialog, gradientCss } from "./fill-effects.js";
 import {
@@ -208,7 +208,6 @@ const INDENTED_ALIGNMENTS: Readonly<Record<string, true>> = {
   distributed: true,
 };
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 /** The Orientation dial: a half circle opening right, its centre on the left edge. */
 const DIAL_RADIUS = 52;
 const DIAL_CENTER_X = 4;
@@ -226,7 +225,7 @@ function number_box(min: number, max: number, value: number): HTMLInputElement {
     min: String(min),
     max: String(max),
     step: "1",
-    className: "sheetwrite-dialog-control sheetwrite-input",
+    class: "sheetwrite-dialog-control sheetwrite-input",
     value: String(value),
   });
 }
@@ -255,7 +254,7 @@ function orientation_control(
     "button",
     {
       type: "button",
-      className: "sheetwrite-button sheetwrite-format-cells-stacked",
+      class: "sheetwrite-button sheetwrite-format-cells-stacked",
       "aria-label": "Vertical text",
       "aria-pressed": String(start === "vertical"),
     },
@@ -267,38 +266,30 @@ function orientation_control(
     start === "vertical" ? 0 : start,
   );
 
-  const dial = document.createElementNS(SVG_NS, "svg");
-  dial.setAttribute("viewBox", `0 0 ${DIAL_WIDTH} ${DIAL_HEIGHT}`);
-  dial.setAttribute("class", "sheetwrite-format-cells-dial");
-  dial.setAttribute("aria-hidden", "true");
-  const arc = document.createElementNS(SVG_NS, "path");
-  arc.setAttribute(
-    "d",
-    `M${dial_point(90, DIAL_RADIUS)}A${DIAL_RADIUS} ${DIAL_RADIUS} 0 0 1 ${dial_point(-90, DIAL_RADIUS)}`,
+  const dial = s(
+    "svg",
+    {
+      viewBox: `0 0 ${DIAL_WIDTH} ${DIAL_HEIGHT}`,
+      class: "sheetwrite-format-cells-dial",
+      "aria-hidden": "true",
+    },
+    s("path", {
+      d: `M${dial_point(90, DIAL_RADIUS)}A${DIAL_RADIUS} ${DIAL_RADIUS} 0 0 1 ${dial_point(-90, DIAL_RADIUS)}`,
+      class: "sheetwrite-format-cells-dial-arc",
+    }),
   );
-  arc.setAttribute("class", "sheetwrite-format-cells-dial-arc");
-  dial.append(arc);
   for (let mark = -MAX_TEXT_ROTATION; mark <= MAX_TEXT_ROTATION; mark += DIAL_MARK_DEGREES) {
-    const dot = document.createElementNS(SVG_NS, "circle");
     const [cx = "0", cy = "0"] = dial_point(mark, DIAL_RADIUS).split(" ");
-    dot.setAttribute("cx", cx);
-    dot.setAttribute("cy", cy);
-    dot.setAttribute("r", mark % 45 === 0 ? "2.5" : "1.5");
-    dial.append(dot);
+    dial.append(s("circle", { cx, cy, r: mark % 45 === 0 ? "2.5" : "1.5" }));
   }
-  const pointer = document.createElementNS(SVG_NS, "g");
-  pointer.setAttribute("class", "sheetwrite-format-cells-dial-pointer");
-  const label = document.createElementNS(SVG_NS, "text");
-  label.setAttribute("x", String(DIAL_CENTER_X + 6));
-  label.setAttribute("y", String(DIAL_CENTER_Y));
-  label.setAttribute("dominant-baseline", "middle");
-  label.textContent = "Text";
-  const line = document.createElementNS(SVG_NS, "path");
-  line.setAttribute(
-    "d",
-    `M${DIAL_CENTER_X + 32} ${DIAL_CENTER_Y}H${DIAL_CENTER_X + DIAL_RADIUS - 6}`,
+  const pointer = s(
+    "g",
+    "sheetwrite-format-cells-dial-pointer",
+    s("text", { x: DIAL_CENTER_X + 6, y: DIAL_CENTER_Y, "dominant-baseline": "middle" }, "Text"),
+    s("path", {
+      d: `M${DIAL_CENTER_X + 32} ${DIAL_CENTER_Y}H${DIAL_CENTER_X + DIAL_RADIUS - 6}`,
+    }),
   );
-  pointer.append(label, line);
   dial.append(pointer);
 
   const angle = (): number =>
@@ -526,17 +517,17 @@ export function formatCellsDialog(
   const special_type = type_list("Special", SPECIAL_TYPES);
   const custom = h("input", {
     type: "text",
-    className: "sheetwrite-dialog-control sheetwrite-input",
+    class: "sheetwrite-dialog-control sheetwrite-input",
     maxLength: 255,
     value: start_code,
   });
   const custom_error = h(
     "span",
-    { id: `${id}-custom-error`, className: "sheetwrite-dialog-error", hidden: true },
+    { id: `${id}-custom-error`, class: "sheetwrite-dialog-error", hidden: true },
     "Enter a format code.",
   );
   const sample = h("output", {
-    className: "sheetwrite-dialog-preview sheetwrite-format-cells-sample",
+    class: "sheetwrite-dialog-preview sheetwrite-format-cells-sample",
     "aria-live": "polite",
   });
   const decimals_field = field("Decimal places", decimals);
@@ -660,7 +651,7 @@ export function formatCellsDialog(
   alignment_panel.append(
     h(
       "div",
-      { className: "sheetwrite-dialog-columns", "data-columns": "even" },
+      { class: "sheetwrite-dialog-columns", "data-columns": "even" },
       text_settings,
       group("Orientation", orientation.element),
     ),
@@ -732,7 +723,7 @@ export function formatCellsDialog(
     h("div", "sheetwrite-format-cells-font", family.element, face.element, size.element),
     h(
       "div",
-      { className: "sheetwrite-dialog-columns", "data-columns": "even" },
+      { class: "sheetwrite-dialog-columns", "data-columns": "even" },
       field("Underline", underline),
       font_color.element,
       group("Effects", strikethrough.wrapper),
@@ -776,7 +767,7 @@ export function formatCellsDialog(
   const icon_button = (icon: IconName, label: string): HTMLButtonElement => {
     return h(
       "button",
-      { type: "button", className: "sheetwrite-icon-button", title: label, "aria-label": label },
+      { type: "button", class: "sheetwrite-icon-button", title: label, "aria-label": label },
       iconNode(icon, grid.icons()),
     );
   };
@@ -853,7 +844,7 @@ export function formatCellsDialog(
   for (let at = 0; at < cell_count; at++) cells.append(h("span", null, "Text"));
   const preview_box = h(
     "div",
-    { className: "sheetwrite-format-cells-border-preview", role: "img" },
+    { class: "sheetwrite-format-cells-border-preview", role: "img" },
     cells,
   );
   const diagram = h(
@@ -972,7 +963,7 @@ export function formatCellsDialog(
   });
   /** The Fill Effects gradient chosen in this dialog; `undefined` until then. */
   let gradient: CellGradientFill | undefined;
-  const effects = h("button", { type: "button", className: "sheetwrite-button" }, "Fill Effects…");
+  const effects = h("button", { type: "button", class: "sheetwrite-button" }, "Fill Effects…");
   effects.addEventListener("click", () => {
     void fillEffectsDialog(grid, gradient ?? style.gradientFill, dialog.result).then((chosen) => {
       if (chosen === null) return;
@@ -981,7 +972,7 @@ export function formatCellsDialog(
       notify();
     });
   });
-  const fill_sample = h("div", { className: "sheetwrite-format-cells-fill-sample", role: "img" });
+  const fill_sample = h("div", { class: "sheetwrite-format-cells-fill-sample", role: "img" });
   // Excel's Fill tab: Background Color, its palette and More Colors…, and
   // Fill Effects…; beside them Pattern Color, Pattern Style and the Sample.
   fill_panel.append(

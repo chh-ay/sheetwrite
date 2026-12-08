@@ -138,7 +138,7 @@ function add_chart_element_items(grid: Grid): readonly RibbonMenuItem[] {
 /** A schematic of a layout or style: a title bar, a plot, labels and a legend. */
 function schematic(chart: ChartDefinition): HTMLElement {
   const picture = h("span", {
-    className: "sheetwrite-chart-thumbnail",
+    class: "sheetwrite-chart-thumbnail",
     "aria-hidden": "true",
     "data-legend": chart.legend ?? "bottom",
   });
@@ -217,7 +217,7 @@ const change_colors: RibbonGallerySpec = {
     },
   ],
   thumbnail: (_grid, value) => {
-    const strip = h("span", { className: "sheetwrite-chart-palette", "aria-hidden": "true" });
+    const strip = h("span", { class: "sheetwrite-chart-palette", "aria-hidden": "true" });
     const palette = value === DEFAULT_PALETTE ? undefined : (value as ChartDefinition["colors"]);
     for (let index = 0; index < 6; index++) {
       const swatch = strip.appendChild(h("span"));

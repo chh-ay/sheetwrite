@@ -1,10 +1,12 @@
 //! Extra calendar functions for the full engine.
 
+use crate::convert::{div_floor_nonnegative, rem_floor_nonnegative};
+
 use super::super::date::{date_parts, date_serial, iso_week_number, YearMonthDay};
 use super::super::functions::{require_arity, text_arg, FuncAccumulator};
 use super::super::lift::ValueArgs;
 use super::super::value::{number_from_text, number_from_value};
-use super::args::integer_arg;
+use super::arguments::integer_arg;
 use crate::types::{EvalResult, FormulaError, FormulaResult, Value};
 
 family_functions! {
@@ -125,14 +127,15 @@ fn weekend_mask(values: &FuncAccumulator) -> Result<[bool; 7], FormulaError> {
     }
     let code = integer_arg(values, 2, Some(1))?;
     let mut weekend = [false; 7];
+    // The codes count days as serials do: code 1 starts the weekend on the
+    // weekday of serial 0 (Saturday), and code 11 marks the weekday of serial 1.
     match code {
         1..=7 => {
-            let first = ((code + 4) % DAYS_PER_WEEK) as usize;
-            weekend[first] = true;
-            weekend[(first + 1) % DAYS_PER_WEEK as usize] = true;
+            weekend[weekday(code - 1)] = true;
+            weekend[weekday(code)] = true;
         }
         11..=17 => {
-            weekend[((code - 5) % DAYS_PER_WEEK) as usize] = true;
+            weekend[weekday(code - 10)] = true;
         }
         _ => return Err(FormulaError::Num),
     }
@@ -160,8 +163,8 @@ fn holidays(values: &FuncAccumulator, weekend: &[bool; 7]) -> Result<Vec<i64>, F
 fn workday_count(start: i64, end: i64, weekend: &[bool; 7], holidays: &[i64]) -> i64 {
     let length = end - start + 1;
     let per_week = weekend.iter().filter(|&&is_weekend| !is_weekend).count() as i64;
-    let mut count = length / DAYS_PER_WEEK * per_week;
-    for offset in 0..length % DAYS_PER_WEEK {
+    let mut count = div_floor_nonnegative(length, DAYS_PER_WEEK) * per_week;
+    for offset in 0..rem_floor_nonnegative(length, DAYS_PER_WEEK) {
         count += i64::from(!weekend[weekday(start + offset)]);
     }
     // The holidays are sorted, deduplicated working days, so two binary searches count
@@ -202,7 +205,7 @@ fn workday_offset(
         return Err(FormulaError::Num);
     }
     while low < high {
-        let middle = low + (high - low) / 2;
+        let middle = low + div_floor_nonnegative(high - low, 2);
         if (count(middle) as u64) < remaining {
             low = middle + 1;
         } else {
@@ -232,8 +235,8 @@ fn datedif(start: i64, end: i64, unit: &str) -> FormulaResult<i64> {
     match unit {
         _ if unit.eq_ignore_ascii_case("D") => Ok(end - start),
         _ if unit.eq_ignore_ascii_case("M") => Ok(months),
-        _ if unit.eq_ignore_ascii_case("Y") => Ok(months / MONTHS_PER_YEAR),
-        _ if unit.eq_ignore_ascii_case("YM") => Ok(months % MONTHS_PER_YEAR),
+        _ if unit.eq_ignore_ascii_case("Y") => Ok(div_floor_nonnegative(months, MONTHS_PER_YEAR)),
+        _ if unit.eq_ignore_ascii_case("YM") => Ok(rem_floor_nonnegative(months, MONTHS_PER_YEAR)),
         _ if unit.eq_ignore_ascii_case("MD") => {
             if end_day >= start_day {
                 return Ok(end_day - start_day);

@@ -1,25 +1,22 @@
 {
   "wasm": {
     "clippy::allow_attributes": 16,
-    "clippy::as_conversions": 1702,
-    "clippy::cast_possible_truncation": 471,
+    "clippy::as_conversions": 1695,
+    "clippy::cast_possible_truncation": 470,
     "clippy::cast_possible_wrap": 50,
     "clippy::cast_precision_loss": 299,
-    "clippy::cast_sign_loss": 92,
+    "clippy::cast_sign_loss": 90,
     "clippy::cognitive_complexity": 4,
-    "clippy::disallowed_names": 376,
-    "clippy::else_if_without_else": 37,
-    "clippy::excessive_nesting": 466,
-    "clippy::fn_params_excessive_bools": 22,
-    "clippy::integer_division": 152,
-    "clippy::min_ident_chars": 138,
-    "clippy::modulo_arithmetic": 17,
+    "clippy::else_if_without_else": 11,
+    "clippy::excessive_nesting": 465,
+    "clippy::integer_division": 126,
+    "clippy::min_ident_chars": 134,
+    "clippy::modulo_arithmetic": 8,
     "clippy::too_many_lines": 12,
     "unused_qualifications": 3
   },
   "history": {
     "clippy::disallowed_names": 4,
-    "clippy::else_if_without_else": 1,
     "clippy::excessive_nesting": 14,
     "clippy::integer_division": 1
   },
@@ -27,8 +24,7 @@
     "clippy::allow_attributes": 2,
     "clippy::disallowed_names": 1,
     "clippy::excessive_nesting": 20,
-    "clippy::integer_division": 16,
-    "clippy::min_ident_chars": 1,
-    "clippy::modulo_arithmetic": 2
+    "clippy::integer_division": 2,
+    "clippy::min_ident_chars": 1
   }
 }

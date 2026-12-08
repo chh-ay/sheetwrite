@@ -17,6 +17,6 @@ The [Data model showcase](https://www.sheetwrite.dev/showcases/data-model/) has 
 Expected:
 
 - Excel opens the file without a repair message.
-- `Report` holds the PivotTable `Revenue by group` over the data model, with `Revenue`, `Orders` and the measure `Average order`; **PivotTable Analyze › Refresh** keeps its values. `GETPIVOTDATA` in column H names the values by caption, which Excel's model PivotTable does not take, so it shows `#REF!`.
+- `Report` holds the PivotTable `Revenue by group` over the data model, with `Revenue`, `Orders` and the measure `Average order`; **PivotTable Analyze › Refresh** keeps its values. `GETPIVOTDATA` in column H reads `"[Measures].[Sum of Amount]"` and `"[Measures].[Count of Order]"`, Excel's names for the values, and shows `259400` and `240` when the file opens and after a refresh.
 - `Orders` holds the table `Orders`, and `Lookups` the tables `Products` and `Regions`.
 - Excel lists the relationships `Orders[Product] → Products[Product ID]` and `Orders[Region] → Regions[Code]`, the model tables `Orders`, `Products` and `Regions`, and the measure `Average order`, whose formula is `SUM(Orders[Amount])/COUNT(Orders[Amount])`.

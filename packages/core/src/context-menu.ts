@@ -465,7 +465,7 @@ export class ContextMenu {
 
   private create_menu_element(class_name: string): HTMLDivElement {
     const menu = h("div", {
-      className: `${class_name} sheetwrite-menu sheetwrite-scope`,
+      class: `${class_name} sheetwrite-menu sheetwrite-scope`,
       "data-density": "compact",
       role: "menu",
     });
@@ -533,7 +533,7 @@ export class ContextMenu {
     context: ContextMenuContext,
   ): HTMLDivElement {
     const group = h("div", {
-      className: "sheetwrite-context-menu-inline",
+      class: "sheetwrite-context-menu-inline",
       role: "group",
       "aria-label": item.label ?? "",
       "data-context-menu-item": item.id || null,
@@ -621,7 +621,7 @@ export class ContextMenu {
   private render_back_row(level: number): HTMLDivElement {
     const row = menuRow("div", {
       label: "Back",
-      icon: h("span", { className: "sheetwrite-chevron", "data-direction": "start" }),
+      icon: h("span", { class: "sheetwrite-chevron", "data-direction": "start" }),
       className: "sheetwrite-context-menu-item sheetwrite-context-menu-back",
     });
 
@@ -684,7 +684,7 @@ export class ContextMenu {
 
   private separator(): HTMLDivElement {
     return h("div", {
-      className: "sheetwrite-separator sheetwrite-context-menu-sep",
+      class: "sheetwrite-separator sheetwrite-context-menu-sep",
       role: "separator",
     });
   }

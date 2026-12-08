@@ -46,28 +46,31 @@ pub(crate) struct Axis {
 }
 
 impl Axis {
-    /// `len` lines, each at its earlier position.
-    pub(crate) fn identity(len: u32) -> Self {
-        Self::with_origin(len, 0)
+    /// `line_count` lines, each at its earlier position.
+    pub(crate) fn identity(line_count: u32) -> Self {
+        Self::with_origin(line_count, 0)
     }
 
-    /// `len` new lines, as in a sheet added after the earlier version.
-    pub(crate) fn inserted(len: u32) -> Self {
-        Self::with_origin(len, NONE)
+    /// `line_count` new lines, as in a sheet added after the earlier version.
+    pub(crate) fn inserted(line_count: u32) -> Self {
+        Self::with_origin(line_count, NONE)
     }
 
-    fn with_origin(len: u32, origin: u32) -> Self {
-        let segments = if len == 0 {
+    fn with_origin(line_count: u32, origin: u32) -> Self {
+        let segments = if line_count == 0 {
             Vec::new()
         } else {
             vec![Segment {
                 start: 0,
-                len,
+                len: line_count,
                 origin,
             }]
         };
 
-        Self { segments, len }
+        Self {
+            segments,
+            len: line_count,
+        }
     }
 
     #[cfg(test)]

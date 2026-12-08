@@ -42,7 +42,7 @@ export function panelField<T extends HTMLInputElement | Dropdown>(
 
   panelControl(control);
   control.dataset.focusKey = focusKey;
-  const error = h("span", { className: "sheetwrite-panel-error", id: error_id, hidden: true });
+  const error = h("span", { class: "sheetwrite-panel-error", id: error_id, hidden: true });
   const element = h(
     "label",
     "sheetwrite-panel-field",
@@ -185,7 +185,7 @@ export function panelCheckbox(
 ): { element: HTMLLabelElement; box: HTMLInputElement } {
   const box = h("input", {
     type: "checkbox",
-    className: "sheetwrite-check",
+    class: "sheetwrite-check",
     checked,
     "data-focus-key": focusKey,
   });
@@ -211,7 +211,7 @@ export function panelNote(text = ""): HTMLParagraphElement {
 /** The line a panel reports its last action on; screen readers announce it. */
 export function panelStatus(): HTMLParagraphElement {
   return h("p", {
-    className: "sheetwrite-panel-status",
+    class: "sheetwrite-panel-status",
     role: "status",
     "aria-live": "polite",
   });
@@ -219,7 +219,7 @@ export function panelStatus(): HTMLParagraphElement {
 
 /** A list of {@link panelCard} items. */
 export function panelList(label?: string): HTMLUListElement {
-  return h("ul", { className: "sheetwrite-panel-list", "aria-label": label });
+  return h("ul", { class: "sheetwrite-panel-list", "aria-label": label });
 }
 
 /**
@@ -236,7 +236,7 @@ export function panelCard(title: string): HTMLLIElement {
 
 /** A framed list of {@link panelRow} items, on the list anatomy (primitives.css). */
 export function panelRows(label: string): HTMLUListElement {
-  return h("ul", { className: "sheetwrite-list", "aria-label": label });
+  return h("ul", { class: "sheetwrite-list", "aria-label": label });
 }
 
 /** What one {@link panelRow} shows. */
@@ -258,25 +258,21 @@ export interface PanelRowParts {
  */
 export function panelRow(parts: PanelRowParts): HTMLLIElement {
   const { lead, name, detail, pick, end } = parts;
-  const row = h("li", "sheetwrite-list-row");
-  if (pick !== undefined) {
-    const button = h("button", {
-      type: "button",
-      className: "sheetwrite-list-pick",
-      "aria-label": pick.label,
-    });
-    button.addEventListener("click", pick.run);
-    row.append(button);
-  }
-  if (lead !== undefined) {
-    row.append(h("span", { className: "sheetwrite-list-lead", "aria-hidden": "true" }, lead));
-  }
-  row.append(h("span", { className: "sheetwrite-list-name", title: name }, name));
-  if (detail !== undefined) {
-    row.append(h("span", { className: "sheetwrite-list-detail", title: detail }, detail));
-  }
-  if (end !== undefined && end.length > 0) row.append(h("span", "sheetwrite-list-end", ...end));
-  return row;
+  return h(
+    "li",
+    "sheetwrite-list-row",
+    pick &&
+      h("button", {
+        type: "button",
+        class: "sheetwrite-list-pick",
+        "aria-label": pick.label,
+        on: { click: pick.run },
+      }),
+    lead && h("span", { class: "sheetwrite-list-lead", "aria-hidden": "true" }, lead),
+    h("span", { class: "sheetwrite-list-name", title: name }, name),
+    detail !== undefined && h("span", { class: "sheetwrite-list-detail", title: detail }, detail),
+    end !== undefined && end.length > 0 && h("span", "sheetwrite-list-end", ...end),
+  );
 }
 
 /** A ghost icon button named by `label`, drawn with `icon` (or a host's override of it). */
@@ -286,19 +282,18 @@ export function panelIconButton(
   run: () => void,
   icons: IconOverrides | undefined,
 ): HTMLButtonElement {
-  const button = h(
+  return h(
     "button",
     {
       type: "button",
-      className: "sheetwrite-icon-button",
+      class: "sheetwrite-icon-button",
       "data-variant": "ghost",
       title: label,
       "aria-label": label,
+      on: { click: run },
     },
-    h("span", { className: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode(icon, icons)),
+    h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }, iconNode(icon, icons)),
   );
-  button.addEventListener("click", run);
-  return button;
 }
 
 /** A muted secondary line inside a card. */
