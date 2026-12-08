@@ -220,7 +220,7 @@ pub(super) fn written_range(ast: &Ast, names: NameScope<'_>) -> Option<CellRange
 
 /// Whether `argument` is written as a range: a range, a table column or a
 /// defined name of a range. A lone cell, a LET value or a formula is not.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a written range"
 )]
@@ -291,7 +291,7 @@ fn name_reference_family(id: NameId, names: NameScope<'_>) -> Option<CellRange> 
 /// argument most callers meet, is read inline; every other node takes
 /// [`node_range`].
 #[inline]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "every other node takes the full walk; listing them here would only repeat it"
 )]

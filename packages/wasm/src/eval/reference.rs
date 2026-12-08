@@ -160,10 +160,6 @@ pub(super) fn ast_contains_runtime_ref(ast: &Ast, names: NameScope<'_>) -> bool 
 
 /// Whether the formula-cell rewrite replaces a node in `ast`: an `A1#`, an
 /// OFFSET or INDIRECT call, or a defined name.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; the rewrite replaces no other node"
-)]
 fn rewrite_replaces(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -256,7 +252,7 @@ fn record_runtime_read(reads: &mut RuntimeReads, range: CellRange) {
 
 impl CellStore {
     /// The range an OFFSET or INDIRECT call refers to now.
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "callers pass only the functions matched here; listing the 200 other Func variants adds nothing"
     )]
@@ -702,7 +698,7 @@ impl CellStore {
     /// `ROW(S)`, `COLUMN(S)` and `ADDRESS`. See `eval_func_family` for why
     /// families live in out-of-line `*_family` handlers.
     #[inline(never)]
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "functions outside this family are left to the caller; listing the 200 other Func variants adds nothing"
     )]

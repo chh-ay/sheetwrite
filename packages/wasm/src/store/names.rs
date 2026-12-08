@@ -1744,7 +1744,7 @@ fn name_users_family(formulas: &SheetFormulas, slots: &FormulaStore) -> Vec<Form
 
 /// How `ast` uses the names `ids` (or the folded names `keys`, for names it
 /// holds unbound).
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is walked through its children"
 )]
@@ -1808,7 +1808,7 @@ const fn holds_lambda(_: &Ast) -> bool {
 /// on `formula_sheet` with its relative axes moved by `shift`: an
 /// unqualified reference reads that sheet. The caller keeps every moved
 /// axis in the sheet.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not a single cell or range"
 )]
@@ -1857,10 +1857,6 @@ impl<'a> NameUses<'a> {
 /// calls. A name's formula keeps its LET variables as names, so a LET's
 /// variables are in scope from the value after each one to the end of the
 /// LET, as the binder scopes them.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node uses no name"
-)]
 fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
     match ast {
         Ast::Name(name) => uses.add(name),
@@ -1903,10 +1899,6 @@ fn used_names<'a>(ast: &'a Ast, uses: &mut NameUses<'a>) {
 /// Whether a name's formula reads differently from different cells: it has
 /// a relative row or column, or a table reference, which can name the row
 /// of the cell that uses it.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node has no reference to read"
-)]
 fn is_positional(ast: &Ast) -> bool {
     match ast {
         Ast::Cell(_, _, flags) | Ast::AbsCell(_, _, _, flags) => {

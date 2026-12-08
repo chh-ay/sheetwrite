@@ -125,13 +125,9 @@ const LOOKUP_ARGS: ValueArgs = ValueArgs::at(&[0, 2, 3]);
 /// `SEQUENCE(5,,{1})`. NPV's rate, SUBTOTAL's function number, XLOOKUP's
 /// lookup value and RANK.EQ's number lift beside their ranges (verified in
 /// Excel 16.0.20625). Each analysis family declares its own functions.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other function takes no argument that lifts; listing the other Func variants adds nothing"
-)]
 #[cfg_attr(
     not(feature = "analysis"),
-    allow(
+    expect(
         clippy::missing_const_for_fn,
         reason = "the full engine's arm calls a family's declaration through a function pointer, which a const fn cannot"
     )

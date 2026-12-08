@@ -292,7 +292,7 @@ pub(crate) fn move_cell_refs(ast: &mut Ast, formula_sheet: u32, edit: &CellMove)
 
 /// Follow `edit` in one cell or range reference.
 #[inline(never)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "rewrite_cell_refs passes only cell and range references"
 )]
@@ -349,7 +349,7 @@ pub(crate) fn rehome_refs(ast: &mut Ast, edit: &CellMove) -> bool {
 
 /// Rewrite one cell or range reference for [`rehome_refs`].
 #[inline(never)]
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "rewrite_cell_refs passes only cell and range references"
 )]
@@ -406,7 +406,7 @@ impl CellStore {
     /// capacity, or a cell write that failed), `4` a block that holds cells
     /// of a spill range without its formula.
     #[wasm_bindgen(js_name = moveCells)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
     )]
@@ -459,7 +459,7 @@ impl CellStore {
     /// `#REF!`, or a range whose edge moved. Undo restores these cells, and
     /// both blocks, from a capture.
     #[wasm_bindgen(js_name = moveCellsLosses)]
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "a WebAssembly export: JavaScript passes the block as numbers, without building an object per call"
     )]

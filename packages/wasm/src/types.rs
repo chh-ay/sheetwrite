@@ -452,7 +452,7 @@ pub(crate) enum FormulaValueKind {
 
 /// Values, cell references and operators only, with no function, range,
 /// name, array or LET anywhere in the tree.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is not plain"
 )]
@@ -484,10 +484,6 @@ fn ast_is_volatile(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a call of a volatile function.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is a call"
-)]
 const fn calls_volatile(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -535,7 +531,7 @@ fn any_with_names(
 /// Whether the formula's own tree has a LET. A defined name's LET is in the
 /// name's formula, which evaluates it there. Inline, as
 /// [`ast_is_volatile`] is: each rewrite of a formula asks.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other node is checked through its children"
 )]
@@ -554,10 +550,6 @@ fn ast_contains_spill_ref(ast: &Ast) -> bool {
 }
 
 /// Whether the node `ast` is a spill or runtime reference.
-#[allow(
-    clippy::wildcard_enum_match_arm,
-    reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; no other node is such a call"
-)]
 const fn calls_spill_ref(ast: &Ast) -> bool {
     matches!(
         ast,
@@ -944,7 +936,7 @@ impl FormulaEntry {
         self.flags & Self::REFERENCE != 0
     }
 
-    #[allow(
+    #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "Ast has variants that exist only with the analysis feature, so a full list differs between builds; every other formula has no target cell"
     )]
@@ -1252,7 +1244,7 @@ use std::hash::{Hash, Hasher};
 const STRING_COLLECTION_FLOOR_BYTES: usize = 256 * 1024;
 
 /// Pool ids by the hash of their text.
-#[allow(
+#[expect(
     clippy::disallowed_types,
     reason = "keys are already hashes of the text, so the hasher passes them through unchanged"
 )]
@@ -1300,7 +1292,7 @@ impl StringStorage {
     }
 
     /// Text for a pool id; `None` when out of range. O(1), allocation-free.
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "pool text is valid UTF-8 by construction; a checked `str` slice measured 35 instead of 23 native instructions per read"
     )]

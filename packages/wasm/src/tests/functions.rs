@@ -13,7 +13,7 @@ use crate::convert::u32_from_usize;
 /// value left they are `#VALUE!`, as their Microsoft Support pages say.
 /// COUNT skips the errors in `D1:D4` and COUNTA counts them, as the COUNT
 /// and COUNTA pages say; the counting functions that read cells do too.
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn argument_errors_and_lazy_branches_in_every_family() {
     assert_results_on(

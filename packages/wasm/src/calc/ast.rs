@@ -266,19 +266,11 @@ pub(crate) enum Ast {
     /// A well-formed LAMBDA whose parameter uses are numbered. Calls and the
     /// closures they create share its body.
     #[cfg(feature = "analysis")]
-    #[allow(
-        private_interfaces,
-        reason = "LAMBDA definitions are not part of the public AST API"
-    )]
     Lambda(Rc<LambdaDefinition>),
     /// The literal pattern of a REGEX call, shared by every formula in the
     /// store with the same pattern text. Its compiled programs live as long
     /// as the formulas that hold it.
     #[cfg(feature = "analysis")]
-    #[allow(
-        private_interfaces,
-        reason = "shared patterns are not part of the public AST API"
-    )]
     RegexPattern(Rc<crate::eval::regex_patterns::SharedPattern>),
     /// A name the store does not bind: as parsed, a LET or LAMBDA name, or
     /// a defined name before binding.

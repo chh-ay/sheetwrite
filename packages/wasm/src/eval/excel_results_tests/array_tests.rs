@@ -5,7 +5,7 @@ use super::*;
 /// The TOCOL, TOROW, WRAPROWS, WRAPCOLS, EXPAND, HSTACK, VSTACK and SORTBY
 /// examples, their documented errors, and results read by other functions.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn reshape_functions() {
     let names = r#"{"Ben";"Peter";"Mary";"Sam";"John";"Hillary";"Jenny";"James";"Agnes";"Harry""#;
@@ -148,7 +148,7 @@ fn reshape_functions() {
 /// collinear and horizontal inputs, domains and the size limits, and the
 /// legacy names that read like their successors.
 #[cfg(feature = "analysis")]
-#[allow(clippy::too_many_lines, reason = "one table of formula cases")]
+#[expect(clippy::too_many_lines, reason = "one table of formula cases")]
 #[test]
 fn regression_functions() {
     assert_results_on(
