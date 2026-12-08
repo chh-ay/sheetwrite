@@ -28,7 +28,7 @@ export interface TableRelationship {
   to: TableColumnRef;
 }
 
-/** A model formula evaluated separately in each pivot cell's filter context. */
+/** A DAX formula evaluated separately in each pivot cell's filter context. */
 export interface Measure {
   /** Stable identity, unique in the workbook. */
   id: string;
@@ -36,13 +36,14 @@ export interface Measure {
   name: string;
   /** Home table, used to organize the field list. */
   table: WorkbookTableId;
-  /** Formula with its leading `=` and qualified model-column references. */
+  /** DAX formula with its leading `=`, as Excel's Power Pivot writes it. */
   formula: string;
 }
 
 /**
  * Status of a saved measure, checked from the saved model. It is `missingTable`
- * when its home table is gone, `syntax` when the formula does not parse,
+ * when its home table is gone, `syntax` when the formula is not DAX syntax
+ * (checked once the engine's pivot family has loaded), and
  * `unavailable` for an unknown ID. A reference that does not resolve shows its
  * error in the pivot cells that calculate the measure.
  */

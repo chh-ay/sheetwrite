@@ -51,6 +51,8 @@ mod cells;
 mod convert;
 #[cfg(feature = "analysis")]
 mod data_model;
+#[cfg(feature = "analysis")]
+mod dax;
 #[cfg(feature = "formula-engine")]
 mod derived;
 #[cfg(feature = "formula-engine")]

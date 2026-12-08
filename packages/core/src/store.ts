@@ -494,8 +494,8 @@ export class SheetwriteStore implements Store {
   }
 
   /**
-   * Checks a measure from the saved model on every engine: its home table,
-   * then its formula syntax with the engine's parser. References are
+   * Checks a measure from the saved model: its home table, then its DAX
+   * syntax once the engine's pivot family has loaded. References are
    * checked where the measure is calculated, so pivot cells show those.
    */
   getMeasureStatus(id: string): MeasureStatus {
@@ -503,7 +503,7 @@ export class SheetwriteStore implements Store {
     const measure = findMeasure(workbook.dataModel, id);
     if (!measure) return { status: "unavailable" };
     if (!findTable(workbook.sheets, measure.table)) return { status: "missingTable" };
-    if (getEngine().checkFormulaSyntax(measure.formula) !== undefined) return { status: "syntax" };
+    if (getEngine().checkDaxSyntax(measure.formula) === false) return { status: "syntax" };
     return { status: "ok" };
   }
 

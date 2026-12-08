@@ -45,6 +45,8 @@ pub(crate) struct Relationship {
     pub(crate) id: String,
     pub(crate) from: ColumnRef,
     pub(crate) to: ColumnRef,
+    /// Whether filters follow the relationship without `USERELATIONSHIP`.
+    pub(crate) active: bool,
 }
 
 impl Relationship {
@@ -135,6 +137,7 @@ impl CellStore {
                     table: to_table,
                     column: to_column,
                 },
+                active: true,
             });
         }
         self.relationships = (!relationships.is_empty()).then(|| Box::new(relationships));
@@ -213,6 +216,7 @@ impl CellStore {
                 table: to_table,
                 column: to_column,
             },
+            active: true,
         };
         self.status_record(&relationship).to_vec()
     }
