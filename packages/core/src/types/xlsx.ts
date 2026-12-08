@@ -172,6 +172,18 @@ export interface XlsxFormulaValueExport {
   readonly col: number;
   /** The formula's value, as the grid shows it. */
   readonly value: CellScalar;
+  /**
+   * For a formula that shows `#SPILL!` because something blocks its spill:
+   * the rows and columns the spill would cover. Excel files keep the size
+   * beside the error.
+   */
+  readonly blockedSpill?: { readonly rows: number; readonly cols: number };
+  /**
+   * For a formula that shows `#CALC!` by itself, not passed on from another
+   * cell: why, as the sub-type Excel files keep beside the error (1 a nested
+   * array, 3 an empty array, 24 a LAMBDA that nothing called).
+   */
+  readonly calcSubType?: number;
 }
 
 /**

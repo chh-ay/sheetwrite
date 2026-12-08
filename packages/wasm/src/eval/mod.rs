@@ -5,6 +5,7 @@ pub(crate) mod analysis;
 mod areas;
 mod array;
 mod branches;
+mod calc_reason;
 mod criteria;
 #[cfg(feature = "host-functions")]
 pub(crate) mod custom;
@@ -1337,7 +1338,7 @@ impl CellStore {
                 analysis::lambda::parameter_value(self, pass.results.call_frame(), *depth, *index)
             }
             Ast::RegexPattern(pattern) => Value::text(pattern.text()),
-            _ => Value::Error(FormulaError::Calc),
+            _ => Value::Error(calc_reason::CalcReason::Lambda.error()),
         }
     }
 

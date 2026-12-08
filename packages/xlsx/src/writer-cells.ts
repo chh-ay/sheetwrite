@@ -5,6 +5,14 @@ import { formulaCallsExternalData } from "@sheetwrite/core/external-links";
 import { DYNAMIC_ARRAY_CELL_METADATA } from "./dynamic-array.js";
 import { ERROR_VALUES } from "./external-links.js";
 import { emitWarning, type XlsxCodecContext } from "./resources.js";
+import {
+  isRichErrorCode,
+  RICH_ERROR_CACHED,
+  type RichError,
+  type RichErrorCode,
+  RichErrorValues,
+  SPILL_SUB_TYPES,
+} from "./rich-errors.js";
 import { StylesRegistry } from "./styles.js";
 import type { AbsoluteCell } from "./writer.js";
 import { encodeXstring, escapeXml } from "./xml.js";
@@ -35,6 +43,10 @@ export interface FormulaValue {
   readonly row: number;
   readonly col: number;
   readonly value: CellScalar;
+  /** For a formula whose spill something blocks: the rows and columns it would cover. */
+  readonly blockedSpill?: { readonly rows: number; readonly cols: number };
+  /** For a formula's own `#CALC!`: Excel's sub-type for why. */
+  readonly calcSubType?: number;
 }
 
 /** Columns per row in a `SheetDynamicArrays` key; above any sheet's column count. */
@@ -50,7 +62,9 @@ export interface SheetDynamicArrays {
   /** The installed spills, by `spillKey` of their formula cell. */
   readonly spills: ReadonlyMap<number, SpillOutput>;
   /** Each formula cell's current value, by `spillKey`; written as its cached `<v>`. */
-  readonly values: ReadonlyMap<number, CellScalar>;
+  readonly values: ReadonlyMap<number, FormulaValue>;
+  /** The `spillKey` of each cell a spill covers with an error. */
+  readonly spilledErrors: ReadonlySet<number>;
   /** Set once a cell is written as a dynamic array. */
   written: boolean;
 }
@@ -59,21 +73,90 @@ export interface SheetDynamicArrays {
 const CYCLE_ERROR = "#CYCLE!";
 /** A value still loading from a datasource page; it has no result to cache yet. */
 const LOADING_ERROR = "#GETTING_DATA";
+/** The error Excel 365 saves for a typed `#GETTING_DATA`, which a file cannot hold. */
+const LOADING_ERROR_SAVED = "#N/A";
+
+/** The `t` and `vm` attributes and `<v>` element of a cell's value. */
+interface CellValueXml {
+  readonly type: string;
+  readonly metadata: string;
+  readonly element: string;
+}
+
+const UNCACHED: CellValueXml = { type: "", metadata: "", element: "" };
+
+/** A rich error cell: `#VALUE!` for older readers, and `vm` naming `error`. */
+function rich_error_value(context: XlsxCodecContext, error: RichError): CellValueXml {
+  const metadata = (context.richErrorValues ??= new RichErrorValues()).valueMetadata(error);
+  return { type: ' t="e"', metadata: ` vm="${metadata}"`, element: `<v>${RICH_ERROR_CACHED}</v>` };
+}
 
 /**
- * The `t` attribute and `<v>` element of a formula's cached value, as Excel
- * writes them. A circular reference is cached as Excel shows it, 0 with no
- * error; a loading value is left uncached, and Excel calculates it on load.
+ * Why a formula shows `#SPILL!` or `#CALC!`, as Excel records it: a blocked
+ * spill with its sub-type and size, its own `#CALC!` with its sub-type, or an
+ * error that came from another cell.
  */
-function cached_value(value: CellScalar | undefined): { type: string; element: string } {
-  if (value === undefined || value === null || value === LOADING_ERROR) {
-    return { type: "", element: "" };
+function formula_error(
+  sheet: SheetSnapshot,
+  error: RichErrorCode,
+  formula: FormulaValue | undefined,
+): RichError {
+  if (error === "#CALC!" && formula?.calcSubType !== undefined) {
+    return { kind: "calc", subType: formula.calcSubType };
   }
-  if (value === CYCLE_ERROR) return { type: "", element: "<v>0</v>" };
-  if (typeof value === "number") return { type: "", element: `<v>${value}</v>` };
-  if (typeof value === "boolean") return { type: ' t="b"', element: `<v>${value ? 1 : 0}</v>` };
-  if (Object.hasOwn(ERROR_VALUES, value)) return { type: ' t="e"', element: `<v>${value}</v>` };
-  return { type: ' t="str"', element: `<v>${escapeXml(encodeXstring(value))}</v>` };
+  const blocked = error === "#SPILL!" ? formula?.blockedSpill : undefined;
+  if (formula === undefined || blocked === undefined) return { kind: "propagated", error };
+  const row_end = formula.row + blocked.rows - 1;
+  const col_end = formula.col + blocked.cols - 1;
+  // Excel writes no size for a spill that runs past the sheet's edge.
+  if (row_end >= sheet.rowCount || col_end >= sheet.columns.length) {
+    return { kind: "spill", subType: SPILL_SUB_TYPES.pastEdge, rowOffset: 0, colOffset: 0 };
+  }
+  const meets = (row_start: number, col_start: number, row_last: number, col_last: number) =>
+    row_start <= row_end &&
+    row_last >= formula.row &&
+    col_start <= col_end &&
+    col_last >= formula.col;
+  const sub_type = sheet.tables?.some(({ range }) =>
+    meets(range.start.row, range.start.col, range.end.row, range.end.col),
+  )
+    ? SPILL_SUB_TYPES.table
+    : sheet.merges?.some((merge) => meets(merge.r0, merge.c0, merge.r1, merge.c1))
+      ? SPILL_SUB_TYPES.merged
+      : SPILL_SUB_TYPES.blocked;
+  return {
+    kind: "spill",
+    subType: sub_type,
+    rowOffset: blocked.rows - 1,
+    colOffset: blocked.cols - 1,
+  };
+}
+
+/**
+ * A formula's cached value, as Excel writes it. A circular reference is
+ * cached as Excel shows it, 0 with no error; a loading value is left
+ * uncached, and Excel calculates it on load. `formula` is the formula's
+ * current value from core, which says why it shows `#SPILL!` or `#CALC!`.
+ */
+function cached_value(
+  value: CellScalar | undefined,
+  formula: FormulaValue | undefined,
+  sheet: SheetSnapshot,
+  context: XlsxCodecContext,
+): CellValueXml {
+  if (value === undefined || value === null || value === LOADING_ERROR) return UNCACHED;
+  if (value === CYCLE_ERROR) return { type: "", metadata: "", element: "<v>0</v>" };
+  if (typeof value === "number") return { type: "", metadata: "", element: `<v>${value}</v>` };
+  if (typeof value === "boolean") {
+    return { type: ' t="b"', metadata: "", element: `<v>${value ? 1 : 0}</v>` };
+  }
+  if (isRichErrorCode(value)) {
+    return rich_error_value(context, formula_error(sheet, value, formula));
+  }
+  if (Object.hasOwn(ERROR_VALUES, value)) {
+    return { type: ' t="e"', metadata: "", element: `<v>${value}</v>` };
+  }
+  return { type: ' t="str"', metadata: "", element: `<v>${escapeXml(encodeXstring(value))}</v>` };
 }
 
 /** Column letters by column index, filled as cells are written. */
@@ -130,7 +213,11 @@ export function cellXml(
         sheet: sheet.name,
         cell: reference,
       });
-      const current = arrays.values.get(spillKey(cell.row, cell.col)) ?? null;
+      const current = arrays.values.get(spillKey(cell.row, cell.col))?.value ?? null;
+      if (typeof current === "string" && isRichErrorCode(current)) {
+        const written = rich_error_value(context, { kind: "constant", error: current });
+        return `<c r="${reference}"${style_attribute}${written.type}${written.metadata}>${written.element}</c>`;
+      }
       if (typeof current === "string" && Object.hasOwn(ERROR_VALUES, current)) {
         return `<c r="${reference}"${style_attribute} t="e"><v>${current}</v></c>`;
       }
@@ -145,23 +232,43 @@ export function cellXml(
     const text = escapeXml(encodeXstring(formula));
     const key = spillKey(cell.row, cell.col);
     const spill = value.kind === "formula" ? arrays.spills.get(key) : undefined;
-    const cached = cached_value(spill === undefined ? arrays.values.get(key) : spill.values[0]);
+    const formula_value = arrays.values.get(key);
+    const cached = cached_value(
+      spill === undefined ? formula_value?.value : spill.values[0],
+      spill === undefined ? formula_value : undefined,
+      sheet,
+      context,
+    );
     if (
       spill === undefined &&
       (value.kind !== "formula" || context.arrayFormulas?.has(value.src) !== true)
     ) {
-      return `<c r="${reference}"${style_attribute}${cached.type}><f>${text}</f>${cached.element}</c>`;
+      return `<c r="${reference}"${style_attribute}${cached.type}${cached.metadata}><f>${text}</f>${cached.element}</c>`;
     }
     arrays.written = true;
     const area =
       spill && (spill.rows > 1 || spill.cols > 1)
         ? `${reference}:${cellA1(spill.row + spill.rows - 1, spill.col + spill.cols - 1)}`
         : reference;
-    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
+    return `<c r="${reference}"${style_attribute}${cached.type} cm="${DYNAMIC_ARRAY_CELL_METADATA}"${cached.metadata}><f t="array" ref="${area}">${text}</f>${cached.element}</c>`;
   }
-  // A typed error constant is an error cell, as Excel writes `#N/A` typed in a cell.
-  if (value.kind === "error")
-    return `<c r="${reference}"${style_attribute} t="e"><v>${value.error}</v></c>`;
+  // A typed error constant is an error cell, as Excel writes `#N/A` typed in
+  // a cell. Excel saves a typed `#GETTING_DATA` as `#N/A`, and the newer
+  // errors as rich values; a spill passes them on from another cell.
+  if (value.kind === "error") {
+    const error = value.error;
+    const written = isRichErrorCode(error)
+      ? rich_error_value(context, {
+          kind: arrays.spilledErrors.has(spillKey(cell.row, cell.col)) ? "propagated" : "constant",
+          error,
+        })
+      : {
+          type: ' t="e"',
+          metadata: "",
+          element: `<v>${error === LOADING_ERROR ? LOADING_ERROR_SAVED : error}</v>`,
+        };
+    return `<c r="${reference}"${style_attribute}${written.type}${written.metadata}>${written.element}</c>`;
+  }
   return literal_xml(reference, style_attribute, value.value, context);
 }
 
