@@ -131,7 +131,9 @@ describe("dynamic arrays in XLSX", () => {
 
   // `below` fills A2; a value there blocks a spill. `rich` is the one rich
   // value Excel 16.0 writes for A1's error: the keys of its `_error`
-  // structure, in name order, and their values.
+  // structure, in name order, and their values. Excel calculates always, and
+  // stores `ca="1"` on, a circular formula, a volatile one, a blocked spill
+  // and a formula that reads one, and `aca="1"` too on an array formula.
   it.each([
     ["a number", "=SUM(1,2)", null, '<c r="A1"><f>SUM(1,2)</f><v>3</v></c>', undefined],
     ["a boolean", "=1=1", null, '<c r="A1" t="b"><f>1=1</f><v>1</v></c>', undefined],
@@ -147,22 +149,50 @@ describe("dynamic arrays in XLSX", () => {
       "a circular reference, as Excel's 0",
       "=A1+1",
       null,
-      '<c r="A1"><f>A1+1</f><v>0</v></c>',
+      '<c r="A1"><f ca="1">A1+1</f><v>0</v></c>',
+      undefined,
+    ],
+    [
+      "a volatile formula",
+      "=ROWS(OFFSET(A2,0,0))",
+      null,
+      '<c r="A1"><f ca="1">ROWS(OFFSET(A2,0,0))</f><v>1</v></c>',
+      undefined,
+    ],
+    [
+      "a reader of a volatile formula",
+      "=A2*0",
+      formula("=RAND()"),
+      '<c r="A1"><f ca="1">A2*0</f><v>0</v></c>',
+      undefined,
+    ],
+    [
+      "a volatile dynamic array",
+      "=SEQUENCE(RANDBETWEEN(1,1))",
+      null,
+      '<c r="A1" cm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(RANDBETWEEN(1,1))</f><v>1</v></c>',
       undefined,
     ],
     [
       "a blocked spill's error, with the size it would cover",
       "=SEQUENCE(2)",
       9,
-      '<c r="A1" t="e" cm="1" vm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(2)</f><v>#VALUE!</v></c>',
+      '<c r="A1" t="e" cm="1" vm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(2)</f><v>#VALUE!</v></c>',
       "colOffset=0 errorType=8 rwOffset=1 subType=1",
     ],
     [
       "a spill past the sheet's edge, with no size",
       "=SEQUENCE(3)",
       null,
-      '<c r="A1" t="e" cm="1" vm="1"><f t="array" ref="A1">_xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>',
+      '<c r="A1" t="e" cm="1" vm="1"><f t="array" aca="1" ref="A1" ca="1">_xlfn.SEQUENCE(3)</f><v>#VALUE!</v></c>',
       "colOffset=0 errorType=8 rwOffset=0 subType=3",
+    ],
+    [
+      "a reader of a blocked spill",
+      "=A2",
+      formula("=SEQUENCE(3)"),
+      '<c r="A1" t="e" vm="1"><f ca="1">A2</f><v>#VALUE!</v></c>',
+      "errorType=8 propagated=1",
     ],
     [
       "an empty array's #CALC!",
