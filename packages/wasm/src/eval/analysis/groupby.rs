@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use super::super::calc_reason::CalcReason;
 use super::super::matrix::{optional_ast, EvalMatrix, SPILL_MAX_BYTES, SPILL_MAX_RECOMPUTE_CELLS};
 use super::super::shape::{ArrayShape, Extent};
-use super::super::value::{bool_from_value, compare_values, number_from_value};
+use super::super::value::{bool_from_value, compare_values, number_from_value, text_from_value};
 use super::super::Shapes;
 use super::super::{EvalAt, EvalPass};
 use super::lambda::Slot;
@@ -47,6 +47,8 @@ const AGGREGATORS: &[&str] = &[
 /// against [`SPILL_MAX_RECOMPUTE_CELLS`]; the groups, sorting, output and other
 /// aggregators do.
 const GROUPING_MAX_PLACEMENTS: usize = SPILL_MAX_BYTES / 4;
+/// The label of the grand total when the axis also shows subtotals.
+const GRAND_TOTAL_LABEL: &str = "Grand Total";
 
 /// The sum of one value column over a group's rows. The rows are known by
 /// the address and length of their list: group lists do not change or move
@@ -385,7 +387,10 @@ impl Axis {
                         });
                     }
                 }
-                return Some(if direction < 0 {
+                // A blank key stays last whichever way its field sorts.
+                let blank = matches!(left_fields[field], Value::Blank)
+                    || matches!(right_fields[field], Value::Blank);
+                return Some(if direction < 0 && !blank {
                     order.reverse()
                 } else {
                     order
@@ -416,10 +421,24 @@ impl Axis {
                     &aggregates[right_index][column - self.width],
                 )
             };
-            // The sort values were checked for errors, so the comparison cannot fail.
-            let order = compare_values(left_value, right_value).unwrap_or(Ordering::Equal);
+            // The sort values were checked for errors, so the comparison cannot
+            // fail. A blank key stays last whichever way its field sorts.
+            let (order, blank) = if column < self.width {
+                let blank =
+                    matches!(left_value, Value::Blank) || matches!(right_value, Value::Blank);
+                (compare_group_values(left_value, right_value), blank)
+            } else {
+                (
+                    compare_values(left_value, right_value).unwrap_or(Ordering::Equal),
+                    false,
+                )
+            };
             if order != Ordering::Equal {
-                return if code < 0 { order.reverse() } else { order };
+                return if code < 0 && !blank {
+                    order.reverse()
+                } else {
+                    order
+                };
             }
         }
         Ordering::Equal
@@ -758,21 +777,15 @@ pub(crate) fn evaluate_matrix(
             && values.rows > 1
             && matches!(values.values[0], Value::Text(_))
             && matches!(values.values[values.cols], Value::Number(_)));
-    let show_headers = headers == 2
-        || headers == 3
-        || (headers == -1
-            && (row_fields.cols > 1 || col_fields.as_ref().is_some_and(|fields| fields.cols > 1)));
+    // Excel 16.0.20625 shows headers only when `field_headers` asks for them
+    // (2 or 3), and totals only the grand total by default, at any depth.
+    let show_headers = headers == 2 || headers == 3;
     let relationship = if is_pivot {
         0
     } else {
         context.option(arguments, 7, 0)?
     };
-    let default_row_total = if relationship == 1 {
-        1
-    } else {
-        row_fields.cols.min(2) as i32
-    };
-    let row_total = context.option(arguments, required + 1, default_row_total)?;
+    let row_total = context.option(arguments, required + 1, 1)?;
     let row_sort = sort_codes(
         &mut context,
         arguments,
@@ -781,11 +794,7 @@ pub(crate) fn evaluate_matrix(
         values.cols,
     )?;
     let col_total = if is_pivot {
-        context.option(
-            arguments,
-            7,
-            col_fields.as_ref().ok_or(FormulaError::Value)?.cols.min(2) as i32,
-        )?
+        context.option(arguments, 7, 1)?
     } else {
         0
     };
@@ -847,7 +856,11 @@ pub(crate) fn evaluate_matrix(
     } else {
         None
     };
-    let header_rows = usize::from(show_headers) + column_axis.as_ref().map_or(0, |axis| axis.width);
+    // Shown headers take a row of field names; PIVOTBY's also take a row above
+    // its column items for the column field names.
+    let name_row = usize::from(show_headers && column_axis.is_some());
+    let header_rows =
+        usize::from(show_headers) + name_row + column_axis.as_ref().map_or(0, |axis| axis.width);
     let value_columns = column_axis
         .as_ref()
         .map_or(Some(values.cols), |axis| {
@@ -929,58 +942,43 @@ pub(crate) fn evaluate_matrix(
             }
         }
     }
-    // Cells no label or value fills (the corner above the row labels, and the
-    // labels a total row leaves empty) are empty text. Excel shows them empty,
-    // where a spilled blank would be the cell value 0.
+    // Cells no label or value fills (the corner above the row labels, the
+    // labels a total row leaves empty, and PIVOTBY's cells without rows) are
+    // empty text, as Excel 16.0.20625 shows them.
     let mut output = vec![Value::text(""); cells];
+    let label_row = header_rows.saturating_sub(1) * output_cols;
+    let value_name = |column: usize| header_name(&values, has_headers, column, "Value");
     if show_headers {
-        for (column, header) in output.iter_mut().take(rows.width).enumerate() {
-            *header = if has_headers {
-                row_fields.values[column].clone()
-            } else {
-                Value::text(format!("Row field {}", column + 1))
-            };
+        for column in 0..rows.width {
+            output[label_row + column] = header_name(&row_fields, has_headers, column, "Row Field");
+        }
+        if let Some(fields) = &col_fields {
+            let names: Vec<String> = (0..fields.cols)
+                .map(|column| {
+                    text_from_value(&header_name(fields, has_headers, column, "Column Field"))
+                        .map_or_else(|_| String::new(), |text| text.to_string())
+                })
+                .collect();
+            output[rows.width] = Value::text(names.join(", "));
         }
     }
     if let Some(columns) = &column_axis {
         for (position, &group) in columns.order.iter().enumerate() {
+            let first = rows.width + position * values.cols;
             for field in 0..columns.width {
-                let label = columns.groups[group]
-                    .fields
-                    .get(field)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        if field == columns.groups[group].fields.len() {
-                            Value::text(TOTAL_LABEL)
-                        } else {
-                            Value::text("")
-                        }
-                    });
-                for column in 0..values.cols {
-                    output[field * output_cols + rows.width + position * values.cols + column] =
-                        label.clone();
-                }
+                let label = axis_label(&columns.groups[group].fields, field, col_total);
+                let row = (name_row + field) * output_cols;
+                output[row + first..row + first + values.cols].fill(label);
             }
             if show_headers {
                 for column in 0..values.cols {
-                    output[columns.width * output_cols
-                        + rows.width
-                        + position * values.cols
-                        + column] = if has_headers {
-                        values.values[column].clone()
-                    } else {
-                        Value::text(aggregator.label.as_str())
-                    };
+                    output[label_row + first + column] = value_name(column);
                 }
             }
         }
     } else if show_headers {
         for column in 0..values.cols {
-            output[rows.width + column] = if has_headers {
-                values.values[column].clone()
-            } else {
-                Value::text(aggregator.label.as_str())
-            };
+            output[rows.width + column] = value_name(column);
         }
     } else {
         // No column axis and no header row: the output starts with the rows.
@@ -989,22 +987,17 @@ pub(crate) fn evaluate_matrix(
         let offset = (position + header_rows) * output_cols;
         let group = &rows.groups[row_group];
         for field in 0..rows.width {
-            output[offset + field] = group.fields.get(field).cloned().unwrap_or_else(|| {
-                if field == group.fields.len() {
-                    Value::text(TOTAL_LABEL)
-                } else {
-                    Value::text("")
-                }
-            });
+            output[offset + field] = axis_label(&group.fields, field, row_total);
         }
         if let Some(columns) = &column_axis {
             for (col_position, &col_group) in columns.order.iter().enumerate() {
-                let subset = intersections
-                    .get(&Intersection {
-                        row_group,
-                        col_group,
-                    })
-                    .map_or(&[][..], Vec::as_slice);
+                // A row and column with no source rows in common show nothing.
+                let Some(subset) = intersections.get(&Intersection {
+                    row_group,
+                    col_group,
+                }) else {
+                    continue;
+                };
                 let denominator = match relative {
                     0 => Intersection {
                         row_group: rows.grand,
@@ -1050,6 +1043,29 @@ pub(crate) fn evaluate_matrix(
     let matrix = EvalMatrix::new(output_rows, output_cols, output);
     matrix.validate_bytes()?;
     Ok(matrix)
+}
+
+/// The header of column `column` of `fields`: its first row when the data
+/// has headers, else Excel's generated `Row Field 1`, `Value 1`.
+fn header_name(fields: &EvalMatrix, has_headers: bool, column: usize, generated: &str) -> Value {
+    if has_headers {
+        fields.values[column].clone()
+    } else {
+        Value::text(format!("{generated} {}", column + 1))
+    }
+}
+
+/// The label of a group at level `field` of its axis: its key, or for a
+/// total, `Total` (`Grand Total` when the axis also shows subtotals) in the
+/// grand total's first field and nothing in a subtotal's remaining fields,
+/// as Excel 16.0.20625 labels them.
+fn axis_label(fields: &[Value], field: usize, total_depth: i32) -> Value {
+    match fields.get(field) {
+        Some(key) => key.clone(),
+        None if field == 0 && total_depth.unsigned_abs() > 1 => Value::text(GRAND_TOTAL_LABEL),
+        None if field == 0 => Value::text(TOTAL_LABEL),
+        None => Value::text(""),
+    }
 }
 
 #[cfg(test)]
@@ -1104,10 +1120,11 @@ mod tests {
             assert_eq!(store.get_cell(sheet, 1, column).num(), 175.0 / 70_000.0);
         }
         assert_eq!(store.get_cell(sheet, 1, 11).num(), 700.0 / 70_000.0);
-        // After the header: 100 products, 10 region subtotals, then the total.
+        // After the header: 100 products, 10 region subtotals, then the total,
+        // `Grand Total` as Excel labels it beside subtotals.
         assert_eq!(
             store.get_cell(sheet, 111, 5).string().as_deref(),
-            Some("Total")
+            Some("Grand Total")
         );
         assert_eq!(store.get_cell(sheet, 111, 11).num(), 1.0);
         // At about 19 operations per source row, this call would pass the operation cap

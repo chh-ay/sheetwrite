@@ -32,7 +32,7 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::eval::analysis::grouping::{
-    compare_group_values, key_part, range_number, KeyPart, TOTAL_LABEL,
+    compare_group_values, key_part, range_number, same_group_value, KeyPart, TOTAL_LABEL,
 };
 use crate::eval::Wildcard;
 use crate::float_text::NumberText;
@@ -289,11 +289,11 @@ impl PivotFilter {
     /// Whether `value` passes; `folded` is a reused case-fold buffer.
     pub(crate) fn keeps(&self, value: &Value, folded: &mut String) -> bool {
         let indices = match value {
-            Value::Text(text) if !text.is_empty() => {
+            Value::Text(text) => {
                 fold_case(text, folded);
                 self.text_buckets.get(folded.as_str())
             }
-            Value::Text(_) | Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
+            Value::Number(_) | Value::Bool(_) | Value::Blank | Value::Error(_) => {
                 match key_part(value) {
                     Ok(part) => self.buckets.get(&part),
                     Err(_) => return false,
@@ -301,9 +301,8 @@ impl PivotFilter {
             }
         };
 
-        // Equal keys share a bucket, but a bucket may also hold unequal
-        // values (blank, zero, FALSE and empty text share one), so compare
-        // within it.
+        // Text that folds to one key shares a bucket, but differs in case only
+        // up to the fold, so compare within it.
         indices.is_some_and(|bucket| {
             bucket
                 .iter()
@@ -915,7 +914,7 @@ impl Axis {
         let mut changed = false;
         for (level, value) in keys.iter().enumerate() {
             // The caller reported key errors before grouping, so no key here is one.
-            let part = key_part(value).unwrap_or(KeyPart::Zero);
+            let part = key_part(value).unwrap_or(KeyPart::Blank);
             let hash = key_hash(parent, &part);
             let group = if let Some(group) = self.find(parent, hash, value) {
                 let entry = &mut self.groups[group as usize];
@@ -1062,7 +1061,7 @@ impl Axis {
     fn remove(&mut self, group: u32) {
         let entry = &self.groups[group as usize];
         // A group's label is one of its rows' keys, never an error.
-        let part = key_part(&entry.label).unwrap_or(KeyPart::Zero);
+        let part = key_part(&entry.label).unwrap_or(KeyPart::Blank);
         let hash = key_hash(entry.parent, &part);
         let next = entry.next_same_hash;
 
@@ -2943,7 +2942,7 @@ impl PivotCache {
     }
 
     /// The child of `parent` at axis level `level` whose item, as the output
-    /// shows it, equals `item` without case.
+    /// shows it or by its key (Excel's sort scopes name a year by its key), equals `item`.
     fn child_shown_as(
         &self,
         on_rows: bool,
@@ -2958,8 +2957,7 @@ impl PivotCache {
                 let shown = self.shown_label(on_rows, level, entry.label.clone());
                 (entry.parent == parent
                     && entry.rows > 0
-                    && key_part(&shown).is_ok()
-                    && compare_group_values(&shown, item).is_eq())
+                    && (same_group_value(&shown, item) || same_group_value(&entry.label, item)))
                 .then_some(group)
             })
     }

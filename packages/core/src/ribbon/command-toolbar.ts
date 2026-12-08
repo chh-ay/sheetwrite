@@ -202,7 +202,7 @@ function render_custom(
 
 function separator(): HTMLElement {
   return h("span", {
-    className: "sheetwrite-separator",
+    class: "sheetwrite-separator",
     role: "separator",
     "aria-orientation": "vertical",
   });
@@ -242,7 +242,7 @@ export class CommandToolbar {
 
     // A dense token scope: every control inside derives from its inputs.
     this.element = h("div", {
-      className: `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`,
+      class: `sheetwrite-scope sheetwrite-command-toolbar ${options.className}`,
       "data-density": "compact",
       role: "toolbar",
       "aria-label": options.label,

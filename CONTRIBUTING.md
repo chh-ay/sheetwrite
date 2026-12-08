@@ -109,6 +109,53 @@ they cannot check:
   A faster engine path that TypeScript does not call does not make the
   product faster.
 
+## Building UI
+
+Core's chrome builds its DOM with two helpers from `packages/core/src/dom.ts`:
+`h` for HTML and `s` for SVG. They create real nodes directly, with no virtual
+DOM. `bun run lint` fails on `document.createElement` or `createElementNS`
+anywhere else in `packages/core/src`. The exceptions are the paint modules the
+render worker shares (`canvas-paint.ts`, `cell-fill-paint.ts`), listed with
+their reason in `.oxlintrc.json`. The framework packages keep their framework's
+rendering.
+
+```ts
+const remove = h(
+  "button",
+  {
+    type: "button",
+    class: ["sheetwrite-button", is_danger && "sheetwrite-danger"],
+    "aria-label": "Delete rule",
+    on: { click: (event) => delete_rule(event.shiftKey) },
+  },
+  h("span", { class: "sheetwrite-icon-slot", "aria-hidden": "true" }),
+  label,
+);
+const glyph = s("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, s("path", { d: PATH }));
+```
+
+- **Props** are the element's own writable properties (`type`, `hidden`,
+  `tabIndex`, `htmlFor`…), plus `role`, `aria-*` and `data-*` attributes. A
+  readonly property, a method or an unknown key does not compile. A null or
+  undefined value is skipped. A string in place of the props is the class.
+- **`class`** is a string or a list; false, null and undefined entries are
+  skipped.
+- **`on`** attaches listeners by event type, each typed by its event
+  (`click` gets a `MouseEvent`). `onclick` and the other handler properties
+  are not props.
+- **`style`** is an object of camelCase CSS properties and `"--name"` custom
+  properties, never a string.
+- **Children** are nodes, strings and numbers; false, null and undefined are
+  skipped, so a conditional child needs no empty string.
+- **`s`** sets every key but `class`, `style` and `on` as an attribute, from
+  the attributes the chrome draws with. Add a name to `SvgAttribute` in
+  `dom.ts` when a drawing needs one.
+
+Set up a new element through its props instead of `setAttribute` or
+`className` calls after `h`. Calls that change a live element's state stay as
+they are. `bun run src/dom-bench.ts` in `bench/` compares `h` with the same
+element built by hand; `h` stays within 5 % of it.
+
 ## Naming
 
 A camelCase name marks the public API. Everything internal is snake_case, so

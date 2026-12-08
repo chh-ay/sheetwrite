@@ -3,6 +3,8 @@ import type {
   ChartDash,
   ChartDataLabels,
   ChartLine,
+  ChartLineCap,
+  ChartLineCompound,
   ChartMarkerSymbol,
   ChartSeriesView,
   ReadonlyChartDefinition,
@@ -59,8 +61,46 @@ export function strokeAttributes(
     ...(pattern.length === 0
       ? {}
       : { "stroke-dasharray": pattern.map((share) => share * (pixels ?? 1)).join(" ") }),
+    ...(line?.cap === undefined ? {} : { "stroke-linecap": LINE_CAPS[line.cap] }),
+    ...(line?.join === undefined ? {} : { "stroke-linejoin": line.join }),
   };
 }
+
+/** SVG's names for the Format pane's Cap types. */
+const LINE_CAPS: Readonly<Record<ChartLineCap, string>> = {
+  flat: "butt",
+  square: "square",
+  round: "round",
+};
+
+/**
+ * The strokes of a Compound type, as offsets across the line and widths, each
+ * a share of the line's width: Double is two thirds apart, Triple three
+ * fifths, and Thick Thin and Thin Thick a half and a quarter with a quarter
+ * between them, as DrawingML lays out `cmpd`.
+ */
+export const COMPOUND_STROKES: Readonly<
+  Record<ChartLineCompound, ReadonlyArray<{ readonly offset: number; readonly width: number }>>
+> = {
+  single: [{ offset: 0, width: 1 }],
+  double: [
+    { offset: -1 / 3, width: 1 / 3 },
+    { offset: 1 / 3, width: 1 / 3 },
+  ],
+  triple: [
+    { offset: -2 / 5, width: 1 / 5 },
+    { offset: 0, width: 1 / 5 },
+    { offset: 2 / 5, width: 1 / 5 },
+  ],
+  thickThin: [
+    { offset: -1 / 4, width: 1 / 2 },
+    { offset: 3 / 8, width: 1 / 4 },
+  ],
+  thinThick: [
+    { offset: -3 / 8, width: 1 / 4 },
+    { offset: 1 / 4, width: 1 / 2 },
+  ],
+};
 
 /** Fill and stroke attributes of a chart or plot area, or null when it has no format. */
 export function areaAttributes(
@@ -74,7 +114,7 @@ export function areaAttributes(
 }
 
 /** Marker symbols drawn with a stroke instead of a fill. */
-const STROKED_SYMBOLS: ReadonlySet<ChartMarkerSymbol> = new Set(["x", "star", "dash", "plus"]);
+const STROKED_SYMBOLS: ReadonlySet<ChartMarkerSymbol> = new Set(["x", "star", "plus"]);
 
 export function isStrokedSymbol(symbol: ChartMarkerSymbol): boolean {
   return STROKED_SYMBOLS.has(symbol);
@@ -95,7 +135,8 @@ export function markerPath(symbol: ChartMarkerSymbol, x: number, y: number, size
     case "star":
       return `${markerPath("x", x, y, size)}M${x} ${y - half}L${x} ${y + half}`;
     case "dash":
-      return `M${x - half} ${y}L${x + half} ${y}`;
+      // A filled bar as wide as the marker and a quarter as tall, as Excel draws it.
+      return `M${x - half} ${y - size / 8}h${size}v${size / 4}h${-size}Z`;
     case "plus":
       return `M${x - half} ${y}L${x + half} ${y}M${x} ${y - half}L${x} ${y + half}`;
     case "dot":

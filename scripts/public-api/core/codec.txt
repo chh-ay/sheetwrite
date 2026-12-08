@@ -5,7 +5,10 @@ variable CHART_AUTOMATIC_LEGEND
   "bottom"
 
 variable CHART_AUTOMATIC_LINE_POINTS
-  1.5
+  2.25
+
+variable CHART_AUTOMATIC_MARKER_BORDER_POINTS
+  0.75
 
 variable CHART_AUTOMATIC_MARKER_POINTS
   5
@@ -248,6 +251,9 @@ function numberFormatDateKind
   (format: string | undefined): "date"
     | "time"
     | null
+
+function pivotValueCaption
+  (aggregation: PivotAggregation, fieldName: string): string
 
 function pivotValueNumberFormat
   (value: PivotValueField): string

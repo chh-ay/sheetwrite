@@ -55,7 +55,7 @@ const TEXT_EDITING_KEYS = /^(a|c|v|x|y|z|arrow.*|home|end|backspace|delete)$/;
 let panel_count = 0;
 
 function button(class_name: string, text: string, label?: string): HTMLButtonElement {
-  return h("button", { className: class_name, type: "button", "aria-label": label }, text);
+  return h("button", { class: class_name, type: "button", "aria-label": label }, text);
 }
 
 /** A row or cell of the commands table, with its role spelled out (see the table). */
@@ -65,9 +65,9 @@ function table_part<K extends "tr" | "th" | "td">(
   role: string,
   text?: string,
 ): HTMLElementTagNameMap[K] {
-  const node = h(tag, class_name || null);
+  // A generic tag's props cannot be checked, so the role is set after.
+  const node = h(tag, class_name || null, text);
   node.setAttribute("role", role);
-  if (text !== undefined) node.textContent = text;
   return node;
 }
 
@@ -134,59 +134,77 @@ class KeyboardSettingsPanel {
     this.body = h("div", "sheetwrite-keys");
 
     const toolbar = h("div", "sheetwrite-keys-toolbar");
-    this.search = h("input", "sheetwrite-input sheetwrite-keys-search");
-    this.search.type = "search";
-    this.search.placeholder = "Search, or press keys";
-    this.search.autocomplete = "off";
-    this.search.spellcheck = false;
-    this.search.setAttribute("aria-label", "Search commands or press keys");
-    this.search.setAttribute("aria-describedby", `${id}-hint`);
-    this.search.setAttribute("aria-controls", `${id}-table`);
-    this.search.addEventListener("input", () => {
-      this.query = this.search.value;
-      this.pressed = null;
-      this.render();
+    this.search = h("input", {
+      class: "sheetwrite-input sheetwrite-keys-search",
+      type: "search",
+      placeholder: "Search, or press keys",
+      autocomplete: "off",
+      spellcheck: false,
+      "aria-label": "Search commands or press keys",
+      "aria-describedby": `${id}-hint`,
+      "aria-controls": `${id}-table`,
+      on: {
+        input: () => {
+          this.query = this.search.value;
+          this.pressed = null;
+          this.render();
+        },
+      },
     });
 
-    const changed_label = h("label", "sheetwrite-choice sheetwrite-keys-filter");
-    const changed_only = h("input", "sheetwrite-check");
-    changed_only.type = "checkbox";
-    changed_only.setAttribute("aria-label", "Show changed only");
-    changed_only.addEventListener("change", () => {
-      this.changed_only = changed_only.checked;
-      this.render();
+    const changed_only = h("input", {
+      class: "sheetwrite-check",
+      type: "checkbox",
+      "aria-label": "Show changed only",
+      on: {
+        change: () => {
+          this.changed_only = changed_only.checked;
+          this.render();
+        },
+      },
     });
-    changed_label.append(changed_only, " Show changed only");
+    const changed_label = h(
+      "label",
+      "sheetwrite-choice sheetwrite-keys-filter",
+      changed_only,
+      " Show changed only",
+    );
     this.count = h("span", "sheetwrite-keys-count");
     toolbar.append(this.search, changed_label, this.count);
 
     const hint = h(
       "p",
-      "sheetwrite-keys-hint",
+      { class: "sheetwrite-keys-hint", id: `${id}-hint` },
       this.fixed
         ? "Your app handles the keys itself, so they can't be changed here."
         : "Type a name or keys, or press keys to find the command that uses them. Excel's keys are the defaults. F6 and Shift+F6 always move to the next or previous part of the window, and out of the grid.",
     );
-    hint.id = `${id}-hint`;
 
-    this.prompt = h("div", "sheetwrite-card sheetwrite-keys-conflict");
-    this.prompt.dataset.tone = "accent";
-    this.prompt.setAttribute("role", "group");
-    this.prompt.setAttribute("aria-labelledby", `${id}-conflict`);
-    this.prompt.hidden = true;
-    this.prompt_text = h("p", "sheetwrite-keys-conflict-text");
-    this.prompt_text.id = `${id}-conflict`;
+    this.prompt_text = h("p", { class: "sheetwrite-keys-conflict-text", id: `${id}-conflict` });
     this.prompt_buttons = h("div", "sheetwrite-keys-conflict-buttons");
-    this.prompt.append(this.prompt_text, this.prompt_buttons);
+    this.prompt = h(
+      "div",
+      {
+        class: "sheetwrite-card sheetwrite-keys-conflict",
+        "data-tone": "accent",
+        role: "group",
+        "aria-labelledby": `${id}-conflict`,
+        hidden: true,
+      },
+      this.prompt_text,
+      this.prompt_buttons,
+    );
 
     this.scroll = h("div", "sheetwrite-surface sheetwrite-keys-scroll");
     this.empty = h("p", "sheetwrite-keys-empty");
     // Explicit table roles: on a phone the rows stack as grids, and a table
     // laid out that way loses its native semantics in some browsers.
-    const table = h("table", "sheetwrite-keys-table");
-    table.id = `${id}-table`;
-    table.setAttribute("role", "table");
-    table.setAttribute("aria-label", "Commands and their keys");
+    const table = h("table", {
+      class: "sheetwrite-keys-table",
+      id: `${id}-table`,
+      role: "table",
+      "aria-label": "Commands and their keys",
+    });
     const head = h("thead", { role: "rowgroup" });
     const head_row = h("tr", { role: "row" });
     for (const text of ["Command", "Keys"]) {
@@ -206,8 +224,7 @@ class KeyboardSettingsPanel {
     this.scroll.append(table);
 
     const toast = h("div", "sheetwrite-keys-toast");
-    this.message = h("p", "sheetwrite-keys-message");
-    this.message.setAttribute("role", "status");
+    this.message = h("p", { class: "sheetwrite-keys-message", role: "status" });
     this.undo_button = button("sheetwrite-button sheetwrite-keys-undo", "Undo");
     this.undo_button.hidden = true;
     this.undo_button.addEventListener("click", () => {

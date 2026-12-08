@@ -1,5 +1,6 @@
 import type { ClipboardController } from "./clipboard-controller.js";
 import type { DocumentController } from "./document-controller.js";
+import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import type { ReadWindowController } from "./read-window-controller.js";
@@ -77,10 +78,11 @@ export async function replaceDocument(
  * the work settles, unless something else already holds it.
  */
 function show_busy_status(element: HTMLElement): () => void {
-  const status = document.createElement("div");
-  status.className = "sheetwrite-action-status sheetwrite-busy-status";
-  status.setAttribute("role", "status");
-  status.textContent = "Opening workbook…";
+  const status = h(
+    "div",
+    { class: "sheetwrite-action-status sheetwrite-busy-status", role: "status" },
+    "Opening workbook…",
+  );
   element.appendChild(status);
   const marks_busy = !element.hasAttribute("aria-busy");
   if (marks_busy) element.setAttribute("aria-busy", "true");

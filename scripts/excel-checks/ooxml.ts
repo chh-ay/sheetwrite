@@ -185,11 +185,20 @@ function unzip(bytes: Uint8Array): { entries: Map<string, Uint8Array>; newest?: 
   return newest === undefined ? { entries } : { entries, newest };
 }
 
+/** The metadata type whose value metadata blocks name rich values. */
+const RICH_VALUE_TYPE = "XLRICHVALUE";
+/** The error of each `errorType` Excel writes as a rich value. */
+const RICH_ERROR_TYPES: Readonly<Record<string, string>> = {
+  "8": "#SPILL!",
+  "13": "#CALC!",
+};
+
 /** An XLSX package, read once. */
 export class XlsxPackage {
   private readonly files: Map<string, Uint8Array>;
   private shared_strings: string[] | undefined;
   private sheet_paths: Map<string, string> | undefined;
+  private read_rich_errors: readonly (string | undefined)[] | undefined;
   /** The newest time the ZIP entries record, in milliseconds since 1970, read as UTC. */
   readonly newestEntryTime: number | undefined;
 
@@ -266,6 +275,46 @@ export class XlsxPackage {
     return this.shared_strings;
   }
 
+  /**
+   * The newer error each value metadata block names, by block (a cell's `vm`
+   * less 1). Excel saves `#SPILL!` and `#CALC!` as `#VALUE!` in `<v>`, with
+   * `vm` naming a rich value whose `_error` structure gives the error type
+   * ([MS-XLSX] 2.3.6); undefined for a block that names another value.
+   */
+  private rich_errors(): readonly (string | undefined)[] {
+    if (this.read_rich_errors !== undefined) return this.read_rich_errors;
+    const metadata = childOf(this.xml("xl/metadata.xml"), "metadata");
+    const type_names = childrenOf(childOf(metadata, "metadataTypes"), "metadataType").map(
+      (type) => type.attributes.name,
+    );
+    const future = childrenOf(metadata, "futureMetadata").find(
+      (block) => block.attributes.name === RICH_VALUE_TYPE,
+    );
+    const value_indexes = childrenOf(future, "bk").map(
+      (block) => descendants(block, "rvb")[0]?.attributes.i,
+    );
+    const structures = childOf(this.xml("xl/richData/rdrichvaluestructure.xml"), "rvStructures");
+    const error_type_positions = childrenOf(structures, "s").map((structure) =>
+      structure.attributes.t === "_error"
+        ? childrenOf(structure, "k").findIndex((key) => key.attributes.n === "errorType")
+        : -1,
+    );
+    const values = childrenOf(childOf(this.xml("xl/richData/rdrichvalue.xml"), "rvData"), "rv");
+    const errors = values.map((value) => {
+      const position = error_type_positions[Number(value.attributes.s)] ?? -1;
+      const error_type = position < 0 ? undefined : childrenOf(value, "v")[position]?.text;
+      return error_type === undefined ? undefined : RICH_ERROR_TYPES[error_type];
+    });
+    this.read_rich_errors = childrenOf(childOf(metadata, "valueMetadata"), "bk").map((block) => {
+      const record = childrenOf(block, "rc").find(
+        (candidate) => type_names[Number(candidate.attributes.t) - 1] === RICH_VALUE_TYPE,
+      );
+      const index = record === undefined ? undefined : value_indexes[Number(record.attributes.v)];
+      return index === undefined ? undefined : errors[Number(index)];
+    });
+    return this.read_rich_errors;
+  }
+
   /** The cells of sheet `name` by A1 reference. */
   cells(name: string): Map<string, FileCell> {
     const path = this.sheetPath(name);
@@ -287,7 +336,9 @@ export class XlsxPackage {
               ? raw === "1"
                 ? "TRUE"
                 : "FALSE"
-              : raw;
+              : type === "e" && cell.attributes.vm !== undefined
+                ? (this.rich_errors()[Number(cell.attributes.vm) - 1] ?? raw)
+                : raw;
       const formula_element = childOf(cell, "f");
       const formula = formula_element?.text;
       const array_ref =

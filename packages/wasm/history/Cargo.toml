@@ -97,7 +97,7 @@ else_if_without_else = "warn"
 # abbreviated names, field order and commented-out code.
 disallowed_names = "warn"
 excessive_nesting = "warn"
-fn_params_excessive_bools = "warn"
+fn_params_excessive_bools = "deny"
 inconsistent_struct_constructor = "deny"
 min_ident_chars = "warn"
 

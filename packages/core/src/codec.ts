@@ -19,6 +19,7 @@ export {
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_LEGEND,
   CHART_AUTOMATIC_LINE_POINTS,
+  CHART_AUTOMATIC_MARKER_BORDER_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
 } from "./chart-automatic.js";
@@ -64,6 +65,7 @@ export { numberFormatDateKind } from "./number-format-kind.js";
 export {
   PIVOT_CALCULATED_FIELD_BASE,
   PIVOT_GROUP_FIELD_BASE,
+  pivotValueCaption,
   pivotValueNumberFormat,
 } from "./pivot-calculations.js";
 export { validateSheetName } from "./sheet-name.js";

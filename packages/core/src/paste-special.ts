@@ -298,7 +298,7 @@ function choice_group(
   for (const [value, text, key] of choices) {
     const radio = h("input", {
       type: "radio",
-      className: "sheetwrite-radio",
+      class: "sheetwrite-radio",
       name,
       value,
       accessKey: key,
@@ -337,7 +337,7 @@ export async function pasteSpecialDialog(
   );
   const checks = h("div", "sheetwrite-dialog-row sheetwrite-paste-special-checks");
   const checkbox = (text: string, key: string): HTMLInputElement => {
-    const box = h("input", { type: "checkbox", className: "sheetwrite-check", accessKey: key });
+    const box = h("input", { type: "checkbox", class: "sheetwrite-check", accessKey: key });
     checks.append(
       h("label", "sheetwrite-dialog-choice sheetwrite-choice", box, access_label(text, key)),
     );

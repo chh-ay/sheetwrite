@@ -294,7 +294,7 @@ export function dataValidationDialog(
     field("Error message", error_message),
   );
 
-  const status = h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  const status = h("p", { class: "sheetwrite-dialog-error", role: "alert" });
   body.append(tabs.list, ...tabs.panels, status);
   tabs.show(0);
   sync_settings();

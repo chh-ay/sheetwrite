@@ -113,7 +113,7 @@ function render_chart_panel(
   // any radio group, and each selection is one change.
   const kind_section = panelSection("Chart type");
   const kinds = h("div", {
-    className: "sheetwrite-panel-kinds",
+    class: "sheetwrite-panel-kinds",
     role: "radiogroup",
     "aria-label": "Chart type",
   });
@@ -122,7 +122,7 @@ function render_chart_panel(
       "button",
       {
         type: "button",
-        className: "sheetwrite-panel-kind",
+        class: "sheetwrite-panel-kind",
         role: "radio",
         "data-kind": kind,
         "data-focus-key": `kind-${kind}`,
