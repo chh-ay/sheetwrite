@@ -8,7 +8,7 @@ use wasm_bindgen::prelude::*;
 use crate::calc::{
     ast_contains_sheet_span, bind_sheet_refs, external_name_key, has_unresolved_local_sheets,
     moved_index, moved_span, parse, parse_bound_with_features, place_span, sheet_name_key,
-    shift_range, Ast, NamedRangeRef, ParseFeatures, StructuredRef, WrittenNames,
+    shift_range, Ast, NamedRangeRef, ParseFeatures, ParsedFormula, StructuredRef, WrittenNames,
 };
 use crate::cell_move::CellMove;
 use crate::cells::{
@@ -1785,14 +1785,12 @@ impl CellStore {
             row: formula_row,
             col: formula_col,
         };
-        #[expect(clippy::map_err_ignore, reason = "an unparsable formula is #VALUE!")]
-        let (mut ast, features) = parse_bound_with_features(
+        let ParsedFormula { mut ast, features } = parse_bound_with_features(
             source,
             &|name| self.sheet_handle(name),
             &|span| place_span(span, &self.tab_order()),
             &|written| self.bindings.tables.bind(written, at),
-        )
-        .map_err(|_| FormulaError::Value)?;
+        )?;
 
         if features.names {
             ast = self.bind_formula_names(ast, formula_sheet);

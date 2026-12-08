@@ -1099,6 +1099,8 @@ interface DashboardItemExport
     readonly id: string;
     readonly cells: readonly (readonly CellScalar[])[];
     readonly numberFormats: readonly (readonly (string | null)[])[];
+    readonly headerRows?: number;
+    readonly labelCols?: number;
     readonly chart?: ChartView;
   }
 
