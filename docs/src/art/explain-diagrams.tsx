@@ -114,7 +114,7 @@ export function FunctionFamiliesDiagram() {
   return (
     <TileFigure
       columns={2}
-      note="A formula whose family is still loading shows `#LOADING!`, then calculates."
+      note="A formula whose family is still loading shows `#GETTING_DATA`, then calculates."
       text={{
         title: "Where the functions run",
         description:

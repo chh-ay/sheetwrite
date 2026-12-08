@@ -73,7 +73,7 @@ Two error values are Sheetwrite's own. Excel has neither, so a workbook that sho
 | Error | Sheetwrite shows it when | Excel instead | In an XLSX export |
 | --- | --- | --- | --- |
 | `#CYCLE!` | A formula refers to its own cell, directly or through other formulas, and [iterative calculation](/docs/features/formulas/iterative-calculation/) is off | Warns about the circular reference and shows 0 or the cell's last calculated value ([Remove or allow a circular reference](https://support.microsoft.com/en-us/excel/remove-or-allow-a-circular-reference-in-excel)) | The formula, with 0 as its saved result, as Excel shows it |
-| `#LOADING!` | A formula reads [datasource](/docs/features/data/datasources/) cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet | Has no unloaded cells. Its nearest error, `#BUSY!`, marks a formula that waits for a slow resource, such as values from an external workbook link ([How to correct a #BUSY! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-busy-error)) | The formula without a saved result, so Excel calculates it when it opens the file |
+| `#GETTING_DATA` | A formula reads [datasource](/docs/features/data/datasources/) cells that have not loaded yet, or calls a function whose [engine family](/docs/start/engine-families/) has not loaded yet | Has no unloaded cells. Its nearest error, `#BUSY!`, marks a formula that waits for a slow resource, such as values from an external workbook link ([How to correct a #BUSY! error](https://support.microsoft.com/en-us/excel/how-to-correct-a-busy-error)) | The formula without a saved result, so Excel calculates it when it opens the file |
 
 ## Transactions and snapshots
 

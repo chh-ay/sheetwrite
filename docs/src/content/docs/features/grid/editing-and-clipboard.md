@@ -106,7 +106,7 @@ An unknown function name is not a syntax error: `=SUMM(A1:A3)` is stored and the
 
 ### Typing an error value
 
-As in Excel, typing one of the seven error constants, `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!` or `#N/A`, in any letter case, stores that error value, not text: `=ISNA(A1)` is `TRUE` for a typed `#N/A`, and `=SUM(A1:A3)` returns it. A leading apostrophe (`'#N/A`) or the Text format (`@`) keeps it as text. Excel's newer errors, such as `#SPILL!`, stay text when typed. Copy and paste, Paste Values, the fill handle and Ctrl+D keep a typed error an error, and pasting `#N/A` from another app reads it as typed.
+As in Excel, typing one of the error constants, `#NULL!`, `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#NUM!`, `#N/A`, `#SPILL!`, `#CALC!` or `#GETTING_DATA`, in any letter case, stores that error value, not text: `=ISNA(A1)` is `TRUE` for a typed `#N/A`, and `=SUM(A1:A3)` returns it. A leading apostrophe (`'#N/A`) or the Text format (`@`) keeps it as text. A formula cannot contain `#SPILL!` or `#CALC!`: Excel refuses `=#SPILL!` as it is entered, and so does the grid. Copy and paste, Paste Values, the fill handle and Ctrl+D keep a typed error an error, and pasting `#N/A` from another app reads it as typed.
 
 ### AutoComplete
 

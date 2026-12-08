@@ -25,6 +25,7 @@ import { EXCEL_TEXT_LAYOUT } from "../src/excel-text-layout.js";
 import { DEFAULT_THEME, initSheetwrite } from "../src/grid.js";
 import { listButtonRect } from "../src/overlay-painter.js";
 import { SheetwriteStore } from "../src/store.js";
+import { KIND_ERROR, KIND_STRING } from "../src/store/wire-tags.js";
 import type { CellStyle, RenderLayout, Theme, Viewport, VisibleWindowView } from "../src/types.js";
 
 // happy-dom has no 2D canvas context, so paint against a recording stub and
@@ -289,9 +290,9 @@ it.each([
     painted: ["1234.6", "1E+11", "######"],
   },
   {
-    name: "paints a loading cell as a static bar instead of its #LOADING! text",
+    name: "paints a loading cell as a static bar instead of its #GETTING_DATA text",
     column: { width: 100, type: "text" as const },
-    values: ["#LOADING!", "Ready"],
+    values: ["#GETTING_DATA", "Ready"],
     styles: [{}, {}],
     painted: ["Ready"],
   },
@@ -299,6 +300,33 @@ it.each([
   const ctx = paint_column(styles, values, column);
   const texts = ctx.fillTexts.filter((call) => call.y > HEADER_HEIGHT).map((call) => call.text);
   expect(texts).toEqual([...painted]);
+});
+
+// Excel 16.0.20625 shows `#########` for #GETTING_DATA at the default width
+// and `####` for #DIV/0! in a narrow column, as for a number, while text
+// that reads `#DIV/0!` spills on. A value still loading paints its bar.
+it("fills an error value too wide for its cell with #, as a number, and text spills", () => {
+  // 60 px wide: 48 px for text, 6 characters at the stub's 7 px each.
+  const view: VisibleWindowView = {
+    sheet: "s1",
+    stringPoolEpoch: 0,
+    rows: { start: 0, end: 5 },
+    cols: [0],
+    values: ["#DIV/0!", "#N/A", "#DIV/0!", "#GETTING_DATA", "#GETTING_DATA"],
+    styleIds: new Uint32Array(5),
+    styles: [{}],
+    // The fourth is a typed constant; the fifth a formula still loading.
+    valueKinds: Uint8Array.from([KIND_STRING, KIND_STRING, KIND_STRING, KIND_ERROR, KIND_STRING]),
+    stringLocalIds: Int32Array.from([0, 1, -1, 2, 2]),
+    localStrings: ["#DIV/0!", "#N/A", "#GETTING_DATA"],
+  };
+  const layout: RenderLayout = {
+    ...make_layout([{ key: "a", header: "A", width: 60, type: "general" }]),
+    totalRows: 5,
+  };
+  const ctx = render(view, layout, { ...UNIFORM_VIEWPORT, height: 1_000 });
+  const texts = ctx.fillTexts.filter((call) => call.y > HEADER_HEIGHT).map((call) => call.text);
+  expect(texts).toEqual(["######", "#N/A", "#DIV/0!", "######"]);
 });
 
 it("examines only visible merge intersections with thousands offscreen", () => {

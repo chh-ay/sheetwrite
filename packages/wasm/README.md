@@ -14,7 +14,7 @@ The package boundary selects a browser loader with no Node imports or a Node loa
 
 ## Engine families
 
-The primary module holds the common functions. Thirteen families load on demand: `stats`, `finance`, `engineering`, `math`, `array`, `lambda`, `text`, `dates`, `database`, `pivot`, `xlsx`, `memory` and `functions`. A call to a function whose family has not loaded returns `#LOADING!` and records the family; `families.loadPending()` loads what the engine asked for, `families.load(names)` loads named families, and `families.onResident(listener)` reports each arrival so the caller can recalculate. `FAMILY_NAMES` lists the families. In the browser each family is `pkg/families/<name>.wasm`, which bundlers copy through `new URL(..., import.meta.url)`; Node loads every family when the engine loads. Core does this for you; see [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/).
+The primary module holds the common functions. Thirteen families load on demand: `stats`, `finance`, `engineering`, `math`, `array`, `lambda`, `text`, `dates`, `database`, `pivot`, `xlsx`, `memory` and `functions`. A call to a function whose family has not loaded returns `#GETTING_DATA` and records the family; `families.loadPending()` loads what the engine asked for, `families.load(names)` loads named families, and `families.onResident(listener)` reports each arrival so the caller can recalculate. `FAMILY_NAMES` lists the families. In the browser each family is `pkg/families/<name>.wasm`, which bundlers copy through `new URL(..., import.meta.url)`; Node loads every family when the engine loads. Core does this for you; see [Engine families](https://www.sheetwrite.dev/docs/start/engine-families/).
 
 ## New in 0.7.2
 
