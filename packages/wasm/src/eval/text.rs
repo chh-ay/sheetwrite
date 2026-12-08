@@ -242,6 +242,11 @@ fn concat(values: &FuncAccumulator) -> Value {
     Value::text(output)
 }
 
+/// The longest text TEXT returns, in UTF-16 units; a longer result is
+/// `#VALUE!` in Excel, whatever the value or code that made it (verified in
+/// Microsoft 365 Excel 16.0).
+const TEXT_RESULT_LIMIT: usize = 255;
+
 fn format_text(values: &FuncAccumulator) -> Value {
     if let Err(error) = require_arity(values, 2, 2) {
         return Value::Error(error);
@@ -262,6 +267,9 @@ fn format_text(values: &FuncAccumulator) -> Value {
         value
     };
     match format_basic_text(shown, &format) {
+        Ok(text) if text.encode_utf16().count() > TEXT_RESULT_LIMIT => {
+            Value::Error(FormulaError::Value)
+        }
         Ok(text) => Value::text(text),
         Err(error) => Value::Error(error),
     }
