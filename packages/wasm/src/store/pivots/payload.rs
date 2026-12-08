@@ -3,6 +3,7 @@
 //! a malformed payload.
 
 use super::*;
+use crate::pivot::Form;
 
 impl Payload<'_> {
     /// A text slot, or `None` inside the `Some` for [`NO_NAME`].
@@ -29,7 +30,7 @@ impl Payload<'_> {
     /// Excel's defaults, takes compact form with subtotals at the top.
     pub(super) fn output_options(&mut self, rows: usize, columns: usize) -> Option<OutputOptions> {
         if self.at == self.numbers.len() {
-            return Some(OutputOptions::uniform(rows, columns, false, true));
+            return Some(OutputOptions::uniform(rows, columns, Form::Compact, true));
         }
         let flags = self.index()?;
         let values_position = self.index()? as usize;

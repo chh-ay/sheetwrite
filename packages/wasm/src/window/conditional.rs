@@ -244,17 +244,8 @@ impl RangeStats {
         results: &mut FormulaResults,
     ) -> Option<Self> {
         Some(match rule.pred_and_anchor().0 {
-            CondPred::Top {
-                rank,
-                percent,
-                bottom,
-            } => Self::Bound {
-                bound: top_bound(
-                    &mut range_numbers(store, sheet, rule),
-                    *rank,
-                    *percent,
-                    *bottom,
-                ),
+            CondPred::Top { rank, bottom } => Self::Bound {
+                bound: top_bound(&mut range_numbers(store, sheet, rule), *rank, *bottom),
                 low: *bottom,
                 or_equal: true,
             },

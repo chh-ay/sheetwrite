@@ -243,6 +243,49 @@ it("writes a model pivot as Excel's own, laid out from the model and showing its
   expect(cellsOf(reopened).filter((cell) => cell.row >= 4)).toEqual([]);
 });
 
+it("writes the data model as Excel's own, or keeps it in metadata when DAX cannot express it", async () => {
+  const data = sheet(
+    "data",
+    "Data",
+    [
+      ["Customer", "Amount", null, "ID", "Region"],
+      [1, 10, null, 1, "East"],
+      [2, 5.5, null, 2, "West"],
+    ],
+    {
+      tables: [
+        table("orders", "Orders", 0, [
+          ["customer", "Customer"],
+          ["amount", "Amount"],
+        ]),
+        table("customers", "Customers", 3, [
+          ["id", "ID"],
+          ["region", "Region"],
+        ]),
+      ],
+    },
+  );
+  for (const [formula, written] of [
+    ['=CALCULATE(SUM(Orders[Amount]), Customers[Region]="West")', true],
+    ["=SUMPRODUCT(Orders[Amount])", false],
+  ] as const) {
+    const measure = { id: "west", name: "West", table: "orders", formula };
+    const data_model = { relationships: [orders_to_customers], measures: [measure] };
+    const { warnings, onWarning: on_warning } = collectWarnings();
+    const saved = await toXlsxWorkbook(book([data], { dataModel: data_model }), {
+      onWarning: on_warning,
+    });
+
+    expect(packageProblems(saved)).toEqual([]);
+    const workbook = partText(saved, "xl/workbook.xml");
+    expect(workbook.includes("<x15:modelRelationship ")).toBe(written);
+    expect(partText(saved, "[Content_Types].xml").includes("model+data")).toBe(written);
+    expect(warnings.length > 0).toBe(!written);
+    // Either way the model reopens from Sheetwrite's metadata.
+    expect((await fromXlsxWorkbook(saved)).workbook.dataModel).toEqual(data_model);
+  }
+});
+
 it("writes a model pivot's current output as cells, and reopens it as the pivot", async () => {
   const pivot: PivotDefinition = {
     ...by_region,
