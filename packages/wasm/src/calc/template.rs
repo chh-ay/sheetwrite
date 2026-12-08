@@ -602,7 +602,7 @@ fn same_then_cell(
 /// keeping each sheet-bound node's sheet and quoting; `false` when the
 /// nodes and the values disagree or the tree is deeper than the evaluator
 /// allows.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only cell and range nodes hold site values; every other node is walked through its children"
 )]
@@ -662,7 +662,7 @@ fn write_values(ast: &mut Ast, values: &mut std::slice::Iter<'_, SiteValue>, dep
 
 /// The cell and range nodes of `ast`, sheet-bound or not; `None` past the
 /// evaluator's depth.
-#[allow(
+#[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only cell and range nodes hold site values; every other node is walked through its children"
 )]
