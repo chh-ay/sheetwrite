@@ -204,7 +204,7 @@ fn typed_error_constants_are_errors_to_every_reader() {
     let na = crate::types::FormulaError::Na.slot() as u32;
     let div_zero = crate::types::FormulaError::DivZero.slot() as u32;
     let mut store = CellStore::new();
-    let sheet = store.add_sheet(3, 12);
+    let sheet = store.add_sheet(3, 13);
     // A1:A4 hold 4, a typed #N/A, 8 and a typed #DIV/0!.
     store.set_number(sheet, 0, 0, 4.0, 0);
     assert!(store.set_error(sheet, 1, 0, na, 0));
@@ -272,6 +272,11 @@ fn typed_error_constants_are_errors_to_every_reader() {
             ("=COUNTIF(A1:A4,\"#N/A\")", "1"),
             ("=SUMIF(A1:A4,\">0\")", "12"),
             ("=SUMPRODUCT(A1:A3,A1:A3)", "#N/A"),
+            // Excel reads #GETTING_DATA, the value of data still loading, as
+            // an error constant (verified in Excel 16.0.20625).
+            ("=ERROR.TYPE(#getting_data)", "8"),
+            ("=ISERROR(#GETTING_DATA)", "TRUE"),
+            ("=#GETTING_DATA", "#GETTING_DATA"),
         ],
     );
 }

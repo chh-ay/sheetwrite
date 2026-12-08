@@ -34,7 +34,7 @@ function sorted_has_value_in(values: Uint32Array, start: number, end: number): b
 }
 
 /**
- * `view` with the cells at `indices` encoded as `#LOADING!` in its raw arrays
+ * `view` with the cells at `indices` encoded as `#GETTING_DATA` in its raw arrays
  * too, the way the engine encodes a formula error: a local string. The worker
  * renderer paints from the raw arrays, not from `values`. The arrays are
  * copied, since the store reuses them for its next window.
@@ -79,7 +79,7 @@ export class PaintedCells {
     private readonly sheet: SheetId,
     private readonly rows: Uint32Array,
     private readonly cols: Uint32Array,
-  ) {}
+  ) { }
 
   /** Corners are passed separately so a single-cell edit needs no range object. */
   intersects(sheet: SheetId, start: CellCoordinate, end: CellCoordinate): boolean {
@@ -256,12 +256,12 @@ export class ReadWindowController {
       Math.max(
         0,
         (painted ? this.last_paint_client_height : this.options.viewportHeight()) -
-          theme.headerHeight,
+        theme.headerHeight,
       ),
       Math.max(
         0,
         (painted ? this.last_paint_client_width : this.options.viewportWidth()) -
-          theme.rowHeaderWidth,
+        theme.rowHeaderWidth,
       ),
       this.options.overscan(),
     );
@@ -448,9 +448,9 @@ export class ReadWindowController {
     const visible_rows =
       frozen_rows > 0
         ? {
-            start: Math.max(raw_visible_rows.start, frozen_rows),
-            end: Math.max(raw_visible_rows.end, frozen_rows),
-          }
+          start: Math.max(raw_visible_rows.start, frozen_rows),
+          end: Math.max(raw_visible_rows.end, frozen_rows),
+        }
         : raw_visible_rows;
 
     const use_panes =
@@ -900,13 +900,13 @@ export class ReadWindowController {
         { sheet, row: paint_rows.start, end: paint_rows.end, cols: this.datasource_column_indices },
         ...(lead_rows.end > lead_rows.start
           ? [
-              {
-                sheet,
-                row: lead_rows.start,
-                end: lead_rows.end,
-                cols: this.datasource_column_indices,
-              },
-            ]
+            {
+              sheet,
+              row: lead_rows.start,
+              end: lead_rows.end,
+              cols: this.datasource_column_indices,
+            },
+          ]
           : []),
         ...anchors.map((anchor) => ({ ...anchor, end: anchor.row + 1 })),
       ];
@@ -991,7 +991,7 @@ export class ReadWindowController {
 
   /**
    * Shows the empty cells of a dense datasource sheet that no page has loaded
-   * as `#LOADING!`, as a paged sheet's engine already reads them, so they
+   * as `#GETTING_DATA`, as a paged sheet's engine already reads them, so they
    * paint the loading placeholder and the mirror reads them as loading. Dense
    * storage holds them as empty cells; the datasource controller's loaded
    * rows tell them apart. A cell edited before its page arrives keeps its

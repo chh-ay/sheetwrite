@@ -865,7 +865,7 @@ fn source_shape(context: &mut Context<'_, '_>, expression: &Ast) -> Result<Shape
     }
 }
 
-/// The shape of a LAMBDA call; `#LOADING!` while the lambda family is not
+/// The shape of a LAMBDA call; `#GETTING_DATA` while the lambda family is not
 /// resident.
 pub(crate) fn shape(
     store: &CellStore,
@@ -972,7 +972,7 @@ fn helper_shape(
     Ok((rows, cols, EvalMatrix::validate_shape(rows, cols, 2, 0)?))
 }
 
-/// The cell bound of a LAMBDA call; `#LOADING!` while the lambda family is
+/// The cell bound of a LAMBDA call; `#GETTING_DATA` while the lambda family is
 /// not resident.
 pub(crate) fn bound(
     store: &CellStore,
@@ -1258,7 +1258,7 @@ impl<'a, 'p> Context<'a, 'p> {
     }
 }
 
-/// Evaluates a LAMBDA call or helper; `#LOADING!` while the lambda family is
+/// Evaluates a LAMBDA call or helper; `#GETTING_DATA` while the lambda family is
 /// not resident.
 pub(crate) fn evaluate(
     store: &CellStore,
@@ -1316,7 +1316,7 @@ fn evaluate_family(
     result.unwrap_or_else(Value::Error)
 }
 
-/// Evaluates a LAMBDA call as an array; `#LOADING!` while the lambda family
+/// Evaluates a LAMBDA call as an array; `#GETTING_DATA` while the lambda family
 /// is not resident.
 pub(in crate::eval) fn evaluate_matrix(
     store: &CellStore,

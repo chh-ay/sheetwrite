@@ -58,7 +58,7 @@ export interface SheetDynamicArrays {
 /** Sheetwrite's circular-reference error, which Excel shows as 0 with a warning. */
 const CYCLE_ERROR = "#CYCLE!";
 /** A value still loading from a datasource page; it has no result to cache yet. */
-const LOADING_ERROR = "#LOADING!";
+const LOADING_ERROR = "#GETTING_DATA";
 
 /**
  * The `t` attribute and `<v>` element of a formula's cached value, as Excel

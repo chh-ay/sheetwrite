@@ -6,7 +6,7 @@ import "@sheetwrite/core/styles.css";
 
 const DISTRIBUTION_GRID_STYLE = { width: "600px", height: "300px" } as const;
 /** A formula shows this while the engine family of its function loads. */
-const LOADING_VALUE = "#LOADING!";
+const LOADING_VALUE = "#GETTING_DATA";
 
 const workbook: Workbook = {
   activeSheet: "distribution",
@@ -22,7 +22,7 @@ const workbook: Workbook = {
 
 /**
  * A grid with one NORM.S.DIST formula. The function is in the engine's stats
- * family, so the cell shows `#LOADING!` first; the fixture reports the value
+ * family, so the cell shows `#GETTING_DATA` first; the fixture reports the value
  * once the family arrives and the formula calculates again.
  */
 export function FormulasEngineFixture() {

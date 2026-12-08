@@ -105,12 +105,12 @@ function architecture_layout(
   const renderer = is_stacked
     ? node({ ...RENDERER, x: 0, y: wasm.rect.y + wasm.rect.h + SPACING.tile, w: column })
     : node({
-        ...RENDERER,
-        x: column + linkGap(labels.side === undefined ? [] : [labels.side]),
-        y: core.rect.y,
-        w: nodeWidth(RENDERER),
-        h: row_height,
-      });
+      ...RENDERER,
+      x: column + linkGap(labels.side === undefined ? [] : [labels.side]),
+      y: core.rect.y,
+      w: nodeWidth(RENDERER),
+      h: row_height,
+    });
   const down = 0.5 - PAIR_OFFSET / column;
   const up = 0.5 + PAIR_OFFSET / column;
   const pair = (
@@ -118,9 +118,9 @@ function architecture_layout(
     lower: BlueprintNode,
     [down_label, up_label]: readonly [string, string],
   ): BlueprintEdge[] => [
-    { from: upper.id, fromSide: "bottom", to: lower.id, t: down, kind: "main", label: down_label },
-    { from: lower.id, fromSide: "top", to: upper.id, t: up, kind: "back", label: up_label },
-  ];
+      { from: upper.id, fromSide: "bottom", to: lower.id, t: down, kind: "main", label: down_label },
+      { from: lower.id, fromSide: "top", to: upper.id, t: up, kind: "back", label: up_label },
+    ];
   return {
     nodes: [host, core, renderer, wasm],
     edges: [
@@ -502,7 +502,7 @@ export function FirstGridFigure(): JSX.Element {
 export function EngineFamiliesFigure(): JSX.Element {
   return (
     <FanFigure
-      note="A formula whose family is still loading shows `#LOADING!`, then calculates."
+      note="A formula whose family is still loading shows `#GETTING_DATA`, then calculates."
       source={{
         title: "Primary module",
         code: ["@sheetwrite/wasm"],
@@ -511,7 +511,7 @@ export function EngineFamiliesFigure(): JSX.Element {
       text={{
         title: "One engine, loaded by family",
         description:
-          "@sheetwrite/wasm is one engine: a primary module with storage, recalculation and the standard functions, and thirteen families that load the first time a formula needs them. The function families are stats, finance, engineering, math, array, lambda, text, dates and database; pivot holds pivot tables and the data model; xlsx, memory and functions hold XLSX formula conversion, memory statistics and host functions. A formula whose family is still loading shows #LOADING!, then calculates. Node loads every family with the engine.",
+          "@sheetwrite/wasm is one engine: a primary module with storage, recalculation and the standard functions, and thirteen families that load the first time a formula needs them. The function families are stats, finance, engineering, math, array, lambda, text, dates and database; pivot holds pivot tables and the data model; xlsx, memory and functions hold XLSX formula conversion, memory statistics and host functions. A formula whose family is still loading shows #GETTING_DATA, then calculates. Node loads every family with the engine.",
       }}
       tiles={[
         {
