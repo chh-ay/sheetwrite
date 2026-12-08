@@ -499,8 +499,8 @@ impl CellStore {
             settle.round.spill_changes.push(SpillChange {
                 sheet: output_sheet,
                 sequence: settle.sequence,
-                output_cells: cleared.len(),
                 cells: cleared.clone(),
+                output_cells: cleared.len(),
             });
             self.record_recalculated_cells(output_sheet, &cleared);
             self.sheets[output_sheet].formulas.mark_cells_dirty(cleared);

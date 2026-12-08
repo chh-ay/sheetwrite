@@ -72,7 +72,8 @@ macro_rules! scalar_hook {
                 $family::$evaluate($family::Function::of(id), values)
             }
         }
-        $hooks::evaluate as ScalarEvaluator
+        let evaluator: ScalarEvaluator = $hooks::evaluate;
+        evaluator
     }};
 }
 
@@ -97,7 +98,8 @@ macro_rules! ast_hook {
                 $family::$evaluate(store, <$input>::of(id), args, at, pass)
             }
         }
-        $hooks::evaluate as AstEvaluator
+        let evaluator: AstEvaluator = $hooks::evaluate;
+        evaluator
     }};
 }
 

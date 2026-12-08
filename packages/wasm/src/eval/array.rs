@@ -152,6 +152,20 @@ fn transformed_axis_bound(size: usize, requested: i64, drop: bool) -> Result<usi
     }
 }
 
+/// The first kept index on an axis of `size` for TAKE (`drop` false) or DROP
+/// with `requested` items: a positive count counts from the start, a negative
+/// one from the end.
+fn transformed_axis_start(size: usize, requested: i64, drop: bool) -> usize {
+    let selected = usize::try_from(requested.unsigned_abs())
+        .unwrap_or(usize::MAX)
+        .min(size);
+    match (drop, requested > 0) {
+        (true, true) => selected,
+        (false, false) => size - selected,
+        (true, false) | (false, true) => 0,
+    }
+}
+
 /// One value as a 1 × 1 array; an error value is the array's error.
 fn one_value_matrix(value: Value) -> Result<EvalMatrix, FormulaError> {
     match value {
@@ -1395,11 +1409,19 @@ impl CellStore {
         if !(2..=3).contains(&args.len()) {
             return Err(FormulaError::Value);
         }
-        let rows = integer_arg(&self.scalar_array_arg(&args[1], sheet, pass, depth + 1))? as i64;
+        let rows = i64::from(integer_arg(&self.scalar_array_arg(
+            &args[1],
+            sheet,
+            pass,
+            depth + 1,
+        ))?);
         let requested_cols = match optional_ast(args, 2) {
-            Some(ast) => {
-                Some(integer_arg(&self.scalar_array_arg(ast, sheet, pass, depth + 1))? as i64)
-            }
+            Some(ast) => Some(i64::from(integer_arg(&self.scalar_array_arg(
+                ast,
+                sheet,
+                pass,
+                depth + 1,
+            ))?)),
             None => None,
         };
         if rows == 0 || requested_cols == Some(0) {
@@ -1407,7 +1429,6 @@ impl CellStore {
         }
         let source = self.eval_rows_arg(&args[0], sheet, pass, depth + 1)?;
         let (source_rows, source_cols) = source.shape();
-        let cols = requested_cols.unwrap_or(source_cols as i64);
         let output_rows = transformed_axis_bound(source_rows, rows, drop)?;
         let output_cols = match requested_cols {
             Some(cols) => transformed_axis_bound(source_cols, cols, drop)?,
@@ -1415,33 +1436,10 @@ impl CellStore {
         };
         let cells = EvalMatrix::validate_shape(output_rows, output_cols, 2, 0)?;
         source.validate_copies(2)?;
-        let row_magnitude = usize::try_from(rows.unsigned_abs())
-            .unwrap_or(usize::MAX)
-            .min(source_rows);
-        let col_magnitude = usize::try_from(cols.unsigned_abs())
-            .unwrap_or(usize::MAX)
-            .min(source_cols);
-        let row_start = if drop {
-            if rows > 0 {
-                row_magnitude
-            } else {
-                0
-            }
-        } else if rows < 0 {
-            source_rows - row_magnitude
-        } else {
-            0
-        };
+        let row_start = transformed_axis_start(source_rows, rows, drop);
         let col_start = match requested_cols {
-            Some(_) if drop => {
-                if cols > 0 {
-                    col_magnitude
-                } else {
-                    0
-                }
-            }
-            Some(_) if cols < 0 => source_cols - col_magnitude,
-            None | Some(_) => 0,
+            Some(cols) => transformed_axis_start(source_cols, cols, drop),
+            None => 0,
         };
         if output_cols == source_cols {
             return Ok(source.span(row_start, output_rows));

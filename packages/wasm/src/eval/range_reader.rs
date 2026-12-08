@@ -89,15 +89,18 @@ impl<'a> RangeReader<'a> {
         let (rows, cols) = view.shape();
         view.charge_preview(read)?;
 
+        let literals = LiteralSources::new(view.data, depth);
+        let row_start = view.row_start;
+        let col_start = view.col_start;
         Ok(Self {
-            literals: LiteralSources::new(view.data, depth),
-            row: view.row_start,
-            col: view.col_start,
-            row_start: view.row_start,
-            row_end: view.row_start + rows - 1,
-            col_start: view.col_start,
-            col_end: view.col_start + cols - 1,
             view,
+            literals,
+            row: row_start,
+            col: col_start,
+            row_start,
+            row_end: row_start + rows - 1,
+            col_start,
+            col_end: col_start + cols - 1,
             tile_end_row: 0,
         })
     }

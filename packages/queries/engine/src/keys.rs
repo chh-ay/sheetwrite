@@ -39,8 +39,8 @@ pub(crate) fn sorted_rows(batch: &Batch, keys: &[u32]) -> Result<Vec<u32>, Diagn
         for row in 0..batch.row_count() {
             if matches!(batch.value(row_index(*column)?, row)?, Value::Error(_)) {
                 return Err(Diagnostic {
-                    row: Some(row),
                     column: Some(at(&batch.columns, row_index(*column)?)?.id().to_owned()),
+                    row: Some(row),
                     ..Diagnostic::new("key-error")
                 });
             }
