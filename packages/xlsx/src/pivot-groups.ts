@@ -126,26 +126,32 @@ export function rangeBounds(
 /**
  * Every item a date or number grouping makes between `start` and `end`, in
  * Excel's order; undefined when there are more than a field may hold.
+ * `wholeValues` tells whether every number of the base field is whole, which
+ * decides how number ranges are labelled.
  */
 export function rangeGroupItems(
   rule: RangeRule,
   start: number,
   end: number,
+  wholeValues: boolean,
 ): GroupItem[] | undefined {
   const items: GroupItem[] = [];
   if ("numbers" in rule) {
     const { by } = rule.numbers;
-    const ranges = Math.max(0, Math.floor((end - start) / by) + 1);
+    // At least one range, and the last one takes the end: 0 to 8 by 2 makes
+    // `0-1`, `2-3`, `4-5`, `6-8` and `>8` (verified in Excel 16.0.20625).
+    const ranges = Math.max(1, Math.ceil(Number(((end - start) / by).toPrecision(15))));
     if (!(ranges <= MAX_GROUP_ITEMS)) return undefined;
-    // Whole ranges of whole numbers end one below the next range (`0-9`).
-    const whole = Number.isInteger(by) && Number.isInteger(start);
+    // Over whole numbers with whole bounds and width, a range ends one below
+    // the next (`0-9`); other ranges end where the next starts (`0-2.5`).
+    const whole =
+      wholeValues && Number.isInteger(by) && Number.isInteger(start) && Number.isInteger(end);
     items.push({ key: BEFORE_START, label: `<${general(start)}` });
     for (let index = 0; index < ranges; index++) {
       const low = start + index * by;
-      items.push({
-        key: low,
-        label: `${general(low)}-${general(whole ? low + by - 1 : low + by)}`,
-      });
+      const whole_high = index === ranges - 1 ? Math.max(low + by - 1, end) : low + by - 1;
+      const high = whole ? whole_high : low + by;
+      items.push({ key: low, label: `${general(low)}-${general(high)}` });
     }
     items.push({ key: AFTER_END, label: `>${general(start + ranges * by)}` });
     return items;

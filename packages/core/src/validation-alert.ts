@@ -171,7 +171,7 @@ export function validationAlert(
     "sheetwrite-validation-alert",
     h(
       "span",
-      { className: "sheetwrite-validation-alert-icon", "data-style": style, "aria-hidden": "true" },
+      { class: "sheetwrite-validation-alert-icon", "data-style": style, "aria-hidden": "true" },
       STYLE_GLYPHS[style],
     ),
     text,

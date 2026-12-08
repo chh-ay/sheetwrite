@@ -331,7 +331,13 @@ describe("XLSX pivot tables", () => {
   });
 
   it("gives each written cache its own x14 pivotCacheId, which slicer caches name", async () => {
-    const second = pivot_on({ id: "second", name: "Second", anchor: { row: 10, col: 0 } });
+    // A grouping of its own keeps the second pivot off the first one's cache.
+    const second = pivot_on({
+      id: "second",
+      name: "Second",
+      anchor: { row: 10, col: 0 },
+      groups: [{ field: 2, numbers: { by: 5 } }],
+    });
     const saved = await toXlsxWorkbook(authored([pivot_on({}), second]));
     const ids = [1, 2].map(
       (number) =>
@@ -744,7 +750,7 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
         calculatedFields: [{ name: "Double units", formula: "=Units * 2" }],
         values: [
           { field: 2, aggregation: "SUM" },
-          { field: PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM", name: "Sum of Double units" },
+          { field: PIVOT_CALCULATED_FIELD_BASE, aggregation: "SUM" },
         ],
       }),
     ],
@@ -766,6 +772,74 @@ describe("XLSX pivot grouping, Show Values As, calculated fields and sorts by va
     expect(partNames(saved)).toContain(TABLE_ONE);
     expect(packageProblems(saved)).toEqual([]);
     expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots).toEqual([pivot]);
+  });
+
+  it("lists a number grouping's items as Excel does", async () => {
+    // Units 3, 5, 2, 7 grouped 0 to 8 by 2: Excel 16.0.20625 makes `6-8`
+    // the last range and `>8` the item after it.
+    const pivot = sales_pivot({
+      rows: [GROUP],
+      groups: [{ field: 2, numbers: { by: 2, start: 0, end: 8 } }],
+    });
+    const saved = await toXlsxWorkbook(dated([pivot]));
+    expect(partText(saved, "xl/pivotCache/pivotCacheDefinition1.xml")).toContain(
+      '<groupItems count="6"><s v="&lt;0"/><s v="0-1"/><s v="2-3"/><s v="4-5"/><s v="6-8"/><s v="&gt;8"/></groupItems>',
+    );
+  });
+
+  it("writes a grouped column field in item order, as Excel does under a sort by value", async () => {
+    // Excel 16.0.20625 writes its own years field without a sort type. Given
+    // `ascending`, it sorts the items again as it opens the file, and the
+    // sort by value then reads another year than the one written.
+    const pivot = sales_pivot({
+      columns: [GROUP],
+      groups: [{ field: 0, dates: { by: "years" } }],
+      sort: [{ axis: "rows", field: 1, descending: true, byValue: { value: 0, column: [2027] } }],
+    });
+    const saved = await toXlsxWorkbook(dated([pivot]));
+    expect(partText(saved, TABLE_ONE)).toContain('<pivotField axis="axisCol" showAll="0">');
+  });
+
+  it("names every value field as Excel does", async () => {
+    // Excel 16.0.20625 names a second Sum of Units "Sum of Units2" and a
+    // Count Numbers "Count of Units"; a data field without a name shows an
+    // empty header.
+    const pivot = sales_pivot({
+      values: [
+        { field: 2, aggregation: "SUM" },
+        { field: 2, aggregation: "SUM" },
+        { field: 2, aggregation: "COUNT" },
+      ],
+    });
+    const saved = await toXlsxWorkbook(dated([pivot]));
+    const table = partText(saved, TABLE_ONE);
+    expect(table).toContain('<dataField name="Sum of Units" fld="2"');
+    expect(table).toContain('<dataField name="Sum of Units2" fld="2"');
+    expect(table).toContain('<dataField name="Count of Units" fld="2" subtotal="countNums"');
+    // Excel's own numbering reads back as no name, so captions follow the summary.
+    expect(sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots?.[0]?.values).toEqual(
+      pivot.values,
+    );
+  });
+
+  it("writes two pivots of one source on one cache, as Excel does", async () => {
+    const by_region = sales_pivot({});
+    const by_date = sales_pivot({
+      id: "dates",
+      name: "Dates",
+      anchor: { row: 10, col: 0 },
+      rows: [0],
+    });
+    const saved = await toXlsxWorkbook(dated([by_region, by_date]));
+    expect([...partText(saved, "xl/workbook.xml").matchAll(/<pivotCache /g)]).toHaveLength(1);
+    for (const table of [1, 2]) {
+      expect(partText(saved, `xl/pivotTables/_rels/pivotTable${table}.xml.rels`)).toContain(
+        'Target="../pivotCache/pivotCacheDefinition1.xml"',
+      );
+    }
+    const read = sheetNamed(await fromXlsxWorkbook(saved), "Report").pivots ?? [];
+    expect(read).toHaveLength(2);
+    expect(read).toEqual(expect.arrayContaining([by_region, by_date]));
   });
 
   it.each<[string, Parameters<typeof edited_first_pivot>[0], Partial<PivotDefinition>]>([

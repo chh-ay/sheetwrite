@@ -60,9 +60,9 @@ impl Block {
     /// Whether rows `row..row + rows` and columns `col..col + cols` lie inside
     /// the block.
     pub(crate) fn holds(&self, row: u32, col: u32, rows: u32, cols: u32) -> bool {
-        let inside = |start: u32, len: u32, size: usize| {
+        let inside = |start: u32, count: u32, size: usize| {
             start
-                .checked_add(len)
+                .checked_add(count)
                 .is_some_and(|end| usize_from_u32(end) <= size)
         };
 

@@ -192,17 +192,16 @@ async function number_span(grid: Grid): Promise<{ min: number; max: number } | n
   return { min: summary.min, max: summary.max };
 }
 
-/** The active cell's number or text as a value box shows it; Equal To opens on it. */
+/** The active cell's text; Text That Contains opens on it, and empty on any other value. */
 function active_text(grid: Grid, target: Target): string {
   const value = grid.store.getCell({ sheet: target.areas[0].sheet, ...target.active }).resolved;
-  if (typeof value === "number") return number_text(value);
   return typeof value === "string" ? value : "";
 }
 
 /**
- * Greater Than, Less Than or Equal To. Greater Than and Less Than open on the
- * midpoint of the selection's lowest and highest numbers, Equal To on the
- * active cell's value.
+ * Greater Than, Less Than or Equal To. Each opens on the midpoint of the
+ * selection's lowest and highest numbers, and empty without a number, as
+ * Excel 16.0.20625 does (Equal To too: 55 for 11 to 99, not the active cell).
  */
 const compare_item = (
   label: string,
@@ -213,13 +212,9 @@ const compare_item = (
   dialog_item(
     `${label}…`,
     key_tip,
-    async (grid, target) => {
-      let value = "";
-      if (operator === "equal") value = active_text(grid, target);
-      else {
-        const span = await number_span(grid);
-        if (span !== null) value = number_text((span.min + span.max) / 2);
-      }
+    async (grid) => {
+      const span = await number_span(grid);
+      const value = span === null ? "" : number_text((span.min + span.max) / 2);
       return {
         title: label,
         prompt: `Format cells that are ${words}:`,
@@ -278,11 +273,11 @@ const HIGHLIGHT_ITEMS: readonly RibbonMenuItem[] = [
   dialog_item(
     "Text that Contains…",
     "T",
-    {
+    async (grid, target) => ({
       title: "Text That Contains",
       prompt: "Format cells that contain the text:",
-      values: [{ label: "", value: "" }],
-    },
+      values: [{ label: "", value: active_text(grid, target) }],
+    }),
     ([text = ""]) => ({ kind: "contains", text }),
   ),
   dialog_item(

@@ -36,17 +36,13 @@ const TAB_COLORS: ReadonlyArray<readonly [name: string, color: string]> = [
 
 /** A button whose text is its label edge child. */
 function create_button(class_name: string, text: string): HTMLButtonElement {
-  return h(
-    "button",
-    { type: "button", className: class_name },
-    h("span", "sheetwrite-label", text),
-  );
+  return h("button", { type: "button", class: class_name }, h("span", "sheetwrite-label", text));
 }
 
 /** Excel's Tab Color palette: the standard colors, then No Color. Arrow keys, Home and End move. */
 function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HTMLElement {
   const palette = h("div", {
-    className: "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-colors",
+    class: "sheetwrite-menu sheetwrite-tab-menu sheetwrite-tab-panel sheetwrite-tab-colors",
     role: "menu",
     "aria-label": "Tab color",
   });
@@ -63,7 +59,7 @@ function create_tab_color_palette(grid: Grid, tabs: SheetTabs, sheet: Sheet): HT
     const swatch =
       color === null
         ? create_button("sheetwrite-button sheetwrite-tab-swatch-none", name)
-        : h("button", { type: "button", className: "sheetwrite-swatch" });
+        : h("button", { type: "button", class: "sheetwrite-swatch" });
     if (color !== null) swatch.style.setProperty("--sheetwrite-swatch", color);
     swatch.tabIndex = -1;
     swatch.title = name;

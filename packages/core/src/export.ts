@@ -9,6 +9,7 @@ import {
   resolveDelimitedTextResourceLimits,
   scanDelimitedText,
 } from "./delimited-text.js";
+import { h } from "./dom.js";
 import { errorMessage } from "./error-text.js";
 import { SheetwriteError } from "./errors.js";
 import { readableBytes, utf8Chunks } from "./export-stream.js";
@@ -361,9 +362,7 @@ function start_download(
   const url = URL.createObjectURL(blob);
   let anchor: HTMLAnchorElement | undefined;
   try {
-    anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
+    anchor = h("a", { href: url, download: filename });
     document.body.appendChild(anchor);
     anchor.click();
   } finally {

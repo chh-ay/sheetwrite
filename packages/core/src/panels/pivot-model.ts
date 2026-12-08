@@ -43,22 +43,6 @@ export interface PivotPlacement {
   readonly index: number;
 }
 
-/** Excel's names for the aggregations, in the order of its value-field menu. */
-export const AGGREGATION_LABELS: readonly (readonly [PivotAggregation, string])[] = [
-  ["SUM", "Sum"],
-  ["COUNTA", "Count"],
-  ["AVERAGE", "Average"],
-  ["MAX", "Max"],
-  ["MIN", "Min"],
-  ["PRODUCT", "Product"],
-  ["COUNT", "Count Numbers"],
-  ["STDEV", "StdDev"],
-  ["STDEVP", "StdDevp"],
-  ["VAR", "Var"],
-  ["VARP", "Varp"],
-  ["DISTINCTCOUNT", "Distinct Count"],
-];
-
 /** Most keep-list values a filter may hold; the pivot validator's bound. */
 export const MAX_FILTER_VALUES = 10_000;
 

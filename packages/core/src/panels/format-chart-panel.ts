@@ -4,6 +4,7 @@
 // Label Options and Number, under Excel's names. Each change is ONE
 // `grid.setChart`, so one undo step.
 
+import { CHART_AUTOMATIC_MARKER_POINTS } from "../chart-automatic.js";
 import { resolveChartView } from "../charts-live.js";
 import { h } from "../dom.js";
 import { dropdown, type DropdownOption } from "../dropdown.js";
@@ -45,6 +46,7 @@ const BAD_BOUNDS = "The Minimum must be less than the Maximum.";
 const AUTOMATIC = "";
 const NONE = "none";
 const SOLID = "solid";
+const BUILT_IN = "builtIn";
 const CUSTOM = "custom";
 
 /** Excel's Theme Colors, Accent 1 to 6, then a custom color. */
@@ -68,9 +70,46 @@ const DASH_OPTIONS: readonly DropdownOption[] = [
   ["longDashDotDot", "Long Dash Dot Dot"],
 ];
 
+/** Format pane › Line: Compound type, Cap type and Join type, under Excel's names. */
+const LINE_STYLE_FIELDS: ReadonlyArray<
+  readonly [string, "compound" | "cap" | "join", readonly DropdownOption[]]
+> = [
+  [
+    "Compound type",
+    "compound",
+    [
+      [AUTOMATIC, "Automatic"],
+      ["single", "Simple"],
+      ["double", "Double"],
+      ["thickThin", "Thick Thin"],
+      ["thinThick", "Thin Thick"],
+      ["triple", "Triple"],
+    ],
+  ],
+  [
+    "Cap type",
+    "cap",
+    [
+      [AUTOMATIC, "Automatic"],
+      ["square", "Square"],
+      ["round", "Round"],
+      ["flat", "Flat"],
+    ],
+  ],
+  [
+    "Join type",
+    "join",
+    [
+      [AUTOMATIC, "Automatic"],
+      ["round", "Round"],
+      ["bevel", "Bevel"],
+      ["miter", "Miter"],
+    ],
+  ],
+];
+
+/** Marker Options › Built-in › Type. */
 const MARKER_OPTIONS: readonly DropdownOption[] = [
-  [AUTOMATIC, "Automatic"],
-  ["none", "None"],
   ["square", "Square"],
   ["diamond", "Diamond"],
   ["triangle", "Triangle"],
@@ -111,7 +150,7 @@ function positions_of(chart: ChartDefinition): ChartLabelPosition[] {
 }
 
 /** Excel's names for the pane's title and its Chart Options list. */
-function element_options(chart: ChartDefinition): DropdownOption[] {
+function element_options(chart: ChartDefinition, names: readonly string[]): DropdownOption[] {
   const round = chart.kind === "pie" || chart.kind === "doughnut";
   const bar = chart.kind === "bar";
   return [
@@ -127,7 +166,7 @@ function element_options(chart: ChartDefinition): DropdownOption[] {
     ...(chart.legend === "none" ? [] : ([["legend", "Legend"]] as DropdownOption[])),
     ...chart.series.map((series, index): DropdownOption => [
       `series-${index}`,
-      `Series "${series.name ?? `Series${index + 1}`}"`,
+      `Series "${names[index] ?? series.name ?? `Series${index + 1}`}"`,
     ]),
   ];
 }
@@ -206,7 +245,7 @@ function element_sections(
   pick: (element: ChartFormatElement) => void,
   names: readonly string[],
 ): HTMLElement[] {
-  const options = element_section(chart, element, pick);
+  const options = element_section(chart, element, pick, names);
   if (element === "chartArea" || element === "plotArea") {
     const edit_shape = (shape: ChartShape | undefined) =>
       commit((target) => with_key(target, element, shape));
@@ -234,6 +273,27 @@ function element_sections(
       series: target.series.map((entry, position) => (position === index ? edit(entry) : entry)),
     }));
   const line_kind = chart.kind === "line" || chart.kind === "scatter";
+  // Series Options › Series Overlap and Gap Width, which all series of a column or bar chart share.
+  const series_options: HTMLElement[] = [];
+  if (chart.kind === "column" || chart.kind === "bar") {
+    const bars = panelSection("Series Options");
+    const percent = (
+      label: string,
+      key: "overlap" | "gapWidth",
+      low: number,
+      high: number,
+    ): HTMLElement =>
+      number_field(label, `series-${key}`, chart[key], (value) =>
+        value !== undefined && (value < low || value > high || !Number.isInteger(value))
+          ? `Enter a whole number from ${low} to ${high}.`
+          : commit((target) => with_key(target, key, value)),
+      );
+    bars.append(
+      percent("Series Overlap (%)", "overlap", -100, 100),
+      percent("Gap Width (%)", "gapWidth", 0, 500),
+    );
+    series_options.push(bars);
+  }
   const sections = shape_sections(
     series,
     (shape) =>
@@ -244,8 +304,13 @@ function element_sections(
     line_kind,
   );
   if (line_kind) {
+    const smooth = panelCheckbox("Smoothed line", series.smooth === true, "line-smooth");
+    smooth.box.addEventListener("change", () =>
+      edit_series((entry) => with_key(entry, "smooth", smooth.box.checked || undefined)),
+    );
+    sections.at(-1)?.append(smooth.element);
     sections.push(
-      marker_section(series.marker, (marker) =>
+      ...marker_sections(series.marker, chart.kind === "line", (marker) =>
         edit_series((entry) => with_key(entry, "marker", marker)),
       ),
     );
@@ -255,7 +320,7 @@ function element_sections(
       edit_series((entry) => with_key(entry, "dataLabels", labels)),
     ),
   );
-  return [options, ...sections];
+  return [options, ...series_options, ...sections];
 }
 
 /** Format Legend › Legend Options: Excel's positions, in its order. */
@@ -324,9 +389,14 @@ function element_section(
   chart: ChartDefinition,
   element: ChartFormatElement,
   pick: (element: ChartFormatElement) => void,
+  names: readonly string[],
 ): HTMLElement {
   const section = panelSection("Chart Options");
-  const field = panelField("Element", dropdown(element_options(chart), element), "format-element");
+  const field = panelField(
+    "Element",
+    dropdown(element_options(chart, names), element),
+    "format-element",
+  );
   field.control.addEventListener("change", () => pick(field.control.value as ChartFormatElement));
   section.appendChild(field.element);
   return section;
@@ -346,7 +416,7 @@ function color_field(
   const choice = panelField(label, dropdown(COLOR_OPTIONS, theme ? value : CUSTOM), focus_key);
   const custom = h("input", {
     type: "color",
-    className: "sheetwrite-panel-control",
+    class: "sheetwrite-panel-control",
     "aria-label": `${label}: custom color`,
     "data-focus-key": `${focus_key}-custom`,
     value: !theme && value !== undefined && value !== NONE ? value : "#4472c4",
@@ -389,6 +459,8 @@ function shape_sections(
   apply: (shape: ChartShape | undefined) => string | null,
   border_title: "Border" | "Line",
   without_fill = false,
+  /** Prefixes the controls' focus keys, so a marker's Fill and Border differ from its series's. */
+  focus_prefix = "",
 ): HTMLElement[] {
   const sections: HTMLElement[] = [];
   const set_fill = (fill: string | undefined) => apply(compact({ ...shape, fill }));
@@ -405,14 +477,15 @@ function shape_sections(
         ],
         kind,
       ),
-      "fill",
+      `${focus_prefix}fill`,
     );
     choice.control.addEventListener("change", () => {
       const value = choice.control.value;
       set_fill(value === AUTOMATIC ? undefined : value === NONE ? NONE : "accent1");
     });
     fill.appendChild(choice.element);
-    if (kind === SOLID) fill.appendChild(color_field("Color", "fill-color", shape?.fill, set_fill));
+    if (kind === SOLID)
+      fill.appendChild(color_field("Color", `${focus_prefix}fill-color`, shape?.fill, set_fill));
     sections.push(fill);
   }
 
@@ -430,7 +503,7 @@ function shape_sections(
       ],
       kind,
     ),
-    "line",
+    `${focus_prefix}line`,
   );
   choice.control.addEventListener("change", () => {
     const value = choice.control.value;
@@ -442,16 +515,22 @@ function shape_sections(
   border.appendChild(choice.element);
   if (kind === SOLID) {
     border.appendChild(
-      color_field("Color", "line-color", line?.color, (color) => set_line({ ...line, color })),
+      color_field("Color", `${focus_prefix}line-color`, line?.color, (color) =>
+        set_line({ ...line, color }),
+      ),
     );
   }
   if (kind !== NONE) {
     border.appendChild(
-      number_field("Width (pt)", "line-width", line?.width, (width) =>
+      number_field("Width (pt)", `${focus_prefix}line-width`, line?.width, (width) =>
         width !== undefined && width < 0 ? NOT_A_NUMBER : set_line({ ...line, width }),
       ),
     );
-    const dash = panelField("Dash type", dropdown(DASH_OPTIONS, line?.dash ?? AUTOMATIC), "dash");
+    const dash = panelField(
+      "Dash type",
+      dropdown(DASH_OPTIONS, line?.dash ?? AUTOMATIC),
+      `${focus_prefix}dash`,
+    );
     dash.control.addEventListener("change", () =>
       set_line({
         ...line,
@@ -460,40 +539,96 @@ function shape_sections(
       }),
     );
     border.appendChild(dash.element);
+    for (const [label, key, choices] of LINE_STYLE_FIELDS) {
+      const field = panelField(
+        label,
+        dropdown(choices, line?.[key] ?? AUTOMATIC),
+        `${focus_prefix}line-${key}`,
+      );
+      field.control.addEventListener("change", () => {
+        const value = field.control.value;
+        set_line({ ...line, [key]: value === AUTOMATIC ? undefined : value });
+      });
+      border.appendChild(field.element);
+    }
   }
   sections.push(border);
   return sections;
 }
 
-/** Marker › Marker Options: Automatic, None or a built-in type, and its size. */
-function marker_section(
+/** Format Data Series › Marker › Marker Options, as Excel offers them. */
+const MARKER_KIND_OPTIONS: readonly DropdownOption[] = [
+  [AUTOMATIC, "Automatic"],
+  [NONE, "None"],
+  [BUILT_IN, "Built-in"],
+];
+
+/**
+ * Marker: Marker Options (Automatic, None, or Built-in with its Type and
+ * Size), then the marker's Fill and Border. A line series without a marker
+ * shows none, and a scatter series shows its automatic marker.
+ */
+function marker_sections(
   marker: ChartMarker | undefined,
+  line_series: boolean,
   apply: (marker: ChartMarker | undefined) => string | null,
-): HTMLElement {
-  const section = panelSection("Marker");
-  const type = panelField(
-    "Type",
-    dropdown(MARKER_OPTIONS, marker?.symbol ?? AUTOMATIC),
-    "marker-type",
-  );
-  type.control.addEventListener("change", () =>
-    apply(
-      compact({
-        ...marker,
-        symbol:
-          type.control.value === AUTOMATIC
-            ? undefined
-            : (type.control.value as ChartMarker["symbol"]),
+): HTMLElement[] {
+  const section = panelSection("Marker Options");
+  const kind =
+    marker === undefined
+      ? line_series
+        ? NONE
+        : AUTOMATIC
+      : marker.symbol === NONE
+        ? NONE
+        : marker.symbol === undefined && marker.size === undefined
+          ? AUTOMATIC
+          : BUILT_IN;
+  const options = panelField("Marker", dropdown(MARKER_KIND_OPTIONS, kind), "marker-kind");
+  options.control.addEventListener("change", () => {
+    const value = options.control.value;
+    const { fill, line } = marker ?? {};
+    const shape = {
+      ...(fill === undefined ? {} : { fill }),
+      ...(line === undefined ? {} : { line }),
+    };
+    if (value === NONE) apply({ symbol: NONE });
+    else if (value === AUTOMATIC) apply(shape);
+    else apply({ ...shape, symbol: "circle", size: CHART_AUTOMATIC_MARKER_POINTS });
+  });
+  section.append(options.element);
+  if (kind === BUILT_IN) {
+    const type = panelField(
+      "Type",
+      dropdown(MARKER_OPTIONS, marker?.symbol ?? "circle"),
+      "marker-type",
+    );
+    type.control.addEventListener("change", () =>
+      apply({ ...marker, symbol: type.control.value as ChartMarker["symbol"] }),
+    );
+    section.append(
+      type.element,
+      number_field("Size", "marker-size", marker?.size, (size) =>
+        apply(compact({ ...marker, size: size === undefined ? undefined : Math.round(size) })),
+      ),
+    );
+  }
+  if (kind === NONE) return [section];
+  // The marker's Fill and Border edit its own shape, as Format Data Series › Marker does.
+  const marker_shape = shape_sections(
+    {
+      ...(marker?.fill === undefined ? {} : { fill: marker.fill }),
+      ...(marker?.line === undefined ? {} : { line: marker.line }),
+    },
+    (shape) =>
+      apply({
+        ...with_key(with_key({ ...marker }, "fill", shape?.fill), "line", shape?.line),
       }),
-    ),
+    "Border",
+    false,
+    "marker",
   );
-  section.append(
-    type.element,
-    number_field("Size", "marker-size", marker?.size, (size) =>
-      apply(compact({ ...marker, size: size === undefined ? undefined : Math.round(size) })),
-    ),
-  );
-  return section;
+  return [section, ...marker_shape];
 }
 
 /** Label Options: Label Contains, Label Position and the number format. */
@@ -598,6 +733,19 @@ function axis_sections(chart: ChartDefinition, key: "x" | "y", commit: Commit): 
     );
     reverse.box.addEventListener("change", () => set("reverse", reverse.box.checked || undefined));
     options.append(reverse.element);
+    if (chart.kind === "line" || chart.kind === "area") {
+      // Axis position › On tick marks; Excel's area charts have it by default.
+      const automatic = chart.kind === "area";
+      const ticks = panelCheckbox(
+        "Axis position: On tick marks",
+        axis?.onTickMarks ?? automatic,
+        "axis-on-ticks",
+      );
+      ticks.box.addEventListener("change", () =>
+        set("onTickMarks", ticks.box.checked === automatic ? undefined : ticks.box.checked),
+      );
+      options.append(ticks.element);
+    }
     sections.push(options);
   }
   const gridlines = panelSection("Gridlines");

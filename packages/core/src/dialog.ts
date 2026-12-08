@@ -111,7 +111,7 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
 
   // The dialog stays in the grid root, so it inherits the widget variables.
   const element = h("dialog", {
-    className: "sheetwrite-dialog sheetwrite-modal",
+    class: "sheetwrite-dialog sheetwrite-modal",
     "data-size": options.size ?? "small",
     role: options.role ?? "dialog",
     "aria-modal": "true",
@@ -126,9 +126,7 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
 
   const body = h("div", "sheetwrite-dialog-body");
   if (typeof options.body === "string") {
-    body.append(
-      h("p", { id: `${id}-message`, className: "sheetwrite-dialog-message" }, options.body),
-    );
+    body.append(h("p", { id: `${id}-message`, class: "sheetwrite-dialog-message" }, options.body));
     element.setAttribute("aria-describedby", `${id}-message`);
   } else {
     body.append(options.body);
@@ -164,7 +162,7 @@ export function openDialog(grid: DialogSurface, options: DialogOptions): Dialog 
   for (const spec of options.buttons) {
     const button = h(
       "button",
-      { type: "button", className: "sheetwrite-dialog-button sheetwrite-button" },
+      { type: "button", class: "sheetwrite-dialog-button sheetwrite-button" },
       spec.label,
     );
     if (spec.default) {
@@ -263,7 +261,7 @@ export function confirmDialog(
   if (options.details?.length) {
     body = h(
       "div",
-      { id: `sheetwrite-dialog-details-${++dialog_count}`, className: "sheetwrite-dialog-section" },
+      { id: `sheetwrite-dialog-details-${++dialog_count}`, class: "sheetwrite-dialog-section" },
       h("p", "sheetwrite-dialog-message", options.message),
       h("ul", "sheetwrite-dialog-list", ...options.details.map((line) => h("li", null, line))),
     );

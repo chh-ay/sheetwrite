@@ -206,3 +206,23 @@ fn math_functions() {
         ],
     );
 }
+
+/// Unary plus returns its operand unchanged: text stays text and a blank
+/// stays blank. TYPE of a range, or of a call that makes an array, is 64.
+/// Each result was read from Excel 16.0.20625.
+#[test]
+fn unary_plus_and_type_of_arrays() {
+    assert_results(&[
+        ("=ISTEXT(+Data!D2)", "TRUE"),
+        ("=+Data!D2", "x"),
+        ("=ISTEXT(+\"2\")", "TRUE"),
+        ("=ISBLANK(+Data!F1)", "TRUE"),
+        ("=ISLOGICAL(+TRUE)", "TRUE"),
+        ("=+Data!D2=2", "FALSE"),
+        ("=TYPE(ABS(Data!A1:A2))", "64"),
+        ("=TYPE(Data!A1:A2)", "64"),
+        ("=TYPE(LEN(Data!A1:A2))", "64"),
+        ("=TYPE(Data!A1:A2+0)", "64"),
+        ("=TYPE(ABS(Data!A1))", "1"),
+    ]);
+}

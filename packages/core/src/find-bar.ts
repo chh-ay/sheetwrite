@@ -60,17 +60,17 @@ function unique_id(part: string): string {
  * Home and End in the list, calls `onSelect` with the row's index.
  */
 class CellList {
-  readonly el = h("div");
+  readonly el: HTMLDivElement;
   // The header scrolls with the list, so its columns line up with the rows'.
   private readonly head = h("div", {
-    className: "sheetwrite-find-results-head",
+    class: "sheetwrite-find-results-head",
     "aria-hidden": "true",
   });
-  private readonly list = h("div");
+  private readonly list: HTMLDivElement;
   // Rows sit in the spacer, which find.css insets so their corners are concentric with the list's.
   private readonly spacer = h("div", "sheetwrite-find-results-rows");
   private readonly status = h("span", {
-    className: "sheetwrite-find-results-status",
+    class: "sheetwrite-find-results-status",
     "aria-live": "polite",
   });
   private readonly headers: readonly string[];
@@ -90,22 +90,23 @@ class CellList {
   ) {
     this.headers = headers;
     this.columns = headers.length;
-    this.el.className = `sheetwrite-find-results ${className}`;
-    this.el.hidden = true;
 
+    this.list = h(
+      "div",
+      {
+        class: "sheetwrite-surface sheetwrite-scope sheetwrite-find-results-list",
+        "data-density": "compact",
+        id: unique_id("list"),
+        tabIndex: 0,
+        role: "listbox",
+        "aria-label": label,
+        style: { position: "relative", overflowY: "auto" },
+        on: { scroll: () => this.render() },
+      },
+      this.head,
+      this.spacer,
+    );
     const list = this.list;
-    list.className = "sheetwrite-surface sheetwrite-scope sheetwrite-find-results-list";
-    list.dataset.density = "compact";
-    list.id = unique_id("list");
-    list.tabIndex = 0;
-    list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", label);
-    list.style.position = "relative";
-    list.style.overflowY = "auto";
-    list.append(this.head, this.spacer);
-    list.addEventListener("scroll", () => {
-      this.render();
-    });
     list.addEventListener("keydown", (e) => {
       const last = this.row_count - 1;
       const target =
@@ -131,7 +132,12 @@ class CellList {
       if (row) onSelect(Number(row.dataset.index));
     });
 
-    this.el.append(list, this.status);
+    this.el = h(
+      "div",
+      { class: `sheetwrite-find-results ${className}`, hidden: true },
+      list,
+      this.status,
+    );
     this.show_columns(this.columns);
   }
 
@@ -205,17 +211,21 @@ class CellList {
     );
     const rows: HTMLDivElement[] = [];
     for (let index = first; index < end; index++) {
-      const row = this.create_row();
-      row.id = `${list.id}-${index}`;
-      row.dataset.index = String(index);
-      row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", String(index === this.active));
-      row.style.position = "absolute";
-      row.style.top = `${index * row_height}px`;
-      for (const text of this.row_text(index).slice(0, this.columns)) {
+      const row = h(
+        "div",
+        {
+          class: "sheetwrite-row sheetwrite-find-result",
+          id: `${list.id}-${index}`,
+          "data-index": String(index),
+          role: "option",
+          "aria-selected": String(index === this.active),
+          style: { position: "absolute", top: `${index * row_height}px` },
+        },
         // A value cut short by its column shows whole in the tooltip.
-        row.append(h("span", { title: text }, text));
-      }
+        ...this.row_text(index)
+          .slice(0, this.columns)
+          .map((text) => h("span", { title: text }, text)),
+      );
       rows.push(row);
     }
     this.spacer.replaceChildren(...rows);
@@ -361,7 +371,7 @@ export class FindBar {
   private build(): FindBarElements {
     // Visibility is behavior; the place and every cosmetic live in find.css.
     const el = h("div", {
-      className: "sheetwrite-popover sheetwrite-find",
+      class: "sheetwrite-popover sheetwrite-find",
       role: "search",
       hidden: true,
     });
@@ -370,12 +380,12 @@ export class FindBar {
 
     // The match count sits inside the field, at its end, as in Google Sheets.
     const input = h("input", {
-      className: "sheetwrite-field-input sheetwrite-find-input",
+      class: "sheetwrite-field-input sheetwrite-find-input",
       placeholder: "Find in sheet",
       "aria-label": "Find in sheet",
     });
     const count = h("span", {
-      className: "sheetwrite-field-addon sheetwrite-find-count",
+      class: "sheetwrite-field-addon sheetwrite-find-count",
       "aria-live": "polite",
     });
     const field = h("span", "sheetwrite-field sheetwrite-find-field", input, count);
@@ -542,10 +552,10 @@ export class FindBar {
     replaceButton: HTMLButtonElement;
     allButton: HTMLButtonElement;
   } {
-    const replace_row = h("div", { className: "sheetwrite-find-replace-row", hidden: true });
+    const replace_row = h("div", { class: "sheetwrite-find-replace-row", hidden: true });
 
     const replace_input = h("input", {
-      className: "sheetwrite-input sheetwrite-find-replace-input",
+      class: "sheetwrite-input sheetwrite-find-replace-input",
       placeholder: "Replace with",
       "aria-label": "Replace with",
     });
@@ -599,7 +609,7 @@ export class FindBar {
     matchCase: HTMLInputElement;
     wholeCell: HTMLInputElement;
   } {
-    const panel = h("div", { className: "sheetwrite-find-options", hidden: true });
+    const panel = h("div", { class: "sheetwrite-find-options", hidden: true });
 
     const within = this.select(panel, "Within", "H", [
       ["sheet", "Sheet"],
@@ -811,10 +821,7 @@ export class FindBar {
     const select = dropdown(choices, choices[0]?.[0] ?? "");
     select.id = unique_id("option");
     select.setAttribute("aria-keyshortcuts", `Alt+${access_key}`);
-    panel.append(
-      h("label", { className: "sheetwrite-find-option", htmlFor: select.id }, text),
-      select,
-    );
+    panel.append(h("label", { class: "sheetwrite-find-option", htmlFor: select.id }, text), select);
     return select;
   }
 
@@ -822,7 +829,7 @@ export class FindBar {
   private checkbox(row: HTMLDivElement, text: string, access_key: string): HTMLInputElement {
     const box = h("input", {
       type: "checkbox",
-      className: "sheetwrite-check",
+      class: "sheetwrite-check",
       "aria-keyshortcuts": `Alt+${access_key}`,
     });
     row.append(h("label", "sheetwrite-choice sheetwrite-find-check", box, text));
@@ -839,7 +846,7 @@ export class FindBar {
       "button",
       {
         type: "button",
-        className: `sheetwrite-icon-button ${class_name}`,
+        class: `sheetwrite-icon-button ${class_name}`,
         "data-variant": "ghost",
         title,
         "aria-label": title,
@@ -853,11 +860,7 @@ export class FindBar {
 
   /** An outlined text button that keeps the focus where it is and reports a slow command. */
   private text_button(class_name: string, label: string, on_click: () => void): HTMLButtonElement {
-    const btn = h(
-      "button",
-      { type: "button", className: `sheetwrite-button ${class_name}` },
-      label,
-    );
+    const btn = h("button", { type: "button", class: `sheetwrite-button ${class_name}` }, label);
     btn.addEventListener("mousedown", (e) => e.preventDefault());
     btn.addEventListener("click", () => {
       const feedback = actionFeedbackFor(this.grid);

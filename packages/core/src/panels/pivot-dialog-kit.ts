@@ -52,7 +52,7 @@ export function measureNames(grid: Grid): (id: string) => string {
 
 /** An alert line under a dialog's fields, empty until a check fails. */
 export function statusLine(): HTMLParagraphElement {
-  return h("p", { className: "sheetwrite-dialog-error", role: "alert" });
+  return h("p", { class: "sheetwrite-dialog-error", role: "alert" });
 }
 
 /** A read-only line such as Excel's "Source Name: Revenue". */

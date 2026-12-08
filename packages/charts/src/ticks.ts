@@ -7,6 +7,8 @@ const STEP_MANTISSAS = [1, 2, 2.5, 5, 10] as const;
  * Excel uses the same 5/6 rule, so small changes to large values stay visible.
  */
 const ZERO_BASELINE_SHARE = 5 / 6;
+/** The share of the data's span Excel 16.0.20625 leaves past an automatic axis end. */
+const AUTOMATIC_HEADROOM_SHARE = 0.05;
 
 /** A value axis: the domain ends are tick values, and `ticks` runs from `min` to `max`. */
 export interface TickScale {
@@ -79,6 +81,12 @@ export function tickScale(
       high += pad;
     }
   }
+
+  // Excel leaves 5% of the data's span past each end that is not zero before it
+  // rounds out to the major unit, so a maximum of 8 gets an axis to 9.
+  const span = high - low;
+  if (high > 0) high += span * AUTOMATIC_HEADROOM_SHARE;
+  if (low < 0) low -= span * AUTOMATIC_HEADROOM_SHARE;
 
   const { step, decimals } = rounded_step(high - low, maxTicks);
   const first = Math.floor(low / step + TICK_INDEX_TOLERANCE);

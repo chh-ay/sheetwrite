@@ -34,7 +34,7 @@ export function menuButton(
     "button",
     {
       type: "button",
-      className: "sheetwrite-panel-menu-button sheetwrite-icon-button sheetwrite-button",
+      class: "sheetwrite-panel-menu-button sheetwrite-icon-button sheetwrite-button",
       "data-variant": "ghost",
       title: label,
       "aria-label": label,
@@ -42,7 +42,7 @@ export function menuButton(
       "aria-expanded": "false",
       "data-focus-key": focusKey,
     },
-    h("span", { className: "sheetwrite-chevron", "aria-hidden": "true" }),
+    h("span", { class: "sheetwrite-chevron", "aria-hidden": "true" }),
   );
   const wrapper = h("div", "sheetwrite-panel-menu-anchor", button);
 
@@ -84,7 +84,7 @@ export function menuButton(
 
   const open = (keyboard: boolean): void => {
     menu = h("div", {
-      className: "sheetwrite-panel-menu sheetwrite-menu",
+      class: "sheetwrite-panel-menu sheetwrite-menu",
       id: menu_id,
       role: "menu",
       "aria-label": label,
@@ -94,7 +94,7 @@ export function menuButton(
         "button",
         {
           type: "button",
-          className: "sheetwrite-panel-menu-item sheetwrite-row",
+          class: "sheetwrite-panel-menu-item sheetwrite-row",
           role: "menuitem",
           tabIndex: -1,
         },

@@ -2,6 +2,7 @@ import type {
   ChartAxis,
   ChartDefinition,
   ChartRange,
+  ChartSeries,
   ChartSeriesView,
   ChartView,
   SheetSnapshot,
@@ -11,6 +12,7 @@ import {
   CHART_AUTOMATIC_GAP_WIDTH,
   CHART_AUTOMATIC_OVERLAP,
   colToA1,
+  numberFormatDateKind,
 } from "@sheetwrite/core/codec";
 
 import { locatePoints, type PivotCells, type PointCells } from "./chart-cells.js";
@@ -51,11 +53,28 @@ const VALUE_AXIS_ID = 2;
 const DOUGHNUT_HOLE_PERCENT = 50;
 
 /**
- * `c:smooth` of a line or scatter series. Excel smooths a series without
- * one, while the renderer draws straight segments.
+ * `c:smooth` of a line or scatter series: Smoothed line. It is written either
+ * way, because Excel smooths a series without one.
  */
-function smooth_xml(chart: ChartDefinition): string {
-  return chart.kind === "line" || chart.kind === "scatter" ? '<c:smooth val="0"/>' : "";
+function smooth_xml(chart: ChartDefinition, series: ChartSeries | undefined): string {
+  if (chart.kind !== "line" && chart.kind !== "scatter") return "";
+  return `<c:smooth val="${series?.smooth ? 1 : 0}"/>`;
+}
+
+/**
+ * Whether the category axis is a date axis, as Excel saves it: Axis Type ›
+ * Date axis, or Automatic over categories that are all dates.
+ */
+function date_axis(chart: ChartDefinition, view: ChartView | undefined): boolean {
+  const axis = chart.kind === "bar" ? chart.axes?.y : chart.axes?.x;
+  if (axis?.type !== undefined) return axis.type === "date";
+  const source = view?.series.find((entry) => entry.categories.length > 0);
+  if (!source || source.categoryLevels.length > 0) return false;
+  const format = source.categoryFormats.find((code) => code !== null) ?? undefined;
+  return (
+    numberFormatDateKind(format) === "date" &&
+    source.categories.every((category) => typeof category === "number")
+  );
 }
 
 /** One chart to place in a worksheet drawing. */
@@ -269,7 +288,7 @@ function pivot_series_xml(
     if (scatter) xml.append(position_literal(series.values.length));
     else xml.append(pivot_categories_xml(series, link, snapshot));
     xml.append(pivot_values_xml(scatter ? "yVal" : "val", series, index, link, snapshot));
-    xml.append(`${smooth_xml(chart)}</c:ser>`);
+    xml.append(`${smooth_xml(chart, undefined)}</c:ser>`);
   }
 }
 
@@ -333,12 +352,12 @@ function series_xml(
     }
     const values = cache((points) => num_cache(points.values, points.numberFormats));
     xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef", values));
-    xml.append(`${smooth_xml(chart)}</c:ser>`);
+    xml.append(`${smooth_xml(chart, series)}</c:ser>`);
   }
 }
 
 interface AxisXml {
-  readonly tag: "catAx" | "valAx";
+  readonly tag: "catAx" | "dateAx" | "valAx";
   readonly id: number;
   readonly crossAxis: number;
   readonly position: string;
@@ -347,6 +366,8 @@ interface AxisXml {
   readonly value: boolean;
   readonly format: ChartAxis | undefined;
   readonly flatLabels?: boolean;
+  /** On a value axis: whether the category axis puts its points on the tick marks (`midCat`). */
+  readonly onTickMarks?: boolean;
 }
 
 function axis_xml({
@@ -358,15 +379,24 @@ function axis_xml({
   value,
   format,
   flatLabels: flat_labels,
+  onTickMarks: on_tick_marks,
 }: AxisXml): string {
   // Excel's Format Axis › Multi-level Category Labels. Excel draws one row of
   // labels without the element, so it is written either way, as Excel does.
   const flat = `<c:noMultiLvlLbl val="${flat_labels ? 1 : 0}"/>`;
-  const category_fields = `<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${flat}`;
+  // Axis Type: Automatic lets Excel make dates a date axis; Text axis turns that off.
+  const automatic = format?.type === "text" ? 0 : 1;
+  const category_fields =
+    tag === "dateAx"
+      ? '<c:auto val="1"/><c:lblOffset val="100"/>'
+      : `<c:auto val="${automatic}"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${flat}`;
   const major_unit =
     format?.majorUnit === undefined ? "" : `<c:majorUnit val="${format.majorUnit}"/>`;
-  const tail = tag === "catAx" ? category_fields : `<c:crossBetween val="between"/>${major_unit}`;
-  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="0"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
+  const between = on_tick_marks ? "midCat" : "between";
+  const tail =
+    tag === "valAx" ? `<c:crossBetween val="${between}"/>${major_unit}` : category_fields;
+  const deleted = format?.hidden ? 1 : 0;
+  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
 }
 
 /**
@@ -417,7 +447,7 @@ function chart_xml(
   xml.append(labelsXml(chart.dataLabels, chart.kind));
   if (bar) {
     xml.append(
-      `<c:gapWidth val="${CHART_AUTOMATIC_GAP_WIDTH}"/><c:overlap val="${CHART_AUTOMATIC_OVERLAP}"/>`,
+      `<c:gapWidth val="${chart.gapWidth ?? CHART_AUTOMATIC_GAP_WIDTH}"/><c:overlap val="${chart.overlap ?? CHART_AUTOMATIC_OVERLAP}"/>`,
     );
   } else if (chart.kind === "line") {
     // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
@@ -436,7 +466,7 @@ function chart_xml(
       chart.kind !== "scatter" && (horizontal_bar ? axes?.y : axes?.x)?.reverse === true;
     xml.append(
       axis_xml({
-        tag: chart.kind === "scatter" ? "valAx" : "catAx",
+        tag: chart.kind === "scatter" ? "valAx" : date_axis(chart, cell_view) ? "dateAx" : "catAx",
         id: CATEGORY_AXIS_ID,
         crossAxis: VALUE_AXIS_ID,
         position: horizontal_bar ? "l" : "b",
@@ -456,6 +486,11 @@ function chart_xml(
         title: horizontal_bar ? axes?.xTitle : axes?.yTitle,
         value: true,
         format: horizontal_bar ? axes?.x : axes?.y,
+        // Axis position: Excel's area charts put their points on the tick marks, and so does a scatter chart.
+        onTickMarks:
+          chart.kind === "scatter" ||
+          ((chart.kind === "line" || chart.kind === "area") &&
+            (axes?.x?.onTickMarks ?? chart.kind === "area")),
       }),
     );
     // After the axes, as Excel writes it; a scatter chart has no data table.
