@@ -53,7 +53,8 @@ const BACKGROUND_COLOR = "var(--sheetwrite-bg)";
 const GRID_LINE_COLOR = "var(--sheetwrite-grid-line)";
 
 const FONT_SIZE = 11;
-const TITLE_FONT_SIZE = 14;
+/** Excel's chart title: 14 pt, regular weight. */
+const TITLE_FONT_SIZE = 18.67;
 const LINE_HEIGHT = Math.round(FONT_SIZE * 1.4);
 const TITLE_LINE_HEIGHT = Math.round(TITLE_FONT_SIZE * 1.4);
 /** Average glyph width as a share of the font size. The SVG is often detached, so text cannot be measured. */
@@ -370,7 +371,6 @@ function draw_title(context: DrawContext, box: Box): Box {
       y: box.top + TITLE_FONT_SIZE,
       "text-anchor": "middle",
       "font-size": TITLE_FONT_SIZE,
-      "font-weight": 600,
     },
     context.root,
   );

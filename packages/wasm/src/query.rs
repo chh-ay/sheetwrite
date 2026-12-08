@@ -227,7 +227,7 @@ impl CellStore {
 
         let row_count = s.cells.row_count();
         let base = col * row_count;
-        let mut acc = NumericAccumulator::new();
+        let mut accumulator = NumericAccumulator::new();
 
         // Dense columns scan their slices directly. A run read per cell adds a
         // dirty-overlay probe, a payload load and bounds checks for cells that
@@ -259,7 +259,7 @@ impl CellStore {
                     _ => None,
                 };
                 if let Some(found) = value {
-                    acc.add(found, op);
+                    accumulator.add(found, op);
                 }
             }
         } else {
@@ -271,14 +271,14 @@ impl CellStore {
                 let run = s.cells.run(start, end);
                 for index in run.start..run.end {
                     if let Some(value) = numeric_cell_value(s, index, &self.formula_slots) {
-                        acc.add(value, op);
+                        accumulator.add(value, op);
                     }
                 }
                 start = run.end;
             }
         }
 
-        acc.result(op)
+        accumulator.result(op)
     }
 
     /// Data-row indices whose column text contains `needle` (case-insensitive).
@@ -371,7 +371,7 @@ impl CellStore {
         }
 
         let vertical = d_row != 0;
-        let (pos, limit, step) = if vertical {
+        let (position, limit, step) = if vertical {
             (row, s.cells.row_count(), d_row.signum() as isize)
         } else {
             (col, s.cells.n_cols(), d_col.signum() as isize)
@@ -389,13 +389,13 @@ impl CellStore {
         let occupied = |p: usize| -> bool { s.cells.kind_at(index_of(p)) != KIND_EMPTY };
 
         let last = limit - 1;
-        let next = pos as isize + step;
+        let next = position as isize + step;
         if next < 0 || next as usize > last {
             return if step < 0 { 0 } else { last as u32 };
         }
         let next_index = next as usize;
 
-        if occupied(pos) && occupied(next_index) {
+        if occupied(position) && occupied(next_index) {
             let mut p = next_index;
             loop {
                 let ahead = p as isize + step;
@@ -2030,7 +2030,7 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
     }
 
     let mut scratch = vec![(0, 0); n];
-    let mut src_is_pairs = true;
+    let mut source_is_pairs = true;
 
     for (pass, histogram) in counts.iter().enumerate() {
         // Every key shares this byte (sheet data is rarely full-range f64:
@@ -2047,43 +2047,43 @@ fn radix_sort_numeric_pairs(pairs: &mut [NumericSortPair]) {
         }
 
         // Ping-pong between the two buffers instead of copying back per pass.
-        let (src, dst) = if src_is_pairs {
+        let (source, target) = if source_is_pairs {
             (&*pairs, &mut *scratch)
         } else {
             (&*scratch, &mut *pairs)
         };
         let shift = pass * 8;
-        for &pair in src {
+        for &pair in source {
             let bucket = ((pair.0 >> shift) & 0xff) as usize;
-            dst[offsets[bucket]] = pair;
+            target[offsets[bucket]] = pair;
             offsets[bucket] += 1;
         }
-        src_is_pairs = !src_is_pairs;
+        source_is_pairs = !source_is_pairs;
     }
 
-    if !src_is_pairs {
+    if !source_is_pairs {
         pairs.copy_from_slice(&scratch);
     }
 }
 
-fn edge_scan(mut pos: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
+fn edge_scan(mut at: usize, limit: usize, step: isize, occupied: impl Fn(usize) -> bool) -> usize {
     if limit == 0 || step == 0 {
-        return pos.min(limit.saturating_sub(1));
+        return at.min(limit.saturating_sub(1));
     }
     let last = limit - 1;
-    let next = pos as isize + step;
+    let next = at as isize + step;
     if next < 0 || next as usize > last {
         return if step < 0 { 0 } else { last };
     }
     let next_index = next as usize;
-    if occupied(pos) && occupied(next_index) {
-        pos = next_index;
+    if occupied(at) && occupied(next_index) {
+        at = next_index;
         loop {
-            let ahead = pos as isize + step;
+            let ahead = at as isize + step;
             if ahead < 0 || ahead as usize > last || !occupied(ahead as usize) {
-                return pos;
+                return at;
             }
-            pos = ahead as usize;
+            at = ahead as usize;
         }
     }
     let mut candidate = next_index as isize;

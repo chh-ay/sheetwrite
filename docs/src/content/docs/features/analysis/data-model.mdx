@@ -156,7 +156,7 @@ The result equals a pivot over the table you get by looking up each related colu
 | The key matches no row, or is blank | Blank |
 | The many-side key is an error | That error |
 
-A duplicate one-side key or a key type mismatch shows `#VALUE!` at the anchor. A missing table, column or relationship shows `#REF!`. Model pivots wait in the workbook until the pivot family arrives, then compute. XLSX export keeps them in Sheetwrite metadata, because Excel needs its own data-model binary for a model pivot. It also writes their current output as cells, so Excel shows the values.
+A duplicate one-side key or a key type mismatch shows `#VALUE!` at the anchor. A missing table, column or relationship shows `#REF!`. Model pivots wait in the workbook until the pivot family arrives, then compute. XLSX export writes them as PivotTables over Excel's data model; see [XLSX files](#xlsx-files).
 
 In the PivotTable Fields panel, a pivot over a table shows a **Related** section for each table that its table reaches through relationships. Ticking a related column adds it where Excel adds a field of its kind, and its ▾ menu adds it to a chosen area. A table source then becomes a model source whose first fields are the table's columns, so the fields in use keep their indices. This is one undo step. The panel names a related field with its table, for example `Customers › Region`.
 
@@ -226,9 +226,9 @@ Export keeps the model in Sheetwrite metadata only, and reports why, when Excel 
 - the key column of a relationship has blanks or repeated values, or its type differs from the other key column's;
 - a table has no header row or no data rows, or a cell of a model table holds an error;
 - a table or column name has a character a file name cannot hold, or a `.`;
-- the workbook has other data connections, such as those of a file it was opened from.
+- the workbook has other data connections, such as Power Query's. The connections of the data model of an Excel file the workbook was opened from are written again, with the model.
 
-A model pivot is written as the cells of its current output with its number formats, so Excel shows its values without a pivot; Sheetwrite reopens it as a live pivot.
+A model pivot is written as a PivotTable over Excel's data model ([MS-XLSX] 2.6.124), with its current output as cells until Excel lays it out from the model when it opens the file. Its values are the model's measures and, for a summary of a column, the implicit measure Excel makes for it, such as `Sum of Amount`; Sum, Count (of cells that are not blank), Average, Min and Max are written. A report filter that keeps one item, or all of them, is written as Excel's page field. A model pivot with other settings (a value number format, Show Values As, a filter on a row or column field or of several items, sorting, grouping, a calculated field, a layout other than compact, or field settings) is written as the cells of its current output with its number formats, so Excel shows its values without a pivot. Either way Sheetwrite reopens it as a live pivot. In Excel, `GETPIVOTDATA` over a PivotTable on the data model names measures and items by their model names, such as `"[Measures].[Total]"` and `"[Products].[Category].&[Fruit]"`, so a Sheetwrite `GETPIVOTDATA` that names a value field by its caption shows `#REF!` there.
 
 Import reads the active relationships of an Excel data model between worksheet tables, by table and column name, including the tables Excel added to the model, and reports the relationships it cannot use. When Excel saved a Sheetwrite file, the relationships made in Excel join the ones Sheetwrite saved, and a saved relationship that Excel deleted between two of its model tables is gone. Import also reads the measures of the model from `xl/model/item.data` (the `CREATE MEASURE` commands of its MDX script). A measure over worksheet tables whose DAX calls only functions Sheetwrite's measures evaluate becomes a Sheetwrite measure, with each model table named by its worksheet table; a measure Sheetwrite saved takes the formula Excel saved under its name. Other measures are reported, and the measures Excel makes for a pivot's summaries (`Sum of Amount`) are left to that pivot. See [Kept parts and round trips](/docs/import-export/kept-parts-and-round-trips/#excel-data-model).
 
@@ -243,6 +243,6 @@ What each Excel sees in a file that Sheetwrite exported with a data model:
 | Cell values and tables | Yes | Yes | Yes |
 | Relationships | In Manage Relationships | Kept in the file, not shown | Kept in the file, not shown |
 | Measures | In the data model's measures, calculated by Excel | Kept in the file, not shown | Kept in the file, not shown |
-| Model pivots | Their last values, as cells | Their last values, as cells | Their last values, as cells |
+| Model pivots | PivotTables, laid out from the model when the file opens | Their last values, in a PivotTable (not tested) | Their last values, in a PivotTable (not tested) |
 
-Excel for Windows 16.0.20625 opens such files without a repair, with the relationships and measures in its data model; Data › Refresh All reloads the model tables from the worksheet. Excel for Mac and Excel for the web keep a data model they cannot edit; the Sheetwrite checks have not opened these files in them yet.
+Excel for Windows 16.0.20625 opens such files without a repair, with the relationships and measures in its data model and the model pivots as PivotTables that refresh; Data › Refresh All reloads the model tables from the worksheet. Excel for Mac and Excel for the web keep a data model they cannot edit; the Sheetwrite checks have not opened these files in them yet.
