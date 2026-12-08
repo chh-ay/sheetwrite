@@ -248,7 +248,9 @@ test("a split sheet zooms: each pane keeps its first cell and the bars move with
   page,
 }) => {
   await open(page);
-  await select(page, "E12");
+  // Four rows and two columns lead, as in the Excel run, so the bars stay in
+  // the window at 200%: Excel keeps a split in cells even past the window's edge.
+  await select(page, "C5");
   await (await split_button(page)).click();
   const row_bar = page.locator('.sheetwrite-split-bar[data-axis="rows"]');
   const column_bar = page.locator('.sheetwrite-split-bar[data-axis="columns"]');
