@@ -58,6 +58,7 @@ fn selection(
 }
 
 /// A non-negative position argument; zero means the whole axis.
+#[expect(clippy::map_err_ignore, reason = "negative positions are #VALUE!")]
 fn position(value: &Value) -> Result<usize, FormulaError> {
     usize::try_from(integer_arg(value)?).map_err(|_| FormulaError::Value)
 }
@@ -154,9 +155,7 @@ impl CellStore {
         let cells = EvalMatrix::validate_shape(row_count, col_count, 1, 0)?;
 
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(cells)
-            .map_err(|_| FormulaError::Num)?;
+        values.try_reserve_exact(cells)?;
         for row in rows {
             for col in cols.clone() {
                 values.push(matrix.cell(row, col, pass));
