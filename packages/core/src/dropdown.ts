@@ -177,7 +177,7 @@ export function dropdown(entries: readonly DropdownEntry[], value: string): Drop
   const open = (start: number): void => {
     if (is_open() || trigger.disabled) return;
     const host = trigger.closest(LIST_HOST) ?? document.body;
-    list.dataset.size = trigger.dataset.size ?? "";
+    list.dataset.density = trigger.dataset.density ?? "";
     host.appendChild(list);
     trigger.setAttribute("aria-expanded", "true");
     place();

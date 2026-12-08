@@ -29,7 +29,7 @@ export class EntryList {
     // The look of a list rule's list: a dense menu in the grid's theme.
     const element = h("div", {
       className: "sheetwrite-menu sheetwrite-validation-list sheetwrite-entry-list",
-      "data-size": "sm",
+      "data-density": "compact",
       id: this.id,
       role: "listbox",
       "aria-label": label,

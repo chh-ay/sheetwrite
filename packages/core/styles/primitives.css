@@ -1,6 +1,7 @@
 /* @sheetwrite/core/styles/primitives.css: one definition of each control,
    surface and row, from tokens.css only. Add the class in the DOM; to change
-   an area's density or shape, set an input such as --sheetwrite-py on it.
+   an area's density or shape, set an input such as data-density or
+   --sheetwrite-radius-control on it.
    States: hover, active, focus-visible, disabled, aria-invalid, selected
    (aria-selected, aria-current), on (aria-pressed, aria-checked, :checked)
    and open (aria-expanded). */
@@ -19,15 +20,15 @@
   align-items: center;
   gap: var(--sheetwrite-gap);
   min-width: 0;
-  min-height: var(--sheetwrite-control-height);
+  min-height: var(--sheetwrite-size-control);
   margin: 0;
-  padding: 0 var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
-  border-radius: var(--sheetwrite-radius);
+  padding: 0 var(--sheetwrite-pad-inline);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background-color: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   font: inherit;
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
   text-align: start;
   vertical-align: middle;
 }
@@ -65,23 +66,10 @@
   }
 }
 
-/* Dense: the fine-pointer minimum drops to the dense target. It sets the
-   input, so every primitive inside a dense scope or segmented control
-   follows; a coarse pointer still gets its own minimum. */
-.sheetwrite-scope[data-size="sm"],
-.sheetwrite-control[data-size="sm"],
-.sheetwrite-button[data-size="sm"],
-.sheetwrite-icon-button[data-size="sm"],
-.sheetwrite-input[data-size="sm"],
-.sheetwrite-select[data-size="sm"],
-.sheetwrite-field[data-size="sm"],
-.sheetwrite-segmented[data-size="sm"],
-.sheetwrite-row[data-size="sm"],
-.sheetwrite-menu[data-size="sm"] {
-  --sheetwrite-target-fine: var(--sheetwrite-target-dense, 24px);
-}
-
-/* Buttons. The default look is outlined; ghost is for toolbars and menus. */
+/* Buttons. The default look is a quiet outline on a slightly raised face;
+   ghost is for toolbars and menus; primary answers a dialog; danger deletes.
+   Each part reads its hook (--sheetwrite-button-*, an input a host sets)
+   before the colour role. */
 .sheetwrite-button,
 .sheetwrite-icon-button,
 .sheetwrite-segment {
@@ -91,9 +79,27 @@
   user-select: none;
 }
 
+.sheetwrite-button,
+.sheetwrite-icon-button {
+  min-height: var(--sheetwrite-button-height, var(--sheetwrite-size-control));
+  border-color: var(--sheetwrite-button-border, var(--sheetwrite-color-border));
+  border-radius: var(
+    --sheetwrite-button-radius,
+    var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
+  );
+  background-color: var(--sheetwrite-button-bg, var(--sheetwrite-color-surface));
+  box-shadow: var(--sheetwrite-elevation-1);
+  color: var(--sheetwrite-button-fg, var(--sheetwrite-color-text));
+}
+
+.sheetwrite-button {
+  padding-inline: var(--sheetwrite-button-padding-x, var(--sheetwrite-pad-inline));
+  font-weight: var(--sheetwrite-weight-medium);
+}
+
 .sheetwrite-icon-button {
   justify-content: center;
-  min-width: var(--sheetwrite-control-height);
+  min-width: var(--sheetwrite-button-height, var(--sheetwrite-size-control));
   padding: 0;
 }
 
@@ -101,58 +107,92 @@
 .sheetwrite-icon-button[data-variant="ghost"] {
   border-color: transparent;
   background-color: transparent;
+  box-shadow: none;
+  font-weight: inherit;
 }
 
-.sheetwrite-button:hover,
-.sheetwrite-icon-button:hover,
-.sheetwrite-segment:hover {
-  background-color: var(--sheetwrite-color-hover);
+/* Hover and press never reach a disabled control. The guards sit in
+   :where(), so each state keeps the specificity it had and the order below
+   decides as before. */
+.sheetwrite-button:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-icon-button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-button-border-hover, var(--sheetwrite-color-border-hover));
+  background-color: var(--sheetwrite-button-bg-hover, var(--sheetwrite-color-fill-hover));
 }
 
-.sheetwrite-button:active,
-.sheetwrite-icon-button:active,
-.sheetwrite-segment:active {
-  background-color: var(--sheetwrite-color-active);
+.sheetwrite-segment:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
-/* On (a pressed toggle, a selected segment or chip): an accent tint with a
-   two-hairline accent edge. The edge carries the state: the accent keeps at
-   least 3:1 against the surface in both themes, where the unpressed control
-   shows a grey hairline or nothing. */
+.sheetwrite-button[data-variant="ghost"]:hover,
+.sheetwrite-icon-button[data-variant="ghost"]:hover {
+  border-color: transparent;
+}
+
+.sheetwrite-button:active:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-icon-button:active:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-button[aria-expanded="true"],
+.sheetwrite-icon-button[aria-expanded="true"] {
+  background-color: var(--sheetwrite-button-bg-pressed, var(--sheetwrite-color-fill-pressed));
+  box-shadow: none;
+}
+
+.sheetwrite-segment:active:where(:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--sheetwrite-color-fill-pressed);
+}
+
+/* On (a pressed toggle, a selected segment or chip): the accent tint, the
+   accent ink and one accent hairline. The hairline keeps 3:1 against the
+   surface in both themes, where the control at rest shows a grey hairline
+   or nothing; it stays one hairline, so on never reads as the 2 px focus
+   ring. */
 .sheetwrite-button[aria-pressed="true"],
 .sheetwrite-icon-button[aria-pressed="true"] {
   border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-pressed);
-  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-fill-on);
+  box-shadow: none;
+  color: var(--sheetwrite-color-text-accent);
 }
 
-.sheetwrite-button[aria-expanded="true"],
-.sheetwrite-icon-button[aria-expanded="true"] {
-  background-color: var(--sheetwrite-color-active);
+.sheetwrite-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-icon-button[aria-pressed="true"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-fill-selected-hover);
 }
 
 .sheetwrite-button[data-variant="primary"] {
-  border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-accent);
-  color: var(--sheetwrite-color-on-accent);
+  border-color: var(--sheetwrite-button-primary-bg, var(--sheetwrite-color-accent));
+  background-color: var(--sheetwrite-button-primary-bg, var(--sheetwrite-color-accent));
+  color: var(--sheetwrite-button-primary-fg, var(--sheetwrite-color-text-on-accent));
 }
 
-.sheetwrite-button[data-variant="primary"]:hover {
-  background-color: var(--sheetwrite-color-accent-hover);
+.sheetwrite-button[data-variant="primary"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
+  background-color: var(--sheetwrite-button-primary-bg-hover, var(--sheetwrite-color-accent-hover));
 }
 
-.sheetwrite-button[data-variant="primary"]:active {
-  background-color: var(--sheetwrite-color-accent-active);
+.sheetwrite-button[data-variant="primary"]:active:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-button-primary-bg-pressed, var(--sheetwrite-color-accent-pressed));
+  background-color: var(
+    --sheetwrite-button-primary-bg-pressed,
+    var(--sheetwrite-color-accent-pressed)
+  );
 }
 
 .sheetwrite-button[data-variant="danger"] {
   border-color: var(--sheetwrite-color-danger);
   background-color: var(--sheetwrite-color-danger);
-  color: var(--sheetwrite-color-on-danger);
+  color: var(--sheetwrite-color-text-on-danger);
 }
 
-.sheetwrite-button[data-variant="danger"]:hover {
+.sheetwrite-button[data-variant="danger"]:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-danger-hover);
   background-color: var(--sheetwrite-color-danger-hover);
+}
+
+.sheetwrite-button[data-variant="danger"]:active:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-danger-pressed);
+  background-color: var(--sheetwrite-color-danger-pressed);
 }
 
 /* On a touch screen a dialog's buttons paint a lighter box than the
@@ -168,10 +208,12 @@
 @media (pointer: coarse) {
   .sheetwrite-modal .sheetwrite-button:not(:has(> .sheetwrite-chevron)) {
     --sheetwrite-touch-hit: var(--sheetwrite-target);
-    --sheetwrite-control-min: calc(var(--sheetwrite-touch-hit) - 2 * var(--sheetwrite-touch-slack));
+    --sheetwrite-size-control: calc(
+      var(--sheetwrite-touch-hit) - 2 * var(--sheetwrite-touch-slack)
+    );
     --sheetwrite-touch-px: max(
-      var(--sheetwrite-space-3),
-      (var(--sheetwrite-control-height) - 1cap) / 2
+      var(--sheetwrite-pad-inline),
+      (var(--sheetwrite-size-control) - 1cap) / 2
     );
     --sheetwrite-edge-icon: calc(
       var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2 - var(--sheetwrite-touch-px)
@@ -200,7 +242,8 @@
       :has(> .sheetwrite-chevron)
     ) {
     border-color: transparent;
-    background-color: var(--sheetwrite-color-hover);
+    background-color: var(--sheetwrite-color-fill-hover);
+    box-shadow: none;
   }
 
   .sheetwrite-modal
@@ -210,7 +253,7 @@
       [aria-checked="true"],
       :has(> .sheetwrite-chevron)
     ):is(:active, [aria-expanded="true"]) {
-    background-color: var(--sheetwrite-color-active);
+    background-color: var(--sheetwrite-color-fill-pressed);
   }
 }
 
@@ -249,10 +292,12 @@
 .sheetwrite-kbd,
 .sheetwrite-row {
   --sheetwrite-edge-icon: calc(
-    var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2 - var(--sheetwrite-space-3)
+    var(--sheetwrite-pill) - var(--sheetwrite-icon-size) / 2 - var(--sheetwrite-pad-inline)
   );
+  /* The area a corner's curve removes, 1 − π/4 of its radius, at the share
+     of half the control height the control radius takes by default. */
   --sheetwrite-edge-label: calc(
-    var(--sheetwrite-radius) * 0.2146 * var(--sheetwrite-radius-policy, 0.375)
+    var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm)) * 0.2146 * 0.25
   );
 }
 
@@ -398,7 +443,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: calc(var(--sheetwrite-icon-size) / 2 * var(--sheetwrite-radius-policy, 0.375));
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
   background: none;
   color: inherit;
   font: inherit;
@@ -463,31 +508,48 @@
   rotate: -90deg;
 }
 
-/* Text fields. */
+/* Text fields and selects: a quiet frame over a bottom edge at 3:1, the
+   edge that identifies a field (WCAG 1.4.11). Each reads its hook
+   (--sheetwrite-input-*) first. */
+.sheetwrite-input,
+.sheetwrite-textarea,
+.sheetwrite-select,
+.sheetwrite-field {
+  min-height: var(--sheetwrite-input-height, var(--sheetwrite-size-control));
+  border-color: var(--sheetwrite-input-border, var(--sheetwrite-color-border));
+  border-bottom-color: var(--sheetwrite-input-border-strong, var(--sheetwrite-color-border-strong));
+  border-radius: var(
+    --sheetwrite-input-radius,
+    var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm))
+  );
+  background-color: var(--sheetwrite-input-bg, var(--sheetwrite-color-surface));
+}
+
 .sheetwrite-input,
 .sheetwrite-textarea,
 .sheetwrite-field {
   cursor: text;
 }
 
-.sheetwrite-input:hover,
-.sheetwrite-textarea:hover,
-.sheetwrite-select:hover,
-.sheetwrite-field:hover {
-  border-color: var(--sheetwrite-color-edge-hover);
+.sheetwrite-input:hover:where(:not(:disabled)),
+.sheetwrite-textarea:hover:where(:not(:disabled)),
+.sheetwrite-select:hover:where(:not(:disabled)),
+.sheetwrite-field:hover:where(:not(:has(> .sheetwrite-field-input:disabled))) {
+  border-color: var(--sheetwrite-color-border-hover);
+  border-bottom-color: var(--sheetwrite-color-border-strong-hover);
 }
 
 .sheetwrite-input::placeholder,
 .sheetwrite-textarea::placeholder,
 .sheetwrite-field-input::placeholder {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
   opacity: 1;
 }
 
 .sheetwrite-textarea {
   display: block;
-  min-height: calc(var(--sheetwrite-rows, 3) * 1lh + 2 * var(--sheetwrite-space-2));
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  min-height: calc(var(--sheetwrite-rows, 3) * 1lh + 2 * var(--sheetwrite-space-sm));
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
   resize: vertical;
 }
 
@@ -508,8 +570,8 @@
 
 .sheetwrite-field-addon {
   flex: none;
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-sm);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
   white-space: nowrap;
 }
 
@@ -539,8 +601,8 @@
 .sheetwrite-dropdown {
   position: fixed;
   z-index: var(--sheetwrite-z-float);
-  max-height: calc(10 * var(--sheetwrite-control-height) + 2 * var(--sheetwrite-inset));
-  transition: opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease);
+  max-height: calc(10 * var(--sheetwrite-size-row) + 2 * var(--sheetwrite-space-xs));
+  transition: opacity var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard);
 }
 
 @starting-style {
@@ -576,28 +638,27 @@
   appearance: none;
   display: inline-block;
   flex: none;
-  width: var(--sheetwrite-check-size);
-  height: var(--sheetwrite-check-size);
+  width: var(--sheetwrite-size-check);
+  height: var(--sheetwrite-size-check);
   margin: 0;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-edge);
-  /* A check is square: its container's radius less the inset between them
-     (concentric), between two hairlines and a quarter of its size. */
-  border-radius: clamp(
-    calc(2 * var(--sheetwrite-hairline)),
-    calc(var(--sheetwrite-radius) - var(--sheetwrite-pill) + var(--sheetwrite-check-size) / 2),
-    calc(var(--sheetwrite-check-size) / 4)
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-strong);
+  /* A check's corner is the mark radius. */
+  border-radius: var(
+    --sheetwrite-checkbox-radius,
+    var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs))
   );
   background-color: var(--sheetwrite-color-surface);
   font: inherit;
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
   vertical-align: middle;
   cursor: pointer;
 }
 
-.sheetwrite-check:hover,
-.sheetwrite-radio:hover,
-.sheetwrite-switch:hover {
-  border-color: var(--sheetwrite-color-edge-hover);
+.sheetwrite-check:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-radio:hover:where(:not(:disabled, [aria-disabled="true"])),
+.sheetwrite-switch:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  border-color: var(--sheetwrite-color-border-strong-hover);
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 .sheetwrite-check:checked,
@@ -619,47 +680,48 @@
 
 .sheetwrite-check::before {
   content: "";
-  width: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline));
-  height: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline));
+  width: calc(var(--sheetwrite-size-check) - 2 * var(--sheetwrite-hairline));
+  height: calc(var(--sheetwrite-size-check) - 2 * var(--sheetwrite-hairline));
 }
 
 .sheetwrite-check:checked::before,
 .sheetwrite-check[aria-checked="true"]::before {
-  background-color: var(--sheetwrite-color-on-accent);
+  background-color: var(--sheetwrite-color-text-on-accent);
   -webkit-mask: var(--sheetwrite-check-mark) center / 100% no-repeat;
   mask: var(--sheetwrite-check-mark) center / 100% no-repeat;
 }
 
 .sheetwrite-check:indeterminate::before,
 .sheetwrite-check[aria-checked="mixed"]::before {
-  background-color: var(--sheetwrite-color-on-accent);
+  background-color: var(--sheetwrite-color-text-on-accent);
   -webkit-mask: var(--sheetwrite-check-mixed) center / 100% no-repeat;
   mask: var(--sheetwrite-check-mixed) center / 100% no-repeat;
 }
 
 /* A radio's dot is concentric: the surface ring inside the accent border. */
 .sheetwrite-radio {
-  border-radius: calc(var(--sheetwrite-check-size) / 2);
+  border-radius: calc(var(--sheetwrite-size-check) / 2);
 }
 
 .sheetwrite-radio:checked,
 .sheetwrite-radio[aria-checked="true"] {
-  box-shadow: inset 0 0 0 calc(var(--sheetwrite-check-size) / 4) var(--sheetwrite-color-on-accent);
+  box-shadow: inset 0 0 0 calc(var(--sheetwrite-size-check) / 4)
+    var(--sheetwrite-color-text-on-accent);
 }
 
 /* A switch: a pill track with a concentric knob. */
 .sheetwrite-switch {
-  width: calc(var(--sheetwrite-check-size) * 1.75);
-  border-radius: calc(var(--sheetwrite-check-size) / 2);
+  width: calc(var(--sheetwrite-size-check) * 1.75);
+  border-radius: calc(var(--sheetwrite-size-check) / 2);
   background-image: radial-gradient(
     circle closest-side,
-    var(--sheetwrite-color-edge) calc(100% - var(--sheetwrite-hairline)),
+    var(--sheetwrite-color-border-strong) calc(100% - var(--sheetwrite-hairline)),
     transparent 100%
   );
   background-position: left center;
-  background-size: calc(var(--sheetwrite-check-size) - 2 * var(--sheetwrite-hairline)) 100%;
+  background-size: calc(var(--sheetwrite-size-check) - 2 * var(--sheetwrite-hairline)) 100%;
   background-repeat: no-repeat;
-  transition: background-position var(--sheetwrite-duration-fast) var(--sheetwrite-ease);
+  transition: background-position var(--sheetwrite-duration-fast) var(--sheetwrite-ease-standard);
 }
 
 .sheetwrite-switch:checked,
@@ -668,7 +730,7 @@
   background-color: var(--sheetwrite-color-accent);
   background-image: radial-gradient(
     circle closest-side,
-    var(--sheetwrite-color-on-accent) calc(100% - var(--sheetwrite-hairline)),
+    var(--sheetwrite-color-text-on-accent) calc(100% - var(--sheetwrite-hairline)),
     transparent 100%
   );
   background-position: right center;
@@ -688,8 +750,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sheetwrite-gap);
-  min-height: var(--sheetwrite-control-height);
-  line-height: var(--sheetwrite-line-height);
+  min-height: var(--sheetwrite-size-control);
+  line-height: var(--sheetwrite-leading-tight);
   cursor: pointer;
 }
 
@@ -712,13 +774,13 @@
 }
 
 /* Segmented control and dialog tabs: segments in a track. Every segment is
-   inset by exactly one --sheetwrite-inset on all sides (the track's padding,
-   no margins, stretched), and its radius is the track's inner radius less
-   that inset, so the corners are concentric. The track hugs its segments;
-   data-width="full" spreads them as equal columns across the full width.
-   There a label longer than its column wraps between words, as a phone's
-   PivotTable Options does with "Layout & Format", and no column is narrower
-   than its longest word. */
+   inset by exactly one --sheetwrite-space-xs on all sides (the track's
+   padding, no margins, stretched), and takes the mark radius; the track's
+   is that plus the inset and its hairline, so the corners are concentric.
+   The track hugs its segments; data-width="full" spreads them as equal
+   columns across the full width. There a label longer than its column
+   wraps between words, as a phone's PivotTable Options does with "Layout &
+   Format", and no column is narrower than its longest word. */
 .sheetwrite-segmented {
   box-sizing: border-box;
   display: inline-grid;
@@ -726,10 +788,13 @@
   grid-auto-flow: column;
   align-items: stretch;
   gap: var(--sheetwrite-hairline);
-  padding: var(--sheetwrite-inset);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius-surface);
-  background-color: var(--sheetwrite-color-raised);
+  padding: var(--sheetwrite-space-xs);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: calc(
+    var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs)) + var(--sheetwrite-space-xs) +
+      var(--sheetwrite-hairline)
+  );
+  background-color: var(--sheetwrite-color-surface-subtle);
 }
 
 .sheetwrite-segmented[data-width="full"] {
@@ -741,7 +806,7 @@
    nothing until the label needs the room, and then it wraps once, not
    word by word. */
 .sheetwrite-segmented[data-width="full"] > .sheetwrite-segment {
-  padding-inline: var(--sheetwrite-space-2);
+  padding-inline: var(--sheetwrite-space-sm);
   text-align: center;
   white-space: normal;
 }
@@ -751,52 +816,49 @@
 .sheetwrite-segment {
   min-height: max(
     var(--sheetwrite-target, 0px),
-    calc(var(--sheetwrite-control-height) - 2 * var(--sheetwrite-inset))
+    calc(var(--sheetwrite-size-control) - 2 * var(--sheetwrite-space-xs))
   );
   border-color: transparent;
-  border-radius: max(
-    0px,
-    calc(var(--sheetwrite-radius-surface) - var(--sheetwrite-hairline) - var(--sheetwrite-inset))
-  );
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
   background-color: transparent;
 }
 
-/* The selected thumb keeps its box (the same hairline border, recoloured)
-   and draws its second hairline inside, so it never moves or grows. */
+/* The selected thumb keeps its box (the same hairline border, recoloured),
+   so it never moves or grows. */
 .sheetwrite-segment[aria-selected="true"],
 .sheetwrite-segment[aria-pressed="true"],
 .sheetwrite-segment[aria-checked="true"] {
   border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-pressed);
-  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-fill-on);
+  color: var(--sheetwrite-color-text-accent);
 }
 
-/* Chips and tags are pills; a key chip keeps the radius policy, as a key.
+/* Chips and tags are pills; a key chip keeps the control radius, as a key.
    Both stay at least the dense target (WCAG 2.5.8) tall and wide. */
 .sheetwrite-chip,
 .sheetwrite-kbd {
   --sheetwrite-pill: max(
-    calc(var(--sheetwrite-chip-min) / 2),
-    calc(var(--sheetwrite-space-1) + 0.5lh)
+    calc(var(--sheetwrite-size-compact) / 2),
+    calc(var(--sheetwrite-space-xs) + 0.5lh)
   );
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: var(--sheetwrite-space-1);
+  gap: var(--sheetwrite-space-xs);
   min-width: calc(2 * var(--sheetwrite-pill));
   min-height: calc(2 * var(--sheetwrite-pill));
-  padding: 0 var(--sheetwrite-space-3);
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  background-color: var(--sheetwrite-color-raised);
-  color: var(--sheetwrite-color-ink);
+  padding: 0 var(--sheetwrite-pad-inline);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  background-color: var(--sheetwrite-color-surface-subtle);
+  color: var(--sheetwrite-color-text);
   font: inherit;
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
   white-space: nowrap;
   vertical-align: middle;
 }
 
-/* A chip is always a pill, whatever the policy; it does not change the
-   policy its children inherit. */
+/* A chip is always a pill, whatever the radius roles; it does not change
+   the roles its children read. */
 .sheetwrite-chip {
   --sheetwrite-edge-label: calc(var(--sheetwrite-pill) * 0.2146);
   border-radius: var(--sheetwrite-pill);
@@ -807,47 +869,47 @@ button.sheetwrite-chip {
 }
 
 button.sheetwrite-chip:hover {
-  background-color: var(--sheetwrite-color-hover);
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 .sheetwrite-chip[aria-pressed="true"],
 .sheetwrite-chip[aria-checked="true"],
 .sheetwrite-chip[aria-selected="true"] {
   border-color: var(--sheetwrite-color-accent);
-  background-color: var(--sheetwrite-color-pressed);
-  box-shadow: inset 0 0 0 var(--sheetwrite-hairline) var(--sheetwrite-color-accent);
+  background-color: var(--sheetwrite-color-fill-on);
+  color: var(--sheetwrite-color-text-accent);
 }
 
 .sheetwrite-kbd {
-  padding: 0 var(--sheetwrite-space-2);
-  border-color: var(--sheetwrite-color-edge);
-  border-radius: var(--sheetwrite-radius);
-  box-shadow: inset 0 calc(-1 * var(--sheetwrite-hairline)) var(--sheetwrite-color-edge);
-  font-size: var(--sheetwrite-text-sm);
+  padding: 0 var(--sheetwrite-space-sm);
+  border-color: var(--sheetwrite-color-border-strong);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
+  box-shadow: inset 0 calc(-1 * var(--sheetwrite-hairline)) var(--sheetwrite-color-border-strong);
+  font-size: var(--sheetwrite-text-label);
   justify-content: center;
 }
 
 .sheetwrite-chip[data-empty],
 .sheetwrite-card[data-empty] {
   border-style: dashed;
-  border-color: var(--sheetwrite-color-edge);
+  border-color: var(--sheetwrite-color-border-strong);
   background-color: transparent;
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
 }
 
 /* A colour cell in a palette; the colour comes inline as --sheetwrite-swatch. */
 .sheetwrite-swatch {
   box-sizing: border-box;
   flex: none;
-  width: calc(1lh + var(--sheetwrite-space-1));
-  height: calc(1lh + var(--sheetwrite-space-1));
+  width: calc(1lh + var(--sheetwrite-space-xs));
+  height: calc(1lh + var(--sheetwrite-space-xs));
   margin: 0;
   padding: 0;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: calc(var(--sheetwrite-radius) / 2);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-mark, var(--sheetwrite-radius-xs));
   background: var(--sheetwrite-swatch, transparent);
   font: inherit;
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
   cursor: pointer;
 }
 
@@ -856,11 +918,12 @@ button.sheetwrite-chip:hover {
   box-shadow:
     0 0 0 var(--sheetwrite-focus-offset) var(--sheetwrite-color-surface),
     0 0 0 calc(var(--sheetwrite-focus-offset) + var(--sheetwrite-focus-width))
-      var(--sheetwrite-color-ink);
+      var(--sheetwrite-color-text);
 }
 
-/* Surfaces. Rows inside a surface are inset by --sheetwrite-inset, and the
-   surface's radius is the row's plus that inset: concentric. */
+/* Surfaces. Rows inside a menu or popover are inset by --sheetwrite-space-xs,
+   and its overlay radius is the rows' control radius plus that inset:
+   concentric. A card is a frame. */
 .sheetwrite-surface,
 .sheetwrite-popover,
 .sheetwrite-menu,
@@ -869,43 +932,48 @@ button.sheetwrite-chip:hover {
 .sheetwrite-toast,
 .sheetwrite-modal {
   box-sizing: border-box;
-  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-line);
-  border-radius: var(--sheetwrite-radius-surface);
+  border: var(--sheetwrite-hairline) solid var(--sheetwrite-color-border-subtle);
+  border-radius: var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg));
   background-color: var(--sheetwrite-color-surface);
-  color: var(--sheetwrite-color-ink);
-  line-height: var(--sheetwrite-line-height);
+  color: var(--sheetwrite-color-text);
+  line-height: var(--sheetwrite-leading-tight);
 }
 
 .sheetwrite-popover,
 .sheetwrite-menu {
-  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-shadow-md));
+  box-shadow: var(--sheetwrite-menu-shadow, var(--sheetwrite-elevation-2));
 }
 
 .sheetwrite-toast {
-  box-shadow: var(--sheetwrite-shadow-md);
+  box-shadow: var(--sheetwrite-elevation-2);
 }
 
 .sheetwrite-popover,
 .sheetwrite-toast,
 .sheetwrite-card {
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
+  padding: var(--sheetwrite-space-sm) var(--sheetwrite-pad-inline);
+}
+
+.sheetwrite-card {
+  border-radius: var(--sheetwrite-radius-frame, var(--sheetwrite-radius-md));
 }
 
 .sheetwrite-menu {
   display: flex;
   flex-direction: column;
-  padding: var(--sheetwrite-inset);
+  padding: var(--sheetwrite-menu-padding, var(--sheetwrite-space-xs));
+  border-radius: var(
+    --sheetwrite-menu-radius,
+    var(--sheetwrite-radius-overlay, var(--sheetwrite-radius-lg))
+  );
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .sheetwrite-tooltip {
-  --sheetwrite-py: 0.25em;
-  --sheetwrite-px: 0.5em;
-  padding: var(--sheetwrite-space-2) var(--sheetwrite-space-3);
-  border-radius: var(--sheetwrite-radius-surface);
-  box-shadow: var(--sheetwrite-shadow-sm);
-  font-size: var(--sheetwrite-text-sm);
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-space-sm);
+  box-shadow: var(--sheetwrite-elevation-1);
+  font-size: var(--sheetwrite-text-label);
   white-space: nowrap;
 }
 
@@ -932,8 +1000,7 @@ button.sheetwrite-chip:hover {
 
 .sheetwrite-modal {
   padding: 0;
-  border-radius: var(--sheetwrite-radius-lg);
-  box-shadow: var(--sheetwrite-shadow-lg);
+  box-shadow: var(--sheetwrite-elevation-3);
 }
 
 .sheetwrite-modal::backdrop {
@@ -946,23 +1013,24 @@ button.sheetwrite-chip:hover {
   background: var(--sheetwrite-color-scrim);
 }
 
-/* Rows: menu items, list options, autocomplete items. The row's radius is
-   its surface's less the inset (radius-surface = radius + inset). */
+/* Rows: menu items, list options, autocomplete items, on the row tier (28
+   px; 24 compact; the target on touch). The row's radius is the control
+   radius, its surface's overlay radius less the inset. */
 .sheetwrite-row {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--sheetwrite-gap);
   width: 100%;
-  min-height: var(--sheetwrite-control-height);
+  min-height: var(--sheetwrite-menu-row-height, var(--sheetwrite-size-row));
   margin: 0;
-  padding: 0 var(--sheetwrite-space-3);
+  padding: 0 var(--sheetwrite-pad-inline);
   border: 0;
-  border-radius: var(--sheetwrite-radius);
+  border-radius: var(--sheetwrite-radius-control, var(--sheetwrite-radius-sm));
   background: none;
-  color: var(--sheetwrite-color-ink);
+  color: var(--sheetwrite-color-text);
   font: inherit;
-  line-height: var(--sheetwrite-line-height);
+  line-height: var(--sheetwrite-leading-tight);
   text-align: start;
   cursor: default;
   user-select: none;
@@ -977,22 +1045,23 @@ button.sheetwrite-chip:hover {
 .sheetwrite-row:focus,
 .sheetwrite-row[data-active],
 .sheetwrite-row[aria-expanded="true"] {
-  background-color: var(--sheetwrite-color-hover);
+  background-color: var(--sheetwrite-color-fill-hover);
 }
 
 .sheetwrite-row:active {
-  background-color: var(--sheetwrite-color-active);
+  background-color: var(--sheetwrite-color-fill-pressed);
 }
 
 .sheetwrite-row[aria-selected="true"],
 .sheetwrite-row[aria-current="true"] {
-  background-color: var(--sheetwrite-color-selected);
+  background-color: var(--sheetwrite-color-fill-selected);
 }
 
 .sheetwrite-row-hint {
   flex: none;
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-sm);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-label);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -1003,35 +1072,35 @@ tr.sheetwrite-row {
 
 tr.sheetwrite-row > td,
 tr.sheetwrite-row > th {
-  height: var(--sheetwrite-control-height);
-  padding: 0 var(--sheetwrite-space-3);
+  height: var(--sheetwrite-size-control);
+  padding: 0 var(--sheetwrite-pad-inline);
 }
 
 .sheetwrite-separator {
   flex: none;
   align-self: stretch;
   height: var(--sheetwrite-hairline);
-  margin: var(--sheetwrite-inset) 0;
+  margin: var(--sheetwrite-space-xs) 0;
   border: 0;
-  background-color: var(--sheetwrite-color-line);
+  background-color: var(--sheetwrite-color-border-subtle);
 }
 
 .sheetwrite-separator[aria-orientation="vertical"] {
   width: var(--sheetwrite-hairline);
   height: auto;
-  margin: 0 var(--sheetwrite-inset);
+  margin: 0 var(--sheetwrite-space-xs);
 }
 
 .sheetwrite-menu > .sheetwrite-separator:not([aria-orientation="vertical"]) {
-  margin-inline: calc(-1 * var(--sheetwrite-inset));
+  margin-inline: calc(-1 * var(--sheetwrite-space-xs));
 }
 
 .sheetwrite-heading {
   margin: 0;
-  padding: var(--sheetwrite-space-1) var(--sheetwrite-space-3);
-  color: var(--sheetwrite-color-muted);
-  font-size: var(--sheetwrite-text-xs);
-  font-weight: 600;
+  padding: var(--sheetwrite-space-xs) var(--sheetwrite-pad-inline);
+  color: var(--sheetwrite-color-text-tertiary);
+  font-size: var(--sheetwrite-text-caption);
+  font-weight: var(--sheetwrite-weight-medium);
 }
 
 /* Invalid fields: the border and the focus ring turn to danger. */
@@ -1044,7 +1113,8 @@ tr.sheetwrite-row > th {
   border-color: var(--sheetwrite-color-danger);
 }
 
-/* Disabled. */
+/* Disabled: the disabled colours, not a faded control, so a disabled button
+   still reads as a button and its label stays legible at about 2:1. */
 .sheetwrite-button:disabled,
 .sheetwrite-button[aria-disabled="true"],
 .sheetwrite-icon-button:disabled,
@@ -1054,11 +1124,22 @@ tr.sheetwrite-row > th {
 .sheetwrite-select:disabled,
 .sheetwrite-field:has(> .sheetwrite-field-input:disabled),
 .sheetwrite-segment:disabled,
-.sheetwrite-segment[aria-disabled="true"],
+.sheetwrite-segment[aria-disabled="true"] {
+  border-color: var(--sheetwrite-color-border-subtle);
+  background-color: var(--sheetwrite-color-fill-disabled);
+  box-shadow: none;
+  color: var(--sheetwrite-color-text-disabled);
+  cursor: default;
+}
+
 .sheetwrite-row:disabled,
-.sheetwrite-row[aria-disabled="true"],
+.sheetwrite-row[aria-disabled="true"] {
+  color: var(--sheetwrite-color-text-disabled);
+  cursor: default;
+}
+
 .sheetwrite-swatch:disabled {
-  opacity: var(--sheetwrite-disabled-opacity);
+  opacity: 0.4;
   cursor: default;
 }
 
@@ -1070,8 +1151,8 @@ tr.sheetwrite-row > th {
 .sheetwrite-radio[aria-disabled="true"],
 .sheetwrite-switch:disabled,
 .sheetwrite-switch[aria-disabled="true"] {
-  border-color: var(--sheetwrite-color-disabled);
-  background-color: var(--sheetwrite-color-raised);
+  border-color: var(--sheetwrite-color-border-disabled);
+  background-color: var(--sheetwrite-color-surface-subtle);
   cursor: default;
 }
 
@@ -1083,22 +1164,23 @@ tr.sheetwrite-row > th {
 .sheetwrite-radio[aria-checked="true"][aria-disabled="true"],
 .sheetwrite-switch:checked:disabled,
 .sheetwrite-switch[aria-checked="true"][aria-disabled="true"] {
-  background-color: var(--sheetwrite-color-disabled);
+  background-color: var(--sheetwrite-color-border-disabled);
 }
 
 .sheetwrite-choice:has(> :disabled) {
-  color: var(--sheetwrite-color-muted);
+  color: var(--sheetwrite-color-text-tertiary);
   cursor: default;
 }
 
-.sheetwrite-button:disabled,
-.sheetwrite-button[aria-disabled="true"],
-.sheetwrite-icon-button:disabled,
-.sheetwrite-icon-button[aria-disabled="true"],
+.sheetwrite-button[data-variant="ghost"]:disabled,
+.sheetwrite-button[data-variant="ghost"][aria-disabled="true"],
+.sheetwrite-icon-button[data-variant="ghost"]:disabled,
+.sheetwrite-icon-button[data-variant="ghost"][aria-disabled="true"],
 .sheetwrite-segment:disabled,
 .sheetwrite-segment[aria-disabled="true"],
 .sheetwrite-row:disabled,
 .sheetwrite-row[aria-disabled="true"] {
+  border-color: transparent;
   background-color: transparent;
 }
 

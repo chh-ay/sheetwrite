@@ -49,6 +49,10 @@ const MEASURES: [(&str, &str); 5] = [
     ("=AVERAGE(orders[amount])", "=AVERAGE(A1:A{n})"),
 ];
 
+#[expect(
+    variant_size_differences,
+    reason = "test data built once per fixture row; the size does not matter"
+)]
 #[derive(Clone)]
 enum Amount {
     Number(f64),

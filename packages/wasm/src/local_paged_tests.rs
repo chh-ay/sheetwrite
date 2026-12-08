@@ -1,6 +1,7 @@
 //! A local sheet (a dense sheet that grew past the dense cap) answers every
 //! store path that branches on paged storage as the dense sheet it replaced.
 
+use crate::cells::SourceCell;
 use crate::convert::f64_from_usize;
 use crate::store::CellStore;
 use crate::types::{KIND_NUMBER, KIND_STRING};
@@ -185,7 +186,10 @@ fn a_memory_transfer_drops_the_rows_of_free_local_pages() {
     // Two pages of 4,096 rows; deleting the second frees its page.
     let mut cells = CellStorage::try_new_local(1, 8_192).unwrap();
     for row in [0, 5_000] {
-        assert!(cells.write_cell(row, 0, KIND_NUMBER, 7, 0, None), "write");
+        assert!(
+            cells.write_cell(row, 0, SourceCell::new(KIND_NUMBER, 7, 0), None),
+            "write"
+        );
     }
     cells.delete_rows(4_096, 4_096).unwrap();
     let mut out = Writer::new(1);
@@ -206,7 +210,7 @@ fn a_memory_transfer_drops_the_rows_of_free_local_pages() {
     // Growing again reuses the free page with whole, empty arrays.
     restored.insert_rows(4_096, 4_096).unwrap();
     assert!(
-        restored.write_cell(6_000, 0, KIND_NUMBER, 9, 0, None),
+        restored.write_cell(6_000, 0, SourceCell::new(KIND_NUMBER, 9, 0), None),
         "write"
     );
     assert_eq!(restored.source_payload_at(0), 7);

@@ -14,7 +14,7 @@ result: "none; record what Excel shows"
 
 | Formula | Sheetwrite |
 |---|---|
-| `=TEXT(0.75,"h:mm am/pm")` | `6:00 pm` (the code's own letters) |
+| `=TEXT(0.75,"h:mm am/pm")` | `6:00 PM` (capitals however the code is written, as Excel 16.0.20625 shows) |
 | `=TEXT(0.75,"h:mm a/p")` | `6:00 p` |
 | `=TEXT(40944,"y")` | `12` |
 | `=TEXT(40944,"yyy")` | `2012` |

@@ -141,6 +141,8 @@ export interface GridAdapterEventHandlers<Id extends RowBridgeId = RowBridgeId> 
   onExportError?: (event: GridEvents["export-error"]) => void;
   /** Receives the user's key bindings after each change in the Keyboard shortcuts dialog. */
   onKeyBindingsChange?: (event: GridEvents["key-bindings-change"]) => void;
+  /** Receives the user's custom lists after each change in the Custom Lists dialog. */
+  onCustomListsChange?: (event: GridEvents["custom-lists-change"]) => void;
   /** Fires after the adapter publishes a ready Grid generation. */
   onReady?: (event: GridReadyEvent) => void;
   /** Receives a WASM initialization failure while the adapter remains mounted. */

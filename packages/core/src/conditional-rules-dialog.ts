@@ -7,7 +7,7 @@
 // area.
 
 import { shiftA1Refs } from "./a1.js";
-import { nestedDialogHost, ruleFormatDialog } from "./conditional-format-dialog.js";
+import { ruleFormatDialog } from "./conditional-format-dialog.js";
 import { ICON_SET_NAMES, iconCount, rulePicture } from "./conditional-format-pictures.js";
 import { ruleOverAreas } from "./conditional-format.js";
 import type { DialogCode } from "./dialog-host.js";
@@ -15,6 +15,7 @@ import type { DialogSurface } from "./dialog.js";
 import { h } from "./dom.js";
 import { dropdown, type DropdownOption } from "./dropdown.js";
 import type { DialogCodeLoads } from "./grid-dialogs.js";
+import { nestedDialogHost } from "./nested-dialog-host.js";
 import { formatRangeText, parseRangeText, type RangeTextSheet } from "./panels/range-text.js";
 import { rangesIntersect } from "./store/ranges.js";
 import type {
