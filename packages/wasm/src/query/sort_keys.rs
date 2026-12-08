@@ -56,7 +56,7 @@ impl<'a> ComparableCell<'a> {
         string_from_pool_ref(strings, id).map(|text| Self::Text { id, text })
     }
 
-    fn from_run(
+    pub(super) fn from_run(
         sheet: &'a SheetData,
         strings: &'a StringStorage,
         run: &CellRun<'_>,
@@ -255,7 +255,7 @@ impl SortKeys {
     /// Whether none of `keys` is a number, so [`Self::packed_narrow`] can
     /// pack each of them: only a number's order needs all 64 bits of its
     /// value.
-    fn is_narrow(&self, keys: Range<usize>) -> bool {
+    pub(super) fn is_narrow(&self, keys: Range<usize>) -> bool {
         self.classes
             .get(keys)
             .is_some_and(|classes| !classes.contains(&CLASS_NUMBER))
@@ -265,7 +265,7 @@ impl SortKeys {
     /// above a 32-bit value (a text rank, 0 or 1 for a logical value, 0 for
     /// an error or a blank cell), shifted left [`NARROW_SLOT_BITS`] to leave
     /// room for the tie-break. Its unsigned order is that of [`Self::packed`].
-    fn packed_narrow(&self, key: usize, ascending: bool) -> u64 {
+    pub(super) fn packed_narrow(&self, key: usize, ascending: bool) -> u64 {
         let class = self.classes[key];
         // A text rank counts the distinct strings of one sort call, so it fits.
         let value = match class {

@@ -27,10 +27,7 @@ use crate::types::{
 
 mod sort_keys;
 
-pub(crate) use sort_keys::ComparableCell;
-pub(crate) use sort_keys::OrderedNumber;
-pub(crate) use sort_keys::SortKeyBuilder;
-pub(crate) use sort_keys::SortKeys;
+use sort_keys::{ComparableCell, SortKeyBuilder, SortKeys};
 
 #[derive(Hash, Eq, PartialEq)]
 enum DistinctKey<'a> {
