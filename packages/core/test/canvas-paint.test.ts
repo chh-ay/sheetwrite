@@ -1108,14 +1108,14 @@ it("repeats Fill text and spreads Justify and Distributed lines to both edges, a
   ]);
 });
 
-it("centers text across the empty cells to its right that share Center Across Selection", () => {
-  // Row 1: the title in A, B empty with the same alignment, C empty without it.
+it("centers text across the blank cells to its right that share Center Across Selection", () => {
+  // Row 1: the title in A, B blank with the same alignment, C blank without it.
   const view = make_view(
     Uint32Array.from([1, 1, 0, 0, 0, 0, 0, 0, 0]),
     [{}, { align: "centerAcrossSelection" }],
     [0, 1, 2],
   );
-  (view.values as string[]).splice(0, 3, "Title", "", "");
+  (view.values as (string | null)[]).splice(0, 3, "Title", null, null);
   const ctx = render(view, make_layout(text_columns([100, 100, 100])), UNIFORM_VIEWPORT);
   const title = ctx.fillTexts.find((call) => call.text === "Title");
   expect(title?.x).toBe(100);
@@ -1131,6 +1131,20 @@ it("centers text across the empty cells to its right that share Center Across Se
       rect.y + rect.h > HEADER_HEIGHT,
   );
   expect(crosses_title).toBe(false);
+});
+
+it("centers text across selection only up to a cell that holds empty text", () => {
+  // Verified in Excel 16.0.20625: B1 holds "" with the same alignment, so the
+  // title centers in A1 alone.
+  const view = make_view(
+    Uint32Array.from([1, 1, 0, 0, 0, 0, 0, 0, 0]),
+    [{}, { align: "centerAcrossSelection" }],
+    [0, 1, 2],
+  );
+  (view.values as string[]).splice(0, 3, "Title", "", "");
+  const ctx = render(view, make_layout(text_columns([100, 100, 100])), UNIFORM_VIEWPORT);
+  const title = ctx.fillTexts.find((call) => call.text === "Title");
+  expect(title?.clips).toContainEqual({ x: 0, y: HEADER_HEIGHT, w: 100, h: ROW_HEIGHT });
 });
 
 it("turns text by its angle, stacks Vertical Text and shrinks text to fit, as Excel does", () => {
