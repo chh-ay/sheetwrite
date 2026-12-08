@@ -6,7 +6,7 @@
 
 use super::super::functions::{apply_func, require_arity, FuncAccumulator};
 use super::super::lift::ValueArgs;
-use super::args::number_arg;
+use super::arguments::number_arg;
 use super::discrete;
 use super::distributions::{
     self, beta_probability, binomial_inverse, degrees_arg, ensure, normal_cdf, student_tail,
