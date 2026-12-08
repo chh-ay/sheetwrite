@@ -19,6 +19,7 @@ import {
   CHART_AUTOMATIC_MARKER_BORDER_POINTS,
   CHART_AUTOMATIC_MARKER_POINTS,
   CHART_AUTOMATIC_OVERLAP,
+  CHART_AUTOMATIC_SLICE_BORDER_POINTS,
   CHART_AUTOMATIC_TEXT_POINTS as TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS as TITLE_POINTS,
   chartCssColor,
@@ -2349,7 +2350,11 @@ function draw_pie(context: DrawContext, box: Box): void {
         )
       : null;
     const label_radius = slice_label_radius(data_labels?.position, outer, inner);
-    const border = strokeAttributes(chart.series[series_index]?.line, BACKGROUND_COLOR);
+    const border = strokeAttributes(
+      chart.series[series_index]?.line,
+      BACKGROUND_COLOR,
+      CHART_AUTOMATIC_SLICE_BORDER_POINTS * POINTS_TO_PIXELS,
+    );
     let angle = -Math.PI / 2;
 
     magnitudes.forEach((magnitude, index) => {
