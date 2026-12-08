@@ -344,7 +344,7 @@ fn offset_indirect_spills_with_evaluated_shapes_share_the_spill_budget_by_size()
             store.recompute(sheet);
             for (col, &row) in anchors.iter().enumerate() {
                 assert_eq!(
-                    [row, row + 1].map(|row| number(&store, sheet, row, col + 1)),
+                    [row, row + 1].map(|read_row| number(&store, sheet, read_row, col + 1)),
                     [4.0, 6.0],
                     "{pattern} with {rows} anchors"
                 );

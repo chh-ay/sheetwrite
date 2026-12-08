@@ -33,6 +33,7 @@ import {
   emitWarning,
   type XlsxCodecContext,
 } from "./resources.js";
+import { slicerListExtensions } from "./slicers.js";
 import { StylesRegistry } from "./styles.js";
 import { autoFilterXml } from "./writer-autofilter.js";
 import {
@@ -376,11 +377,10 @@ function append_sheet_header(xml: XmlBuffer, sheet: SheetSnapshot, styles: Style
     for (const [index, column] of sheet.columns.entries()) {
       // The stored character width includes OOXML's five-pixel padding.
       const width = columnWidthCharacters(column.width, styles.metrics.digitWidth);
-      // A `text` column is Excel's Text format, so typing there keeps text.
-      const number_format =
-        column.cellStyle?.numberFormat ??
-        column.numberFormat ??
-        (column.type === "text" ? "@" : undefined);
+      // Only a column whose number format is `@` gets Excel's Text format:
+      // in Excel it turns everything typed there into text, formulas too. A
+      // `text` column without one is General, and the metadata keeps its type.
+      const number_format = column.cellStyle?.numberFormat ?? column.numberFormat;
       const style_id = styles.register(column.cellStyle, number_format);
       xml.append(
         `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"${column.visible === false ? ' hidden="1"' : ""}${style_id ? ` style="${style_id}"` : ""}/>`,
@@ -691,10 +691,10 @@ function append_sheet_relationships(
     tables,
     chartParts: chart_parts,
     chartOverrides: chart_overrides,
-    extensions: [
-      ...(sheet_hook?.extensions?.(extra_ids) ?? []),
-      ...(slicers?.extensions(slicer_ids) ?? []),
-    ],
+    extensions: slicerListExtensions("sheet", [
+      sheet_hook?.slicerLists?.(extra_ids),
+      slicers?.lists(slicer_ids),
+    ]),
   };
 }
 

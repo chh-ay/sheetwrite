@@ -219,9 +219,15 @@ export interface RibbonFieldSpec extends CommandIdentity {
   /** Width of the box in characters. */
   readonly chars: number;
   readonly availability: RibbonAvailability;
+  /** The box's text; a number field's, without its unit. */
   readonly read: (grid: Grid) => string;
   /** Apply `value`; returns Excel's message when it refuses it, or null. */
   readonly apply: (grid: Grid, value: string) => string | null;
+  /**
+   * A number field: Excel's spin buttons, which Up and Down also press, move
+   * the value by `step`, and `unit` (inches' `"`) shows after the box.
+   */
+  readonly spin?: { readonly step: number; readonly unit?: string };
 }
 
 export type RibbonControlSpec =

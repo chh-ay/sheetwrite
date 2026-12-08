@@ -115,6 +115,13 @@ export interface DashboardItemExport {
   readonly cells: readonly (readonly CellScalar[])[];
   /** Excel number format of each cell in `cells`, in the same shape; null shows it as General. */
   readonly numberFormats: readonly (readonly (string | null)[])[];
+  /**
+   * For a pivot's output: the rows at the top above its first value row
+   * (report filters, the blank row below them, and column labels).
+   */
+  readonly headerRows?: number;
+  /** For a pivot's output: the columns at the left that hold row labels. */
+  readonly labelCols?: number;
   /** A chart item's resolved view; the export writes it as a chart with literal data. */
   readonly chart?: ChartView;
 }

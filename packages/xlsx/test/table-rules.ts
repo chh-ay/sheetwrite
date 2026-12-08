@@ -34,9 +34,9 @@ const MASHUP_SECTIONS = 3;
 const LETTERS = 26;
 const CODE_A = 65;
 
-type Files = Readonly<Record<string, Uint8Array>>;
+export type Files = Readonly<Record<string, Uint8Array>>;
 
-function part_xml(files: Files, name: string): XmlElement | undefined {
+export function partXml(files: Files, name: string): XmlElement | undefined {
   const bytes = files[name];
   return bytes ? parseXml(bytes, name, CONTEXT) : undefined;
 }
@@ -63,8 +63,9 @@ interface Relationship {
   readonly external: boolean;
 }
 
-function relationships(files: Files, part: string): Map<string, Relationship> {
-  const root = part_xml(files, rels_name(part));
+/** The relationships of `part`, by id, with internal targets resolved to part names. */
+export function partRelationships(files: Files, part: string): Map<string, Relationship> {
+  const root = partXml(files, rels_name(part));
   const result = new Map<string, Relationship>();
   for (const relationship of root ? xmlChildren(root, "Relationship") : []) {
     const external = xmlAttribute(relationship, "TargetMode") === "External";
@@ -79,7 +80,7 @@ function relationships(files: Files, part: string): Map<string, Relationship> {
 }
 
 function shared_strings(files: Files): string[] {
-  const root = part_xml(files, "xl/sharedStrings.xml");
+  const root = partXml(files, "xl/sharedStrings.xml");
   if (!root) return [];
   return xmlChildren(root, "si").map((item) =>
     [...xmlDescendants(item, "t")].map((text) => text.text).join(""),
@@ -140,8 +141,8 @@ interface SheetInfo {
   readonly part: string;
 }
 
-function workbook_sheets(files: Files, workbook: XmlElement): SheetInfo[] {
-  const rels = relationships(files, "xl/workbook.xml");
+export function workbookSheets(files: Files, workbook: XmlElement): SheetInfo[] {
+  const rels = partRelationships(files, "xl/workbook.xml");
   const sheets = xmlChild(workbook, "sheets");
   return (sheets ? xmlChildren(sheets, "sheet") : []).map((sheet, index) => ({
     name: xmlAttribute(sheet, "name") ?? "",
@@ -329,10 +330,10 @@ function query_table_issues(
   columns: readonly XmlElement[],
   context: TableContext,
 ): string[] {
-  const query_target = [...relationships(context.files, part).values()].find((relationship) =>
+  const query_target = [...partRelationships(context.files, part).values()].find((relationship) =>
     relationship.type.endsWith("/queryTable"),
   )?.target;
-  const query = query_target === undefined ? undefined : part_xml(context.files, query_target);
+  const query = query_target === undefined ? undefined : partXml(context.files, query_target);
   if (!query) return ["query table has no queryTable part"];
 
   const issues: string[] = [];
@@ -423,7 +424,7 @@ function registry_issues(
  */
 export function tablePartProblems(files: Files): string[] {
   const issues: string[] = [];
-  const workbook = part_xml(files, "xl/workbook.xml");
+  const workbook = partXml(files, "xl/workbook.xml");
   if (!workbook) return issues;
   const defined = xmlChild(workbook, "definedNames");
   const defined_names = defined ? xmlChildren(defined, "definedName") : [];
@@ -433,14 +434,14 @@ export function tablePartProblems(files: Files): string[] {
     if (scoped_names.has(key)) issues.push(`xl/workbook.xml: defined name ${key} repeats`);
     scoped_names.add(key);
   }
-  const connections_root = part_xml(files, "xl/connections.xml");
+  const connections_root = partXml(files, "xl/connections.xml");
   const connections = new Map(
     (connections_root ? xmlChildren(connections_root, "connection") : []).map((connection) => [
       xmlAttribute(connection, "id") ?? "",
       connection,
     ]),
   );
-  const styles = part_xml(files, "xl/styles.xml");
+  const styles = partXml(files, "xl/styles.xml");
   const table_styles = styles ? [...xmlDescendants(styles, "tableStyle")] : [];
   const registry: TableRegistry = {
     ids: new Map(),
@@ -458,16 +459,16 @@ export function tablePartProblems(files: Files): string[] {
     styleNames: new Set(table_styles.map((style) => xmlAttribute(style, "name") ?? "")),
   };
 
-  for (const sheet of workbook_sheets(files, workbook)) {
-    const sheet_root = part_xml(files, sheet.part);
+  for (const sheet of workbookSheets(files, workbook)) {
+    const sheet_root = partXml(files, sheet.part);
     if (!sheet_root) continue;
-    const sheet_rels = relationships(files, sheet.part);
+    const sheet_rels = partRelationships(files, sheet.part);
     const areas: TableArea[] = [];
     const parts = xmlChild(sheet_root, "tableParts");
     for (const table_part of parts ? xmlChildren(parts, "tablePart") : []) {
       const relationship = sheet_rels.get(xmlAttribute(table_part, "id") ?? "");
       const root = relationship?.type.endsWith("/table")
-        ? part_xml(files, relationship.target)
+        ? partXml(files, relationship.target)
         : undefined;
       if (!relationship || !root) {
         issues.push(`${sheet.part}: tablePart ${xmlAttribute(table_part, "id")} has no table part`);
