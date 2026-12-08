@@ -1,6 +1,7 @@
 import type {
   ChartAxis,
   ChartDefinition,
+  ChartKind,
   ChartRange,
   ChartSeries,
   ChartSeriesView,
@@ -18,6 +19,8 @@ import {
   CHART_AUTOMATIC_STACKED_OVERLAP,
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
+  chartSeriesKind,
+  chartSeriesOnSecondaryAxis,
   colToA1,
   numberFormatDateKind,
 } from "@sheetwrite/core/codec";
@@ -60,6 +63,34 @@ import type { ZipPart } from "./zip.js";
 /** Axis ids are local to one chart part; each axis names the other as its crossing axis. */
 const CATEGORY_AXIS_ID = 1;
 const VALUE_AXIS_ID = 2;
+/** The secondary axes of a combo chart: a deleted category axis and a value axis at the right. */
+const SECONDARY_CATEGORY_AXIS_ID = 3;
+const SECONDARY_VALUE_AXIS_ID = 4;
+
+/** One `c:*Chart` of a plot area: the series of one kind on one axis, by index. */
+interface ChartPlot {
+  readonly kind: ChartKind;
+  readonly secondary: boolean;
+  readonly members: number[];
+}
+
+/**
+ * The plots `chart` writes: one, or a plot per kind and axis for a combo
+ * chart, the primary axis's first, as Excel writes them.
+ */
+function chart_plots(chart: ChartDefinition): ChartPlot[] {
+  const plots: ChartPlot[] = [];
+  for (const secondary of [false, true]) {
+    for (const index of chart.series.keys()) {
+      if (chartSeriesOnSecondaryAxis(chart, index) !== secondary) continue;
+      const kind = chartSeriesKind(chart, index);
+      const plot = plots.find((entry) => entry.kind === kind && entry.secondary === secondary);
+      if (plot) plot.members.push(index);
+      else plots.push({ kind, secondary, members: [index] });
+    }
+  }
+  return plots.length > 0 ? plots : [{ kind: chart.kind, secondary: false, members: [] }];
+}
 
 /**
  * `c:smooth` of a line or scatter series: Smoothed line. It is written either
@@ -326,9 +357,14 @@ function series_xml(
   snapshot: WorkbookSnapshot,
   xml: XmlBuffer,
   view: ChartView | undefined,
+  members: readonly number[],
 ): void {
   const scatter = chart.kind === "scatter";
-  for (const [index, series] of chart.series.entries()) {
+  for (const index of members) {
+    const series = chart.series[index];
+    if (series === undefined) continue;
+    // A combo chart's series takes the format rules of its own kind.
+    const own = { ...chart, kind: chartSeriesKind(chart, index) };
     const shown = view?.series[index];
     const cache = (make: (points: ChartSeriesView) => string) =>
       shown === undefined ? "" : make(shown);
@@ -345,7 +381,7 @@ function series_xml(
       );
     else if (series.name !== undefined)
       xml.append(`<c:tx><c:v>${chart_text(series.name)}</c:v></c:tx>`);
-    xml.append(seriesFormatXml(chart, series, index, point_count(series.values)));
+    xml.append(seriesFormatXml(own, series, index, point_count(series.values)));
 
     if (series.categories !== undefined) {
       const tag = scatter ? "xVal" : "cat";
@@ -362,7 +398,7 @@ function series_xml(
     }
     const values = cache((points) => num_cache(points.values, points.numberFormats));
     xml.append(reference_xml(scatter ? "yVal" : "val", series.values, snapshot, "numRef", values));
-    xml.append(`${smooth_xml(chart, series)}</c:ser>`);
+    xml.append(`${smooth_xml(own, series)}</c:ser>`);
   }
 }
 
@@ -378,6 +414,8 @@ interface AxisXml {
   readonly flatLabels?: boolean;
   /** On a value axis: whether the category axis puts its points on the tick marks (`midCat`). */
   readonly onTickMarks?: boolean;
+  /** Where the axis crosses the other: at zero, or at the far end for a secondary value axis. */
+  readonly crosses?: "autoZero" | "max";
   /** The chart's own font, which the axis labels and title inherit. */
   readonly chartText: ChartText | undefined;
 }
@@ -392,6 +430,7 @@ function axis_xml({
   format,
   flatLabels: flat_labels,
   onTickMarks: on_tick_marks,
+  crosses = "autoZero",
   chartText: chart_text_font,
 }: AxisXml): string {
   // Excel's Format Axis › Multi-level Category Labels. Excel draws one row of
@@ -411,7 +450,7 @@ function axis_xml({
   const deleted = format?.hidden ? 1 : 0;
   const title_run = textRunXml(CHART_AUTOMATIC_AXIS_TITLE_POINTS, chart_text_font);
   const labels = textXml(CHART_AUTOMATIC_TEXT_POINTS, format?.text, chart_text_font);
-  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title, title_run)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="${format?.labelPosition ?? "nextTo"}"/>${axisLineXml(value)}${labels}<c:crossAx val="${cross_axis}"/><c:crosses val="autoZero"/>${tail}</c:${tag}>`;
+  return `<c:${tag}><c:axId val="${id}"/>${scalingXml(format, tag === "valAx")}<c:delete val="${deleted}"/><c:axPos val="${position}"/>${gridlinesXml(format, value)}${rich_title(title, title_run)}${axisNumberFormatXml(format)}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="${format?.labelPosition ?? "nextTo"}"/>${axisLineXml(value)}${labels}<c:crossAx val="${cross_axis}"/><c:crosses val="${crosses}"/>${tail}</c:${tag}>`;
 }
 
 /**
@@ -428,9 +467,7 @@ function chart_xml(
   pivot_chart?: PivotChartData,
   cell_view?: ChartView,
 ): Uint8Array {
-  const bar = chart.kind === "column" || chart.kind === "bar";
   const circular = chart.kind === "pie" || chart.kind === "doughnut";
-  const plot = bar ? "barChart" : `${chart.kind}Chart`;
   const link = pivot_link(pivot_chart, sheet.id);
   const xml = new XmlBuffer(context);
   xml.append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
@@ -449,38 +486,56 @@ function chart_xml(
   if (link?.pivotTable !== undefined) {
     xml.append('<c:pivotFmts><c:pivotFmt><c:idx val="0"/></c:pivotFmt></c:pivotFmts>');
   }
-  xml.append(`<c:plotArea><c:layout/><c:${plot}>`);
-  // Stacked and 100% Stacked; a column or bar chart is otherwise Clustered, a line or area Standard.
-  const stacked =
-    chart.grouping !== undefined && (bar || chart.kind === "line" || chart.kind === "area");
-  if (bar)
-    xml.append(
-      `<c:barDir val="${chart.kind === "bar" ? "bar" : "col"}"/><c:grouping val="${stacked ? chart.grouping : "clustered"}"/>`,
-    );
-  else if (chart.kind === "line" || chart.kind === "area")
-    xml.append(`<c:grouping val="${stacked ? chart.grouping : "standard"}"/>`);
-  else if (chart.kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
-  xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
-  if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
-  else series_xml(chart, snapshot, xml, cell_view);
-  xml.append(labelsXml(chart.dataLabels, chart.kind, chart.text));
-  if (bar) {
-    const gap = stacked ? CHART_AUTOMATIC_STACKED_GAP_WIDTH : CHART_AUTOMATIC_GAP_WIDTH;
-    const overlap = stacked ? CHART_AUTOMATIC_STACKED_OVERLAP : CHART_AUTOMATIC_OVERLAP;
-    xml.append(
-      `<c:gapWidth val="${chart.gapWidth ?? gap}"/><c:overlap val="${chart.overlap ?? overlap}"/>`,
-    );
-  } else if (chart.kind === "line") {
-    // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
-    xml.append('<c:marker val="1"/>');
+  xml.append("<c:plotArea><c:layout/>");
+  // A chart over a pivot is one plot; a combo chart writes a plot per kind and axis.
+  const plots: ChartPlot[] = pivot_chart
+    ? [{ kind: chart.kind, secondary: false, members: [] }]
+    : chart_plots(chart);
+  for (const { kind, secondary, members } of plots) {
+    const bar = kind === "column" || kind === "bar";
+    const plot = bar ? "barChart" : `${kind}Chart`;
+    xml.append(`<c:${plot}>`);
+    // Stacked and 100% Stacked; a column or bar chart is otherwise Clustered, a
+    // line or area Standard. A combo chart's plots do not stack.
+    const stacked =
+      plots.length === 1 &&
+      chart.grouping !== undefined &&
+      (bar || kind === "line" || kind === "area");
+    if (bar)
+      xml.append(
+        `<c:barDir val="${kind === "bar" ? "bar" : "col"}"/><c:grouping val="${stacked ? chart.grouping : "clustered"}"/>`,
+      );
+    else if (kind === "line" || kind === "area")
+      xml.append(`<c:grouping val="${stacked ? chart.grouping : "standard"}"/>`);
+    else if (kind === "scatter") xml.append('<c:scatterStyle val="lineMarker"/>');
+    xml.append(`<c:varyColors val="${circular ? 1 : 0}"/>`);
+    if (pivot_chart) pivot_series_xml(chart, pivot_chart.view, link, snapshot, xml);
+    else series_xml(chart, snapshot, xml, cell_view, members);
+    xml.append(labelsXml(chart.dataLabels, kind, chart.text));
+    if (bar) {
+      const gap = stacked ? CHART_AUTOMATIC_STACKED_GAP_WIDTH : CHART_AUTOMATIC_GAP_WIDTH;
+      const overlap = stacked ? CHART_AUTOMATIC_STACKED_OVERLAP : CHART_AUTOMATIC_OVERLAP;
+      xml.append(
+        `<c:gapWidth val="${chart.gapWidth ?? gap}"/><c:overlap val="${chart.overlap ?? overlap}"/>`,
+      );
+    } else if (kind === "line") {
+      // Excel's save of a line chart has it; each series's `c:marker` says what it draws.
+      xml.append('<c:marker val="1"/>');
+    }
+    if (kind === "doughnut") {
+      xml.append(
+        `<c:firstSliceAng val="0"/><c:holeSize val="${chart.holeSize ?? CHART_AUTOMATIC_HOLE_SIZE}"/>`,
+      );
+    }
+    if (secondary) {
+      xml.append(
+        `<c:axId val="${SECONDARY_CATEGORY_AXIS_ID}"/><c:axId val="${SECONDARY_VALUE_AXIS_ID}"/>`,
+      );
+    } else if (!circular) {
+      xml.append(`<c:axId val="${CATEGORY_AXIS_ID}"/><c:axId val="${VALUE_AXIS_ID}"/>`);
+    }
+    xml.append(`</c:${plot}>`);
   }
-  if (chart.kind === "doughnut") {
-    xml.append(
-      `<c:firstSliceAng val="0"/><c:holeSize val="${chart.holeSize ?? CHART_AUTOMATIC_HOLE_SIZE}"/>`,
-    );
-  }
-  if (!circular) xml.append(`<c:axId val="${CATEGORY_AXIS_ID}"/><c:axId val="${VALUE_AXIS_ID}"/>`);
-  xml.append(`</c:${plot}>`);
 
   // The renderer draws `xTitle` under the plot; a bar chart has its category axis at the left.
   if (!circular) {
@@ -511,14 +566,45 @@ function chart_xml(
         title: horizontal_bar ? axes?.xTitle : axes?.yTitle,
         value: true,
         format: horizontal_bar ? axes?.x : axes?.y,
-        // Axis position: Excel's area charts put their points on the tick marks, and so does a scatter chart.
+        // Axis position: Excel's area charts put their points on the tick marks, and so does a
+        // scatter chart; columns keep a combo chart's categories between them.
         onTickMarks:
           chart.kind === "scatter" ||
-          ((chart.kind === "line" || chart.kind === "area") &&
+          (plots.every(({ kind }) => kind !== "column") &&
+            (chart.kind === "line" || chart.kind === "area") &&
             (axes?.x?.onTickMarks ?? chart.kind === "area")),
         chartText: chart.text,
       }),
     );
+    // A combo chart's secondary value axis at the right, with no gridlines,
+    // and its category axis, deleted, as Excel writes them.
+    if (plots.some(({ secondary }) => secondary)) {
+      xml.append(
+        axis_xml({
+          tag: "valAx",
+          id: SECONDARY_VALUE_AXIS_ID,
+          crossAxis: SECONDARY_CATEGORY_AXIS_ID,
+          position: "r",
+          title: undefined,
+          value: true,
+          format: { majorGridlines: false },
+          crosses: "max",
+          chartText: chart.text,
+        }),
+      );
+      xml.append(
+        axis_xml({
+          tag: "catAx",
+          id: SECONDARY_CATEGORY_AXIS_ID,
+          crossAxis: SECONDARY_VALUE_AXIS_ID,
+          position: "b",
+          title: undefined,
+          value: false,
+          format: { hidden: true },
+          chartText: chart.text,
+        }),
+      );
+    }
     // After the axes, as Excel writes it; a scatter chart has no data table.
     if (chart.kind !== "scatter") xml.append(dataTableXml(chart.dataTable));
   }

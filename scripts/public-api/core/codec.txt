@@ -217,6 +217,16 @@ function chartPaletteStyle
     colors: string[];
   }
 
+function chartSeriesKind
+  (chart: Pick<ChartDefinition, "kind"> & {
+    readonly series: readonly Pick<ChartSeries, "kind">[];
+  }, index: number): ChartKind
+
+function chartSeriesOnSecondaryAxis
+  (chart: Pick<ChartDefinition, "kind"> & {
+    readonly series: readonly Pick<ChartSeries, "secondaryAxis">[];
+  }, index: number): boolean
+
 function colToA1
   (col: number): string
 

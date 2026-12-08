@@ -30,7 +30,7 @@ export {
   CHART_AUTOMATIC_TEXT_POINTS,
   CHART_AUTOMATIC_TITLE_POINTS,
 } from "./chart-automatic.js";
-export { CHART_PALETTES } from "./chart-definition.js";
+export { CHART_PALETTES, chartSeriesKind, chartSeriesOnSecondaryAxis } from "./chart-definition.js";
 export {
   chartCssColor,
   type ChartPaletteColor,

@@ -182,6 +182,7 @@ export const ICON_NAMES = [
   "chartLinePercent",
   "chartAreaStacked",
   "chartAreaPercent",
+  "chartCombo",
   "insertSheet",
   "moveCopySheet",
   "tabColor",

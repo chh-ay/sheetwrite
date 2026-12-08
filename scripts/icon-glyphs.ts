@@ -1155,6 +1155,16 @@ export const ICON_ROWS: readonly (readonly Glyph[])[] = [
       "chartAreaPercent",
       [AXES, tint("M4 20v-7l5-3 4 3 7-4v11Z"), "m4 13 5-3 4 3 7-4", "M4 13V5h16v4"],
     ],
+    // Combo: Clustered Column - Line, a line running over the columns.
+    [
+      "chartCombo",
+      [
+        AXES,
+        tint("M7 14h2.5v6H7ZM11.5 11H14v9h-2.5ZM16 15h2.5v5H16Z"),
+        "M7 20v-6h2.5v6M11.5 20v-9H14v9M16 20v-5h2.5v5",
+        "m5.5 10 6-4.5 5 3L20 5",
+      ],
+    ],
   ],
   // Sheets: the tab menu. Tabs hang from the sheet's edge, as in the tab bar.
   [

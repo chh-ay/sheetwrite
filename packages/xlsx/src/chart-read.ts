@@ -150,8 +150,13 @@ function title_text(title: XmlElement | undefined, automatic: string): string | 
  * series, and "Chart Title" otherwise. Without a `c:title`, a chart with one
  * series still shows its automatic title unless `c:autoTitleDeleted` is on.
  */
-function chart_title(chart: XmlElement, plot: XmlElement, kind: ChartKind): string | undefined {
-  const series = xmlChildren(plot, "ser");
+function chart_title(
+  chart: XmlElement,
+  plots: readonly XmlElement[],
+  kind: ChartKind,
+): string | undefined {
+  // A combo chart's series are in several plots.
+  const series = plots.flatMap((plot) => xmlChildren(plot, "ser"));
   const named = kind === "pie" || series.length === 1;
   const series_name = chart_text(series[0] && xmlChild(series[0], "tx"));
   const automatic = named && series_name !== undefined ? series_name : CHART_TITLE_TEXT;
@@ -345,11 +350,27 @@ function read_definition(
   const pivot_chart = xmlChild(root, "pivotSource") !== undefined;
   if (!chart || !plot_area || (pivot_chart && pivot?.pivot === undefined)) return undefined;
 
-  // Combination charts hold several plots; the model has one kind per chart.
+  // A combo chart holds several plots: columns, lines and areas that do not
+  // stack, each on the primary axes or on the secondary ones. The first plot
+  // gives the chart's kind, and each series of another kind keeps its own.
   const plots = plot_area.children.filter((node) => xmlLocalName(node.name).endsWith("Chart"));
   const plot = plots[0];
-  const kind = plots.length === 1 && plot ? chart_kind(plot) : undefined;
+  const kinds = plots.map(chart_kind);
+  const kind = kinds[0];
   if (!plot || !kind) return undefined;
+  const combo =
+    plots.length > 1 &&
+    plots.every(
+      (entry, index) =>
+        (kinds[index] === "column" || kinds[index] === "line" || kinds[index] === "area") &&
+        GROUPINGS[value_of(entry, "grouping") ?? "standard"] === null,
+    );
+  if (plots.length > 1 && !combo) return undefined;
+  // Each plot's value axis: a plot on another one than the first plot's is on the secondary axes.
+  const value_axes = plots.map((entry) => {
+    const node = xmlChildren(entry, "axId")[1];
+    return node && xmlAttribute(node, "val");
+  });
 
   const data_labels = readChartLabels(plot);
   const legacy_style = read_legacy_style(root);
@@ -358,8 +379,9 @@ function read_definition(
   const stacked = grouping !== null && kind !== "scatter" && kind !== "pie" && kind !== "doughnut";
   // Gap Width and Series Overlap of a column or bar chart, where they differ from Excel's default.
   // Without the elements, Excel draws a gap width of 150 and no overlap.
-  const gap_width = Number(value_of(plot, "gapWidth") ?? ABSENT_GAP_WIDTH);
-  const overlap = Number(value_of(plot, "overlap") ?? 0);
+  const bar_plot = plots.find((entry) => xmlLocalName(entry.name) === "barChart") ?? plot;
+  const gap_width = Number(value_of(bar_plot, "gapWidth") ?? ABSENT_GAP_WIDTH);
+  const overlap = Number(value_of(bar_plot, "overlap") ?? 0);
   const bars = {
     ...(Number.isInteger(gap_width) &&
     gap_width >= 0 &&
@@ -390,11 +412,31 @@ function read_definition(
     ...(stacked ? { grouping } : {}),
   };
   const series: ChartSeries[] = [];
-  const entries = pivot?.pivot === undefined ? xmlChildren(plot, "ser") : [];
+  // Series read in their `c:order` across the plots, each with its plot's kind and axis.
+  const entries =
+    pivot?.pivot === undefined
+      ? plots
+          .flatMap((entry, index) =>
+            xmlChildren(entry, "ser").map((ser) => ({
+              ser,
+              kind: kinds[index] ?? kind,
+              secondary: value_axes[index] !== value_axes[0],
+              order: Number(value_of(ser, "order") ?? Number.NaN),
+            })),
+          )
+          .toSorted((left, right) => left.order - right.order)
+      : [];
   for (const [index, entry] of entries.entries()) {
-    const read = read_series(entry, index, format, snapshot);
+    const read = read_series(entry.ser, index, { ...format, kind: entry.kind }, snapshot);
     if (!read) return undefined;
-    series.push(read);
+    series.push({
+      ...read,
+      ...(entry.kind !== kind &&
+      (entry.kind === "column" || entry.kind === "line" || entry.kind === "area")
+        ? { kind: entry.kind }
+        : {}),
+      ...(entry.secondary ? { secondaryAxis: true } : {}),
+    });
   }
   const chart_area = chartAreaOf(readShape(xmlChild(root, "spPr")));
   const plot_shape = readShape(xmlChild(plot_area, "spPr"));
@@ -403,7 +445,7 @@ function read_definition(
   // Each element's font keeps only what differs from the chart's text, which Excel sizes at 9 pt.
   const text = readText(xmlChild(root, "txPr"), CHART_AUTOMATIC_TEXT_POINTS);
   const points = text?.size ?? CHART_AUTOMATIC_TEXT_POINTS;
-  const title = chart_title(chart, plot, kind);
+  const title = chart_title(chart, plots, kind);
   const title_node = xmlChild(chart, "title");
   const title_tx = title_node && xmlChild(title_node, "tx");
   const title_text_font = readText(

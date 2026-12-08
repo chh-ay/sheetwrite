@@ -635,6 +635,10 @@ interface ChartSeries
     marker?: ChartMarker;
     smooth?: boolean;
     dataLabels?: ChartDataLabels;
+    kind?: "column"
+      | "line"
+      | "area";
+    secondaryAxis?: boolean;
     fill?: ChartColor
       | "none";
     line?: ChartLine;
@@ -2492,6 +2496,7 @@ variable ICON_NAMES
     "chartLinePercent",
     "chartAreaStacked",
     "chartAreaPercent",
+    "chartCombo",
     "insertSheet",
     "moveCopySheet",
     "tabColor",

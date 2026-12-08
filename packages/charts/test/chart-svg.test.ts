@@ -1006,6 +1006,55 @@ describe("stacked types", () => {
   });
 });
 
+// Excel 16.0.20625's Clustered Column - Line on Secondary Axis, from its pictures.
+describe("combo charts", () => {
+  const NORTH = seriesView("North", [4, 6, 5, 8], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const SOUTH = seriesView("South", [30, 50, 75, 60], { categories: ["Q1", "Q2", "Q3", "Q4"] });
+  const values = { sheet: "s", start: { row: 0, col: 0 }, end: { row: 3, col: 0 } };
+  const combo = (second: Partial<ChartView["chart"]["series"][number]>) =>
+    render(
+      chartView("column", [NORTH, SOUTH], {
+        series: [{ values }, { values, kind: "line", ...second }],
+      }),
+    );
+
+  it("draws a series as its own kind against a secondary axis at the right", () => {
+    const svg = combo({ secondaryAxis: true });
+    expect(svg.querySelectorAll(".sheetwrite-chart-bar")).toHaveLength(4);
+    const [primary, secondary] = [...svg.querySelectorAll(".sheetwrite-chart-value-axis")];
+    // South's 75 reads on its own axis, to 80, as Excel's does; North's 8 on the primary, to 9.
+    expect([...(primary?.querySelectorAll("text") ?? [])].at(-1)?.textContent).toBe("9");
+    expect([...(secondary?.querySelectorAll("text") ?? [])].at(-1)?.textContent).toBe("80");
+    // The secondary axis has no gridlines, and its labels are right of the plot.
+    expect(secondary?.querySelectorAll("line")).toHaveLength(0);
+    const bars = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    const plot_right = Math.max(
+      ...bars.map((bar) => number_attribute(bar, "x") + number_attribute(bar, "width")),
+    );
+    for (const label of secondary?.querySelectorAll("text") ?? []) {
+      expect(number_attribute(label, "x")).toBeGreaterThan(plot_right);
+    }
+    // The line's highest point, 75 of 80, is above the tallest column, 8 of 9.
+    const line = path_points(svg.querySelector(".sheetwrite-chart-series path")?.getAttribute("d"));
+    const top = Math.min(...bars.map((bar) => number_attribute(bar, "y")));
+    expect(Math.min(...line.map(([, y]) => y))).toBeLessThan(top);
+    // Each legend key follows its series's kind: a square, then a line.
+    const keys = [...svg.querySelectorAll(".sheetwrite-chart-legend-key")];
+    expect(keys.map((key) => key.tagName.toLowerCase())).toEqual(["rect", "path"]);
+  });
+
+  it("draws a combo on one axis with its columns in the band and its line on their centers", () => {
+    const svg = combo({});
+    expect(svg.querySelectorAll(".sheetwrite-chart-value-axis")).toHaveLength(1);
+    const bars = [...svg.querySelectorAll(".sheetwrite-chart-bar")];
+    const line = path_points(svg.querySelector(".sheetwrite-chart-series path")?.getAttribute("d"));
+    bars.forEach((bar, index) => {
+      const center = number_attribute(bar, "x") + number_attribute(bar, "width") / 2;
+      expect(line[index]?.[0]).toBeCloseTo(center);
+    });
+  });
+});
+
 function text_half(node: Element | undefined): number {
   return ((node?.textContent ?? "").length * 12 * 0.6) / 2;
 }

@@ -44,6 +44,34 @@ export const CHART_KIND_LABELS: Readonly<Record<ChartKind, string>> = {
   scatter: "Scatter",
 };
 
+/** The kinds whose series can each take their own kind and the secondary axis (Change Chart Type › Combo). */
+const COMBO_KINDS: Readonly<Partial<Record<ChartKind, true>>> = {
+  column: true,
+  line: true,
+  area: true,
+};
+
+/**
+ * The kind series `index` of `chart` draws as: its own `kind` in a column,
+ * line or area chart (Excel's combo charts), else the chart's.
+ */
+export function chartSeriesKind(
+  chart: Pick<ChartDefinition, "kind"> & { readonly series: readonly Pick<ChartSeries, "kind">[] },
+  index: number,
+): ChartKind {
+  return (COMBO_KINDS[chart.kind] ? chart.series[index]?.kind : undefined) ?? chart.kind;
+}
+
+/** Whether series `index` of `chart` reads its values on the secondary axis of a column, line or area chart. */
+export function chartSeriesOnSecondaryAxis(
+  chart: Pick<ChartDefinition, "kind"> & {
+    readonly series: readonly Pick<ChartSeries, "secondaryAxis">[];
+  },
+  index: number,
+): boolean {
+  return COMBO_KINDS[chart.kind] === true && chart.series[index]?.secondaryAxis === true;
+}
+
 /** Copies a valid field value, or returns null when it is invalid. */
 type FieldCheck = (value: unknown) => unknown;
 type FieldChecks = Readonly<Record<string, FieldCheck>>;
@@ -210,6 +238,8 @@ const SERIES_FORMAT_CHECKS: FieldChecks = {
   }),
   smooth: flag,
   dataLabels: data_labels,
+  kind: one_of(["column", "line", "area"]),
+  secondaryAxis: flag,
 };
 const CHART_FORMAT_CHECKS: FieldChecks = {
   dataLabels: data_labels,

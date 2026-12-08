@@ -215,6 +215,7 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
     "Pie",
     "Doughnut",
     "Scatter",
+    "Combo",
   ]);
   expect(items.map((item) => item.querySelector<HTMLElement>("[data-icon]")?.dataset.icon)).toEqual(
     [
@@ -233,6 +234,7 @@ it("lists the chart types under Insert › Chart and inserts the picked type in 
       "chartPie",
       "chartDoughnut",
       "chartScatter",
+      "chartCombo",
     ],
   );
 
@@ -445,6 +447,41 @@ it("switches a chart to Stacked and 100% Stacked types and back", async () => {
   press(radio('[data-kind="area"]:not([data-grouping])'));
   expect(grid.getCharts("s1")[0]?.kind).toBe("area");
   expect(grid.getCharts("s1")[0]).not.toHaveProperty("grouping");
+});
+
+// Excel's Change Chart Type › Combo: Clustered Column - Line on Secondary Axis, then each
+// series's Chart Type and Secondary Axis.
+it("makes a combo chart and sets each series's chart type and axis", async () => {
+  const { grid, host, press } = await inserted_chart();
+  const chart = () => grid.getCharts("s1")[0];
+  const combo = host.querySelector<HTMLElement>('[role="radio"][data-combo="true"]');
+  if (combo === null) throw new Error("no Combo type");
+  press(combo);
+  const last = (chart()?.series.length ?? 0) - 1;
+  expect(last).toBeGreaterThan(0);
+  expect(chart()?.kind).toBe("column");
+  expect(chart()?.series[last]).toMatchObject({ kind: "line", secondaryAxis: true });
+  expect(combo.getAttribute("aria-checked")).toBe("true");
+
+  // A Chart Type and a Secondary Axis per series.
+  const first_type = host.querySelector<HTMLSelectElement>('[data-focus-key="combo-kind-0"]');
+  const last_axis = host.querySelector<HTMLInputElement>(`[data-focus-key="combo-axis-${last}"]`);
+  if (first_type === null || last_axis === null) throw new Error("no series chart types");
+  expect(last_axis.checked).toBe(true);
+  first_type.value = "area";
+  first_type.dispatchEvent(new Event("change", { bubbles: true }));
+  expect(chart()?.series[0]?.kind).toBe("area");
+
+  // Clustered Column clears the series' own kinds and axes.
+  press(
+    host.querySelector<HTMLElement>(
+      '[role="radio"][data-kind="column"]:not([data-grouping]):not([data-combo])',
+    ) ?? combo,
+  );
+  for (const series of chart()?.series ?? []) {
+    expect(series).not.toHaveProperty("kind");
+    expect(series).not.toHaveProperty("secondaryAxis");
+  }
 });
 
 it("validates series ranges as A1 text and shows the error inline", async () => {

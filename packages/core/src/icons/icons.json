@@ -725,6 +725,10 @@
       "column": 10,
       "row": 11
     },
+    "chartCombo": {
+      "column": 11,
+      "row": 11
+    },
     "insertSheet": {
       "column": 0,
       "row": 12

@@ -98,6 +98,10 @@ interface ChartSeries
     marker?: ChartMarker;
     smooth?: boolean;
     dataLabels?: ChartDataLabels;
+    kind?: "column"
+      | "line"
+      | "area";
+    secondaryAxis?: boolean;
     fill?: ChartColor
       | "none";
     line?: ChartLine;

@@ -4,7 +4,9 @@
 // elsewhere (undo, a collaborator) in place, so a field the user is typing in
 // keeps its draft.
 
-import { CHART_KINDS } from "../chart-kinds.js";
+import { chartSeriesKind } from "../chart-definition.js";
+import { CHART_KINDS, isChartType, withChartType } from "../chart-kinds.js";
+import { resolveChartView } from "../charts-live.js";
 import { findMeasure } from "../data-model.js";
 import { h } from "../dom.js";
 import { dropdown } from "../dropdown.js";
@@ -24,6 +26,13 @@ import {
 } from "./panel-dom.js";
 import { pivotFieldCaption } from "./pivot-model.js";
 import { formatRangeText, parseRangeText } from "./range-text.js";
+
+/** Change Chart Type › Combo's chart types for one series, under Excel's names. */
+const COMBO_TYPE_OPTIONS: readonly (readonly ["column" | "line" | "area", string])[] = [
+  ["column", "Clustered Column"],
+  ["line", "Line"],
+  ["area", "Area"],
+];
 
 /** `""` stands for no legend setting: the renderer's default position. */
 const LEGEND_OPTIONS: readonly (readonly [string, string])[] = [
@@ -111,7 +120,8 @@ function render_chart_panel(
     role: "radiogroup",
     "aria-label": "Chart type",
   });
-  const kind_buttons = CHART_KINDS.map(({ kind, grouping, label, icon }, index) => {
+  const kind_buttons = CHART_KINDS.map(({ kind, grouping, combo, label, icon }, index) => {
+    const type_key = combo === true ? "combo" : grouping;
     const button = h(
       "button",
       {
@@ -120,7 +130,8 @@ function render_chart_panel(
         role: "radio",
         "data-kind": kind,
         ...(grouping === undefined ? {} : { "data-grouping": grouping }),
-        "data-focus-key": `kind-${kind}${grouping === undefined ? "" : `-${grouping}`}`,
+        ...(combo === true ? { "data-combo": "true" } : {}),
+        "data-focus-key": `kind-${kind}${type_key === undefined ? "" : `-${type_key}`}`,
       },
       h("span", "sheetwrite-panel-icon", iconNode(icon, icons)),
       h("span", null, label),
@@ -131,30 +142,77 @@ function render_chart_panel(
   kinds.append(...kind_buttons);
   kind_section.appendChild(kinds);
 
-  // Picking a type sets the kind and its Stacked or 100% Stacked type, and
-  // a plain type clears the stacking, as Change Chart Type does.
+  // Picking a type sets the kind and its Stacked or 100% Stacked type, or makes
+  // a Combo; a plain type clears the stacking and the series' own types, as
+  // Change Chart Type does.
   const select_kind = (index: number): void => {
     const entry = CHART_KINDS[index];
     if (entry === undefined) return;
     const current = read();
-    if (current?.kind !== entry.kind || current.grouping !== entry.grouping) {
-      commit(({ grouping: _grouping, ...chart }) => ({
-        ...chart,
-        kind: entry.kind,
-        ...(entry.grouping === undefined ? {} : { grouping: entry.grouping }),
-      }));
+    if (current !== null && !isChartType(current, entry)) {
+      commit((chart) => withChartType(chart, entry));
     }
-    show_kind(entry);
+    show_kind(read());
     kind_buttons[index]?.focus();
   };
-  const show_kind = (chart: Pick<ChartDefinition, "kind" | "grouping"> | undefined): void => {
-    CHART_KINDS.forEach(({ kind, grouping }, index) => {
+  const show_kind = (chart: ChartDefinition | null): void => {
+    CHART_KINDS.forEach((entry, index) => {
       const button = kind_buttons[index];
       if (button === undefined) return;
-      const checked = chart?.kind === kind && chart.grouping === grouping;
+      const checked = chart !== null && isChartType(chart, entry);
       button.setAttribute("aria-checked", String(checked));
       // Roving tab stop: Tab reaches the group once, on the checked type.
       button.tabIndex = checked ? 0 : -1;
+    });
+  };
+
+  // Change Chart Type › Combo: the chart type of each series, and whether it
+  // reads the secondary axis. Rows are rebuilt only when what they show changes.
+  const combo_section = panelSection("Series chart types");
+  let combo_shown = "";
+  const show_combo = (chart: ChartDefinition): void => {
+    const combo = isChartType(chart, { kind: chart.kind, combo: true });
+    combo_section.hidden = !combo;
+    if (!combo) return;
+    const names =
+      resolveChartView(grid.store, ref.sheet, ref.id)?.series.map((entry) => entry.name) ?? [];
+    const rows = chart.series.map((series, index) => ({
+      name: names[index] ?? series.name ?? `Series ${index + 1}`,
+      kind: chartSeriesKind(chart, index),
+      secondary: series.secondaryAxis === true,
+    }));
+    const shown = JSON.stringify(rows);
+    if (shown === combo_shown) return;
+    combo_shown = shown;
+    for (const old of combo_section.querySelectorAll(".sheetwrite-panel-combo")) old.remove();
+    rows.forEach(({ name, kind, secondary }, index) => {
+      const edit_series = (change: (series: ChartSeries) => ChartSeries) =>
+        commit((current) => ({
+          ...current,
+          series: current.series.map((series, at) => (at === index ? change(series) : series)),
+        }));
+      const type = panelField(
+        `${name}: Chart Type`,
+        dropdown(COMBO_TYPE_OPTIONS, kind),
+        `combo-kind-${index}`,
+      );
+      type.control.addEventListener("change", () => {
+        const picked = COMBO_TYPE_OPTIONS.find(([value]) => value === type.control.value)?.[0];
+        if (picked === undefined) return;
+        // The chart's own kind leaves the series without one of its own.
+        type.setError(
+          edit_series(({ kind: _kind, ...series }) =>
+            picked === read()?.kind ? series : { ...series, kind: picked },
+          ),
+        );
+      });
+      const axis = panelCheckbox(`${name}: Secondary Axis`, secondary, `combo-axis-${index}`);
+      axis.box.addEventListener("change", () =>
+        edit_series(({ secondaryAxis: _secondary, ...series }) =>
+          axis.box.checked ? { ...series, secondaryAxis: true } : series,
+        ),
+      );
+      combo_section.append(h("div", "sheetwrite-panel-combo", type.element, axis.element));
     });
   };
   kinds.addEventListener("keydown", (event) => {
@@ -292,6 +350,7 @@ function render_chart_panel(
   body.append(
     missing,
     kind_section,
+    combo_section,
     series_section,
     value_section,
     text_section,
@@ -308,10 +367,12 @@ function render_chart_panel(
     if (chart === null) {
       value_section.hidden = true;
       axis_section.hidden = true;
+      combo_section.hidden = true;
       return;
     }
 
     show_kind(chart);
+    show_combo(chart);
     // A chart over a pivot takes its data from the pivot, not from ranges.
     series_section.hidden = chart.pivot !== undefined;
     value_section.hidden = chart.pivot === undefined;

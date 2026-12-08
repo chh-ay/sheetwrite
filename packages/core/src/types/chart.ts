@@ -261,6 +261,18 @@ export interface ChartSeries extends ChartShape {
   smooth?: boolean;
   /** This series's data labels; they replace the chart's `dataLabels`. */
   dataLabels?: ChartDataLabels;
+  /**
+   * Change Chart Type › Combo: this series's own chart type in a column, line
+   * or area chart, so the chart combines columns, lines and areas. Absent is
+   * the chart's `kind`. Other kinds ignore it.
+   */
+  kind?: "column" | "line" | "area";
+  /**
+   * Change Chart Type › Combo › Secondary Axis, or Format Data Series › Series
+   * Options › Plot Series On › Secondary Axis: the series reads its values on
+   * a second value axis at the right of a column, line or area chart.
+   */
+  secondaryAxis?: boolean;
 }
 
 /** Persisted chart definition; IDs are unique within the owning sheet. */
