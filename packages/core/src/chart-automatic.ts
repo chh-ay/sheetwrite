@@ -36,3 +36,6 @@ export const CHART_AUTOMATIC_TITLE_POINTS = 14;
 
 /** Size in points of an axis title. */
 export const CHART_AUTOMATIC_AXIS_TITLE_POINTS = 10;
+
+/** Doughnut Hole Size of a doughnut chart without one, as a percentage of its radius. */
+export const CHART_AUTOMATIC_HOLE_SIZE = 75;

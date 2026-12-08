@@ -291,6 +291,28 @@ describe("native XLSX charts", () => {
     expect(restored?.axes?.x?.text).toBeUndefined();
   });
 
+  // Excel 16.0.20625 saves a new doughnut with `c:holeSize val="75"` and Doughnut Hole Size as it.
+  it("round trips Doughnut Hole Size, writing Excel's 75% when the chart has none", async () => {
+    const snapshot = authored();
+    const doughnut = (sheetAt(snapshot).charts ?? []).find((chart) => chart.kind === "doughnut");
+    if (!doughnut) throw new Error("authored workbook has no doughnut");
+    const index = KINDS.indexOf("doughnut") + 1;
+
+    const automatic = await toXlsxWorkbook(snapshot);
+    expect(partText(automatic, `xl/charts/sheetwrite-chart1-${index}.xml`)).toContain(
+      '<c:holeSize val="75"/>',
+    );
+    doughnut.holeSize = 50;
+    const bytes = await toXlsxWorkbook(snapshot);
+    expect(partText(bytes, `xl/charts/sheetwrite-chart1-${index}.xml`)).toContain(
+      '<c:holeSize val="50"/>',
+    );
+    const restored = (sheetAt(await fromXlsxWorkbook(withoutSidecar(bytes))).charts ?? []).find(
+      (chart) => chart.kind === "doughnut",
+    );
+    expect(restored?.holeSize).toBe(50);
+  });
+
   // Excel colors automatic series with the theme part's accents; a workbook without a kept
   // theme part gets one, so Excel draws its charts in the workbook's colors.
   it("imports the workbook theme's colors and writes them where no theme part is kept", async () => {
