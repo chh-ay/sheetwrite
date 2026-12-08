@@ -10,7 +10,9 @@ use super::*;
 fn reshape_functions() {
     let names = r#"{"Ben";"Peter";"Mary";"Sam";"John";"Hillary";"Jenny";"James";"Agnes";"Harry""#;
     let tocol = format!("{names};\"Felicity\";\"Joe\"}}");
-    let tocol_blanks = format!("{names};0;0}}");
+    // Excel keeps a blank source cell blank inside the array: ARRAYTOTEXT
+    // writes nothing for it and ISBLANK is TRUE (verified in Excel 16.0.20625).
+    let tocol_blanks = format!("{names};;}}");
     let tocol_skip = format!("{names}}}");
     let by_column =
         r#"{"Ben";"John";"Agnes";"Peter";"Hillary";"Harry";"Mary";"Jenny";"Sam";"James"}"#;
@@ -29,6 +31,11 @@ fn reshape_functions() {
             ("=ARRAYTOTEXT(TOCOL(E1:H3,1),1)", tocol_skip.as_str()),
             ("=ARRAYTOTEXT(TOCOL(E1:H3,1,TRUE),1)", by_column),
             ("=ARRAYTOTEXT(TOROW(E1:H3,1,TRUE),1)", by_row.as_str()),
+            ("=ISBLANK(INDEX(TOCOL(E1:H3),12,1))", "TRUE"),
+            ("=ISBLANK(INDEX(HSTACK(G3,A1),1,1))", "TRUE"),
+            ("=ISBLANK(INDEX(VSTACK(H3),1,1))", "TRUE"),
+            ("=ISBLANK(INDEX(EXPAND(A1,2,1,H3),2,1))", "TRUE"),
+            ("=ARRAYTOTEXT(HSTACK(G3,A1),1)", r#"{,"Ben"}"#),
         ],
     );
     assert_results_on(
