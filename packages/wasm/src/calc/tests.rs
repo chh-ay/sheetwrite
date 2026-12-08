@@ -188,7 +188,7 @@ fn heap_memory_stats_accounts_call_and_operator_shapes() {
             "unknown function",
             Ast::UnknownFunc(Box::new(UnknownCall {
                 name: "Foo".to_owned(),
-                arguments: (vec![Ast::Num(1.0), Ast::Num(2.0)]).into(),
+                args: (vec![Ast::Num(1.0), Ast::Num(2.0)]).into(),
             })),
             size_of::<UnknownCall>() + 3 + boxed * 2,
         ),
