@@ -6,7 +6,7 @@
 //! The reader decodes into buffers that the caller reuses, so a scan of many
 //! windows allocates only when a window is larger than any before it.
 
-use crate::convert::{u32_from_usize, usize_from_u32};
+use crate::convert::usize_from_u32;
 
 const RANGE_TAG: u32 = 0x3248_4d53;
 
@@ -276,6 +276,7 @@ fn skip_formula_tail(input: &mut Reader<'_>) -> Result<(), InvalidTransfer> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::convert::u32_from_usize;
 
     /// Writer for the engine layout, used to build test blocks.
     #[derive(Default)]
@@ -289,7 +290,7 @@ pub(crate) mod tests {
         pub(crate) fn runs(&mut self, value: &[u8]) {
             self.u32(u32_from_usize(value.len()));
             if !value.is_empty() {
-                self.u32((u32_from_usize(value.len())) << 1 | 1);
+                self.u32(u32_from_usize(value.len()) << 1 | 1);
                 self.0.extend_from_slice(value);
             }
         }
